@@ -1,0 +1,51 @@
+{
+  "name": "moonstomper",
+  "version": "1.0.0",
+  "description": "Discord player nameplate bot for Where Winds Meet",
+  "main": "src/index.js",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "pm2 start ecosystem.config.cjs --no-daemon",
+    "start:bot": "node src/bot.js",
+    "start:web": "node src/web.js",
+    "register": "node src/register-commands.js",
+    "test": "echo \"Tests archived under archive/dev-tests/\"",
+    "lint": "eslint src/"
+  },
+  "dependencies": {
+    "@discordjs/voice": "^0.19.2",
+    "@libsql/client": "^0.17.4",
+    "compression": "^1.8.1",
+    "cookie-parser": "^1.4.7",
+    "discord.js": "^14.26.4",
+    "dotenv": "^16.4.5",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
+    "jsonwebtoken": "^9.0.3",
+    "libsql": "^0.5.29",
+    "lru-cache": "^11.5.1",
+    "multer": "^2.2.0",
+    "pm2": "^7.0.1",
+    "sharp": "^0.33.4",
+    "simple-git": "^3.36.0",
+    "ws": "^8.21.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0"
+  },
+  "optionalDependencies": {
+    "@img/sharp-linux-x64": "^0.33.4"
+  },
+  "allowScripts": {
+    "sharp": true
+  },
+  "overrides": {
+    "undici": "^6.27.0",
+    "js-yaml": "^4.1.2",
+    "ws": "^8.21.0"
+  }
+}

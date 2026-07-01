@@ -1,0 +1,1865 @@
+import Database from 'libsql';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import fs from 'fs';
+import { randomBytes } from 'crypto';
+import { encryptApiKey, decryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
+import { logSecurityAlert } from '../utils/clientInstance.js';
+import { getDbMode } from './turso.js';
+import dotenv from 'dotenv';
+import { initializeGuideSchemas } from './guideSchemas.js';
+import {
+  getUserPersonality as _getUserPersonality,
+  saveUserPersonality as _saveUserPersonality,
+  getPersonalityTier as _getPersonalityTier,
+  incrementPersonalityMessageCount as _incrementPersonalityMessageCount,
+  applyPersonalityPatch as _applyPersonalityPatch,
+  formatPersonalityForPrompt as _formatPersonalityForPrompt
+} from './personalityEngine.js';
+
+dotenv.config();
+
+// Synchronous sleep helper (portable, no shell dependency)
+function syncSleep(ms) {
+  const sab = new SharedArrayBuffer(4);
+  const arr = new Int32Array(sab);
+  Atomics.wait(arr, 0, 0, ms);
+}
+
+// Graceful shutdown on fatal DB corruption — close connections before exit
+function fatalDbExit(code = 1) {
+  try { db.close(); } catch (_) {}
+  console.log('🛑 Fatal database error. Exiting.');
+  process.exit(code);
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DB_PATH = path.join(__dirname, 'memory.db');
+
+// Initialize database connection
+let dbOptions = { timeout: 5000 };
+
+if (getDbMode() === 'turso' && process.env.TURSO_MEMORY_DATABASE_URL && process.env.TURSO_MEMORY_AUTH_TOKEN && process.env.IS_WEB !== 'true') {
+  console.log('[Turso] Initializing memory database with Embedded Replica.');
+  dbOptions = {
+    syncUrl: process.env.TURSO_MEMORY_DATABASE_URL,
+    authToken: process.env.TURSO_MEMORY_AUTH_TOKEN
+  };
+} else {
+  console.log('[SQLite] Initializing local-only memory database (or disabled sync).');
+}
+
+let rawDb;
+let tursoSyncInterval = null;
+let flushChatInterval = null;
+try {
+  rawDb = new Database(DB_PATH, dbOptions);
+} catch (e) {
+  if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+    console.error('CRITICAL DB CORRUPTION ON INIT. MOVING LOCAL MEMORY REPLICA...');
+    const ts = Date.now();
+    function safeMove(src, dest) {
+      if (!fs.existsSync(src)) return;
+      for (var attempt = 0; attempt < 5; attempt++) {
+        try { fs.renameSync(src, dest); return; } catch (e) {
+          if (attempt < 4) { try { syncSleep(1000); } catch(_){}
+          }
+        }
+      }
+      try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch(_){}
+    }
+    safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
+    safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
+    safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
+    safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
+    console.log('Local memory replica moved. Forcing restart...');
+    fatalDbExit(1);
+  } else {
+    throw e;
+  }
+}
+export async function initMemoryDb() {
+  if (dbOptions.syncUrl) {
+    if (process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
+      console.log('[Turso] Syncing embedded replica for the first time...');
+    const initialSyncStart = Date.now();
+    try {
+      rawDb.sync();
+      console.log('[Turso] Embedded replica synchronized. (' + (Date.now() - initialSyncStart) + 'ms)');
+    } catch (e) {
+      if (e.message.includes('WalConflict')) {
+        console.warn('[Turso] WalConflict on initial sync - clearing WAL and retrying...');
+        try {
+          rawDb.pragma('wal_checkpoint(TRUNCATE)');
+        } catch(_){}
+        try {
+          rawDb.sync();
+          console.log('[Turso] Re-synced after WAL checkpoint.');
+        } catch (e2) {
+          console.warn('[Turso] Re-sync also failed (will use local data):', e2.message);
+        }
+      } else {
+        console.warn('[Turso] Initial sync failed:', e.message);
+      }
+    }
+    }
+  }
+
+  // Initialize schemas
+  let retryCount = 3;
+  while (retryCount > 0) {
+    try {
+      initializeMemorySchemas();
+      break;
+    } catch (e) {
+      if (e.code === 'SQLITE_BUSY' || e.message.includes('database is locked') || e.message.includes('wal_insert_begin failed')) {
+        console.warn(`[SQLite] Database busy during memory schema init, retrying... (${retryCount} left)`);
+        retryCount--;
+        if (retryCount === 0) {
+          console.warn(`[SQLite] Gave up waiting for schema init lock. Assuming other process completed it.`);
+          break;
+        }
+        try { syncSleep(2000); } catch(_){}
+      } else if (e.message.includes('Connection timed out') || e.message.includes('tcp connect error')) {
+        console.warn(`[Turso] Connection timed out during schema init (${retryCount} retries left). Retrying...`);
+        retryCount--;
+        if (retryCount === 0) {
+          console.error(`[Turso] Giving up on remote connection after multiple retries. Restarting to retry...`);
+          try { db.close(); } catch(_){}
+          fatalDbExit(1);
+        }
+        try { syncSleep(5000); } catch(_){}
+      } else if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+        console.error('CRITICAL DB CORRUPTION DETECTED. MOVING LOCAL MEMORY REPLICA...');
+        try { db.close(); } catch(err){}
+
+        function safeMove(src, dest) {
+          if (!fs.existsSync(src)) return;
+          for (var attempt = 0; attempt < 5; attempt++) {
+            try { fs.renameSync(src, dest); return; } catch (e) {
+              if (attempt < 4) {
+                try { syncSleep(1000); } catch(_){}
+              }
+            }
+          }
+          try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch(_){}
+        }
+
+        const ts = Date.now();
+        safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
+        safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
+        safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
+        safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
+        console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
+        fatalDbExit(1);
+      } else {
+        throw e;
+      }
+    }
+  }
+}
+
+// Enable performance optimizations
+rawDb.pragma('busy_timeout = 5000');
+
+export let db = rawDb;
+
+if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
+  let syncing = false;
+  tursoSyncInterval = setInterval(() => {
+    if (syncing) return;
+    syncing = true;
+    try {
+      db.sync();
+    } catch (e) {
+      const isTransient = e.message.includes('ConnectionReset') || e.message.includes('connection reset') || e.message.includes('Broken pipe') || e.message.includes('ECONNRESET') || e.message.includes('EPIPE');
+      if (isTransient) {
+        // Transient network error — will retry next interval
+      } else if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+        console.error('CRITICAL DB SYNC CORRUPTION DETECTED. MOVING LOCAL MEMORY REPLICA...');
+        try { db.close(); } catch(err){}
+        function safeMove(src, dest) {
+          if (!fs.existsSync(src)) return;
+          for (var attempt = 0; attempt < 5; attempt++) {
+            try { fs.renameSync(src, dest); return; } catch (e) {
+              if (attempt < 4) { try { syncSleep(1000); } catch(_){}
+              }
+            }
+          }
+          try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch(_){}
+        }
+        const ts = Date.now();
+        safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
+        safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
+        safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
+        safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
+        console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
+        fatalDbExit(1);
+      } else {
+        console.error('[Turso] Memory DB manual sync error:', e);
+      }
+    }
+    syncing = false;
+  }, 30000);
+}
+
+
+// Observer callback for user memory changes
+let onMemoryChangeCallback = null;
+
+export function registerMemoryChangeCallback(cb) {
+  onMemoryChangeCallback = cb;
+}
+
+// --- Write-Behind Cache for Chat History ---
+const pendingChatHistory = [];
+const channelsToPrune = new Set();
+
+function flushChatHistory() {
+  if (pendingChatHistory.length === 0 && channelsToPrune.size === 0) return;
+  
+  try {
+    db.transaction(() => {
+      if (pendingChatHistory.length > 0) {
+        const insertStmt = db.prepare(`
+          INSERT INTO chat_history (channel_id, user_id, username, role, content, timestamp, model_used, category)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const msg of pendingChatHistory) {
+          insertStmt.run(msg.channelId, msg.userId, msg.username, msg.role, msg.content, msg.timestamp, msg.modelUsed, msg.category);
+        }
+        pendingChatHistory.length = 0;
+      }
+
+      if (channelsToPrune.size > 0) {
+        for (const channelId of channelsToPrune) {
+          const countStmt = db.prepare('SELECT COUNT(*) as count FROM chat_history WHERE channel_id = ?');
+          const result = countStmt.get(channelId);
+          
+          if (result && result.count > 30) {
+            const pruneStmt = db.prepare(`
+              DELETE FROM chat_history 
+              WHERE id IN (
+                SELECT id FROM chat_history 
+                WHERE channel_id = ? 
+                ORDER BY id ASC 
+                LIMIT ?
+              )
+            `);
+            pruneStmt.run(channelId, result.count - 30);
+          }
+        }
+        channelsToPrune.clear();
+      }
+    })();
+  } catch (e) {
+    if (e.code !== 'SQLITE_BUSY' && !e.message.includes('database is locked')) {
+      console.error('[MemoryDB] flushChatHistory error:', e);
+    }
+  }
+}
+
+// Flush every 60 seconds
+flushChatInterval = setInterval(flushChatHistory, 60 * 1000);
+// Signal handlers removed — bot.js handles shutdown and calls flushChatHistory via closeDb
+// ------------------------------------------
+
+export function initializeMemorySchemas() {
+  // Initialize Schemas
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_personality (
+      user_id TEXT PRIMARY KEY,
+      personality_data TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      timestamp INTEGER NOT NULL,
+      model_used TEXT,
+      category TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS user_memories (
+      user_id TEXT PRIMARY KEY,
+      facts TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS server_memories (
+      guild_id TEXT PRIMARY KEY,
+      facts TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS profiles (
+      user_id TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      profile_data TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_config (
+      guild_id TEXT PRIMARY KEY,
+      config_data TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS welcome_dm_sent (
+      user_id TEXT PRIMARY KEY,
+      timestamp INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS key_prompt_sent (
+      user_id TEXT PRIMARY KEY,
+      timestamp INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_key_prompt_sent (
+      guild_id TEXT PRIMARY KEY,
+      timestamp INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_approval (
+      guild_id TEXT PRIMARY KEY,
+      guild_name TEXT NOT NULL,
+      status TEXT NOT NULL,
+      approved_by TEXT,
+      modules TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chat_history_channel_time ON chat_history (channel_id, timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_profiles_game_username ON profiles (json_extract(profile_data, '$.game_username'));
+    CREATE INDEX IF NOT EXISTS idx_profiles_sect ON profiles (json_extract(profile_data, '$.sect'));
+    CREATE INDEX IF NOT EXISTS idx_profiles_vacation ON profiles (json_extract(profile_data, '$.vacation.on_vacation'));
+
+    CREATE TABLE IF NOT EXISTS contributed_keys (
+      key_id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      owner_username TEXT NOT NULL,
+      api_key TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      status TEXT NOT NULL,
+      requests_helped INTEGER DEFAULT 0,
+      added_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS system_stats (
+      stat_key TEXT PRIMARY KEY,
+      stat_value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS model_performance (
+      model_name TEXT,
+      category TEXT,
+      score REAL DEFAULT 1.0,
+      requests_served INTEGER DEFAULT 0,
+      PRIMARY KEY (model_name, category)
+    );
+
+    CREATE TABLE IF NOT EXISTS channel_summaries (
+      channel_id TEXT PRIMARY KEY,
+      summary TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS image_descriptions (
+      image_key TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pending_conversations (
+      channel_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS command_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      command_name TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      guild_id TEXT,
+      execution_time INTEGER NOT NULL,
+      success INTEGER NOT NULL,
+      error_message TEXT,
+      timestamp INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guide_pages (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE NOT NULL,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'General',
+      content TEXT NOT NULL,
+      content_blocks TEXT,
+      page_type TEXT DEFAULT 'standard',
+      tags TEXT DEFAULT '',
+      game_version TEXT DEFAULT '',
+      summary TEXT DEFAULT '',
+      metadata TEXT,
+      version INTEGER DEFAULT 1,
+      sort_order INTEGER DEFAULT 0,
+      is_pinned INTEGER DEFAULT 0,
+      status TEXT DEFAULT 'published',
+      locked INTEGER DEFAULT 0,
+      needs_update INTEGER DEFAULT 0,
+      last_verified_at INTEGER,
+      last_verified_by TEXT,
+      patch_version TEXT DEFAULT '',
+      created_by TEXT,
+      created_by_name TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guide_changes (
+      id TEXT PRIMARY KEY,
+      guide_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      old_content TEXT,
+      new_content TEXT,
+      new_content_blocks TEXT,
+      new_title TEXT,
+      new_category TEXT,
+      new_tags TEXT,
+      new_game_version TEXT,
+      new_summary TEXT,
+      change_reason TEXT,
+      status TEXT NOT NULL,
+      reviewed_by TEXT,
+      reviewed_at INTEGER,
+      moderator_notes TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guide_versions (
+      id TEXT PRIMARY KEY,
+      guide_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      snapshot TEXT NOT NULL,
+      snapshot_blocks TEXT,
+      changed_by TEXT NOT NULL,
+      changed_by_id TEXT DEFAULT '',
+      approved_by TEXT,
+      reason TEXT,
+      game_version TEXT DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guide_contributors (
+      user_id TEXT NOT NULL,
+      page_id TEXT NOT NULL,
+      approved_changes INTEGER DEFAULT 0,
+      rejected_changes INTEGER DEFAULT 0,
+      total_edits INTEGER DEFAULT 0,
+      last_edit_time INTEGER,
+      PRIMARY KEY (user_id, page_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_categories (
+      id TEXT PRIMARY KEY,
+      name TEXT UNIQUE NOT NULL,
+      description TEXT DEFAULT '',
+      icon TEXT DEFAULT '',
+      sort_order INTEGER DEFAULT 0,
+      created_by TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_comments (
+      id TEXT PRIMARY KEY,
+      page_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      content TEXT NOT NULL,
+      parent_id TEXT,
+      type TEXT DEFAULT 'comment',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (page_id) REFERENCES guide_pages(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_page_locks (
+      page_id TEXT PRIMARY KEY,
+      locked_by TEXT NOT NULL,
+      locked_at INTEGER NOT NULL,
+      reason TEXT DEFAULT '',
+      FOREIGN KEY (page_id) REFERENCES guide_pages(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_user_roles (
+      user_id TEXT NOT NULL,
+      wiki_role TEXT NOT NULL,
+      granted_by TEXT NOT NULL,
+      granted_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, wiki_role)
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_media (
+      id TEXT PRIMARY KEY,
+      filename TEXT NOT NULL,
+      url TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      alt_text TEXT DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS wiki_page_reactions (
+      id TEXT PRIMARY KEY,
+      page_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      reaction TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE(page_id, user_id, reaction),
+      FOREIGN KEY (page_id) REFERENCES guide_pages(id)
+    );
+  `);
+
+    // Run migrations/alters if tables were already created
+  try { db.exec("ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0;"); } catch (e) {}
+  try { db.exec("ALTER TABLE chat_history ADD COLUMN model_used TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE chat_history ADD COLUMN category TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN metadata TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT 'standard';"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT '';"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT '';"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT '';"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT 'published';"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT '';"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN created_by TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT;"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT '';"); } catch (e) {}
+  try { db.exec("ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT '';"); } catch (e) {}
+
+    // ── Startup Schema Validation ──────────────────────────────────────────────
+    // Verify every wiki table has its required columns. If missing, add them.
+    // This handles the case where old tables existed before CREATE TABLE IF NOT EXISTS.
+    const REQUIRED_WIKI_COLUMNS = {
+      guide_pages: [
+        'id', 'slug', 'title', 'category', 'content', 'content_blocks',
+        'page_type', 'tags', 'game_version', 'summary', 'metadata',
+        'version', 'sort_order', 'is_pinned', 'status', 'locked', 'needs_update', 'last_verified_at',
+        'last_verified_by', 'patch_version', 'created_by', 'created_by_name',
+        'created_at', 'updated_at'
+      ],
+      guide_changes: [
+        'id', 'guide_id', 'user_id', 'username', 'old_content', 'new_content',
+        'new_content_blocks', 'new_title', 'new_category', 'new_tags',
+        'new_game_version', 'new_summary', 'change_reason', 'status', 'reviewed_by',
+        'reviewed_at', 'moderator_notes', 'created_at'
+      ],
+      guide_versions: [
+        'id', 'guide_id', 'version', 'snapshot', 'snapshot_blocks',
+        'changed_by', 'changed_by_id', 'approved_by', 'reason',
+        'game_version', 'created_at'
+      ],
+      guide_contributors: [
+        'user_id', 'page_id', 'approved_changes', 'rejected_changes',
+        'total_edits', 'last_edit_time'
+      ],
+      wiki_categories: [
+        'id', 'name', 'description', 'icon', 'sort_order', 'created_by', 'created_at'
+      ],
+      wiki_comments: [
+        'id', 'page_id', 'user_id', 'username', 'content', 'parent_id',
+        'type', 'created_at'
+      ],
+      wiki_page_locks: [
+        'page_id', 'locked_by', 'locked_at', 'reason'
+      ],
+      wiki_user_roles: [
+        'user_id', 'wiki_role', 'granted_by', 'granted_at'
+      ],
+      wiki_page_reactions: [
+        'id', 'page_id', 'user_id', 'reaction', 'created_at'
+      ]
+    };
+
+    const TYPE_MAP = {
+      page_id: "TEXT",
+      total_edits: "INTEGER DEFAULT 0",
+      new_content_blocks: "TEXT",
+      reviewed_at: "INTEGER",
+      moderator_notes: "TEXT",
+      snapshot_blocks: "TEXT",
+      changed_by_id: "TEXT DEFAULT ''",
+      game_version: "TEXT DEFAULT ''",
+      content_blocks: "TEXT",
+      page_type: "TEXT DEFAULT 'standard'",
+      tags: "TEXT DEFAULT ''",
+      summary: "TEXT DEFAULT ''",
+      metadata: "TEXT",
+      status: "TEXT DEFAULT 'published'",
+      locked: "INTEGER DEFAULT 0",
+      needs_update: "INTEGER DEFAULT 0",
+      last_verified_at: "INTEGER",
+      last_verified_by: "TEXT",
+      patch_version: "TEXT DEFAULT ''",
+      created_by: "TEXT",
+      created_by_name: "TEXT",
+      description: "TEXT DEFAULT ''",
+      icon: "TEXT DEFAULT ''",
+      sort_order: "INTEGER DEFAULT 0",
+      is_pinned: "INTEGER DEFAULT 0",
+      parent_id: "TEXT",
+      type: "TEXT DEFAULT 'comment'",
+      new_title: "TEXT",
+      new_category: "TEXT",
+      new_tags: "TEXT",
+      new_game_version: "TEXT",
+      new_summary: "TEXT",
+      reaction: "TEXT",
+    };
+
+    for (const [table, columns] of Object.entries(REQUIRED_WIKI_COLUMNS)) {
+      try {
+        const columnInfo = db.prepare(`PRAGMA table_info(\`${table}\`)`).all();
+        const existingColumns = new Set(columnInfo.map(c => c.name));
+        const missingColumns = columns.filter(c => !existingColumns.has(c));
+
+        if (missingColumns.length > 0) {
+          console.log(`🔧 [Schema Migration] Table '${table}' missing columns: ${missingColumns.join(', ')}`);
+          for (const col of missingColumns) {
+            const colType = TYPE_MAP[col] || 'TEXT';
+            try {
+              db.exec(`ALTER TABLE \`${table}\` ADD COLUMN ${col} ${colType}`);
+              console.log(`  ✅ Added column '${col}' to '${table}'`);
+            } catch (alterErr) {
+              console.warn(`  ⚠️ Could not add column '${col}' to '${table}': ${alterErr.message}`);
+            }
+          }
+        }
+      } catch (checkErr) {
+        // Table might not exist yet (created by CREATE TABLE IF NOT EXISTS above)
+        // or other transient error — skip
+        console.warn(`⚠️ [Schema] Could not verify table '${table}': ${checkErr.message}`);
+      }
+    }
+
+    // ── guide_contributors composite PK migration ──────────────────────────────
+    // Old schema had PRIMARY KEY (user_id). New schema needs composite PRIMARY KEY (user_id, page_id).
+    // SQLite cannot alter PRIMARY KEY, so we must recreate the table.
+    try {
+      const contributorInfo = db.prepare('PRAGMA table_info(guide_contributors)').all();
+      const hasPageId = contributorInfo.some(c => c.name === 'page_id');
+      const pkColumns = contributorInfo.filter(c => c.pk > 0).map(c => c.name);
+
+      if (hasPageId && pkColumns.length === 1 && pkColumns[0] === 'user_id') {
+        // Old single-column PK exists alongside page_id column — recreate with composite PK
+        console.log('🔧 [Schema Migration] Rebuilding guide_contributors table for composite primary key...');
+        db.exec('CREATE TABLE IF NOT EXISTS guide_contributors_new (user_id TEXT NOT NULL, page_id TEXT NOT NULL, approved_changes INTEGER DEFAULT 0, rejected_changes INTEGER DEFAULT 0, total_edits INTEGER DEFAULT 0, last_edit_time INTEGER, PRIMARY KEY (user_id, page_id))');
+        db.exec('INSERT OR IGNORE INTO guide_contributors_new (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time) SELECT user_id, COALESCE(NULLIF(page_id, \'\'), \'legacy\'), approved_changes, COALESCE(rejected_changes, 0), COALESCE(total_edits, 0), last_edit_time FROM guide_contributors');
+        db.exec('DROP TABLE IF EXISTS guide_contributors_old');
+        db.exec('ALTER TABLE guide_contributors RENAME TO guide_contributors_old');
+        db.exec('ALTER TABLE guide_contributors_new RENAME TO guide_contributors');
+        db.exec('DROP TABLE IF EXISTS guide_contributors_old');
+        console.log('  ✅ guide_contributors migrated to composite primary key');
+      }
+    } catch (contribErr) {
+      console.warn(`⚠️ Could not migrate guide_contributors PK: ${contribErr.message}`);
+    }
+
+  // Migrate legacy model performance scores (<= 2.0) to percentages (10-100)
+  try {
+    const legacyScores = db.prepare('SELECT model_name, category, score FROM model_performance WHERE score <= 2.0').all();
+    if (legacyScores.length > 0) {
+      console.log(`📦 [Migration] Found ${legacyScores.length} legacy model scores. Migrating to percentages...`);
+      const updateStmt = db.prepare('UPDATE model_performance SET score = ? WHERE model_name = ? AND category = ?');
+      const transaction = db.transaction(() => {
+        for (const row of legacyScores) {
+          const newScore = Math.max(10.0, Math.min(100.0, row.score * 80.0));
+          updateStmt.run(newScore, row.model_name, row.category);
+        }
+      });
+      transaction();
+      console.log("✅ [Migration] Legacy model scores migrated successfully!");
+    }
+  } catch (err) {
+    console.error("❌ [Migration Error] Failed to migrate model performance scores:", err.message);
+  }
+
+  // Legacy sync versioning & tombstone triggers have been removed as Turso handles replication natively.
+
+  // Initialize guide/wiki schema migrations and column verification
+  initializeGuideSchemas(db);
+}
+
+/**
+ * Adds a message to the chat history and caps the history length to 30 messages per channel.
+ */
+export function addHistoryMessage(channelId, userId, username, role, content, modelUsed = null, category = null) {
+  pendingChatHistory.push({
+    channelId, userId, username, role, content, timestamp: Date.now(), modelUsed, category
+  });
+  channelsToPrune.add(channelId);
+}
+
+/**
+ * Retrieves the recent chat history for a channel, ordered chronologically.
+ */
+export function getRecentHistory(channelId, limit = 15) {
+  const stmt = db.prepare(`
+    SELECT user_id, username, role, content, timestamp, model_used 
+    FROM chat_history 
+    WHERE channel_id = ? 
+    ORDER BY id DESC 
+    LIMIT ?
+  `);
+  let rows = stmt.all(channelId, limit);
+  rows = rows.reverse();
+
+  // Combine DB history with pending history, deduplicating by content+user
+  const pending = pendingChatHistory.filter(m => m.channelId === channelId);
+  const dbContentSet = new Set(rows.map(r => `${r.user_id}:${r.content}`));
+  const uniquePending = pending.filter(m => !dbContentSet.has(`${m.userId}:${m.content}`));
+
+  const combined = rows.map(r => ({
+    user_id: r.user_id,
+    username: r.username,
+    role: r.role,
+    content: r.content,
+    timestamp: r.timestamp,
+    model_used: r.model_used
+  })).concat(uniquePending.map(m => ({
+    user_id: m.userId,
+    username: m.username,
+    role: m.role,
+    content: m.content,
+    timestamp: m.timestamp,
+    model_used: m.modelUsed
+  })));
+
+  return combined.slice(-limit);
+}
+
+/**
+ * Gets long-term facts/memories stored about a specific user.
+ */
+export function getUserMemory(userId) {
+  const stmt = db.prepare('SELECT facts FROM user_memories WHERE user_id = ?');
+  const row = stmt.get(userId);
+  return row ? row.facts : '';
+}
+
+/**
+ * Upserts facts/memories stored about a specific user.
+ */
+export function saveUserMemory(userId, facts) {
+  const stmt = db.prepare(`
+    INSERT INTO user_memories (user_id, facts, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      facts = excluded.facts,
+      updated_at = excluded.updated_at
+  `);
+  stmt.run(userId, facts, Date.now());
+
+  if (onMemoryChangeCallback) {
+    try {
+      onMemoryChangeCallback(userId);
+    } catch (e) {
+      console.error("Error in onMemoryChangeCallback:", e.message);
+    }
+  }
+}
+
+/**
+ * Gets long-term facts/memories stored about a specific user as an array.
+ * Migrates legacy string format (bullet points) to JSON array format if needed.
+ */
+export function isNearDuplicate(str1, str2, threshold = 0.7) {
+  if (!str1 || !str2) return false;
+  const s1 = str1.trim().toLowerCase();
+  const s2 = str2.trim().toLowerCase();
+  if (s1 === s2) return true;
+
+  // Fast Jaccard similarity on word tokens — O(n+m) instead of O(n*m) Levenshtein
+  const words1 = new Set(s1.split(/\s+/).filter(w => w.length > 1));
+  const words2 = new Set(s2.split(/\s+/).filter(w => w.length > 1));
+  if (words1.size === 0 || words2.size === 0) {
+    // Fallback: short strings use simple includes
+    return s1.includes(s2) || s2.includes(s1);
+  }
+  let intersection = 0;
+  for (const w of words1) {
+    if (words2.has(w)) intersection++;
+  }
+  const union = words1.size + words2.size - intersection;
+  return union > 0 ? (intersection / union) >= threshold : false;
+}
+
+/**
+ * Helper to clean index numbers and bullet prefix symbols from LLM fact extractions.
+ */
+export function cleanFact(fact) {
+  if (!fact) return '';
+  let cleaned = fact.trim();
+  // Strip leading bullets/numbers: -, *, •, 1., 2.
+  cleaned = cleaned.replace(/^[-*•\s\d.]+\s*/, '').trim();
+  // Strip leading bracketed indices: [1], [2], [6]
+  cleaned = cleaned.replace(/^\[\d+\]\s*/, '').trim();
+  // Strip leading parenthesized indices: (1), (2)
+  cleaned = cleaned.replace(/^\(\d+\)\s*/, '').trim();
+  // Strip leading bullets/numbers again in case they were nested
+  cleaned = cleaned.replace(/^[-*•\s\d.]+\s*/, '').trim();
+  return cleaned;
+}
+
+/**
+ * Helper to parse a fact line and extract its importance score if present.
+ * Format: "[score] fact description" or just "fact description"
+ */
+export function parseFactLine(line) {
+  if (!line) return { text: '', importance: 5 };
+  
+  // Try to match [importance] at the beginning, ignoring leading bullets
+  const match = line.match(/^[-*•\s\d.]*\[(\d+)\]\s*(.*)$/);
+  if (match) {
+    const importance = Math.max(1, Math.min(10, parseInt(match[1], 10)));
+    return { text: cleanFact(match[2]), importance };
+  }
+  
+  return { text: cleanFact(line), importance: 5 };
+}
+
+/**
+ * Helper to detect the memory category type for importance decay logic.
+ */
+export function detectFactType(text, importance = 5) {
+  const txt = (text || '').toLowerCase();
+  if (txt.startsWith('correction:') || txt.includes('currently') || txt.includes('today') || txt.includes('now') || importance <= 3) {
+    return 'temporary';
+  }
+  if (txt.includes('developer') || txt.includes('owner') || txt.includes('admin') || txt.includes('name is') || importance >= 9) {
+    return 'identity';
+  }
+  if (txt.includes('build') || txt.includes('sect') || txt.includes('weapon') || txt.includes('plays') || txt.includes('uses') || txt.includes('skill')) {
+    return 'skill';
+  }
+  return 'preference';
+}
+
+/**
+ * Gets long-term facts/memories stored about a specific user as an array of metadata objects.
+ */
+export function getUserMemoryObjects(userId) {
+  const raw = getUserMemory(userId);
+  if (!raw) return [];
+  
+  let list = [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      list = parsed;
+    }
+  } catch (e) {
+    // legacy newline-separated string
+    const lines = raw.split('\n')
+      .map(line => line.trim())
+      .filter(line => line.length > 0)
+      .map(line => cleanFact(line))
+      .filter(line => line.length > 0);
+    list = lines;
+  }
+  
+  // Map and migrate legacy string facts to object metadata
+  const objects = list.map(item => {
+    if (typeof item === 'string') {
+      const parsed = parseFactLine(item);
+      return {
+        text: parsed.text,
+        importance: parsed.importance,
+        confidence: 0.80,
+        usage_count: 1,
+        last_used: Date.now(),
+        created_at: Date.now(),
+        type: detectFactType(parsed.text, parsed.importance)
+      };
+    }
+    // Already an object, self-heal missing fields
+    return {
+      text: cleanFact(item.text),
+      importance: typeof item.importance === 'number' ? Math.max(1, Math.min(10, item.importance)) : 5,
+      confidence: typeof item.confidence === 'number' ? item.confidence : 0.80,
+      usage_count: typeof item.usage_count === 'number' ? item.usage_count : 1,
+      last_used: typeof item.last_used === 'number' ? item.last_used : Date.now(),
+      created_at: typeof item.created_at === 'number' ? item.created_at : Date.now(),
+      type: item.type && ['identity', 'preference', 'skill', 'temporary'].includes(item.type)
+        ? item.type
+        : detectFactType(item.text, item.importance || 5)
+    };
+  }).filter(item => item.text.length > 0);
+
+  // Remove duplicates case-insensitively
+  const seen = new Set();
+  const uniqueObjects = [];
+  for (const obj of objects) {
+    const lower = obj.text.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      uniqueObjects.push(obj);
+    }
+  }
+
+  // Sort by importance descending, then confidence descending
+  uniqueObjects.sort((a, b) => {
+    if (b.importance !== a.importance) {
+      return b.importance - a.importance;
+    }
+    return b.confidence - a.confidence;
+  });
+
+  return uniqueObjects.slice(0, 10); // Max 10 user facts in database pool
+}
+
+/**
+ * Saves long-term facts/memories stored about a specific user as a JSON array of objects.
+ */
+export function saveUserMemoryObjects(userId, objectsArray) {
+  const jsonStr = JSON.stringify(objectsArray || []);
+  saveUserMemory(userId, jsonStr);
+}
+
+/**
+ * Gets long-term facts/memories stored about a specific user as a simple string array.
+ */
+export function getUserMemoryList(userId) {
+  return getUserMemoryObjects(userId).map(obj => obj.text);
+}
+
+/**
+ * Saves long-term facts/memories stored about a specific user as a JSON array.
+ * Merges with existing objects to preserve confidence/usage metadata.
+ */
+export function saveUserMemoryList(userId, factsArray) {
+  const currentObjects = getUserMemoryObjects(userId);
+    
+    const uniqueIncoming = [];
+    for (const item of (factsArray || [])) {
+      let text = '';
+      let importance = 5;
+      if (typeof item === 'string') {
+        const parsed = parseFactLine(item);
+        text = parsed.text;
+        importance = parsed.importance;
+      } else if (item && typeof item === 'object') {
+        text = cleanFact(item.text);
+        importance = typeof item.importance === 'number' ? item.importance : 5;
+      }
+      if (!text) continue;
+      
+      text = text.trim();
+      const isDup = uniqueIncoming.some(f => f.text.toLowerCase() === text.toLowerCase() || isNearDuplicate(f.text, text));
+      if (!isDup) {
+        uniqueIncoming.push({ text, importance });
+      }
+    }
+
+    const newObjects = [];
+    for (const item of uniqueIncoming) {
+      const text = item.text;
+      const importance = item.importance;
+      
+      const existingExact = currentObjects.find(obj => obj.text.trim().toLowerCase() === text.toLowerCase());
+      const existingNear = existingExact ? null : currentObjects.find(obj => isNearDuplicate(obj.text, text));
+      
+      if (existingExact) {
+        newObjects.push({
+          ...existingExact,
+          importance: importance
+        });
+      } else if (existingNear) {
+        console.log(`🧠 [Memory] Fact "${text}" is a near-duplicate of "${existingNear.text}". Retaining existing.`);
+        newObjects.push(existingNear);
+      } else {
+        newObjects.push({
+          text: text,
+          importance: importance,
+          confidence: 0.80,
+          usage_count: 1,
+          last_used: Date.now(),
+          created_at: Date.now()
+        });
+      }
+    }
+
+    const finalObjects = newObjects.slice(0, 5);
+    saveUserMemoryObjects(userId, finalObjects);
+}
+
+/**
+ * Gets formatted list of facts for the LLM system prompt.
+ */
+export function getUserMemoryFormatted(userId) {
+  const list = getUserMemoryList(userId);
+  if (list.length === 0) return '';
+  return list.map((fact, idx) => `[${idx + 1}] ${fact}`).join('\n');
+}
+
+/**
+ * Increments usage statistics and confidence of user facts when they are referenced.
+ */
+export function recordMemoryUsage(userId, usedTexts) {
+  if (!usedTexts || usedTexts.length === 0) return;
+  const objects = getUserMemoryObjects(userId);
+  let changed = false;
+  
+  for (const obj of objects) {
+    const isUsed = usedTexts.some(t => t.toLowerCase() === obj.text.toLowerCase());
+    if (isUsed) {
+      obj.usage_count = (obj.usage_count || 0) + 1;
+      obj.last_used = Date.now();
+      obj.confidence = Math.round(Math.min(1.0, (obj.confidence || 0.80) + 0.05) * 100) / 100;
+      changed = true;
+    }
+  }
+  
+  if (changed) {
+    saveUserMemoryObjects(userId, objects);
+  }
+}
+
+/**
+ * Gets raw facts/memories stored about a specific guild/server.
+ */
+export function getServerMemory(guildId) {
+  const stmt = db.prepare('SELECT facts FROM server_memories WHERE guild_id = ?');
+  const row = stmt.get(guildId);
+  return row ? row.facts : '';
+}
+
+/**
+ * Upserts raw facts/memories stored about a specific guild/server.
+ */
+export function saveServerMemory(guildId, facts) {
+  const stmt = db.prepare(`
+    INSERT INTO server_memories (guild_id, facts, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET
+      facts = excluded.facts,
+      updated_at = excluded.updated_at
+  `);
+  stmt.run(guildId, facts, Date.now());
+}
+
+/**
+ * Gets server-wide facts/memories as a JSON array of metadata objects.
+ */
+export function getServerMemoryObjects(guildId) {
+  const raw = getServerMemory(guildId);
+  if (!raw) return [];
+  
+  let list = [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      list = parsed;
+    }
+  } catch (e) {
+    const lines = raw.split('\n')
+      .map(line => line.trim())
+      .filter(line => line.length > 0)
+      .map(line => cleanFact(line))
+      .filter(line => line.length > 0);
+    list = lines;
+  }
+  
+  const objects = list.map(item => {
+    if (typeof item === 'string') {
+      const clean = cleanFact(item);
+      return {
+        text: clean,
+        confidence: 0.80,
+        usage_count: 1,
+        last_used: Date.now(),
+        type: detectFactType(clean, 5)
+      };
+    }
+    return {
+      text: cleanFact(item.text),
+      confidence: typeof item.confidence === 'number' ? item.confidence : 0.80,
+      usage_count: typeof item.usage_count === 'number' ? item.usage_count : 1,
+      last_used: typeof item.last_used === 'number' ? item.last_used : Date.now(),
+      type: item.type && ['identity', 'preference', 'skill', 'temporary'].includes(item.type)
+        ? item.type
+        : detectFactType(item.text, 5)
+    };
+  }).filter(item => item.text.length > 0);
+
+  const seen = new Set();
+  const uniqueObjects = [];
+  for (const obj of objects) {
+    const lower = obj.text.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      uniqueObjects.push(obj);
+    }
+  }
+
+  return uniqueObjects.slice(0, 10); // Max 10 server facts
+}
+
+/**
+ * Saves server-wide facts/memories as a JSON array of objects.
+ */
+export function saveServerMemoryObjects(guildId, objectsArray) {
+  const jsonStr = JSON.stringify(objectsArray || []);
+  saveServerMemory(guildId, jsonStr);
+}
+
+/**
+ * Gets server-wide facts/memories as a simple string array.
+ */
+export function getServerMemoryList(guildId) {
+  return getServerMemoryObjects(guildId).map(obj => obj.text);
+}
+
+/**
+ * Saves server-wide facts/memories as a JSON array, merging metadata where possible.
+ */
+export function saveServerMemoryList(guildId, factsArray) {
+  const currentObjects = getServerMemoryObjects(guildId);
+    const newObjects = (factsArray || []).map(text => {
+      const clean = cleanFact(text);
+      if (!clean) return null;
+      const existing = currentObjects.find(obj => obj.text.toLowerCase() === clean.toLowerCase());
+      if (existing) {
+        return existing;
+      }
+      return {
+        text: clean,
+        confidence: 0.80,
+        usage_count: 1,
+        last_used: Date.now()
+      };
+    }).filter(Boolean);
+
+    saveServerMemoryObjects(guildId, newObjects);
+}
+
+/**
+ * Gets formatted list of server facts for the LLM system prompt.
+ */
+export function getServerMemoryFormatted(guildId) {
+  const list = getServerMemoryList(guildId);
+  if (list.length === 0) return '';
+  return list.map((fact, idx) => `[${idx + 1}] ${fact}`).join('\n');
+}
+
+/**
+ * Increments usage statistics and confidence of server facts when they are referenced.
+ */
+export function recordServerMemoryUsage(guildId, usedTexts) {
+  if (!guildId || guildId === 'DM' || !usedTexts || usedTexts.length === 0) return;
+  const objects = getServerMemoryObjects(guildId);
+  let changed = false;
+  
+  for (const obj of objects) {
+    const isUsed = usedTexts.some(t => t.toLowerCase() === obj.text.toLowerCase());
+    if (isUsed) {
+      obj.usage_count = (obj.usage_count || 0) + 1;
+      obj.last_used = Date.now();
+      obj.confidence = Math.round(Math.min(1.0, (obj.confidence || 0.80) + 0.05) * 100) / 100;
+      changed = true;
+    }
+  }
+  
+  if (changed) {
+    saveServerMemoryObjects(guildId, objects);
+  }
+}
+
+/**
+ * Parses and applies memory updates from LLM.
+ * Commands: 
+ *   - ADD_USER_FACT: <fact>, UPDATE_USER_FACT: <idx> | <new_fact>, DELETE_USER_FACT: <idx>, CLEAR_USER_FACT
+ *   - ADD_SERVER_FACT: <fact>, UPDATE_SERVER_FACT: <idx> | <new_fact>, DELETE_SERVER_FACT: <idx>, CLEAR_SERVER_FACT
+ * Supports legacy formats (ADD:, UPDATE:, DELETE:, CLEAR) for compatibility with tests.
+ */
+export function applyMemoryUpdates(userId, memoryUpdatesText, guildId = null) {
+  if (!memoryUpdatesText) return;
+  
+  let userFacts = getUserMemoryList(userId);
+  let serverFacts = (guildId && guildId !== 'DM') ? getServerMemoryList(guildId) : [];
+    
+    const lines = memoryUpdatesText.split('\n').map(l => l.trim()).filter(Boolean);
+    
+    let userChanged = false;
+    let serverChanged = false;
+    
+    for (const line of lines) {
+      const upperLine = line.toUpperCase();
+      
+      // Server Facts (only if guildId is valid)
+      if (guildId && guildId !== 'DM' && upperLine.startsWith('ADD_SERVER_FACT:')) {
+        const fact = cleanFact(line.substring(16));
+        const lowerFact = fact.toLowerCase();
+        const exists = serverFacts.some(f => f.toLowerCase() === lowerFact);
+        if (fact && !exists && serverFacts.length < 10) {
+          serverFacts.push(fact);
+          serverChanged = true;
+        }
+      } else if (guildId && guildId !== 'DM' && upperLine.startsWith('UPDATE_SERVER_FACT:')) {
+        const parts = line.substring(19).split('|');
+        if (parts.length >= 2) {
+          const idx = parseInt(parts[0].trim(), 10) - 1;
+          const fact = cleanFact(parts.slice(1).join('|'));
+          if (idx >= 0 && idx < serverFacts.length && fact) {
+            serverFacts[idx] = fact;
+            serverChanged = true;
+          }
+        }
+      } else if (guildId && guildId !== 'DM' && upperLine.startsWith('DELETE_SERVER_FACT:')) {
+        const idx = parseInt(line.substring(19).trim(), 10) - 1;
+        if (idx >= 0 && idx < serverFacts.length) {
+          serverFacts.splice(idx, 1);
+          serverChanged = true;
+        }
+      } else if (guildId && guildId !== 'DM' && upperLine === 'CLEAR_SERVER_FACT') {
+        serverFacts = [];
+        serverChanged = true;
+      }
+      
+      // User Facts (Modern structured tags)
+      else if (upperLine.startsWith('ADD_USER_FACT:')) {
+        const fact = cleanFact(line.substring(14));
+        const lowerFact = fact.toLowerCase();
+        const exists = userFacts.some(f => f.toLowerCase() === lowerFact || isNearDuplicate(f, fact));
+        if (fact && !exists && userFacts.length < 5) {
+          userFacts.push(fact);
+          userChanged = true;
+        }
+      } else if (upperLine.startsWith('UPDATE_USER_FACT:')) {
+        const parts = line.substring(17).split('|');
+        if (parts.length >= 2) {
+          const idx = parseInt(parts[0].trim(), 10) - 1;
+          const fact = cleanFact(parts.slice(1).join('|'));
+          if (idx >= 0 && idx < userFacts.length && fact) {
+            userFacts[idx] = fact;
+            userChanged = true;
+          }
+        }
+      } else if (upperLine.startsWith('DELETE_USER_FACT:')) {
+        const idx = parseInt(line.substring(17).trim(), 10) - 1;
+        if (idx >= 0 && idx < userFacts.length) {
+          userFacts.splice(idx, 1);
+          userChanged = true;
+        }
+      } else if (upperLine === 'CLEAR_USER_FACT') {
+        userFacts = [];
+        userChanged = true;
+      }
+      
+      // Legacy support (ADD:, UPDATE:, DELETE:, CLEAR) mapped to user facts
+      else if (upperLine.startsWith('ADD:')) {
+        const fact = cleanFact(line.substring(4));
+        const lowerFact = fact.toLowerCase();
+        const exists = userFacts.some(f => f.toLowerCase() === lowerFact || isNearDuplicate(f, fact));
+        if (fact && !exists && userFacts.length < 5) {
+          userFacts.push(fact);
+          userChanged = true;
+        }
+      } else if (upperLine.startsWith('UPDATE:')) {
+        const parts = line.substring(7).split('|');
+        if (parts.length >= 2) {
+          const idx = parseInt(parts[0].trim(), 10) - 1;
+          const fact = cleanFact(parts.slice(1).join('|'));
+          if (idx >= 0 && idx < userFacts.length && fact) {
+            userFacts[idx] = fact;
+            userChanged = true;
+          }
+        }
+      } else if (upperLine.startsWith('DELETE:')) {
+        const idx = parseInt(line.substring(7).trim(), 10) - 1;
+        if (idx >= 0 && idx < userFacts.length) {
+          userFacts.splice(idx, 1);
+          userChanged = true;
+        }
+      } else if (upperLine === 'CLEAR') {
+        userFacts = [];
+        userChanged = true;
+      }
+    }
+    
+  if (userChanged) {
+    saveUserMemoryList(userId, userFacts);
+    console.log(`🧠 [Memory System] Updated user facts for ${userId}: ${JSON.stringify(userFacts)}`);
+  }
+  if (serverChanged && guildId && guildId !== 'DM') {
+    saveServerMemoryList(guildId, serverFacts);
+    console.log(`🧠 [Memory System] Updated server facts for ${guildId}: ${JSON.stringify(serverFacts)}`);
+  }
+}
+
+/**
+ * Gets the consolidated conversation summary stored for a specific channel.
+ */
+export function getChannelSummary(channelId) {
+  const stmt = db.prepare('SELECT summary FROM channel_summaries WHERE channel_id = ?');
+  const row = stmt.get(channelId);
+  return row ? row.summary : '';
+}
+
+/**
+ * Saves/updates the consolidated conversation summary for a channel.
+ */
+export function saveChannelSummary(channelId, summary) {
+  const stmt = db.prepare(`
+    INSERT INTO channel_summaries (channel_id, summary, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(channel_id) DO UPDATE SET
+      summary = excluded.summary,
+      updated_at = excluded.updated_at
+  `);
+  stmt.run(channelId, summary, Date.now());
+}
+
+export function getLastKeyPromptTime(userId) {
+  const stmt = db.prepare('SELECT timestamp FROM key_prompt_sent WHERE user_id = ?');
+  const row = stmt.get(userId);
+  return row ? row.timestamp : 0;
+}
+
+export function markKeyPromptSent(userId, timestamp = Date.now()) {
+  const stmt = db.prepare(`
+    INSERT INTO key_prompt_sent (user_id, timestamp)
+    VALUES (?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET timestamp = excluded.timestamp
+  `);
+  stmt.run(userId, timestamp);
+}
+
+export function getLastGuildKeyPromptTime(guildId) {
+  const stmt = db.prepare('SELECT timestamp FROM guild_key_prompt_sent WHERE guild_id = ?');
+  const row = stmt.get(guildId);
+  return row ? row.timestamp : 0;
+}
+
+export function markGuildKeyPromptSent(guildId, timestamp = Date.now()) {
+  const stmt = db.prepare(`
+    INSERT INTO guild_key_prompt_sent (guild_id, timestamp)
+    VALUES (?, ?)
+    ON CONFLICT(guild_id) DO UPDATE SET timestamp = excluded.timestamp
+  `);
+  stmt.run(guildId, timestamp);
+}
+
+// --- COMMUNITY API KEY HELPER FUNCTIONS ---
+
+const activeKeysCache = new Map();
+
+export function clearKeysCache() {
+  activeKeysCache.clear();
+  console.log("🧹 [Key Cache] Decrypted API keys cache cleared.");
+}
+
+export function addContributedKey(ownerId, ownerUsername, apiKey, provider = 'groq') {
+  // Generate a random 8-char hex string as key ID
+  let keyId;
+  const countStmt = db.prepare('SELECT COUNT(*) as count FROM contributed_keys WHERE key_id = ?');
+  do {
+    keyId = randomBytes(4).toString('hex');
+  } while (countStmt.get(keyId).count > 0);
+
+  // Encrypt the API key before persisting to SQLite
+  const encryptedKey = encryptApiKey(apiKey);
+
+  const insertStmt = db.prepare(`
+    INSERT INTO contributed_keys (key_id, owner_id, owner_username, api_key, provider, status, requests_helped, added_at)
+    VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+  `);
+  insertStmt.run(keyId, ownerId, ownerUsername, encryptedKey, provider, 'ACTIVE', Date.now());
+  clearKeysCache();
+  return keyId;
+}
+
+export function getActiveKeys(provider = 'groq') {
+  if (activeKeysCache.has(provider)) {
+    return activeKeysCache.get(provider);
+  }
+
+  if (!isEncryptionConfigured()) {
+    console.warn('⚠️ [Security] ENCRYPTION_SECRET is missing or invalid in .env. Skipping contributed keys loading to prevent disabling them.');
+    return [];
+  }
+
+  const stmt = db.prepare(`
+    SELECT key_id, owner_id, owner_username, api_key, provider, requests_helped 
+    FROM contributed_keys 
+    WHERE status = 'ACTIVE' AND provider = ?
+  `);
+  const rows = stmt.all(provider);
+  const decryptedRows = [];
+  for (const row of rows) {
+    try {
+      const decrypted = decryptApiKey(row.api_key);
+      if (decrypted === null) {
+        throw new Error('Decryption returned null');
+      }
+      decryptedRows.push({ ...row, api_key: decrypted });
+    } catch (err) {
+      console.error(`[Security] Key decryption failed for key ${row.key_id} (owner: ${row.owner_username}):`, err.message);
+      // Skip the key for this session, but DO NOT automatically disable it in the database.
+      // This prevents a bad/mismatched secret key on a bot instance from permanently disabling keys.
+    }
+  }
+  
+  activeKeysCache.set(provider, decryptedRows);
+  return decryptedRows;
+}
+
+export function getContributorKeys(userId) {
+  const stmt = db.prepare(`
+    SELECT key_id, owner_id, owner_username, status, requests_helped, added_at, api_key, provider
+    FROM contributed_keys
+    WHERE owner_id = ?
+    ORDER BY added_at DESC
+  `);
+  const rows = stmt.all(userId);
+
+  if (!isEncryptionConfigured()) {
+    return rows.map(row => ({ ...row, api_key: '[ENCRYPTION_SECRET missing or invalid on server]' }));
+  }
+
+  return rows.map(row => {
+    try {
+      const decrypted = decryptApiKey(row.api_key);
+      if (decrypted === null) {
+        throw new Error('Decryption returned null');
+      }
+      return { ...row, api_key: decrypted };
+    } catch (err) {
+      console.error(`[Security] Key decryption failed for contributor key ${row.key_id}:`, err.message);
+      // Skip decryption showing failed message, but DO NOT automatically disable it in the database.
+      return { ...row, api_key: '[decryption failed]' };
+    }
+  });
+}
+
+export function updateKeyStatus(keyId, userId, newStatus) {
+  const stmt = db.prepare(`
+    UPDATE contributed_keys
+    SET status = ?
+    WHERE key_id = ? AND owner_id = ?
+  `);
+  const result = stmt.run(newStatus, keyId, userId);
+  if (result.changes > 0) {
+    clearKeysCache();
+  }
+  return result.changes > 0;
+}
+
+export function disableKeyAutomatically(keyId) {
+  const stmt = db.prepare(`
+    UPDATE contributed_keys
+    SET status = 'DISABLED'
+    WHERE key_id = ?
+  `);
+  stmt.run(keyId);
+  clearKeysCache();
+}
+
+export function deleteKey(keyId, userId) {
+  const stmt = db.prepare(`
+    DELETE FROM contributed_keys
+    WHERE key_id = ? AND owner_id = ?
+  `);
+  const result = stmt.run(keyId, userId);
+  if (result.changes > 0) {
+    clearKeysCache();
+  }
+  return result.changes > 0;
+}
+
+export function incrementKeyUsage(keyId) {
+  const stmt = db.prepare(`
+    UPDATE contributed_keys
+    SET requests_helped = requests_helped + 1
+    WHERE key_id = ?
+  `);
+  stmt.run(keyId);
+}
+
+export function incrementRequestsServed() {
+  // Initialize if not present
+  db.prepare(`
+    INSERT OR IGNORE INTO system_stats (stat_key, stat_value)
+    VALUES ('total_requests_served', '0')
+  `).run();
+
+  const stmt = db.prepare(`
+    UPDATE system_stats
+    SET stat_value = CAST((CAST(stat_value AS INTEGER) + 1) AS TEXT)
+    WHERE stat_key = 'total_requests_served'
+  `);
+  stmt.run();
+}
+
+export function getRequestsServedCount() {
+  const stmt = db.prepare("SELECT stat_value FROM system_stats WHERE stat_key = 'total_requests_served'");
+  const row = stmt.get();
+  return row ? parseInt(row.stat_value, 10) : 0;
+}
+
+export function incrementDailyModelUsage(model) {
+  const dateStr = new Date().toISOString().split('T')[0];
+  const statKey = `daily_requests:${model}:${dateStr}`;
+
+  // Initialize if not present
+  db.prepare(`
+    INSERT OR IGNORE INTO system_stats (stat_key, stat_value)
+    VALUES (?, '0')
+  `).run(statKey);
+
+  // Increment
+  db.prepare(`
+    UPDATE system_stats
+    SET stat_value = CAST((CAST(stat_value AS INTEGER) + 1) AS TEXT)
+    WHERE stat_key = ?
+  `).run(statKey);
+
+  // Prune historical daily usage stats from previous days to keep the table clean
+  try {
+    const pruneStmt = db.prepare(`
+      DELETE FROM system_stats
+      WHERE stat_key LIKE 'daily_requests:%' AND stat_key NOT LIKE ?
+    `);
+    pruneStmt.run(`daily_requests:%:${dateStr}`);
+  } catch (err) {
+    console.error("⚠️ [Daily Stats Pruning Error]:", err.message);
+  }
+}
+
+export function getDailyModelUsage(model) {
+  const dateStr = new Date().toISOString().split('T')[0];
+  const statKey = `daily_requests:${model}:${dateStr}`;
+  const row = db.prepare("SELECT stat_value FROM system_stats WHERE stat_key = ?").get(statKey);
+  return row ? parseInt(row.stat_value, 10) : 0;
+}
+
+export function getContributorLeaderboard(limit = 10) {
+  // Returns contributors grouped by username/id with total requests helped and total tokens contributed
+  const stmt = db.prepare(`
+    SELECT owner_id, owner_username, SUM(requests_helped) as total_helped, SUM(tokens_contributed) as total_tokens
+    FROM contributed_keys
+    GROUP BY owner_id
+    ORDER BY total_helped DESC
+    LIMIT ?
+  `);
+  return stmt.all(limit);
+}
+
+export function incrementKeyTokens(keyId, tokens) {
+  const stmt = db.prepare(`
+    UPDATE contributed_keys
+    SET tokens_contributed = tokens_contributed + ?
+    WHERE key_id = ?
+  `);
+  stmt.run(tokens, keyId);
+}
+
+export function getModelPerformanceScores(category) {
+  const stmt = db.prepare(`
+    SELECT model_name, score, requests_served 
+    FROM model_performance 
+    WHERE category = ?
+  `);
+  return stmt.all(category);
+}
+
+export function updateModelScore(modelName, category, delta) {
+  const deltaPercent = delta * 100;
+  const upsertStmt = db.prepare(`
+    INSERT INTO model_performance (model_name, category, score, requests_served)
+    VALUES (?, ?, ?, 1)
+    ON CONFLICT(model_name, category) DO UPDATE SET
+      score = MAX(10.0, MIN(100.0, score + ?)),
+      requests_served = requests_served + 1
+  `);
+  upsertStmt.run(modelName, category, 80.0 + deltaPercent, deltaPercent);
+}
+
+export function getModelSkills(modelName) {
+  const categories = ['coding', 'roleplay', 'math', 'general'];
+  const skills = {};
+  for (const cat of categories) {
+    const stmt = db.prepare('SELECT score FROM model_performance WHERE model_name = ? AND category = ?');
+    const row = stmt.get(modelName, cat);
+    skills[cat] = row ? Math.round(row.score) : 80;
+  }
+  return skills;
+}
+
+export function decayModelPerformanceScores() {
+  console.log(`📉 [Model Decay] Decaying model performance scores toward baseline of 80.0%...`);
+  try {
+    const stmt = db.prepare(`
+      UPDATE model_performance 
+      SET score = MAX(10.0, MIN(100.0, score + (80.0 - score) * 0.05))
+    `);
+    const result = stmt.run();
+    console.log(`📉 [Model Decay] Successfully decayed model scores. Rows affected: ${result.changes}`);
+    return result.changes;
+  } catch (err) {
+    console.error('❌ [Model Decay Error] Failed to decay model performance scores:', err.message);
+    return 0;
+  }
+}
+
+
+export function getLastAssistantMessage(channelId) {
+  const stmt = db.prepare(`
+    SELECT model_used, content, category 
+    FROM chat_history 
+    WHERE channel_id = ? AND role = 'assistant' 
+    ORDER BY id DESC 
+    LIMIT 1
+  `);
+  return stmt.get(channelId);
+}
+
+export function decayAndPruneMemories() {
+  const allUserRows = db.prepare('SELECT user_id FROM user_memories').all();
+  let prunedUsersCount = 0;
+  let prunedFactsCount = 0;
+  
+  for (const row of allUserRows) {
+    const userId = row.user_id;
+    const objects = getUserMemoryObjects(userId);
+    const initialLength = objects.length;
+    
+    // Decay confidence based on elapsed time and importance score
+    const decayedObjects = objects.map(obj => {
+      const copy = { ...obj };
+      const daysUnused = (Date.now() - (copy.last_used || Date.now())) / (1000 * 60 * 60 * 24);
+      let decayRatePerDay = 0.02; // default Monthly decay
+      const importance = copy.importance || 5;
+      
+      if (importance <= 3) {
+        decayRatePerDay = 0.20; // Temporary decays very fast
+      } else if (importance >= 8) {
+        decayRatePerDay = 0.001; // Permanent decays extremely slowly
+      } else {
+        decayRatePerDay = 0.02; // Monthly decays at normal rate
+      }
+      
+      if (daysUnused > 1) {
+        const decayFactor = daysUnused * decayRatePerDay;
+        copy.confidence = Math.round(Math.max(0.0, (copy.confidence || 0.80) - decayFactor) * 100) / 100;
+      }
+      return copy;
+    });
+
+    // Check if any confidence score actually changed
+    let confidenceChanged = false;
+    for (let i = 0; i < objects.length; i++) {
+      if (decayedObjects[i].confidence !== objects[i].confidence) {
+        confidenceChanged = true;
+        break;
+      }
+    }
+    
+    // Filter out facts with confidence < 0.30
+    const activeObjects = decayedObjects.filter(obj => obj.confidence >= 0.30);
+    
+    if (activeObjects.length !== initialLength || confidenceChanged) {
+      saveUserMemoryObjects(userId, activeObjects);
+      if (activeObjects.length !== initialLength) {
+        prunedUsersCount++;
+        prunedFactsCount += (initialLength - activeObjects.length);
+      }
+    }
+  }
+  
+  console.log(`🧹 [AFK Memory Cleaner] Decayed and pruned ${prunedFactsCount} stale fact(s) across ${prunedUsersCount} user(s).`);
+  return { prunedUsersCount, prunedFactsCount };
+}
+
+export function getGardenRank(tokens, requests) {
+  const tok = tokens || 0;
+  if (tok >= 10000000) return '✨ Legendary Tree 🌟';
+  if (tok >= 1000000)  return '🌲 Ancient Pine 🌲';
+  if (tok >= 100000)   return '🌳 Sapling 🌳';
+  if (tok >= 10000)    return '🌿 Sprout 🌿';
+  return '🌱 Seedling 🌱';
+}
+
+export function closeDb() {
+  // Clear interval handles so process.exit() can terminate immediately
+  if (tursoSyncInterval) { clearInterval(tursoSyncInterval); tursoSyncInterval = null; }
+  if (flushChatInterval) { clearInterval(flushChatInterval); flushChatInterval = null; }
+  try {
+    flushChatHistory();
+  } catch (e) {
+    console.error("❌ [Database] Error flushing chat history during close:", e.message);
+  }
+  try {
+    db.close();
+    console.log("📁 [Database] memory.db connection closed successfully.");
+  } catch (err) {
+    console.error("❌ [Database] Error closing memory.db:", err.message);
+  }
+}
+
+export function reopenMemoryDb() {
+  try {
+    const reopenedDb = new Database(DB_PATH, { timeout: 5000 });
+    reopenedDb.pragma('journal_mode = WAL');
+    reopenedDb.pragma('synchronous = NORMAL');
+    reopenedDb.pragma('busy_timeout = 5000');
+    registerMemoryDb(reopenedDb);
+    db = reopenedDb;
+    initializeMemorySchemas();
+    clearKeysCache();
+    console.log("📁 [Database] memory.db connection reopened successfully.");
+  } catch (err) {
+    console.error("❌ [Database] Error reopening memory.db:", err.message);
+  }
+}
+
+
+export function checkpointMemoryDb() {
+  try {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    console.log("📁 [Database] memory.db checkpointed successfully.");
+  } catch (err) {
+    console.error("❌ [Database] Error checkpointing memory.db:", err.message);
+  }
+}
+
+// ── Personality Engine ───────────────────────────────────────────────────────────────
+// Delegated to src/database/personalityEngine.js — re-exported for backwards compatibility.
+export const getUserPersonality = (userId) => _getUserPersonality(db, userId);
+export const saveUserPersonality = (userId, data) => _saveUserPersonality(db, userId, data);
+export const getPersonalityTier = _getPersonalityTier;
+export const incrementPersonalityMessageCount = (userId) => _incrementPersonalityMessageCount(db, userId);
+export const applyPersonalityPatch = (userId, patch) => _applyPersonalityPatch(db, userId, patch);
+export const formatPersonalityForPrompt = (userId, ignSeed) => _formatPersonalityForPrompt(db, userId, ignSeed);
+
+/**
+ * Gets cached image description from database.
+ */
+export function getImageDescription(imageKey) {
+  const stmt = db.prepare('SELECT description FROM image_descriptions WHERE image_key = ?');
+  const row = stmt.get(imageKey);
+  return row ? row.description : null;
+}
+
+/**
+ * Saves/updates image description in database.
+ */
+export function saveImageDescription(imageKey, description) {
+  const stmt = db.prepare(`
+    INSERT INTO image_descriptions (image_key, description, created_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(image_key) DO UPDATE SET
+      description = excluded.description,
+      created_at = excluded.created_at
+  `);
+  stmt.run(imageKey, description, Date.now());
+}
+
+export async function addPendingConversation(channelId, userId, username, guildId) {
+  let retries = 3;
+  while (retries > 0) {
+    try {
+      const usernameStr = typeof username === 'object'
+        ? JSON.stringify(username)
+        : (username || 'unknown');
+      const stmt = db.prepare(`
+        INSERT OR REPLACE INTO pending_conversations (channel_id, user_id, username, guild_id, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      stmt.run(channelId, userId, usernameStr, guildId, Date.now());
+      break;
+    } catch (e) {
+      if (e.message.includes('WalConflict') || e.message.includes('database is locked') || e.code === 'SQLITE_BUSY' || e.message.includes('atomic rename') || e.message.includes('PermissionDenied')) {
+        retries--;
+        if (retries === 0) {
+          console.error('[MemoryDB] addPendingConversation error after retries:', e.message);
+          return;
+        }
+        await new Promise(r => setTimeout(r, 1000));
+      } else {
+        console.error('[MemoryDB] addPendingConversation error:', e.message);
+        return;
+      }
+    }
+  }
+}
+
+export async function removePendingConversation(channelId) {
+  let retries = 3;
+  while (retries > 0) {
+    try {
+      const stmt = db.prepare('DELETE FROM pending_conversations WHERE channel_id = ?');
+      stmt.run(channelId);
+      break;
+    } catch (e) {
+      if (e.message.includes('WalConflict') || e.message.includes('database is locked') || e.code === 'SQLITE_BUSY' || e.message.includes('atomic rename') || e.message.includes('PermissionDenied')) {
+        retries--;
+        if (retries === 0) {
+          console.error('[MemoryDB] removePendingConversation error after retries:', e.message);
+          return;
+        }
+        await new Promise(r => setTimeout(r, 1000));
+      } else {
+        console.error('[MemoryDB] removePendingConversation error:', e.message);
+        return;
+      }
+    }
+  }
+}
+
+export function getAllPendingConversations() {
+  const stmt = db.prepare('SELECT channel_id, user_id, username, guild_id FROM pending_conversations');
+  const rows = stmt.all();
+  return rows.map(r => {
+    let parsedUsername = r.username;
+    if (r.username.startsWith('{') && r.username.endsWith('}')) {
+      try {
+        parsedUsername = JSON.parse(r.username);
+      } catch (e) {}
+    }
+    return { ...r, username: parsedUsername };
+  });
+}
+
+export function getExpiredPendingConversations(maxAgeMs) {
+  const cutoff = Date.now() - maxAgeMs;
+  const stmt = db.prepare('SELECT channel_id, user_id, username, guild_id FROM pending_conversations WHERE created_at <= ?');
+  const rows = stmt.all(cutoff);
+  return rows.map(r => {
+    let parsedUsername = r.username;
+    if (r.username.startsWith('{') && r.username.endsWith('}')) {
+      try {
+        parsedUsername = JSON.parse(r.username);
+      } catch (e) {}
+    }
+    return { ...r, username: parsedUsername };
+  });
+}
+

@@ -1,0 +1,903 @@
+import { registry } from './blocks/registry.js';
+import './blocks/text.js';
+import './blocks/heading.js';
+import './blocks/image.js';
+import './blocks/table.js';
+import './blocks/quote.js';
+import './blocks/code-block.js';
+import './blocks/checklist.js';
+import './blocks/divider.js';
+import './blocks/callout.js';
+import './blocks/warning.js';
+import './blocks/progress.js';
+import './blocks/stat-card.js';
+import './blocks/skill-card.js';
+import './blocks/build-card.js';
+import './blocks/gear-card.js';
+import './blocks/patch-note.js';
+import './blocks/gallery.js';
+import './blocks/video.js';
+import './blocks/embed.js';
+import './blocks/columns.js';
+import './blocks/tabs.js';
+import './blocks/accordion.js';
+import './blocks/container.js';
+import './blocks/card.js';
+import './blocks/hero.js';
+import './blocks/spacer.js';
+import './blocks/button.js';
+import './blocks/pros-cons.js';
+import './blocks/timeline.js';
+
+import './blocks/markdown.js';
+import './blocks/spoiler.js';
+
+const $ = s => document.querySelector(s);
+
+let currentSlug = '';
+let currentPageId = '';
+let blocks = [];
+let editMode = false;
+let history = [];
+let historyIdx = -1;
+let searchQuery = '';
+let allPages = [];
+let toastTimer = null;
+
+// JSON Mode state
+let jsonMode = false;
+let aceEditor = null;
+let originalJsonBlocks = [];
+
+function toast(msg, type) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = 'visible ' + (type || '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function() { el.className = ''; }, 2500);
+}
+
+async function api(method, url, body) {
+  const opts = {
+    method: method,
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }
+  };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(function() { return {}; });
+  if (!r.ok || data.error) throw new Error(data.error || r.status);
+  return data;
+}
+
+function pushHistory() {
+  history = history.slice(0, historyIdx + 1);
+  history.push(JSON.parse(JSON.stringify(blocks)));
+  historyIdx = history.length - 1;
+  updateUndoRedo();
+}
+function undo() {
+  if (historyIdx <= 0) return;
+  historyIdx--;
+  blocks = JSON.parse(JSON.stringify(history[historyIdx]));
+  renderBlocks();
+  updateUndoRedo();
+}
+function redo() {
+  if (historyIdx >= history.length - 1) return;
+  historyIdx++;
+  blocks = JSON.parse(JSON.stringify(history[historyIdx]));
+  renderBlocks();
+  updateUndoRedo();
+}
+function updateUndoRedo() {
+  $('#btn-undo').disabled = historyIdx <= 0;
+  $('#btn-redo').disabled = historyIdx >= history.length - 1;
+}
+
+function esc(s) {
+  if (!s) return '';
+  var d = document.createElement('div');
+  d.textContent = String(s);
+  return d.innerHTML;
+}
+
+function blockIcon(type) {
+  var def = registry.meta(type);
+  return def ? (def.icon || '?') : '?';
+}
+function blockLabel(type) {
+  var def = registry.meta(type);
+  return def ? (def.label || type) : type;
+}
+function blockPreview(blk) {
+  var d = blk.data || {};
+  if (blk.type === 'heading') return d.text || '';
+  if (blk.type === 'text') return (d.html || '').replace(/<[^>]+>/g, '').slice(0, 80);
+  if (blk.type === 'divider') return '---';
+  if (blk.type === 'image') return d.alt || (d.url || '').slice(0, 40);
+  if (blk.type === 'quote') return d.text || '';
+  if (blk.type === 'code_block') return (d.lang || 'code');
+  if (blk.type === 'checklist') return (d.items || []).length + ' items';
+  if (blk.type === 'table') return (d.headers || []).length + ' cols';
+  if (blk.type === 'stat_card') return (d.label || '') + ': ' + (d.value || '');
+  if (blk.type === 'skill_card') return d.name || '';
+  if (blk.type === 'build_card') return d.name || '';
+  if (blk.type === 'gallery') return (d.images || []).length + ' images';
+  if (blk.type === 'tabs') return (d.tabs || []).length + ' tabs';
+  if (blk.type === 'accordion') return (d.items || []).length + ' items';
+  if (blk.type === 'columns') return (d.columns || []).length + ' cols';
+  if (blk.type === 'timeline') return (d.events || []).length + ' events';
+  if (blk.type === 'hero') return d.title || '';
+  if (blk.type === 'card') return d.title || '';
+  if (blk.type === 'spoiler') return d.label || '';
+  if (blk.type === 'markdown') return (d.markdown || '').slice(0, 60);
+  return blk.type;
+}
+
+function renderBlocks() {
+  var el = $('#block-list');
+  var h = '';
+  for (var i = 0; i < blocks.length; i++) {
+    var blk = blocks[i];
+    var label = blockLabel(blk.type);
+    var icon = blockIcon(blk.type);
+    var preview = blockPreview(blk);
+    var cls = editMode ? 'block-card editing' : 'block-card';
+    h += '<div class="' + cls + '">';
+    /* In edit mode the header opens the block actions sheet; in view mode it does nothing */
+    var headerAction = editMode ? 'data-action="block-menu" data-idx="' + i + '"' : '';
+    h += '<div class="block-card-header" ' + headerAction + '>';
+    h += '<div class="block-card-icon">' + icon + '</div>';
+    h += '<div class="block-card-info">';
+    h += '<div class="block-card-type">' + esc(label) + '</div>';
+    h += '<div class="block-card-preview">' + esc(preview) + '</div>';
+    h += '</div>';
+    if (editMode) {
+      h += '<div class="block-card-chevron">&#8942;</div>';
+    }
+    h += '</div>';
+    h += '</div>';
+  }
+  /* Single append insert-point at bottom when in edit mode */
+  if (editMode) {
+    var appendIdx = blocks.length > 0 ? blocks.length - 1 : -1;
+    h += '<div class="insert-point" data-action="add-block" data-idx="' + appendIdx + '"><div class="insert-point-btn">+</div></div>';
+  }
+  el.innerHTML = h;
+}
+
+function openOverlay(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.style.visibility = 'hidden';
+  el.style.pointerEvents = 'none';
+  el.style.display = 'flex';
+  el.offsetHeight;
+  requestAnimationFrame(function() {
+    requestAnimationFrame(function() {
+      el.classList.add('open');
+      el.style.visibility = '';
+      el.style.pointerEvents = '';
+    });
+  });
+}
+
+function closeOverlay(id) {
+  var el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('open');
+}
+
+async function loadPages() {
+  $('#page-list').innerHTML = '<div class="loading"><div class="spinner"></div>Loading pages\u2026</div>';
+  try {
+    var data = await api('GET', '/api/wiki/pages');
+    allPages = data.pages || data;
+    renderPages();
+  } catch (e) {
+    $('#page-list').innerHTML = '<div class="empty-state"><div class="icon">\uD83D\uDCC4</div><p>Failed to load pages.<br><small>' + esc(e.message) + '</small></p></div>';
+  }
+}
+
+function renderPages() {
+  var q = searchQuery.toLowerCase();
+  var pages = q ? allPages.filter(function(p) {
+    return (p.slug || '').toLowerCase().indexOf(q) >= 0 ||
+           (p.title || '').toLowerCase().indexOf(q) >= 0 ||
+           (p.category || '').toLowerCase().indexOf(q) >= 0;
+  }) : allPages;
+
+  if (!pages.length) {
+    $('#page-list').innerHTML = '<div class="empty-state"><div class="icon">\uD83D\uDD0D</div><p>No pages found</p></div>';
+    return;
+  }
+
+  var h = '<div class="search-wrap">';
+  h += '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>';
+  h += '<input class="search-input" id="search-input" placeholder="Search pages\u2026" value="' + esc(searchQuery) + '" autocomplete="off">';
+  h += '</div>';
+
+  var grouped = {};
+  for (var i = 0; i < pages.length; i++) {
+    var p = pages[i];
+    var cat = p.category || 'Uncategorized';
+    if (!grouped[cat]) grouped[cat] = [];
+    grouped[cat].push(p);
+  }
+
+  var cats = Object.keys(grouped).sort();
+  for (var c = 0; c < cats.length; c++) {
+    var cat = cats[c];
+    var items = grouped[cat];
+    h += '<div class="sheet-category">' + esc(cat) + '</div>';
+    for (var j = 0; j < items.length; j++) {
+      var pg = items[j];
+      var title = pg.title || pg.slug.replace(/-/g, ' ');
+      var meta = '';
+      if (pg.updatedAt) meta = new Date(pg.updatedAt).toLocaleDateString();
+      if (pg.blocks) meta += (meta ? ' \u00B7 ' : '') + pg.blocks.length + ' blocks';
+      h += '<div class="page-card" data-action="open-page" data-slug="' + esc(pg.slug) + '">';
+      h += '<div class="page-card-title">' + esc(title) + '</div>';
+      if (meta) h += '<div class="page-card-meta">' + esc(meta) + '</div>';
+      if (cat !== 'Uncategorized') h += '<div class="page-card-category">' + esc(cat) + '</div>';
+      h += '</div>';
+    }
+  }
+  $('#page-list').innerHTML = h;
+}
+
+async function openPage(slug) {
+  currentSlug = slug;
+  $('#page-list').style.display = 'none';
+  $('#block-list').style.display = 'block';
+  $('#block-list').innerHTML = '<div class="loading"><div class="spinner"></div>Loading\u2026</div>';
+  $('#btn-back').style.display = '';
+  $('#btn-edit').style.display = '';
+  $('#btn-add').style.display = 'none';
+  $('#btn-save').style.display = 'none';
+  $('#btn-undo').style.display = 'none';
+  $('#btn-redo').style.display = 'none';
+  $('#toolbar-subtitle').textContent = '';
+  editMode = false;
+
+  try {
+    var data = await api('GET', '/api/wiki/pages/' + slug);
+    blocks = data.content_blocks || data.blocks || [];
+    currentPageId = data.id || '';
+    $('#toolbar-title').textContent = data.title || slug.replace(/-/g, ' ');
+    $('#toolbar-subtitle').textContent = data.category || '';
+    history = [JSON.parse(JSON.stringify(blocks))];
+    historyIdx = 0;
+    renderBlocks();
+  } catch (e) {
+    $('#block-list').innerHTML = '<div class="empty-state"><div class="icon">\u274C</div><p>Failed to load page.<br><small>' + esc(e.message) + '</small></p></div>';
+  }
+}
+
+function toggleEdit() {
+  editMode = !editMode;
+  if (editMode) {
+    history = [JSON.parse(JSON.stringify(blocks))];
+    historyIdx = 0;
+    $('#btn-edit').textContent = 'Done';
+    $('#btn-add').style.display = '';
+    $('#btn-save').style.display = '';
+    $('#btn-undo').style.display = '';
+    $('#btn-redo').style.display = '';
+    $('#btn-edit-json').style.display = '';
+    updateUndoRedo();
+  } else {
+    $('#btn-edit').textContent = 'Edit';
+    $('#btn-add').style.display = 'none';
+    $('#btn-save').style.display = 'none';
+    $('#btn-undo').style.display = 'none';
+    $('#btn-redo').style.display = 'none';
+    $('#btn-edit-json').style.display = 'none';
+  }
+  renderBlocks();
+}
+
+var insertIdx = -1;
+function showBlockActions(idx) {
+  var blk = blocks[idx];
+  var label = blockLabel(blk.type);
+  var icon = blockIcon(blk.type);
+  var overlay = document.getElementById('block-actions-overlay');
+  document.getElementById('block-actions-title').textContent = icon + '  ' + label;
+  overlay._idx = idx;
+  // Build dynamic action rows
+  var body = document.getElementById('block-actions-body');
+  body.innerHTML =
+    '<button class="bam-btn bam-insert-above" data-action="insert-above" data-idx="' + idx + '">' +
+      '<span class="bam-icon">&#8613;</span><span class="bam-label">Insert Above</span>' +
+    '</button>' +
+    '<button class="bam-btn bam-insert-below" data-action="insert-below" data-idx="' + idx + '">' +
+      '<span class="bam-icon">&#8615;</span><span class="bam-label">Insert Below</span>' +
+    '</button>' +
+    '<div class="bam-divider"></div>' +
+    '<button class="bam-btn" data-action="edit-block" data-idx="' + idx + '">' +
+      '<span class="bam-icon">&#9998;</span><span class="bam-label">Edit Block</span>' +
+    '</button>' +
+    '<button class="bam-btn" data-action="up" data-idx="' + idx + '"' + (idx === 0 ? ' disabled' : '') + '>' +
+      '<span class="bam-icon">&#8679;</span><span class="bam-label">Move Up</span>' +
+    '</button>' +
+    '<button class="bam-btn" data-action="down" data-idx="' + idx + '"' + (idx === blocks.length - 1 ? ' disabled' : '') + '>' +
+      '<span class="bam-icon">&#8681;</span><span class="bam-label">Move Down</span>' +
+    '</button>' +
+    '<div class="bam-divider"></div>' +
+    '<button class="bam-btn bam-danger" data-action="del" data-idx="' + idx + '">' +
+      '<span class="bam-icon">&#128465;</span><span class="bam-label">Delete Block</span>' +
+    '</button>';
+  openOverlay('block-actions-overlay');
+}
+
+function showPicker(afterIdx) {
+  insertIdx = afterIdx;
+  var cat = registry.categorized();
+  var h = '';
+  var catNames = Object.keys(cat);
+  for (var c = 0; c < catNames.length; c++) {
+    var categoryName = catNames[c];
+    var items = cat[categoryName];
+    h += '<div class="sheet-category">' + esc(categoryName) + '</div>';
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      h += '<div class="sheet-item" data-action="pick-type" data-type="' + esc(item.type) + '">';
+      h += '<span class="sheet-item-icon">' + (item.icon || '?') + '</span>';
+      h += '<span class="sheet-item-label">' + esc(item.label) + '</span>';
+      h += '</div>';
+    }
+  }
+  $('#picker-body').innerHTML = h;
+  openOverlay('picker-overlay');
+}
+
+function pickType(type) {
+  var block = registry.createBlock(type);
+  if (insertIdx >= 0) blocks.splice(insertIdx + 1, 0, block);
+  else blocks.push(block);
+  pushHistory();
+  renderBlocks();
+  closeOverlay('picker-overlay');
+  toast('Added ' + blockLabel(type), 'success');
+}
+
+var editIdx = -1;
+function openEditor(idx) {
+  var blk = blocks[idx];
+  editIdx = idx;
+  var meta = registry.meta(blk.type);
+  $('#editor-title').textContent = 'Edit ' + (meta ? meta.label : blk.type);
+
+  var fields = (meta && meta.fields) ? meta.fields : [];
+  var h = '';
+  for (var fi = 0; fi < fields.length; fi++) {
+    var f = fields[fi];
+    var val = (blk.data && blk.data[f.key] != null) ? blk.data[f.key] : '';
+    if (f.type === 'textarea' || f.multiline) {
+      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
+      h += '<textarea data-field="' + esc(f.key) + '" placeholder="' + esc(f.placeholder || '') + '">' + esc(val) + '</textarea></div>';
+    } else if (f.type === 'number') {
+      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
+      h += '<input type="number" data-field="' + esc(f.key) + '" value="' + esc(val) + '"></div>';
+    } else if (f.type === 'color') {
+      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
+      h += '<input type="color" data-field="' + esc(f.key) + '" value="' + esc(val || '#000000') + '"></div>';
+    } else if (f.type === 'select') {
+      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
+      h += '<select data-field="' + esc(f.key) + '">';
+      var opts = f.options || [];
+      for (var oi = 0; oi < opts.length; oi++) {
+        var o = opts[oi];
+        var ov = typeof o === 'string' ? o : o.value;
+        var ol = typeof o === 'string' ? o : o.label;
+        h += '<option value="' + esc(ov) + '"' + (val === ov ? ' selected' : '') + '>' + esc(ol) + '</option>';
+      }
+      h += '</select></div>';
+    } else if (f.type === 'checkbox') {
+      h += '<div class="form-group" style="display:flex;align-items:center;gap:10px">';
+      h += '<input type="checkbox" data-field="' + esc(f.key) + '"' + (val ? ' checked' : '') + ' style="width:auto;min-height:auto">';
+      h += '<label class="form-label" style="margin:0">' + esc(f.label || f.key) + '</label></div>';
+    } else {
+      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
+      h += '<input type="text" data-field="' + esc(f.key) + '" value="' + esc(val) + '" placeholder="' + esc(f.placeholder || '') + '"></div>';
+    }
+  }
+  if (!fields.length) {
+    h = '<div class="empty-state"><p>No editable fields for this block type.</p></div>';
+  }
+  $('#editor-body').innerHTML = h;
+  openOverlay('editor-overlay');
+}
+
+function saveEditor() {
+  if (editIdx < 0) return;
+  var data = Object.assign({}, blocks[editIdx].data || {});
+  var fieldEls = document.querySelectorAll('#editor-body [data-field]');
+  for (var i = 0; i < fieldEls.length; i++) {
+    var el = fieldEls[i];
+    var key = el.getAttribute('data-field');
+    if (el.type === 'checkbox') data[key] = el.checked;
+    else if (el.type === 'number') data[key] = parseFloat(el.value) || 0;
+    else data[key] = el.value;
+  }
+  blocks[editIdx].data = data;
+  pushHistory();
+  renderBlocks();
+  closeOverlay('editor-overlay');
+  editIdx = -1;
+  toast('Block updated', 'success');
+}
+
+function deleteBlock(idx) {
+  var overlay = document.getElementById('confirm-overlay');
+  var type = blockLabel(blocks[idx].type);
+  document.getElementById('confirm-title').textContent = 'Delete Block';
+  document.getElementById('confirm-msg').textContent = 'Remove this ' + type + ' block?';
+  overlay._callback = function(yes) {
+    closeOverlay('confirm-overlay');
+    if (yes) {
+      blocks.splice(idx, 1);
+      pushHistory();
+      renderBlocks();
+      toast('Block deleted', 'success');
+    }
+  };
+  openOverlay('confirm-overlay');
+}
+
+function moveBlock(idx, dir) {
+  var ni = idx + dir;
+  if (ni < 0 || ni >= blocks.length) return;
+  var tmp = blocks[idx];
+  blocks[idx] = blocks[ni];
+  blocks[ni] = tmp;
+  pushHistory();
+  renderBlocks();
+}
+
+function goBack() {
+  currentSlug = '';
+  currentPageId = '';
+  blocks = [];
+  editMode = false;
+  $('#page-list').style.display = '';
+  $('#block-list').style.display = 'none';
+  $('#btn-back').style.display = 'none';
+  $('#btn-edit').style.display = 'none';
+  $('#btn-edit').textContent = 'Edit';
+  $('#btn-add').style.display = 'none';
+  $('#btn-save').style.display = 'none';
+  $('#btn-undo').style.display = 'none';
+  $('#btn-redo').style.display = 'none';
+  $('#btn-edit-json').style.display = 'none';
+  $('#btn-edit-json').textContent = '{}';
+  jsonMode = false;
+  $('#json-editor-view').style.display = 'none';
+  $('#toolbar-title').textContent = 'Wiki';
+  $('#toolbar-subtitle').textContent = '';
+  loadPages();
+}
+
+async function doSave() {
+  if (!currentSlug) return;
+  if (jsonMode) {
+    if (!validateJsonContent(true)) return;
+    showDiffOverlay();
+    return;
+  }
+  var overlay = document.getElementById('save-overlay');
+  document.getElementById('save-reason').value = '';
+  overlay._callback = function(reason) {
+    closeOverlay('save-overlay');
+    if (reason === null) return;
+    finishSave(reason);
+  };
+  openOverlay('save-overlay');
+  setTimeout(function() { document.getElementById('save-reason').focus(); }, 400);
+}
+
+async function finishSave(reason) {
+  try {
+    $('#btn-save').textContent = 'Saving\u2026';
+    $('#btn-save').disabled = true;
+    var pageRef = currentPageId || currentSlug;
+    await api('POST', '/api/wiki/pages/' + pageRef + '/edit-request', {
+      blocks: blocks, new_content_blocks: blocks, reason: reason || ''
+    });
+    toast('Saved!', 'success');
+    editMode = false;
+    $('#btn-edit').textContent = 'Edit';
+    $('#btn-add').style.display = 'none';
+    $('#btn-save').style.display = 'none';
+    $('#btn-undo').style.display = 'none';
+    $('#btn-redo').style.display = 'none';
+    renderBlocks();
+  } catch (e) {
+    toast('Save failed: ' + e.message, 'error');
+  } finally {
+    $('#btn-save').textContent = 'Save';
+    $('#btn-save').disabled = false;
+  }
+}
+
+$('#btn-back').addEventListener('click', goBack);
+$('#btn-undo').addEventListener('click', undo);
+$('#btn-redo').addEventListener('click', redo);
+$('#btn-save').addEventListener('click', doSave);
+$('#btn-edit').addEventListener('click', toggleEdit);
+$('#btn-edit-json').addEventListener('click', toggleJsonMode);
+$('#btn-add').addEventListener('click', function() { showPicker(blocks.length - 1); });
+
+$('#block-list').addEventListener('click', function(e) {
+  var t = e.target.closest('[data-action]');
+  if (!t) return;
+  var action = t.getAttribute('data-action');
+  var idx = parseInt(t.getAttribute('data-idx'));
+  e.preventDefault();
+  e.stopPropagation();
+
+  if (action === 'block-menu' && editMode && !isNaN(idx)) showBlockActions(idx);
+  else if (action === 'edit-block' && !isNaN(idx)) openEditor(idx);
+  else if (action === 'del' && !isNaN(idx)) deleteBlock(idx);
+  else if (action === 'up' && !isNaN(idx)) moveBlock(idx, -1);
+  else if (action === 'down' && !isNaN(idx)) moveBlock(idx, 1);
+  else if (action === 'insert-above' && !isNaN(idx)) { closeOverlay('block-actions-overlay'); showPicker(idx - 1); }
+  else if (action === 'insert-below' && !isNaN(idx)) { closeOverlay('block-actions-overlay'); showPicker(idx); }
+  else if (action === 'add-block') showPicker(!isNaN(idx) ? idx : blocks.length - 1);
+});
+
+$('#page-list').addEventListener('click', function(e) {
+  var t = e.target.closest('[data-action="open-page"]');
+  if (t) openPage(t.getAttribute('data-slug'));
+});
+
+$('#page-list').addEventListener('input', function(e) {
+  if (e.target.id === 'search-input') {
+    searchQuery = e.target.value;
+    renderPages();
+  }
+});
+
+$('#picker-overlay').addEventListener('click', function(e) {
+  if (e.target.id === 'picker-overlay' || e.target.id === 'picker-close') {
+    closeOverlay('picker-overlay');
+  }
+});
+$('#picker-body').addEventListener('click', function(e) {
+  var t = e.target.closest('[data-action="pick-type"]');
+  if (t) pickType(t.getAttribute('data-type'));
+});
+
+$('#block-actions-overlay').addEventListener('click', function(e) {
+  if (e.target.id === 'block-actions-overlay' || e.target.id === 'block-actions-close') {
+    closeOverlay('block-actions-overlay');
+    return;
+  }
+  var btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  var action = btn.getAttribute('data-action');
+  var idx = parseInt(btn.getAttribute('data-idx'));
+  e.preventDefault();
+  if (action === 'edit-block' && !isNaN(idx)) { closeOverlay('block-actions-overlay'); openEditor(idx); }
+  else if (action === 'del' && !isNaN(idx)) { closeOverlay('block-actions-overlay'); deleteBlock(idx); }
+  else if (action === 'up' && !isNaN(idx)) { moveBlock(idx, -1); showBlockActions(idx - 1); }
+  else if (action === 'down' && !isNaN(idx)) { moveBlock(idx, 1); showBlockActions(idx + 1); }
+  else if (action === 'insert-above' && !isNaN(idx)) { closeOverlay('block-actions-overlay'); showPicker(idx - 1); }
+  else if (action === 'insert-below' && !isNaN(idx)) { closeOverlay('block-actions-overlay'); showPicker(idx); }
+});
+
+$('#editor-overlay').addEventListener('click', function(e) {
+  if (e.target.id === 'editor-overlay' || e.target.id === 'editor-close' || e.target.id === 'editor-cancel') {
+    closeOverlay('editor-overlay');
+  }
+});
+$('#editor-save').addEventListener('click', saveEditor);
+
+$('#confirm-no').addEventListener('click', function() {
+  var cb = document.getElementById('confirm-overlay')._callback;
+  if (cb) cb(false);
+});
+$('#confirm-yes').addEventListener('click', function() {
+  var cb = document.getElementById('confirm-overlay')._callback;
+  if (cb) cb(true);
+});
+$('#confirm-overlay').addEventListener('click', function(e) {
+  if (e.target.id === 'confirm-overlay') {
+    var cb = e.target._callback;
+    if (cb) cb(false);
+  }
+});
+
+$('#save-cancel').addEventListener('click', function() {
+  var cb = document.getElementById('save-overlay')._callback;
+  if (cb) cb(null);
+});
+$('#save-confirm').addEventListener('click', function() {
+  var cb = document.getElementById('save-overlay')._callback;
+  if (cb) cb(document.getElementById('save-reason').value.trim());
+});
+$('#save-overlay').addEventListener('click', function(e) {
+  if (e.target.id === 'save-overlay') {
+    var cb = e.target._callback;
+    if (cb) cb(null);
+  }
+});
+
+// --- JSON EDITOR MODE LOGIC ---
+
+function initAceEditor() {
+  if (aceEditor || !window.ace) return;
+  ace.config.set('basePath', 'https://cdn.jsdelivr.net/npm/ace-builds@1.32.7/src-min-noconflict/');
+  aceEditor = ace.edit("json-editor-container");
+  aceEditor.setTheme("ace/theme/tomorrow_night_eighties");
+  aceEditor.session.setMode("ace/mode/json");
+  aceEditor.setOptions({
+    fontSize: "13px",
+    showPrintMargin: false,
+    showGutter: true,
+    highlightActiveLine: true,
+    wrap: true,
+    tabSize: 2
+  });
+  aceEditor.on('change', function() {
+    localStorage.setItem('wiki_json_draft_' + currentSlug, aceEditor.getValue());
+  });
+}
+
+function toggleJsonMode() {
+  if (!jsonMode) {
+    // Switch TO JSON Mode
+    if (editMode) toggleEdit(); // disable visual edit mode if active
+    jsonMode = true;
+    $('#block-list').style.display = 'none';
+    $('#json-editor-view').style.display = 'flex';
+    $('#btn-edit').style.display = 'none';
+    $('#btn-edit-json').textContent = 'Visual';
+    $('#btn-edit-json').style.color = '#fff';
+    $('#btn-add').style.display = 'none';
+    $('#btn-save').style.display = '';
+    
+    initAceEditor();
+    if (aceEditor) {
+      originalJsonBlocks = JSON.parse(JSON.stringify(blocks));
+      var draft = localStorage.getItem('wiki_json_draft_' + currentSlug);
+      if (draft) {
+        aceEditor.setValue(draft, -1);
+        toast('Restored unsaved draft', 'success');
+      } else {
+        aceEditor.setValue(JSON.stringify(blocks, null, 2), -1);
+      }
+      setTimeout(() => aceEditor.resize(), 100);
+    }
+  } else {
+    // Switch TO Visual Mode
+    jsonMode = false;
+    $('#json-editor-view').style.display = 'none';
+    $('#block-list').style.display = 'block';
+    $('#btn-edit-json').textContent = '{}';
+    $('#btn-edit-json').style.color = 'var(--accent)';
+    $('#btn-edit').style.display = '';
+    $('#btn-save').style.display = 'none';
+    renderBlocks();
+  }
+}
+
+function getEditorJson() {
+  try {
+    return JSON.parse(aceEditor.getValue());
+  } catch(e) {
+    return null;
+  }
+}
+
+function validateJsonContent(showToast) {
+  var data = getEditorJson();
+  if (!data) {
+    if (showToast) toast('Invalid JSON syntax', 'error');
+    return false;
+  }
+  if (!Array.isArray(data)) {
+    if (showToast) toast('JSON must be an array of blocks', 'error');
+    return false;
+  }
+  
+  var mediaMissing = [];
+  
+  // Basic Schema Validation
+  for (var i = 0; i < data.length; i++) {
+    var blk = data[i];
+    if (!blk.id) return toastErr('Block at index ' + i + ' is missing "id"', showToast);
+    if (!blk.type) return toastErr('Block ' + blk.id + ' is missing "type"', showToast);
+    
+    // Media scan
+    if (blk.type === 'image' || blk.type === 'video') {
+      if (!blk.data || !blk.data.url) {
+        mediaMissing.push(blk);
+      }
+    }
+    if (blk.type === 'gallery' && blk.data && Array.isArray(blk.data.images)) {
+      blk.data.images.forEach((img, idx) => {
+        if (!img.url) mediaMissing.push({ id: blk.id + '-img-' + idx, parentId: blk.id, type: 'gallery-image', index: idx });
+      });
+    }
+  }
+  
+  var mediaSec = document.getElementById('json-media-section');
+  var mediaList = document.getElementById('json-media-list');
+  if (mediaMissing.length > 0) {
+    mediaSec.style.display = 'block';
+    var h = '';
+    mediaMissing.forEach(m => {
+      var title = m.parentId ? 'Gallery Image ' + (m.index + 1) + ' (Block ' + m.parentId + ')' : (m.type === 'video' ? 'Video' : 'Image') + ' Block ' + m.id;
+      h += '<div class="media-upload-item">';
+      h += '<div class="media-upload-info"><div class="media-upload-title">' + esc(title) + '</div><div class="media-upload-status">Missing media URL</div></div>';
+      h += '<label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">Upload<input type="file" style="display:none;" accept="image/*,video/*" onchange="handleJsonMediaUpload(event, \'' + m.id + '\', \'' + (m.parentId || '') + '\', ' + (m.index !== undefined ? m.index : -1) + ')"></label>';
+      h += '</div>';
+    });
+    mediaList.innerHTML = h;
+    if (showToast) toast('Missing media assets found', 'error');
+    return false;
+  } else {
+    mediaSec.style.display = 'none';
+  }
+
+  if (showToast) toast('JSON is valid', 'success');
+  return true;
+}
+
+function toastErr(msg, show) {
+  if (show) toast(msg, 'error');
+  return false;
+}
+
+window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
+  var file = e.target.files[0];
+  if (!file) return;
+  var btn = e.target.parentElement;
+  btn.textContent = 'Uploading...';
+  
+  var formData = new FormData();
+  formData.append('file', file);
+  
+  try {
+    var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData });
+    var data = await res.json();
+    if (data.error) throw new Error(data.error);
+    
+    // Auto-inject URL into JSON editor
+    var editorData = getEditorJson();
+    if (!editorData) throw new Error('JSON became invalid during upload');
+    
+    if (parentId) {
+      var p = editorData.find(b => b.id === parentId);
+      if (p && p.data && p.data.images && p.data.images[index]) p.data.images[index].url = data.url;
+    } else {
+      var b = editorData.find(b => b.id === blockId);
+      if (b) {
+        if (!b.data) b.data = {};
+        b.data.url = data.url;
+      }
+    }
+    
+    aceEditor.setValue(JSON.stringify(editorData, null, 2), -1);
+    toast('Media uploaded and linked', 'success');
+    validateJsonContent(false); // Re-run validation to hide media item
+  } catch(err) {
+    toast('Upload failed: ' + err.message, 'error');
+    btn.textContent = 'Upload';
+  }
+};
+
+$('#json-btn-format').addEventListener('click', function() {
+  var data = getEditorJson();
+  if (data) {
+    aceEditor.setValue(JSON.stringify(data, null, 2), -1);
+    toast('Formatted successfully', 'success');
+  } else {
+    toast('Cannot format invalid JSON', 'error');
+  }
+});
+
+$('#json-btn-validate').addEventListener('click', function() {
+  validateJsonContent(true);
+});
+
+$('#json-btn-reset').addEventListener('click', function() {
+  if (!confirm('Discard all changes and reset to original page?')) return;
+  aceEditor.setValue(JSON.stringify(originalJsonBlocks, null, 2), -1);
+  localStorage.removeItem('wiki_json_draft_' + currentSlug);
+  toast('Reset to original', 'success');
+});
+
+$('#json-btn-download').addEventListener('click', function() {
+  var val = aceEditor.getValue();
+  var blob = new Blob([val], {type: "application/json"});
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = currentSlug + "-blocks.json";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+
+$('#json-upload').addEventListener('change', function(e) {
+  var file = e.target.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(evt) {
+    try {
+      var d = JSON.parse(evt.target.result);
+      if (!Array.isArray(d)) throw new Error('Must be a block array');
+      aceEditor.setValue(JSON.stringify(d, null, 2), -1);
+      toast('File uploaded', 'success');
+    } catch(err) {
+      toast('Upload failed: ' + err.message, 'error');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+
+// Diff generation
+function showDiffOverlay() {
+  var newBlocks = getEditorJson();
+  if (!newBlocks) return;
+  
+  var add = 0, mod = 0, del = 0;
+  var h = '';
+  
+  // Very simplistic diff for now
+  var oldMap = {}; originalJsonBlocks.forEach(b => oldMap[b.id] = b);
+  var newMap = {}; newBlocks.forEach(b => newMap[b.id] = b);
+  
+  newBlocks.forEach(nb => {
+    var ob = oldMap[nb.id];
+    if (!ob) {
+      add++;
+      h += '<div class="diff-item"><div class="diff-badge add">ADD</div><div class="diff-details"><strong>' + esc(nb.type) + '</strong>New block added</div></div>';
+    } else if (JSON.stringify(ob) !== JSON.stringify(nb)) {
+      mod++;
+      h += '<div class="diff-item"><div class="diff-badge mod">MOD</div><div class="diff-details"><strong>' + esc(nb.type) + '</strong>Block contents modified</div></div>';
+    }
+  });
+  originalJsonBlocks.forEach(ob => {
+    if (!newMap[ob.id]) {
+      del++;
+      h += '<div class="diff-item"><div class="diff-badge del">DEL</div><div class="diff-details"><strong>' + esc(ob.type) + '</strong>Block deleted</div></div>';
+    }
+  });
+  
+  if (add === 0 && mod === 0 && del === 0 && originalJsonBlocks.length === newBlocks.length) {
+    toast('No changes detected', 'success');
+    return;
+  }
+  
+  var sum = '<div style="display:flex;gap:15px;">';
+  sum += '<div class="diff-stat added">+ ' + add + ' Added</div>';
+  sum += '<div class="diff-stat modified">~ ' + mod + ' Modified</div>';
+  sum += '<div class="diff-stat deleted">- ' + del + ' Deleted</div>';
+  sum += '</div>';
+  
+  $('#json-diff-summary').innerHTML = sum;
+  $('#json-diff-list').innerHTML = h;
+  
+  openOverlay('json-diff-overlay');
+}
+
+$('#json-diff-cancel').addEventListener('click', function() { closeOverlay('json-diff-overlay'); });
+$('#json-diff-close').addEventListener('click', function() { closeOverlay('json-diff-overlay'); });
+
+$('#json-diff-submit').addEventListener('click', function() {
+  var newBlocks = getEditorJson();
+  if (!newBlocks) return;
+  blocks = newBlocks; // update active state
+  closeOverlay('json-diff-overlay');
+  finishSave('Bulk JSON edit applied');
+  localStorage.removeItem('wiki_json_draft_' + currentSlug);
+});
+
+loadPages();

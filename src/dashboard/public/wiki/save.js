@@ -1,0 +1,51 @@
+import { getActiveWikiPage, getActiveWikiBlocks } from './state.js';
+import { api, toast } from './context.js';
+import { wikiExitEditMode } from './editor.js';
+import { clearDraft } from './editor/auto-save.js';
+
+window.wikiSaveBlocks = function() {
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay wiki-overlay';
+  overlay.id = 'wiki-save-overlay';
+  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:400px;"><div class="wiki-edit-modal-header"><h3>Submit Changes</h3><button class="btn btn-secondary btn-sm" onclick="document.getElementById(\'wiki-save-overlay\').remove()">\u2715</button></div><div class="wiki-edit-modal-body wiki-ed-fields"><label>Describe your changes (required)<textarea id="wiki-save-reason" class="wiki-input wiki-textarea" rows="3" placeholder="e.g. Added section on GvG builds"></textarea></label></div><div class="wiki-edit-modal-footer"><button class="btn btn-secondary" onclick="document.getElementById(\'wiki-save-overlay\').remove()">Cancel</button><button class="btn btn-primary" onclick="wikiExecuteSaveBlocks()">Submit</button></div></div>';
+  document.body.appendChild(overlay);
+};
+
+window.wikiExecuteSaveBlocks = async function() {
+  const reasonInput = document.getElementById('wiki-save-reason');
+  if (!reasonInput) return;
+  var reason = reasonInput.value;
+  if (!reason || !reason.trim()) { toast('Change reason is required.', 'error'); return; }
+
+  const page = getActiveWikiPage();
+  const blocks = getActiveWikiBlocks();
+
+  var latestPage = await api('/api/wiki/pages/' + page.slug);
+  if (latestPage && latestPage.version !== page.version) {
+    var proceed = confirm(
+      'This page has been updated by someone else since you started editing.\n\n' +
+      'Their version: v' + latestPage.version + '\n' +
+      'Your base version: v' + page.version + '\n\n' +
+      'Continue submitting your changes?'
+    );
+    if (!proceed) return;
+  }
+
+  const res = await api('/api/wiki/pages/' + page.id + '/edit-request', {
+    method: 'POST',
+    body: JSON.stringify({
+      new_content_blocks: blocks,
+      new_content: JSON.stringify(blocks),
+      reason: reason.trim()
+    })
+  });
+
+  if (res?.success) {
+    document.getElementById('wiki-save-overlay')?.remove();
+    toast('Edit submitted for review!', 'success');
+    clearDraft(page.id);
+    wikiExitEditMode();
+  } else {
+    toast(res?.error || 'Failed to submit edit', 'error');
+  }
+};

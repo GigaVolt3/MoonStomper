@@ -1,0 +1,231 @@
+import { initContext } from './context.js';
+import { $ } from './context.js';
+import { api, toast } from './context.js';
+import { getState } from './context.js';
+import { wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiJsArg, wikiAvatarColor, wikiAvatarInitials } from './helpers.js';
+import { wikiCategoryIcon } from './hub.js';
+import { toggleTheme, getTheme } from './theme.js';
+import { getCachedCategories, setCachedCategories } from './state.js';
+
+import './blocks/heading.js';
+import './blocks/text.js';
+import './blocks/markdown.js';
+import './blocks/image.js';
+import './blocks/video.js';
+import './blocks/table.js';
+import './blocks/skill-card.js';
+import './blocks/build-card.js';
+import './blocks/warning.js';
+import './blocks/patch-note.js';
+import './blocks/tabs.js';
+import './blocks/accordion.js';
+import './blocks/quote.js';
+import './blocks/divider.js';
+import './blocks/gallery.js';
+import './blocks/progress.js';
+import './blocks/stat-card.js';
+import './blocks/gear-card.js';
+import './blocks/pros-cons.js';
+import './blocks/columns.js';
+import './blocks/callout.js';
+import './blocks/code-block.js';
+import './blocks/checklist.js';
+import './blocks/container.js';
+import './blocks/card.js';
+import './blocks/spacer.js';
+import './blocks/button.js';
+import './blocks/embed.js';
+import './blocks/spoiler.js';
+import './blocks/timeline.js';
+import './blocks/hero.js';
+
+import { wikiRenderBlocks } from './render.js';
+import { registry } from './blocks/registry.js';
+import { wikiGetTemplate } from './templates.js';
+import { wikiRenderHub } from './hub.js';
+
+import './media-library.js';
+import './editor.js?v=2';
+import './comments.js';
+import './reactions.js';
+import './create.js';
+import './save.js';
+import './history.js';
+import './lock.js';
+import './search.js';
+import './theme.js';
+import './bookmarks.js';
+import './related.js';
+import './content-sync.js';
+import './migrate-content.js';
+import './version-timeline.js';
+import { renderWikiAdmin } from './admin.js';
+import { wikiLoadPageContent, wikiLoadNavPage } from './page-loader.js';
+import { getActiveWikiPage, setActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiUserRole, setWikiUserRole } from './state.js';
+
+export async function renderWiki() {
+  const container = $('page-content');
+  container.innerHTML = '<div class="wiki-shell"><aside class="wiki-left-sidebar" id="wiki-left-sidebar"><div class="wiki-search-wrap"><svg class="search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" id="wiki-search" placeholder="Search guides..." aria-label="Search wiki pages" role="searchbox" autocomplete="off"></div><div class="wiki-nav-actions">' + (getState().user ? '<button class="btn btn-primary btn-sm wiki-create-btn" onclick="wikiShowCreateForm()">+ New Page</button>' : '') + '<button class="btn btn-secondary btn-sm" onclick="wikiShowSearch()"><svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:3px;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>Search</button></div><div class="wiki-nav-scroll" id="wiki-nav"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div><div style="padding:8px 12px;border-top:1px solid var(--border-color,#333);margin-top:8px;"><button class="wiki-theme-toggle" id="wiki-theme-toggle" onclick="wikiToggleTheme()"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg> <span id="wiki-theme-label">' + (getTheme() === 'light' ? 'Dark Mode' : 'Light Mode') + '</span></button></div></aside><div class="wiki-nav-overlay" id="wiki-nav-overlay"></div><main class="wiki-content-area"><div class="wiki-mobile-bar"><button class="wiki-mobile-bar-btn" id="wiki-nav-toggle"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg> Wiki</button></div><div class="wiki-content-scroll" id="wiki-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading wiki...</div></div></main><aside class="wiki-toc-sidebar" id="wiki-toc"><div class="wiki-toc-header">On This Page</div><div class="wiki-toc-list" id="wiki-toc-list"><p style="padding:8px;font-size:0.78rem;color:var(--text-muted);">Select a page.</p></div></aside></div>';
+
+  var cachedCategories = getCachedCategories();
+  const [pages, categories] = await Promise.all([
+    api('/api/wiki/pages'),
+    cachedCategories ? Promise.resolve(cachedCategories) : api('/api/wiki/categories')
+  ]);
+  if (!pages) return;
+  if (categories) setCachedCategories(categories);
+
+  var contentScroll = $('wiki-content');
+  contentScroll.innerHTML = wikiRenderHub(pages, categories || []);
+
+  var progressBar = document.createElement('div');
+  progressBar.id = 'wiki-reading-progress-bar';
+  progressBar.style.cssText = 'position:absolute;top:0;left:0;height:2px;width:0;background:var(--accent,#818cf8);z-index:50;transition:width 0.1s linear;';
+  contentScroll.style.position = 'relative';
+  contentScroll.appendChild(progressBar);
+  contentScroll.addEventListener('scroll', function() {
+    var max = contentScroll.scrollHeight - contentScroll.clientHeight;
+    progressBar.style.width = (max > 0 ? Math.min(contentScroll.scrollTop / max * 100, 100) : 0) + '%';
+  });
+
+  const nav = $('wiki-nav');
+  nav.innerHTML = '';
+  nav.setAttribute('role', 'tree');
+  nav.setAttribute('aria-label', 'Wiki pages navigation');
+
+  var allNavItems = [];
+
+  function buildNavItems(catName, catPages) {
+    var icon = wikiCategoryIcon(catName);
+    var catEl = document.createElement('div');
+    catEl.className = 'wiki-nav-category';
+    catEl.dataset.category = catName;
+    catEl.innerHTML = '<span class="wiki-nav-category-icon">' + icon + '</span>' + wikiEscape(catName) + '<span class="wiki-nav-collapse-icon">\u25bc</span>';
+    catEl.setAttribute('role', 'treeitem');
+    catEl.setAttribute('aria-label', catName + ' category');
+    nav.appendChild(catEl);
+    catEl.addEventListener('click', function(e) { if (window.innerWidth <= 768) return; this.classList.toggle('collapsed'); });
+    catPages.forEach(function(p) {
+      var btn = document.createElement('button');
+      btn.className = 'wiki-nav-item';
+      btn.dataset.slug = p.slug;
+      btn.dataset.title = p.title;
+      btn.dataset.type = p.page_type || 'standard';
+      btn.setAttribute('role', 'treeitem');
+      btn.setAttribute('aria-label', p.title + (p.status === 'draft' ? ' (draft)' : '') + (p.needs_update ? ' (needs update)' : '') + (p.locked ? ' (locked)' : ''));
+      btn.innerHTML = '<span class="nav-item-text">' + wikiEscape(p.title) + (p.status === 'draft' ? ' <span style="font-size:0.7em;opacity:0.7;">(Draft)</span>' : '') + '</span><span class="nav-item-indicator"></span>';
+      if (p.needs_update) btn.classList.add('needs-update');
+      if (p.locked) btn.classList.add('locked');
+      if (p.status === 'draft') btn.style.opacity = '0.6';
+      btn.title = p.title + (p.status === 'draft' ? ' \u2014 Draft' : '') + (p.needs_update ? ' \u2014 Needs Update' : '') + (p.locked ? ' \u2014 Locked' : '');
+      btn.onclick = function() { wikiLoadNavPage(p, btn); };
+      nav.appendChild(btn);
+      allNavItems.push({ el: btn, title: p.title.toLowerCase(), slug: p.slug });
+    });
+  }
+
+  var pinnedPages = pages.filter(function(p) { return p.is_pinned; });
+  if (pinnedPages.length > 0) {
+    buildNavItems('\uD83D\uDCCC Pinned', pinnedPages);
+  }
+
+  var unpinnedPages = pages.filter(function(p) { return !p.is_pinned; });
+
+  if (categories && categories.length) {
+    categories.forEach(function(cat) {
+      var catPages = unpinnedPages.filter(function(p) { return p.category === cat.name; });
+      if (!catPages.length) return;
+      buildNavItems(cat.name, catPages);
+    });
+  } else {
+    var seenCats = {};
+    unpinnedPages.forEach(function(p) {
+      var cat = p.category || 'General';
+      if (!seenCats[cat]) seenCats[cat] = [];
+      seenCats[cat].push(p);
+    });
+    Object.keys(seenCats).forEach(function(cat) {
+      buildNavItems(cat, seenCats[cat]);
+    });
+  }
+
+  var wikiSearchTimer;
+  $('wiki-search').addEventListener('input', function(e) {
+    clearTimeout(wikiSearchTimer);
+    wikiSearchTimer = setTimeout(function() {
+      var q = e.target.value.toLowerCase();
+      allNavItems.forEach(function(item) {
+        item.el.style.display = item.title.indexOf(q) >= 0 ? '' : 'none';
+      });
+    }, 200);
+  });
+
+  const wikiSidebar = document.getElementById('wiki-left-sidebar');
+  const wikiOverlay = document.getElementById('wiki-nav-overlay');
+  const wikiNavToggle = document.getElementById('wiki-nav-toggle');
+  const isNavOpen = function() { return wikiSidebar && wikiSidebar.classList.contains('wiki-nav-open'); };
+  const openWikiNav  = function() { wikiSidebar.classList.add('wiki-nav-open'); wikiOverlay.style.display = 'block'; };
+  const closeWikiNav = function() { wikiSidebar.classList.remove('wiki-nav-open'); wikiOverlay.style.display = 'none'; };
+  const toggleWikiNav = function() { if (isNavOpen()) closeWikiNav(); else openWikiNav(); };
+  if (wikiNavToggle) wikiNavToggle.addEventListener('click', toggleWikiNav);
+  if (wikiOverlay) wikiOverlay.addEventListener('click', closeWikiNav);
+  allNavItems.forEach(function(item) {
+    item.el.addEventListener('click', function() { if (window.innerWidth <= 768) closeWikiNav(); });
+  });
+
+  if (pages.length > 0) {
+    const hashParts = window.location.hash.split('?');
+    const hashParams = new URLSearchParams(hashParts[1] || '');
+    const targetSlug = hashParams.get('page');
+    let targetBtn = null;
+    if (targetSlug) {
+      targetBtn = nav.querySelector('.wiki-nav-item[data-slug="' + targetSlug + '"]');
+    }
+    if (targetBtn) {
+      targetBtn.click();
+    } else {
+      const firstBtn = nav.querySelector('.wiki-nav-item');
+      if (firstBtn) firstBtn.click();
+    }
+  }
+
+  window.removeEventListener('popstate', wikiPopState);
+  window.addEventListener('popstate', wikiPopState);
+}
+
+window.wikiFilterCategory = function(catName) {
+  document.querySelectorAll('.wiki-nav-item').forEach(function(item) {
+    item.style.display = '';
+  });
+  var catBtn = document.querySelector('.wiki-nav-category[data-category="' + catName + '"]');
+  if (catBtn) catBtn.scrollIntoView({ behavior: 'smooth' });
+};
+
+window.wikiHubNavigate = function(slug) {
+  var navItem = Array.from(document.querySelectorAll('.wiki-nav-item')).find(function(item) { return item.dataset.slug === slug; });
+  if (navItem) navItem.click();
+};
+
+window.renderWiki = renderWiki;
+
+function wikiPopState(e) {
+  const hashParts = window.location.hash.split('?');
+  const hashParams = new URLSearchParams(hashParts[1] || '');
+  const targetSlug = hashParams.get('page');
+  if (targetSlug) {
+    const targetBtn = document.querySelector('.wiki-nav-item[data-slug="' + targetSlug + '"]');
+    if (targetBtn) targetBtn.click();
+  }
+}
+
+window.wikiGoHome = function() {
+  renderWiki();
+};
+
+window.wikiToggleTheme = function() {
+  var next = toggleTheme();
+  var label = document.getElementById('wiki-theme-label');
+  if (label) label.textContent = next === 'light' ? 'Dark Mode' : 'Light Mode';
+};
+
+export { renderWikiAdmin };
