@@ -9,6 +9,7 @@ logs/
 *.corrupt.*
 *.tmp*
 *.tmp/
+doc for me/
 archive/
 src.zip
 MoonStomperTray.exe
