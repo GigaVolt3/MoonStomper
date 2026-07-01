@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { syncDatabases } from './database/turso.js';
-import { closeDb as closeMemoryDb } from './database/memoryDb.js';
+import { closeDb as closeMemoryDb, initMemoryDb } from './database/memoryDb.js';
 
 let closeRpgDb = null;
 try {
@@ -21,6 +21,9 @@ async function startWeb() {
   } catch (err) {
     console.error('❌ Failed to sync databases for Web Dashboard:', err);
   }
+
+  // Initialize memory database schemas (creates tables like guild_approval)
+  await initMemoryDb();
 
   try {
     const { startDashboardServer } = await import('./dashboard/server.js');
