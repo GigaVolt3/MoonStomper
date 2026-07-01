@@ -56,7 +56,18 @@ let flushChatInterval = null;
 try {
   rawDb = new Database(DB_PATH, dbOptions);
 } catch (e) {
-  if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+  const isLocalStateError = e.message.includes('local state is incorrect') || e.message.includes('InvalidLocalState') || (e.message.includes('db file exists') && e.message.includes('metadata file does not'));
+  if (isLocalStateError) {
+    console.warn('[SQLite] Stale local replica detected (metadata missing). Deleting local db file and retrying...');
+    try { fs.unlinkSync(DB_PATH); } catch (_) {}
+    try { fs.unlinkSync(DB_PATH + '-wal'); } catch (_) {}
+    try { fs.unlinkSync(DB_PATH + '-shm'); } catch (_) {}
+    try { fs.unlinkSync(DB_PATH + '-info'); } catch (_) {}
+    try { rawDb = new Database(DB_PATH, dbOptions); } catch (e2) {
+      console.error('[SQLite] Retry also failed after deleting stale replica:', e2.message);
+      throw e2;
+    }
+  } else if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('db file exists')) {
     console.error('CRITICAL DB CORRUPTION ON INIT. MOVING LOCAL MEMORY REPLICA...');
     const ts = Date.now();
     function safeMove(src, dest) {
@@ -130,7 +141,15 @@ export async function initMemoryDb() {
           fatalDbExit(1);
         }
         try { syncSleep(5000); } catch(_){}
-      } else if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+      } else if (e.message.includes('local state is incorrect') || (e.message.includes('db file exists') && e.message.includes('metadata file does not'))) {
+        console.warn('[SQLite] Stale local state during schema init. Deleting local db files and continuing...');
+        try { db.close(); } catch(_){}
+        try { fs.unlinkSync(DB_PATH); } catch (_) {}
+        try { fs.unlinkSync(DB_PATH + '-wal'); } catch (_) {}
+        try { fs.unlinkSync(DB_PATH + '-shm'); } catch (_) {}
+        try { fs.unlinkSync(DB_PATH + '-info'); } catch (_) {}
+        fatalDbExit(1);
+      } else if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema')) {
         console.error('CRITICAL DB CORRUPTION DETECTED. MOVING LOCAL MEMORY REPLICA...');
         try { db.close(); } catch(err){}
 
