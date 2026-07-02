@@ -5,7 +5,7 @@ export const data = new SlashCommandBuilder()
   .setName('help')
   .setDescription('View all MoonStomper bot commands you have access to');
 
-const OWNER_ID = '533451328014385182';
+const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
 
 function isLeaderOrAdmin(member, memberPermissions) {
   if (!member) return false;

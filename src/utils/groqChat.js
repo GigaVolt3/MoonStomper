@@ -786,6 +786,8 @@ async function runSpeculativeExecution(combinedMessages, modelChain, estimatedIn
     ]);
     if (winner.source === 'smart') {
       fastController.abort();
+    } else {
+      smartController.abort();
     }
     return winner;
   } catch (err) {

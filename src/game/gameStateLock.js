@@ -4,10 +4,14 @@ const actionLocks = new Map(); // userId -> { locked: boolean, expiresAt: number
 const EXPIRY_CLEANUP_INTERVAL = 10 * 60 * 1000; // 10 minutes
 let cleanupTimer = setInterval(() => {
   const now = Date.now();
+  const expired = [];
   for (const [userId, lock] of actionLocks) {
     if (lock.expiresAt <= now) {
-      actionLocks.delete(userId);
+      expired.push(userId);
     }
+  }
+  for (const userId of expired) {
+    actionLocks.delete(userId);
   }
 }, EXPIRY_CLEANUP_INTERVAL);
 

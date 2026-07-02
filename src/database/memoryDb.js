@@ -187,6 +187,7 @@ export async function initMemoryDb() {
 
 // Enable performance optimizations
 rawDb.pragma('busy_timeout = 5000');
+rawDb.pragma('foreign_keys = ON');
 
 export let db = rawDb;
 

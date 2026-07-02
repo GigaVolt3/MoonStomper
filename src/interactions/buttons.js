@@ -543,7 +543,7 @@ export async function handleButton(interaction) {
     const guildId = parts[3];
     const channelId = parts[4];
 
-    const OWNER_ID = '533451328014385182';
+    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', ephemeral: true });
     }
@@ -584,7 +584,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId.startsWith('btn_manage_status_')) {
-    const OWNER_ID = '533451328014385182';
+    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', ephemeral: true });
     }
@@ -623,7 +623,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId.startsWith('btn_manage_toggle_')) {
-    const OWNER_ID = '533451328014385182';
+    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', ephemeral: true });
     }
@@ -655,7 +655,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId === 'btn_manage_back') {
-    const OWNER_ID = '533451328014385182';
+    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', ephemeral: true });
     }
@@ -828,7 +828,7 @@ export async function handleButton(interaction) {
     const originalMsgId = parts[2];
     const originalUserId = parts[3];
 
-    const OWNER_ID = '533451328014385182';
+    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
     if (interaction.user.id !== originalUserId && interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Only the user who asked this question (or the bot owner) can regenerate the response.', ephemeral: true });
     }

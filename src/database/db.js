@@ -48,8 +48,11 @@ export function stopWelcomeDmCacheCleanup() {
   }
 }
 
-// Auto-start cleanup
-startWelcomeDmCacheCleanup();
+let _welcomeDmCacheStarted = false;
+if (!_welcomeDmCacheStarted) {
+  _welcomeDmCacheStarted = true;
+  startWelcomeDmCacheCleanup();
+}
 
 // Default Database Profile Structure
 export function getDefaultProfile(userId) {
@@ -338,8 +341,11 @@ export function getIgnsByQuery(queryStr, limit = 25) {
   return stmt.all(`%${cleanQuery}%`, limit);
 }
 
+const PROTO_BLOCKLIST = new Set(['__proto__', 'constructor', 'prototype']);
+
 function deepMerge(target, source) {
   for (const [key, value] of Object.entries(source)) {
+    if (PROTO_BLOCKLIST.has(key)) continue;
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       if (!target[key] || typeof target[key] !== 'object' || Array.isArray(target[key])) {
         target[key] = {};

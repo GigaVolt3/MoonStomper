@@ -126,9 +126,10 @@ export async function getStoryPayload(userId) {
       const __filename = fileURLToPath(import.meta.url);
       const __dirname = path.dirname(__filename);
       
-      const localPath = path.join(__dirname, '..', '..', 'dashboard', 'public', currentNode.image_url);
-      if (fs.existsSync(localPath)) {
-        files.push(new AttachmentBuilder(localPath, { name: 'scene.png' }));
+      const resolvedPath = path.resolve(__dirname, '..', '..', 'dashboard', 'public', currentNode.image_url);
+      const basePath = path.resolve(__dirname, '..', '..', 'dashboard', 'public');
+      if (resolvedPath.startsWith(basePath) && fs.existsSync(resolvedPath)) {
+        files.push(new AttachmentBuilder(resolvedPath, { name: 'scene.png' }));
         embedImageUrl = 'attachment://scene.png';
       } else {
         embedImageUrl = (process.env.DASHBOARD_URL || 'http://localhost:3000') + currentNode.image_url;

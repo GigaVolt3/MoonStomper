@@ -5,6 +5,7 @@
  */
 
 const commandQueue = [];
+const MAX_QUEUE_SIZE = 1000;
 let isProcessing = false;
 
 /**
@@ -13,6 +14,10 @@ let isProcessing = false;
  * @param {Function} onError An error callback if the task fails.
  */
 export function enqueueCommand(taskFn, onError) {
+  if (commandQueue.length >= MAX_QUEUE_SIZE) {
+    console.warn(`[CommandQueue] Queue full (${MAX_QUEUE_SIZE}), dropping command`);
+    return;
+  }
   commandQueue.push({ taskFn, onError });
   
   if (!isProcessing) {

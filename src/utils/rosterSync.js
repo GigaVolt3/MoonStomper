@@ -81,7 +81,11 @@ export function enqueueGuildTask(guildId, task) {
         })
         .finally(() => clearTimeout(timeoutId));
     })
-    .finally(() => syncQueues.delete(guildId));
+    .finally(() => {
+      if (syncQueues.get(guildId) === promise) {
+        syncQueues.delete(guildId);
+      }
+    });
 
   syncQueues.set(guildId, promise);
   return promise;

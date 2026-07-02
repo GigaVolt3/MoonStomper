@@ -138,13 +138,13 @@ async function renderUserProfile() {
               <div class="wuxia-player-title">WANDERER REGISTER</div>
               <div class="wuxia-username">@${u.username}</div>
               <div class="wuxia-ign-row">
-                <span class="wuxia-ign">${prof.game_username ? prof.game_username : 'Unregistered IGN'}</span>
+                <span class="wuxia-ign">${escHtml(prof.game_username) || 'Unregistered IGN'}</span>
                 <button id="open-edit-profile-btn" class="wuxia-edit-icon" title="Edit IGN and Bio"><i data-lucide="edit-2" style="width:14px;height:14px"></i></button>
               </div>
             </div>
           </div>
           <div class="wuxia-sect-meta">
-            <div class="wuxia-sect-title">${prof.sect && prof.sect !== 'None' ? prof.sect : 'Sectless Wanderer'}</div>
+            <div class="wuxia-sect-title">${prof.sect && prof.sect !== 'None' ? escHtml(prof.sect) : 'Sectless Wanderer'}</div>
             <div class="wuxia-realm-badge tier-bg-${highestTier}">${realmName} (Tier ${highestTier})</div>
             <div class="wuxia-status-badges">
               ${vac.on_vacation ? '<span class="wuxia-badge vacation">🏖️ Vacation</span>' : ''}
@@ -162,7 +162,7 @@ async function renderUserProfile() {
             <div class="wuxia-section-title"><i data-lucide="book-open" style="width:18px;height:18px;vertical-align:middle;margin-right:6px"></i> Biography & Creed</div>
             <div class="wuxia-bio-box">
               <span class="quote-mark open">“</span>
-              <p class="wuxia-bio-text">${prof.bio || 'This wanderer has not written a creed yet.'}</p>
+              <p class="wuxia-bio-text">${escHtml(prof.bio) || 'This wanderer has not written a creed yet.'}</p>
               <span class="quote-mark close">”</span>
             </div>
           </div>

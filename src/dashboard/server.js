@@ -10,7 +10,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import os from 'os';
-import { exec, execFile } from 'child_process';
+import { execFile } from 'child_process';
 import pm2 from 'pm2';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
@@ -326,17 +326,7 @@ export function startDashboardServer(clientInstanceParam) {
   clientInstance = clientInstanceParam;
   const app = express();
   
-  if (process.env.DEV_MODE === 'true') {
-    import('./devBypass.js').then(module => {
-      module.setupDevBypass(app, JWT_SECRET, OWNER_ID);
-      logger.warn('[Security Warning] DEV_MODE bypass is active!');
-    }).catch(err => {
-      logger.error('DEV_MODE is true, but devBypass.js was not found.', err);
-      app.get('/api/dev/status', (req, res) => res.json({ devMode: false }));
-    });
-  } else {
-    app.get('/api/dev/status', (req, res) => res.json({ devMode: false }));
-  }
+  app.get('/api/dev/status', (req, res) => res.json({ devMode: false }));
   
   // Required when running behind a reverse proxy (like on Wispbyte/Pterodactyl)
   // otherwise express-rate-limit throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR
@@ -348,21 +338,19 @@ export function startDashboardServer(clientInstanceParam) {
   app.use((req, res, next) => {
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
-      "style-src 'self' https://fonts.googleapis.com",
-      "img-src 'self' https://cdn.discordapp.com data: blob:",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' https://cdn.discordapp.com data:",
       "font-src 'self' https://fonts.gstatic.com",
       "connect-src 'self' wss: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
       "frame-ancestors 'none'"
     ].join('; '));
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (process.env.NODE_ENV === 'production') {
-      res.setHeader('X-XSS-Protection', '1; mode=block');
-    }
     next();
   });
 
@@ -3118,19 +3106,31 @@ a:hover{background:#2ea043}
 
   // ── System Stats (owner only, disallowed in production) ───────────────────
 
+  const ALLOWED_COMMANDS = {
+    pm2:   { cmd: 'pm2',   args: args => args },
+    node:  { cmd: 'node',  args: args => args },
+    npm:   { cmd: 'npm',   args: args => args },
+    git:   { cmd: 'git',   args: args => args },
+    ls:    { cmd: 'ls',    args: _ => [] },
+    ps:    { cmd: 'ps',    args: _ => [] },
+    cat:   { cmd: 'cat',   args: args => args },
+    echo:  { cmd: 'echo',  args: args => args },
+    whoami:{ cmd: 'whoami',args: _ => [] }
+  };
+
   app.post('/api/owner/console/exec', requireAuth, requireOwner, (req, res) => {
     if (process.env.NODE_ENV === 'production') {
       return res.status(403).json({ error: 'Command execution is disabled in production.' });
     }
     const { command } = req.body;
-    if (!command) return res.status(400).json({ error: 'Command required' });
-    // Only allow a predefined set of safe commands
-    const ALLOWED_PREFIXES = ['pm2', 'node', 'npm', 'git', 'ls', 'ps', 'cat', 'echo', 'whoami'];
-    const cmdPrefix = command.split(' ')[0];
-    if (!ALLOWED_PREFIXES.includes(cmdPrefix)) {
+    if (!command || typeof command !== 'string') return res.status(400).json({ error: 'Command required' });
+    const parts = command.trim().split(/\s+/);
+    const cmdPrefix = parts[0];
+    const allowed = ALLOWED_COMMANDS[cmdPrefix];
+    if (!allowed) {
       return res.status(403).json({ error: `Command '${cmdPrefix}' is not in the allowed list.` });
     }
-    exec(command, { timeout: 30000, cwd: process.cwd(), windowsHide: true }, (error, stdout, stderr) => {
+    execFile(allowed.cmd, allowed.args(parts.slice(1)), { timeout: 30000, cwd: process.cwd(), windowsHide: true }, (error, stdout, stderr) => {
       res.json({ 
         success: true, 
         stdout: stdout ? stdout.trim() : '', 

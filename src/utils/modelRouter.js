@@ -271,6 +271,10 @@ export function selectBestKey(keysPool, purpose = 'main', excludeIds = new Set()
   });
 
   scored.sort((a, b) => a.score - b.score);
+  if (!scored[0]) {
+    console.warn(`⚠️ [Key Select] No valid keys available for purpose="${purpose}" (pool=${keysPool?.length ?? 0}, after exclude=${available.length})`);
+    return null;
+  }
   const best = scored[0].keyObj;
   keyLastUsedMs.set(best.id, Date.now());
   console.log(`🔑 [Key Select] Purpose="${purpose}" → key from ${best.owner} (${best.id}) | score=${scored[0].score.toFixed(2)}`);

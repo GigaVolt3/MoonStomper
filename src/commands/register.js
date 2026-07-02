@@ -40,7 +40,7 @@ export async function execute(interaction) {
   saveGuildApproval(guildId, guildName, 'pending', null, approval.modules || { game: true, nameplate: true, ai: true });
 
   // Send request to bot owner: 533451328014385182
-  const OWNER_ID = '533451328014385182';
+  const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
   try {
     const ownerUser = await interaction.client.users.fetch(OWNER_ID).catch(() => null);
     if (!ownerUser) {

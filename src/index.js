@@ -23,7 +23,7 @@ import { startBackgroundThinkingScheduler, stopBackgroundThinkingScheduler } fro
 import { scheduleAFKMaintenance, stopAFKMaintenance } from './utils/maintenance.js';
 import { stopLockCleanup } from './game/gameStateLock.js';
 import { stopRaidCleanup } from './game/raid/raidEngine.js';
-import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths } from './database/db.js';
+import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWelcomeDmCacheCleanup } from './database/db.js';
 import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
 
@@ -35,7 +35,7 @@ try {
 } catch (err) {
   console.log('ℹ️ [Game Plugin] Game database module not found. Skipping closeDb initialization.');
 }
-import { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback } from './utils/syncManager.js';
+import { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager } from './utils/syncManager.js';
 
 // Import newly refactored event handlers
 import { handleMessageCreate } from './events/messageCreate.js';
@@ -93,6 +93,8 @@ client.on('interactionCreate', async (interaction) => {
 registerGuildEvents(client);
 
 let schedulersStarted = false;
+let heartbeatInterval = null;
+let dailySyncInterval = null;
 
 async function activateBot(c) {
   if (schedulersStarted) {
@@ -188,19 +190,20 @@ client.once('clientReady', async (c) => {
   // ── Feature H: 30-minute periodic sync heartbeat ─────────────────────
   // Ensures channels stay up-to-date even when no interactions happen
   const SYNC_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
-  setInterval(async () => {
+  heartbeatInterval = setInterval(async () => {
     if (!isBotActive()) return;
     console.log('🔄 [Heartbeat] Running 30-minute sync sweep...');
     for (const [guildId, guild] of c.guilds.cache) {
       await syncActiveMemberThreads(guild).catch(err => {
         console.error(`❌ [Heartbeat] Error syncing guild ${guild.name}:`, err);
       });
+      await new Promise(resolve => setTimeout(resolve, 50));
     }
   }, SYNC_INTERVAL_MS);
 
   // ── Daily Automatic Turso Sync ─────────────────────────────────────
   const DAILY_SYNC_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
-  setInterval(async () => {
+  dailySyncInterval = setInterval(async () => {
     if (!isBotActive()) return;
     console.log('🔄 [Daily Sync] Running automatic 24-hour Turso database sync...');
     try {
@@ -227,6 +230,11 @@ async function handleShutdown(signal) {
   stopLockCleanup();
   stopRaidCleanup();
 
+  if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
+  if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
+  stopSyncManager();
+  stopWelcomeDmCacheCleanup();
+
   // Execute sync database backup on shutdown
   await executeShutdownBackup().catch(err => console.error("❌ Shutdown backup error:", err.message));
   
@@ -236,6 +244,8 @@ async function handleShutdown(signal) {
       setStatusChannelOffline(guild).catch(() => null);
     }
   } catch (err) {}
+
+  try { client.destroy(); } catch (e) {}
   
   try {
     const { closeClients } = await import('./database/turso.js');
@@ -264,7 +274,14 @@ process.on('unhandledRejection', (reason, promise) => {
 
 process.on('uncaughtException', (error) => {
   console.error('⚠️ Uncaught Exception:', error);
-  // Synchronous cleanup only — don't do async work (Discord API calls can hang)
+  if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
+  if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
+  stopSyncManager();
+  stopWelcomeDmCacheCleanup();
+  try { client.destroy(); } catch (_) {}
+  try {
+    import('./database/turso.js').then(m => m.closeClients()).catch(() => null);
+  } catch (_) {}
   try {
     closeMemoryDb();
     if (closeRpgDb) closeRpgDb();

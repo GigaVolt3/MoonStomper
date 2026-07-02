@@ -201,7 +201,7 @@ export async function handleSelect(interaction) {
   const selectedValue = interaction.values[0];
 
   if (customId === 'select_owner_manage_server') {
-    const OWNER_ID = '533451328014385182';
+    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', ephemeral: true });
     }
