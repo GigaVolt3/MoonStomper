@@ -108,7 +108,11 @@ scheduler.addPhase('DiscordClient', [
   },
 ], { concurrency: 1, delay: 0, dependsOn: ['Services'] });
 
-// ── Phase 4: Login Discord, wait for Ready ──────────────────────────────
+// ── Phase 4: Login Discord, register ready handler BEFORE login ─────────
+// The ready handler must be registered before client.login() or it will be missed.
+let heartbeatInterval = null;
+let dailySyncInterval = null;
+
 scheduler.addPhase('DiscordLogin', [
   async () => {
     const { handleMessageCreate } = await import('./events/messageCreate.js');
@@ -123,28 +127,12 @@ scheduler.addPhase('DiscordLogin', [
     });
     registerGuildEvents(client);
 
-    // Login
-    if (process.env.DISCORD_TOKEN && process.env.DISCORD_TOKEN !== "YOUR_DISCORD_BOT_TOKEN_HERE") {
-      await client.login(process.env.DISCORD_TOKEN);
-    } else {
-      console.warn("⚠️ DISCORD_TOKEN is missing or set to placeholder.");
-    }
-  },
-], { concurrency: 1, delay: 1000, dependsOn: ['DiscordClient'] });
-
-// ── Phase 5: Ready event → start dashboard, WebSocket ──────────────────
-let schedulersStarted = false;
-let heartbeatInterval = null;
-let dailySyncInterval = null;
-
-scheduler.addPhase('Dashboard', [
-  async () => {
-    // Register ready handler
+    // Register ready handler BEFORE login so it catches the event
     client.once('clientReady', async (c) => {
       setClient(c);
       console.log(`🤖 MoonStomper is online! Logged in as ${c.user.tag}`);
 
-      // Dashboard server
+      // Start dashboard server
       try {
         const { startDashboardServer } = await import('./dashboard/server.js');
         startDashboardServer(c);
@@ -153,32 +141,43 @@ scheduler.addPhase('Dashboard', [
       } catch (err) {
         console.error('❌ Failed to start dashboard server:', err.message);
       }
-    });
-  },
-], { concurrency: 1, delay: 2000, dependsOn: ['DiscordLogin'] });
 
-// ── Phase 6: Guild sync — LIGHTWEIGHT (no full member fetch / thread sync) ──
-// Heavy member iteration is deferred to after startup via scheduleDeferredGuildSync.
-scheduler.addPhase('GuildSync', [
-  async () => {
-    const { startSyncManager, registerActivationCallback, stopSyncManager } =
-      await import('./utils/syncManager.js');
-
-    registerActivationCallback(async (clientObj) => {
-      console.log('[SyncManager] Bot activated, starting background schedulers...');
+      // Register activation callback with sync manager
       try {
-        const { startBackgroundThinkingScheduler } = await import('./utils/backgroundThinking.js');
-        const { startBotDreamsScheduler } = await import('./utils/botDreams.js');
-        const { scheduleAFKMaintenance } = await import('./utils/maintenance.js');
-        startBackgroundThinkingScheduler(clientObj);
-        startBotDreamsScheduler(clientObj);
-        scheduleAFKMaintenance();
+        const { registerActivationCallback, startSyncManager } = await import('./utils/syncManager.js');
+        registerActivationCallback(async (clientObj) => {
+          console.log('[SyncManager] Bot activated, starting background schedulers...');
+          try {
+            const { startBackgroundThinkingScheduler } = await import('./utils/backgroundThinking.js');
+            const { startBotDreamsScheduler } = await import('./utils/botDreams.js');
+            const { scheduleAFKMaintenance } = await import('./utils/maintenance.js');
+            startBackgroundThinkingScheduler(clientObj);
+            startBotDreamsScheduler(clientObj);
+            scheduleAFKMaintenance();
+          } catch (err) {
+            console.error('[Activation] Failed to start schedulers:', err.message);
+          }
+        });
+        await startSyncManager(c);
       } catch (err) {
-        console.error('[Activation] Failed to start schedulers:', err.message);
+        console.error('❌ Failed to initialize sync manager:', err.message);
       }
     });
-    await startSyncManager(client);
 
+    // Login (this triggers clientReady on first connect)
+    if (process.env.DISCORD_TOKEN && process.env.DISCORD_TOKEN !== "YOUR_DISCORD_BOT_TOKEN_HERE") {
+      await client.login(process.env.DISCORD_TOKEN);
+    } else {
+      console.warn("⚠️ DISCORD_TOKEN is missing or set to placeholder.");
+    }
+  },
+], { concurrency: 1, delay: 1000, dependsOn: ['DiscordClient'] });
+
+// ── Phase 5: Guild sync — LIGHTWEIGHT (no full member fetch / thread sync) ──
+// Heavy member iteration is deferred to after startup via scheduleDeferredGuildSync.
+// The ready handler (Phase 4) already started syncManager + schedulers.
+scheduler.addPhase('GuildSync', [
+  async () => {
     const batchSize = resourceManager.getConfig().guildSync.batchSize;
     const guilds = [...client.guilds.cache.values()];
     console.log(`[Startup] Registering ${guilds.length} guild approvals (lightweight)...`);
@@ -198,42 +197,30 @@ scheduler.addPhase('GuildSync', [
       }
     }
 
-    // Deferred: heavy member sync runs after startup, one guild at a time
     scheduleDeferredGuildSync(client, resourceManager);
   },
-], { concurrency: 1, delay: 2000, dependsOn: ['Dashboard'] });
+], { concurrency: 1, delay: 2000, dependsOn: ['DiscordLogin'] });
 
-// Deferred guild sync — runs AFTER all startup phases complete.
-// Processes one guild at a time with CPU-aware delays between each.
 function scheduleDeferredGuildSync(client, rm) {
-  const SYNC_DELAY_MS = 5000; // 5 seconds after startup completes to let things settle
+  const SYNC_DELAY_MS = 5000;
   const guilds = [...client.guilds.cache.values()];
   let idx = 0;
 
   setTimeout(async () => {
     console.log(`[DeferredSync] Starting deferred member sync for ${guilds.length} guilds...`);
     const tick = () => {
-      if (idx >= guilds.length) {
-        console.log('[DeferredSync] All guilds synced.');
-        return;
-      }
-      if (rm.isHigh || rm.isEmergency) {
-        // Back off and retry later
-        setTimeout(tick, 30000);
-        return;
-      }
+      if (idx >= guilds.length) { console.log('[DeferredSync] All guilds synced.'); return; }
+      if (rm.isHigh || rm.isEmergency) { setTimeout(tick, 30000); return; }
       const guild = guilds[idx++];
       guild.members.fetch().catch(() => null);
       syncActiveMemberThreads(guild).catch(() => null);
-      // One guild at a time, 2-5 second gap based on CPU
-      const gap = rm.isBusy ? 5000 : 2000;
-      setTimeout(tick, gap);
+      setTimeout(tick, rm.isBusy ? 5000 : 2000);
     };
     tick();
   }, SYNC_DELAY_MS);
 }
 
-// ── Phase 7: Warm caches, lightweight operations ────────────────────────
+// ── Phase 6: Warm caches, lightweight operations ────────────────────────
 scheduler.addPhase('CacheWarm', [
   async () => {
     // Warm up simple caches
@@ -245,30 +232,9 @@ scheduler.addPhase('CacheWarm', [
   },
 ], { concurrency: 1, delay: 1000, dependsOn: ['GuildSync'] });
 
-// ── Phase 8: Background schedulers (AI, dreams, maintenance) ────────────
+// ── Phase 7: Heartbeat & background intervals ───────────────────────────
+// (Background schedulers already started by activation callback in Phase 4)
 scheduler.addPhase('Background', [
-  async () => {
-    const { startBotDreamsScheduler } = await import('./utils/botDreams.js');
-    const { startBackgroundThinkingScheduler } = await import('./utils/backgroundThinking.js');
-    const { scheduleAFKMaintenance } = await import('./utils/maintenance.js');
-
-    // Only start if not under high load
-    if (!resourceManager.isHigh && !resourceManager.isEmergency) {
-      startBackgroundThinkingScheduler(client);
-      startBotDreamsScheduler(client);
-      scheduleAFKMaintenance();
-    } else {
-      console.log('[Startup] Load is high, deferring background schedulers.');
-      // Retry after a delay
-      setTimeout(() => {
-        if (!resourceManager.isHigh && client.isReady()) {
-          startBackgroundThinkingScheduler(client);
-          startBotDreamsScheduler(client);
-          scheduleAFKMaintenance();
-        }
-      }, 30000);
-    }
-  },
   // Heartbeat intervals
   async () => {
     const SYNC_INTERVAL_MS = 30 * 60 * 1000;
