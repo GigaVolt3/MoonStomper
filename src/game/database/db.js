@@ -2,7 +2,6 @@ import Database from 'libsql';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
-import { releaseActionLock } from '../gameStateLock.js';
 import { getDbMode } from '../../database/turso.js';
 import dotenv from 'dotenv';
 
@@ -465,14 +464,19 @@ export function transaction(fn) {
 
 // Player DB API
 export function getPlayer(userId) {
-  let player = queries.getPlayer.get(userId);
-  if (!player) return null;
-
-  // Merge any pending cached writes before returning to ensure data is fresh
+  // Flush pending writes to DB before reading to prevent lost updates
   const pending = pendingPlayerUpdates.get(userId);
   if (pending) {
-    player = { ...player, ...pending };
+    const keys = Object.keys(pending).sort();
+    if (keys.length > 0) {
+      const stmt = getCachedUpdateStatement('players', pending, 'user_id');
+      stmt.run(...keys.map(k => pending[k]), userId);
+    }
+    pendingPlayerUpdates.delete(userId);
   }
+
+  let player = queries.getPlayer.get(userId);
+  if (!player) return null;
 
   const now = Math.floor(Date.now() / 1000);
   if (player.energy_last_regen === 0) {
@@ -526,6 +530,12 @@ export function updatePlayer(userId, fields, instant = false) {
   }
   const current = pendingPlayerUpdates.get(userId);
   Object.assign(current, fields);
+}
+
+// Atomic gold update — avoids read-then-write race
+export function updatePlayerGold(userId, delta) {
+  const stmt = db.prepare('UPDATE players SET gold = MAX(0, gold + ?) WHERE user_id = ?');
+  stmt.run(delta, userId);
 }
 
 // Items DB API
@@ -615,7 +625,6 @@ export function updateCombatState(userId, fields) {
 
 export function deleteCombatState(userId) {
   db.prepare('DELETE FROM combat_states WHERE user_id = ?').run(userId);
-  releaseActionLock(userId);
 }
 
 // Story Nodes DB API

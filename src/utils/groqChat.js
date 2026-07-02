@@ -120,6 +120,9 @@ export function pruneStaleMaps() {
   }
 }
 
+// Auto-prune stale maps every 30 minutes
+setInterval(() => pruneStaleMaps(), MAP_TTL_MS).unref();
+
 // Keep old name as alias for any external callers
 const stripSelfPrefix = cleanResponse;
 

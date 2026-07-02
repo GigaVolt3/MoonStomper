@@ -1,4 +1,4 @@
-import { createItem, getItem, deleteItem, updatePlayer, getPlayer, getPlayerItems } from '../database/db.js';
+import { createItem, getItem, deleteItem, updatePlayer, updatePlayerGold, getPlayer, getPlayerItems } from '../database/db.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 
 const lootLocks = new Map();
@@ -237,7 +237,7 @@ export async function handleLootButton(interaction) {
     if (rarity === 'Divine') rewardGold = 10000;
 
     deleteItem(itemId, userId);
-    updatePlayer(userId, { gold: player.gold + rewardGold });
+    updatePlayerGold(userId, rewardGold);
 
     await interaction.reply({
       content: `♻️ Dismantled **${item.name}**! Received **${rewardGold} Coins** and scrap materials.`,

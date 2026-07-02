@@ -1,4 +1,4 @@
-import { getPlayer, getPlayerItems, updatePlayer, createItem } from '../database/db.js';
+import { getPlayer, getPlayerItems, updatePlayer, updatePlayerGold, createItem } from '../database/db.js';
 import { calculatePlayerStats } from '../combat/combat.js';
 import { generateLoot } from '../inventory/loot.js';
 import { acquireActionLock, releaseActionLock } from '../gameStateLock.js';
@@ -416,9 +416,14 @@ export function claimRaidRewards(raidId, userId) {
     return { success: false, msg: 'You have already claimed your rewards!' };
   }
 
-  // Acquire per-user lock to prevent TOCTOU race on energy deduction
+  // Acquire per-user + per-raid lock
   if (!acquireActionLock(userId, 10000)) {
     return { success: false, msg: 'Please wait for your current action to complete.' };
+  }
+  // Use raid-level lock as well for consistency with executeRaidTurn
+  if (!acquireActionLock('raid_' + raidId, 10000)) {
+    releaseActionLock(userId);
+    return { success: false, msg: 'Raid is busy, please try again.' };
   }
   try {
     const player = getPlayer(userId);
@@ -429,14 +434,11 @@ export function claimRaidRewards(raidId, userId) {
       return { success: false, msg: `Insufficient Energy. Requires ${cost} energy (you have ${player.energy}).` };
     }
 
-    // Deduct Energy
     updatePlayer(userId, { energy: player.energy - cost });
 
     // Generate Loot matching the scaled boss level
     const lootItems = [];
     for (let i = 0; i < raid.multiplier; i++) {
-      // Generate loot. For raids, use a quality filter that boosts rarity:
-      // Raids favor Epic / Legendary!
       const roll = Math.random();
       let loot = generateLoot(raid.bossLevel);
       if (roll < 0.60) {
@@ -445,7 +447,6 @@ export function claimRaidRewards(raidId, userId) {
         loot.name = `[${loot.rarity}] ${loot.name.split('] ')[1] || loot.name}`;
       }
       
-      // Fixed substat slots count matching item quality for all drops
       if (loot.rarity === 'Common' || loot.rarity === 'Normal') {
         loot.tuning_slots = 3;
       } else if (loot.rarity === 'Uncommon' || loot.rarity === 'Rare') {
@@ -462,7 +463,7 @@ export function claimRaidRewards(raidId, userId) {
       lootItems.push(loot);
     }
 
-    // Award Gold and XP
+    // Use atomic gold update via SQL to avoid lost-update race
     const goldReward = (80 + raid.bossLevel * 10) * raid.multiplier;
     const xpReward = (50 + raid.bossLevel * 5) * raid.multiplier;
 
@@ -474,11 +475,10 @@ export function claimRaidRewards(raidId, userId) {
       newLevel += 1;
     }
 
-    updatePlayer(userId, {
-      gold: player.gold + goldReward,
-      xp: newXp,
-      level: newLevel
-    });
+    updatePlayer(userId, { xp: newXp, level: newLevel });
+    // Use atomic gold update to avoid lost-update race
+    updatePlayerGold(userId, goldReward);
+    getPlayer(userId); // flush pending to DB
 
     // Log the claim in ledger
     raid.claims.push(userId);
@@ -493,5 +493,6 @@ export function claimRaidRewards(raidId, userId) {
     };
   } finally {
     releaseActionLock(userId);
+    releaseActionLock('raid_' + raidId);
   }
 }

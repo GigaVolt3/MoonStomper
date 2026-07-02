@@ -18,23 +18,38 @@ const WELCOME_DM_CACHE_MAX = 10000;
 const WELCOME_DM_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
 const _welcomeDmCache = new Map(); // userId -> timestamp
 
+let _welcomeDmCacheCleanupInterval = null;
+
 // Periodic cleanup of expired welcome DM cache entries
-setInterval(() => {
-  const now = Date.now();
-  for (const [userId, timestamp] of _welcomeDmCache) {
-    if (now - timestamp > WELCOME_DM_CACHE_TTL) {
-      _welcomeDmCache.delete(userId);
+export function startWelcomeDmCacheCleanup() {
+  if (_welcomeDmCacheCleanupInterval) return;
+  _welcomeDmCacheCleanupInterval = setInterval(() => {
+    const now = Date.now();
+    for (const [userId, timestamp] of _welcomeDmCache) {
+      if (now - timestamp > WELCOME_DM_CACHE_TTL) {
+        _welcomeDmCache.delete(userId);
+      }
     }
-  }
-  // Enforce max size
-  if (_welcomeDmCache.size > WELCOME_DM_CACHE_MAX) {
-    const entries = [..._welcomeDmCache.entries()].sort((a, b) => a[1] - b[1]);
-    const toDelete = entries.slice(0, entries.length - WELCOME_DM_CACHE_MAX);
-    for (const [userId] of toDelete) {
-      _welcomeDmCache.delete(userId);
+    // Enforce max size
+    if (_welcomeDmCache.size > WELCOME_DM_CACHE_MAX) {
+      const entries = [..._welcomeDmCache.entries()].sort((a, b) => a[1] - b[1]);
+      const toDelete = entries.slice(0, entries.length - WELCOME_DM_CACHE_MAX);
+      for (const [userId] of toDelete) {
+        _welcomeDmCache.delete(userId);
+      }
     }
+  }, 60 * 60 * 1000); // hourly cleanup
+}
+
+export function stopWelcomeDmCacheCleanup() {
+  if (_welcomeDmCacheCleanupInterval) {
+    clearInterval(_welcomeDmCacheCleanupInterval);
+    _welcomeDmCacheCleanupInterval = null;
   }
-}, 60 * 60 * 1000); // hourly cleanup
+}
+
+// Auto-start cleanup
+startWelcomeDmCacheCleanup();
 
 // Default Database Profile Structure
 export function getDefaultProfile(userId) {

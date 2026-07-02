@@ -45,11 +45,24 @@ function initWorker() {
   });
 }
 
+export function terminateWorker() {
+  if (worker) {
+    drainPendingTasks(new Error('Worker terminated during shutdown'));
+    worker.terminate();
+    worker = null;
+  }
+}
+
 export function processSVGToPNG(svgStr) {
   initWorker();
   return new Promise((resolve, reject) => {
     const id = taskIdCounter++;
     pendingTasks.set(id, { resolve, reject });
-    worker.postMessage({ id, svgStr });
+    try {
+      worker.postMessage({ id, svgStr });
+    } catch (err) {
+      pendingTasks.delete(id);
+      reject(new Error('Failed to send message to image worker: ' + err.message));
+    }
   });
 }

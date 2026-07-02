@@ -59,12 +59,16 @@ async function startWeb() {
 
 // Shutdown Handler
 let isShuttingDown = false;
-function handleShutdown(signal) {
+async function handleShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`\n🛑 Received signal ${signal}. Shutting down gracefully...`);
   
   // closeDb now flushes before closing
+  try {
+    const { closeClients } = await import('./database/turso.js');
+    closeClients();
+  } catch (_) {}
   try {
     closeMemoryDb();
     if (closeRpgDb) closeRpgDb();

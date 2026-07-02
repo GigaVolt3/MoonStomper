@@ -23,7 +23,7 @@ import { startBackgroundThinkingScheduler, stopBackgroundThinkingScheduler } fro
 import { scheduleAFKMaintenance, stopAFKMaintenance } from './utils/maintenance.js';
 import { stopLockCleanup } from './game/gameStateLock.js';
 import { stopRaidCleanup } from './game/raid/raidEngine.js';
-import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths } from './database/db.js';
+import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWelcomeDmCacheCleanup } from './database/db.js';
 import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
 
@@ -225,6 +225,7 @@ async function handleShutdown(signal) {
   if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
   if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
   stopSyncManager();
+  stopWelcomeDmCacheCleanup();
   
   // Execute sync database backup on shutdown
   await executeShutdownBackup().catch(err => console.error("❌ Shutdown backup error:", err.message));
@@ -240,6 +241,10 @@ async function handleShutdown(signal) {
   try { client.destroy(); } catch (e) {}
   
   // closeDb now flushes chat history before closing
+  try {
+    const { closeClients } = await import('./database/turso.js');
+    closeClients();
+  } catch (_) {}
   try {
     closeMemoryDb();
     if (closeRpgDb) closeRpgDb();
@@ -263,10 +268,16 @@ process.on('unhandledRejection', (reason, promise) => {
 
 process.on('uncaughtException', (error) => {
   console.error('⚠️ Uncaught Exception:', error);
-  // Synchronous cleanup only — don't do async work (Discord API calls can hang)
+  // Synchronous cleanup — close DB, clear timers. Avoid async work.
   if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
   if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
   stopSyncManager();
+  stopWelcomeDmCacheCleanup();
+  try { client.destroy(); } catch (_) {}
+  try {
+    // Dynamic import of closeClients — safe because libsql module already loaded
+    import('./database/turso.js').then(m => m.closeClients()).catch(() => null);
+  } catch (_) {}
   try {
     closeMemoryDb();
     if (closeRpgDb) closeRpgDb();

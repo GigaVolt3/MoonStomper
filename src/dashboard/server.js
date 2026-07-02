@@ -172,7 +172,7 @@ function requireAuth(req, res, next) {
   const token = req.cookies.jwt_token;
   if (!token) return res.status(401).json({ error: 'Unauthorized.' });
   try {
-    req.user = jwt.verify(token, JWT_SECRET);
+    req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     next();
   } catch (e) {
     res.clearCookie('jwt_token');
@@ -185,7 +185,7 @@ async function requireServerAdmin(req, res, next) {
   const token = req.cookies.jwt_token;
   if (!token) return res.status(401).json({ error: 'Unauthorized.' });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     if (decoded.role !== 'server_admin' && decoded.role !== 'owner') {
       return res.status(403).json({ error: 'Forbidden. Server Admin or Owner access required.' });
     }
@@ -228,7 +228,7 @@ function requireOwner(req, res, next) {
   const token = req.cookies.jwt_token;
   if (!token) return res.status(401).json({ error: 'Unauthorized.' });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     if (decoded.role !== 'owner') {
       return res.status(403).json({ error: 'Forbidden. Bot Owner access required.' });
     }
@@ -248,7 +248,7 @@ async function requireGuildAccess(req, res, next) {
   const token = req.cookies.jwt_token;
   if (!token) return res.status(401).json({ error: 'Unauthorized.' });
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
     req.user = decoded;
 
     if (decoded.role === 'owner') return next();
@@ -297,7 +297,7 @@ function requireWikiRole(minRole) {
     const token = req.cookies.jwt_token;
     if (!token) return res.status(401).json({ error: 'Unauthorized.' });
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
       req.user = decoded;
       
       // Owner bypasses all wiki role checks
@@ -400,7 +400,7 @@ export function startDashboardServer(clientInstanceParam) {
     }
 
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
       if (decoded.role !== 'owner') {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
@@ -597,7 +597,7 @@ a:hover{background:#2ea043}
     const token = req.cookies.jwt_token;
     if (!token) return res.json({ loggedIn: false });
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
       const features = getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
       return res.json({
         loggedIn: true,
@@ -3320,7 +3320,7 @@ a:hover{background:#2ea043}
       let currentUserId = null;
       if (req.cookies.jwt_token) {
         try {
-          const d = jwt.verify(req.cookies.jwt_token, JWT_SECRET);
+          const d = jwt.verify(req.cookies.jwt_token, JWT_SECRET, { algorithms: ['HS256'] });
           currentUserId = d.userId;
           if (d.role === 'owner') isModOrAdmin = true;
           else {
@@ -3367,7 +3367,7 @@ a:hover{background:#2ea043}
       let currentUserId = null;
       if (req.cookies.jwt_token) {
         try {
-          const d = jwt.verify(req.cookies.jwt_token, JWT_SECRET);
+          const d = jwt.verify(req.cookies.jwt_token, JWT_SECRET, { algorithms: ['HS256'] });
           currentUserId = d.userId;
           if (d.role === 'owner') isModOrAdmin = true;
           else {

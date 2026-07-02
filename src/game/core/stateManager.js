@@ -457,7 +457,6 @@ export async function handleStateInteraction(interaction) {
   // Route specific actions
   if (customId === 'game_state_to_town') {
     updatePlayer(userId, { active_state: 'town' });
-    releaseActionLock(userId);
   } else if (customId === 'game_state_to_shop') {
     updatePlayer(userId, { active_state: 'shop' });
   } else if (customId === 'game_state_to_training') {

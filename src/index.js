@@ -237,7 +237,10 @@ async function handleShutdown(signal) {
     }
   } catch (err) {}
   
-  // closeDb now flushes before closing
+  try {
+    const { closeClients } = await import('./database/turso.js');
+    closeClients();
+  } catch (_) {}
   try {
     closeMemoryDb();
     if (closeRpgDb) closeRpgDb();

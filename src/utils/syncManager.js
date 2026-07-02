@@ -270,7 +270,7 @@ export async function createDatabaseZip() {
   // Use Compress-Archive via powershell for zip creation
   const zipArgs = ['-Command', `Compress-Archive -Path '${files.join("','")}' -DestinationPath '${zipPath}' -Force`];
   await new Promise((resolve, reject) => {
-    execFile('powershell', zipArgs, { stdio: 'pipe', windowsHide: true }, (err) => {
+    execFile('powershell', zipArgs, { stdio: 'pipe', windowsHide: true, timeout: 60000 }, (err) => {
       if (err) reject(err);
       else resolve();
     });
