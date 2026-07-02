@@ -18,7 +18,8 @@ window.wikiExecuteSaveBlocks = async function() {
   if (!reason || !reason.trim()) { toast('Change reason is required.', 'error'); return; }
 
   const page = getActiveWikiPage();
-  const blocks = getActiveWikiBlocks();
+  var blocks = getActiveWikiBlocks();
+  blocks = blocks.filter(function(b) { return b.type !== '_mobilePicker'; });
 
   var latestPage = await api('/api/wiki/pages/' + page.slug);
   if (latestPage && latestPage.version !== page.version) {

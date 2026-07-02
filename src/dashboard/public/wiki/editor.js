@@ -1182,12 +1182,11 @@ function wikiRenderEditSidebar(blocks) {
   var cats = registry.categorized();
   var catNames = Object.keys(cats);
   var dropdownItems = '';
-  var scrollableItems = '';
   catNames.forEach(function(cat) {
+    if (cat === 'System') return;
     dropdownItems += '<div class="wiki-dropdown-category">' + wikiEscape(cat) + '</div>';
     cats[cat].forEach(function(b) {
       dropdownItems += '<button class="wiki-dropdown-item" onclick="wikiAddBlock(\'' + b.type + '\')" data-block-type="' + b.type + '">' + wikiEscape(b.label) + '</button>';
-      scrollableItems += '<button class="btn btn-secondary btn-sm" onclick="wikiAddBlock(\'' + b.type + '\')" style="flex-shrink:0; white-space:nowrap; padding: 4px 8px; margin:0;" title="' + wikiEscape(b.label) + '">' + wikiEscape(b.label) + '</button>';
     });
   });
 
@@ -1221,9 +1220,6 @@ function wikiRenderEditSidebar(blocks) {
       '<button class="btn btn-danger btn-sm wiki-edit-sidebar-btn" onclick="wikiClearDraftBtn()" style="width:100%;margin-top:6px;">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:4px;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>Clear Draft' +
       '</button>' +
-    '</div>' +
-    '<div class="wiki-edit-block-picker-scrollable" style="display:flex; overflow-x:auto; gap:6px; padding: 4px 0; width: 100%; border-top: 1px solid var(--border); -webkit-overflow-scrolling: touch; order: -1; margin-bottom: 4px; padding-bottom: 4px; scrollbar-width: none;">' +
-      scrollableItems +
     '</div>' +
   '</div>';
 }
@@ -1677,8 +1673,19 @@ window.wikiInsertAtPoint = function(index) {
   if (point) point.classList.add('selected');
   pendingInsertIndex = index;
   if (window.innerWidth <= 1024) {
-    if (window.toast) toast('Select a block from the top menu to insert', 'success');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    var blocks = getActiveWikiBlocks();
+    var existingIdx = blocks.findIndex(function(b) { return b.type === '_mobilePicker'; });
+    if (existingIdx >= 0) {
+      blocks.splice(existingIdx, 1);
+      if (index > existingIdx) index--;
+    }
+    blocks.splice(index, 0, { type: '_mobilePicker', data: { layout: { mode: 'flow' } } });
+    setActiveWikiBlocks(blocks);
+    wikiRenderEditBlocks();
+    setTimeout(function() {
+      var el = document.querySelector('.wiki-flow-block-wrap[data-block-index="' + index + '"]');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
     return;
   }
 
@@ -1694,70 +1701,54 @@ window.wikiInsertAtPoint = function(index) {
 };
 
 window.wikiCloseMobilePicker = function() {
-  var existing = document.querySelectorAll('#wiki-mobile-picker-overlay, #wiki-mobile-picker-sheet');
-  for (var i = 0; i < existing.length; i++) existing[i].remove();
+  var blocks = getActiveWikiBlocks();
+  var existingIdx = blocks.findIndex(function(b) { return b.type === '_mobilePicker'; });
+  if (existingIdx >= 0) {
+    blocks.splice(existingIdx, 1);
+    setActiveWikiBlocks(blocks);
+    wikiRenderEditBlocks();
+  }
   if (window.wikiInsertIndex === pendingInsertIndex) {
     window.wikiInsertIndex = null;
   }
 };
 
-window.wikiOpenMobilePicker = function(index) {
-  try {
-    window.wikiCloseMobilePicker();
-    removeInsertMenus();
-    window.wikiInsertIndex = index;
-
-    var overlay = document.createElement('div');
-    overlay.id = 'wiki-mobile-picker-overlay';
-    overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:9999998;opacity:1;pointer-events:auto;';
-    overlay.onclick = function(e) { e.preventDefault(); e.stopPropagation(); window.wikiCloseMobilePicker(); };
-
-    var sheet = document.createElement('div');
-    sheet.id = 'wiki-mobile-picker-sheet';
-    sheet.style.cssText = 'position:fixed;left:0;right:0;bottom:0;max-height:85vh;display:flex;flex-direction:column;background:' + (getComputedStyle(document.documentElement).getPropertyValue('--bg-surface') || '#1a1a2e') + ';z-index:9999999;border-radius:20px 20px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,0.6);padding-bottom:env(safe-area-inset-bottom);transform:translateY(0);';
-
-    var header = document.createElement('div');
-    header.style.cssText = 'padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:1.1rem;flex-shrink:0;';
-    var title = document.createElement('strong');
-    title.style.color = 'var(--text-primary)';
-    title.textContent = 'Add Block';
-    var closeBtn = document.createElement('button');
-    closeBtn.innerHTML = '&times;';
-    closeBtn.style.cssText = 'background:none;border:none;color:var(--text-muted);font-size:1.5rem;cursor:pointer;line-height:1;padding:4px 8px;min-width:44px;min-height:44px;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = function(e) { e.preventDefault(); e.stopPropagation(); window.wikiCloseMobilePicker(); };
-    header.appendChild(title);
-    header.appendChild(closeBtn);
-
-    var content = document.createElement('div');
-    content.style.cssText = 'overflow-y:auto;padding:16px 20px;flex:1;-webkit-overflow-scrolling:touch;';
-
-    var cats = registry.categorized();
-    var catNames = Object.keys(cats);
-    catNames.forEach(function(cat) {
-      var catDiv = document.createElement('div');
-      catDiv.style.cssText = 'font-size:0.75rem;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.05em;padding:8px 0 4px;margin-top:8px;';
-      catDiv.textContent = cat;
-      content.appendChild(catDiv);
-
-      cats[cat].forEach(function(b) {
-        var btn = document.createElement('button');
-        btn.textContent = b.label;
-        btn.setAttribute('data-block-type', b.type);
-        btn.style.cssText = 'display:block;width:100%;text-align:left;padding:14px 16px;margin:4px 0;border:1px solid var(--border);border-radius:8px;background:var(--bg-raised);color:var(--text-primary);font-size:0.95rem;cursor:pointer;min-height:48px;';
-        btn.onclick = function(e) { e.preventDefault(); e.stopPropagation(); window.wikiCloseMobilePicker(); window.wikiAddBlock(b.type, index); };
-        content.appendChild(btn);
-      });
-    });
-
-    sheet.appendChild(header);
-    sheet.appendChild(content);
-
-    document.body.appendChild(overlay);
-    document.body.appendChild(sheet);
-  } catch(e) {
-    console.error('Mobile block picker error:', e);
+window.wikiReplaceMobilePicker = function(e, index, type) {
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  var blocks = getActiveWikiBlocks();
+  if (blocks[index] && blocks[index].type === '_mobilePicker') {
+    var newBlock = registry.createBlock(type);
+    newBlock.data.layout = { mode: 'flow' };
+    blocks[index] = newBlock;
+    setActiveWikiBlocks(blocks);
+    pushHistory(blocks);
+    wikiRenderEditBlocks();
+    
+    setTimeout(function() {
+      var newBlockEl = document.querySelector('.wiki-flow-block-wrap[data-block-index="' + index + '"]');
+      if (newBlockEl) {
+        newBlockEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        newBlockEl.classList.add('wiki-canvas-flash');
+      }
+    }, 50);
   }
 };
+
+window.wikiCancelMobilePicker = function(e, index) {
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  var blocks = getActiveWikiBlocks();
+  if (blocks[index] && blocks[index].type === '_mobilePicker') {
+    blocks.splice(index, 1);
+    setActiveWikiBlocks(blocks);
+    wikiRenderEditBlocks();
+  }
+};
+
+window.wikiOpenMobilePicker = function(index) {
+  window.wikiInsertAtPoint(index);
+};
+
+
 
 window.wikiAddBlock = function(type, insertIndex) {
   var blocks = getActiveWikiBlocks();

@@ -217,11 +217,29 @@ export function wikiRenderFlowEditBlocks(blocks) {
       open = true;
     }
     html += '<div class="wiki-insert-point" data-insert-index="' + blockIndex + '"><button class="wiki-insert-point-btn" onclick="if(event)event.stopPropagation();wikiInsertAtPoint(' + blockIndex + ')" title="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
-    html += '<div class="wiki-flow-block-wrap" data-block-index="' + blockIndex + '" data-flow-index="' + fi + '">' +
-      '<div class="wiki-flow-block-dropzone" data-block-index="' + blockIndex + '" data-drop-position="before"></div>' +
-      wikiRenderBlockWithContext(entry.block, blockIndex, ctx) +
-      '<div class="wiki-flow-block-dropzone wiki-flow-block-dropzone-after" data-block-index="' + blockIndex + '" data-drop-position="after"></div>' +
-      '</div>';
+    if (entry.block.type === '_mobilePicker') {
+      var cats = window.registry.categorized();
+      var pickerHtml = '<div class="wiki-mobile-inline-picker" style="padding:16px; background:var(--bg-surface); border:2px dashed var(--accent); border-radius:12px; margin:16px 0;">';
+      pickerHtml += '<div style="margin-bottom:12px; font-weight:bold; color:var(--text-primary); display:flex; justify-content:space-between; align-items:center;"><span>Select a block</span><button class="btn btn-secondary btn-sm" onclick="if(event)event.stopPropagation();window.wikiCancelMobilePicker(event, ' + blockIndex + ')" style="padding:4px 8px;">Cancel</button></div>';
+      pickerHtml += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:8px;">';
+      Object.keys(cats).forEach(function(cat) {
+        if (cat === 'System') return;
+        cats[cat].forEach(function(b) {
+          var label = (b.label||'').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+          pickerHtml += '<button class="btn btn-secondary" style="justify-content:flex-start; font-size:0.85rem; padding:8px;" onclick="if(event)event.stopPropagation();window.wikiReplaceMobilePicker(event, ' + blockIndex + ', \'' + b.type + '\')">';
+          pickerHtml += '<span style="margin-right:6px;">' + (b.icon||'') + '</span>' + label;
+          pickerHtml += '</button>';
+        });
+      });
+      pickerHtml += '</div></div>';
+      html += '<div class="wiki-flow-block-wrap" data-block-index="' + blockIndex + '" data-flow-index="' + fi + '">' + pickerHtml + '</div>';
+    } else {
+      html += '<div class="wiki-flow-block-wrap" data-block-index="' + blockIndex + '" data-flow-index="' + fi + '">' +
+        '<div class="wiki-flow-block-dropzone" data-block-index="' + blockIndex + '" data-drop-position="before"></div>' +
+        wikiRenderBlockWithContext(entry.block, blockIndex, ctx) +
+        '<div class="wiki-flow-block-dropzone wiki-flow-block-dropzone-after" data-block-index="' + blockIndex + '" data-drop-position="after"></div>' +
+        '</div>';
+    }
   }
   html += '<div class="wiki-insert-point" data-insert-index="' + (flowBlocks.length > 0 ? flowBlocks[flowBlocks.length - 1].index + 1 : 0) + '"><button class="wiki-insert-point-btn" onclick="if(event)event.stopPropagation();wikiInsertAtPoint(' + (flowBlocks.length > 0 ? flowBlocks[flowBlocks.length - 1].index + 1 : 0) + ')" title="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
   if (open) html += '</div>';
