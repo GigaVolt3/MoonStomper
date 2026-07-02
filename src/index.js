@@ -161,11 +161,21 @@ scheduler.addPhase('Dashboard', [
 // Heavy member iteration is deferred to after startup via scheduleDeferredGuildSync.
 scheduler.addPhase('GuildSync', [
   async () => {
-    const { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager, activateBot } =
+    const { startSyncManager, registerActivationCallback, stopSyncManager } =
       await import('./utils/syncManager.js');
 
     registerActivationCallback(async (clientObj) => {
-      await activateBot(clientObj);
+      console.log('[SyncManager] Bot activated, starting background schedulers...');
+      try {
+        const { startBackgroundThinkingScheduler } = await import('./utils/backgroundThinking.js');
+        const { startBotDreamsScheduler } = await import('./utils/botDreams.js');
+        const { scheduleAFKMaintenance } = await import('./utils/maintenance.js');
+        startBackgroundThinkingScheduler(clientObj);
+        startBotDreamsScheduler(clientObj);
+        scheduleAFKMaintenance();
+      } catch (err) {
+        console.error('[Activation] Failed to start schedulers:', err.message);
+      }
     });
     await startSyncManager(client);
 
