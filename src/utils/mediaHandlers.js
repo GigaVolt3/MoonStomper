@@ -1,12 +1,24 @@
 import { AUDIO_MODEL, AUDIO_FALLBACK, VISION_MODEL, fetchWithTimeout, callGroqAPIWithChain } from './modelRouter.js';
 import { getImageDescription, saveImageDescription } from '../database/memoryDb.js';
 
+const MAX_AUDIO_SIZE = 25 * 1024 * 1024; // 25MB max audio
+const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10MB max image
+
 async function runWhisperTranscription(audioUrl, contentType, model, apiKey) {
   console.log(`🎙️ [Audio] Fetching audio from: ${audioUrl}`);
   const res = await fetchWithTimeout(audioUrl);
   if (!res.ok) throw new Error(`Failed to download audio file: HTTP ${res.status}`);
 
+  // Check content-length header before downloading
+  const contentLength = parseInt(res.headers.get('content-length') || '0', 10);
+  if (contentLength > MAX_AUDIO_SIZE) {
+    throw new Error(`Audio file too large: ${(contentLength / 1024 / 1024).toFixed(1)}MB exceeds ${MAX_AUDIO_SIZE / 1024 / 1024}MB limit`);
+  }
+
   const arrayBuffer = await res.arrayBuffer();
+  if (arrayBuffer.byteLength > MAX_AUDIO_SIZE) {
+    throw new Error(`Downloaded audio size ${(arrayBuffer.byteLength / 1024 / 1024).toFixed(1)}MB exceeds limit`);
+  }
   const fileBlob    = new Blob([arrayBuffer], { type: contentType });
   const formData    = new FormData();
   formData.append('model', model);
@@ -106,7 +118,15 @@ export async function getOrAnalyzeImage(attachment) {
     if (!imgResp.ok) {
       throw new Error(`Failed to download image: ${imgResp.status} ${imgResp.statusText}`);
     }
+    // Check content-length header before downloading
+    const contentLength = parseInt(imgResp.headers.get('content-length') || '0', 10);
+    if (contentLength > MAX_IMAGE_SIZE) {
+      throw new Error(`Image file too large: ${(contentLength / 1024 / 1024).toFixed(1)}MB exceeds ${MAX_IMAGE_SIZE / 1024 / 1024}MB limit`);
+    }
     const arrayBuffer = await imgResp.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_IMAGE_SIZE) {
+      throw new Error(`Downloaded image size ${(arrayBuffer.byteLength / 1024 / 1024).toFixed(1)}MB exceeds limit`);
+    }
     const base64Str = Buffer.from(arrayBuffer).toString('base64');
     const base64ImageUrl = `data:${attachment.contentType || 'image/png'};base64,${base64Str}`;
 

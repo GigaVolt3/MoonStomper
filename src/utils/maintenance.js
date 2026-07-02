@@ -141,6 +141,24 @@ export async function runAFKMaintenance() {
   console.log('💤 [AFK Maintenance] System maintenance complete. Returning to sleep mode.\n');
 }
 
+let maintenanceInterval = null;
+let maintenanceInitialTimeout = null;
+let isMaintenanceRunning = false;
+
+/**
+ * Stops the AFK maintenance scheduler and clears all timers.
+ */
+export function stopAFKMaintenance() {
+  if (maintenanceInterval) {
+    clearInterval(maintenanceInterval);
+    maintenanceInterval = null;
+  }
+  if (maintenanceInitialTimeout) {
+    clearTimeout(maintenanceInitialTimeout);
+    maintenanceInitialTimeout = null;
+  }
+}
+
 /**
  * Schedules the AFK maintenance task to run daily.
  * Checks hourly and runs if 24 hours have elapsed since the last recorded run.
@@ -149,16 +167,21 @@ export function scheduleAFKMaintenance() {
   const ONE_DAY_MS = 24 * 60 * 60 * 1000;
   
   const checkAndRun = async () => {
+    // Prevent concurrent maintenance executions
+    if (isMaintenanceRunning) return;
     await waitForDb();
     const lastRun = getLastMaintenanceTime();
     const now = Date.now();
     
     if (now - lastRun >= ONE_DAY_MS) {
+      isMaintenanceRunning = true;
       console.log('💤 [Scheduler] More than 24 hours since last maintenance. Running now...');
       try {
         await runAFKMaintenance();
       } catch (err) {
         console.error('❌ Error in scheduled maintenance run:', err);
+      } finally {
+        isMaintenanceRunning = false;
       }
       
       try {
@@ -173,12 +196,12 @@ export function scheduleAFKMaintenance() {
   };
 
   // Run initial check after 5 seconds to let the bot initialize
-  setTimeout(() => {
+  maintenanceInitialTimeout = setTimeout(() => {
     checkAndRun().catch(err => console.error('❌ Error in initial maintenance check:', err));
   }, 5000);
 
   // Check every hour to see if 24 hours have elapsed
-  setInterval(() => {
+  maintenanceInterval = setInterval(() => {
     checkAndRun().catch(err => console.error('❌ Error in hourly maintenance check:', err));
   }, 60 * 60 * 1000);
   

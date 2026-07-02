@@ -1,6 +1,8 @@
 import { createItem, getItem, deleteItem, updatePlayer, getPlayer, getPlayerItems } from '../database/db.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 
+const lootLocks = new Map();
+
 export const RARITIES = {
   'Common': { name: 'Common', color: 0x95a5a6, multiplier: 0.8, slots: 1 },
   'Uncommon': { name: 'Uncommon', color: 0x2ecc71, multiplier: 1.0, slots: 2 },
@@ -184,6 +186,11 @@ export async function handleLootButton(interaction) {
   }
 
   const userId = interaction.user.id;
+
+  if (lootLocks.get(userId)) return;
+  lootLocks.set(userId, true);
+  try {
+
   const player = getPlayer(userId);
 
   if (!player) {
@@ -236,5 +243,8 @@ export async function handleLootButton(interaction) {
       content: `♻️ Dismantled **${item.name}**! Received **${rewardGold} Coins** and scrap materials.`,
       ephemeral: true
     });
+  }
+  } finally {
+    lootLocks.delete(userId);
   }
 }

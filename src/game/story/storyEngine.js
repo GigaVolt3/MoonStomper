@@ -15,6 +15,14 @@ import { getAPIKeysPool } from '../../utils/groqChat.js';
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
+function safeParseHistory(val) {
+  try {
+    return JSON.parse(val || '[]');
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Jaro-Winkler Syntactic String Similarity Algorithm
  */
@@ -360,11 +368,16 @@ function incrementDailyLimit(userId, dbInstance) {
 const preGenQueue = [];
 let activeWorkersCount = 0;
 const MAX_CONCURRENT_WORKERS = 3;
+const MAX_QUEUE_SIZE = 100;
 
 /**
  * Adds a new choice path to the background pre-generation queue.
  */
 function enqueuePreGenTask(task) {
+  if (preGenQueue.length >= MAX_QUEUE_SIZE) {
+    console.warn(`⚠️ [Story Pre-Gen Queue] Queue full (${MAX_QUEUE_SIZE}), rejecting task: "${task.actionText}"`);
+    return;
+  }
   const isDuplicate = preGenQueue.some(
     t => t.parentNodeId === task.parentNodeId && t.actionText === task.actionText
   );
@@ -685,7 +698,7 @@ export async function progressStory(userId, actionText) {
       targetNode = getStoryNode(targetNodeId);
     }
     if (targetNode) {
-      const history = JSON.parse(playerStory.history_nodes || '[]');
+      const history = safeParseHistory(playerStory.history_nodes);
       history.push(currentNodeId);
       updatePlayerStory(userId, {
         current_node_id: targetNodeId,
@@ -749,7 +762,7 @@ export async function progressStory(userId, actionText) {
 
   if (routing.decision === 'DIRECT_REDIRECT' && routing.matchedNode) {
     const matchedNode = routing.matchedNode;
-    const history = JSON.parse(playerStory.history_nodes || '[]');
+    const history = safeParseHistory(playerStory.history_nodes);
     history.push(currentNodeId);
     updatePlayerStory(userId, {
       current_node_id: matchedNode.node_id,
@@ -814,7 +827,7 @@ Respond ONLY with the rewritten story text. Do not include any JSON or markdown 
 
     createStoryNode(newNode);
 
-    const history = JSON.parse(playerStory.history_nodes || '[]');
+    const history = safeParseHistory(playerStory.history_nodes);
     history.push(currentNodeId);
     updatePlayerStory(userId, {
       current_node_id: nodeId,
@@ -924,7 +937,7 @@ Respond ONLY with a JSON object in this format:
   }).catch(e => console.error("Async image generation failed:", e.message));
 
   // Update Player Story Progress
-  const history = JSON.parse(playerStory.history_nodes || '[]');
+  const history = safeParseHistory(playerStory.history_nodes);
   history.push(currentNodeId);
   updatePlayerStory(userId, {
     current_node_id: nodeId,

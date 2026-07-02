@@ -47,14 +47,12 @@ export async function deleteFile(url) {
   const filename = path.basename(url);
   const filePath = path.join(UPLOADS_DIR, filename);
   
-  return new Promise((resolve, reject) => {
-    if (fs.existsSync(filePath)) {
-      fs.unlink(filePath, (err) => {
-        if (err) return reject(err);
-        resolve(true);
-      });
-    } else {
-      resolve(true); // File already gone
-    }
+  return new Promise((resolve) => {
+    fs.unlink(filePath, (err) => {
+      if (err && err.code !== 'ENOENT') {
+        console.error('[Storage] Failed to delete file:', err.message);
+      }
+      resolve(true);
+    });
   });
 }

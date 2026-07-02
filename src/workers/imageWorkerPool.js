@@ -10,6 +10,13 @@ let worker = null;
 let taskIdCounter = 0;
 const pendingTasks = new Map();
 
+function drainPendingTasks(err) {
+  for (const [id, task] of pendingTasks) {
+    task.reject(err);
+  }
+  pendingTasks.clear();
+}
+
 function initWorker() {
   if (worker) return;
   worker = new Worker(workerPath);
@@ -26,9 +33,14 @@ function initWorker() {
   });
   worker.on('error', (err) => {
     console.error('Image Worker Error:', err);
+    // Drain all pending tasks — reject their promises so callers don't hang forever
+    drainPendingTasks(new Error('Image worker crashed: ' + err.message));
     worker = null;
   });
-  worker.on('exit', () => {
+  worker.on('exit', (code) => {
+    console.error(`Image Worker exited with code ${code}`);
+    // Drain all pending tasks — reject their promises so callers don't hang forever
+    drainPendingTasks(new Error('Image worker exited unexpectedly (code: ' + code + ')'));
     worker = null;
   });
 }

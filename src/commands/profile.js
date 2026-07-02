@@ -130,9 +130,9 @@ export async function execute(interaction) {
 
   // Sync member roles if in guild
   const targetMember = interaction.guild ? await interaction.guild.members.fetch(targetUser.id).catch(() => null) : null;
-  if (targetMember && isReg) {
+  if (targetMember && isReg && profile.loadout) {
     const { syncMemberRoles } = await import('../utils/roles.js');
-    await syncMemberRoles(targetMember, profile.loadout.primary, profile.loadout.secondary).catch(err => console.error("Role sync failed:", err));
+    await syncMemberRoles(targetMember, profile.loadout.primary || 'Strategic Sword', profile.loadout.secondary || 'None').catch(err => console.error("Role sync failed:", err));
   }
 
   const embed = createNameplateEmbed(profile, targetUser, isReg, isSelf);

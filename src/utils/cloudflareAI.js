@@ -32,34 +32,36 @@ export async function generateCloudflareImage(prompt, nodeId) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 20000); // 20s timeout
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        prompt: prompt,
-        negative_prompt: "blurry, out of focus, fog, foggy, dark, shadow, black background, low quality, distorted, ugly, watermark, text, signature, worst quality, low resolution, bad hands, deformed",
-        width: 1024,
-        height: 1024
-      }),
-      signal: controller.signal
-    });
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${apiToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          prompt: prompt,
+          negative_prompt: "blurry, out of focus, fog, foggy, dark, shadow, black background, low quality, distorted, ugly, watermark, text, signature, worst quality, low resolution, bad hands, deformed",
+          width: 1024,
+          height: 1024
+        }),
+        signal: controller.signal
+      });
 
-    clearTimeout(timeoutId);
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Cloudflare AI API returned HTTP ${response.status}: ${errText}`);
+      }
 
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Cloudflare AI API returned HTTP ${response.status}: ${errText}`);
+      const arrayBuffer = await response.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+
+      const base64Image = buffer.toString('base64');
+      console.log(`🎨 [Cloudflare AI] Image generated successfully for node: ${nodeId}`);
+      return `data:image/png;base64,${base64Image}`;
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    const base64Image = buffer.toString('base64');
-    console.log(`🎨 [Cloudflare AI] Image generated successfully for node: ${nodeId}`);
-    return `data:image/png;base64,${base64Image}`;
   } catch (err) {
     console.error("❌ [Cloudflare AI Error] Image generation failed. Triggering fallback:", err.message);
     return generateFallbackImage(prompt, nodeId);
@@ -81,19 +83,22 @@ async function generateFallbackImage(prompt, nodeId) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
 
-    const response = await fetch(imageUrl, { signal: controller.signal });
-    clearTimeout(timeoutId);
+    try {
+      const response = await fetch(imageUrl, { signal: controller.signal });
 
-    if (!response.ok) {
-      throw new Error(`Pollinations AI returned HTTP ${response.status}`);
+      if (!response.ok) {
+        throw new Error(`Pollinations AI returned HTTP ${response.status}`);
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+
+      const base64Image = buffer.toString('base64');
+      console.log(`🎨 [Image Fallback] Image generated successfully for node: ${nodeId}`);
+      return `data:image/png;base64,${base64Image}`;
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    const base64Image = buffer.toString('base64');
-    console.log(`🎨 [Image Fallback] Image generated successfully for node: ${nodeId}`);
-    return `data:image/png;base64,${base64Image}`;
   } catch (err) {
     console.error("❌ [Image Fallback Error] Fallback image generation failed:", err.message);
     return null;

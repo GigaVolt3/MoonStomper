@@ -45,6 +45,17 @@ const channelQueues = new Map();
 const CHANNEL_QUEUE_TTL = 15 * 60 * 1000; // 15 minutes
 const channelQueueLastAccess = new Map();
 
+// Periodic cleanup of stale channel queue entries (runs every 5 minutes)
+setInterval(() => {
+  const now = Date.now();
+  for (const [channelId, lastAccess] of channelQueueLastAccess) {
+    if (now - lastAccess > CHANNEL_QUEUE_TTL) {
+      channelQueues.delete(channelId);
+      channelQueueLastAccess.delete(channelId);
+    }
+  }
+}, 5 * 60 * 1000).unref();
+
 function enqueueChannelMessage(channelId, task) {
   // Clean up stale channel queues to prevent memory leak
   const now = Date.now();

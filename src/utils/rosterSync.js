@@ -80,7 +80,8 @@ export function enqueueGuildTask(guildId, task) {
           return null;
         })
         .finally(() => clearTimeout(timeoutId));
-    });
+    })
+    .finally(() => syncQueues.delete(guildId));
 
   syncQueues.set(guildId, promise);
   return promise;

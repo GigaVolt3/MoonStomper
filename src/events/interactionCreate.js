@@ -123,7 +123,8 @@ export async function handleInteractionCreate(client, interaction) {
                                        )
                                      ));
 
-        if (isGameInteraction && !approval.modules.game) {
+        const modules = approval?.modules || {};
+        if (isGameInteraction && !modules.game) {
           const msg = { content: '❌ The **RPG Game module** is currently disabled on this server.', ephemeral: true };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(msg).catch(() => null);
@@ -132,7 +133,7 @@ export async function handleInteractionCreate(client, interaction) {
           }
           return;
         }
-        if (isProfileInteraction && !approval.modules.nameplate) {
+        if (isProfileInteraction && !modules.nameplate) {
           const msg = { content: '❌ The **Wanderer Profile Nameplate module** is currently disabled on this server.', ephemeral: true };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(msg).catch(() => null);
@@ -146,7 +147,13 @@ export async function handleInteractionCreate(client, interaction) {
 
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
-      
+
+      // Defer the interaction first so Discord knows we're working on it
+      // This prevents interaction token expiry (3s deadline) when queue is backed up
+      if (!interaction.deferred && !interaction.replied) {
+        await interaction.deferReply({ ephemeral: false }).catch(() => null);
+      }
+
       // Push the heavy command execution into our background queue
       enqueueCommand(async () => {
         const startTime = performance.now();

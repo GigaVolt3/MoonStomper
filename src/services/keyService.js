@@ -31,7 +31,6 @@ export async function validateAndSaveKey(userId, username, apiKey) {
       signal: controller.signal
     });
   } catch (err) {
-    clearTimeout(timeoutId);
     return { success: false, error: 'Connection failed when validating API Key against Groq.' };
   } finally {
     clearTimeout(timeoutId);

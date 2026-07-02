@@ -1,5 +1,5 @@
 import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { getIgnsByQuery, getProfile, hasProfile } from '../database/db.js';
+import { getIgnsByQuery, getAllIgns, getProfile, hasProfile } from '../database/db.js';
 import { createNameplateEmbed } from '../utils/nameplate.js';
 
 export const data = new SlashCommandBuilder()

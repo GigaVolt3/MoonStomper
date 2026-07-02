@@ -7,7 +7,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const UPLOADS_DIR = path.join(__dirname, '..', 'dashboard', 'public', 'uploads');
 
+let isRunning = false;
+
 export async function runWikiMediaGC() {
+  if (isRunning) {
+    console.log('[WikiGC] Already running, skipping.');
+    return;
+  }
+  isRunning = true;
   console.log('[WikiGC] Starting Wiki Media Garbage Collection...');
   const ONE_DAY_MS = 24 * 60 * 60 * 1000;
   const cutoffTime = Date.now() - ONE_DAY_MS;
@@ -76,5 +83,7 @@ export async function runWikiMediaGC() {
     console.log(`[WikiGC] Garbage Collection complete. Deleted ${deletedCount} orphaned files.`);
   } catch(e) {
     console.error('[WikiGC] Fatal error during Garbage Collection:', e);
+  } finally {
+    isRunning = false;
   }
 }

@@ -78,7 +78,14 @@ export async function handleStoryInteraction(interaction) {
     const currentNode = getStoryNode(playerStory.current_node_id);
     if (!currentNode) return;
 
-    const choices = JSON.parse(currentNode.choices || '[]');
+    let choices = [];
+    try {
+      choices = JSON.parse(currentNode.choices || '[]');
+    } catch (e) {
+      console.error('[Story] Failed to parse choices for node', playerStory.current_node_id, e);
+      await interaction.followUp({ content: '⚠️ There was an error reading the story choices. Please try again.', ephemeral: true }).catch(() => null);
+      return;
+    }
     const choice = choices[choiceIdx];
     if (!choice) return;
 

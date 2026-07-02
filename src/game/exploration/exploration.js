@@ -9,23 +9,25 @@ export const REGIONS = {
 
 export function updatePlayerStamina(player) {
   const now = Math.floor(Date.now() / 1000);
-  const elapsed = now - player.stamina_last_regen;
+  // Read fresh from DB to avoid TOCTOU
+  const fresh = getPlayer(player.user_id);
+  const elapsed = now - fresh.stamina_last_regen;
   const regenRate = 180; // 1 stamina every 3 minutes (180 seconds)
   
-  if (elapsed >= regenRate && player.stamina < player.max_stamina) {
+  if (elapsed >= regenRate && fresh.stamina < fresh.max_stamina) {
     const gained = Math.floor(elapsed / regenRate);
-    const newStamina = Math.min(player.max_stamina, player.stamina + gained);
+    const newStamina = Math.min(fresh.max_stamina, fresh.stamina + gained);
     const remainder = elapsed % regenRate;
     
-    updatePlayer(player.user_id, {
+    updatePlayer(fresh.user_id, {
       stamina: newStamina,
       stamina_last_regen: now - remainder
     });
     
-    return { ...player, stamina: newStamina, stamina_last_regen: now - remainder };
+    return { ...fresh, stamina: newStamina, stamina_last_regen: now - remainder };
   }
   
-  return player;
+  return fresh;
 }
 
 export function performExploration(userId, regionName) {
@@ -41,15 +43,17 @@ export function performExploration(userId, regionName) {
     cost = Math.floor(cost * 0.85); // 15% discount
   }
 
-  if (player.stamina < cost) {
+  // Re-read stamina from DB source of truth to avoid TOCTOU
+  const freshPlayer = getPlayer(userId);
+  if (freshPlayer.stamina < cost) {
     return {
       success: false,
-      message: `❌ You do not have enough Stamina! Required: **${cost}**, Available: **${player.stamina}**.\n*Stamina regenerates at a rate of 1 per 3 minutes.*`
+      message: `❌ You do not have enough Stamina! Required: **${cost}**, Available: **${freshPlayer.stamina}**.\n*Stamina regenerates at a rate of 1 per 3 minutes.*`
     };
   }
 
-  // Deduct stamina
-  updatePlayer(userId, { stamina: player.stamina - cost });
+  // Deduct stamina using current DB value
+  updatePlayer(userId, { stamina: freshPlayer.stamina - cost });
 
   const roll = Math.random();
   

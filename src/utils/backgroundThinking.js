@@ -315,11 +315,19 @@ ${historyText}
 }
 
 let isProcessingQueue = false;
+let backgroundThinkingInterval = null;
+
+export function stopBackgroundThinkingScheduler() {
+  if (backgroundThinkingInterval) {
+    clearInterval(backgroundThinkingInterval);
+    backgroundThinkingInterval = null;
+  }
+}
 
 export async function startBackgroundThinkingScheduler(client) {
   console.log("🧠 Starting Centralized Background Thinking Queue Processor...");
   
-  setInterval(async () => {
+  backgroundThinkingInterval = setInterval(async () => {
     if (!isBotActive()) return;
     if (isProcessingQueue) return; // Prevent concurrent queue sweeps
     isProcessingQueue = true;

@@ -112,18 +112,23 @@ export async function execute(interaction) {
     });
   }
 
-  acquireActionLock(userId);
-
-  // Create Lobby
-  const raid = createRaidLobby(userId, username, bossId, teamSize, multiplier, invitedUserIds);
-  const payload = renderRaidMessage(raid);
-
-  // If targeted invite, add mention text to ping the invited player in channel
-  if (inviteUser) {
-    payload.content = `📢 **Co-Op Raid Invite**: <@${inviteUser.id}> has been recruited by <@${userId}> to challenge **${BOSS_ENCOUNTERS[bossId].name}**!`;
+  if (!acquireActionLock(userId)) {
+    return interaction.reply({ content: '⏳ You are already in an action. Please wait...', ephemeral: true });
   }
+  try {
+    // Create Lobby
+    const raid = createRaidLobby(userId, username, bossId, teamSize, multiplier, invitedUserIds);
+    const payload = renderRaidMessage(raid);
 
-  return interaction.reply(payload);
+    // If targeted invite, add mention text to ping the invited player in channel
+    if (inviteUser) {
+      payload.content = `📢 **Co-Op Raid Invite**: <@${inviteUser.id}> has been recruited by <@${userId}> to challenge **${BOSS_ENCOUNTERS[bossId].name}**!`;
+    }
+
+    return interaction.reply(payload);
+  } finally {
+    releaseActionLock(userId);
+  }
 }
 
 /**

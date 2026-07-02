@@ -185,11 +185,19 @@ export async function sendPendingWelcomeDMs(client) {
   }
 }
 
+let guildEventsRegistered = false;
+
 /**
  * Attaches the guild events to the client.
  * @param {import('discord.js').Client} client 
  */
 export function registerGuildEvents(client) {
+  // Prevent duplicate event listener registration
+  if (guildEventsRegistered) {
+    console.log('[GuildEvents] Already registered, skipping.');
+    return;
+  }
+  guildEventsRegistered = true;
   // Guild Join Event (Auto Protection)
   client.on('guildCreate', async (guild) => {
     if (!isBotActive()) return;

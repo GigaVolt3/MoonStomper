@@ -13,7 +13,28 @@ const LEGACY_DB_PATH = path.join(__dirname, 'data.json');
 const CACHE_OPTIONS = { max: 500, ttl: 1000 * 60 * 10 };
 const _profileCache = new LRUCache(CACHE_OPTIONS);
 const _guildCache   = new LRUCache(CACHE_OPTIONS);
-const _welcomeDmCache = new Set();
+// LRU cache with TTL to prevent unbounded memory growth
+const WELCOME_DM_CACHE_MAX = 10000;
+const WELCOME_DM_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+const _welcomeDmCache = new Map(); // userId -> timestamp
+
+// Periodic cleanup of expired welcome DM cache entries
+setInterval(() => {
+  const now = Date.now();
+  for (const [userId, timestamp] of _welcomeDmCache) {
+    if (now - timestamp > WELCOME_DM_CACHE_TTL) {
+      _welcomeDmCache.delete(userId);
+    }
+  }
+  // Enforce max size
+  if (_welcomeDmCache.size > WELCOME_DM_CACHE_MAX) {
+    const entries = [..._welcomeDmCache.entries()].sort((a, b) => a[1] - b[1]);
+    const toDelete = entries.slice(0, entries.length - WELCOME_DM_CACHE_MAX);
+    for (const [userId] of toDelete) {
+      _welcomeDmCache.delete(userId);
+    }
+  }
+}, 60 * 60 * 1000); // hourly cleanup
 
 // Default Database Profile Structure
 export function getDefaultProfile(userId) {
@@ -187,7 +208,7 @@ function initDb() {
     // 1. Pre-warm Welcome DM sent Set
     const welcomeDms = db.prepare('SELECT user_id FROM welcome_dm_sent').all();
     for (const row of welcomeDms) {
-      _welcomeDmCache.add(row.user_id);
+      _welcomeDmCache.set(row.user_id, row.timestamp);
     }
 
     // 2. Pre-warm Guild configurations Map
@@ -251,7 +272,9 @@ export function getAllProfiles() {
       const profile = JSON.parse(row.profile_data);
       profiles[row.user_id] = profile;
       _profileCache.set(row.user_id, profile); // keep cache warm
-    } catch (e) {}
+    } catch (e) {
+      console.warn(`[DB] Failed to parse profile for user ${row.user_id}:`, e.message);
+    }
   }
   return profiles;
 }
@@ -474,27 +497,43 @@ export function markDmSent(userId) {
     VALUES (?, ?)
   `);
   stmt.run(userId, Date.now());
-  _welcomeDmCache.add(userId);
+  _welcomeDmCache.set(userId, Date.now());
 }
 
 export function markMembersAsSentBulk(userIds) {
   initDb();
-  const stmt = db.prepare(`
-    INSERT OR IGNORE INTO welcome_dm_sent (user_id, timestamp)
-    VALUES (?, ?)
-  `);
 
-  const transaction = db.transaction((ids) => {
-    const now = Date.now();
-    for (const id of ids) {
-      stmt.run(id, now);
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const stmt = db.prepare(`
+        INSERT OR IGNORE INTO welcome_dm_sent (user_id, timestamp)
+        VALUES (?, ?)
+      `);
+
+      const transaction = db.transaction((ids) => {
+        const now = Date.now();
+        for (const id of ids) {
+          stmt.run(id, now);
+        }
+      });
+
+      transaction(userIds);
+      const now = Date.now();
+      for (const id of userIds) {
+        _welcomeDmCache.set(id, now);
+      }
+      return;
+    } catch (err) {
+      lastError = err;
+      if (err.message.includes('InvalidParserState')) {
+        console.warn(`[DB] markMembersAsSentBulk parser not ready (attempt ${attempt + 1}/3), retrying...`);
+        continue;
+      }
+      throw err;
     }
-  });
-
-  transaction(userIds);
-  for (const id of userIds) {
-    _welcomeDmCache.add(id);
   }
+  console.error('[DB] markMembersAsSentBulk failed after 3 attempts:', lastError.message);
 }
 
 export function getPendingDmUserIds(allMemberIds) {

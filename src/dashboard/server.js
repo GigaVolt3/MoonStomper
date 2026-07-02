@@ -344,12 +344,12 @@ export function startDashboardServer(clientInstanceParam) {
   
   app.use(compression());
   
-  // Content Security Policy headers
+  // Security headers
   app.use((req, res, next) => {
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "script-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
+      "style-src 'self' https://fonts.googleapis.com",
       "img-src 'self' https://cdn.discordapp.com data: blob:",
       "font-src 'self' https://fonts.gstatic.com",
       "connect-src 'self' wss: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
@@ -358,6 +358,11 @@ export function startDashboardServer(clientInstanceParam) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('X-XSS-Protection', '1; mode=block');
+    }
     next();
   });
 
@@ -452,6 +457,12 @@ export function startDashboardServer(clientInstanceParam) {
 
   app.use(express.json({ limit: '5mb' }));
   app.use(cookieParser());
+
+  // Global error handler — prevents stack trace leakage and ensures consistent error responses
+  app.use((err, req, res, next) => {
+    console.error('[Server Error] Unhandled error:', err);
+    res.status(err.status || 500).json({ error: 'Internal server error' });
+  });
 
   const getOAuth2URI = (hostURI) => {
     const redirectURI = `${hostURI}/auth/callback`;
@@ -551,6 +562,7 @@ a:hover{background:#2ea043}
       res.cookie('jwt_token', token, {
         httpOnly: true,
         secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+        sameSite: 'lax',
         maxAge: 7 * 24 * 60 * 60 * 1000
       });
 
@@ -625,7 +637,7 @@ a:hover{background:#2ea043}
         timestamp: new Date().toISOString()
       });
     } catch (e) {
-      res.status(503).json({ status: 'error', error: e.message });
+      res.status(503).json({ status: 'error', error: 'Health check failed' });
     }
   });
 
@@ -1024,7 +1036,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: 'Profile updated successfully!' });
     } catch (e) {
       console.error('❌ Profile Update Error:', e);
-      res.status(500).json({ error: 'Failed to update profile: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1067,7 +1079,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: 'Your journey has begun!' });
     } catch (e) {
       console.error('❌ RPG Start Error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1114,7 +1126,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, type: 'fortune', description: result.description, cost: result.cost, gold: result.gold });
     } catch (e) {
       console.error('❌ Explore Error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1158,7 +1170,7 @@ a:hover{background:#2ea043}
       });
     } catch (e) {
       console.error('❌ Solve Puzzle Error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1194,7 +1206,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, combat: cState });
     } catch (e) {
       console.error('❌ Hunt Error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1358,12 +1370,12 @@ a:hover{background:#2ea043}
       res.json({ success: true, ended: false, combat: updatedCState });
     } catch (e) {
       console.error('❌ Combat Turn Error:', e);
-      res.status(500).json({ error: e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
-  // File vacation/leave of absence from Web
-  app.post('/api/user/vacation/start', requireAuth, async (req, res) => {
+  // Start RPG Journey from Web
+  app.post('/api/user/game/start', requireAuth, async (req, res) => {
     try {
       const { userId, username } = req.user;
       const { duration, reason, isPrivate } = req.body;
@@ -1389,7 +1401,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: 'Vacation leave filed successfully!', profile: updatedProfile });
     } catch (e) {
       console.error('❌ Vacation Start API Error:', e);
-      res.status(500).json({ error: 'Failed to file vacation: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1410,7 +1422,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: 'Welcome back! Checked in successfully.', profile: updatedProfile });
     } catch (e) {
       console.error('❌ Vacation End API Error:', e);
-      res.status(500).json({ error: 'Failed to check in: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1445,7 +1457,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: 'Vacation extended successfully.', newEndDate: result.newEndDate, newDurationRaw: result.newDurationRaw });
     } catch (e) {
       console.error('❌ Vacation Extend API Error:', e);
-      res.status(500).json({ error: 'Failed to extend vacation: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1458,7 +1470,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, items });
     } catch (e) {
       console.error('❌ Get Inventory Error:', e);
-      res.status(500).json({ error: 'Failed to retrieve inventory: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1471,7 +1483,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, type, leaderboard: board });
     } catch (e) {
       console.error('❌ Leaderboard Error:', e);
-      res.status(500).json({ error: 'Failed to load leaderboard: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1516,7 +1528,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: `Successfully equipped ${item.name}!`, equipped: updateFields });
     } catch (e) {
       console.error('❌ Equip Gear Error:', e);
-      res.status(500).json({ error: 'Failed to equip item: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1548,7 +1560,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: `Successfully unequipped gear from ${slot} slot!` });
     } catch (e) {
       console.error('❌ Unequip Gear Error:', e);
-      res.status(500).json({ error: 'Failed to unequip item: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1611,7 +1623,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: `Successfully purchased ${itemFields.name}! Expended ${cost} Coins.`, goldLeft: player.gold - cost });
     } catch (e) {
       console.error('❌ Shop Purchase Error:', e);
-      res.status(500).json({ error: 'Failed to complete transaction: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1635,7 +1647,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: `You have aligned with the **${sectName}** sect!`, sect: sectName });
     } catch (e) {
       console.error('❌ Sect Join Error:', e);
-      res.status(500).json({ error: 'Failed to join sect: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1702,7 +1714,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: `Crafted a ${itemFields.name}! Expended ${cost} Coins.`, goldLeft: player.gold - cost });
     } catch (e) {
       console.error('❌ Crafting Error:', e);
-      res.status(500).json({ error: 'Failed to craft item: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1762,7 +1774,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, message: `Successfully cleared vacation status for member.`, profile: updatedProfile });
     } catch (e) {
       console.error('❌ Admin Clear Vacation Error:', e);
-      res.status(500).json({ error: 'Failed to clear vacation: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1865,7 +1877,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, reply: response.text, modelUsed: response.modelUsed });
     } catch (e) {
       console.error('❌ Web Chat Error:', e);
-      res.status(500).json({ error: 'Failed to process chat message: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1975,7 +1987,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, keyId: result.keyId });
     } catch (e) {
       console.error('❌ Error submitting key:', e);
-      res.status(500).json({ error: 'Failed to submit key: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -1999,7 +2011,7 @@ a:hover{background:#2ea043}
         res.status(400).json({ error: 'Failed to update key status. You might not be the owner.' });
       }
     } catch (e) {
-      res.status(500).json({ error: 'Failed to update key status: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -2019,7 +2031,7 @@ a:hover{background:#2ea043}
         res.status(400).json({ error: 'Failed to delete key. You might not be the owner.' });
       }
     } catch (e) {
-      res.status(500).json({ error: 'Failed to delete key: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -2092,7 +2104,7 @@ a:hover{background:#2ea043}
       res.json(mapping);
     } catch (e) {
       console.error('❌ User Lookup Error:', e);
-      res.status(500).json({ error: 'Failed to lookup names: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -2528,7 +2540,7 @@ a:hover{background:#2ea043}
       });
     } catch (err) {
       console.error('[/api/bot/status] ERROR:', err);
-      res.status(500).json({ error: 'Failed to load bot status: ' + err.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -2776,11 +2788,8 @@ a:hover{background:#2ea043}
         }
       });
     } catch (e) {
-      if (e.message && e.message.includes('Player character not found')) {
-        return res.status(400).json({ error: e.message });
-      }
       console.error("Story Action Error:", e);
-      res.status(500).json({ error: e.message || 'Failed to progress story' });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -2808,7 +2817,7 @@ a:hover{background:#2ea043}
         });
       } catch (err) {
         console.error("Failed to fetch Turso stats:", err.message);
-        return res.status(500).json({ error: 'Failed to fetch Turso database stats: ' + err.message });
+        return res.status(500).json({ error: 'Operation failed' });
       }
     }
     let memorySize = 0, gameSize = 0;
@@ -2880,7 +2889,7 @@ a:hover{background:#2ea043}
           totalPages: Math.ceil(totalRows / limit)
         });
       } catch (e) {
-        return res.status(500).json({ error: 'Turso database query failed: ' + e.message });
+        return res.status(500).json({ error: 'Operation failed' });
       }
     }
 
@@ -2918,7 +2927,7 @@ a:hover{background:#2ea043}
       const countResult = activeDb.prepare(countQuery).get(...params);
       res.json({ columns, rows, totalRows: countResult?.cnt || 0, page, totalPages: Math.ceil((countResult?.cnt || 0) / limit) });
     } catch (e) {
-      res.status(500).json({ error: 'Database query failed: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
@@ -2962,7 +2971,7 @@ a:hover{background:#2ea043}
         res.setHeader('Content-type', 'text/csv');
         return res.send(csv);
       } catch (err) {
-        return res.status(500).send('Export failed: ' + err.message);
+        return res.status(500).send('Export failed');
       }
     }
 
@@ -2990,7 +2999,7 @@ a:hover{background:#2ea043}
       res.setHeader('Content-type', 'text/csv');
       return res.send(csv);
     } catch (e) {
-      res.status(500).send('Export failed: ' + e.message);
+      res.status(500).send('Export failed');
     }
   });
 
@@ -3095,7 +3104,7 @@ a:hover{background:#2ea043}
       if (action === 'download-backup') {
         if (isStandaloneTursoMode()) return res.status(400).json({ error: 'Database download is disabled in Standalone Turso Mode.' });
         const { createDatabaseZip } = await import('../utils/syncManager.js');
-        const buffer = createDatabaseZip();
+        const buffer = await createDatabaseZip();
         res.setHeader('Content-disposition', `attachment; filename=moonstomper_db_backup_${Date.now()}.zip`);
         res.setHeader('Content-type', 'application/zip');
         return res.send(buffer);
@@ -3103,16 +3112,24 @@ a:hover{background:#2ea043}
       res.status(400).json({ error: 'Unknown action requested' });
     } catch (e) {
       console.error(e);
-      res.status(500).json({ error: 'Operation failed: ' + e.message });
+      res.status(500).json({ error: 'Operation failed' });
     }
   });
 
-  // ── System Stats (owner only) ────────────────────────────────────────────
+  // ── System Stats (owner only, disallowed in production) ───────────────────
 
   app.post('/api/owner/console/exec', requireAuth, requireOwner, (req, res) => {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({ error: 'Command execution is disabled in production.' });
+    }
     const { command } = req.body;
     if (!command) return res.status(400).json({ error: 'Command required' });
-    
+    // Only allow a predefined set of safe commands
+    const ALLOWED_PREFIXES = ['pm2', 'node', 'npm', 'git', 'ls', 'ps', 'cat', 'echo', 'whoami'];
+    const cmdPrefix = command.split(' ')[0];
+    if (!ALLOWED_PREFIXES.includes(cmdPrefix)) {
+      return res.status(403).json({ error: `Command '${cmdPrefix}' is not in the allowed list.` });
+    }
     exec(command, { timeout: 30000, cwd: process.cwd(), windowsHide: true }, (error, stdout, stderr) => {
       res.json({ 
         success: true, 
@@ -3247,7 +3264,7 @@ a:hover{background:#2ea043}
     try {
       const rows = memoryDb.prepare('SELECT * FROM wiki_categories ORDER BY sort_order, name').all();
       res.json(rows);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/categories', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
@@ -3261,7 +3278,7 @@ a:hover{background:#2ea043}
       res.json({ success: true, id });
     } catch(e) {
       if (e.message?.includes('UNIQUE')) return res.status(409).json({error: 'Category already exists'});
-      res.status(500).json({error: e.message});
+      res.status(500).json({error: 'Operation failed'});
     }
   });
 
@@ -3269,7 +3286,7 @@ a:hover{background:#2ea043}
     try {
       memoryDb.prepare('DELETE FROM wiki_categories WHERE id = ?').run(req.params.id);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.put('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
@@ -3279,7 +3296,7 @@ a:hover{background:#2ea043}
         'UPDATE wiki_categories SET name = COALESCE(?, name), description = COALESCE(?, description), icon = COALESCE(?, icon), sort_order = COALESCE(?, sort_order) WHERE id = ?'
       ).run(name || null, description !== undefined ? description : null, icon !== undefined ? icon : null, sort_order !== undefined ? sort_order : null, req.params.id);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.put('/api/wiki/categories/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
@@ -3291,7 +3308,7 @@ a:hover{background:#2ea043}
       });
       transaction(updates);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Pages ──────────────────────────────────────────────────────────────────
@@ -3341,7 +3358,7 @@ a:hover{background:#2ea043}
       sql += ' ORDER BY category, is_pinned DESC, sort_order, title';
       const rows = memoryDb.prepare(sql).all(...params);
       res.json(rows);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.get('/api/wiki/pages/:slug', (req, res) => {
@@ -3376,7 +3393,7 @@ a:hover{background:#2ea043}
       page.revision_count = memoryDb.prepare('SELECT COUNT(*) as count FROM guide_versions WHERE guide_id = ?').get(page.id)?.count || 0;
       
       res.json(page);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages', requireAuth, express.json(), async (req, res) => {
@@ -3438,7 +3455,7 @@ a:hover{background:#2ea043}
       invalidateTursoCache('wiki_categories');
 
       res.json({ success: true, id, slug });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.put('/api/wiki/pages/:id', requireAuth, requireWikiRole('trusted_editor'), async (req, res) => {
@@ -3493,7 +3510,7 @@ a:hover{background:#2ea043}
 
       invalidateTursoCache('guide_pages');
       res.json({ success: true, version: newVersion });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Edit Requests ──────────────────────────────────────────────────────────
@@ -3521,7 +3538,7 @@ a:hover{background:#2ea043}
       `).run(changeId, page.id, req.user.userId, req.user.username, page.content, req.body.new_content || '', blocksJson, req.body.new_title || null, req.body.new_category || null, req.body.new_tags !== undefined ? req.body.new_tags : null, req.body.new_game_version !== undefined ? req.body.new_game_version : null, req.body.new_summary !== undefined ? req.body.new_summary : null, req.body.reason || '', Date.now());
       
       res.json({ success: true, message: 'Edit request submitted for review', change_id: changeId });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.get('/api/wiki/changes', requireAuth, (req, res) => {
@@ -3534,7 +3551,7 @@ a:hover{background:#2ea043}
         ORDER BY c.created_at DESC
       `).all();
       res.json(rows);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/changes/:id/approve', requireAuth, requireWikiRole('moderator'), (req, res) => {
@@ -3576,7 +3593,7 @@ a:hover{background:#2ea043}
       `).run(change.user_id, page.id, now, now);
       
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/changes/:id/reject', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
@@ -3585,7 +3602,7 @@ a:hover{background:#2ea043}
       memoryDb.prepare('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ?, moderator_notes = ? WHERE id = ?')
         .run('REJECTED', req.user.username, now, req.body?.notes || '', req.params.id);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Versions / History ─────────────────────────────────────────────────────
@@ -3597,7 +3614,7 @@ a:hover{background:#2ea043}
         FROM guide_versions WHERE guide_id = ? ORDER BY version DESC
       `).all(req.params.id);
       res.json(versions);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.get('/api/wiki/versions/:id', (req, res) => {
@@ -3608,7 +3625,7 @@ a:hover{background:#2ea043}
         try { version.snapshot_blocks = JSON.parse(version.snapshot_blocks); } catch(e) {}
       }
       res.json(version);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages/:id/rollback', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
@@ -3633,7 +3650,7 @@ a:hover{background:#2ea043}
       `).run(globalThis.crypto.randomUUID(), page.id, newVersion, target.snapshot, blocksJson, req.user.username, req.user.userId, req.user.username, `Rollback to v${target_version}`, now);
       
       res.json({ success: true, version: newVersion });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Comments ───────────────────────────────────────────────────────────────
@@ -3645,7 +3662,7 @@ a:hover{background:#2ea043}
         FROM wiki_comments WHERE page_id = ? ORDER BY created_at ASC
       `).all(req.params.id);
       res.json(comments);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages/:id/comments', requireAuth, express.json(), (req, res) => {
@@ -3664,7 +3681,7 @@ a:hover{background:#2ea043}
         'INSERT INTO wiki_comments (id, page_id, user_id, username, content, parent_id, type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(id, req.params.id, req.user.userId, req.user.username, content.trim(), parent_id || null, type || 'comment', Date.now());
       res.json({ success: true, id });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.delete('/api/wiki/comments/:id', requireAuth, (req, res) => {
@@ -3676,7 +3693,7 @@ a:hover{background:#2ea043}
       }
       memoryDb.prepare('DELETE FROM wiki_comments WHERE id = ?').run(req.params.id);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Reactions ─────────────────────────────────────────────────────────────
@@ -3694,7 +3711,7 @@ a:hover{background:#2ea043}
         ).all(req.params.id, req.user.userId).map(r => r.reaction);
       }
       res.json({ counts, userReactions });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages/:id/reactions', requireAuth, express.json(), (req, res) => {
@@ -3715,7 +3732,7 @@ a:hover{background:#2ea043}
         ).run(id, req.params.id, req.user.userId, reaction, Date.now());
         res.json({ success: true, action: 'added' });
       }
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Lock / Verify / Needs Update ──────────────────────────────────────────
@@ -3732,7 +3749,7 @@ a:hover{background:#2ea043}
         memoryDb.prepare('DELETE FROM wiki_page_locks WHERE page_id = ?').run(req.params.id);
       }
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Wiki: Request Approval (sends bot DM to owner) ──────────────────
@@ -3760,7 +3777,7 @@ a:hover{background:#2ea043}
       }
 
       res.json({ success: true, message: 'Approval request sent to admin' });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages/:id/status', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
@@ -3772,7 +3789,7 @@ a:hover{background:#2ea043}
       memoryDb.prepare('UPDATE guide_pages SET status = ? WHERE id = ?').run(status, req.params.id);
       invalidateTursoCache('guide_pages');
       res.json({ success: true, status });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages/:id/pin', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
@@ -3780,7 +3797,7 @@ a:hover{background:#2ea043}
       memoryDb.prepare('UPDATE guide_pages SET is_pinned = ? WHERE id = ?').run(req.body.pinned ? 1 : 0, req.params.id);
       invalidateTursoCache('guide_pages');
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages/:id/verify', requireAuth, requireWikiRole('trusted_editor'), (req, res) => {
@@ -3789,7 +3806,7 @@ a:hover{background:#2ea043}
         'UPDATE guide_pages SET last_verified_at = ?, last_verified_by = ?, needs_update = 0 WHERE id = ?'
       ).run(Date.now(), req.user.username, req.params.id);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.post('/api/wiki/pages/:id/needs-update', requireAuth, express.json(), (req, res) => {
@@ -3797,7 +3814,7 @@ a:hover{background:#2ea043}
       memoryDb.prepare('UPDATE guide_pages SET needs_update = ? WHERE id = ?')
         .run(req.body.needs_update ? 1 : 0, req.params.id);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.put('/api/wiki/pages/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
@@ -3816,7 +3833,7 @@ a:hover{background:#2ea043}
       });
       transaction(updates);
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.delete('/api/wiki/pages/:id', requireAuth, async (req, res) => {
@@ -3860,7 +3877,7 @@ a:hover{background:#2ea043}
 
       invalidateTursoCache('guide_pages');
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Admin / Stats ──────────────────────────────────────────────────────────
@@ -3886,7 +3903,7 @@ a:hover{background:#2ea043}
         `).all(),
         pageBreakdown: memoryDb.prepare('SELECT category, COUNT(*) as count FROM guide_pages GROUP BY category ORDER BY count DESC').all(),
       });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── User Wiki Role Management ──────────────────────────────────────────────
@@ -3898,7 +3915,7 @@ a:hover{background:#2ea043}
         role: req.user.role === 'owner' ? 'admin' : (customRole?.wiki_role || 'contributor'),
         isOwner: req.user.role === 'owner'
       });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.put('/api/wiki/users/:userId/role', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
@@ -3910,7 +3927,7 @@ a:hover{background:#2ea043}
         'INSERT OR REPLACE INTO wiki_user_roles (user_id, wiki_role, granted_by, granted_at) VALUES (?, ?, ?, ?)'
       ).run(req.params.userId, wiki_role, req.user.userId, Date.now());
       res.json({ success: true });
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Advanced Search ────────────────────────────────────────────────────────
@@ -3933,7 +3950,7 @@ a:hover{background:#2ea043}
       sql += ' ORDER BY updated_at DESC LIMIT 50';
       const rows = memoryDb.prepare(sql).all(...params);
       res.json(rows);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Media Upload ──────────────────────────────────────────────────────────
@@ -3967,8 +3984,8 @@ a:hover{background:#2ea043}
 
   app.post('/api/wiki/media/upload', requireAuth, (req, res) => {
     uploadMiddleware(req, res, async function (err) {
-      if (err instanceof multer.MulterError) return res.status(400).json({ error: err.message });
-      else if (err) return res.status(400).json({ error: err.message });
+      if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Upload failed' });
+      else if (err) return res.status(400).json({ error: 'Upload failed' });
       
       // Fallback for legacy JSON base64 uploads to not break existing un-refreshed clients during deploy
       if (!req.file && req.body && req.body.data) {
@@ -4008,7 +4025,7 @@ a:hover{background:#2ea043}
             }
           }
           return res.json({ success: true, url, id, filename, size: stat.size });
-        } catch(e) { return res.status(500).json({ error: e.message }); }
+        } catch(e) { return res.status(500).json({ error: 'Operation failed' }); }
       }
 
       if (!req.file) return res.status(400).json({ error: 'Missing file' });
@@ -4032,12 +4049,12 @@ a:hover{background:#2ea043}
             retries--;
             if (retries === 0) {
               if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
-              return res.status(500).json({ error: dbErr.message });
+              return res.status(500).json({ error: 'Operation failed' });
             }
             await new Promise(r => setTimeout(r, 1000));
           } else {
             if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
-            return res.status(500).json({ error: dbErr.message });
+            return res.status(500).json({ error: 'Operation failed' });
           }
         }
       }
@@ -4058,7 +4075,7 @@ a:hover{background:#2ea043}
       const rows = memoryDb.prepare(sql).all(...params);
       const total = memoryDb.prepare('SELECT COUNT(*) as count FROM wiki_media').get().count;
       res.json({ items: rows, total, page, limit });
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   app.delete('/api/wiki/media/:id', requireAuth, async (req, res) => {
@@ -4085,7 +4102,7 @@ a:hover{background:#2ea043}
       }
       
       res.json({ success: true });
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   app.get('/api/wiki/relations/:pageId', (req, res) => {
@@ -4098,7 +4115,7 @@ a:hover{background:#2ea043}
         WHERE r.from_page_id = ? OR r.to_page_id = ?
       `).all(req.params.pageId, req.params.pageId);
       res.json(relations);
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   app.post('/api/wiki/relations', requireAuth, (req, res) => {
@@ -4113,7 +4130,7 @@ a:hover{background:#2ea043}
         VALUES (?, ?, ?, ?, ?, ?)
       `).run(id, from_page_id, to_page_id, relation_type, metadata || null, Date.now());
       res.json({ id, success: true });
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   app.delete('/api/wiki/relations/:id', requireAuth, (req, res) => {
@@ -4121,14 +4138,14 @@ a:hover{background:#2ea043}
       const result = memoryDb.prepare('DELETE FROM wiki_page_relations WHERE id = ?').run(req.params.id);
       if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
       res.json({ success: true });
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   app.get('/api/wiki/templates', (req, res) => {
     try {
       const templates = memoryDb.prepare('SELECT * FROM wiki_templates ORDER BY name').all();
       res.json(templates);
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   app.post('/api/wiki/templates', requireAuth, requireWikiRole('admin'), (req, res) => {
@@ -4141,7 +4158,7 @@ a:hover{background:#2ea043}
         VALUES (?, ?, ?, ?, ?)
       `).run(id, name, layout, req.user.id, Date.now());
       res.json({ id, success: true });
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   app.get('/api/wiki/templates/:name', (req, res) => {
@@ -4149,7 +4166,7 @@ a:hover{background:#2ea043}
       const template = memoryDb.prepare('SELECT * FROM wiki_templates WHERE name = ?').get(req.params.name);
       if (!template) return res.status(404).json({ error: 'Not found' });
       res.json(template);
-    } catch(e) { res.status(500).json({ error: e.message }); }
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
   // ── Version endpoint ───────────────────────────────────────────────────────
@@ -4188,7 +4205,7 @@ a:hover{background:#2ea043}
         };
       }).sort(function(a, b) { return a.name.localeCompare(b.name); });
       res.json(rows);
-    } catch(e) { res.status(500).json({error: e.message}); }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // Aggregated dashboard endpoint — single response for initial page load

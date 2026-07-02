@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execFile, execFileSync } from 'child_process';
+import { execFile } from 'child_process';
 import simpleGit from 'simple-git';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -254,7 +254,7 @@ export async function executeShutdownBackup() {
   return;
 }
 
-export function createDatabaseZip() {
+export async function createDatabaseZip() {
   const zipPath = path.resolve(__dirname, '../../logs/backup_' + Date.now() + '.zip');
   const memoryPath = path.resolve(__dirname, '../database/memory.db');
   const gamePath = path.resolve(__dirname, '../game/database/game.db');
@@ -269,7 +269,12 @@ export function createDatabaseZip() {
 
   // Use Compress-Archive via powershell for zip creation
   const zipArgs = ['-Command', `Compress-Archive -Path '${files.join("','")}' -DestinationPath '${zipPath}' -Force`];
-  execFileSync('powershell', zipArgs, { stdio: 'pipe', windowsHide: true });
+  await new Promise((resolve, reject) => {
+    execFile('powershell', zipArgs, { stdio: 'pipe', windowsHide: true }, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
 
   const buffer = fs.readFileSync(zipPath);
   fs.unlinkSync(zipPath);
@@ -291,7 +296,24 @@ async function checkForGitUpdates() {
 
     if (localSha !== remoteSha) {
       console.log(`[SyncManager] New commit detected on remote: ${remoteSha.substring(0, 7)}. Pulling updates...`);
-      await git.pull('origin', 'main', { '--rebase': null });
+
+      let pullSuccess = false;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await git.pull('origin', 'main', { '--rebase': null });
+          pullSuccess = true;
+          break;
+        } catch (pullErr) {
+          console.warn(`[SyncManager] Pull attempt ${attempt}/3 failed:`, pullErr.message);
+          if (attempt < 3) await new Promise(r => setTimeout(r, 2000));
+        }
+      }
+
+      if (!pullSuccess) {
+        console.error('[SyncManager] All pull attempts failed. Skipping update.');
+        return;
+      }
+
       console.log('[SyncManager] Pull complete. Restarting bot to apply changes...');
 
       if (syncChannel) {

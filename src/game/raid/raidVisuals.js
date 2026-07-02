@@ -4,6 +4,7 @@ import { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'disc
  * Creates a health/progress bar of fixed length.
  */
 export function getProgressBar(current, max, length = 20) {
+  if (max <= 0) return '░'.repeat(length);
   const pct = Math.max(0, Math.min(1, current / max));
   const fillCount = Math.round(pct * length);
   const emptyCount = length - fillCount;

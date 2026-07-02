@@ -71,8 +71,33 @@ export {
   transcribeAudio, analyzeImage, getOrAnalyzeImage, generateImageBuffer
 };
 
+// ── Player paths cache ───────────────────────────────────────────────────────
+let playerPathsCache = null;
+let playerPathsMtime = 0;
+
+function loadPlayerPathsCache(indexPath) {
+  let mtime = 0;
+  try {
+    mtime = fs.statSync(indexPath).mtimeMs;
+  } catch (e) {
+    return {};
+  }
+  if (playerPathsCache !== null && mtime <= playerPathsMtime) {
+    return playerPathsCache;
+  }
+  try {
+    const raw = fs.readFileSync(indexPath, 'utf-8');
+    playerPathsCache = JSON.parse(raw);
+    playerPathsMtime = mtime;
+    return playerPathsCache;
+  } catch (e) {
+    return {};
+  }
+}
+
 // ── Memory update debounce ────────────────────────────────────────────────────
 const MEMORY_DEBOUNCE_MS = 3 * 60 * 1000;
+const MAP_TTL_MS = 30 * 60 * 1000;
 const lastMemoryUpdateTime = new Map();
 
 function shouldRunMemoryUpdate(userId) {
@@ -85,6 +110,16 @@ function markMemoryUpdateRan(userId) {
   lastMemoryUpdateTime.set(userId, Date.now());
 }
 
+export function pruneStaleMaps() {
+  const now = Date.now();
+  for (const [key, ts] of lastMemoryUpdateTime) {
+    if (now - ts > MAP_TTL_MS) lastMemoryUpdateTime.delete(key);
+  }
+  for (const [key, ts] of lastPersonalityUpdateMs) {
+    if (now - ts > MAP_TTL_MS) lastPersonalityUpdateMs.delete(key);
+  }
+}
+
 // Keep old name as alias for any external callers
 const stripSelfPrefix = cleanResponse;
 
@@ -93,22 +128,22 @@ const stripSelfPrefix = cleanResponse;
  * the specified limit. Removes oldest messages one by one until under budget.
  */
 export function enforceTokenBudget(systemPrompt, history, userPrompt, tokenLimit) {
-  let estimatedTotal = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
+  const estimatedTotal = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
   
   if (estimatedTotal >= tokenLimit) {
     return [];
   }
 
-  const trimmedHistory = [...history];
-  
-  let historyTokens = trimmedHistory.reduce((acc, msg) => acc + estimateTokens(msg.content), 0);
-  
-  while (estimatedTotal + historyTokens > tokenLimit && trimmedHistory.length > 0) {
-    trimmedHistory.shift();
-    historyTokens = trimmedHistory.reduce((acc, msg) => acc + estimateTokens(msg.content), 0);
+  const tokenCounts = history.map(msg => estimateTokens(msg.content));
+  let historyTokens = tokenCounts.reduce((acc, t) => acc + t, 0);
+  let startIdx = 0;
+
+  while (estimatedTotal + historyTokens > tokenLimit && startIdx < tokenCounts.length) {
+    historyTokens -= tokenCounts[startIdx];
+    startIdx++;
   }
 
-  return trimmedHistory;
+  return startIdx === 0 ? history : history.slice(startIdx);
 }
 
 /**
@@ -956,9 +991,7 @@ export async function generateChatResponse(userId, username, channelId, userProm
     let playerPathsIndex = {};
     try {
       const indexPath = path.join(__dirname, '../database/player_paths.json');
-      if (fs.existsSync(indexPath)) {
-        playerPathsIndex = JSON.parse(fs.readFileSync(indexPath, 'utf-8'));
-      }
+      playerPathsIndex = loadPlayerPathsCache(indexPath);
     } catch (err) {
       console.error("Failed to read player_paths.json:", err.message);
     }

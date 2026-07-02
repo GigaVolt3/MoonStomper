@@ -18,9 +18,11 @@ import * as myStatsCmd from './commands/mystats.js';
 import * as memoriesCmd from './commands/memories.js';
 
 import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline, syncMemberProfileInAllGuilds } from './utils/activeMemberSync.js';
-import { startBotDreamsScheduler } from './utils/botDreams.js';
-import { startBackgroundThinkingScheduler } from './utils/backgroundThinking.js';
-import { scheduleAFKMaintenance } from './utils/maintenance.js';
+import { startBotDreamsScheduler, stopBotDreamsScheduler } from './utils/botDreams.js';
+import { startBackgroundThinkingScheduler, stopBackgroundThinkingScheduler } from './utils/backgroundThinking.js';
+import { scheduleAFKMaintenance, stopAFKMaintenance } from './utils/maintenance.js';
+import { stopLockCleanup } from './game/gameStateLock.js';
+import { stopRaidCleanup } from './game/raid/raidEngine.js';
 import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths } from './database/db.js';
 import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
@@ -218,6 +220,13 @@ async function handleShutdown(signal) {
   isShuttingDown = true;
   console.log(`\n🛑 Received signal ${signal}. Shutting down gracefully...`);
   
+  // Stop all background schedulers
+  stopBotDreamsScheduler();
+  stopBackgroundThinkingScheduler();
+  stopAFKMaintenance();
+  stopLockCleanup();
+  stopRaidCleanup();
+
   // Execute sync database backup on shutdown
   await executeShutdownBackup().catch(err => console.error("❌ Shutdown backup error:", err.message));
   

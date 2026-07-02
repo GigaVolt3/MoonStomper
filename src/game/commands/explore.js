@@ -55,78 +55,83 @@ export async function executeExploreInline(interaction, userId, regionName, isSl
     return;
   }
 
-  acquireActionLock(userId);
-
-  const result = performExploration(userId, regionName);
-  const player = getPlayer(userId);
-
-  if (!result.success) {
-    releaseActionLock(userId);
-    const payload = { content: result.message, embeds: [], components: [], files: [], attachments: [] };
+  if (!acquireActionLock(userId)) {
+    const payload = { content: '❌ **Action Locked**: You are busy with another action.', embeds: [], components: [], files: [], attachments: [] };
     if (isSlash) await interaction.editReply(payload);
     else await interaction.editReply(payload).catch(() => null);
     return;
   }
 
-  const embed = {
-    color: 0x3498db,
-    title: `🗺️ Exploration: ${regionName === 'Qinghe' ? 'Qinghe Forest' : 'Kaifeng Outskirts'}`,
-    description: result.description,
-    fields: [
-      { name: '⚡ Stamina Expended', value: `-${result.cost} Stamina`, inline: true }
-    ],
-    timestamp: new Date().toISOString()
-  };
+  try {
+    const result = performExploration(userId, regionName);
+    const player = getPlayer(userId);
 
-  const embeds = [embed];
-  const components = [];
+    if (!result.success) {
+      const payload = { content: result.message, embeds: [], components: [], files: [], attachments: [] };
+      if (isSlash) await interaction.editReply(payload);
+      else await interaction.editReply(payload).catch(() => null);
+      return;
+    }
 
-  if (result.type === 'fortune') {
-    embed.color = 0x2ecc71;
-    releaseActionLock(userId);
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`game_state_explore_${regionName}`).setLabel('🧭 Venture Again').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId('game_state_to_town').setLabel('🏡 Return to Town').setStyle(ButtonStyle.Secondary)
-    );
-    components.push(row);
-  } else if (result.type === 'puzzle') {
-    const skills = getPlayerSkills(userId);
-    const hasSkill = skills.some(s => s.skill_name.toLowerCase() === result.puzzle.skillNeeded.toLowerCase());
+    const embed = {
+      color: 0x3498db,
+      title: `🗺️ Exploration: ${regionName === 'Qinghe' ? 'Qinghe Forest' : 'Kaifeng Outskirts'}`,
+      description: result.description,
+      fields: [
+        { name: '⚡ Stamina Expended', value: `-${result.cost} Stamina`, inline: true }
+      ],
+      timestamp: new Date().toISOString()
+    };
 
-    if (hasSkill) {
-      embed.color = 0x9b59b6;
-      embed.description += `\n\n🧩 **Puzzle Discovered**: You have the required skill **${result.puzzle.skillNeeded}**! Click below to resolve the puzzle.`;
-      
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`game_explore_solve_${regionName}_${result.puzzle.skillNeeded}`).setLabel('🌟 Solve Puzzle').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId('game_state_to_town').setLabel('🏃 Avoid Puzzle').setStyle(ButtonStyle.Secondary)
-      );
-      components.push(row);
-    } else {
-      embed.color = 0xe67e22;
-      embed.description += `\n\n⚠️ **Blocked Puzzle**: Solving this puzzle requires the Mystic Skill: **${result.puzzle.skillNeeded}** (which you do not have equipped).`;
-      
-      releaseActionLock(userId);
+    const embeds = [embed];
+    const components = [];
+
+    if (result.type === 'fortune') {
+      embed.color = 0x2ecc71;
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId(`game_state_explore_${regionName}`).setLabel('🧭 Venture Again').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('game_state_to_town').setLabel('🏡 Return to Town').setStyle(ButtonStyle.Secondary)
       );
       components.push(row);
-    }
-  } else if (result.type === 'combat') {
-    try {
-      const { renderCombatPrep } = await import('../combat/combat.js');
-      await renderCombatPrep(interaction, userId, 'exp', regionName);
-    } catch (err) {
-      releaseActionLock(userId);
-      throw err;
-    }
-    return;
-  }
+    } else if (result.type === 'puzzle') {
+      const skills = getPlayerSkills(userId);
+      const hasSkill = skills.some(s => s.skill_name.toLowerCase() === result.puzzle.skillNeeded.toLowerCase());
 
-  const payload = { embeds, components, files: [], attachments: [] };
-  if (isSlash) await interaction.editReply(payload);
-  else await interaction.editReply(payload).catch(() => null);
+      if (hasSkill) {
+        embed.color = 0x9b59b6;
+        embed.description += `\n\n🧩 **Puzzle Discovered**: You have the required skill **${result.puzzle.skillNeeded}**! Click below to resolve the puzzle.`;
+        
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`game_explore_solve_${regionName}_${result.puzzle.skillNeeded}`).setLabel('🌟 Solve Puzzle').setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId('game_state_to_town').setLabel('🏃 Avoid Puzzle').setStyle(ButtonStyle.Secondary)
+        );
+        components.push(row);
+      } else {
+        embed.color = 0xe67e22;
+        embed.description += `\n\n⚠️ **Blocked Puzzle**: Solving this puzzle requires the Mystic Skill: **${result.puzzle.skillNeeded}** (which you do not have equipped).`;
+        
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`game_state_explore_${regionName}`).setLabel('🧭 Venture Again').setStyle(ButtonStyle.Primary),
+          new ButtonBuilder().setCustomId('game_state_to_town').setLabel('🏡 Return to Town').setStyle(ButtonStyle.Secondary)
+        );
+        components.push(row);
+      }
+    } else if (result.type === 'combat') {
+      try {
+        const { renderCombatPrep } = await import('../combat/combat.js');
+        await renderCombatPrep(interaction, userId, 'exp', regionName);
+      } catch (err) {
+        throw err;
+      }
+      return;
+    }
+
+    const payload = { embeds, components, files: [], attachments: [] };
+    if (isSlash) await interaction.editReply(payload);
+    else await interaction.editReply(payload).catch(() => null);
+  } finally {
+    releaseActionLock(userId);
+  }
 }
 
 // Puzzle Resolver Button click

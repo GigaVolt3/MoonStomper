@@ -151,7 +151,9 @@ export async function setStatusChannelOnline(guild) {
       }
 
       try {
-        const { joinVoiceChannel } = await import('@discordjs/voice');
+        const { joinVoiceChannel, getVoiceConnection } = await import('@discordjs/voice');
+        const existing = getVoiceConnection(guild.id);
+        if (existing) existing.destroy();
         joinVoiceChannel({
           channelId: channel.id,
           guildId: guild.id,

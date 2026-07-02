@@ -270,12 +270,12 @@ export async function routeGameInteraction(interaction) {
         case 'shop':
           updatePlayer(userId, { active_state: 'shop' });
           const shopPayload = await renderState(userId, 'shop');
-          await interaction.update(shopPayload).catch(() => null);
+          try { if (!interaction.deferred && !interaction.replied) await interaction.update(shopPayload); } catch {}
           return;
         case 'upgrade':
           updatePlayer(userId, { active_state: 'develop' });
           const devPayload = await renderState(userId, 'develop');
-          await interaction.update(devPayload).catch(() => null);
+          try { if (!interaction.deferred && !interaction.replied) await interaction.update(devPayload); } catch {}
           return;
         case 'sect':
           handler = await import('../commands/sect.js');
@@ -283,12 +283,12 @@ export async function routeGameInteraction(interaction) {
         case 'skills':
           updatePlayer(userId, { active_state: 'skills' });
           const skillsPayload = await renderState(userId, 'skills');
-          await interaction.update(skillsPayload).catch(() => null);
+          try { if (!interaction.deferred && !interaction.replied) await interaction.update(skillsPayload); } catch {}
           return;
         case 'map':
           updatePlayer(userId, { active_state: 'explore_select' });
           const mapPayload = await renderState(userId, 'explore_select');
-          await interaction.update(mapPayload).catch(() => null);
+          try { if (!interaction.deferred && !interaction.replied) await interaction.update(mapPayload); } catch {}
           return;
         case 'adventure':
           handler = await import('../commands/adventure.js');
@@ -304,11 +304,18 @@ export async function routeGameInteraction(interaction) {
   }
 }
 
+// Action lock to prevent concurrent duplicate operations
+const actionLocks = new Map();
+
 /**
  * Handles the lobby "Start Adventure" button click.
  */
 async function handleLobbyStart(interaction) {
   const userId = interaction.user.id;
+
+  if (actionLocks.get(userId)) return;
+  actionLocks.set(userId, true);
+  try {
   const username = interaction.user.username;
   const guild = interaction.guild;
 
@@ -495,6 +502,9 @@ async function handleLobbyStart(interaction) {
     content: '🥋 **Choose Your Weapon Archetype**\n\nTo begin your cultivation journey in the Jianghu, select your starting martial weapon archetype from the menu below:',
     components: [weaponRow]
   });
+  } finally {
+    actionLocks.delete(userId);
+  }
 }
 
 /**

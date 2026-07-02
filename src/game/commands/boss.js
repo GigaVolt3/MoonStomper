@@ -1,6 +1,5 @@
 import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
-import { getPlayer, getPlayerItems, updatePlayer } from '../database/db.js';
-import { calculatePlayerStats, runCombat } from '../combat/combat.js';
+import { getPlayer } from '../database/db.js';
 import { isActionLocked, acquireActionLock, releaseActionLock } from '../gameStateLock.js';
 
 export const data = new SlashCommandBuilder()
@@ -34,10 +33,6 @@ export async function execute(interaction) {
       ephemeral: true
     });
   }
-
-  // Acquire and release immediately to check action availability without blocking future buttons
-  acquireActionLock(userId);
-  releaseActionLock(userId);
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
@@ -78,8 +73,9 @@ export async function handleBossButton(interaction) {
     const { renderCombatPrep } = await import('../combat/combat.js');
     await renderCombatPrep(interaction, userId, 'bss', WORLD_BOSS.name);
   } catch (err) {
-    releaseActionLock(userId);
     throw err;
+  } finally {
+    releaseActionLock(userId);
   }
 }
 

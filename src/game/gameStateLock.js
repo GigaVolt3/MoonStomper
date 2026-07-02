@@ -1,5 +1,24 @@
 const actionLocks = new Map(); // userId -> { locked: boolean, expiresAt: number }
 
+// Periodic cleanup of expired locks to prevent memory leaks
+const EXPIRY_CLEANUP_INTERVAL = 10 * 60 * 1000; // 10 minutes
+let cleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [userId, lock] of actionLocks) {
+    if (lock.expiresAt <= now) {
+      actionLocks.delete(userId);
+    }
+  }
+}, EXPIRY_CLEANUP_INTERVAL);
+
+// Allow cleanup timer to be stopped on shutdown
+export function stopLockCleanup() {
+  if (cleanupTimer) {
+    clearInterval(cleanupTimer);
+    cleanupTimer = null;
+  }
+}
+
 export function acquireActionLock(userId, timeoutMs = 5 * 60 * 1000) {
   const now = Date.now();
   const lock = actionLocks.get(userId);

@@ -19,7 +19,13 @@ import {
 
 dotenv.config();
 
-// Synchronous sleep helper (portable, no shell dependency)
+// Async sleep that does not block the event loop
+const asyncSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Synchronous sleep - blocks the event loop but is only used in startup/corruption
+// recovery paths where the process is about to exit.
+// Atomics.wait is used because Node.js has no true synchronous sleep API
+// that doesn't require C++ addons or shell exec. The process exits right after.
 function syncSleep(ms) {
   const sab = new SharedArrayBuffer(4);
   const arr = new Int32Array(sab);
@@ -202,7 +208,7 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
           if (!fs.existsSync(src)) return;
           for (var attempt = 0; attempt < 5; attempt++) {
             try { fs.renameSync(src, dest); return; } catch (e) {
-              if (attempt < 4) { try { syncSleep(1000); } catch(_){}
+        if (attempt < 4) { try { asyncSleep(1000); } catch(_){}
               }
             }
           }
@@ -238,21 +244,24 @@ const channelsToPrune = new Set();
 function flushChatHistory() {
   if (pendingChatHistory.length === 0 && channelsToPrune.size === 0) return;
   
+  // Clone the pending data before the transaction so we can retry on failure
+  const toFlush = pendingChatHistory.slice();
+  const toPrune = new Set(channelsToPrune);
+  
   try {
     db.transaction(() => {
-      if (pendingChatHistory.length > 0) {
+      if (toFlush.length > 0) {
         const insertStmt = db.prepare(`
           INSERT INTO chat_history (channel_id, user_id, username, role, content, timestamp, model_used, category)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `);
-        for (const msg of pendingChatHistory) {
+        for (const msg of toFlush) {
           insertStmt.run(msg.channelId, msg.userId, msg.username, msg.role, msg.content, msg.timestamp, msg.modelUsed, msg.category);
         }
-        pendingChatHistory.length = 0;
       }
 
-      if (channelsToPrune.size > 0) {
-        for (const channelId of channelsToPrune) {
+      if (toPrune.size > 0) {
+        for (const channelId of toPrune) {
           const countStmt = db.prepare('SELECT COUNT(*) as count FROM chat_history WHERE channel_id = ?');
           const result = countStmt.get(channelId);
           
@@ -269,9 +278,11 @@ function flushChatHistory() {
             pruneStmt.run(channelId, result.count - 30);
           }
         }
-        channelsToPrune.clear();
       }
     })();
+    // Only clear after transaction succeeds
+    pendingChatHistory.length = 0;
+    channelsToPrune.clear();
   } catch (e) {
     if (e.code !== 'SQLITE_BUSY' && !e.message.includes('database is locked')) {
       console.error('[MemoryDB] flushChatHistory error:', e);
@@ -284,8 +295,46 @@ flushChatInterval = setInterval(flushChatHistory, 60 * 1000);
 // Signal handlers removed — bot.js handles shutdown and calls flushChatHistory via closeDb
 // ------------------------------------------
 
+function ensureDbReady() {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      db.exec('SELECT 1');
+      return;
+    } catch (err) {
+      if (err.message.includes('InvalidParserState')) {
+        console.warn(`[MemoryDb] DB in invalid parser state (attempt ${attempt + 1}/3). Syncing...`);
+        try {
+          db.sync();
+          console.log('[MemoryDb] Sync succeeded.');
+          continue;
+        } catch (syncErr) {
+          console.warn('[MemoryDb] Sync failed:', syncErr.message);
+          if (attempt < 2) syncSleep(1000);
+        }
+      } else {
+        throw err;
+      }
+    }
+  }
+  console.warn('[MemoryDb] Could not initialize parser after 3 attempts. Deleting replica and starting fresh...');
+  try { db.close(); } catch (_) {}
+  try { fs.unlinkSync(DB_PATH); } catch (_) {}
+  try { fs.unlinkSync(DB_PATH + '-wal'); } catch (_) {}
+  try { fs.unlinkSync(DB_PATH + '-shm'); } catch (_) {}
+  try { fs.unlinkSync(DB_PATH + '-info'); } catch (_) {}
+  try {
+    rawDb = new Database(DB_PATH, dbOptions);
+    db = rawDb;
+    db.sync();
+  } catch (e) {
+    console.error('[MemoryDb] Failed to re-create database after cleanup:', e.message);
+    fatalDbExit(1);
+  }
+}
+
 export function initializeMemorySchemas() {
-  // Initialize Schemas
+  ensureDbReady();
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS user_personality (
       user_id TEXT PRIMARY KEY,

@@ -105,9 +105,9 @@ export async function renderManagePanel(client, guildId) {
       { name: 'Owner', value: ownerTag, inline: true },
       { 
         name: 'Modules Config', 
-        value: `🎮 **Game Module:** ${approval.modules.game ? '✅ Enabled' : '❌ Disabled'}\n` +
-               `📋 **Nameplate Module:** ${approval.modules.nameplate ? '✅ Enabled' : '❌ Disabled'}\n` +
-               `💬 **AI Chatbot:** ${approval.modules.ai ? '✅ Enabled' : '❌ Disabled'}`
+        value: `🎮 **Game Module:** ${approval?.modules?.game ? '✅ Enabled' : '❌ Disabled'}\n` +
+               `📋 **Nameplate Module:** ${approval?.modules?.nameplate ? '✅ Enabled' : '❌ Disabled'}\n` +
+               `💬 **AI Chatbot:** ${approval?.modules?.ai ? '✅ Enabled' : '❌ Disabled'}`
       }
     );
 

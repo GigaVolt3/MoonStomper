@@ -1,8 +1,32 @@
 import { getPlayer, getPlayerItems, updatePlayer, createItem } from '../database/db.js';
 import { calculatePlayerStats } from '../combat/combat.js';
 import { generateLoot } from '../inventory/loot.js';
+import { acquireActionLock, releaseActionLock } from '../gameStateLock.js';
 
 export const activeRaids = new Map();
+
+// Periodic cleanup of stale raids (completed, or idle for > 1 hour)
+const RAID_CLEANUP_INTERVAL = 10 * 60 * 1000;
+const RAID_MAX_IDLE_MS = 60 * 60 * 1000;
+let raidCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [raidId, raid] of activeRaids) {
+    if (raid.state === 'victory' || raid.state === 'defeat') {
+      if (now - raid.lastActivity > RAID_MAX_IDLE_MS) {
+        activeRaids.delete(raidId);
+      }
+    } else if (raid.state === 'lobby' && now - raid.lastActivity > RAID_MAX_IDLE_MS) {
+      activeRaids.delete(raidId);
+    }
+  }
+}, RAID_CLEANUP_INTERVAL);
+
+export function stopRaidCleanup() {
+  if (raidCleanupTimer) {
+    clearInterval(raidCleanupTimer);
+    raidCleanupTimer = null;
+  }
+}
 
 export const BOSS_ENCOUNTERS = {
   dalang: {
@@ -91,7 +115,8 @@ export function createRaidLobby(hostId, hostUsername, bossId, teamSize, multipli
     logQueue: [`* Co-op Lobby created by ${hostUsername}. [${teamSize}P Max, ${multiplier}x Loot]`],
     bossStance: 'normal', // 'normal', 'leaping', 'deflecting', 'charging_shockwave'
     bossStanceTurnsLeft: 0,
-    turnCount: 0
+    turnCount: 0,
+    lastActivity: Date.now()
   };
 
   activeRaids.set(raidId, raidSession);
@@ -155,6 +180,8 @@ export function leaveRaidLobby(raidId, userId) {
   const raid = activeRaids.get(raidId);
   if (!raid || raid.state !== 'lobby') return { success: false };
 
+  raid.lastActivity = Date.now();
+
   const index = raid.participants.findIndex(p => p.userId === userId);
   if (index === -1) return { success: false };
 
@@ -184,11 +211,18 @@ export function executeRaidTurn(raidId, userId, action) {
   const raid = activeRaids.get(raidId);
   if (!raid || raid.state !== 'combat') return null;
 
-  const player = raid.participants.find(p => p.userId === userId);
-  if (!player || player.status !== 'active') return raid;
+  // Acquire per-raid lock to prevent concurrent mutation of raid state
+  if (!acquireActionLock('raid_' + raidId, 10000)) {
+    return null;
+  }
+  try {
+    const player = raid.participants.find(p => p.userId === userId);
+    if (!player || player.status !== 'active') return raid;
 
-  // Clear previous shield on player
-  player.shield = 0;
+    raid.lastActivity = Date.now();
+
+    // Clear previous shield on player
+    player.shield = 0;
 
   let tickerLines = [];
   raid.turnCount++;
@@ -363,14 +397,14 @@ export function executeRaidTurn(raidId, userId, action) {
   }
 
   return raid;
+  } finally {
+    releaseActionLock('raid_' + raidId);
+  }
 }
 
 export function claimRaidRewards(raidId, userId) {
   const raid = activeRaids.get(raidId);
   if (!raid || raid.state !== 'victory') return { success: false, msg: 'Rewards no longer active.' };
-
-  const player = getPlayer(userId);
-  if (!player) return { success: false, msg: 'Player not found.' };
 
   const participant = raid.participants.find(p => p.userId === userId);
   if (!participant) return { success: false, msg: 'You did not participate in this raid.' };
@@ -382,71 +416,82 @@ export function claimRaidRewards(raidId, userId) {
     return { success: false, msg: 'You have already claimed your rewards!' };
   }
 
-  const cost = 60 * raid.multiplier;
-  if (player.energy < cost) {
-    return { success: false, msg: `Insufficient Energy. Requires ${cost} energy (you have ${player.energy}).` };
+  // Acquire per-user lock to prevent TOCTOU race on energy deduction
+  if (!acquireActionLock(userId, 10000)) {
+    return { success: false, msg: 'Please wait for your current action to complete.' };
   }
+  try {
+    const player = getPlayer(userId);
+    if (!player) return { success: false, msg: 'Player not found.' };
 
-  // Deduct Energy
-  updatePlayer(userId, { energy: player.energy - cost });
-
-  // Generate Loot matching the scaled boss level
-  const lootItems = [];
-  for (let i = 0; i < raid.multiplier; i++) {
-    // Generate loot. For raids, use a quality filter that boosts rarity:
-    // Raids favor Epic / Legendary!
-    const roll = Math.random();
-    let loot = generateLoot(raid.bossLevel);
-    if (roll < 0.60) {
-      const rarities = ['Rare', 'Epic', 'Legendary'];
-      loot.rarity = rarities[Math.floor(Math.random() * rarities.length)];
-      loot.name = `[${loot.rarity}] ${loot.name.split('] ')[1] || loot.name}`;
+    const cost = 60 * raid.multiplier;
+    if (player.energy < cost) {
+      return { success: false, msg: `Insufficient Energy. Requires ${cost} energy (you have ${player.energy}).` };
     }
+
+    // Deduct Energy
+    updatePlayer(userId, { energy: player.energy - cost });
+
+    // Generate Loot matching the scaled boss level
+    const lootItems = [];
+    for (let i = 0; i < raid.multiplier; i++) {
+      // Generate loot. For raids, use a quality filter that boosts rarity:
+      // Raids favor Epic / Legendary!
+      const roll = Math.random();
+      let loot = generateLoot(raid.bossLevel);
+      if (roll < 0.60) {
+        const rarities = ['Rare', 'Epic', 'Legendary'];
+        loot.rarity = rarities[Math.floor(Math.random() * rarities.length)];
+        loot.name = `[${loot.rarity}] ${loot.name.split('] ')[1] || loot.name}`;
+      }
+      
+      // Fixed substat slots count matching item quality for all drops
+      if (loot.rarity === 'Common' || loot.rarity === 'Normal') {
+        loot.tuning_slots = 3;
+      } else if (loot.rarity === 'Uncommon' || loot.rarity === 'Rare') {
+        loot.tuning_slots = 4;
+      } else if (loot.rarity === 'Epic') {
+        loot.tuning_slots = 5;
+      } else if (loot.rarity === 'Legendary' || loot.rarity === 'Mythic' || loot.rarity === 'Divine') {
+        loot.tuning_slots = 6;
+      } else {
+        loot.tuning_slots = 3;
+      }
+
+      createItem(userId, loot);
+      lootItems.push(loot);
+    }
+
+    // Award Gold and XP
+    const goldReward = (80 + raid.bossLevel * 10) * raid.multiplier;
+    const xpReward = (50 + raid.bossLevel * 5) * raid.multiplier;
+
+    let newXp = player.xp + xpReward;
+    let newLevel = player.level;
     
-    // Fixed substat slots count matching item quality for all drops
-    if (loot.rarity === 'Common' || loot.rarity === 'Normal') {
-      loot.tuning_slots = 3;
-    } else if (loot.rarity === 'Uncommon' || loot.rarity === 'Rare') {
-      loot.tuning_slots = 4;
-    } else if (loot.rarity === 'Epic') {
-      loot.tuning_slots = 5;
-    } else if (loot.rarity === 'Legendary' || loot.rarity === 'Mythic' || loot.rarity === 'Divine') {
-      loot.tuning_slots = 6;
-    } else {
-      loot.tuning_slots = 3;
+    while (newXp >= newLevel * 100) {
+      newXp -= newLevel * 100;
+      newLevel += 1;
     }
 
-    createItem(userId, loot);
-    lootItems.push(loot);
+    updatePlayer(userId, {
+      gold: player.gold + goldReward,
+      xp: newXp,
+      level: newLevel
+    });
+
+    // Log the claim in ledger
+    raid.claims.push(userId);
+    const lootNames = lootItems.map(item => item.name).join(', ');
+    raid.claimLogs.push(`✅ **${participant.username}** claimed: ${lootNames} | +${goldReward} Gold | +${xpReward} XP`);
+
+    return {
+      success: true,
+      lootItems,
+      goldReward,
+      xpReward
+    };
+  } finally {
+    releaseActionLock(userId);
   }
-
-  // Award Gold and XP
-  const goldReward = (80 + raid.bossLevel * 10) * raid.multiplier;
-  const xpReward = (50 + raid.bossLevel * 5) * raid.multiplier;
-
-  let newXp = player.xp + xpReward;
-  let newLevel = player.level;
-  
-  while (newXp >= newLevel * 100) {
-    newXp -= newLevel * 100;
-    newLevel += 1;
-  }
-
-  updatePlayer(userId, {
-    gold: player.gold + goldReward,
-    xp: newXp,
-    level: newLevel
-  });
-
-  // Log the claim in ledger
-  raid.claims.push(userId);
-  const lootNames = lootItems.map(item => item.name).join(', ');
-  raid.claimLogs.push(`✅ **${participant.username}** claimed: ${lootNames} | +${goldReward} Gold | +${xpReward} XP`);
-
-  return {
-    success: true,
-    lootItems,
-    goldReward,
-    xpReward
-  };
 }

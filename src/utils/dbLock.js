@@ -6,18 +6,21 @@ export function isDbLocked() {
 }
 
 export function acquireDbLock() {
+  if (isLocked) return false; // Already locked
   isLocked = true;
   console.log('[DbLock] Database lock acquired. Operations will be queued.');
+  return true;
 }
 
 export function releaseDbLock() {
   isLocked = false;
   console.log('[DbLock] Database lock released. Processing queued operations.');
-  while (queue.length > 0) {
-    const resolve = queue.shift();
-    if (resolve) {
+  // Copy queue to avoid mutation during iteration
+  const pending = queue.splice(0);
+  for (const entry of pending) {
+    if (entry) {
       try {
-        resolve();
+        entry.resolve();
       } catch (err) {
         console.error('[DbLock] Error resolving queued DB operation:', err.message);
       }
@@ -27,19 +30,36 @@ export function releaseDbLock() {
 
 export async function waitForDb() {
   if (!isLocked) return;
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      console.warn('⚠️ [DbLock] Lock wait timed out after 30s. Force-releasing execution.');
-      const index = queue.indexOf(resolve);
+      console.warn('⚠️ [DbLock] Lock wait timed out after 30s. Throwing error to avoid silent data corruption.');
+      const index = queue.findIndex(e => e.resolve === resolve);
       if (index !== -1) {
         queue.splice(index, 1);
       }
-      resolve();
+      reject(new Error('Database lock wait timed out after 30s'));
     }, 30000);
 
-    queue.push(() => {
-      clearTimeout(timer);
-      resolve();
+    queue.push({
+      resolve: () => {
+        clearTimeout(timer);
+        resolve();
+      }
     });
   });
+}
+
+// Reset lock state (for shutdown/cleanup)
+export function resetDbLock() {
+  isLocked = false;
+  const pending = queue.splice(0);
+  for (const entry of pending) {
+    if (entry) {
+      try {
+        entry.resolve();
+      } catch (err) {
+        // Silently skip during reset
+      }
+    }
+  }
 }

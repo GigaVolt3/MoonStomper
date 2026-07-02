@@ -185,6 +185,15 @@ function msUntilHour(targetHour) {
   return next.getTime() - now.getTime();
 }
 
+let nextDreamTimeout = null;
+
+export function stopBotDreamsScheduler() {
+  if (nextDreamTimeout) {
+    clearTimeout(nextDreamTimeout);
+    nextDreamTimeout = null;
+  }
+}
+
 /**
  * Initializes the background scheduler to trigger Bot Dreams nightly at 3:00 AM.
  * Uses a precise setTimeout chain instead of polling to avoid unnecessary wakeups.
@@ -197,7 +206,7 @@ export function startBotDreamsScheduler(client) {
     const nextRun = new Date(Date.now() + delay);
     console.log(`⏰ [Bot Dreams] Next run scheduled for ${nextRun.toLocaleString()} (in ${Math.round(delay / 60000)} minutes).`);
 
-    setTimeout(async () => {
+    nextDreamTimeout = setTimeout(async () => {
       try {
         await runBotDreams(client);
       } catch (err) {

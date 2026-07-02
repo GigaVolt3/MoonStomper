@@ -11,6 +11,7 @@ const __dirname = path.dirname(__filename);
 import { getLevelCap } from '../commands/adventure.js';
 import { generateLoot, buildLootEmbed, getLootButtons } from '../inventory/loot.js';
 import { narrateCombatWithLLM } from '../../utils/groqChat.js';
+import { acquireActionLock, releaseActionLock } from '../gameStateLock.js';
 
 
 // Base stats for enemies at level 1
@@ -574,7 +575,15 @@ export async function handleCombatInteraction(interaction) {
       const payload = await renderState(userId, 'town');
       await interaction.editReply(payload).catch(() => null);
     } else {
-      await runCombatTurn(interaction, userId, action);
+      if (!acquireActionLock(userId)) {
+        await interaction.followUp({ content: '⏳ You are already in an action. Please wait...', ephemeral: true }).catch(() => null);
+        return;
+      }
+      try {
+        await runCombatTurn(interaction, userId, action);
+      } finally {
+        releaseActionLock(userId);
+      }
     }
   }
 }

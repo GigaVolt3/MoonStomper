@@ -180,7 +180,11 @@ export function initializeGuideSchemas(db) {
   ];
 
   for (const sql of guideMigrations) {
-    try { db.exec(sql); } catch (e) { /* column already exists */ }
+    try { db.exec(sql); } catch (e) {
+      if (!e.message.includes('duplicate column') && !e.message.includes('already exists')) {
+        console.error('[GuideSchemas] Migration error:', e.message);
+      }
+    }
   }
 
   // Guide contributors composite PK migration

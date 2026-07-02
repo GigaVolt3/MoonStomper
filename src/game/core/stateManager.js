@@ -3,14 +3,35 @@ import { calculatePlayerStats } from '../combat/combat.js';
 import { getSectBanner } from '../assets/art.js';
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, StringSelectMenuBuilder } from 'discord.js';
 import { MYSTIC_SKILLS, getUpgradeCost } from './skills.js';
-import { releaseActionLock } from '../gameStateLock.js';
+import { acquireActionLock, releaseActionLock } from '../gameStateLock.js';
+import crypto from 'crypto';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const raidSelections = new Map();
+
+function safeAttachment(filePath, name) {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    return new AttachmentBuilder(filePath, { name });
+  } catch {
+    return null;
+  }
+}
+const RAID_SELECTIONS_TTL = 30 * 60 * 1000;
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, val] of raidSelections) {
+    if (val._ts && now - val._ts > RAID_SELECTIONS_TTL) {
+      raidSelections.delete(key);
+    }
+  }
+}, 5 * 60 * 1000).unref();
 
 export async function renderState(userId, state = 'town') {
   const player = getPlayer(userId);
@@ -28,13 +49,13 @@ export async function renderState(userId, state = 'town') {
   switch (state) {
     case 'town': {
       const thumbPath = path.join(__dirname, '../generated_art/town_thumbnail.png');
-      const thumbAttachment = new AttachmentBuilder(thumbPath, { name: 'town_thumbnail.png' });
-      files.push(thumbAttachment);
+      const thumbAttachment = safeAttachment(thumbPath, 'town_thumbnail.png');
+      if (thumbAttachment) files.push(thumbAttachment);
 
       embeds.push({
         color: 0x3498db,
         title: '🏡 Kaifeng Town Square Hub',
-        thumbnail: { url: 'attachment://town_thumbnail.png' },
+        thumbnail: thumbAttachment ? { url: 'attachment://town_thumbnail.png' } : undefined,
         description: `Welcome back to town, **${player.username}**!\nHere, you can prepare for your journey, train your attributes, or browse shops.`,
         fields: [
           { name: '🥋 Realm & Level', value: `• Realm: **${player.realm}**\n• Level: **${player.level}**`, inline: true },
@@ -59,13 +80,13 @@ export async function renderState(userId, state = 'town') {
 
     case 'shop': {
       const thumbPath = path.join(__dirname, '../generated_art/shop_thumbnail.png');
-      const thumbAttachment = new AttachmentBuilder(thumbPath, { name: 'shop_thumbnail.png' });
-      files.push(thumbAttachment);
+      const thumbAttachment = safeAttachment(thumbPath, 'shop_thumbnail.png');
+      if (thumbAttachment) files.push(thumbAttachment);
 
       embeds.push({
         color: 0xf1c40f,
         title: '🛒 Town Merchant Shop',
-        thumbnail: { url: 'attachment://shop_thumbnail.png' },
+        thumbnail: thumbAttachment ? { url: 'attachment://shop_thumbnail.png' } : undefined,
         description: 'Spend your coins on consumables and upgrade resources.',
         fields: [
           { name: '🪙 Your Gold', value: `${player.gold} Coins` },
@@ -86,13 +107,13 @@ export async function renderState(userId, state = 'town') {
 
     case 'training': {
       const thumbPath = path.join(__dirname, '../generated_art/town_thumbnail.png');
-      const thumbAttachment = new AttachmentBuilder(thumbPath, { name: 'town_thumbnail.png' });
-      files.push(thumbAttachment);
+      const thumbAttachment = safeAttachment(thumbPath, 'town_thumbnail.png');
+      if (thumbAttachment) files.push(thumbAttachment);
 
       embeds.push({
         color: 0x2ecc71,
         title: '🏋️ Training Hall',
-        thumbnail: { url: 'attachment://town_thumbnail.png' },
+        thumbnail: thumbAttachment ? { url: 'attachment://town_thumbnail.png' } : undefined,
         description: 'Invest your coins to permanently train your attributes.',
         fields: [
           { name: '🪙 Your Gold', value: `${player.gold} Coins` },
@@ -115,14 +136,14 @@ export async function renderState(userId, state = 'town') {
 
     case 'explore_select': {
       const imagePath = path.join(__dirname, '../generated_art/world_map.png');
-      const attachment = new AttachmentBuilder(imagePath, { name: 'world_map.png' });
-      files.push(attachment);
+      const attachment = safeAttachment(imagePath, 'world_map.png');
+      if (attachment) files.push(attachment);
 
       embeds.push({
         color: 0xe67e22,
         title: '🗺️ Select Exploration Destination',
         description: 'Choose a region to begin your search. Each area consumes stamina.',
-        image: { url: 'attachment://world_map.png' },
+        image: attachment ? { url: 'attachment://world_map.png' } : undefined,
         fields: [
           { name: '🌲 Qinghe Forest (Level 1+)', value: 'Requires: 10 Stamina', inline: true },
           { name: '🏯 Kaifeng Outskirts (Level 25+)', value: 'Requires: 15 Stamina', inline: true }
@@ -240,7 +261,8 @@ export async function renderState(userId, state = 'town') {
         raidSelections.set(userId, {
           bossId: 'dalang',
           teamSize: 5,
-          multiplier: 1
+          multiplier: 1,
+          _ts: Date.now()
         });
       }
       
@@ -333,8 +355,8 @@ export async function renderState(userId, state = 'town') {
 
     case 'skills': {
       const thumbPath = path.join(__dirname, '../generated_art/skills_thumbnail.png');
-      const thumbAttachment = new AttachmentBuilder(thumbPath, { name: 'skills_thumbnail.png' });
-      files.push(thumbAttachment);
+      const thumbAttachment = safeAttachment(thumbPath, 'skills_thumbnail.png');
+      if (thumbAttachment) files.push(thumbAttachment);
 
       const skills = getPlayerSkills(userId);
       const activeSkillsText = Object.keys(MYSTIC_SKILLS).map(key => {
@@ -349,7 +371,7 @@ export async function renderState(userId, state = 'town') {
       embeds.push({
         color: 0x3498db,
         title: '🧬 Mystic Skills & Development',
-        thumbnail: { url: 'attachment://skills_thumbnail.png' },
+        thumbnail: thumbAttachment ? { url: 'attachment://skills_thumbnail.png' } : undefined,
         description: `Upgrade your Mystic Skills using coins to unlock combat perks and puzzle solutions.\n\n**Mystic Skills Roster**:\n${activeSkillsText}`,
         fields: [
           { name: '🪙 Treasury', value: `• Coins: **${player.gold}** Coins`, inline: true }
@@ -386,13 +408,13 @@ export async function renderState(userId, state = 'town') {
 
     case 'career': {
       const thumbPath = path.join(__dirname, '../generated_art/skills_thumbnail.png');
-      const thumbAttachment = new AttachmentBuilder(thumbPath, { name: 'skills_thumbnail.png' });
-      files.push(thumbAttachment);
+      const thumbAttachment = safeAttachment(thumbPath, 'skills_thumbnail.png');
+      if (thumbAttachment) files.push(thumbAttachment);
 
       embeds.push({
         color: 0x1abc9c,
         title: '💼 Align Career Path',
-        thumbnail: { url: 'attachment://skills_thumbnail.png' },
+        thumbnail: thumbAttachment ? { url: 'attachment://skills_thumbnail.png' } : undefined,
         description: `Align yourself with a career profession to support your status and unlock abilities.\n\nActive Career: **${player.career || 'None'}** (Lv. ${player.career_level})`,
         timestamp: new Date().toISOString()
       });
@@ -458,7 +480,7 @@ export async function handleStateInteraction(interaction) {
     const value = parts[4];
 
     if (!raidSelections.has(userId)) {
-      raidSelections.set(userId, { bossId: 'dalang', teamSize: 5, multiplier: 1 });
+      raidSelections.set(userId, { bossId: 'dalang', teamSize: 5, multiplier: 1, _ts: Date.now() });
     }
     const selection = raidSelections.get(userId);
 
@@ -480,55 +502,79 @@ export async function handleStateInteraction(interaction) {
       return;
     }
   } else if (customId === 'game_state_buy_potion') {
-    const cost = 100;
-    if (player.gold >= cost) {
-      createItem(userId, {
-        id: 'con_' + Math.random().toString(36).substring(2, 9),
-        item_type: 'consumable',
-        name: 'Panacea Potion',
-        rarity: 'Uncommon',
-        quantity: 1,
-        description: 'Restores 100 HP.'
-      });
-      updatePlayer(userId, { gold: player.gold - cost });
+    if (!acquireActionLock(userId, 5000)) return;
+    try {
+      const freshPlayer = getPlayer(userId);
+      const cost = 100;
+      if (freshPlayer.gold >= cost) {
+        createItem(userId, {
+          id: 'con_' + crypto.randomUUID(),
+          item_type: 'consumable',
+          name: 'Panacea Potion',
+          rarity: 'Uncommon',
+          quantity: 1,
+          description: 'Restores 100 HP.'
+        });
+        updatePlayer(userId, { gold: freshPlayer.gold - cost });
+      }
+    } finally {
+      releaseActionLock(userId);
     }
   } else if (customId === 'game_state_buy_stone') {
-    const cost = 250;
-    if (player.gold >= cost) {
-      createItem(userId, {
-        id: 'mat_' + Math.random().toString(36).substring(2, 9),
-        item_type: 'material',
-        name: 'Attunement Stone',
-        rarity: 'Rare',
-        quantity: 1,
-        description: 'Used to tune stat attributes.'
-      });
-      updatePlayer(userId, { gold: player.gold - cost });
+    if (!acquireActionLock(userId, 5000)) return;
+    try {
+      const freshPlayer = getPlayer(userId);
+      const cost = 250;
+      if (freshPlayer.gold >= cost) {
+        createItem(userId, {
+          id: 'mat_' + crypto.randomUUID(),
+          item_type: 'material',
+          name: 'Attunement Stone',
+          rarity: 'Rare',
+          quantity: 1,
+          description: 'Used to tune stat attributes.'
+        });
+        updatePlayer(userId, { gold: freshPlayer.gold - cost });
+      }
+    } finally {
+      releaseActionLock(userId);
     }
   } else if (customId.startsWith('game_state_train_')) {
-    const attr = customId.split('_')[3]; // 'power', 'body', 'defense', 'agility', or 'momentum'
-    const currentValue = player[attr] || 10;
-    const cost = currentValue * 100;
-    if (player.gold >= cost) {
-      updatePlayer(userId, {
-        gold: player.gold - cost,
-        [attr]: currentValue + 1
-      });
+    if (!acquireActionLock(userId, 5000)) return;
+    try {
+      const freshPlayer = getPlayer(userId);
+      const attr = customId.split('_')[3]; // 'power', 'body', 'defense', 'agility', or 'momentum'
+      const currentValue = freshPlayer[attr] || 10;
+      const cost = currentValue * 100;
+      if (freshPlayer.gold >= cost) {
+        updatePlayer(userId, {
+          gold: freshPlayer.gold - cost,
+          [attr]: currentValue + 1
+        });
+      }
+    } finally {
+      releaseActionLock(userId);
     }
   } else if (customId === 'game_state_skills_upgrade_menu' && interaction.isStringSelectMenu()) {
-    const selectedVal = interaction.values[0];
-    if (selectedVal.startsWith('up_')) {
-      const skillName = selectedVal.split('_')[1];
-      const skills = getPlayerSkills(userId);
-      const pSkill = skills.find(s => s.skill_name === skillName);
-      const tier = pSkill ? pSkill.tier : 1;
-      const rank = pSkill ? pSkill.rank : 0;
-      const cost = getUpgradeCost(rank + 1, tier);
+    if (!acquireActionLock(userId, 5000)) return;
+    try {
+      const freshPlayer = getPlayer(userId);
+      const selectedVal = interaction.values[0];
+      if (selectedVal.startsWith('up_')) {
+        const skillName = selectedVal.split('_')[1];
+        const skills = getPlayerSkills(userId);
+        const pSkill = skills.find(s => s.skill_name === skillName);
+        const tier = pSkill ? pSkill.tier : 1;
+        const rank = pSkill ? pSkill.rank : 0;
+        const cost = getUpgradeCost(rank + 1, tier);
 
-      if (player.gold >= cost.gold) {
-        updatePlayer(userId, { gold: player.gold - cost.gold });
-        addPlayerSkill(userId, skillName, MYSTIC_SKILLS[skillName].category, tier, rank + 1);
+        if (freshPlayer.gold >= cost.gold) {
+          updatePlayer(userId, { gold: freshPlayer.gold - cost.gold });
+          addPlayerSkill(userId, skillName, MYSTIC_SKILLS[skillName].category, tier, rank + 1);
+        }
       }
+    } finally {
+      releaseActionLock(userId);
     }
   } else if (customId.startsWith('game_state_career_')) {
     const careerSelected = customId.split('_')[3];

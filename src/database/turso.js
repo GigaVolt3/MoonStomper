@@ -119,6 +119,18 @@ export async function tursoCachedQuery(dbType, sql, args = [], cacheKey = null) 
   return result;
 }
 
+export function closeClients() {
+  if (memoryClient) {
+    memoryClient.close();
+    memoryClient = null;
+  }
+  if (gameClient) {
+    gameClient.close();
+    gameClient = null;
+  }
+  console.log('[Turso] Clients closed.');
+}
+
 // Legacy function no longer needed, retained as a no-op for compatibility
 export async function syncDatabases(force = false) {
   if (getDbMode() === 'turso') {

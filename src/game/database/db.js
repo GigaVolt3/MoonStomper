@@ -154,24 +154,27 @@ export async function initGameDb() {
 if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
   let syncing = false;
   tursoSyncInterval = setInterval(() => {
-  try {
-    if (db) db.sync();
-    else if (rawDb) rawDb.sync();
-  } catch (e) {
-    if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
-      console.error('CRITICAL DB SYNC CORRUPTION DETECTED. PURGING LOCAL GAME REPLICA...');
-      try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
-      if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
-      if (fs.existsSync(DB_PATH + '-wal')) fs.unlinkSync(DB_PATH + '-wal');
-      if (fs.existsSync(DB_PATH + '-shm')) fs.unlinkSync(DB_PATH + '-shm');
-      if (fs.existsSync(DB_PATH + '-info')) fs.unlinkSync(DB_PATH + '-info');
-      console.log('Local game replica deleted. Forcing restart to re-sync from cloud...');
-      process.exit(1);
-    } else {
-      console.error('[Turso] Game DB manual sync error:', e);
+    if (syncing) return;
+    syncing = true;
+    try {
+      if (db) db.sync();
+      else if (rawDb) rawDb.sync();
+    } catch (e) {
+      if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+        console.error('CRITICAL DB SYNC CORRUPTION DETECTED. PURGING LOCAL GAME REPLICA...');
+        try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
+        if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
+        if (fs.existsSync(DB_PATH + '-wal')) fs.unlinkSync(DB_PATH + '-wal');
+        if (fs.existsSync(DB_PATH + '-shm')) fs.unlinkSync(DB_PATH + '-shm');
+        if (fs.existsSync(DB_PATH + '-info')) fs.unlinkSync(DB_PATH + '-info');
+        console.log('Local game replica deleted. Forcing restart to re-sync from cloud...');
+        process.exit(1);
+      } else {
+        console.error('[Turso] Game DB manual sync error:', e);
+      }
     }
-  }
-}, 5000);
+    syncing = false;
+  }, 5000);
 }
 
 applyPragmas(rawDb);

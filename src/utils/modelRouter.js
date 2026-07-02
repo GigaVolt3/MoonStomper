@@ -293,16 +293,20 @@ export function parseResetMs(resetStr) {
 }
 
 export class Semaphore {
-  constructor(max) {
+  constructor(max, maxQueueSize = 100) {
     this.max = max;
     this.current = 0;
     this.queue = [];
+    this.maxQueueSize = maxQueueSize;
   }
 
   async acquire() {
     if (this.current < this.max) {
       this.current++;
       return;
+    }
+    if (this.queue.length >= this.maxQueueSize) {
+      throw new Error('Semaphore queue full; request rejected');
     }
     return new Promise(resolve => {
       this.queue.push(resolve);
