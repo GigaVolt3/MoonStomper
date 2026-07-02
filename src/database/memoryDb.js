@@ -8,6 +8,7 @@ import { logSecurityAlert } from '../utils/clientInstance.js';
 import { getDbMode } from './turso.js';
 import dotenv from 'dotenv';
 import { initializeGuideSchemas } from './guideSchemas.js';
+import resourceManager from '../utils/resourceManager.js';
 import {
   getUserPersonality as _getUserPersonality,
   saveUserPersonality as _saveUserPersonality,
@@ -236,6 +237,32 @@ let onMemoryChangeCallback = null;
 
 export function registerMemoryChangeCallback(cb) {
   onMemoryChangeCallback = cb;
+}
+
+// ── Memory Pressure Handler ──────────────────────────────────────────────
+
+export function _onMemoryPressure() {
+  const before = process.memoryUsage().rss;
+  try { flushChatHistory(); } catch (_) {}
+  try {
+    // Prune expired pending conversations (> 24h stale)
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const stmt = db.prepare('DELETE FROM pending_conversations WHERE created_at <= ?');
+    stmt.run(cutoff);
+  } catch (_) {}
+  try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
+  const after = process.memoryUsage().rss;
+  console.log(`[MemoryDb] Memory pressure handler freed ${Math.round((before - after) / 1024 / 1024)} MB RSS`);
+}
+
+export function registerCacheManager() {
+  if (resourceManager.on) {
+    resourceManager.on('zoneChange', (zone) => {
+      if (zone === 'high' || zone === 'emergency') {
+        _onMemoryPressure();
+      }
+    });
+  }
 }
 
 // --- Write-Behind Cache for Chat History ---

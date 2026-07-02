@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { getDbMode } from '../../database/turso.js';
 import dotenv from 'dotenv';
+import resourceManager from '../../utils/resourceManager.js';
 
 dotenv.config();
 
@@ -710,6 +711,26 @@ export function closeDb() {
     console.log("📁 [Database] game.db connection closed successfully.");
   } catch (err) {
     console.error("❌ [Database] Error closing game.db:", err.message);
+  }
+}
+
+// ── Memory Pressure Handler ──────────────────────────────────────────────
+
+export function _onMemoryPressure() {
+  const before = process.memoryUsage().rss;
+  try { flushPlayerUpdates(); } catch (_) {}
+  try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
+  const after = process.memoryUsage().rss;
+  console.log(`[GameDb] Memory pressure handler freed ${Math.round((before - after) / 1024 / 1024)} MB RSS`);
+}
+
+export function registerCacheManager() {
+  if (resourceManager.on) {
+    resourceManager.on('zoneChange', (zone) => {
+      if (zone === 'high' || zone === 'emergency') {
+        _onMemoryPressure();
+      }
+    });
   }
 }
 

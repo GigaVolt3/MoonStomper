@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { db, getUserMemory, registerMemoryChangeCallback } from './memoryDb.js';
 import { LRUCache } from 'lru-cache';
+import resourceManager from '../utils/resourceManager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +46,33 @@ export function stopWelcomeDmCacheCleanup() {
   if (_welcomeDmCacheCleanupInterval) {
     clearInterval(_welcomeDmCacheCleanupInterval);
     _welcomeDmCacheCleanupInterval = null;
+  }
+}
+
+// ── Memory Pressure Handler ──────────────────────────────────────────────
+
+export function _onMemoryPressure() {
+  const before = process.memoryUsage().rss;
+  // Clear LRU caches — entries will be re-fetched from SQLite on next access
+  _profileCache.clear();
+  _guildCache.clear();
+  // Trim welcome DM cache to half max
+  if (_welcomeDmCache.size > WELCOME_DM_CACHE_MAX / 2) {
+    const entries = [..._welcomeDmCache.entries()].sort((a, b) => a[1] - b[1]);
+    const toDelete = entries.slice(0, entries.length - WELCOME_DM_CACHE_MAX / 2);
+    for (const [userId] of toDelete) _welcomeDmCache.delete(userId);
+  }
+  const after = process.memoryUsage().rss;
+  console.log(`[ProfileDb] Memory pressure handler cleared caches, freed ${Math.round((before - after) / 1024 / 1024)} MB RSS`);
+}
+
+export function registerCacheManager() {
+  if (resourceManager.on) {
+    resourceManager.on('zoneChange', (zone) => {
+      if (zone === 'high' || zone === 'emergency') {
+        _onMemoryPressure();
+      }
+    });
   }
 }
 

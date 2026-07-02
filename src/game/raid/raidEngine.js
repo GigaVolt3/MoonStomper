@@ -2,30 +2,37 @@ import { getPlayer, getPlayerItems, updatePlayer, updatePlayerGold, createItem }
 import { calculatePlayerStats } from '../combat/combat.js';
 import { generateLoot } from '../inventory/loot.js';
 import { acquireActionLock, releaseActionLock } from '../gameStateLock.js';
+import resourceManager from '../../utils/resourceManager.js';
 
 export const activeRaids = new Map();
 
-// Periodic cleanup of stale raids (completed, or idle for > 1 hour)
 const RAID_CLEANUP_INTERVAL = 10 * 60 * 1000;
 const RAID_MAX_IDLE_MS = 60 * 60 * 1000;
-let raidCleanupTimer = setInterval(() => {
+
+function cleanupStaleRaids() {
   const now = Date.now();
   for (const [raidId, raid] of activeRaids) {
-    if (raid.state === 'victory' || raid.state === 'defeat') {
-      if (now - raid.lastActivity > RAID_MAX_IDLE_MS) {
-        activeRaids.delete(raidId);
-      }
+    if ((raid.state === 'victory' || raid.state === 'defeat') && now - raid.lastActivity > RAID_MAX_IDLE_MS) {
+      activeRaids.delete(raidId);
     } else if (raid.state === 'lobby' && now - raid.lastActivity > RAID_MAX_IDLE_MS) {
       activeRaids.delete(raidId);
     }
   }
-}, RAID_CLEANUP_INTERVAL);
+}
+
+let stopRaidCleanupFn = null;
+if (resourceManager.start) {
+  stopRaidCleanupFn = resourceManager.scheduleBackgroundTask(cleanupStaleRaids, RAID_CLEANUP_INTERVAL, {
+    priority: 'low',
+    label: 'raid-cleanup',
+  });
+} else {
+  const timer = setInterval(cleanupStaleRaids, RAID_CLEANUP_INTERVAL);
+  stopRaidCleanupFn = () => clearInterval(timer);
+}
 
 export function stopRaidCleanup() {
-  if (raidCleanupTimer) {
-    clearInterval(raidCleanupTimer);
-    raidCleanupTimer = null;
-  }
+  if (stopRaidCleanupFn) { stopRaidCleanupFn(); stopRaidCleanupFn = null; }
 }
 
 export const BOSS_ENCOUNTERS = {

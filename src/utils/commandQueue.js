@@ -1,58 +1,66 @@
-/**
- * A centralized queue for processing Discord interactions sequentially.
- * Prevents the Node.js event loop from freezing on a single vCore server
- * when multiple heavy interactions (like RPG battles or API calls) occur simultaneously.
- */
+import resourceManager from './resourceManager.js';
 
+const BATCH_SIZE = 10;
 const commandQueue = [];
-const MAX_QUEUE_SIZE = 1000;
-let isProcessing = false;
+let activeWorkers = 0;
+let workerSlots = 1;
 
-/**
- * Pushes a new interaction execution task into the queue.
- * @param {Function} taskFn An async function that executes the command logic.
- * @param {Function} onError An error callback if the task fails.
- */
-export function enqueueCommand(taskFn, onError) {
-  if (commandQueue.length >= MAX_QUEUE_SIZE) {
-    console.warn(`[CommandQueue] Queue full (${MAX_QUEUE_SIZE}), dropping command`);
+resourceManager.on('workerChange', (count) => { workerSlots = count; });
+
+export function enqueueCommand(taskFn, onError, priority = 'normal') {
+  const max = resourceManager.getConfig().queue.maxSize;
+  if (commandQueue.length >= max) {
+    console.warn(`[CommandQueue] Queue full (${max}), dropping command`);
     return;
   }
-  commandQueue.push({ taskFn, onError });
-  
-  if (!isProcessing) {
-    processQueue();
+  commandQueue.push({ taskFn, onError, priority });
+  resourceManager.queueLength = commandQueue.length;
+  drain();
+}
+
+async function drain() {
+  while (commandQueue.length > 0 && activeWorkers < workerSlots) {
+    if (resourceManager.emergency) {
+      const critIdx = commandQueue.findIndex(t => t.priority === 'critical');
+      if (critIdx === -1) break;
+    }
+
+    const task = commandQueue.shift();
+    resourceManager.queueLength = commandQueue.length;
+    activeWorkers++;
+
+    processTask(task).finally(() => {
+      activeWorkers--;
+      if (commandQueue.length > 0) setImmediate(drain);
+    });
   }
 }
 
-/**
- * Processes the queue sequentially, yielding the event loop between tasks.
- */
-async function processQueue() {
-  if (isProcessing) return;
-  isProcessing = true;
-
-  while (commandQueue.length > 0) {
-    const { taskFn, onError } = commandQueue.shift();
-
-    try {
-      await taskFn();
-    } catch (err) {
-      if (onError) {
-        try {
-          await onError(err);
-        } catch (callbackErr) {
-          console.error("❌ [CommandQueue] Error in onError callback:", callbackErr);
-        }
-      } else {
-        console.error("❌ [CommandQueue] Unhandled task error:", err);
-      }
+async function processTask(task) {
+  try {
+    await task.taskFn();
+  } catch (err) {
+    if (task.onError) {
+      try { await task.onError(err); }
+      catch (cbErr) { console.error("❌ [CommandQueue] Error callback failed:", cbErr); }
+    } else {
+      console.error("❌ [CommandQueue] Unhandled task error:", err);
     }
-
-    // Yield the event loop to allow Node.js to answer ping/pongs and WebSockets
-    // between processing heavy tasks.
-    await new Promise(resolve => setTimeout(resolve, 10));
   }
 
-  isProcessing = false;
+  // Batch + yield: after every BATCH_SIZE completed tasks, yield to event loop
+  const completedInDrain = activeWorkers; // approximate
+  if (completedInDrain % BATCH_SIZE === 0) {
+    await new Promise(r => setImmediate(r));
+  }
+}
+
+export function getQueueStats() {
+  return {
+    length: commandQueue.length,
+    activeWorkers,
+    workerSlots,
+    batchSize: BATCH_SIZE,
+    zone: resourceManager.zone,
+  };
 }

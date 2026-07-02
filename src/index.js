@@ -23,230 +23,312 @@ import { startBackgroundThinkingScheduler, stopBackgroundThinkingScheduler } fro
 import { scheduleAFKMaintenance, stopAFKMaintenance } from './utils/maintenance.js';
 import { stopLockCleanup } from './game/gameStateLock.js';
 import { stopRaidCleanup } from './game/raid/raidEngine.js';
-import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWelcomeDmCacheCleanup } from './database/db.js';
-import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb } from './database/memoryDb.js';
+import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWelcomeDmCacheCleanup, registerCacheManager as registerProfileCacheManager } from './database/db.js';
+import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb, registerCacheManager as registerMemoryCacheManager } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
 
+import resourceManager, { StartupScheduler } from './utils/resourceManager.js';
+
+const scheduler = new StartupScheduler(resourceManager);
+
+// Start resource manager IMMEDIATELY — before any phase definitions execute,
+// so it is monitoring CPU/RAM from the very first phase.
+resourceManager.start();
+
+// ── Phase 1: Core (config, env, logger, DB, HTTP) ───────────────────────
+scheduler.addPhase('Core', [
+  // Validate JWT_SECRET early
+  () => {
+    if (!process.env.JWT_SECRET) {
+      console.error('[Security] JWT_SECRET is not set in environment.');
+      process.exit(1);
+    }
+  },
+  // Initialize memory DB
+  () => initMemoryDb(),
+  // Register memory pressure callbacks with resource manager
+  () => registerMemoryCacheManager(),
+  () => registerProfileCacheManager(),
+], { concurrency: 2, delay: 0 });
+
+// ── Phase 1b: Game DB (parallel with core) ──────────────────────────────
 let closeRpgDb = null;
-try {
-  const gameMod = await import('./game/database/db.js');
-  closeRpgDb = gameMod.closeDb;
-  await Promise.all([initMemoryDb(), gameMod.initGameDb()]);
-} catch (err) {
-  console.log('ℹ️ [Game Plugin] Game database module not found. Skipping closeDb initialization.');
-}
-import { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager } from './utils/syncManager.js';
+scheduler.addPhase('GameDB', [
+  async () => {
+    try {
+      const gameMod = await import('./game/database/db.js');
+      closeRpgDb = gameMod.closeDb;
+      await gameMod.initGameDb();
+      gameMod.registerCacheManager();
+    } catch (err) {
+      console.log('ℹ️ [Game Plugin] Game database module not found. Skipping closeDb initialization.');
+    }
+  },
+], { concurrency: 1, delay: 0, dependsOn: ['Core'] });
 
-// Import newly refactored event handlers
-import { handleMessageCreate } from './events/messageCreate.js';
-import { handleInteractionCreate } from './events/interactionCreate.js';
-import { registerGuildEvents, sendPendingWelcomeDMs, sendPendingGameUsernameDMs } from './events/guildEvents.js';
+// ── Phase 2: Import event handlers, start sync manager ──────────────────
+scheduler.addPhase('Services', [
+  async () => {
+    // Trigger dynamic imports
+    await import('./utils/syncManager.js');
+    await import('./events/messageCreate.js');
+    await import('./events/interactionCreate.js');
+    await import('./events/guildEvents.js');
+  },
+  // Sync databases
+  async () => {
+    const { syncDatabases } = await import('./database/turso.js');
+    await syncDatabases();
+  },
+], { concurrency: 2, delay: 500, dependsOn: ['Core'] });
 
-// Sync local database with Turso primary database at startup
-import { syncDatabases } from './database/turso.js';
-await syncDatabases();
+// ── Phase 3: Create Discord client, register commands ───────────────────
+let client;
+scheduler.addPhase('DiscordClient', [
+  async () => {
+    client = new Client({
+      intents: [
+        GatewayIntentBits.Guilds,
+        GatewayIntentBits.GuildMembers,
+        GatewayIntentBits.GuildPresences,
+        GatewayIntentBits.DirectMessages,
+        GatewayIntentBits.GuildMessages,
+        GatewayIntentBits.MessageContent,
+      ],
+      partials: [Partials.Channel, Partials.Message],
+    });
 
+    client.commands = new Collection();
+    const allCmds = [profileCmd, vacationCmd, adminCmd, lookupCmd, statsCmd,
+      helpCmd, inviteCmd, keyCmd, statusCmd, registerCmd, serverCmd,
+      playercardCmd, wikiCmd, myStatsCmd, memoriesCmd];
+    for (const cmd of allCmds) {
+      client.commands.set(cmd.data.name, cmd);
+    }
+  },
+], { concurrency: 1, delay: 0, dependsOn: ['Services'] });
 
-// Create Discord Client
-const client = new Client({
-  intents: [
-    GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.GuildPresences,
-    GatewayIntentBits.DirectMessages,
-    GatewayIntentBits.GuildMessages,      // Needed to receive messageCreate events in servers
-    GatewayIntentBits.MessageContent       // Needed to read message content/mentions in servers
-  ],
-  partials: [
-    Partials.Channel,
-    Partials.Message
-  ]
-});
+// ── Phase 4: Login Discord, wait for Ready ──────────────────────────────
+scheduler.addPhase('DiscordLogin', [
+  async () => {
+    const { handleMessageCreate } = await import('./events/messageCreate.js');
+    const { handleInteractionCreate } = await import('./events/interactionCreate.js');
+    const { registerGuildEvents, sendPendingWelcomeDMs, sendPendingGameUsernameDMs } = await import('./events/guildEvents.js');
 
-// Initialize Commands
-client.commands = new Collection();
-client.commands.set(profileCmd.data.name, profileCmd);
-client.commands.set(vacationCmd.data.name, vacationCmd);
-client.commands.set(adminCmd.data.name, adminCmd);
-client.commands.set(lookupCmd.data.name, lookupCmd);
-client.commands.set(statsCmd.data.name, statsCmd);
-client.commands.set(helpCmd.data.name, helpCmd);
-client.commands.set(inviteCmd.data.name, inviteCmd);
-client.commands.set(keyCmd.data.name, keyCmd);
-client.commands.set(statusCmd.data.name, statusCmd);
-client.commands.set(registerCmd.data.name, registerCmd);
-client.commands.set(serverCmd.data.name, serverCmd);
-client.commands.set(playercardCmd.data.name, playercardCmd);
-client.commands.set(wikiCmd.data.name, wikiCmd);
-client.commands.set(myStatsCmd.data.name, myStatsCmd);
-client.commands.set(memoriesCmd.data.name, memoriesCmd);
+    client.on('messageCreate', async (message) => {
+      await handleMessageCreate(client, message);
+    });
+    client.on('interactionCreate', async (interaction) => {
+      await handleInteractionCreate(client, interaction);
+    });
+    registerGuildEvents(client);
 
-// Register event modules
-client.on('messageCreate', async (message) => {
-  await handleMessageCreate(client, message);
-});
+    // Login
+    if (process.env.DISCORD_TOKEN && process.env.DISCORD_TOKEN !== "YOUR_DISCORD_BOT_TOKEN_HERE") {
+      await client.login(process.env.DISCORD_TOKEN);
+    } else {
+      console.warn("⚠️ DISCORD_TOKEN is missing or set to placeholder.");
+    }
+  },
+], { concurrency: 1, delay: 1000, dependsOn: ['DiscordClient'] });
 
-client.on('interactionCreate', async (interaction) => {
-  await handleInteractionCreate(client, interaction);
-});
-
-registerGuildEvents(client);
-
+// ── Phase 5: Ready event → start dashboard, WebSocket ──────────────────
 let schedulersStarted = false;
 let heartbeatInterval = null;
 let dailySyncInterval = null;
 
-async function activateBot(c) {
-  if (schedulersStarted) {
-    console.log('[SyncManager] activateBot called, but operations are already active. Skipping.');
-    return;
-  }
-  schedulersStarted = true;
+scheduler.addPhase('Dashboard', [
+  async () => {
+    // Register ready handler
+    client.once('clientReady', async (c) => {
+      setClient(c);
+      console.log(`🤖 MoonStomper is online! Logged in as ${c.user.tag}`);
 
-  // Sync with Turso primary database upon activation to pull any updates written while standby
-  try {
-    const { getDbMode, syncDatabases } = await import('./database/turso.js');
-    if (getDbMode() === 'turso') {
-      console.log('🔄 [Activation Sync] Syncing local replica with Turso cloud before activation...');
-      await syncDatabases(true); // Force full sync on activation
-    }
-  } catch (err) {
-    console.error('❌ [Activation Sync] Failed to sync with Turso:', err.message);
-  }
-
-  console.log('⚡ [SyncManager] Activating Bot operations, starting schedulers and initial sweeps...');
-
-
-  // Start the centralized Background Thinking Queue Processor
-  startBackgroundThinkingScheduler(c);
-
-  // Start the Bot Dreams nightly scheduler
-  startBotDreamsScheduler(c);
-
-  // Start the daily AFK maintenance scheduler
-  scheduleAFKMaintenance();
-
-  // Run initial sync and sweeps in the background asynchronously
-  (async () => {
-    for (const [guildId, guild] of c.guilds.cache) {
-      // Ensure guild is in the approval DB
-      const approval = getGuildApproval(guild.id);
-      if (approval.status === 'unknown') {
-        saveGuildApproval(guild.id, guild.name, 'pending', null, { game: true, nameplate: true, ai: true });
-        console.log(`📋 [Startup] Initialized guild approval status as PENDING for new/unregistered server: ${guild.name} (${guild.id})`);
+      // Dashboard server
+      try {
+        const { startDashboardServer } = await import('./dashboard/server.js');
+        startDashboardServer(c);
+        const { setupDashboardEvents } = await import('./events/dashboardEvents.js');
+        setupDashboardEvents(c);
+      } catch (err) {
+        console.error('❌ Failed to start dashboard server:', err.message);
       }
+    });
+  },
+], { concurrency: 1, delay: 2000, dependsOn: ['DiscordLogin'] });
 
-      console.log(`🔄 [Startup] Syncing active members for guild: ${guild.name}`);
-      // Warm up members cache once on startup
-      await guild.members.fetch().catch(err => console.error(`⚠️ Failed to warm up member cache for ${guild.name}:`, err.message));
-      await syncActiveMemberThreads(guild).catch(err => {
-        console.error(`❌ Error during initial sync for ${guild.name}:`, err);
-      });
-      // Set status channel to online
-      await setStatusChannelOnline(guild).catch(err => console.error('Error setting status channel online:', err));
+// ── Phase 6: Guild sync — LIGHTWEIGHT (no full member fetch / thread sync) ──
+// Heavy member iteration is deferred to after startup via scheduleDeferredGuildSync.
+scheduler.addPhase('GuildSync', [
+  async () => {
+    const { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager, activateBot } =
+      await import('./utils/syncManager.js');
+
+    registerActivationCallback(async (clientObj) => {
+      await activateBot(clientObj);
+    });
+    await startSyncManager(client);
+
+    const batchSize = resourceManager.getConfig().guildSync.batchSize;
+    const guilds = [...client.guilds.cache.values()];
+    console.log(`[Startup] Registering ${guilds.length} guild approvals (lightweight)...`);
+
+    for (let i = 0; i < guilds.length; i += batchSize) {
+      const batch = guilds.slice(i, i + batchSize);
+      for (const guild of batch) {
+        if (resourceManager.isHigh || resourceManager.isEmergency) break;
+        const approval = getGuildApproval(guild.id);
+        if (approval.status === 'unknown') {
+          saveGuildApproval(guild.id, guild.name, 'pending', null, { game: true, nameplate: true, ai: true });
+        }
+        await setStatusChannelOnline(guild).catch(() => null);
+      }
+      if (i + batchSize < guilds.length) {
+        await new Promise(r => setTimeout(r, 500));
+      }
     }
 
-    // ── Send welcome DMs to anyone who missed them while bot was offline ───────
-    await sendPendingWelcomeDMs(c).catch(err => {
-      console.error('❌ Error during pending welcome DM sweep:', err);
-    });
+    // Deferred: heavy member sync runs after startup, one guild at a time
+    scheduleDeferredGuildSync(client, resourceManager);
+  },
+], { concurrency: 1, delay: 2000, dependsOn: ['Dashboard'] });
 
-    // ── Sweep and send DMs for missing in-game usernames ──────────────────────
-    await sendPendingGameUsernameDMs(c).catch(err => {
-      console.error('❌ Error during pending game username DM sweep:', err);
-    });
-  })();
+// Deferred guild sync — runs AFTER all startup phases complete.
+// Processes one guild at a time with CPU-aware delays between each.
+function scheduleDeferredGuildSync(client, rm) {
+  const SYNC_DELAY_MS = 5000; // 5 seconds after startup completes to let things settle
+  const guilds = [...client.guilds.cache.values()];
+  let idx = 0;
+
+  setTimeout(async () => {
+    console.log(`[DeferredSync] Starting deferred member sync for ${guilds.length} guilds...`);
+    const tick = () => {
+      if (idx >= guilds.length) {
+        console.log('[DeferredSync] All guilds synced.');
+        return;
+      }
+      if (rm.isHigh || rm.isEmergency) {
+        // Back off and retry later
+        setTimeout(tick, 30000);
+        return;
+      }
+      const guild = guilds[idx++];
+      guild.members.fetch().catch(() => null);
+      syncActiveMemberThreads(guild).catch(() => null);
+      // One guild at a time, 2-5 second gap based on CPU
+      const gap = rm.isBusy ? 5000 : 2000;
+      setTimeout(tick, gap);
+    };
+    tick();
+  }, SYNC_DELAY_MS);
 }
 
-// Ready Event
-client.once('clientReady', async (c) => {
-  setClient(c);
-  console.log(`🤖 MoonStomper is online! Logged in as ${c.user.tag}`);
-  console.log(`🔗 Invite link: https://discord.com/oauth2/authorize?client_id=${c.user.id}&permissions=275146411008&scope=bot%20applications.commands`);
+// ── Phase 7: Warm caches, lightweight operations ────────────────────────
+scheduler.addPhase('CacheWarm', [
+  async () => {
+    // Warm up simple caches
+    const { sendPendingWelcomeDMs, sendPendingGameUsernameDMs } = await import('./events/guildEvents.js');
+    if (client.isReady()) {
+      await sendPendingWelcomeDMs(client).catch(() => null);
+      await sendPendingGameUsernameDMs(client).catch(() => null);
+    }
+  },
+], { concurrency: 1, delay: 1000, dependsOn: ['GuildSync'] });
 
-  // Register activation callback BEFORE starting sync manager
-  registerActivationCallback(async (clientObj) => {
-    await activateBot(clientObj);
+// ── Phase 8: Background schedulers (AI, dreams, maintenance) ────────────
+scheduler.addPhase('Background', [
+  async () => {
+    const { startBotDreamsScheduler } = await import('./utils/botDreams.js');
+    const { startBackgroundThinkingScheduler } = await import('./utils/backgroundThinking.js');
+    const { scheduleAFKMaintenance } = await import('./utils/maintenance.js');
+
+    // Only start if not under high load
+    if (!resourceManager.isHigh && !resourceManager.isEmergency) {
+      startBackgroundThinkingScheduler(client);
+      startBotDreamsScheduler(client);
+      scheduleAFKMaintenance();
+    } else {
+      console.log('[Startup] Load is high, deferring background schedulers.');
+      // Retry after a delay
+      setTimeout(() => {
+        if (!resourceManager.isHigh && client.isReady()) {
+          startBackgroundThinkingScheduler(client);
+          startBotDreamsScheduler(client);
+          scheduleAFKMaintenance();
+        }
+      }, 30000);
+    }
+  },
+  // Heartbeat intervals
+  async () => {
+    const SYNC_INTERVAL_MS = 30 * 60 * 1000;
+    heartbeatInterval = setInterval(async () => {
+      if (!client.isReady()) return;
+      if (resourceManager.isEmergency) return;
+      for (const guild of client.guilds.cache.values()) {
+        if (resourceManager.isHigh) break;
+        await syncActiveMemberThreads(guild).catch(() => null);
+        await new Promise(r => setTimeout(r, 50));
+      }
+    }, SYNC_INTERVAL_MS);
+  },
+  // Daily Turso sync
+  async () => {
+    const DAILY_SYNC_INTERVAL = 24 * 60 * 60 * 1000;
+    dailySyncInterval = setInterval(async () => {
+      if (resourceManager.isHigh || resourceManager.isEmergency) return;
+      try {
+        const { syncDatabases } = await import('./database/turso.js');
+        await syncDatabases();
+      } catch (err) {
+        console.error('❌ [Daily Sync] Failed:', err.message);
+      }
+    }, DAILY_SYNC_INTERVAL);
+  },
+], { concurrency: 2, delay: 2000, dependsOn: ['GuildSync'] });
+
+if (process.env.DISCORD_TOKEN && process.env.DISCORD_TOKEN !== "YOUR_DISCORD_BOT_TOKEN_HERE") {
+  scheduler.execute().catch(err => {
+    console.error('❌ Startup failed:', err);
+    process.exit(1);
   });
+} else {
+  console.warn("⚠️ DISCORD_TOKEN is missing or set to placeholder. Configure your .env file to run the live bot.");
+}
 
-  // Start the Failover and Sync Manager
-  await startSyncManager(c);
-
-  // Start the Web Dashboard Server
-  try {
-    const { startDashboardServer } = await import('./dashboard/server.js');
-    startDashboardServer(c);
-
-    const { setupDashboardEvents } = await import('./events/dashboardEvents.js');
-    setupDashboardEvents(c);
-  } catch (err) {
-    console.error('❌ Failed to start dashboard server:', err.message);
-  }
-
-  if (!isBotActive()) {
-    console.log('[SyncManager] Bot initialized in STANDBY state. Schedulers and sweeps deferred.');
-  }
-
-  // ── Feature H: 30-minute periodic sync heartbeat ─────────────────────
-  // Ensures channels stay up-to-date even when no interactions happen
-  const SYNC_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
-  heartbeatInterval = setInterval(async () => {
-    if (!isBotActive()) return;
-    console.log('🔄 [Heartbeat] Running 30-minute sync sweep...');
-    for (const [guildId, guild] of c.guilds.cache) {
-      await syncActiveMemberThreads(guild).catch(err => {
-        console.error(`❌ [Heartbeat] Error syncing guild ${guild.name}:`, err);
-      });
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-  }, SYNC_INTERVAL_MS);
-
-  // ── Daily Automatic Turso Sync ─────────────────────────────────────
-  const DAILY_SYNC_INTERVAL = 24 * 60 * 60 * 1000; // 24 hours
-  dailySyncInterval = setInterval(async () => {
-    if (!isBotActive()) return;
-    console.log('🔄 [Daily Sync] Running automatic 24-hour Turso database sync...');
-    try {
-      await syncDatabases();
-      console.log('✅ [Daily Sync] Automatic Turso database sync complete.');
-    } catch (err) {
-      console.error('❌ [Daily Sync] Automatic database sync failed:', err.message);
-    }
-  }, DAILY_SYNC_INTERVAL);
-});
-
-
-// Shutdown Handler
+// ── Shutdown Handler ────────────────────────────────────────────────────
 let isShuttingDown = false;
 async function handleShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`\n🛑 Received signal ${signal}. Shutting down gracefully...`);
-  
-  // Stop all background schedulers
+
+  resourceManager.stop();
   stopBotDreamsScheduler();
+  const { stopBackgroundThinkingScheduler } = await import('./utils/backgroundThinking.js');
   stopBackgroundThinkingScheduler();
+  const { stopAFKMaintenance } = await import('./utils/maintenance.js');
   stopAFKMaintenance();
   stopLockCleanup();
   stopRaidCleanup();
 
   if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
   if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
+  const { stopSyncManager } = await import('./utils/syncManager.js');
   stopSyncManager();
   stopWelcomeDmCacheCleanup();
 
-  // Execute sync database backup on shutdown
-  await executeShutdownBackup().catch(err => console.error("❌ Shutdown backup error:", err.message));
-  
-  // Set status channel to offline — fire-and-forget, don't await (can hang if gateway is disconnecting)
+  const { executeShutdownBackup } = await import('./utils/syncManager.js');
+  await executeShutdownBackup().catch(() => null);
+
   try {
-    for (const [guildId, guild] of client.guilds.cache) {
+    for (const guild of client.guilds.cache.values()) {
+      const { setStatusChannelOffline } = await import('./utils/activeMemberSync.js');
       setStatusChannelOffline(guild).catch(() => null);
     }
-  } catch (err) {}
+  } catch (_) {}
 
-  try { client.destroy(); } catch (e) {}
-  
+  try { client.destroy(); } catch (_) {}
   try {
     const { closeClients } = await import('./database/turso.js');
     closeClients();
@@ -254,50 +336,25 @@ async function handleShutdown(signal) {
   try {
     closeMemoryDb();
     if (closeRpgDb) closeRpgDb();
-  } catch (dbErr) {
-    console.error("❌ Error closing databases during shutdown:", dbErr.message);
-  }
-  console.log("👋 Graceful shutdown complete. Exiting.");
+  } catch (_) {}
+  console.log("👋 Graceful shutdown complete.");
   process.exit(0);
 }
 
-// Register listeners for terminal and OS shutdown exit signals
 process.on('SIGINT', () => handleShutdown('SIGINT'));
 process.on('SIGTERM', () => handleShutdown('SIGTERM'));
 process.on('SIGHUP', () => handleShutdown('SIGHUP'));
 process.on('SIGBREAK', () => handleShutdown('SIGBREAK'));
 
-// Global Error Catching to prevent crashes
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('⚠️ Unhandled Rejection at:', promise, 'reason:', reason);
+process.on('unhandledRejection', (reason) => {
+  console.error('⚠️ Unhandled Rejection:', reason);
 });
-
 process.on('uncaughtException', (error) => {
   console.error('⚠️ Uncaught Exception:', error);
-  if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-  if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
-  stopSyncManager();
+  if (heartbeatInterval) { clearInterval(heartbeatInterval); }
+  if (dailySyncInterval) { clearInterval(dailySyncInterval); }
   stopWelcomeDmCacheCleanup();
   try { client.destroy(); } catch (_) {}
-  try {
-    import('./database/turso.js').then(m => m.closeClients()).catch(() => null);
-  } catch (_) {}
-  try {
-    closeMemoryDb();
-    if (closeRpgDb) closeRpgDb();
-  } catch (dbErr) {
-    console.error("❌ Error closing databases during crash:", dbErr.message);
-  }
+  try { closeMemoryDb(); if (closeRpgDb) closeRpgDb(); } catch (_) {}
   process.exit(1);
 });
-
-// Log In
-if (process.env.DISCORD_TOKEN && process.env.DISCORD_TOKEN !== "YOUR_DISCORD_BOT_TOKEN_HERE") {
-  client.login(process.env.DISCORD_TOKEN).catch(err => {
-    console.error("❌ Failed to log in to Discord. Check if your token is correct.");
-    console.error(err);
-  });
-} else {
-  console.warn("⚠️ DISCORD_TOKEN is missing or set to placeholder. Configure your .env file to run the live bot.");
-  console.log("👉 Tests are archived under archive/dev-tests/.");
-}
