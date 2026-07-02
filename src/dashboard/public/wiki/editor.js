@@ -1182,10 +1182,12 @@ function wikiRenderEditSidebar(blocks) {
   var cats = registry.categorized();
   var catNames = Object.keys(cats);
   var dropdownItems = '';
+  var scrollableItems = '';
   catNames.forEach(function(cat) {
     dropdownItems += '<div class="wiki-dropdown-category">' + wikiEscape(cat) + '</div>';
     cats[cat].forEach(function(b) {
       dropdownItems += '<button class="wiki-dropdown-item" onclick="wikiAddBlock(\'' + b.type + '\')" data-block-type="' + b.type + '">' + wikiEscape(b.label) + '</button>';
+      scrollableItems += '<button class="btn btn-secondary btn-sm" onclick="wikiAddBlock(\'' + b.type + '\')" style="flex-shrink:0; white-space:nowrap; padding: 4px 8px; margin:0;" title="' + wikiEscape(b.label) + '">' + wikiEscape(b.label) + '</button>';
     });
   });
 
@@ -1219,6 +1221,9 @@ function wikiRenderEditSidebar(blocks) {
       '<button class="btn btn-danger btn-sm wiki-edit-sidebar-btn" onclick="wikiClearDraftBtn()" style="width:100%;margin-top:6px;">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display:inline;vertical-align:middle;margin-right:4px;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>Clear Draft' +
       '</button>' +
+    '</div>' +
+    '<div class="wiki-edit-block-picker-scrollable" style="display:flex; overflow-x:auto; gap:6px; padding: 4px 0; width: 100%; border-top: 1px solid var(--border); -webkit-overflow-scrolling: touch; order: -1; margin-bottom: 4px; padding-bottom: 4px; scrollbar-width: none;">' +
+      scrollableItems +
     '</div>' +
   '</div>';
 }
@@ -1672,7 +1677,8 @@ window.wikiInsertAtPoint = function(index) {
   if (point) point.classList.add('selected');
   pendingInsertIndex = index;
   if (window.innerWidth <= 1024) {
-    wikiOpenMobilePicker(index);
+    if (window.toast) toast('Select a block from the top menu to insert', 'success');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
 

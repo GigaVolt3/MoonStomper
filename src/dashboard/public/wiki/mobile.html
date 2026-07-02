@@ -55,6 +55,41 @@ select{cursor:pointer;padding-right:32px}
 .toolbar-btn svg{width:20px;height:20px}
 .toolbar-btn:disabled{opacity:.4;pointer-events:none}
 
+#edit-toolbar {
+  display: flex;
+  overflow-x: auto;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+#edit-toolbar::-webkit-scrollbar {
+  display: none;
+}
+.edit-block-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.edit-block-btn:active {
+  background: var(--bg-hover);
+}
+.edit-block-btn .icon {
+  font-size: 1.1rem;
+}
+
 #main{padding-top:calc(60px + var(--safe-top));padding-bottom:calc(80px + var(--safe-bottom));min-height:100vh;min-height:100dvh}
 
 #page-list{padding:12px}
@@ -258,6 +293,7 @@ select{cursor:pointer;padding-right:32px}
     <button class="toolbar-btn" id="btn-edit" style="display:none">Edit</button>
   </div>
   <div id="toolbar-subtitle"></div>
+  <div id="edit-toolbar" style="display:none;"></div>
 </div>
 
 <div id="main">

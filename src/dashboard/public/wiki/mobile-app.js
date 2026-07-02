@@ -159,12 +159,26 @@ function renderBlocks() {
     h += '</div>';
     h += '</div>';
   }
-  /* Single append insert-point at bottom when in edit mode */
-  if (editMode) {
-    var appendIdx = blocks.length > 0 ? blocks.length - 1 : -1;
-    h += '<div class="insert-point" data-action="add-block" data-idx="' + appendIdx + '"><div class="insert-point-btn">+</div></div>';
-  }
   el.innerHTML = h;
+}
+
+function populateEditToolbar() {
+  if (window._editToolbarPopulated) return;
+  var cat = registry.categorized();
+  var h = '';
+  var catNames = Object.keys(cat);
+  for (var c = 0; c < catNames.length; c++) {
+    var items = cat[catNames[c]];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      h += '<button class="edit-block-btn" data-action="pick-type" data-type="' + esc(item.type) + '">';
+      h += '<span class="icon">' + (item.icon || '?') + '</span>';
+      h += '<span>' + esc(item.label) + '</span>';
+      h += '</button>';
+    }
+  }
+  $('#edit-toolbar').innerHTML = h;
+  window._editToolbarPopulated = true;
 }
 
 function openOverlay(id) {
@@ -258,6 +272,8 @@ async function openPage(slug) {
   $('#btn-save').style.display = 'none';
   $('#btn-undo').style.display = 'none';
   $('#btn-redo').style.display = 'none';
+  $('#edit-toolbar').style.display = 'none';
+  $('#main').style.paddingTop = 'calc(60px + var(--safe-top))';
   $('#toolbar-subtitle').textContent = '';
   editMode = false;
 
@@ -281,11 +297,14 @@ function toggleEdit() {
     history = [JSON.parse(JSON.stringify(blocks))];
     historyIdx = 0;
     $('#btn-edit').textContent = 'Done';
-    $('#btn-add').style.display = '';
+    $('#btn-add').style.display = 'none';
     $('#btn-save').style.display = '';
     $('#btn-undo').style.display = '';
     $('#btn-redo').style.display = '';
     $('#btn-edit-json').style.display = '';
+    $('#edit-toolbar').style.display = 'flex';
+    $('#main').style.paddingTop = 'calc(110px + var(--safe-top))';
+    populateEditToolbar();
     updateUndoRedo();
   } else {
     $('#btn-edit').textContent = 'Edit';
@@ -294,6 +313,8 @@ function toggleEdit() {
     $('#btn-undo').style.display = 'none';
     $('#btn-redo').style.display = 'none';
     $('#btn-edit-json').style.display = 'none';
+    $('#edit-toolbar').style.display = 'none';
+    $('#main').style.paddingTop = 'calc(60px + var(--safe-top))';
   }
   renderBlocks();
 }
@@ -334,33 +355,23 @@ function showBlockActions(idx) {
 
 function showPicker(afterIdx) {
   insertIdx = afterIdx;
-  var cat = registry.categorized();
-  var h = '';
-  var catNames = Object.keys(cat);
-  for (var c = 0; c < catNames.length; c++) {
-    var categoryName = catNames[c];
-    var items = cat[categoryName];
-    h += '<div class="sheet-category">' + esc(categoryName) + '</div>';
-    for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      h += '<div class="sheet-item" data-action="pick-type" data-type="' + esc(item.type) + '">';
-      h += '<span class="sheet-item-icon">' + (item.icon || '?') + '</span>';
-      h += '<span class="sheet-item-label">' + esc(item.label) + '</span>';
-      h += '</div>';
-    }
-  }
-  $('#picker-body').innerHTML = h;
-  openOverlay('picker-overlay');
+  toast('Select a block from the top menu to insert', 'success');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function pickType(type) {
   var block = registry.createBlock(type);
+  var isAppend = insertIdx < 0;
   if (insertIdx >= 0) blocks.splice(insertIdx + 1, 0, block);
   else blocks.push(block);
+  insertIdx = -1;
   pushHistory();
   renderBlocks();
   closeOverlay('picker-overlay');
   toast('Added ' + blockLabel(type), 'success');
+  if (isAppend) {
+    setTimeout(function() { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }, 50);
+  }
 }
 
 var editIdx = -1;
@@ -566,6 +577,11 @@ $('#picker-overlay').addEventListener('click', function(e) {
   }
 });
 $('#picker-body').addEventListener('click', function(e) {
+  var t = e.target.closest('[data-action="pick-type"]');
+  if (t) pickType(t.getAttribute('data-type'));
+});
+
+$('#edit-toolbar').addEventListener('click', function(e) {
   var t = e.target.closest('[data-action="pick-type"]');
   if (t) pickType(t.getAttribute('data-type'));
 });
