@@ -195,6 +195,11 @@ async function handleGameUsernameModal(interaction) {
 export async function handleModal(interaction) {
   const customId = interaction.customId;
 
+  if (customId.startsWith('event_modal_')) {
+    const { handleEventModal } = await import('./eventsInteraction.js');
+    return handleEventModal(interaction);
+  }
+
   if (customId === 'modal_key_contribute') {
     await interaction.deferReply({ ephemeral: true });
     const apiKey = interaction.fields.getTextInputValue('api_key_input').trim();

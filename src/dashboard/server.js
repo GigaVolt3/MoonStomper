@@ -4273,6 +4273,81 @@ a:hover{background:#2ea043}
     res.sendFile(path.join(__dirname, 'public/wiki/mobile.html'));
   });
 
+  // --- Event System API Routes ---
+  app.get('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
+    try {
+      const { getEventsForGuild } = await import('../database/eventsDb.js');
+      const events = getEventsForGuild(req.params.guildId);
+      res.json(events);
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch events' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
+    try {
+      const { getEvent, getParticipants } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+      const participants = getParticipants(req.params.eventId);
+      res.json({ event, participants });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch event' });
+    }
+  });
+
+  app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
+    try {
+      const { createEvent } = await import('../database/eventsDb.js');
+      const { randomUUID } = await import('crypto');
+      const eventId = randomUUID();
+      const eventData = {
+        id: eventId,
+        guild_id: req.params.guildId,
+        channel_id: req.body.channel_id || '',
+        title: req.body.title || 'New Event',
+        description: req.body.description || '',
+        timestamp: req.body.timestamp || Date.now(),
+        template_id: req.body.template_id || null,
+        leader_id: req.user.userId,
+        status: 'published'
+      };
+      createEvent(eventData);
+      res.json({ success: true, id: eventId });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to create event' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/event-templates', requireGuildAccess, async (req, res) => {
+    try {
+      const { getTemplates } = await import('../database/eventsDb.js');
+      const templates = getTemplates(req.params.guildId);
+      res.json(templates);
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch templates' });
+    }
+  });
+
+  app.post('/api/guild/:guildId/event-templates', requireGuildAccess, async (req, res) => {
+    try {
+      const { saveTemplate } = await import('../database/eventsDb.js');
+      const { randomUUID } = await import('crypto');
+      const templateData = {
+        id: req.body.id || randomUUID(),
+        guild_id: req.params.guildId,
+        name: req.body.name || 'New Template',
+        roles: req.body.roles || [],
+        layout_config: req.body.layout_config || {},
+        created_by: req.user.userId
+      };
+      saveTemplate(templateData);
+      res.json({ success: true, id: templateData.id });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to save template' });
+    }
+  });
+
   app.use((req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
     res.sendFile(path.join(__dirname, 'public/index.html'));

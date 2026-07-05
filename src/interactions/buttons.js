@@ -536,6 +536,11 @@ async function handlePageChange(interaction) {
 export async function handleButton(interaction) {
   const customId = interaction.customId;
 
+  if (customId.startsWith('event_')) {
+    const { handleEventButton } = await import('./eventsInteraction.js');
+    return handleEventButton(interaction);
+  }
+
   // ── Bot Owner Whitelist/Server Approval Button Actions ───────────────────
   if (customId.startsWith('btn_owner_approve_') || customId.startsWith('btn_owner_deny_')) {
     const isApprove = customId.startsWith('btn_owner_approve_');

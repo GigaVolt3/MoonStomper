@@ -259,6 +259,7 @@ export async function navigate(pageId, pushState = true) {
     'guild-logs':     () => import('./modules/guildManagement.js').then(m => m.renderGuildLogs()),
     'guild-modules':  () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
     'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildAnalytics()),
+    'guild-events':   () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
     // Owner tier
     'owner-overview': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
     'owner-analytics':() => import('./modules/ownerManagement.js').then(m => m.renderOwnerAnalytics()),

@@ -622,6 +622,47 @@ export function initializeMemorySchemas() {
       UNIQUE(page_id, user_id, reaction),
       FOREIGN KEY (page_id) REFERENCES guide_pages(id)
     );
+
+    CREATE TABLE IF NOT EXISTS events (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT,
+      timestamp INTEGER NOT NULL,
+      template_id TEXT,
+      leader_id TEXT NOT NULL,
+      status TEXT DEFAULT 'active',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS event_participants (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      status TEXT NOT NULL,
+      role_selected TEXT,
+      timestamp INTEGER NOT NULL,
+      FOREIGN KEY (event_id) REFERENCES events(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS event_templates (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      roles_json TEXT NOT NULL,
+      layout_config TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS event_settings (
+      guild_id TEXT PRIMARY KEY,
+      settings_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
   `);
 
     // Run migrations/alters if tables were already created

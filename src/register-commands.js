@@ -15,6 +15,7 @@ import { data as playercardData }  from './commands/playercard.js';
 import { data as wikiData }        from './commands/wiki.js';
 import { data as myStatsData }     from './commands/mystats.js';
 import { data as memoriesData }    from './commands/memories.js';
+import { data as eventData }        from './commands/event.js';
 
 // Game Commands Imports (Dynamic to avoid crash if game directory is missing)
 const gameCommands = [];
@@ -105,6 +106,7 @@ const commands = [
   wikiData.toJSON(),
   myStatsData.toJSON(),
   memoriesData.toJSON(),
+  eventData.toJSON(),
   ...gameCommands
 ];
 
