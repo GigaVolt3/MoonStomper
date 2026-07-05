@@ -148,16 +148,7 @@ export async function handleInteractionCreate(client, interaction) {
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
 
-      // Only auto-defer Game Commands because they are queued and can take long.
-      // Other commands manage their own deferral (especially ephemeral ones).
-      if (GAME_COMMANDS.includes(commandName)) {
-        if (!interaction.deferred && !interaction.replied) {
-          await interaction.deferReply({ ephemeral: false }).catch(() => null);
-        }
-      }
-
-      // Push the heavy command execution into our background queue
-      enqueueCommand(async () => {
+      const runCommand = async () => {
         const startTime = performance.now();
         let success = 1;
         let errMsg = null;
@@ -180,8 +171,7 @@ export async function handleInteractionCreate(client, interaction) {
         } catch (err) {
           success = 0;
           errMsg = err.message || String(err);
-          // Manually handle the interaction error here since we are out of the main execution context
-          console.error(`❌ [CommandQueue] Error executing command ${commandName}:`, err);
+          console.error(`❌ Error executing command ${commandName}:`, err);
           const errMessage = { content: '⚠️ An error occurred while processing this command!', ephemeral: true };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(errMessage).catch(() => null);
@@ -209,7 +199,18 @@ export async function handleInteractionCreate(client, interaction) {
             console.error("❌ Failed to log command metrics to database:", dbErr.message);
           }
         }
-      });
+      };
+
+      if (GAME_COMMANDS.includes(commandName)) {
+        if (!interaction.deferred && !interaction.replied) {
+          await interaction.deferReply({ ephemeral: false }).catch(() => null);
+        }
+        // Push the heavy command execution into our background queue
+        enqueueCommand(runCommand);
+      } else {
+        // Execute normal commands immediately
+        runCommand();
+      }
       return;
     }
     else if (interaction.isAutocomplete()) {
