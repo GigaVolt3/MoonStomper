@@ -64,7 +64,7 @@ export async function execute(interaction) {
         { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
         { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
         { label: 'Date & Time', description: 'Set when the event occurs', value: 'time', emoji: '⏰' },
-        { label: 'Template', description: 'Select an event template (Roles/Limits)', value: 'template', emoji: '📋' }
+        { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
       ]);
 
     const publishBtn = new ButtonBuilder()

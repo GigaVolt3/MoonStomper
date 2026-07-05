@@ -1,5 +1,5 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder } from 'discord.js';
-import { getEvent, updateEvent, upsertParticipant, getParticipants } from '../database/eventsDb.js';
+import { getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate } from '../database/eventsDb.js';
 
 export async function handleEventWizardSelect(interaction) {
   // customId: event_wizard_<uuid>
@@ -53,9 +53,20 @@ export async function handleEventWizardSelect(interaction) {
 
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
-  } else if (selected === 'template') {
-    // For now, prompt them to use dashboard
-    await interaction.reply({ content: `ℹ️ To use advanced templates and custom roles, please use the Web Dashboard: ${process.env.DASHBOARD_URL || 'http://localhost:3000'}/events`, ephemeral: true });
+  } else if (selected === 'roles') {
+    const modal = new ModalBuilder()
+      .setCustomId(`event_modal_roles_${eventId}`)
+      .setTitle('Define Custom Roles');
+    
+    const input = new TextInputBuilder()
+      .setCustomId('roles_input')
+      .setLabel('Roles (comma separated)')
+      .setPlaceholder('e.g. Tank, Healer, Ranged DPS, Melee DPS')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true);
+
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    await interaction.showModal(modal);
   }
 }
 
@@ -83,6 +94,21 @@ export async function handleEventModal(interaction) {
     const parsed = new Date(timeInput);
     if (!isNaN(parsed.getTime())) {
       updates.timestamp = parsed.getTime();
+    }
+  } else if (type === 'roles') {
+    const rolesStr = interaction.fields.getTextInputValue('roles_input');
+    const rolesArr = rolesStr.split(',').map(r => r.trim()).filter(r => r.length > 0);
+    if (rolesArr.length > 0) {
+      const templateId = `evt_tpl_${eventId}`;
+      saveTemplate({
+        id: templateId,
+        guild_id: interaction.guildId || 'global',
+        name: `Custom Event Template`,
+        roles: rolesArr.map(r => ({ name: r, max: 0 })),
+        layout_config: {},
+        created_by: interaction.user.id
+      });
+      updates.template_id = templateId;
     }
   }
 
@@ -115,7 +141,7 @@ async function refreshWizardAfterModal(interaction, eventId) {
       { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
       { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
       { label: 'Date & Time', description: 'Set when the event occurs', value: 'time', emoji: '⏰' },
-      { label: 'Template', description: 'Select an event template (Roles/Limits)', value: 'template', emoji: '📋' }
+      { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
     ]);
 
   const publishBtn = new ButtonBuilder()
@@ -177,35 +203,89 @@ export async function handleEventButton(interaction) {
   }
 }
 
+export async function handleEventSignupSelect(interaction) {
+  const eventId = interaction.customId.slice('event_signup_select_'.length);
+  const selected = interaction.values[0];
+
+  let status = selected;
+  let role_selected = null;
+  if (selected.startsWith('accepted_')) {
+    status = 'accepted';
+    role_selected = selected.slice('accepted_'.length);
+  }
+
+  upsertParticipant({
+    event_id: eventId,
+    user_id: interaction.user.id,
+    username: interaction.user.displayName || interaction.user.username,
+    status: status,
+    role_selected: role_selected
+  });
+
+  const embed = buildEventEmbed(eventId);
+  await interaction.update({ embeds: [embed] });
+}
+
 function buildEventEmbed(eventId) {
   const event = getEvent(eventId);
   const participants = getParticipants(eventId);
 
-  const accepted = participants.filter(p => p.status === 'accepted');
+  const embed = new EmbedBuilder()
+    .setTitle(event.title)
+    .setDescription(event.description || '*No description*')
+    .setColor('#5865F2')
+    .setFooter({ text: `Event ID: ${eventId}` });
+
+  embed.addFields({ name: '📅 Date & Time', value: `<t:${Math.floor(event.timestamp/1000)}:F>\n<t:${Math.floor(event.timestamp/1000)}:R>`, inline: false });
+
+  if (event.template_id) {
+    const template = getTemplate(event.template_id);
+    if (template && template.roles) {
+      for (const role of template.roles) {
+        const roleParticipants = participants.filter(p => p.status === 'accepted' && p.role_selected === role.name);
+        const name = role.max > 0 ? `${role.name} (${roleParticipants.length}/${role.max})` : `${role.name} (${roleParticipants.length})`;
+        const value = roleParticipants.length > 0 ? roleParticipants.map(p => `✅ ${p.username}`).join('\n') : '*None*';
+        embed.addFields({ name, value, inline: true });
+      }
+    }
+  } else {
+    const accepted = participants.filter(p => p.status === 'accepted');
+    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${p.username}`).join('\n') : '*None*';
+    embed.addFields({ name: `Accepted (${accepted.length})`, value: acceptedStr, inline: true });
+  }
+
   const tentative = participants.filter(p => p.status === 'tentative');
   const late = participants.filter(p => p.status === 'late');
   const absent = participants.filter(p => p.status === 'absent');
 
-  let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${p.username}`).join('\n') : '*None*';
-  let tentativeStr = tentative.length > 0 ? tentative.map(p => `❔ ${p.username}`).join('\n') : '*None*';
-  let lateStr = late.length > 0 ? late.map(p => `⏰ ${p.username}`).join('\n') : '*None*';
-  let absentStr = absent.length > 0 ? absent.map(p => `❌ ${p.username}`).join('\n') : '*None*';
+  embed.addFields(
+    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${p.username}`).join('\n') : '*None*', inline: true },
+    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${p.username}`).join('\n') : '*None*', inline: true },
+    { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `❌ ${p.username}`).join('\n') : '*None*', inline: false }
+  );
 
-  return new EmbedBuilder()
-    .setTitle(event.title)
-    .setDescription(event.description || '*No description*')
-    .addFields(
-      { name: '📅 Date & Time', value: `<t:${Math.floor(event.timestamp/1000)}:F>\n<t:${Math.floor(event.timestamp/1000)}:R>`, inline: false },
-      { name: `Accepted (${accepted.length})`, value: acceptedStr, inline: true },
-      { name: `Tentative (${tentative.length})`, value: tentativeStr, inline: true },
-      { name: `Late (${late.length})`, value: lateStr, inline: true },
-      { name: `Absent (${absent.length})`, value: absentStr, inline: false }
-    )
-    .setColor('#5865F2')
-    .setFooter({ text: `Event ID: ${eventId}` });
+  return embed;
 }
 
 function buildEventButtons(eventId) {
+  const event = getEvent(eventId);
+  
+  if (event.template_id) {
+    const template = getTemplate(event.template_id);
+    if (template && template.roles && template.roles.length > 0) {
+      const selectMenu = new StringSelectMenuBuilder()
+        .setCustomId(`event_signup_select_${eventId}`)
+        .setPlaceholder('Select your role to sign up...')
+        .addOptions(
+          ...template.roles.map((r, i) => ({ label: r.name, value: `accepted_${r.name}`, emoji: '✅' })).slice(0, 22),
+          { label: 'Tentative', value: 'tentative', emoji: '❔' },
+          { label: 'Late', value: 'late', emoji: '⏰' },
+          { label: 'Decline / Absent', value: 'absent', emoji: '❌' }
+        );
+      return new ActionRowBuilder().addComponents(selectMenu);
+    }
+  }
+
   const btnAccept = new ButtonBuilder()
     .setCustomId(`event_signup_accepted_${eventId}`)
     .setLabel('Accept')
