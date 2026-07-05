@@ -42,6 +42,7 @@ import { startSyncManager, isBotActive, executeShutdownBackup, registerActivatio
 import { handleMessageCreate } from './events/messageCreate.js';
 import { handleInteractionCreate } from './events/interactionCreate.js';
 import { registerGuildEvents, sendPendingWelcomeDMs, sendPendingGameUsernameDMs } from './events/guildEvents.js';
+import { registerCommands } from './register-commands.js';
 
 // Sync local database with Turso primary database at startup
 import { syncDatabases } from './database/turso.js';
@@ -116,6 +117,14 @@ async function activateBot(c) {
   }
 
   console.log('⚡ [SyncManager] Activating Bot operations, starting schedulers and initial sweeps...');
+
+  try {
+    console.log('🔄 [Auto-Register] Automatically registering commands on startup...');
+    await registerCommands(c.user.id, process.env.DISCORD_TOKEN, process.env.DISCORD_TEST_GUILD_ID, false);
+    console.log('✅ [Auto-Register] Commands registered successfully.');
+  } catch (err) {
+    console.error('❌ [Auto-Register] Failed to register commands:', err.message);
+  }
 
 
   // Start the centralized Background Thinking Queue Processor
