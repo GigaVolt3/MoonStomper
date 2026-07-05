@@ -148,10 +148,12 @@ export async function handleInteractionCreate(client, interaction) {
     if (interaction.isChatInputCommand()) {
       const commandName = interaction.commandName;
 
-      // Defer the interaction first so Discord knows we're working on it
-      // This prevents interaction token expiry (3s deadline) when queue is backed up
-      if (!interaction.deferred && !interaction.replied) {
-        await interaction.deferReply({ ephemeral: false }).catch(() => null);
+      // Only auto-defer Game Commands because they are queued and can take long.
+      // Other commands manage their own deferral (especially ephemeral ones).
+      if (GAME_COMMANDS.includes(commandName)) {
+        if (!interaction.deferred && !interaction.replied) {
+          await interaction.deferReply({ ephemeral: false }).catch(() => null);
+        }
       }
 
       // Push the heavy command execution into our background queue
