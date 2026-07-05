@@ -1,4 +1,4 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder } from 'discord.js';
 import { getEvent, updateEvent, upsertParticipant, getParticipants } from '../database/eventsDb.js';
 
 export async function handleEventWizardSelect(interaction) {
@@ -108,8 +108,33 @@ async function refreshWizardAfterModal(interaction, eventId) {
     )
     .setColor('#0099ff');
 
-  // Modals cannot call update() — reply ephemerally with the new state
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  const selectMenu = new StringSelectMenuBuilder()
+    .setCustomId(`event_wizard_${eventId}`)
+    .setPlaceholder('Select a field to edit...')
+    .addOptions([
+      { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
+      { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
+      { label: 'Date & Time', description: 'Set when the event occurs', value: 'time', emoji: '⏰' },
+      { label: 'Template', description: 'Select an event template (Roles/Limits)', value: 'template', emoji: '📋' }
+    ]);
+
+  const publishBtn = new ButtonBuilder()
+    .setCustomId(`event_publish_${eventId}`)
+    .setLabel('Publish Event')
+    .setStyle(ButtonStyle.Success)
+    .setEmoji('✅');
+    
+  const cancelBtn = new ButtonBuilder()
+    .setCustomId(`event_cancel_${eventId}`)
+    .setLabel('Cancel')
+    .setStyle(ButtonStyle.Danger)
+    .setEmoji('✖️');
+
+  const row1 = new ActionRowBuilder().addComponents(selectMenu);
+  const row2 = new ActionRowBuilder().addComponents(publishBtn, cancelBtn);
+
+  // Use update() to modify the original ephemeral wizard message
+  await interaction.update({ embeds: [embed], components: [row1, row2] }).catch(() => null);
 }
 
 export async function handleEventButton(interaction) {
