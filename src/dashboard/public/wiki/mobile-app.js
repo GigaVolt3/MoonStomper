@@ -297,7 +297,7 @@ function toggleEdit() {
     history = [JSON.parse(JSON.stringify(blocks))];
     historyIdx = 0;
     $('#btn-edit').textContent = 'Done';
-    $('#btn-add').style.display = 'none';
+    $('#btn-add').style.display = '';
     $('#btn-save').style.display = '';
     $('#btn-undo').style.display = '';
     $('#btn-redo').style.display = '';
