@@ -221,13 +221,15 @@ export function wikiRenderFlowEditBlocks(blocks) {
       var cats = registry.categorized();
       var pickerHtml = '<div class="wiki-mobile-inline-picker" style="padding:16px; background:var(--bg-surface); border:2px dashed var(--accent); border-radius:12px; margin:16px 0;">';
       pickerHtml += '<div style="margin-bottom:12px; font-weight:bold; color:var(--text-primary); display:flex; justify-content:space-between; align-items:center;"><span>Select a block</span><button class="btn btn-secondary btn-sm" onclick="if(event)event.stopPropagation();window.wikiCancelMobilePicker(event, ' + blockIndex + ')" style="padding:4px 8px;">Cancel</button></div>';
-      pickerHtml += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:8px;">';
+      pickerHtml += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:4px;">';
       Object.keys(cats).forEach(function(cat) {
         if (cat === 'System') return;
+        pickerHtml += '<div style="grid-column:1/-1;font-size:0.7rem;font-weight:600;color:var(--accent,#818cf8);text-transform:uppercase;letter-spacing:.05em;padding:8px 2px 2px;margin-top:4px;border-bottom:1px solid var(--border-color,#333);">' + wikiEscape(cat) + '</div>';
         cats[cat].forEach(function(b) {
           var label = (b.label||'').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           pickerHtml += '<button class="btn btn-secondary" style="justify-content:flex-start; font-size:0.85rem; padding:8px;" onclick="if(event)event.stopPropagation();window.wikiReplaceMobilePicker(event, ' + blockIndex + ', \'' + b.type + '\')">';
-          pickerHtml += '<span style="margin-right:6px;">' + (b.icon||'') + '</span>' + label;
+          var mappedIcon = window.wikiMobileIcon ? window.wikiMobileIcon(b.type) : (b.icon||'');
+          pickerHtml += '<span style="margin-right:6px;">' + mappedIcon + '</span>' + label;
           pickerHtml += '</button>';
         });
       });
