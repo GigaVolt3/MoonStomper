@@ -45,7 +45,7 @@ import { wikiGetTemplate } from './templates.js';
 import { wikiRenderHub } from './hub.js';
 
 import './media-library.js';
-import './editor.js?v=2';
+import './editor.js?v=3';
 import './comments.js';
 import './reactions.js';
 import './create.js';
