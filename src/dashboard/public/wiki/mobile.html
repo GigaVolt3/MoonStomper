@@ -263,6 +263,8 @@ select{cursor:pointer;padding-right:32px}
 .empty-state p{font-size:.9rem;line-height:1.5}
 
 #toast{position:fixed;bottom:calc(80px + var(--safe-bottom));left:50%;transform:translateX(-50%);z-index:500;background:var(--bg-raised);border:1px solid var(--border);border-radius:10px;padding:12px 20px;font-size:.85rem;font-weight:500;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.4)}
+#btn-logout{position:fixed;bottom:calc(20px + var(--safe-bottom));right:16px;z-index:400;width:48px;height:48px;border-radius:50%;border:1px solid var(--border);background:var(--bg-surface);color:var(--text-muted);display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 12px rgba(0,0,0,.3);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#btn-logout:active{background:var(--bg-hover);color:var(--danger)}
 #toast.visible{opacity:1}
 #toast.success{border-color:var(--success);color:var(--success)}
 #toast.error{border-color:var(--danger);color:var(--danger)}
@@ -320,9 +322,6 @@ select{cursor:pointer;padding-right:32px}
     <button class="toolbar-btn primary" id="btn-save" style="display:none">Save</button>
     <button class="toolbar-btn" id="btn-edit-json" style="display:none;font-weight:600;font-size:0.8rem;color:var(--accent);">{}</button>
     <button class="toolbar-btn" id="btn-edit" style="display:none">Edit</button>
-    <button class="toolbar-btn" id="btn-logout" title="Logout">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-    </button>
   </div>
   <div id="toolbar-subtitle"></div>
   <div id="edit-toolbar" style="display:none;"></div>
@@ -424,6 +423,10 @@ select{cursor:pointer;padding-right:32px}
 </div>
 
 <div id="toast"></div>
+
+<button id="btn-logout" title="Logout">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="22" height="22"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+</button>
 
 <script type="module" src="/wiki/mobile-app.js?v=3"></script>
 </body>
