@@ -90,6 +90,35 @@ select{cursor:pointer;padding-right:32px}
   font-size: 1.1rem;
 }
 
+.picker-block-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  margin-bottom: 8px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.picker-block-item:active {
+  background: var(--bg-hover);
+}
+.picker-icon {
+  font-size: 1.3rem;
+  width: 28px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.picker-label {
+  font-size: .9rem;
+  font-weight: 500;
+}
+
 #main{padding-top:calc(60px + var(--safe-top));padding-bottom:calc(80px + var(--safe-bottom));min-height:100vh;min-height:100dvh}
 
 #page-list{padding:12px}

@@ -355,8 +355,21 @@ function showBlockActions(idx) {
 
 function showPicker(afterIdx) {
   insertIdx = afterIdx;
-  toast('Select a block from the top menu to insert', 'success');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  var cat = registry.categorized();
+  var h = '';
+  var catNames = Object.keys(cat);
+  for (var c = 0; c < catNames.length; c++) {
+    var items = cat[catNames[c]];
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      h += '<div class="picker-block-item" data-action="pick-type" data-type="' + esc(item.type) + '">';
+      h += '<span class="picker-icon">' + (item.icon || '?') + '</span>';
+      h += '<span class="picker-label">' + esc(item.label) + '</span>';
+      h += '</div>';
+    }
+  }
+  $('#picker-body').innerHTML = h;
+  openOverlay('picker-overlay');
 }
 
 function pickType(type) {
