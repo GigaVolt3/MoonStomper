@@ -402,16 +402,20 @@ function showPicker(afterIdx) {
 function pickType(type) {
   var block = registry.createBlock(type);
   var isAppend = insertIdx < 0;
-  if (insertIdx >= 0) blocks.splice(insertIdx + 1, 0, block);
-  else blocks.push(block);
+  var newIdx;
+  if (insertIdx >= 0) {
+    blocks.splice(insertIdx + 1, 0, block);
+    newIdx = insertIdx + 1;
+  } else {
+    blocks.push(block);
+    newIdx = blocks.length - 1;
+  }
   insertIdx = -1;
   pushHistory();
   renderBlocks();
   closeOverlay('picker-overlay');
   toast('Added ' + blockLabel(type), 'success');
-  if (isAppend) {
-    setTimeout(function() { window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }, 50);
-  }
+  setTimeout(function() { openEditor(newIdx); }, 300);
 }
 
 var editIdx = -1;
@@ -674,7 +678,7 @@ $('#picker-body').addEventListener('click', function(e) {
 
 $('#edit-toolbar').addEventListener('click', function(e) {
   var t = e.target.closest('[data-action="pick-type"]');
-  if (t) pickType(t.getAttribute('data-type'));
+  if (t) { insertIdx = -1; pickType(t.getAttribute('data-type')); }
 });
 
 $('#block-actions-overlay').addEventListener('click', function(e) {
