@@ -323,10 +323,17 @@ window.executeConsoleCommand = async function() {
   input.value = '';
   
   const box = document.getElementById('interactive-log-box');
-  if (box) {
-    box.innerHTML += `<div style="color: var(--accent); margin-bottom: 4px;">> ${wikiEscape(command)}</div>`;
+  
+  const appendLog = (text, style) => {
+    if (!box) return;
+    const div = document.createElement('div');
+    div.style.cssText = style;
+    div.textContent = text;
+    box.appendChild(div);
     box.scrollTop = box.scrollHeight;
-  }
+  };
+
+  appendLog(`> ${command}`, 'color: var(--accent); margin-bottom: 4px;');
   
   try {
     const res = await api('/api/owner/console/exec', {
@@ -335,15 +342,13 @@ window.executeConsoleCommand = async function() {
     });
     
     if (res.error) {
-      if (box) box.innerHTML += `<div style="color: #ef4444; margin-bottom: 8px;">${wikiEscape(res.error)}</div>`;
+      appendLog(res.error, 'color: #ef4444; margin-bottom: 8px;');
     } else {
-      if (box && res.stdout) box.innerHTML += `<div style="color: var(--text-primary); margin-bottom: 8px; white-space: pre-wrap; font-family: monospace;">${wikiEscape(res.stdout)}</div>`;
-      if (box && res.stderr) box.innerHTML += `<div style="color: #ef4444; margin-bottom: 8px; white-space: pre-wrap; font-family: monospace;">${wikiEscape(res.stderr)}</div>`;
+      if (res.stdout) appendLog(res.stdout, 'color: var(--text-primary); margin-bottom: 8px; white-space: pre-wrap; font-family: monospace;');
+      if (res.stderr) appendLog(res.stderr, 'color: #ef4444; margin-bottom: 8px; white-space: pre-wrap; font-family: monospace;');
     }
-    if (box) box.scrollTop = box.scrollHeight;
   } catch (err) {
-    if (box) box.innerHTML += `<div style="color: #ef4444; margin-bottom: 8px;">${wikiEscape(err.message)}</div>`;
-    if (box) box.scrollTop = box.scrollHeight;
+    appendLog(err.message, 'color: #ef4444; margin-bottom: 8px;');
   }
 };
 

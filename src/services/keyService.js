@@ -51,7 +51,7 @@ export function toggleKey(keyId, userId, isAdmin = false) {
   if (keyRow.owner_id !== userId && !isAdmin) return { success: false, error: 'You do not own this key.' };
 
   const newStatus = keyRow.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
-  updateKeyStatus(keyId, newStatus);
+  updateKeyStatus(keyId, keyRow.owner_id, newStatus);
   return { success: true, newStatus };
 }
 
@@ -60,6 +60,6 @@ export function removeKey(keyId, userId, isAdmin = false) {
   if (!keyRow) return { success: false, error: 'Key not found.' };
   if (keyRow.owner_id !== userId && !isAdmin) return { success: false, error: 'You do not own this key.' };
 
-  deleteKey(keyId);
+  deleteKey(keyId, keyRow.owner_id);
   return { success: true };
 }

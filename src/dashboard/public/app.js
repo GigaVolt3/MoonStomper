@@ -410,9 +410,10 @@ init();
         // First check — store current version
         knownVersion = version;
       } else if (version !== knownVersion) {
-        // New deploy detected — reload to pick up latest app.js / style.css
-        console.log('[MoonStomper] New version detected. Reloading...');
-        window.location.reload(true);
+        // New deploy detected — notify user instead of aggressively reloading
+        console.log('[MoonStomper] New version detected. Please refresh.');
+        toast('A new version of the dashboard is available. Please save your work and refresh.', 'info');
+        knownVersion = version;
       }
     } catch (e) {
       // Server unreachable — silently skip

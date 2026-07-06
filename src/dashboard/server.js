@@ -453,9 +453,9 @@ export function startDashboardServer(clientInstanceParam) {
     res.status(err.status || 500).json({ error: 'Internal server error' });
   });
 
-  const getOAuth2URI = (hostURI) => {
+  const getOAuth2URI = (hostURI, state) => {
     const redirectURI = `${hostURI}/auth/callback`;
-    return `https://discord.com/api/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=identify%20guilds`;
+    return `https://discord.com/api/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=identify%20guilds&state=${state}`;
   };
 
   // ── Authentication Endpoints ────────────────────────────────────────────
@@ -463,12 +463,20 @@ export function startDashboardServer(clientInstanceParam) {
   app.get('/auth/login', (req, res) => {
     const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
     const hostURI = `${protocol}://${req.get('host')}`;
-    res.redirect(getOAuth2URI(hostURI));
+    const state = crypto.randomBytes(16).toString('hex');
+    res.cookie('oauth_state', state, { maxAge: 1000 * 60 * 10, httpOnly: true, secure: protocol === 'https', sameSite: 'lax' });
+    res.redirect(getOAuth2URI(hostURI, state));
   });
 
   app.get('/auth/callback', async (req, res) => {
-    const { code } = req.query;
+    const { code, state } = req.query;
     if (!code) return res.status(400).send('Missing authorization code');
+
+    const storedState = req.cookies?.oauth_state;
+    if (!state || state !== storedState) {
+      return res.status(403).send('Invalid state parameter (CSRF attempt detected). Please try logging in again.');
+    }
+    res.clearCookie('oauth_state');
 
     const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
     const hostURI = `${protocol}://${req.get('host')}`;

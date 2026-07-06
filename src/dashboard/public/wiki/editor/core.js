@@ -2,11 +2,11 @@ import { getActiveWikiBlocks, setActiveWikiBlocks } from '../state.js';
 
 var history = [];
 var historyIndex = -1;
-var maxHistory = 50;
+var maxHistory = 20;
 var isUndoRedo = false;
 var _lastPushTime = 0;
 var _pendingPush = null;
-var PUSH_DEBOUNCE = 300;
+var PUSH_DEBOUNCE = 1500;
 
 export function pushHistory(blocks) {
   if (isUndoRedo) return;
@@ -24,7 +24,7 @@ export function pushHistory(blocks) {
 
 function _doPushHistory(blocks) {
   if (isUndoRedo) return;
-  var snapshot = JSON.parse(JSON.stringify(blocks));
+  var snapshot = typeof structuredClone === 'function' ? structuredClone(blocks) : JSON.parse(JSON.stringify(blocks));
   history = history.slice(0, historyIndex + 1);
   history.push(snapshot);
   if (history.length > maxHistory) history.shift();

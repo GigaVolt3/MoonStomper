@@ -55,7 +55,7 @@ export function setDbMode(mode) {
 }
 
 // Get monthly writes limit count from system_stats
-function getMonthlyWriteCount() {
+export function getMonthlyWriteCount() {
   if (!localMemoryDb) return 0;
   const monthStr = new Date().toISOString().slice(0, 7);
   const key = `turso_writes_${monthStr}`;

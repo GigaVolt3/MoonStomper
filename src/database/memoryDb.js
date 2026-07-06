@@ -5,7 +5,7 @@ import fs from 'fs';
 import { randomBytes } from 'crypto';
 import { encryptApiKey, decryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
 import { logSecurityAlert } from '../utils/clientInstance.js';
-import { getDbMode } from './turso.js';
+import { getDbMode, getMonthlyWriteCount } from './turso.js';
 import dotenv from 'dotenv';
 import { initializeGuideSchemas } from './guideSchemas.js';
 import resourceManager from '../utils/resourceManager.js';
@@ -198,7 +198,12 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
     if (syncing) return;
     syncing = true;
     try {
-      db.sync();
+      const writes = getMonthlyWriteCount();
+      if (writes < 9999000) {
+        db.sync();
+      } else {
+        console.warn(`[MemoryDb] Skipping sync, write limit reached (${writes}/10M)`);
+      }
     } catch (e) {
       const isTransient = e.message.includes('ConnectionReset') || e.message.includes('connection reset') || e.message.includes('Broken pipe') || e.message.includes('ECONNRESET') || e.message.includes('EPIPE');
       if (isTransient) {
@@ -332,8 +337,13 @@ function ensureDbReady() {
       if (err.message.includes('InvalidParserState')) {
         console.warn(`[MemoryDb] DB in invalid parser state (attempt ${attempt + 1}/3). Syncing...`);
         try {
-          db.sync();
-          console.log('[MemoryDb] Sync succeeded.');
+          const writes = getMonthlyWriteCount();
+          if (writes < 9999000) {
+            db.sync();
+            console.log('[MemoryDb] Sync succeeded.');
+          } else {
+            console.warn(`[MemoryDb] Skipping sync, write limit reached (${writes}/10M)`);
+          }
           continue;
         } catch (syncErr) {
           console.warn('[MemoryDb] Sync failed:', syncErr.message);
@@ -353,7 +363,10 @@ function ensureDbReady() {
   try {
     rawDb = new Database(DB_PATH, dbOptions);
     db = rawDb;
-    db.sync();
+    const writes = getMonthlyWriteCount();
+    if (writes < 9999000) {
+      db.sync();
+    }
   } catch (e) {
     console.error('[MemoryDb] Failed to re-create database after cleanup:', e.message);
     fatalDbExit(1);

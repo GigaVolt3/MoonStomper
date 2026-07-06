@@ -153,16 +153,20 @@ export async function wikiLoadPageContent(page) {
       var meta = hero.querySelector('.wiki-hero-meta');
       if (meta) meta.appendChild(bmBtn);
     }
-    api('/api/wiki/pages').then(function(allPages) {
-      if (!allPages || allPages.length < 2) return;
-      var wikiBody = contentArea.querySelector('.wiki-body');
-      if (!wikiBody) return;
-      var relatedHtml = renderRelatedPages(page, allPages);
-      if (!relatedHtml) return;
-      var temp = document.createElement('div');
-      temp.innerHTML = relatedHtml;
-      wikiBody.appendChild(temp.firstChild);
-    }).catch(function() {});
+    try {
+      const allPages = window.wikiPages || [];
+      if (allPages && allPages.length >= 2) {
+        var wikiBody = contentArea.querySelector('.wiki-body');
+        if (wikiBody) {
+          var relatedHtml = renderRelatedPages(page, allPages);
+          if (relatedHtml) {
+            var temp = document.createElement('div');
+            temp.innerHTML = relatedHtml;
+            wikiBody.appendChild(temp.firstChild);
+          }
+        }
+      }
+    } catch (e) {}
 
     var reactionsContainer = document.getElementById('wiki-reactions-section');
     if (reactionsContainer) renderReactions(page.id, safeReactions, reactionsContainer);
