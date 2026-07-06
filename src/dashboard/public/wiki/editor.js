@@ -10,6 +10,7 @@ import { initKeyboardShortcuts } from './editor/keyboard.js';
 import { wikiInitDragDropUpload, wikiPasteImageHandler } from './media-library.js';
 import { initInlineEditor, isInlineType, getActiveInlineIndex, wikiEditBlockInline, wikiSaveBlockInline, wikiCancelBlockInline } from './editor/inline-editor.js';
 import { showFormattingToolbar, hideFormattingToolbar } from './editor/formatting-toolbar.js';
+import { esc, validateJsonContent as sharedValidate, generateDiff, getMediaField } from './json-editor-shared.js';
 
 var editorInitialized = false;
 var selectedBlockIndices = new Set();
@@ -2201,6 +2202,13 @@ window.wikiToggleJsonMode = function() {
     
     if (jsonAceEditor) {
       var blocks = window.getActiveWikiBlocksGlobal();
+      // Fallback: if state has no blocks, try the active page's content_blocks directly
+      if ((!blocks || blocks.length === 0) && window._getActiveWikiPage) {
+        var page = window._getActiveWikiPage();
+        if (page && page.content_blocks) {
+          blocks = Array.isArray(page.content_blocks) ? page.content_blocks : [];
+        }
+      }
       jsonOriginalBlocks = JSON.parse(JSON.stringify(blocks));
       var draft = localStorage.getItem('wiki_json_draft_' + window.getActiveWikiPageSlug());
       if (draft) {
@@ -2269,57 +2277,32 @@ window.getEditorJson = function() {
 
 window.validateJsonContent = function(showToast) {
   var data = window.getEditorJson();
-  if (!data) {
-    if (showToast) window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'Invalid JSON syntax', type: 'error'}}));
-    return false;
-  }
-  if (!Array.isArray(data)) {
-    if (showToast) window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'JSON must be an array of blocks', type: 'error'}}));
-    return false;
-  }
-  
-  var mediaMissing = [];
-  
-  for (var i = 0; i < data.length; i++) {
-    var blk = data[i];
-    if (!blk.id) {
-       window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'Block at index ' + i + ' is missing id', type: 'error'}}));
-       return false;
-    }
-    if (!blk.type) {
-       window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'Block ' + blk.id + ' is missing type', type: 'error'}}));
-       return false;
-    }
-    
-    if (blk.type === 'image' || blk.type === 'video') {
-      if (!blk.data || !blk.data.url) mediaMissing.push(blk);
-    }
-    if (blk.type === 'gallery' && blk.data && Array.isArray(blk.data.images)) {
-      blk.data.images.forEach((img, idx) => {
-        if (!img.url) mediaMissing.push({ id: blk.id + '-img-' + idx, parentId: blk.id, type: 'gallery-image', index: idx });
-      });
-    }
-  }
-  
+  var callbacks = {
+    onError: function(msg) { if (showToast) window.dispatchEvent(new CustomEvent('toast', {detail: {msg: msg, type: 'error'}})); },
+    onSuccess: function(msg) { if (showToast) window.dispatchEvent(new CustomEvent('toast', {detail: {msg: msg, type: 'success'}})); }
+  };
+
+  var result = sharedValidate(data, callbacks);
   var mediaSec = document.getElementById('json-media-section');
-  var mediaList = document.getElementById('json-media-list');
-  if (mediaMissing.length > 0) {
-    mediaSec.style.display = 'block';
-    var h = '';
-    mediaMissing.forEach(m => {
-      var title = m.parentId ? 'Gallery Image ' + (m.index + 1) + ' (Block ' + m.parentId + ')' : (m.type === 'video' ? 'Video' : 'Image') + ' Block ' + m.id;
-      h += '<div class="media-upload-item" style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.2); padding:10px; border-radius:4px;">';
-      h += '<div class="media-upload-info"><div style="font-weight:600; color:#fff;">' + window.esc(title) + '</div><div style="font-size:0.8rem; color:#fca5a5;">Missing media URL</div></div>';
-      h += '<label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">Upload<input type="file" id="json-media-upload-' + m.id + '" style="display:none;" accept="image/*,video/*" onchange="window.handleJsonMediaUpload(event, \'' + m.id + '\', \'' + (m.parentId || '') + '\', ' + (m.index !== undefined ? m.index : -1) + ')"></label>';
-      h += '</div>';
-    });
-    mediaList.innerHTML = h;
-    if (showToast) window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'Missing media assets found', type: 'error'}}));
+  if (!result.valid) {
+    var mediaList = document.getElementById('json-media-list');
+    if (result.mediaMissing.length > 0) {
+      mediaSec.style.display = 'block';
+      var h = '';
+      result.mediaMissing.forEach(function(m) {
+        var title = m.parentId ? 'Gallery Image ' + (m.index + 1) + ' (Block ' + m.parentId + ')' : (m.type === 'video' ? 'Video' : 'Image') + ' Block ' + m.id;
+        h += '<div class="media-upload-item" style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.2); padding:10px; border-radius:4px;">';
+        h += '<div class="media-upload-info"><div style="font-weight:600; color:#fff;">' + esc(title) + '</div><div style="font-size:0.8rem; color:#fca5a5;">Missing media URL</div></div>';
+        h += '<label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">Upload<input type="file" id="json-media-upload-' + m.id + '" style="display:none;" accept="image/*,video/*" onchange="window.handleJsonMediaUpload(event, \'' + m.id + '\', \'' + (m.parentId || '') + '\', ' + (m.index !== undefined ? m.index : -1) + ')"></label>';
+        h += '</div>';
+      });
+      mediaList.innerHTML = h;
+      if (showToast) window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'Missing media assets found', type: 'error'}}));
+    }
     return false;
-  } else {
-    mediaSec.style.display = 'none';
   }
 
+  mediaSec.style.display = 'none';
   if (showToast) window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'JSON is valid', type: 'success'}}));
   return true;
 };
@@ -2335,20 +2318,20 @@ window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
   
   try {
     var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData });
-    var data = await res.json();
-    if (data.error) throw new Error(data.error);
+    var result = await res.json();
+    if (result.error) throw new Error(result.error);
     
     var editorData = window.getEditorJson();
     if (!editorData) throw new Error('JSON became invalid during upload');
     
     if (parentId) {
-      var p = editorData.find(b => b.id === parentId);
-      if (p && p.data && p.data.images && p.data.images[index]) p.data.images[index].url = data.url;
+      var p = editorData.find(function(b) { return b.id === parentId; });
+      if (p && p.data && p.data.images && p.data.images[index]) p.data.images[index].src = result.url;
     } else {
-      var b = editorData.find(b => b.id === blockId);
+      var b = editorData.find(function(b) { return b.id === blockId; });
       if (b) {
         if (!b.data) b.data = {};
-        b.data.url = data.url;
+        b.data[getMediaField(b.type)] = result.url;
       }
     }
     
@@ -2361,52 +2344,31 @@ window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
   }
 };
 
-window.esc = function(s) {
-  if (!s) return '';
-  return s.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-};
+window.esc = esc;
 
 window.wikiJsonShowDiff = function() {
   if (!window.validateJsonContent(true)) return;
   var newBlocks = window.getEditorJson();
   if (!newBlocks) return;
   
-  var add = 0, mod = 0, del = 0;
-  var h = '';
+  var diff = generateDiff(jsonOriginalBlocks, newBlocks);
   
-  var oldMap = {}; jsonOriginalBlocks.forEach(b => oldMap[b.id] = b);
-  var newMap = {}; newBlocks.forEach(b => newMap[b.id] = b);
-  
-  newBlocks.forEach(nb => {
-    var ob = oldMap[nb.id];
-    if (!ob) {
-      add++;
-      h += '<div style="margin-bottom:8px; display:flex; align-items:center; gap:10px; background:rgba(34, 197, 94, 0.1); padding:8px; border-radius:4px;">';
-      h += '<span style="background:rgba(34, 197, 94, 0.2); color:#4ade80; padding:2px 6px; border-radius:4px; font-weight:600; font-size:0.75rem;">ADD</span>';
-      h += '<span style="color:#fff; font-size:0.9rem;"><strong>' + window.esc(nb.type) + '</strong> New block added</span>';
-      h += '</div>';
-    } else if (JSON.stringify(ob) !== JSON.stringify(nb)) {
-      mod++;
-      h += '<div style="margin-bottom:8px; display:flex; align-items:center; gap:10px; background:rgba(234, 179, 8, 0.1); padding:8px; border-radius:4px;">';
-      h += '<span style="background:rgba(234, 179, 8, 0.2); color:#facc15; padding:2px 6px; border-radius:4px; font-weight:600; font-size:0.75rem;">MOD</span>';
-      h += '<span style="color:#fff; font-size:0.9rem;"><strong>' + window.esc(nb.type) + '</strong> Block modified</span>';
-      h += '</div>';
-    }
-  });
-  jsonOriginalBlocks.forEach(ob => {
-    if (!newMap[ob.id]) {
-      del++;
-      h += '<div style="margin-bottom:8px; display:flex; align-items:center; gap:10px; background:rgba(239, 68, 68, 0.1); padding:8px; border-radius:4px;">';
-      h += '<span style="background:rgba(239, 68, 68, 0.2); color:#f87171; padding:2px 6px; border-radius:4px; font-weight:600; font-size:0.75rem;">DEL</span>';
-      h += '<span style="color:#fff; font-size:0.9rem;"><strong>' + window.esc(ob.type) + '</strong> Block deleted</span>';
-      h += '</div>';
-    }
-  });
-  
-  if (add === 0 && mod === 0 && del === 0 && jsonOriginalBlocks.length === newBlocks.length) {
+  if (diff.unchanged) {
     window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'No changes detected', type: 'success'}}));
     return;
   }
+  
+  var h = '';
+  diff.items.forEach(function(item) {
+    var badgeClass, badgeColor, bgColor;
+    if (item.type === 'add') { badgeClass = 'ADD'; badgeColor = '#4ade80'; bgColor = 'rgba(34, 197, 94, 0.1)'; }
+    else if (item.type === 'mod') { badgeClass = 'MOD'; badgeColor = '#facc15'; bgColor = 'rgba(234, 179, 8, 0.1)'; }
+    else { badgeClass = 'DEL'; badgeColor = '#f87171'; bgColor = 'rgba(239, 68, 68, 0.1)'; }
+    h += '<div style="margin-bottom:8px; display:flex; align-items:center; gap:10px; background:' + bgColor + '; padding:8px; border-radius:4px;">';
+    h += '<span style="background:' + badgeColor + '22; color:' + badgeColor + '; padding:2px 6px; border-radius:4px; font-weight:600; font-size:0.75rem;">' + badgeClass + '</span>';
+    h += '<span style="color:#fff; font-size:0.9rem;"><strong>' + esc(item.blockType) + '</strong> ' + item.label + '</span>';
+    h += '</div>';
+  });
   
   var overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
@@ -2414,9 +2376,9 @@ window.wikiJsonShowDiff = function() {
   overlay.style.zIndex = '999999';
   
   var sumHtml = '<div style="display:flex;gap:15px;margin-bottom:15px;font-weight:600;font-size:0.9rem;">';
-  sumHtml += '<div style="color:#4ade80;">+ ' + add + ' Added</div>';
-  sumHtml += '<div style="color:#facc15;">~ ' + mod + ' Modified</div>';
-  sumHtml += '<div style="color:#f87171;">- ' + del + ' Deleted</div>';
+  sumHtml += '<div style="color:#4ade80;">+ ' + diff.add + ' Added</div>';
+  sumHtml += '<div style="color:#facc15;">~ ' + diff.mod + ' Modified</div>';
+  sumHtml += '<div style="color:#f87171;">- ' + diff.del + ' Deleted</div>';
   sumHtml += '</div>';
   
   overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:600px; max-height:80vh; display:flex; flex-direction:column;">' +

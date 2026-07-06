@@ -32,6 +32,7 @@ import './blocks/timeline.js';
 
 import './blocks/markdown.js';
 import './blocks/spoiler.js';
+import { esc as sharedEsc, validateJsonContent as sharedValidate, generateDiff, getMediaField } from './json-editor-shared.js';
 
 const $ = s => document.querySelector(s);
 
@@ -96,12 +97,7 @@ function updateUndoRedo() {
   $('#btn-redo').disabled = historyIdx >= history.length - 1;
 }
 
-function esc(s) {
-  if (!s) return '';
-  var d = document.createElement('div');
-  d.textContent = String(s);
-  return d.innerHTML;
-}
+function esc(s) { return sharedEsc(s); }
 
 var ICON_MAP = {
   heading: '#', type: 'T', 'file-text': '\uD83D\uDCC4', quote: '\uD83D\uDCAC', minus: '\u2014',
@@ -806,67 +802,34 @@ function getEditorJson() {
 
 function validateJsonContent(showToast) {
   var data = getEditorJson();
-  if (!data) {
-    if (showToast) toast('Invalid JSON syntax', 'error');
-    return false;
-  }
-  if (!Array.isArray(data)) {
-    if (showToast) toast('JSON must be an array of blocks', 'error');
-    return false;
-  }
-  
-  var mediaMissing = [];
-  
-  // Basic Schema Validation
-  for (var i = 0; i < data.length; i++) {
-    var blk = data[i];
-    if (!blk.id) return toastErr('Block at index ' + i + ' is missing "id"', showToast);
-    if (!blk.type) return toastErr('Block ' + blk.id + ' is missing "type"', showToast);
-    
-    // Media scan
-    if (blk.type === 'image') {
-      if (!blk.data || !blk.data.src) {
-        mediaMissing.push(blk);
-      }
-    }
-    if (blk.type === 'video') {
-      if (!blk.data || !blk.data.url) {
-        mediaMissing.push(blk);
-      }
-    }
-    if (blk.type === 'gallery' && blk.data && Array.isArray(blk.data.images)) {
-      blk.data.images.forEach((img, idx) => {
-        if (!img.url) mediaMissing.push({ id: blk.id + '-img-' + idx, parentId: blk.id, type: 'gallery-image', index: idx });
-      });
-    }
-  }
-  
+  var callbacks = {
+    onError: function(msg) { if (showToast) toast(msg, 'error'); },
+    onSuccess: function(msg) { if (showToast) toast(msg, 'success'); }
+  };
+
+  var result = sharedValidate(data, callbacks);
   var mediaSec = document.getElementById('json-media-section');
-  var mediaList = document.getElementById('json-media-list');
-  if (mediaMissing.length > 0) {
-    mediaSec.style.display = 'block';
-    var h = '';
-    mediaMissing.forEach(m => {
-      var title = m.parentId ? 'Gallery Image ' + (m.index + 1) + ' (Block ' + m.parentId + ')' : (m.type === 'video' ? 'Video' : 'Image') + ' Block ' + m.id;
-      h += '<div class="media-upload-item">';
-      h += '<div class="media-upload-info"><div class="media-upload-title">' + esc(title) + '</div><div class="media-upload-status">Missing media URL</div></div>';
-      h += '<label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">Upload<input type="file" style="display:none;" accept="image/*,video/*" onchange="handleJsonMediaUpload(event, \'' + m.id + '\', \'' + (m.parentId || '') + '\', ' + (m.index !== undefined ? m.index : -1) + ')"></label>';
-      h += '</div>';
-    });
-    mediaList.innerHTML = h;
-    if (showToast) toast('Missing media assets found', 'error');
+  if (!result.valid) {
+    var mediaList = document.getElementById('json-media-list');
+    if (result.mediaMissing.length > 0) {
+      mediaSec.style.display = 'block';
+      var h = '';
+      result.mediaMissing.forEach(function(m) {
+        var title = m.parentId ? 'Gallery Image ' + (m.index + 1) + ' (Block ' + m.parentId + ')' : (m.type === 'video' ? 'Video' : 'Image') + ' Block ' + m.id;
+        h += '<div class="media-upload-item">';
+        h += '<div class="media-upload-info"><div class="media-upload-title">' + esc(title) + '</div><div class="media-upload-status">Missing media URL</div></div>';
+        h += '<label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">Upload<input type="file" style="display:none;" accept="image/*,video/*" onchange="handleJsonMediaUpload(event, \'' + m.id + '\', \'' + (m.parentId || '') + '\', ' + (m.index !== undefined ? m.index : -1) + ')"></label>';
+        h += '</div>';
+      });
+      mediaList.innerHTML = h;
+      if (showToast) toast('Missing media assets found', 'error');
+    }
     return false;
-  } else {
-    mediaSec.style.display = 'none';
   }
 
+  mediaSec.style.display = 'none';
   if (showToast) toast('JSON is valid', 'success');
   return true;
-}
-
-function toastErr(msg, show) {
-  if (show) toast(msg, 'error');
-  return false;
 }
 
 window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
@@ -880,29 +843,26 @@ window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
   
   try {
     var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData, credentials: 'include' });
-    var data = await res.json();
-    if (data.error) throw new Error(data.error);
+    var result = await res.json();
+    if (result.error) throw new Error(result.error);
     
-    // Auto-inject URL into JSON editor
     var editorData = getEditorJson();
     if (!editorData) throw new Error('JSON became invalid during upload');
     
     if (parentId) {
-      var p = editorData.find(b => b.id === parentId);
-      if (p && p.data && p.data.images && p.data.images[index]) p.data.images[index].url = data.url;
+      var p = editorData.find(function(b) { return b.id === parentId; });
+      if (p && p.data && p.data.images && p.data.images[index]) p.data.images[index].src = result.url;
     } else {
-      var b = editorData.find(b => b.id === blockId);
+      var b = editorData.find(function(b) { return b.id === blockId; });
       if (b) {
         if (!b.data) b.data = {};
-        // image schema uses "src", video uses "url"
-        if (b.type === 'image') b.data.src = data.url;
-        else b.data.url = data.url;
+        b.data[getMediaField(b.type)] = result.url;
       }
     }
     
     aceEditor.setValue(JSON.stringify(editorData, null, 2), -1);
     toast('Media uploaded and linked', 'success');
-    validateJsonContent(false); // Re-run validation to hide media item
+    validateJsonContent(false);
   } catch(err) {
     toast('Upload failed: ' + err.message, 'error');
     btn.textContent = 'Upload';
@@ -961,44 +921,27 @@ $('#json-upload').addEventListener('change', function(e) {
   e.target.value = '';
 });
 
-// Diff generation
 function showDiffOverlay() {
   var newBlocks = getEditorJson();
   if (!newBlocks) return;
   
-  var add = 0, mod = 0, del = 0;
-  var h = '';
+  var diff = generateDiff(originalJsonBlocks, newBlocks);
   
-  // Very simplistic diff for now
-  var oldMap = {}; originalJsonBlocks.forEach(b => oldMap[b.id] = b);
-  var newMap = {}; newBlocks.forEach(b => newMap[b.id] = b);
-  
-  newBlocks.forEach(nb => {
-    var ob = oldMap[nb.id];
-    if (!ob) {
-      add++;
-      h += '<div class="diff-item"><div class="diff-badge add">ADD</div><div class="diff-details"><strong>' + esc(nb.type) + '</strong>New block added</div></div>';
-    } else if (JSON.stringify(ob) !== JSON.stringify(nb)) {
-      mod++;
-      h += '<div class="diff-item"><div class="diff-badge mod">MOD</div><div class="diff-details"><strong>' + esc(nb.type) + '</strong>Block contents modified</div></div>';
-    }
-  });
-  originalJsonBlocks.forEach(ob => {
-    if (!newMap[ob.id]) {
-      del++;
-      h += '<div class="diff-item"><div class="diff-badge del">DEL</div><div class="diff-details"><strong>' + esc(ob.type) + '</strong>Block deleted</div></div>';
-    }
-  });
-  
-  if (add === 0 && mod === 0 && del === 0 && originalJsonBlocks.length === newBlocks.length) {
+  if (diff.unchanged) {
     toast('No changes detected', 'success');
     return;
   }
   
+  var h = '';
+  diff.items.forEach(function(item) {
+    var badgeClass = item.type === 'add' ? 'add' : item.type === 'mod' ? 'mod' : 'del';
+    h += '<div class="diff-item"><div class="diff-badge ' + badgeClass + '">' + badgeClass.toUpperCase() + '</div><div class="diff-details"><strong>' + esc(item.blockType) + '</strong>' + item.label + '</div></div>';
+  });
+  
   var sum = '<div style="display:flex;gap:15px;">';
-  sum += '<div class="diff-stat added">+ ' + add + ' Added</div>';
-  sum += '<div class="diff-stat modified">~ ' + mod + ' Modified</div>';
-  sum += '<div class="diff-stat deleted">- ' + del + ' Deleted</div>';
+  sum += '<div class="diff-stat added">+ ' + diff.add + ' Added</div>';
+  sum += '<div class="diff-stat modified">~ ' + diff.mod + ' Modified</div>';
+  sum += '<div class="diff-stat deleted">- ' + diff.del + ' Deleted</div>';
   sum += '</div>';
   
   $('#json-diff-summary').innerHTML = sum;
