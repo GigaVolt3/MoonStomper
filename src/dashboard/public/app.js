@@ -203,6 +203,16 @@ function buildNav() {
     }
   }
   
+  if (mobileBar) {
+    const logoutBtn = el('a', 'nav-item');
+    logoutBtn.href = '/auth/logout';
+    logoutBtn.title = 'Logout';
+    logoutBtn.style.color = 'var(--red)';
+    logoutBtn.style.textDecoration = 'none';
+    logoutBtn.innerHTML = `<i data-lucide="log-out"></i><span>Logout</span>`;
+    mobileBar.appendChild(logoutBtn);
+  }
+
   if (window.lucide) {
     lucide.createIcons();
   }
