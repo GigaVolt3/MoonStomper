@@ -1,6 +1,30 @@
 import { registry } from './blocks/registry.js';
 import { wikiEscape } from './helpers.js';
 
+var ICON_MAP = {
+  heading: '#', type: 'T', 'file-text': '\uD83D\uDCC4', quote: '\uD83D\uDCAC', minus: '\u2014',
+  'thumbs-up': '\uD83D\uDC4D', code: '</>', 'check-square': '\u2705', 'eye-off': '\uD83D\uDC41',
+  'git-branch': '\u2447', image: '\uD83D\uDDBC', video: '\uD83C\uDFAC', grid: '\u229E',
+  monitor: '\uD83D\uDDA5', table: '\u23B6', 'bar-chart-2': '\uD83D\uDCCA', columns: '\u2630',
+  activity: '\uD83D\uDCC8', hash: '#', zap: '\u26A1', shield: '\uD83D\uDEE1',
+  'alert-triangle': '\u26A0', info: '\u2139', layers: '\uD83D\uDCD1', 'chevrons-down': '\u2304',
+  square: '\u25A2', 'credit-card': '\uD83D\uDCB3', 'move-vertical': '\u2195', layout: '\u25A3',
+  'external-link': '\u2197', spacer: '\u2B1C', hero: '\uD83C\uDFC6', button: '\uD83D\uDD18',
+  progress: '\uD83D\uDCCA', 'stat-card': '\uD83D\uDCCB', 'skill-card': '\u2694\uFE0F',
+  'build-card': '\uD83D\uDD27', 'gear-card': '\u2699\uFE0F', 'patch-note': '\uD83D\uDCDD',
+  callout: '\uD83D\uDCA1', warning: '\u26A0\uFE0F', 'pros-cons': '\u2696\uFE0F',
+  timeline: '\uD83D\uDCC5', spoiler: '\uD83D\uDD0D', markdown: 'M\u2193',
+  embed: '\uD83D\uDD17', accordion: '\u2261', tabs: '\uD83D\uDCD1',
+  container: '\u25A3', card: '\uD83C\uDCCF', 'code-block': '</>', 'stat_table': '\uD83D\uDCCA',
+  'comparison_table': '\uD83D\uDD2D'
+};
+
+function wikiBlockIcon(type) {
+  var def = registry.meta(type);
+  var icon = def ? (def.icon || '') : '';
+  return ICON_MAP[icon] || icon || '?';
+}
+
 var RENDER_CONTEXT = null;
 
 export function createRenderContext(opts) {
@@ -228,7 +252,7 @@ export function wikiRenderFlowEditBlocks(blocks) {
         cats[cat].forEach(function(b) {
           var label = (b.label||'').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           pickerHtml += '<button class="btn btn-secondary" style="justify-content:flex-start; font-size:0.85rem; padding:8px;" onclick="if(event)event.stopPropagation();window.wikiReplaceMobilePicker(event, ' + blockIndex + ', \'' + b.type + '\')">';
-          var mappedIcon = window.wikiMobileIcon ? window.wikiMobileIcon(b.type) : (b.icon||'');
+          var mappedIcon = wikiBlockIcon(b.type);
           pickerHtml += '<span style="margin-right:6px;">' + mappedIcon + '</span>' + label;
           pickerHtml += '</button>';
         });
