@@ -635,6 +635,7 @@ $('#btn-save').addEventListener('click', doSave);
 $('#btn-edit').addEventListener('click', toggleEdit);
 $('#btn-edit-json').addEventListener('click', toggleJsonMode);
 $('#btn-add').addEventListener('click', function() { showPicker(blocks.length - 1); });
+$('#btn-logout').addEventListener('click', function() { window.location.href = '/auth/logout'; });
 
 $('#block-list').addEventListener('click', function(e) {
   var t = e.target.closest('[data-action]');
