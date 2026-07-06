@@ -5536,7 +5536,9 @@ select.form-control { cursor: pointer; }
   transform: translateX(-50%) translateY(4px);
 }
 .wiki-flow-block-wrap:hover .wiki-block-toolbar,
-.wiki-floating-block:hover .wiki-block-toolbar {
+.wiki-floating-block:hover .wiki-block-toolbar,
+.wiki-flow-block-wrap.wiki-canvas-block-selected .wiki-block-toolbar,
+.wiki-canvas-block.wiki-canvas-block-selected .wiki-block-toolbar {
   display: flex !important;
   pointer-events: auto;
   opacity: 1;

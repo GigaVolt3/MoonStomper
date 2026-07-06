@@ -1729,6 +1729,10 @@ window.wikiReplaceMobilePicker = function(e, index, type) {
       if (newBlockEl) {
         newBlockEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         newBlockEl.classList.add('wiki-canvas-flash');
+        selectedBlockIndices.clear();
+        selectedBlockIndices.add(index);
+        lastClickedIndex = index;
+        updateSelectionVisuals();
       }
     }, 50);
   }
