@@ -218,7 +218,7 @@ export function wikiRenderFlowEditBlocks(blocks) {
     }
     html += '<div class="wiki-insert-point" data-insert-index="' + blockIndex + '"><button class="wiki-insert-point-btn" onclick="if(event)event.stopPropagation();wikiInsertAtPoint(' + blockIndex + ')" title="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
     if (entry.block.type === '_mobilePicker') {
-      var cats = window.registry.categorized();
+      var cats = registry.categorized();
       var pickerHtml = '<div class="wiki-mobile-inline-picker" style="padding:16px; background:var(--bg-surface); border:2px dashed var(--accent); border-radius:12px; margin:16px 0;">';
       pickerHtml += '<div style="margin-bottom:12px; font-weight:bold; color:var(--text-primary); display:flex; justify-content:space-between; align-items:center;"><span>Select a block</span><button class="btn btn-secondary btn-sm" onclick="if(event)event.stopPropagation();window.wikiCancelMobilePicker(event, ' + blockIndex + ')" style="padding:4px 8px;">Cancel</button></div>';
       pickerHtml += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:8px;">';

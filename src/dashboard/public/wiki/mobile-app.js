@@ -1,4 +1,5 @@
 import { registry } from './blocks/registry.js';
+import { getBlockSchema } from './blocks/schema.js';
 import './blocks/text.js';
 import './blocks/heading.js';
 import './blocks/image.js';
@@ -388,62 +389,113 @@ function pickType(type) {
 }
 
 var editIdx = -1;
+
+function renderField(fKey, fSchema, val, blkType) {
+  var label = fKey.charAt(0).toUpperCase() + fKey.slice(1).replace(/([A-Z])/g, ' $1');
+  var isMultiline = fKey === 'content' || fKey === 'code' || fKey === 'description' || fKey === 'explanation' || fKey === 'rotation' || fKey === 'text';
+  var isMediaField = (fKey === 'src' || fKey === 'url') && (blkType === 'image' || blkType === 'video');
+  var html = '<div class="form-group"><label class="form-label">' + esc(label) + '</label>';
+
+  if (fSchema.type === 'number') {
+    html += '<input type="number" data-field="' + esc(fKey) + '" value="' + esc(val != null ? val : '') + '">';
+  } else if (fSchema.type === 'boolean') {
+    html += '<div style="display:flex;align-items:center;gap:10px">';
+    html += '<input type="checkbox" data-field="' + esc(fKey) + '"' + (val ? ' checked' : '') + ' style="width:auto;min-height:auto">';
+    html += '</div>';
+  } else if (fSchema.type === 'array' || fSchema.type === 'object') {
+    var strVal = val ? (typeof val === 'string' ? val : JSON.stringify(val, null, 2)) : '';
+    html += '<textarea data-field="' + esc(fKey) + '" rows="4" placeholder="JSON array/object">' + esc(strVal) + '</textarea>';
+  } else if (fSchema.enum) {
+    html += '<select data-field="' + esc(fKey) + '">';
+    for (var oi = 0; oi < fSchema.enum.length; oi++) {
+      var opt = fSchema.enum[oi];
+      html += '<option value="' + esc(opt) + '"' + (String(val) === opt ? ' selected' : '') + '>' + esc(opt) + '</option>';
+    }
+    html += '</select>';
+  } else if (isMultiline) {
+    html += '<textarea data-field="' + esc(fKey) + '" rows="4" placeholder="' + esc(fSchema.default || '') + '">' + esc(val != null ? val : '') + '</textarea>';
+  } else {
+    html += '<div style="display:flex;gap:6px">';
+    html += '<input type="text" data-field="' + esc(fKey) + '" value="' + esc(val != null ? val : '') + '" placeholder="' + esc(fSchema.default || '') + '" style="flex:1">';
+    if (isMediaField) {
+      html += '<button class="btn btn-secondary btn-sm" style="flex-shrink:0;min-height:44px;padding:8px 12px;font-size:0.8rem" onclick="mobileUploadMedia(event, \'' + esc(fKey) + '\')">Upload</button>';
+    }
+    html += '</div>';
+  }
+
+  html += '</div>';
+  return html;
+}
+
 function openEditor(idx) {
   var blk = blocks[idx];
   editIdx = idx;
   var meta = registry.meta(blk.type);
   $('#editor-title').textContent = 'Edit ' + (meta ? meta.label : blk.type);
 
-  var fields = (meta && meta.fields) ? meta.fields : [];
+  var schema = getBlockSchema(blk.type);
+  var fieldDefs = (schema && schema.fields) ? schema.fields : {};
+  var keys = Object.keys(fieldDefs);
   var h = '';
-  for (var fi = 0; fi < fields.length; fi++) {
-    var f = fields[fi];
-    var val = (blk.data && blk.data[f.key] != null) ? blk.data[f.key] : '';
-    if (f.type === 'textarea' || f.multiline) {
-      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
-      h += '<textarea data-field="' + esc(f.key) + '" placeholder="' + esc(f.placeholder || '') + '">' + esc(val) + '</textarea></div>';
-    } else if (f.type === 'number') {
-      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
-      h += '<input type="number" data-field="' + esc(f.key) + '" value="' + esc(val) + '"></div>';
-    } else if (f.type === 'color') {
-      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
-      h += '<input type="color" data-field="' + esc(f.key) + '" value="' + esc(val || '#000000') + '"></div>';
-    } else if (f.type === 'select') {
-      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
-      h += '<select data-field="' + esc(f.key) + '">';
-      var opts = f.options || [];
-      for (var oi = 0; oi < opts.length; oi++) {
-        var o = opts[oi];
-        var ov = typeof o === 'string' ? o : o.value;
-        var ol = typeof o === 'string' ? o : o.label;
-        h += '<option value="' + esc(ov) + '"' + (val === ov ? ' selected' : '') + '>' + esc(ol) + '</option>';
-      }
-      h += '</select></div>';
-    } else if (f.type === 'checkbox') {
-      h += '<div class="form-group" style="display:flex;align-items:center;gap:10px">';
-      h += '<input type="checkbox" data-field="' + esc(f.key) + '"' + (val ? ' checked' : '') + ' style="width:auto;min-height:auto">';
-      h += '<label class="form-label" style="margin:0">' + esc(f.label || f.key) + '</label></div>';
-    } else {
-      h += '<div class="form-group"><label class="form-label">' + esc(f.label || f.key) + '</label>';
-      h += '<input type="text" data-field="' + esc(f.key) + '" value="' + esc(val) + '" placeholder="' + esc(f.placeholder || '') + '"></div>';
-    }
+  for (var fi = 0; fi < keys.length; fi++) {
+    var key = keys[fi];
+    var fSchema = fieldDefs[key];
+    var val = (blk.data && blk.data[key] != null) ? blk.data[key] : fSchema.default;
+    h += renderField(key, fSchema, val, blk.type);
   }
-  if (!fields.length) {
+  if (!keys.length) {
     h = '<div class="empty-state"><p>No editable fields for this block type.</p></div>';
   }
   $('#editor-body').innerHTML = h;
   openOverlay('editor-overlay');
 }
 
+window.mobileUploadMedia = async function(e, fieldKey) {
+  e.preventDefault();
+  var input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/*,video/mp4,video/webm';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', async function() {
+    var file = input.files[0];
+    if (!file) { document.body.removeChild(input); return; }
+    var formData = new FormData();
+    formData.append('file', file);
+    try {
+      var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData, credentials: 'include' });
+      var data = await res.json();
+      if (data.error) throw new Error(data.error);
+      var fieldEl = document.querySelector('#editor-body [data-field="' + fieldKey + '"]');
+      if (fieldEl) {
+        fieldEl.value = data.url;
+        fieldEl.dispatchEvent(new Event('input', { bubbles: true }));
+        fieldEl.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      toast('Uploaded!', 'success');
+    } catch (err) {
+      toast('Upload failed: ' + err.message, 'error');
+    }
+    document.body.removeChild(input);
+  });
+  input.click();
+};
+
 function saveEditor() {
   if (editIdx < 0) return;
+  var schema = getBlockSchema(blocks[editIdx].type);
+  var fieldDefs = (schema && schema.fields) ? schema.fields : {};
   var data = Object.assign({}, blocks[editIdx].data || {});
   var fieldEls = document.querySelectorAll('#editor-body [data-field]');
   for (var i = 0; i < fieldEls.length; i++) {
     var el = fieldEls[i];
     var key = el.getAttribute('data-field');
+    var fSchema = fieldDefs[key];
     if (el.type === 'checkbox') data[key] = el.checked;
     else if (el.type === 'number') data[key] = parseFloat(el.value) || 0;
+    else if (fSchema && (fSchema.type === 'array' || fSchema.type === 'object')) {
+      try { data[key] = JSON.parse(el.value || '[]'); } catch(e) { data[key] = el.value; }
+    }
     else data[key] = el.value;
   }
   blocks[editIdx].data = data;
