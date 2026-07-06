@@ -4793,7 +4793,7 @@ select.form-control { cursor: pointer; }
   top: 4px;
   right: 4px;
   gap: 2px;
-  z-index: 15;
+  z-index: 30;
 }
 .wiki-editing .wiki-block:hover .wiki-block-toolbar { display: flex; }
 .wiki-block-toolbar button,
@@ -5522,7 +5522,7 @@ select.form-control { cursor: pointer; }
   top: -36px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 20;
+  z-index: 30;
   gap: 2px;
   padding: 4px 6px;
   background: var(--bg-overlay, #222);
@@ -8501,6 +8501,21 @@ select.form-control { cursor: pointer; }
     width: 44px !important;
     height: 44px !important;
     transform: scale(1) !important;
+  }
+  /* Always show block toolbar on touch devices in edit mode */
+  .wiki-editing .wiki-block-toolbar {
+    display: flex !important;
+    pointer-events: auto;
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  .wiki-editing .wiki-block-toolbar .wiki-block-edit,
+  .wiki-editing .wiki-block-toolbar .wiki-block-del,
+  .wiki-editing .wiki-block-toolbar .wiki-block-detach,
+  .wiki-editing .wiki-block-toolbar .wiki-block-attach,
+  .wiki-editing .wiki-block-toolbar .wiki-block-width-btn {
+    width: 36px;
+    height: 36px;
   }
 }
 
