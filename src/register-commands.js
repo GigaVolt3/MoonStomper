@@ -1,4 +1,5 @@
-import { REST, Routes } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { REST, Routes  } = _discordPkg;
 import dotenv from 'dotenv';
 import { data as profileData }  from './commands/profile.js';
 import { data as vacationData } from './commands/vacation.js';

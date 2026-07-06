@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, EmbedBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, EmbedBuilder  } = _discordPkg;
 import { getAPIKeysPool, TEXT_MODEL_CHAIN } from '../utils/groqChat.js';
 import { getRequestsServedCount, getContributorLeaderboard, getGardenRank, getModelSkills } from '../database/memoryDb.js';
 

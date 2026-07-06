@@ -1,4 +1,5 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder  } = _discordPkg;
 import { getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate } from '../database/eventsDb.js';
 
 export async function handleEventWizardSelect(interaction) {

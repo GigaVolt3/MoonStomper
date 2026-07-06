@@ -1,4 +1,5 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder  } = _discordPkg;
 import { LRUCache } from 'lru-cache';
 import { isBotActive, handleSyncCommand } from '../utils/syncManager.js';
 import { waitForDb } from '../utils/dbLock.js';

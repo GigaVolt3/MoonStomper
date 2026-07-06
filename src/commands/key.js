@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder  } = _discordPkg;
 
 export const data = new SlashCommandBuilder()
   .setName('key')

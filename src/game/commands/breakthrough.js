@@ -1,4 +1,5 @@
-import { SlashCommandBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder  } = _discordPkg;
 import { getPlayer, getPlayerItems, updatePlayer, getCooldown, setCooldown } from '../database/db.js';
 import { calculatePlayerStats, generateEnemy, runCombat } from '../combat/combat.js';
 import { getLevelCap } from './adventure.js';

@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 import { getPlayer, getPlayerSkills, addPlayerSkill, updatePlayer } from '../database/db.js';
 import { MYSTIC_SKILLS, getUpgradeCost } from '../core/skills.js';
 

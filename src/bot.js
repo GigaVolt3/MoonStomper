@@ -1,6 +1,7 @@
 import 'dotenv/config';
 
-import { Client, GatewayIntentBits, Collection, Partials } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { Client, GatewayIntentBits, Collection, Partials  } = _discordPkg;
 import * as profileCmd from './commands/profile.js';
 import * as vacationCmd from './commands/vacation.js';
 import * as adminCmd from './commands/admin.js';

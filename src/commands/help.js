@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder  } = _discordPkg;
 import { getGuildApproval } from '../database/db.js';
 
 export const data = new SlashCommandBuilder()

@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder  } = _discordPkg;
 import { getPlayer, getPlayerSkills, updatePlayer, createItem, getPlayerItems } from '../database/db.js';
 import { performExploration } from '../exploration/exploration.js';
 import { generateLoot, buildLootEmbed, getLootButtons } from '../inventory/loot.js';

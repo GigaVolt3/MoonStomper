@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 import { parseVacationDuration, VACATION_DURATIONS } from '../utils/vacationScheduler.js';
 import { getProfile } from '../database/db.js';
 

@@ -1,5 +1,6 @@
 import { createItem, getItem, deleteItem, updatePlayer, updatePlayerGold, getPlayer, getPlayerItems } from '../database/db.js';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 
 const lootLocks = new Map();
 

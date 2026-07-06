@@ -1,4 +1,5 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 import { saveProfile } from '../database/db.js';
 import { db } from '../database/memoryDb.js';
 import { waitForDb } from './dbLock.js';

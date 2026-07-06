@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder  } = _discordPkg;
 import { getPlayer, updatePlayer } from '../database/db.js';
 import { SECTS } from '../core/sects.js';
 

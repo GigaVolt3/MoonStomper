@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, PermissionFlagsBits } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, PermissionFlagsBits  } = _discordPkg;
 import { getPlayer, createPlayer, createItem, updatePlayer } from '../database/db.js';
 import { getWeaponIcon } from '../assets/art.js';
 

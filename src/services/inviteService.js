@@ -1,4 +1,5 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 import { getProfile } from '../database/db.js';
 import { getClient } from '../utils/clientInstance.js';
 

@@ -1,7 +1,8 @@
 import { getPlayer, updatePlayer, getPlayerItems, createItem, getPlayerSkills, addPlayerSkill, getPlayerStory, createPlayerStory, getStoryNode } from '../database/db.js';
 import { calculatePlayerStats } from '../combat/combat.js';
 import { getSectBanner } from '../assets/art.js';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, StringSelectMenuBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, StringSelectMenuBuilder  } = _discordPkg;
 import { MYSTIC_SKILLS, getUpgradeCost } from './skills.js';
 import { acquireActionLock, releaseActionLock } from '../gameStateLock.js';
 import crypto from 'crypto';

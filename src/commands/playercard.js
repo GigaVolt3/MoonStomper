@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 import { getIgnsByQuery, getAllIgns, getProfile, hasProfile } from '../database/db.js';
 import { createNameplateEmbed } from '../utils/nameplate.js';
 

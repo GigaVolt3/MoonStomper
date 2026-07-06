@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, EmbedBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, EmbedBuilder  } = _discordPkg;
 
 export const data = new SlashCommandBuilder()
   .setName('memories')

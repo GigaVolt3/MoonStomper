@@ -1,4 +1,5 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ComponentType } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ComponentType  } = _discordPkg;
 import { getProfile, saveProfile, hasProfile } from '../database/db.js';
 import { sendPartnerInvite, sendDiscipleInvite } from '../services/inviteService.js';
 import { INNER_WAYS_DB, WEAPONS_LIST } from '../utils/innerWays.js';

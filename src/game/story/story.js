@@ -1,5 +1,6 @@
 import { getPlayerStory, getStoryNode, createPlayerStory } from '../database/db.js';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder  } = _discordPkg;
 import { initCanonicalStoryline, preGenerateChoicesForNode } from './storyEngine.js';
 
 /**

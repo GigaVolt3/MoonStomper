@@ -1,4 +1,5 @@
-import { SlashCommandBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder  } = _discordPkg;
 import { getPlayer, getPlayerItems } from '../database/db.js';
 import { calculatePlayerStats, runCombat } from '../combat/combat.js';
 import { isActionLocked, acquireActionLock, releaseActionLock } from '../gameStateLock.js';

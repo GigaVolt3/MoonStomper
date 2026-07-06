@@ -25,7 +25,8 @@ if (!BigInt.prototype._originalToJSON) {
   };
 }
 
-import { ActivityType, ChannelType } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActivityType, ChannelType  } = _discordPkg;
 import { botBridge } from '../services/botBridge.js';
 import { eventBus, Events } from '../services/eventBus.js';
 

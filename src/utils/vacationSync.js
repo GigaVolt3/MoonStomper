@@ -1,4 +1,5 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 import { getGuildConfig, saveGuildConfig, getVacationProfiles, saveProfile, getProfilesForUsers } from '../database/db.js';
 import { createNameplateEmbed } from './nameplate.js';
 import { getOrCreateVacationChannel, findGameTextChannel } from './channelSetup.js';

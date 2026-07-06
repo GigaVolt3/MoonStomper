@@ -1,4 +1,5 @@
-import { ChannelType, PermissionFlagsBits } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ChannelType, PermissionFlagsBits  } = _discordPkg;
 import { getGuildConfig } from '../database/db.js';
 
 async function findGuildChannel(guild, name) {

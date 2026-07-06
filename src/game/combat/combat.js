@@ -2,7 +2,8 @@ import { getSect } from '../core/sects.js';
 import { getPlayer, getPlayerItems, getPlayerSkills, updatePlayer, createItem, getCooldown, setCooldown, createCombatState, getCombatState, updateCombatState, deleteCombatState, getPlayerStory, updatePlayerStory } from '../database/db.js';
 import { getEnemyPortrait } from '../assets/art.js';
 import { MYSTIC_SKILLS } from '../core/skills.js';
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder  } = _discordPkg;
 import path from 'path';
 import { fileURLToPath } from 'url';
 

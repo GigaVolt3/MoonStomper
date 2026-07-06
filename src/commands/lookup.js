@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder  } = _discordPkg;
 import { hasProfile, getProfile } from '../database/db.js';
 import { createNameplateEmbed } from '../utils/nameplate.js';
 

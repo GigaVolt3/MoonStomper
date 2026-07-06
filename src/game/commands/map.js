@@ -1,4 +1,5 @@
-import { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder, AttachmentBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder, ActionRowBuilder, StringSelectMenuBuilder, AttachmentBuilder  } = _discordPkg;
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getPlayer } from '../database/db.js';

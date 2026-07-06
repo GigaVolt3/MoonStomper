@@ -1,4 +1,5 @@
-import { SlashCommandBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { SlashCommandBuilder  } = _discordPkg;
 import { getPlayer, updatePlayer, createItem } from '../database/db.js';
 
 export const data = new SlashCommandBuilder()
