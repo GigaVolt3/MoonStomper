@@ -49,6 +49,7 @@ let rawDb;
   while (connRetries > 0) {
     try {
       rawDb = new Database(DB_PATH, dbOptions);
+      applyPragmas(rawDb);
       break;
     } catch (e) {
       if (e.code === 'SQLITE_BUSY' || e.code === 'SQLITE_BUSY_RECOVERY' || e.message.includes('database is locked')) {
@@ -176,8 +177,6 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
     syncing = false;
   }, 5000);
 }
-
-applyPragmas(rawDb);
 
 db = rawDb;
 
