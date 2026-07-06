@@ -595,7 +595,7 @@ a:hover{background:#2ea043}
     if (!token) return res.json({ loggedIn: false });
     try {
       const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-      const features = getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
+      const features = decoded.isTestUser ? { game: true, ai: true, nameplate: true } : getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
       return res.json({
         loggedIn: true,
         user: {
@@ -605,7 +605,9 @@ a:hover{background:#2ea043}
           role: decoded.role,
           managedGuilds: decoded.managedGuilds || [],
           sharedGuilds: decoded.sharedGuilds || [],
-          features
+          features,
+          isTestUser: decoded.isTestUser || false,
+          testExpiresAt: decoded.isTestUser ? decoded.exp * 1000 : null
         }
       });
     } catch (e) {
@@ -616,6 +618,47 @@ a:hover{background:#2ea043}
   app.get('/auth/logout', (req, res) => {
     res.clearCookie('jwt_token');
     res.redirect('/');
+  });
+
+  // Test/Demo Login — creates a temporary session for exploring the dashboard
+  app.post('/auth/test-login', (req, res) => {
+    const testId = 'test-' + crypto.randomBytes(4).toString('hex');
+    const payload = {
+      userId: testId,
+      username: testId,
+      avatar: 'https://cdn.discordapp.com/embed/avatars/0.png',
+      role: 'user',
+      isTestUser: true,
+      managedGuilds: [],
+      sharedGuilds: []
+    };
+    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '10m' });
+    res.cookie('jwt_token', token, {
+      httpOnly: true,
+      secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+      sameSite: 'lax',
+      maxAge: 10 * 60 * 1000
+    });
+    res.json({ success: true, testId });
+  });
+
+  // Block test/demo users from write operations on all API routes
+  app.use('/api', (req, res, next) => {
+    if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) {
+      const token = req.cookies.jwt_token;
+      if (token) {
+        try {
+          const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+          if (decoded.isTestUser) {
+            return res.status(403).json({
+              error: 'This action is not available in demo mode.',
+              isTestUser: true
+            });
+          }
+        } catch (e) {}
+      }
+    }
+    next();
   });
 
   // ── Health Check (unauthenticated, for orchestrators) ────────────────────

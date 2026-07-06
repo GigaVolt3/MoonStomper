@@ -23,9 +23,14 @@ async function init() {
   $('nav-avatar').src = State.user.avatar;
   $('nav-username').textContent = State.user.username;
   const badgeEl = $('nav-role-badge');
-  const roleName = { owner: '⭐ Owner', server_admin: '🛡️ Server Admin', user: '👤 Member' }[State.user.role] || State.user.role;
+  const roleName = State.user.isTestUser ? '🧪 Demo' : ({ owner: '⭐ Owner', server_admin: '🛡️ Server Admin', user: '👤 Member' }[State.user.role] || State.user.role);
   badgeEl.textContent = roleName;
-  badgeEl.className = `user-badge ${State.user.role}`;
+  badgeEl.className = State.user.isTestUser ? 'user-badge test' : `user-badge ${State.user.role}`;
+
+  // Show test/demo user banner with countdown
+  if (State.user.isTestUser) {
+    showTestBanner(State.user.testExpiresAt);
+  }
 
   // Sidebar collapse toggle
   $('sidebar-toggle').addEventListener('click', () => {
@@ -244,6 +249,15 @@ export async function navigate(pageId, pushState = true) {
   const label = allItems[0]?.label || 'Dashboard';
   $('topbar-title').textContent = label;
 
+  // Permission check — redirect test/admin pages for test users
+  if (State.user?.isTestUser) {
+    const allowed = getAllowedNavItems().map(i => i.id);
+    if (!allowed.includes(pageId) && !pageId.startsWith('wiki')) {
+      const defaultPage = 'user-profile';
+      return navigate(defaultPage, false);
+    }
+  }
+
   if (pageId.startsWith('wiki')) {
     document.body.classList.add('is-wiki');
   } else {
@@ -388,6 +402,44 @@ export function renderSparkline(containerId, data, color = 'accent') {
 
 export function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Test/Demo User Banner ───────────────────────────────────────────────────
+function showTestBanner(expiresAt) {
+  const existing = document.getElementById('test-banner');
+  if (existing) existing.remove();
+
+  const banner = el('div', 'test-user-banner');
+  banner.id = 'test-banner';
+  banner.innerHTML = `
+    <i data-lucide="alert-triangle" style="width:18px;height:18px;flex-shrink:0"></i>
+    <span>Demo Mode — Session expires in <strong id="test-countdown">10:00</strong></span>
+    <a href="/auth/logout" class="btn btn-sm" style="margin-left:auto;padding:4px 12px;background:rgba(0,0,0,0.2);border-radius:6px;color:inherit;text-decoration:none;font-weight:600;font-size:13px;white-space:nowrap">Exit Demo</a>
+  `;
+  document.body.prepend(banner);
+
+  // Push sidebar and topbar down
+  document.body.classList.add('has-test-banner');
+
+  const interval = setInterval(() => {
+    const remaining = Math.max(0, expiresAt - Date.now());
+    const mins = Math.floor(remaining / 60000);
+    const secs = Math.floor((remaining % 60000) / 1000);
+    const countdown = document.getElementById('test-countdown');
+    if (countdown) {
+      countdown.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+    }
+    if (remaining <= 0) {
+      clearInterval(interval);
+      toast('Demo session expired. Redirecting...', 'warning');
+      setTimeout(() => { window.location.href = '/auth/logout'; }, 2000);
+    }
+  }, 1000);
+
+  // Re-create Lucide icons in the banner
+  if (window.lucide) {
+    lucide.createIcons();
+  }
 }
 
 // ── ── ── ── USER TIER PAGES ── ── ── ── ── ── ── ── ── ── ── ── ── ── ──

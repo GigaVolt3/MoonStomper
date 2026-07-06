@@ -152,7 +152,15 @@ async function api(url, opts = {}) {
     const r = await fetch(url, { signal: controller.signal, ...opts, headers: mergedHeaders });
     clearTimeout(timer);
     if (r.status === 401) { window.location.href = '/auth/login'; return null; }
-    if (r.status === 403) { toast('You do not have permission for that action.', 'error'); return null; }
+    if (r.status === 403) {
+      const errData = await r.json().catch(() => ({}));
+      if (errData.isTestUser) {
+        toast('This feature is not available in demo mode. Sign in with Discord for full access.', 'warning');
+      } else {
+        toast('You do not have permission for that action.', 'error');
+      }
+      return null;
+    }
     if (!r.ok) {
       const data = await r.json().catch(() => ({}));
       toast(data.error || `Error ${r.status}`, 'error');
