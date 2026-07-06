@@ -169,7 +169,10 @@ function populateEditToolbar() {
   var h = '';
   var catNames = Object.keys(cat);
   for (var c = 0; c < catNames.length; c++) {
-    var items = cat[catNames[c]];
+    var catName = catNames[c];
+    if (catName === 'System') continue;
+    h += '<div class="sheet-category" style="font-size:0.7rem;padding:4px 4px 2px;flex-shrink:0;border-bottom:none;">' + esc(catName) + '</div>';
+    var items = cat[catName];
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       h += '<button class="edit-block-btn" data-action="pick-type" data-type="' + esc(item.type) + '">';
@@ -360,7 +363,10 @@ function showPicker(afterIdx) {
   var h = '';
   var catNames = Object.keys(cat);
   for (var c = 0; c < catNames.length; c++) {
-    var items = cat[catNames[c]];
+    var catName = catNames[c];
+    if (catName === 'System') continue;
+    h += '<div class="sheet-category">' + esc(catName) + '</div>';
+    var items = cat[catName];
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       h += '<div class="picker-block-item" data-action="pick-type" data-type="' + esc(item.type) + '">';
