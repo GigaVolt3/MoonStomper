@@ -8502,12 +8502,16 @@ select.form-control { cursor: pointer; }
     height: 44px !important;
     transform: scale(1) !important;
   }
-  /* Always show block toolbar on touch devices in edit mode */
-  .wiki-editing .wiki-block-toolbar {
+  /* On touch, show toolbar to the right of block, not above (avoids + button overlap) */
+  .wiki-flow-block-wrap.wiki-canvas-block-selected .wiki-block-toolbar,
+  .wiki-canvas-block.wiki-canvas-block-selected .wiki-block-toolbar {
     display: flex !important;
     pointer-events: auto;
     opacity: 1;
-    transform: translateX(-50%) translateY(0);
+    transform: none;
+    top: -36px;
+    left: auto;
+    right: 4px;
   }
   .wiki-editing .wiki-block-toolbar .wiki-block-edit,
   .wiki-editing .wiki-block-toolbar .wiki-block-del,
