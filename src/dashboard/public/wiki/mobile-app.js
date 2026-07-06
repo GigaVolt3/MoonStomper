@@ -819,7 +819,12 @@ function validateJsonContent(showToast) {
     if (!blk.type) return toastErr('Block ' + blk.id + ' is missing "type"', showToast);
     
     // Media scan
-    if (blk.type === 'image' || blk.type === 'video') {
+    if (blk.type === 'image') {
+      if (!blk.data || !blk.data.src) {
+        mediaMissing.push(blk);
+      }
+    }
+    if (blk.type === 'video') {
       if (!blk.data || !blk.data.url) {
         mediaMissing.push(blk);
       }
@@ -869,7 +874,7 @@ window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
   formData.append('file', file);
   
   try {
-    var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData });
+    var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData, credentials: 'include' });
     var data = await res.json();
     if (data.error) throw new Error(data.error);
     
@@ -884,7 +889,9 @@ window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
       var b = editorData.find(b => b.id === blockId);
       if (b) {
         if (!b.data) b.data = {};
-        b.data.url = data.url;
+        // image schema uses "src", video uses "url"
+        if (b.type === 'image') b.data.src = data.url;
+        else b.data.url = data.url;
       }
     }
     
