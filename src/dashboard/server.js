@@ -181,6 +181,17 @@ function requireAuth(req, res, next) {
   }
 }
 
+/** Optionally parses auth if token is present, but doesn't block if absent. */
+function optionalAuth(req, res, next) {
+  const token = req.cookies.jwt_token;
+  if (token) {
+    try {
+      req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    } catch (e) {}
+  }
+  next();
+}
+
 /** Requires server_admin OR owner role. */
 async function requireServerAdmin(req, res, next) {
   const token = req.cookies.jwt_token;
@@ -3788,7 +3799,7 @@ a:hover{background:#2ea043}
 
   // ── Reactions ─────────────────────────────────────────────────────────────
 
-  app.get('/api/wiki/pages/:id/reactions', (req, res) => {
+  app.get('/api/wiki/pages/:id/reactions', optionalAuth, (req, res) => {
     try {
       const counts = memoryDb.prepare(`
         SELECT reaction, COUNT(*) as count FROM wiki_page_reactions
