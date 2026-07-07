@@ -186,9 +186,10 @@ export async function initMemoryDb() {
   }
 }
 
-// Enable performance optimizations
-rawDb.pragma('busy_timeout = 5000');
-rawDb.pragma('foreign_keys = ON');
+// Enable performance optimizations — wrapped in try/catch because embedded
+// replicas require network connectivity for pragma calls; non-fatal if unavailable.
+try { rawDb.pragma('busy_timeout = 5000'); } catch (_) {}
+try { rawDb.pragma('foreign_keys = ON'); } catch (_) {}
 
 export let db = rawDb;
 
@@ -677,61 +678,99 @@ export function initializeMemorySchemas() {
       updated_at INTEGER NOT NULL
     );
   `;
-  const statements = schemaSql.split(';').map(s => s.trim()).filter(s => s.length > 0);
-  for (const stmt of statements) {
-    try { db.exec(stmt); } catch (e) {}
+  // Run schema DDL through a plain local-only connection to guarantee tables are
+  // created even when Turso remote is unreachable. The embedded replica will pick
+  // up the local WAL on next sync automatically.
+  let localDb;
+  try {
+    localDb = new Database(DB_PATH);
+  } catch (localErr) {
+    console.error('[MemoryDb] CRITICAL: Could not open local DB for schema init:', localErr.message);
+    throw localErr;
   }
 
-    // Run migrations/alters if tables were already created
-  try { db.exec("ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0;"); } catch (e) {}
-  try { db.exec("ALTER TABLE chat_history ADD COLUMN model_used TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE chat_history ADD COLUMN category TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN metadata TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT 'standard';"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT '';"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT '';"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT '';"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT 'published';"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT '';"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN created_by TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT;"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT '';"); } catch (e) {}
-  try { db.exec("ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT '';"); } catch (e) {}
-
-    // ── guide_contributors composite PK migration ──────────────────────────────
-    // Old schema had PRIMARY KEY (user_id). New schema needs composite PRIMARY KEY (user_id, page_id).
-    // SQLite cannot alter PRIMARY KEY, so we must recreate the table.
-    // NOTE: Full wiki column verification is handled by initializeGuideSchemas() below.
+  const statements = schemaSql.split(';').map(s => s.trim()).filter(s => s.length > 0);
+  for (const stmt of statements) {
     try {
-      const contributorInfo = db.prepare('PRAGMA table_info(guide_contributors)').all();
+      localDb.exec(stmt);
+    } catch (e) {
+      // Only log non-trivial errors (duplicate table/index is expected on re-runs)
+      if (!e.message.includes('already exists')) {
+        console.warn(`[MemoryDb] Schema statement warning: ${e.message}`);
+      }
+    }
+  }
+
+  // Close local-only connection — the embedded replica (db) takes over from here
+  try { localDb.close(); } catch (_) {}
+
+  // Run ALTER TABLE migrations through a local-only connection for the same reason.
+  let localDb2;
+  try {
+    localDb2 = new Database(DB_PATH);
+    const alterMigrations = [
+      "ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0",
+      "ALTER TABLE chat_history ADD COLUMN model_used TEXT",
+      "ALTER TABLE chat_history ADD COLUMN category TEXT",
+      "ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0",
+      "ALTER TABLE guide_pages ADD COLUMN metadata TEXT",
+      "ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT",
+      "ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT 'standard'",
+      "ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT ''",
+      "ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT ''",
+      "ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT ''",
+      "ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT 'published'",
+      "ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0",
+      "ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0",
+      "ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER",
+      "ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT",
+      "ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT ''",
+      "ALTER TABLE guide_pages ADD COLUMN created_by TEXT",
+      "ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT",
+      "ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT",
+      "ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER",
+      "ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT",
+      "ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT",
+      "ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT ''",
+      "ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT ''",
+    ];
+    for (const sql of alterMigrations) {
+      try { localDb2.exec(sql); } catch (_) { /* column already exists — expected */ }
+    }
+
+    // ── guide_contributors composite PK migration (local-only) ─────────────────
+    try {
+      const contributorInfo = localDb2.prepare('PRAGMA table_info(guide_contributors)').all();
       const hasPageId = contributorInfo.some(c => c.name === 'page_id');
       const pkColumns = contributorInfo.filter(c => c.pk > 0).map(c => c.name);
-
       if (hasPageId && pkColumns.length === 1 && pkColumns[0] === 'user_id') {
-        // Old single-column PK exists alongside page_id column — recreate with composite PK
-        db.exec('CREATE TABLE IF NOT EXISTS guide_contributors_new (user_id TEXT NOT NULL, page_id TEXT NOT NULL, approved_changes INTEGER DEFAULT 0, rejected_changes INTEGER DEFAULT 0, total_edits INTEGER DEFAULT 0, last_edit_time INTEGER, PRIMARY KEY (user_id, page_id))');
-        db.exec('INSERT OR IGNORE INTO guide_contributors_new (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time) SELECT user_id, COALESCE(NULLIF(page_id, \'\'), \'legacy\'), approved_changes, COALESCE(rejected_changes, 0), COALESCE(total_edits, 0), last_edit_time FROM guide_contributors');
-        db.exec('DROP TABLE IF EXISTS guide_contributors_old');
-        db.exec('ALTER TABLE guide_contributors RENAME TO guide_contributors_old');
-        db.exec('ALTER TABLE guide_contributors_new RENAME TO guide_contributors');
-        db.exec('DROP TABLE IF EXISTS guide_contributors_old');
+        localDb2.exec('CREATE TABLE IF NOT EXISTS guide_contributors_new (user_id TEXT NOT NULL, page_id TEXT NOT NULL, approved_changes INTEGER DEFAULT 0, rejected_changes INTEGER DEFAULT 0, total_edits INTEGER DEFAULT 0, last_edit_time INTEGER, PRIMARY KEY (user_id, page_id))');
+        localDb2.exec("INSERT OR IGNORE INTO guide_contributors_new SELECT user_id, COALESCE(NULLIF(page_id, ''), 'legacy'), approved_changes, COALESCE(rejected_changes, 0), COALESCE(total_edits, 0), last_edit_time FROM guide_contributors");
+        localDb2.exec('DROP TABLE IF EXISTS guide_contributors_old');
+        localDb2.exec('ALTER TABLE guide_contributors RENAME TO guide_contributors_old');
+        localDb2.exec('ALTER TABLE guide_contributors_new RENAME TO guide_contributors');
+        localDb2.exec('DROP TABLE IF EXISTS guide_contributors_old');
         console.log('  ✅ guide_contributors migrated to composite primary key');
       }
     } catch (contribErr) {
       console.warn(`⚠️ Could not migrate guide_contributors PK: ${contribErr.message}`);
     }
 
-  // Migrate legacy model performance scores (<= 2.0) to percentages (10-100)
+    // Verify critical tables were actually created
+    const CRITICAL_TABLES = ['guild_approval', 'welcome_dm_sent', 'contributed_keys', 'pending_conversations', 'system_stats'];
+    const missing = CRITICAL_TABLES.filter(t => !localDb2.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`).get(t));
+    if (missing.length > 0) {
+      console.error(`❌ [MemoryDb] CRITICAL: Schema init failed — missing tables: ${missing.join(', ')}`);
+    } else {
+      console.log('✅ [MemoryDb] All critical tables verified in local database.');
+    }
+  } catch (localErr2) {
+    console.error('[MemoryDb] CRITICAL: Local-only migration pass failed:', localErr2.message);
+  } finally {
+    try { localDb2.close(); } catch (_) {}
+  }
+
+  // Migrate legacy model performance scores (≤ 2.0) to percentages (10–100)
   try {
     const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='model_performance'").get();
     if (tableExists) {
@@ -752,8 +791,6 @@ export function initializeMemorySchemas() {
   } catch (err) {
     console.error("❌ [Migration Error] Failed to migrate model performance scores:", err.message);
   }
-
-  // Legacy sync versioning & tombstone triggers have been removed as Turso handles replication natively.
 
   // Initialize guide/wiki schema migrations and column verification
   initializeGuideSchemas(db);
