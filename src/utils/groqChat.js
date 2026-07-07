@@ -941,7 +941,7 @@ export async function generateChatResponse(userId, username, channelId, userProm
     // ── 3-Model Pipeline: compress context via template (M1) + memory recall (M2) ──
     let pipelineContextBlock = null;
     let pipelineMemoryBlock = null;
-    const usePipeline = isPipelineEnabled() && tierNumber >= 1 && !imageUrl && !isRegenerate && useHistory;
+    const usePipeline = isPipelineEnabled() && tierNumber >= 1 && routingMode !== 'FAST' && !imageUrl && !isRegenerate && useHistory;
 
     if (usePipeline) {
       const pipelineStart = Date.now();

@@ -1,5 +1,5 @@
 import { LRUCache } from 'lru-cache';
-import { PRIMARY_MODEL } from './modelRouter.js';
+import { PRIMARY_MODEL, MEMORY_MODEL } from './modelRouter.js';
 import { callGroqAPIWithChain, estimateTokens, getAPIKeysPool } from './modelRouter.js';
 
 const PIPELINE_ENABLED = process.env.THREE_MODEL_PIPELINE === 'true';
@@ -99,7 +99,7 @@ ${channelSummary}`;
   ];
 
   try {
-    const { content } = await callGroqAPIWithChain(messages, [PRIMARY_MODEL], 800, 'general', null, guildId);
+    const { content } = await callGroqAPIWithChain(messages, [MEMORY_MODEL, PRIMARY_MODEL], 800, 'general', null, guildId);
 
     const parsed = content?.match(/<memory>([\s\S]*?)<\/memory>/i);
     if (parsed) {
