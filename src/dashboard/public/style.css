@@ -325,7 +325,7 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
 .sidebar.collapsed .nav-label,
 .sidebar.collapsed .logout-btn span,
 .sidebar.collapsed .sidebar-footer .logout-btn span { overflow: hidden; opacity: 0; width: 0; display: none; }
-.sidebar.collapsed .nav-item { justify-content: center; padding: 0.5rem; margin: 0.15rem 0.5rem; }
+.sidebar.collapsed .nav-item, .sidebar.collapsed .logout-btn { justify-content: center; padding: 0.5rem; margin: 0.15rem 0.5rem; }
 .sidebar.collapsed .nav-icon { width: 14px; height: 14px; }
 .sidebar.collapsed .sidebar-user { padding: 1.25rem 0; justify-content: center; gap: 0; }
 .sidebar.collapsed .sidebar-header { padding: 1.25rem 0; justify-content: center; }

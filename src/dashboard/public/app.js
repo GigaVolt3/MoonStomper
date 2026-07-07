@@ -33,15 +33,25 @@ async function init() {
   }
 
   // Sidebar collapse toggle
-  $('sidebar-toggle').addEventListener('click', () => {
+  $('sidebar-toggle').addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    
     const s = $('sidebar');
     const m = $('main-content');
-    s.classList.toggle('collapsed');
-    m.classList.toggle('sidebar-collapsed');
+    const isCollapsed = s.classList.contains('collapsed');
     
-    if (!s.classList.contains('collapsed')) {
-      startUiHideTimer();
+    if (isCollapsed) {
+      s.classList.remove('collapsed');
+      m.classList.remove('sidebar-collapsed');
+      if (s.matches(':hover')) {
+        cancelUiHideTimer();
+      } else {
+        startUiHideTimer();
+      }
     } else {
+      s.classList.add('collapsed');
+      m.classList.add('sidebar-collapsed');
       cancelUiHideTimer();
     }
   });
