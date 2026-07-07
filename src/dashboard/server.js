@@ -1960,11 +1960,18 @@ a:hover{background:#2ea043}
         console.warn('[Chat History] Could not import groqChat.js:', importErr.message);
       }
 
+      // Filter out models with extremely low requests per day (e.g., 250 RPD)
+      const lowLimitModels = [
+        'groq/compound',
+        'groq/compound-mini'
+      ];
+      const dashboardModels = TEXT_MODEL_CHAIN.filter(m => !lowLimitModels.includes(m));
+
       res.json({ 
         success: true, 
         history,
         isContributor,
-        models: TEXT_MODEL_CHAIN
+        models: dashboardModels
       });
     } catch (e) {
       console.error('Error fetching chat history:', e);
