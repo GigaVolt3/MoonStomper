@@ -3254,11 +3254,49 @@ a:hover{background:#2ea043}
     }
   }));
 
+  // Helper: serve default wuxia image, generating it if the file doesn't exist on disk
+  async function serveDefaultWuxia(res) {
+    const defaultPath = path.join(__dirname, 'public/generated_art/default_wuxia.png');
+    try {
+      await fs.promises.access(defaultPath);
+      return res.sendFile(defaultPath);
+    } catch (_) {
+      // File missing — try to generate it with Cloudflare AI
+      try {
+        const { generateCloudflareImage } = await import('../utils/cloudflareAI.js');
+        const base64Uri = await generateCloudflareImage(
+          'Ancient Chinese wuxia landscape, misty mountains, bamboo forest, ink wash painting style, peaceful scenic view',
+          'default_wuxia'
+        );
+        if (base64Uri && base64Uri.startsWith('data:image/')) {
+          const buffer = Buffer.from(base64Uri.split(',')[1], 'base64');
+          // Save for future requests
+          try {
+            await fs.promises.mkdir(path.dirname(defaultPath), { recursive: true });
+            await fs.promises.writeFile(defaultPath, buffer);
+            console.log('✅ [Art] Generated and saved default_wuxia.png');
+          } catch (_) {}
+          res.set('Content-Type', 'image/png');
+          return res.send(buffer);
+        }
+      } catch (genErr) {
+        console.warn('[Art] Could not generate default_wuxia.png:', genErr.message);
+      }
+      // Last resort: serve a minimal inline SVG placeholder
+      res.set('Content-Type', 'image/svg+xml');
+      return res.send(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="450" viewBox="0 0 800 450">
+        <rect width="800" height="450" fill="#1a1a2e"/>
+        <text x="400" y="210" font-family="serif" font-size="28" fill="#c9a96e" text-anchor="middle">⚔ MoonStomper</text>
+        <text x="400" y="255" font-family="serif" font-size="16" fill="#8888aa" text-anchor="middle">Jianghu awaits...</text>
+      </svg>`);
+    }
+  }
+
   app.use('/generated_art/:filename', async (req, res) => {
     try {
       const filename = req.params.filename;
       if (filename === 'default_wuxia.png') {
-        return res.sendFile(path.join(__dirname, 'public/generated_art/default_wuxia.png'));
+        return serveDefaultWuxia(res);
       }
       
       const nodeId = filename.replace('.png', '');
@@ -3287,7 +3325,6 @@ a:hover{background:#2ea043}
           const base64Data = base64Uri.split(',')[1];
           const buffer = Buffer.from(base64Data, 'base64');
           
-          // Migrate old URL to Base64 in Turso DB!
           if (isStandalone) {
             const gClient = getGameClient();
             await gClient.execute({ sql: 'UPDATE story_nodes SET image_url = ? WHERE node_id = ?', args: [base64Uri, nodeId] });
@@ -3301,12 +3338,13 @@ a:hover{background:#2ea043}
         }
       }
       
-      res.sendFile(path.join(__dirname, 'public/generated_art/default_wuxia.png'));
+      return serveDefaultWuxia(res);
     } catch (err) {
       console.error('Error generating image on the fly:', err.message);
-      res.sendFile(path.join(__dirname, 'public/generated_art/default_wuxia.png'));
+      return serveDefaultWuxia(res);
     }
   });
+
 
   // --- Wiki v2 API Routes ---
 
