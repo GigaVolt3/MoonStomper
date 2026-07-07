@@ -708,114 +708,10 @@ export function initializeMemorySchemas() {
   try { db.exec("ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT '';"); } catch (e) {}
   try { db.exec("ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT '';"); } catch (e) {}
 
-    // ── Startup Schema Validation ──────────────────────────────────────────────
-    // Verify every wiki table has its required columns. If missing, add them.
-    // This handles the case where old tables existed before CREATE TABLE IF NOT EXISTS.
-    const REQUIRED_WIKI_COLUMNS = {
-      guide_pages: [
-        'id', 'slug', 'title', 'category', 'content', 'content_blocks',
-        'page_type', 'tags', 'game_version', 'summary', 'metadata',
-        'version', 'sort_order', 'is_pinned', 'status', 'locked', 'needs_update', 'last_verified_at',
-        'last_verified_by', 'patch_version', 'created_by', 'created_by_name',
-        'created_at', 'updated_at'
-      ],
-      guide_changes: [
-        'id', 'guide_id', 'user_id', 'username', 'old_content', 'new_content',
-        'new_content_blocks', 'new_title', 'new_category', 'new_tags',
-        'new_game_version', 'new_summary', 'change_reason', 'status', 'reviewed_by',
-        'reviewed_at', 'moderator_notes', 'created_at'
-      ],
-      guide_versions: [
-        'id', 'guide_id', 'version', 'snapshot', 'snapshot_blocks',
-        'changed_by', 'changed_by_id', 'approved_by', 'reason',
-        'game_version', 'created_at'
-      ],
-      guide_contributors: [
-        'user_id', 'page_id', 'approved_changes', 'rejected_changes',
-        'total_edits', 'last_edit_time'
-      ],
-      wiki_categories: [
-        'id', 'name', 'description', 'icon', 'sort_order', 'created_by', 'created_at'
-      ],
-      wiki_comments: [
-        'id', 'page_id', 'user_id', 'username', 'content', 'parent_id',
-        'type', 'created_at'
-      ],
-      wiki_page_locks: [
-        'page_id', 'locked_by', 'locked_at', 'reason'
-      ],
-      wiki_user_roles: [
-        'user_id', 'wiki_role', 'granted_by', 'granted_at'
-      ],
-      wiki_page_reactions: [
-        'id', 'page_id', 'user_id', 'reaction', 'created_at'
-      ]
-    };
-
-    const TYPE_MAP = {
-      page_id: "TEXT",
-      total_edits: "INTEGER DEFAULT 0",
-      new_content_blocks: "TEXT",
-      reviewed_at: "INTEGER",
-      moderator_notes: "TEXT",
-      snapshot_blocks: "TEXT",
-      changed_by_id: "TEXT DEFAULT ''",
-      game_version: "TEXT DEFAULT ''",
-      content_blocks: "TEXT",
-      page_type: "TEXT DEFAULT 'standard'",
-      tags: "TEXT DEFAULT ''",
-      summary: "TEXT DEFAULT ''",
-      metadata: "TEXT",
-      status: "TEXT DEFAULT 'published'",
-      locked: "INTEGER DEFAULT 0",
-      needs_update: "INTEGER DEFAULT 0",
-      last_verified_at: "INTEGER",
-      last_verified_by: "TEXT",
-      patch_version: "TEXT DEFAULT ''",
-      created_by: "TEXT",
-      created_by_name: "TEXT",
-      description: "TEXT DEFAULT ''",
-      icon: "TEXT DEFAULT ''",
-      sort_order: "INTEGER DEFAULT 0",
-      is_pinned: "INTEGER DEFAULT 0",
-      parent_id: "TEXT",
-      type: "TEXT DEFAULT 'comment'",
-      new_title: "TEXT",
-      new_category: "TEXT",
-      new_tags: "TEXT",
-      new_game_version: "TEXT",
-      new_summary: "TEXT",
-      reaction: "TEXT",
-    };
-
-    for (const [table, columns] of Object.entries(REQUIRED_WIKI_COLUMNS)) {
-      try {
-        const columnInfo = db.prepare(`PRAGMA table_info('${table}')`).all();
-        const existingColumns = new Set(columnInfo.map(c => c.name));
-        const missingColumns = columns.filter(c => !existingColumns.has(c));
-
-        if (missingColumns.length > 0) {
-          console.log(`🔧 [Schema Migration] Table '${table}' missing columns: ${missingColumns.join(', ')}`);
-          for (const col of missingColumns) {
-            const colType = TYPE_MAP[col] || 'TEXT';
-            try {
-              db.exec(`ALTER TABLE \`${table}\` ADD COLUMN ${col} ${colType}`);
-              console.log(`  ✅ Added column '${col}' to '${table}'`);
-            } catch (alterErr) {
-              console.warn(`  ⚠️ Could not add column '${col}' to '${table}': ${alterErr.message}`);
-            }
-          }
-        }
-      } catch (checkErr) {
-        // Table might not exist yet (created by CREATE TABLE IF NOT EXISTS above)
-        // or other transient error — skip
-        console.warn(`⚠️ [Schema] Could not verify table '${table}': ${checkErr.message}`);
-      }
-    }
-
     // ── guide_contributors composite PK migration ──────────────────────────────
     // Old schema had PRIMARY KEY (user_id). New schema needs composite PRIMARY KEY (user_id, page_id).
     // SQLite cannot alter PRIMARY KEY, so we must recreate the table.
+    // NOTE: Full wiki column verification is handled by initializeGuideSchemas() below.
     try {
       const contributorInfo = db.prepare('PRAGMA table_info(guide_contributors)').all();
       const hasPageId = contributorInfo.some(c => c.name === 'page_id');
@@ -823,7 +719,6 @@ export function initializeMemorySchemas() {
 
       if (hasPageId && pkColumns.length === 1 && pkColumns[0] === 'user_id') {
         // Old single-column PK exists alongside page_id column — recreate with composite PK
-        console.log('🔧 [Schema Migration] Rebuilding guide_contributors table for composite primary key...');
         db.exec('CREATE TABLE IF NOT EXISTS guide_contributors_new (user_id TEXT NOT NULL, page_id TEXT NOT NULL, approved_changes INTEGER DEFAULT 0, rejected_changes INTEGER DEFAULT 0, total_edits INTEGER DEFAULT 0, last_edit_time INTEGER, PRIMARY KEY (user_id, page_id))');
         db.exec('INSERT OR IGNORE INTO guide_contributors_new (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time) SELECT user_id, COALESCE(NULLIF(page_id, \'\'), \'legacy\'), approved_changes, COALESCE(rejected_changes, 0), COALESCE(total_edits, 0), last_edit_time FROM guide_contributors');
         db.exec('DROP TABLE IF EXISTS guide_contributors_old');
@@ -838,18 +733,21 @@ export function initializeMemorySchemas() {
 
   // Migrate legacy model performance scores (<= 2.0) to percentages (10-100)
   try {
-    const legacyScores = db.prepare('SELECT model_name, category, score FROM model_performance WHERE score <= 2.0').all();
-    if (legacyScores.length > 0) {
-      console.log(`📦 [Migration] Found ${legacyScores.length} legacy model scores. Migrating to percentages...`);
-      const updateStmt = db.prepare('UPDATE model_performance SET score = ? WHERE model_name = ? AND category = ?');
-      const transaction = db.transaction(() => {
-        for (const row of legacyScores) {
-          const newScore = Math.max(10.0, Math.min(100.0, row.score * 80.0));
-          updateStmt.run(newScore, row.model_name, row.category);
-        }
-      });
-      transaction();
-      console.log("✅ [Migration] Legacy model scores migrated successfully!");
+    const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='model_performance'").get();
+    if (tableExists) {
+      const legacyScores = db.prepare('SELECT model_name, category, score FROM model_performance WHERE score <= 2.0').all();
+      if (legacyScores.length > 0) {
+        console.log(`📦 [Migration] Found ${legacyScores.length} legacy model scores. Migrating to percentages...`);
+        const updateStmt = db.prepare('UPDATE model_performance SET score = ? WHERE model_name = ? AND category = ?');
+        const transaction = db.transaction(() => {
+          for (const row of legacyScores) {
+            const newScore = Math.max(10.0, Math.min(100.0, row.score * 80.0));
+            updateStmt.run(newScore, row.model_name, row.category);
+          }
+        });
+        transaction();
+        console.log("✅ [Migration] Legacy model scores migrated successfully!");
+      }
     }
   } catch (err) {
     console.error("❌ [Migration Error] Failed to migrate model performance scores:", err.message);

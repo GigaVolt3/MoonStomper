@@ -29,13 +29,16 @@ import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWe
 import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
 
+// Always initialize the memory DB schema first — this must complete before any DB queries.
+await initMemoryDb();
+
 let closeRpgDb = null;
 try {
   const gameMod = await import('./game/database/db.js');
   closeRpgDb = gameMod.closeDb;
-  await Promise.all([initMemoryDb(), gameMod.initGameDb()]);
+  await gameMod.initGameDb();
 } catch (err) {
-  console.log('ℹ️ [Game Plugin] Game database module not found. Skipping closeDb initialization.');
+  console.log('ℹ️ [Game Plugin] Game database module not found or failed to initialize. Skipping.');
 }
 import { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager } from './utils/syncManager.js';
 
