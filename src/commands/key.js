@@ -17,6 +17,7 @@ export async function execute(interaction) {
       '✓ Unlocks larger context sizes and better memory logic\n' +
       '✓ Keeps the bot running free for everyone\n\n' +
       '*(Getting a Groq API key is completely free! You do not need to enter any credit card or billing details; a simple email or Google login is all you need to sign up.)*\n\n' +
+      '⚠️ **Notice:** You can contribute multiple keys, but please ensure each key is from a **different Groq account**! Keys from the same Groq account share rate limits and do not increase capacity.\n\n' +
       '*Note: Contributed keys are securely encrypted, used exclusively by this bot, and can be disabled or deleted by you at any time. Contributing does not grant any special roles or privileges.*'
     )
     .setColor(0x5865F2);

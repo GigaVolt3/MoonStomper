@@ -217,7 +217,7 @@ export async function handleModal(interaction) {
       }
 
       return interaction.editReply({
-        content: `❤️ **Contribution Added!**\n\nThank you for supporting the community. Your key has been added to the active rotation pool (Key ID: **${result.keyId}**).\n\nYou can disable or delete it at any time by running \`/key\` and selecting **Manage My Keys**.`
+        content: `❤️ **Contribution Added!**\n\nThank you for supporting the community. Your key has been added to the active rotation pool (Key ID: **${result.keyId}**).\n\n⚠️ **Notice:** If you are contributing multiple keys, please ensure each key is from a **different Groq account**. Adding multiple keys from the same Groq account shares the same rate limits and does not help the bot!\n\nYou can disable or delete it at any time by running \`/key\` and selecting **Manage My Keys**.`
       });
     } catch (err) {
       console.error("Error validating contributed key:", err);

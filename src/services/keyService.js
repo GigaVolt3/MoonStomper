@@ -11,10 +11,6 @@ export async function validateAndSaveKey(userId, username, apiKey) {
     return { success: false, error: 'This API key is already configured globally by the system.' };
   }
 
-  const existingUserKey = memoryDb.prepare('SELECT key_id FROM contributed_keys WHERE owner_id = ?').get(userId);
-  if (existingUserKey) {
-    return { success: false, error: 'You have already contributed a Groq API Key. Only one key per account is allowed.' };
-  }
 
   const activeKeys = getActiveKeys('groq');
   if (activeKeys.some(k => k.api_key === cleanKey)) {
