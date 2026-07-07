@@ -21,6 +21,7 @@ export const TEXT_MODEL_CHAIN = [
   process.env.GROQ_MODEL_F5 || 'groq/compound-mini',
   process.env.GROQ_MODEL_F6 || 'groq/compound',
   process.env.GROQ_MODEL_F7 || 'allam-2-7b',
+  process.env.GROQ_MODEL_F8 || 'qwen/qwen3.6-27b',
 ].filter((m, i, a) => m && a.indexOf(m) === i);
 
 // Vision: multimodal model, text-only fallback handled separately
@@ -61,6 +62,7 @@ export const MODEL_LIMITS = {
   'llama-3.1-8b-instant':                        { tpm: 6000,  rpd: 14400, rpm: 30 },
   'allam-2-7b':                                  { tpm: 6000,  rpd: 7000,  rpm: 30 },
   'qwen/qwen3-32b':                              { tpm: 6000,  rpd: 1000,  rpm: 60 },
+  'qwen/qwen3.6-27b':                            { tpm: 8000,  rpd: 1000,  rpm: 30 },
   'openai/gpt-oss-20b':                          { tpm: 8000,  rpd: 1000,  rpm: 30 },
   'openai/gpt-oss-120b':                         { tpm: 8000,  rpd: 1000,  rpm: 30 },
   'openai/gpt-oss-safeguard-20b':                { tpm: 8000,  rpd: 1000,  rpm: 30 },

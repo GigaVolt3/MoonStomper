@@ -720,7 +720,7 @@ export async function handleButton(interaction) {
         `4. Under the **Allowed Models** section, click the **Edit** button.\n` +
         `5. Check/enable **all available models**, or specifically ensure the following models used by MoonStomper are enabled:\n` +
         `   • \`llama-3.1-8b-instant\` (Chat Primary)\n` +
-        `   • \`qwen/qwen3-32b\` (Chat Fallback)\n` +
+        `   • \`qwen/qwen3-32b\` & \`qwen/qwen3.6-27b\` (Chat Fallbacks)\n` +
         `   • \`llama-3.3-70b-versatile\` (Balanced Mode)\n` +
         `   • \`meta-llama/llama-4-scout-17b-16e-instruct\` (Vision & Max Intel)\n` +
         `   • \`openai/gpt-oss-120b\` & \`openai/gpt-oss-20b\` (Fallbacks)\n` +
