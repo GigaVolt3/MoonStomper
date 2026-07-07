@@ -5,7 +5,7 @@
  */
 
 export function initializeGuideSchemas(db) {
-  db.exec(`
+  const schemaSql = `
     CREATE TABLE IF NOT EXISTS guide_pages (
       id TEXT PRIMARY KEY,
       slug TEXT UNIQUE NOT NULL,
@@ -152,7 +152,11 @@ export function initializeGuideSchemas(db) {
       UNIQUE(page_id, user_id, reaction),
       FOREIGN KEY (page_id) REFERENCES guide_pages(id)
     );
-  `);
+  `;
+  const statements = schemaSql.split(';').map(s => s.trim()).filter(s => s.length > 0);
+  for (const stmt of statements) {
+    try { db.exec(stmt); } catch (e) {}
+  }
 
   // Guide schema migrations — add columns if missing
   const guideMigrations = [
@@ -258,7 +262,7 @@ export function initializeGuideSchemas(db) {
 
   for (const [table, columns] of Object.entries(REQUIRED_WIKI_COLUMNS)) {
     try {
-      const columnInfo = db.prepare(`PRAGMA table_info(\`${table}\`)`).all();
+      const columnInfo = db.prepare(`PRAGMA table_info('${table}')`).all();
       const existingColumns = new Set(columnInfo.map(c => c.name));
       const missingColumns = columns.filter(c => !existingColumns.has(c));
 

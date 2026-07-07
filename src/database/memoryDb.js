@@ -376,7 +376,7 @@ function ensureDbReady() {
 export function initializeMemorySchemas() {
   ensureDbReady();
 
-  db.exec(`
+  const schemaSql = `
     CREATE TABLE IF NOT EXISTS user_personality (
       user_id TEXT PRIMARY KEY,
       personality_data TEXT NOT NULL,
@@ -676,7 +676,11 @@ export function initializeMemorySchemas() {
       settings_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
-  `);
+  `;
+  const statements = schemaSql.split(';').map(s => s.trim()).filter(s => s.length > 0);
+  for (const stmt of statements) {
+    try { db.exec(stmt); } catch (e) {}
+  }
 
     // Run migrations/alters if tables were already created
   try { db.exec("ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0;"); } catch (e) {}
@@ -786,7 +790,7 @@ export function initializeMemorySchemas() {
 
     for (const [table, columns] of Object.entries(REQUIRED_WIKI_COLUMNS)) {
       try {
-        const columnInfo = db.prepare(`PRAGMA table_info(\`${table}\`)`).all();
+        const columnInfo = db.prepare(`PRAGMA table_info('${table}')`).all();
         const existingColumns = new Set(columnInfo.map(c => c.name));
         const missingColumns = columns.filter(c => !existingColumns.has(c));
 
