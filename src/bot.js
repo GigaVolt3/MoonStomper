@@ -19,6 +19,7 @@ import * as myStatsCmd from './commands/mystats.js';
 import * as memoriesCmd from './commands/memories.js';
 import * as eventCmd from './commands/event.js';
 
+import { startHourlyLogger } from './utils/hourlyLogger.js';
 import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline, syncMemberProfileInAllGuilds } from './utils/activeMemberSync.js';
 import { startBotDreamsScheduler, stopBotDreamsScheduler } from './utils/botDreams.js';
 import { startBackgroundThinkingScheduler, stopBackgroundThinkingScheduler } from './utils/backgroundThinking.js';
@@ -177,6 +178,9 @@ client.once('clientReady', async (c) => {
   setClient(c);
   console.log(`🤖 MoonStomper is online! Logged in as ${c.user.tag}`);
   console.log(`🔗 Invite link: https://discord.com/oauth2/authorize?client_id=${c.user.id}&permissions=275146411008&scope=bot%20applications.commands`);
+
+  // Start the hourly log shipper
+  startHourlyLogger(c);
 
   // Register activation callback BEFORE starting sync manager
   registerActivationCallback(async (clientObj) => {
