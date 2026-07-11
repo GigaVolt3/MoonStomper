@@ -14,6 +14,7 @@ import { execFile } from 'child_process';
 import pm2 from 'pm2';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { createAuthMiddleware } from './middleware/auth.js';
 
 // Provide a safe JSON serialization for BigInts returned by SQLite
 // Override only the toJSON method on BigInt prototype if not already overridden
@@ -166,176 +167,16 @@ function computeUserRole(userId, guildsData) {
   return { role: 'user', managedGuilds: [] };
 }
 
-// ── Auth Middleware ───────────────────────────────────────────────────────────
-
-/** Requires any logged-in user. */
-function requireAuth(req, res, next) {
-  const token = req.cookies.jwt_token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized.' });
-  try {
-    req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-    next();
-  } catch (e) {
-    res.clearCookie('jwt_token');
-    return res.status(401).json({ error: 'Invalid or expired session.' });
-  }
-}
-
-/** Optionally parses auth if token is present, but doesn't block if absent. */
-function optionalAuth(req, res, next) {
-  const token = req.cookies.jwt_token;
-  if (token) {
-    try {
-      req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-    } catch (e) {}
-  }
-  next();
-}
-
-/** Requires server_admin OR owner role. */
-async function requireServerAdmin(req, res, next) {
-  const token = req.cookies.jwt_token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized.' });
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-    if (decoded.role !== 'server_admin' && decoded.role !== 'owner') {
-      return res.status(403).json({ error: 'Forbidden. Server Admin or Owner access required.' });
-    }
-    req.user = decoded;
-
-    // Perform live real-time authorization check against Discord cache
-    if (process.env.DEV_MODE !== 'true' && decoded.role === 'server_admin' && clientInstance && !clientInstance.isDummy) {
-      const managedGuilds = decoded.managedGuilds || [];
-      let hasAccess = false;
-      for (const guildId of managedGuilds) {
-        const cacheKey = `${decoded.userId}_${guildId}`;
-        if (discordAuthCache.get(cacheKey)) {
-          hasAccess = true;
-          break;
-        }
-        const guild = clientInstance?.guilds?.cache?.get(guildId);
-        if (guild) {
-          const member = await guild.members.fetch(decoded.userId).catch(() => null);
-          if (member && member.permissions.has('Administrator')) {
-            hasAccess = true;
-            discordAuthCache.set(cacheKey, true);
-            break;
-          }
-        }
-      }
-      if (!hasAccess) {
-        return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on any server.' });
-      }
-    }
-
-    next();
-  } catch (e) {
-    res.clearCookie('jwt_token');
-    return res.status(401).json({ error: 'Invalid or expired session.' });
-  }
-}
-
-/** Requires owner role only. */
-function requireOwner(req, res, next) {
-  const token = req.cookies.jwt_token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized.' });
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-    if (decoded.role !== 'owner') {
-      return res.status(403).json({ error: 'Forbidden. Bot Owner access required.' });
-    }
-    req.user = decoded;
-    next();
-  } catch (e) {
-    res.clearCookie('jwt_token');
-    return res.status(401).json({ error: 'Invalid or expired session.' });
-  }
-}
-
-/**
- * Middleware for routes with /:guildId — server_admin can only access
- * their own managed guilds. Owners can access any guild.
- */
-async function requireGuildAccess(req, res, next) {
-  const token = req.cookies.jwt_token;
-  if (!token) return res.status(401).json({ error: 'Unauthorized.' });
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-    req.user = decoded;
-
-    if (decoded.role === 'owner') return next();
-
-    const { guildId } = req.params;
-    if (decoded.role === 'server_admin') {
-      const managedGuilds = decoded.managedGuilds || [];
-      if (!managedGuilds.includes(guildId)) {
-        return res.status(403).json({ error: 'Forbidden. You do not manage this server.' });
-      }
-
-      // Perform live real-time authorization check against Discord cache
-      if (process.env.DEV_MODE !== 'true' && clientInstance && !clientInstance.isDummy) {
-        const cacheKey = `${decoded.userId}_${guildId}`;
-        if (!discordAuthCache.get(cacheKey)) {
-          const guild = clientInstance?.guilds?.cache?.get(guildId);
-          if (!guild) {
-            return res.status(403).json({ error: 'Forbidden. Bot is not in this server.' });
-          }
-          try {
-            const member = await guild.members.fetch(decoded.userId).catch(() => null);
-            if (!member || !member.permissions.has('Administrator')) {
-              return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on this server.' });
-            }
-            discordAuthCache.set(cacheKey, true);
-          } catch (e) {
-            console.warn(`[Auth Check] Failed to fetch member from Discord. Falling back to JWT.`, e.message);
-          }
-        }
-      }
-
-      return next();
-    }
-
-    return res.status(403).json({ error: 'Forbidden. Server Admin or Owner access required.' });
-  } catch (e) {
-    res.clearCookie('jwt_token');
-    return res.status(401).json({ error: 'Invalid or expired session.' });
-  }
-}
-
-/** Wiki role-based access control */
-const WIKI_ROLES = ['viewer', 'contributor', 'trusted_editor', 'moderator', 'admin'];
-function requireWikiRole(minRole) {
-  return async (req, res, next) => {
-    const token = req.cookies.jwt_token;
-    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
-    try {
-      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-      req.user = decoded;
-      
-      // Owner bypasses all wiki role checks
-      if (decoded.role === 'owner') return next();
-      
-      // Check wiki-specific role
-      const customRole = memoryDb.prepare(
-        'SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY CASE wiki_role WHEN ? THEN 0 ELSE 1 END'
-      ).get(decoded.userId);
-      
-      const ROLE_HIERARCHY = { viewer: 0, contributor: 1, trusted_editor: 2, moderator: 3, admin: 4 };
-      const userWikiRole = customRole?.wiki_role || 'contributor';
-      const userLevel = ROLE_HIERARCHY[userWikiRole] ?? 0;
-      const requiredLevel = ROLE_HIERARCHY[minRole] ?? 0;
-      
-      if (userLevel >= requiredLevel) return next();
-      return res.status(403).json({ error: `Forbidden. Requires wiki role: ${minRole}` });
-    } catch (e) {
-      res.clearCookie('jwt_token');
-      return res.status(401).json({ error: 'Invalid or expired session.' });
-    }
-  };
-}
-
 export function startDashboardServer(clientInstanceParam) {
   clientInstance = clientInstanceParam;
+
+  // Set up middleware from extracted module
+  const { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, requireWikiRole, WIKI_ROLES } = createAuthMiddleware({
+    JWT_SECRET,
+    memoryDb,
+    discordAuthCache,
+    getClientInstance: () => clientInstance
+  });
   const app = express();
   
   app.get('/api/dev/status', (req, res) => res.json({ devMode: false }));
@@ -374,6 +215,15 @@ export function startDashboardServer(clientInstanceParam) {
     message: { error: 'Too many requests. Please try again later.' }
   });
   app.use('/api/', apiLimiter);
+
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many authentication attempts. Please try again later.' }
+  });
+  app.use('/auth/', authLimiter);
 
   const gameLimiter = rateLimit({
     windowMs: 2 * 1000,
@@ -1425,8 +1275,8 @@ a:hover{background:#2ea043}
     }
   });
 
-  // Start RPG Journey from Web
-  app.post('/api/user/game/start', requireAuth, async (req, res) => {
+  // Start vacation from Web
+  app.post('/api/user/vacation/start', requireAuth, async (req, res) => {
     try {
       const { userId, username } = req.user;
       const { duration, reason, isPrivate } = req.body;
@@ -2955,10 +2805,6 @@ a:hover{background:#2ea043}
       return res.status(400).json({ error: 'Game database explorer is currently unavailable (Game module is missing).' });
     }
 
-    if (dbType === 'game' && !gameDb) {
-      return res.status(400).send('Game database explorer is currently unavailable (Game module is missing).');
-    }
-
     const activeDb = dbType === 'game' ? gameDb : memoryDb;
     try {
       const tables = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
@@ -3514,8 +3360,8 @@ a:hover{background:#2ea043}
       const now = Date.now();
       
       // Check if slug exists
-      const existing = memoryDb.prepare('SELECT id FROM guide_pages WHERE slug = ?').get(slug);
-      if (existing) return res.status(409).json({error: 'A page with this title already exists', slug});
+      const existing = memoryDb.prepare('SELECT id, title FROM guide_pages WHERE slug = ?').get(slug);
+      if (existing) return res.status(409).json({error: 'A page with this title already exists', slug, existingTitle: existing.title});
       
       const blocksJson = content_blocks ? JSON.stringify(content_blocks) : null;
       

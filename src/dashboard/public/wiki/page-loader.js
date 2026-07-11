@@ -294,7 +294,11 @@ export async function wikiLoadNavPage(page, btn) {
   contentArea.innerHTML = '<div class="wiki-loading"><div class="loading-spinner"></div>Loading ' + wikiEscape(page.title) + '...</div>';
 
   const fullPage = await api('/api/wiki/pages/' + encodeURIComponent(page.slug), { timeout: 20000 });
-  if (!fullPage) return;
+  if (!fullPage) {
+    contentArea.innerHTML = '<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Page not found</div><p class="empty-desc">This page may have been deleted or you may not have access.</p></div>';
+    btn.remove();
+    return;
+  }
 
   wikiLoadPageContent(fullPage);
 }

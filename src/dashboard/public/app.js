@@ -247,7 +247,7 @@ window.addEventListener('popstate', (e) => {
 });
 
 export async function navigate(pageId, pushState = true) {
-  const baseRoute = pageId.split('?')[0];
+  const baseRoute = pageId.split('?')[0].toLowerCase();
 
   // Update active state
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === baseRoute));

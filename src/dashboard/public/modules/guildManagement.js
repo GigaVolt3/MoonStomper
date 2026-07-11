@@ -256,7 +256,7 @@ window.resolveModuleRequest = async function(key, approve) {
 
   if (result && result.success) {
     toast(`Module request ${approve ? 'approved' : 'rejected'} successfully!`, 'success');
-    navigate('server-modules'); // Refresh the page to show the normal toggle switch and updated status
+    navigate('guild-modules'); // Refresh the page to show the normal toggle switch and updated status
   }
 };
 

@@ -215,6 +215,8 @@ function wikiPopState(e) {
   if (targetSlug) {
     const targetBtn = document.querySelector('.wiki-nav-item[data-slug="' + targetSlug + '"]');
     if (targetBtn) targetBtn.click();
+  } else {
+    wikiGoHome();
   }
 }
 
