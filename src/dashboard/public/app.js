@@ -170,11 +170,15 @@ async function init() {
   const allowedPages = items.map(i => i.id);
 
   const urlPageId = getPageIdFromUrl();
-  if (urlPageId && allowedPages.includes(urlPageId)) {
-    savedPage = urlPageId;
+  if (urlPageId) {
+    const urlBaseRoute = urlPageId.split('?')[0].toLowerCase();
+    if (allowedPages.includes(urlBaseRoute)) {
+      savedPage = urlPageId;
+    }
   }
 
-  if (!allowedPages.includes(savedPage)) {
+  const savedBaseRoute = savedPage.split('?')[0].toLowerCase();
+  if (!allowedPages.includes(savedBaseRoute)) {
     // default to the first valid page if the requested one is blocked or hidden
     savedPage = allowedPages.find(id => !id.startsWith('section-')) || defaultPage;
   }
