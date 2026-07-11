@@ -174,9 +174,9 @@ export async function renderWiki() {
   });
 
   if (pages.length > 0) {
-    const hashParts = window.location.hash.split('?');
-    const hashParams = new URLSearchParams(hashParts[1] || '');
-    const targetSlug = hashParams.get('page');
+    const urlParams = window.location.search || (window.location.hash.split('?')[1] || '');
+    const queryParams = new URLSearchParams(urlParams);
+    const targetSlug = queryParams.get('page');
     let targetBtn = null;
     if (targetSlug) {
       targetBtn = Array.from(nav.querySelectorAll('.wiki-nav-item')).find(function(item) { return item.dataset.slug === targetSlug; });
@@ -209,9 +209,9 @@ window.wikiHubNavigate = function(slug) {
 window.renderWiki = renderWiki;
 
 function wikiPopState(e) {
-  const hashParts = window.location.hash.split('?');
-  const hashParams = new URLSearchParams(hashParts[1] || '');
-  const targetSlug = hashParams.get('page');
+  const urlParams = window.location.search || (window.location.hash.split('?')[1] || '');
+  const queryParams = new URLSearchParams(urlParams);
+  const targetSlug = queryParams.get('page');
   if (targetSlug) {
     const targetBtn = Array.from(document.querySelectorAll('.wiki-nav-item')).find(function(item) { return item.dataset.slug === targetSlug; });
     if (targetBtn) targetBtn.click();

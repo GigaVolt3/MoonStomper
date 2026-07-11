@@ -282,10 +282,10 @@ function wikiInitCopyButtons(root) {
 }
 
 export async function wikiLoadNavPage(page, btn) {
-  const currentHash = window.location.hash;
-  const hashParams = new URLSearchParams(currentHash.split('?')[1] || '');
-  if (hashParams.get('page') !== page.slug) {
-    history.pushState({ slug: page.slug, pageId: 'wiki' }, '', '#wiki?page=' + encodeURIComponent(page.slug));
+  const urlParams = window.location.search || (window.location.hash.split('?')[1] || '');
+  const queryParams = new URLSearchParams(urlParams);
+  if (queryParams.get('page') !== page.slug) {
+    history.pushState({ slug: page.slug, pageId: 'wiki' }, '', '/wiki?page=' + encodeURIComponent(page.slug));
   }
 
   document.querySelectorAll('.wiki-nav-item').forEach(function(b) { b.classList.remove('active'); });

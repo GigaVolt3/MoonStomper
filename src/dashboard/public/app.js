@@ -4,6 +4,18 @@ import { renderWiki, renderWikiAdmin } from './wiki/index.js';
 import { initContext } from './wiki/context.js';
 import { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, syncHUD } from './core.js';
 
+// Returns the page ID from pathname (preferred) or hash (backward compat)
+function getPageIdFromUrl() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (path !== '/') {
+    return path.slice(1) + window.location.search;
+  }
+  if (window.location.hash) {
+    return window.location.hash.substring(1);
+  }
+  return null;
+}
+
 async function init() {
   $('app').classList.remove('hidden');
 
@@ -157,11 +169,9 @@ async function init() {
   const items = getAllowedNavItems();
   const allowedPages = items.map(i => i.id);
 
-  if (window.location.hash) {
-    const hashPage = window.location.hash.substring(1);
-    if (allowedPages.includes(hashPage)) {
-      savedPage = hashPage;
-    }
+  const urlPageId = getPageIdFromUrl();
+  if (urlPageId && allowedPages.includes(urlPageId)) {
+    savedPage = urlPageId;
   }
 
   if (!allowedPages.includes(savedPage)) {
@@ -235,15 +245,14 @@ function buildNav() {
 }
 
 window.addEventListener('popstate', (e) => {
-  const hashVal = window.location.hash.substring(1);
-  const targetPageId = (e.state && e.state.pageId) ? e.state.pageId : hashVal;
+  const urlPageId = getPageIdFromUrl();
+  const targetPageId = (e.state && e.state.pageId) ? e.state.pageId : (urlPageId || '');
   const targetBase = targetPageId.split('?')[0];
 
   if (targetBase === 'wiki' && State.currentPage === 'wiki') {
-    // Wiki's own popstate listener (wikiPopState) will handle internal page changes
     return;
   }
-  
+
   navigate(targetPageId, false);
 });
 
@@ -256,7 +265,7 @@ export async function navigate(pageId, pushState = true) {
   localStorage.setItem('moonstomper_page', pageId);
 
   if (pushState) {
-    history.pushState({ pageId: baseRoute }, '', '#' + pageId);
+    history.pushState({ pageId: baseRoute }, '', '/' + pageId);
   }
 
   // Set topbar title

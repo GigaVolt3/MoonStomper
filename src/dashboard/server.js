@@ -3719,7 +3719,7 @@ a:hover{background:#2ea043}
         const ownerUser = await clientInstance.users.fetch(ownerId).catch(() => null);
         if (ownerUser) {
           const baseUrl = (process.env.DASHBOARD_URL || '').replace(/\/+$/, '');
-          const wikiUrl = baseUrl ? `${baseUrl}/#wiki?page=${encodeURIComponent(page.slug)}` : 'the dashboard wiki';
+          const wikiUrl = baseUrl ? `${baseUrl}/wiki?page=${encodeURIComponent(page.slug)}` : 'the dashboard wiki';
           await ownerUser.send({
             content: `📝 **Wiki Approval Requested**\n\n` +
               `**Page:** ${page.title}\n` +
