@@ -51,7 +51,7 @@ const __dirname = path.dirname(__filename);
 
 // Env settings
 // Respect Pterodactyl/Wispbyte SERVER_PORT environment variable first to pass panel health checks
-const PORT = process.env.SERVER_PORT || process.env.DASHBOARD_PORT || 9303;
+const PORT = process.env.PORT || process.env.SERVER_PORT || process.env.DASHBOARD_PORT || 9303;
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   logger.error('[Security] JWT_SECRET is not set in environment. Dashboard authentication will be insecure. Set JWT_SECRET in your .env file.');
