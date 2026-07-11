@@ -179,7 +179,7 @@ export async function renderWiki() {
     const targetSlug = hashParams.get('page');
     let targetBtn = null;
     if (targetSlug) {
-      targetBtn = nav.querySelector('.wiki-nav-item[data-slug="' + targetSlug + '"]');
+      targetBtn = Array.from(nav.querySelectorAll('.wiki-nav-item')).find(function(item) { return item.dataset.slug === targetSlug; });
     }
     if (targetBtn) {
       targetBtn.click();
@@ -197,7 +197,7 @@ window.wikiFilterCategory = function(catName) {
   document.querySelectorAll('.wiki-nav-item').forEach(function(item) {
     item.style.display = '';
   });
-  var catBtn = document.querySelector('.wiki-nav-category[data-category="' + catName + '"]');
+  var catBtn = Array.from(document.querySelectorAll('.wiki-nav-category')).find(function(item) { return item.dataset.category === catName; });
   if (catBtn) catBtn.scrollIntoView({ behavior: 'smooth' });
 };
 
@@ -213,7 +213,7 @@ function wikiPopState(e) {
   const hashParams = new URLSearchParams(hashParts[1] || '');
   const targetSlug = hashParams.get('page');
   if (targetSlug) {
-    const targetBtn = document.querySelector('.wiki-nav-item[data-slug="' + targetSlug + '"]');
+    const targetBtn = Array.from(document.querySelectorAll('.wiki-nav-item')).find(function(item) { return item.dataset.slug === targetSlug; });
     if (targetBtn) targetBtn.click();
   } else {
     wikiGoHome();

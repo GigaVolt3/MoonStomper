@@ -11,6 +11,11 @@ async function renderUserGame() {
   State.playerSkills = data.skills || [];
   State.playerMaxHp = data.player ? data.player.max_hp : 100;
 
+  // Restore persisted game tab state
+  if (!State.activeTownTab) {
+    State.activeTownTab = localStorage.getItem('moonstomper_game_tab') || 'campaign';
+  }
+
   // Fetch inventory list if inventory tab is active
   if (State.activeTownTab === 'inventory' && data.exists) {
     const invData = await api('/api/user/game/inventory');
@@ -116,7 +121,7 @@ function renderTownView(data) {
   // Sync the global player HUD as well
   syncHUD();
 
-  const activeTab = State.activeTownTab || 'campaign';
+  const activeTab = State.activeTownTab;
   const p = data.player;
   const rarityColor = { Common: 'gray', Uncommon: 'green', Rare: 'blue', Epic: 'purple', Legendary: 'yellow', Mythic: 'red', Divine: 'cyan' };
 

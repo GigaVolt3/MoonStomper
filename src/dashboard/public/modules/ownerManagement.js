@@ -722,6 +722,7 @@ window.adminClearVacation = async function(targetUserId, guildId) {
 
 window.switchTownTab = function(tab) {
   State.activeTownTab = tab;
+  localStorage.setItem('moonstomper_game_tab', tab);
   renderUserGame();
 };
 
