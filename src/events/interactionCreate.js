@@ -1,3 +1,4 @@
+import { MessageFlags } from 'discord.js';
 import { isBotActive } from '../utils/syncManager.js';
 import { waitForDb } from '../utils/dbLock.js';
 import { getGuildApproval } from '../database/db.js';
@@ -50,7 +51,7 @@ export async function handleInteractionCreate(client, interaction) {
     if (interaction.user.id !== OWNER_ID) {
       const maintRow = memoryDb.prepare("SELECT stat_value FROM system_stats WHERE stat_key = 'maintenance_mode'").get();
       if (maintRow && maintRow.stat_value === 'true') {
-        const maintMsg = { content: '🛠️ **The bot is currently under maintenance.** Please try again later. Commands are temporarily disabled.', ephemeral: true };
+        const maintMsg = { content: '🛠️ **The bot is currently under maintenance.** Please try again later. Commands are temporarily disabled.', flags: MessageFlags.Ephemeral };
         if (interaction.isRepliable()) {
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(maintMsg).catch(() => null);
@@ -76,7 +77,7 @@ export async function handleInteractionCreate(client, interaction) {
         const isOwner = interaction.user.id === OWNER_ID;
         
         if (!isRegisterCommand && !(isServerCommand && isOwner)) {
-          const blockMsg = { content: '❌ **This server is not approved yet.** Ask a server administrator to run `/register` to request access.', ephemeral: true };
+          const blockMsg = { content: '❌ **This server is not approved yet.** Ask a server administrator to run `/register` to request access.', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(blockMsg).catch(() => null);
           } else {
@@ -125,7 +126,7 @@ export async function handleInteractionCreate(client, interaction) {
 
         const modules = approval?.modules || {};
         if (isGameInteraction && !modules.game) {
-          const msg = { content: '❌ The **RPG Game module** is currently disabled on this server.', ephemeral: true };
+          const msg = { content: '❌ The **RPG Game module** is currently disabled on this server.', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(msg).catch(() => null);
           } else {
@@ -134,7 +135,7 @@ export async function handleInteractionCreate(client, interaction) {
           return;
         }
         if (isProfileInteraction && !modules.nameplate) {
-          const msg = { content: '❌ The **Wanderer Profile Nameplate module** is currently disabled on this server.', ephemeral: true };
+          const msg = { content: '❌ The **Wanderer Profile Nameplate module** is currently disabled on this server.', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(msg).catch(() => null);
           } else {
@@ -155,7 +156,7 @@ export async function handleInteractionCreate(client, interaction) {
         try {
           if (GAME_COMMANDS.includes(commandName)) {
             if (!routeGameCommand) {
-              await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', ephemeral: true }).catch(() => null);
+              await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', flags: MessageFlags.Ephemeral }).catch(() => null);
               return;
             }
             await routeGameCommand(interaction);
@@ -171,8 +172,12 @@ export async function handleInteractionCreate(client, interaction) {
         } catch (err) {
           success = 0;
           errMsg = err.message || String(err);
-          console.error(`❌ Error executing command ${commandName}:`, err);
-          const errMessage = { content: '⚠️ An error occurred while processing this command!', ephemeral: true };
+          if (err.code === 10062) {
+            console.warn(`⚠️ Interaction timed out (10062) for command ${commandName}.`);
+          } else {
+            console.error(`❌ Error executing command ${commandName}:`, err);
+          }
+          const errMessage = { content: '⚠️ An error occurred while processing this command!', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(errMessage).catch(() => null);
           } else {
@@ -203,7 +208,7 @@ export async function handleInteractionCreate(client, interaction) {
 
       if (GAME_COMMANDS.includes(commandName)) {
         if (!interaction.deferred && !interaction.replied) {
-          await interaction.deferReply({ ephemeral: false }).catch(() => null);
+          await interaction.deferReply().catch(() => null);
         }
         // Push the heavy command execution into our background queue
         enqueueCommand(runCommand);
@@ -222,7 +227,7 @@ export async function handleInteractionCreate(client, interaction) {
     else if (interaction.isButton()) {
       if (interaction.customId && interaction.customId.startsWith('game_')) {
         if (!routeGameInteraction) {
-          await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', ephemeral: true }).catch(() => null);
+          await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', flags: MessageFlags.Ephemeral }).catch(() => null);
           return;
         }
         await routeGameInteraction(interaction);
@@ -233,7 +238,7 @@ export async function handleInteractionCreate(client, interaction) {
     else if (interaction.isAnySelectMenu()) {
       if (interaction.customId && interaction.customId.startsWith('game_')) {
         if (!routeGameInteraction) {
-          await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', ephemeral: true }).catch(() => null);
+          await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', flags: MessageFlags.Ephemeral }).catch(() => null);
           return;
         }
         await routeGameInteraction(interaction);
@@ -244,7 +249,7 @@ export async function handleInteractionCreate(client, interaction) {
     else if (interaction.isModalSubmit()) {
       if (interaction.customId && interaction.customId.startsWith('game_')) {
         if (!routeGameInteraction) {
-          await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', ephemeral: true }).catch(() => null);
+          await interaction.reply({ content: '⚠️ **The RPG Game module is currently disabled or missing on this server.**', flags: MessageFlags.Ephemeral }).catch(() => null);
           return;
         }
         await routeGameInteraction(interaction);
@@ -264,7 +269,7 @@ export async function handleInteractionCreate(client, interaction) {
     }
     console.error("❌ Error handling interaction:", error);
     
-    const errMessage = { content: '⚠️ An error occurred while processing this interaction!', ephemeral: true };
+    const errMessage = { content: '⚠️ An error occurred while processing this interaction!', flags: MessageFlags.Ephemeral };
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp(errMessage).catch(() => null);
     } else {
