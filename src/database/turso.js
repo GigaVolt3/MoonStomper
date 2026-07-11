@@ -78,7 +78,7 @@ export function getMemoryClient(bypassLimit = false) {
   }
 
   if (memoryClient) return memoryClient;
-  const url = process.env.TURSO_MEMORY_DATABASE_URL;
+  const url = process.env.TURSO_MEMORY_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://');
   const authToken = process.env.TURSO_MEMORY_AUTH_TOKEN;
   if (url && authToken) {
     memoryClient = createClient({ url, authToken });
@@ -97,7 +97,7 @@ export function getGameClient(bypassLimit = false) {
   }
 
   if (gameClient) return gameClient;
-  const url = process.env.TURSO_GAME_DATABASE_URL;
+  const url = process.env.TURSO_GAME_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://');
   const authToken = process.env.TURSO_GAME_AUTH_TOKEN;
   if (url && authToken) {
     gameClient = createClient({ url, authToken });

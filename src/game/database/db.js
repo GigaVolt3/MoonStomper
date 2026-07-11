@@ -36,7 +36,7 @@ let dbOptions = { timeout: 5000 };
 if (getDbMode() === 'turso' && process.env.TURSO_GAME_DATABASE_URL && process.env.TURSO_GAME_AUTH_TOKEN && process.env.IS_WEB !== 'true') {
   console.log('[Turso] Initializing game database with Embedded Replica.');
   dbOptions = {
-    syncUrl: process.env.TURSO_GAME_DATABASE_URL,
+    syncUrl: process.env.TURSO_GAME_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://'),
     authToken: process.env.TURSO_GAME_AUTH_TOKEN
   };
 } else {
