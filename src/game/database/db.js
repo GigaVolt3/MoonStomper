@@ -62,7 +62,7 @@ let rawDb;
         try { syncSleep(2000); } catch(_){}
         continue;
       }
-      if (e.message.includes('Connection timed out') || e.message.includes('tcp connect error')) {
+      if (e.message.includes('Connection timed out') || e.message.includes('tcp connect error') || e.message.includes('UnexpectedEof') || e.message.includes('Sync(')) {
         connRetries--;
         if (connRetries === 0) {
           console.error(`[Turso] Failed to connect to remote during game DB init after multiple retries. Restarting to retry...`);

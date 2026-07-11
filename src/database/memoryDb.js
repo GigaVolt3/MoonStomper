@@ -93,6 +93,9 @@ try {
     safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
     console.log('Local memory replica moved. Forcing restart...');
     fatalDbExit(1);
+  } else if (e.message.includes('Connection timed out') || e.message.includes('tcp connect error') || e.message.includes('UnexpectedEof') || e.message.includes('Sync(')) {
+    console.error(`[Turso] Memory DB Network Error during init: ${e.message}. Restarting to retry...`);
+    fatalDbExit(1);
   } else {
     throw e;
   }
