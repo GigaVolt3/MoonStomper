@@ -2,7 +2,7 @@ import Database from 'libsql';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
-import { getDbMode } from '../../database/turso.js';
+import { getDbMode, registerGameDb } from '../../database/turso.js';
 import dotenv from 'dotenv';
 import resourceManager from '../../utils/resourceManager.js';
 

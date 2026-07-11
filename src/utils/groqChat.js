@@ -1490,7 +1490,7 @@ function shouldRunPersonalityUpdate(userId) {
   return Date.now() - last >= PERSONALITY_DEBOUNCE_MS;
 }
 
-export async function updateUserMemoryBackground(userId, username, userPrompt, botResponse) {
+export async function updateUserMemoryBackground(userId, username, userPrompt, botResponse, guildId = 'DM') {
   if (!shouldRunMemoryUpdate(userId)) {
     console.log(`🧠 [Memory] Skipping background update for ${userId} (debounced — last ran < 3 min ago)`);
     return;

@@ -5,7 +5,7 @@ import fs from 'fs';
 import { randomBytes } from 'crypto';
 import { encryptApiKey, decryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
 import { logSecurityAlert } from '../utils/clientInstance.js';
-import { getDbMode, getMonthlyWriteCount } from './turso.js';
+import { getDbMode, getMonthlyWriteCount, registerMemoryDb } from './turso.js';
 import dotenv from 'dotenv';
 import { initializeGuideSchemas } from './guideSchemas.js';
 import resourceManager from '../utils/resourceManager.js';

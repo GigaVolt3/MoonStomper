@@ -1,4 +1,5 @@
-import { AttachmentBuilder } from 'discord.js';
+import _discordPkg from 'discord.js';
+const { AttachmentBuilder  } = _discordPkg;
 
 const originalLog = console.log;
 const originalError = console.error;

@@ -108,7 +108,7 @@ export async function execute(interaction) {
 
   if (!hostUnlocked && !inviteUnlocked) {
     return interaction.reply({
-      content: `🔒 **Campaign Progression Gate**: Neither you nor the invited user has beaten this boss in the Solo Story Campaign. Play `/story` to unlock!`,
+      content: "🔒 **Campaign Progression Gate**: Neither you nor the invited user has beaten this boss in the Solo Story Campaign. Play `/story` to unlock!",
       ephemeral: true
     });
   }

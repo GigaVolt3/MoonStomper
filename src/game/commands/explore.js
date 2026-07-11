@@ -118,12 +118,8 @@ export async function executeExploreInline(interaction, userId, regionName, isSl
         components.push(row);
       }
     } else if (result.type === 'combat') {
-      try {
-        const { renderCombatPrep } = await import('../combat/combat.js');
-        await renderCombatPrep(interaction, userId, 'exp', regionName);
-      } catch (err) {
-        throw err;
-      }
+      const { renderCombatPrep } = await import('../combat/combat.js');
+      await renderCombatPrep(interaction, userId, 'exp', regionName);
       return;
     }
 

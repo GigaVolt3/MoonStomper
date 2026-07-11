@@ -73,8 +73,6 @@ export async function handleBossButton(interaction) {
     await interaction.deferReply({ ephemeral: true });
     const { renderCombatPrep } = await import('../combat/combat.js');
     await renderCombatPrep(interaction, userId, 'bss', WORLD_BOSS.name);
-  } catch (err) {
-    throw err;
   } finally {
     releaseActionLock(userId);
   }

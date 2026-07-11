@@ -267,29 +267,33 @@ export async function routeGameInteraction(interaction) {
         case 'inventory':
           handler = await import('../commands/inventory.js');
           break;
-        case 'shop':
+        case 'shop': {
           updatePlayer(userId, { active_state: 'shop' });
           const shopPayload = await renderState(userId, 'shop');
           try { if (!interaction.deferred && !interaction.replied) await interaction.update(shopPayload); } catch {}
           return;
-        case 'upgrade':
+        }
+        case 'upgrade': {
           updatePlayer(userId, { active_state: 'develop' });
           const devPayload = await renderState(userId, 'develop');
           try { if (!interaction.deferred && !interaction.replied) await interaction.update(devPayload); } catch {}
           return;
+        }
         case 'sect':
           handler = await import('../commands/sect.js');
           break;
-        case 'skills':
+        case 'skills': {
           updatePlayer(userId, { active_state: 'skills' });
           const skillsPayload = await renderState(userId, 'skills');
           try { if (!interaction.deferred && !interaction.replied) await interaction.update(skillsPayload); } catch {}
           return;
-        case 'map':
+        }
+        case 'map': {
           updatePlayer(userId, { active_state: 'explore_select' });
           const mapPayload = await renderState(userId, 'explore_select');
           try { if (!interaction.deferred && !interaction.replied) await interaction.update(mapPayload); } catch {}
           return;
+        }
         case 'adventure':
           handler = await import('../commands/adventure.js');
           break;
