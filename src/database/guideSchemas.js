@@ -159,34 +159,34 @@ export function initializeGuideSchemas(db) {
   }
 
   // Guide schema migrations — add columns if missing
+  const tableInfos = {
+    guide_pages: db.prepare('PRAGMA table_info(guide_pages)').all().map(c => c.name),
+    guide_changes: db.prepare('PRAGMA table_info(guide_changes)').all().map(c => c.name),
+    guide_versions: db.prepare('PRAGMA table_info(guide_versions)').all().map(c => c.name)
+  };
   const guideMigrations = [
-    'ALTER TABLE guide_pages ADD COLUMN metadata TEXT',
-    'ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT',
-    'ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT \'standard\'',
-    'ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT \'\'',
-    'ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT \'\'',
-    'ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT \'\'',
-    'ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT \'published\'',
-    'ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0',
-    'ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0',
-    'ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER',
-    'ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT',
-    'ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT \'\'',
-    'ALTER TABLE guide_pages ADD COLUMN created_by TEXT',
-    'ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT',
-    'ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0',
-    'ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT',
-    'ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER',
-    'ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT',
-    'ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT',
-    'ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT \'\'',
-    'ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT \'\''
+    { table: 'guide_pages', col: 'locked', sql: 'ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0' },
+    { table: 'guide_pages', col: 'needs_update', sql: 'ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0' },
+    { table: 'guide_pages', col: 'last_verified_at', sql: 'ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER' },
+    { table: 'guide_pages', col: 'last_verified_by', sql: 'ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT' },
+    { table: 'guide_pages', col: 'patch_version', sql: 'ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT \'\'' },
+    { table: 'guide_pages', col: 'created_by', sql: 'ALTER TABLE guide_pages ADD COLUMN created_by TEXT' },
+    { table: 'guide_pages', col: 'created_by_name', sql: 'ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT' },
+    { table: 'guide_pages', col: 'sort_order', sql: 'ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0' },
+    { table: 'guide_changes', col: 'new_content_blocks', sql: 'ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT' },
+    { table: 'guide_changes', col: 'reviewed_at', sql: 'ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER' },
+    { table: 'guide_changes', col: 'moderator_notes', sql: 'ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT' },
+    { table: 'guide_versions', col: 'snapshot_blocks', sql: 'ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT' },
+    { table: 'guide_versions', col: 'changed_by_id', sql: 'ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT \'\'' },
+    { table: 'guide_versions', col: 'game_version', sql: 'ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT \'\'' }
   ];
 
-  for (const sql of guideMigrations) {
-    try { db.exec(sql); } catch (e) {
-      if (!e.message.includes('duplicate column') && !e.message.includes('already exists')) {
-        console.error('[GuideSchemas] Migration error:', e.message);
+  for (const m of guideMigrations) {
+    if (!tableInfos[m.table].includes(m.col)) {
+      try { db.exec(m.sql); } catch (e) {
+        if (!e.message.includes('duplicate column') && !e.message.includes('already exists')) {
+          console.error('[GuideSchemas] Migration error:', e.message);
+        }
       }
     }
   }
