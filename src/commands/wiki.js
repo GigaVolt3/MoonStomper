@@ -1,7 +1,7 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, EmbedBuilder  } = _discordPkg;
 
-const WIKI_URL = 'https://moonstomper.wisp.uno/#wiki';
+const WIKI_URL = (process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno') + '/#wiki';
 
 export const data = new SlashCommandBuilder()
   .setName('wiki')

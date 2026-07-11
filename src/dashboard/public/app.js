@@ -234,28 +234,32 @@ function buildNav() {
 }
 
 window.addEventListener('popstate', (e) => {
-  if (e.state && e.state.pageId) {
-    if (e.state.pageId === 'wiki' && State.currentPage === 'wiki') {
-      return;
-    }
-    navigate(e.state.pageId, false);
-  } else if (window.location.hash) {
-    navigate(window.location.hash.substring(1), false);
+  const hashVal = window.location.hash.substring(1);
+  const targetPageId = (e.state && e.state.pageId) ? e.state.pageId : hashVal;
+  const targetBase = targetPageId.split('?')[0];
+
+  if (targetBase === 'wiki' && State.currentPage === 'wiki') {
+    // Wiki's own popstate listener (wikiPopState) will handle internal page changes
+    return;
   }
+  
+  navigate(targetPageId, false);
 });
 
 export async function navigate(pageId, pushState = true) {
+  const baseRoute = pageId.split('?')[0];
+
   // Update active state
-  document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === pageId));
-  State.currentPage = pageId;
+  document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.page === baseRoute));
+  State.currentPage = baseRoute;
   localStorage.setItem('moonstomper_page', pageId);
 
   if (pushState) {
-    history.pushState({ pageId }, '', '#' + pageId);
+    history.pushState({ pageId: baseRoute }, '', '#' + pageId);
   }
 
   // Set topbar title
-  const allItems = Object.values(NAV_CONFIG).flat().filter(i => i.id === pageId);
+  const allItems = Object.values(NAV_CONFIG).flat().filter(i => i.id === baseRoute);
   const label = allItems[0]?.label || 'Dashboard';
   $('topbar-title').textContent = label;
 
@@ -308,9 +312,10 @@ export async function navigate(pageId, pushState = true) {
     'wiki-admin':     renderWikiAdmin,
   };
 
-  const fn = routes[pageId];
+
+  const fn = routes[baseRoute];
   if (fn) {
-    if (pageId !== 'user-story') setLoading();
+    if (baseRoute !== 'user-story') setLoading();
     try {
       await fn();
     } catch(err) {

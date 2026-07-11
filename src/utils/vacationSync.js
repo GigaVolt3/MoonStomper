@@ -359,7 +359,7 @@ export async function setupGameTextChannel(guild) {
       new ButtonBuilder()
         .setLabel('🌐 Open Dashboard')
         .setStyle(ButtonStyle.Link)
-        .setURL('https://moonstomper.wisp.uno')
+        .setURL((process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno') + '/#user-game')
     ];
 
     const row = new ActionRowBuilder().addComponents(buttons);

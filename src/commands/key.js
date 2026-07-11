@@ -45,7 +45,7 @@ export async function execute(interaction) {
     new ButtonBuilder()
       .setLabel('🌐 Open Dashboard')
       .setStyle(ButtonStyle.Link)
-      .setURL('https://moonstomper.wisp.uno')
+      .setURL((process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno') + '/#user-keys')
   );
 
   return interaction.reply({
