@@ -136,7 +136,7 @@ export function stopSyncManager() {
 async function updatePinnedLeaderState(leaderRole) {
   if (!syncChannel) return;
   try {
-    const pins = await syncChannel.messages.fetchPinned().catch(() => new Map());
+    const pins = await syncChannel.messages.fetchPins().catch(() => new Map());
     const existingPin = Array.from(pins.values()).find(m => m.content.includes('CLUSTER_LEADER:'));
     const content = `CLUSTER_LEADER: ${leaderRole} (Updated: ${new Date().toISOString()})`;
     if (existingPin) {
