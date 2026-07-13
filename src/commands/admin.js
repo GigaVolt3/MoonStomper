@@ -432,6 +432,10 @@ export async function execute(interaction) {
 
 export async function renderAddProfileMessage(guild, adminId) {
   const { getProfile, saveProfile, hasProfile } = await import('../database/db.js');
+  
+  // Ensure we have all members cached
+  await guild.members.fetch().catch(() => null);
+  
   const allMembers = guild.members.cache;
   const unregistered = [];
 

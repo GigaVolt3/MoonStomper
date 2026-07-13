@@ -536,7 +536,14 @@ export function saveGuildConfig(guildId, configData) {
 
 export function hasDmBeenSent(userId) {
   initDb();
-  return _welcomeDmCache.has(userId);
+  if (_welcomeDmCache.has(userId)) return true;
+  
+  const stmt = db.prepare('SELECT 1 FROM welcome_dm_sent WHERE user_id = ?');
+  if (stmt.get(userId)) {
+    _welcomeDmCache.set(userId, Date.now());
+    return true;
+  }
+  return false;
 }
 
 export function markDmSent(userId) {
@@ -587,7 +594,18 @@ export function markMembersAsSentBulk(userIds) {
 
 export function getPendingDmUserIds(allMemberIds) {
   initDb();
-  return allMemberIds.filter(id => !_welcomeDmCache.has(id));
+  const pending = [];
+  const stmt = db.prepare('SELECT 1 FROM welcome_dm_sent WHERE user_id = ?');
+  for (const id of allMemberIds) {
+    if (!_welcomeDmCache.has(id)) {
+      if (stmt.get(id)) {
+        _welcomeDmCache.set(id, Date.now());
+      } else {
+        pending.push(id);
+      }
+    }
+  }
+  return pending;
 }
 
 // ── Synchronize Player Profiles & Paths ──────────────────────────────────────
