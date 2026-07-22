@@ -4329,7 +4329,7 @@ a:hover{background:#2ea043}
           }
 
           guildInfoCache[ev.guild_id] = {
-            name: name || 'MoonStep Server',
+            name: name || `Server (${ev.guild_id.slice(-6)})`,
             icon: icon
           };
         }
