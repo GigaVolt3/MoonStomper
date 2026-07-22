@@ -4307,7 +4307,7 @@ a:hover{background:#2ea043}
           }
 
           let name = g?.name;
-          let icon = g?.iconURL() || null;
+          let icon = g?.iconURL?.({ extension: 'png', size: 64 }) || g?.iconURL?.() || null;
 
           if (!name) {
             try {
@@ -4318,8 +4318,18 @@ a:hover{background:#2ea043}
             } catch (err) {}
           }
 
+          if (!name) {
+            try {
+              const confRow = db.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(ev.guild_id);
+              if (confRow && confRow.config_data) {
+                const parsed = JSON.parse(confRow.config_data);
+                if (parsed.guild_name) name = parsed.guild_name;
+              }
+            } catch (err) {}
+          }
+
           guildInfoCache[ev.guild_id] = {
-            name: name || `Server (${ev.guild_id})`,
+            name: name || 'MoonStep Server',
             icon: icon
           };
         }

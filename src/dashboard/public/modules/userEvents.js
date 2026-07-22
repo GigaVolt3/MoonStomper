@@ -124,13 +124,17 @@ function renderEventsList() {
       </span>`;
     }).join(' ');
 
+    const serverIconHtml = ev.guild_icon 
+      ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:18px; height:18px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;" />` 
+      : '🏰';
+
     card.innerHTML = `
       ${ev.banner_url ? `<div style="height:120px; background:url('${escHtml(ev.banner_url)}') center/cover no-repeat; border-bottom:1px solid var(--border,#333);"></div>` : ''}
       <div style="padding:18px; display:flex; flex-direction:column; flex:1; justify-content:space-between; gap:14px;">
         
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
-            <span style="font-size:0.82rem; font-weight:700; color:#5865F2; background:rgba(88,101,242,0.15); padding:3px 10px; border-radius:12px; border:1px solid rgba(88,101,242,0.3); display:inline-flex; align-items:center; gap:4px;">🏰 ${escHtml(ev.guild_name)}</span>
+            <span style="font-size:0.82rem; font-weight:700; color:#5865F2; background:rgba(88,101,242,0.15); padding:3px 10px; border-radius:12px; border:1px solid rgba(88,101,242,0.3); display:inline-flex; align-items:center; gap:6px;">${serverIconHtml} <span>${escHtml(ev.guild_name || 'MoonStep Server')}</span></span>
             ${statusBadge}
           </div>
 
@@ -190,6 +194,10 @@ function openRegistrationModal(ev) {
   const fields = ev.custom_fields || [];
   const myResponses = ev.my_responses || {};
 
+  const serverIconHtml = ev.guild_icon 
+    ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:20px; height:20px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;" />` 
+    : '🏰';
+
   const rolesHtml = roles.length > 0 ? roles.map((r, idx) => {
     const isSelected = myReg?.role_selected === r.name || (idx === 0 && !myReg);
     const isFull = r.is_full;
@@ -229,7 +237,11 @@ function openRegistrationModal(ev) {
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
       <div>
         <h2 style="font-size:1.3rem; font-weight:700; margin:0;">📝 Event Registration</h2>
-        <p style="font-size:0.9rem; color:var(--text-normal,#fff); margin-top:4px; font-weight:600;"><span style="color:#5865F2;">🏰 ${escHtml(ev.guild_name)}</span> &bull; ${escHtml(ev.title)}</p>
+        <p style="font-size:0.9rem; color:var(--text-normal,#fff); margin-top:4px; font-weight:600; display:flex; align-items:center; gap:6px;">
+          <span style="color:#5865F2; display:inline-flex; align-items:center; gap:6px;">${serverIconHtml} <span>${escHtml(ev.guild_name || 'MoonStep Server')}</span></span>
+          <span>&bull;</span>
+          <span>${escHtml(ev.title)}</span>
+        </p>
       </div>
       <button class="btn btn-sm btn-secondary" id="reg-close">✖</button>
     </div>
