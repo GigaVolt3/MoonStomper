@@ -255,9 +255,14 @@ export async function handleEventButton(interaction) {
     updateEvent(eventId, { status: 'cancelled' });
     await interaction.update({ content: '❌ Event creation cancelled.', embeds: [], components: [] });
   } else if (customId.startsWith('event_checkin_')) {
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({ ephemeral: true }).catch(() => null);
+    }
     const eventId = customId.slice('event_checkin_'.length);
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+    if (!event) {
+      return interaction.editReply({ content: '❌ Event not found.' }).catch(() => null);
+    }
 
     upsertParticipant({
       event_id: eventId,
@@ -269,7 +274,7 @@ export async function handleEventButton(interaction) {
     });
 
     await syncEventDiscordEmbed(interaction.client, eventId);
-    await interaction.reply({ content: `📍 **Checked in!** You are checked in for **${event.title}**.`, ephemeral: true });
+    await interaction.editReply({ content: `📍 **Checked in!** You are checked in for **${event.title}**.` }).catch(() => null);
   } else if (customId.startsWith('event_form_')) {
     const eventId = customId.slice('event_form_'.length);
     await openCustomFormModal(interaction, eventId);
@@ -331,9 +336,15 @@ export async function handleEventRoleSelect(interaction) {
             approval_status: 'approved'
           });
           await syncEventDiscordEmbed(interaction.client, eventId);
-          return interaction.reply({ content: `⏳ **${role_selected} is full!** You've been added to the waitlist for this role.`, ephemeral: true });
+          if (interaction.deferred || interaction.replied) {
+            return interaction.editReply({ content: `⏳ **${role_selected} is full!** You've been added to the waitlist for this role.` }).catch(() => null);
+          }
+          return interaction.reply({ content: `⏳ **${role_selected} is full!** You've been added to the waitlist for this role.`, ephemeral: true }).catch(() => null);
         }
-        return interaction.reply({ content: `❌ **${role_selected} is full!** No more slots available.`, ephemeral: true });
+        if (interaction.deferred || interaction.replied) {
+          return interaction.editReply({ content: `❌ **${role_selected} is full!** No more slots available.` }).catch(() => null);
+        }
+        return interaction.reply({ content: `❌ **${role_selected} is full!** No more slots available.`, ephemeral: true }).catch(() => null);
       }
     }
   }
@@ -343,8 +354,17 @@ export async function handleEventRoleSelect(interaction) {
 
 
 async function processSignup(interaction, eventId, statusChoice, roleSelected) {
+  if (!interaction.deferred && !interaction.replied) {
+    await interaction.deferReply({ ephemeral: true }).catch(() => null);
+  }
+
   const event = getEvent(eventId);
-  if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+  if (!event) {
+    if (interaction.deferred || interaction.replied) {
+      return interaction.editReply({ content: '❌ Event not found.' }).catch(() => null);
+    }
+    return interaction.reply({ content: '❌ Event not found.', ephemeral: true }).catch(() => null);
+  }
 
   const participants = getParticipants(eventId);
   const existing = participants.find(p => p.user_id === interaction.user.id);
@@ -359,7 +379,10 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected) {
         finalStatus = 'waitlist';
         approvalStatus = 'approved';
       } else {
-        return interaction.reply({ content: '❌ **Event full!** Registration has reached the maximum capacity limit.', ephemeral: true });
+        if (interaction.deferred || interaction.replied) {
+          return interaction.editReply({ content: '❌ **Event full!** Registration has reached the maximum capacity limit.' }).catch(() => null);
+        }
+        return interaction.reply({ content: '❌ **Event full!** Registration has reached the maximum capacity limit.', ephemeral: true }).catch(() => null);
       }
     }
   } else if (statusChoice === 'absent' && existing && existing.status === 'accepted') {
@@ -394,9 +417,15 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected) {
   if (finalStatus === 'waitlist') msg = '⏳ **Event capacity reached.** You have been added to the **Waitlist**!';
   else if (approvalStatus === 'pending') msg = '🛡️ **Sign-up submitted!** Your registration is pending host approval.';
 
-  await interaction.reply({ content: msg, ephemeral: true }).catch(async () => {
-    await interaction.followUp({ content: msg, ephemeral: true }).catch(() => null);
-  });
+  if (interaction.deferred || interaction.replied) {
+    await interaction.editReply({ content: msg }).catch(async () => {
+      await interaction.followUp({ content: msg, ephemeral: true }).catch(() => null);
+    });
+  } else {
+    await interaction.reply({ content: msg, ephemeral: true }).catch(async () => {
+      await interaction.followUp({ content: msg, ephemeral: true }).catch(() => null);
+    });
+  }
 }
 
 async function openCustomFormModal(interaction, eventId) {
