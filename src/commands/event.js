@@ -1,11 +1,12 @@
 import _discordPkg from 'discord.js';
-const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder  } = _discordPkg;
-import { createEvent, updateEvent } from '../database/eventsDb.js';
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder } = _discordPkg;
+import { createEvent, getEvent, upsertParticipant } from '../database/eventsDb.js';
+import { buildEventEmbed, buildEventComponents, syncEventDiscordEmbed } from '../services/eventSyncService.js';
 import crypto from 'crypto';
 
 export const data = new SlashCommandBuilder()
   .setName('event')
-  .setDescription('Manage events and signups')
+  .setDescription('Manage events, signups, and check-ins')
   .addSubcommand(subcommand =>
     subcommand
       .setName('create')
@@ -15,6 +16,16 @@ export const data = new SlashCommandBuilder()
     subcommand
       .setName('manage')
       .setDescription('Get a link to manage events via the Web Dashboard')
+  )
+  .addSubcommand(subcommand =>
+    subcommand
+      .setName('checkin')
+      .setDescription('Check in to an event')
+      .addStringOption(option =>
+        option.setName('event_id')
+          .setDescription('The ID of the event to check in for')
+          .setRequired(true)
+      )
   );
 
 export async function execute(interaction) {
@@ -27,33 +38,53 @@ export async function execute(interaction) {
   if (subcommand === 'manage') {
     const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
     return interaction.reply({ 
-      content: `Manage your events and templates here: ${dashboardUrl}/events`, 
+      content: `🌐 Manage your server events, custom registration fields, and templates here:\n**${dashboardUrl}/events**`, 
       ephemeral: true 
     });
   }
 
+  if (subcommand === 'checkin') {
+    const eventId = interaction.options.getString('event_id');
+    const event = getEvent(eventId);
+    if (!event || event.guild_id !== interaction.guild.id) {
+      return interaction.reply({ content: '❌ Event not found or not in this server.', ephemeral: true });
+    }
+
+    upsertParticipant({
+      event_id: eventId,
+      user_id: interaction.user.id,
+      username: interaction.user.displayName || interaction.user.username,
+      status: 'accepted',
+      approval_status: 'approved',
+      check_in_time: Date.now()
+    });
+
+    await syncEventDiscordEmbed(interaction.client, eventId);
+    return interaction.reply({ content: `✅ **Checked in!** You have successfully checked in for **${event.title}**.`, ephemeral: true });
+  }
+
   if (subcommand === 'create') {
-    // Initiate Event Wizard
     const eventId = crypto.randomUUID();
+    const startTime = Date.now() + 86400000;
     
-    // Create a draft event in DB
     createEvent({
       id: eventId,
       guild_id: interaction.guild.id,
       channel_id: interaction.channel.id,
       title: 'New Event',
       description: 'No description provided.',
-      timestamp: Date.now() + 86400000, // +1 day default
+      timestamp: startTime,
+      start_time: startTime,
       leader_id: interaction.user.id,
       status: 'draft'
     });
 
     const embed = new EmbedBuilder()
       .setTitle('Event Creation Wizard')
-      .setDescription('Select an option from the menu below to configure your event. Click **Publish** when done.')
+      .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
       .addFields(
         { name: 'Title', value: 'New Event', inline: true },
-        { name: 'Date & Time', value: `<t:${Math.floor((Date.now() + 86400000)/1000)}:F>`, inline: true },
+        { name: 'Date & Time', value: `<t:${Math.floor(startTime / 1000)}:F>`, inline: true },
         { name: 'Description', value: 'No description provided.' }
       )
       .setColor('#0099ff');
@@ -64,7 +95,9 @@ export async function execute(interaction) {
       .addOptions([
         { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
         { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
-        { label: 'Date & Time', description: 'Set when the event occurs', value: 'time', emoji: '⏰' },
+        { label: 'Date & Time', description: 'Set start date and time', value: 'time', emoji: '⏰' },
+        { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
+        { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
         { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
       ]);
 

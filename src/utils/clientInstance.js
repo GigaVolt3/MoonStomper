@@ -8,6 +8,10 @@ export function getClient() {
   return client;
 }
 
+export function getClientInstance() {
+  return client;
+}
+
 export async function logSecurityAlert(message) {
   console.warn(`[Security Alert] ${message}`);
   if (!client) {

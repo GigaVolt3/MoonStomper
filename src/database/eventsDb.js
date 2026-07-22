@@ -2,28 +2,52 @@ import { db } from './memoryDb.js';
 
 export function createEvent(eventData) {
   const stmt = db.prepare(`
-    INSERT INTO events (id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO events (
+      id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
+      banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
+      auto_role_id, auto_channel_type, custom_messages_json, embed_color
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     eventData.id,
     eventData.guild_id,
-    eventData.channel_id,
+    eventData.channel_id || '',
     eventData.message_id || null,
     eventData.title,
     eventData.description || '',
-    eventData.timestamp,
+    eventData.timestamp || Date.now(),
     eventData.template_id || null,
     eventData.leader_id,
-    eventData.status || 'active',
-    Date.now()
+    eventData.status || 'published',
+    Date.now(),
+    eventData.banner_url || null,
+    eventData.start_time || eventData.timestamp || Date.now(),
+    eventData.end_time || null,
+    eventData.reg_open_time || null,
+    eventData.reg_close_time || null,
+    eventData.max_participants || 0,
+    eventData.allow_waitlist !== undefined ? (eventData.allow_waitlist ? 1 : 0) : 1,
+    eventData.require_approval !== undefined ? (eventData.require_approval ? 1 : 0) : 0,
+    eventData.auto_role_id || null,
+    eventData.auto_channel_type || 'none',
+    typeof eventData.custom_messages_json === 'object' ? JSON.stringify(eventData.custom_messages_json) : (eventData.custom_messages_json || null),
+    eventData.embed_color || '#5865F2'
   );
 }
 
 export function updateEvent(eventId, updates) {
   const keys = Object.keys(updates);
   if (keys.length === 0) return;
-  const setClauses = keys.map(k => `${k} = ?`).join(', ');
+
+  const validKeys = keys.map(k => {
+    if (k === 'custom_messages_json' && typeof updates[k] === 'object') {
+      updates[k] = JSON.stringify(updates[k]);
+    }
+    return `${k} = ?`;
+  });
+
+  const setClauses = validKeys.join(', ');
   const values = Object.values(updates);
   values.push(eventId);
   
@@ -33,16 +57,31 @@ export function updateEvent(eventId, updates) {
 
 export function getEvent(eventId) {
   const stmt = db.prepare(`SELECT * FROM events WHERE id = ?`);
-  return stmt.get(eventId);
+  const row = stmt.get(eventId);
+  if (!row) return null;
+  if (row.custom_messages_json) {
+    try { row.custom_messages = JSON.parse(row.custom_messages_json); } catch (_) { row.custom_messages = {}; }
+  }
+  return row;
 }
 
 export function getEventsForGuild(guildId) {
   const stmt = db.prepare(`SELECT * FROM events WHERE guild_id = ? ORDER BY timestamp ASC`);
-  return stmt.all(guildId);
+  const rows = stmt.all(guildId);
+  return rows.map(r => {
+    if (r.custom_messages_json) {
+      try { r.custom_messages = JSON.parse(r.custom_messages_json); } catch (_) { r.custom_messages = {}; }
+    }
+    return r;
+  });
 }
 
 export function deleteEvent(eventId) {
   db.transaction(() => {
+    db.prepare(`DELETE FROM event_form_responses WHERE event_id = ?`).run(eventId);
+    db.prepare(`DELETE FROM event_custom_fields WHERE event_id = ?`).run(eventId);
+    db.prepare(`DELETE FROM event_teams WHERE event_id = ?`).run(eventId);
+    db.prepare(`DELETE FROM event_reminders WHERE event_id = ?`).run(eventId);
     db.prepare(`DELETE FROM event_participants WHERE event_id = ?`).run(eventId);
     db.prepare(`DELETE FROM events WHERE id = ?`).run(eventId);
   })();
@@ -50,13 +89,16 @@ export function deleteEvent(eventId) {
 
 export function upsertParticipant(participantData) {
   const stmt = db.prepare(`
-    INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET 
       status = excluded.status,
       role_selected = excluded.role_selected,
       timestamp = excluded.timestamp,
-      username = excluded.username
+      username = excluded.username,
+      approval_status = excluded.approval_status,
+      check_in_time = COALESCE(excluded.check_in_time, event_participants.check_in_time),
+      team_id = excluded.team_id
   `);
   stmt.run(
     `${participantData.event_id}_${participantData.user_id}`,
@@ -65,7 +107,10 @@ export function upsertParticipant(participantData) {
     participantData.username,
     participantData.status,
     participantData.role_selected || null,
-    Date.now()
+    Date.now(),
+    participantData.approval_status || 'approved',
+    participantData.check_in_time || null,
+    participantData.team_id || null
   );
 }
 
@@ -79,6 +124,182 @@ export function removeParticipant(eventId, userId) {
   const stmt = db.prepare(`DELETE FROM event_participants WHERE id = ?`);
   stmt.run(id);
 }
+
+export function updateParticipantApproval(eventId, userId, approvalStatus, checkInTime = null) {
+  const id = `${eventId}_${userId}`;
+  if (checkInTime !== null) {
+    const stmt = db.prepare(`UPDATE event_participants SET approval_status = ?, check_in_time = ? WHERE id = ?`);
+    stmt.run(approvalStatus, checkInTime, id);
+  } else {
+    const stmt = db.prepare(`UPDATE event_participants SET approval_status = ? WHERE id = ?`);
+    stmt.run(approvalStatus, id);
+  }
+}
+
+export function promoteFromWaitlist(eventId) {
+  return db.transaction(() => {
+    const nextWaitlisted = db.prepare(`
+      SELECT * FROM event_participants 
+      WHERE event_id = ? AND status = 'waitlist' 
+      ORDER BY timestamp ASC LIMIT 1
+    `).get(eventId);
+
+    if (nextWaitlisted) {
+      db.prepare(`
+        UPDATE event_participants 
+        SET status = 'accepted', approval_status = 'approved', timestamp = ? 
+        WHERE id = ?
+      `).run(Date.now(), nextWaitlisted.id);
+      return nextWaitlisted;
+    }
+    return null;
+  })();
+}
+
+// ── Dynamic Custom Fields ───────────────────────────────────────────────────
+
+export function saveCustomField(fieldData) {
+  const stmt = db.prepare(`
+    INSERT INTO event_custom_fields (id, event_id, field_key, label, field_type, options_json, required, validation_rules_json, order_index)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      field_key = excluded.field_key,
+      label = excluded.label,
+      field_type = excluded.field_type,
+      options_json = excluded.options_json,
+      required = excluded.required,
+      validation_rules_json = excluded.validation_rules_json,
+      order_index = excluded.order_index
+  `);
+  stmt.run(
+    fieldData.id,
+    fieldData.event_id,
+    fieldData.field_key,
+    fieldData.label,
+    fieldData.field_type,
+    typeof fieldData.options === 'object' ? JSON.stringify(fieldData.options) : (fieldData.options_json || null),
+    fieldData.required ? 1 : 0,
+    typeof fieldData.validation_rules === 'object' ? JSON.stringify(fieldData.validation_rules) : (fieldData.validation_rules_json || null),
+    fieldData.order_index || 0
+  );
+}
+
+export function getCustomFields(eventId) {
+  const stmt = db.prepare(`SELECT * FROM event_custom_fields WHERE event_id = ? ORDER BY order_index ASC`);
+  const rows = stmt.all(eventId);
+  return rows.map(r => ({
+    ...r,
+    options: r.options_json ? JSON.parse(r.options_json) : [],
+    validation_rules: r.validation_rules_json ? JSON.parse(r.validation_rules_json) : {}
+  }));
+}
+
+export function saveCustomFieldsBatch(eventId, fieldsArr) {
+  db.transaction(() => {
+    db.prepare(`DELETE FROM event_custom_fields WHERE event_id = ?`).run(eventId);
+    for (let i = 0; i < fieldsArr.length; i++) {
+      const f = fieldsArr[i];
+      saveCustomField({
+        id: f.id || `${eventId}_field_${i}`,
+        event_id: eventId,
+        field_key: f.field_key || `field_${i}`,
+        label: f.label || `Field ${i+1}`,
+        field_type: f.field_type || 'text',
+        options: f.options || [],
+        required: f.required ? 1 : 0,
+        validation_rules: f.validation_rules || {},
+        order_index: i
+      });
+    }
+  })();
+}
+
+export function deleteCustomField(fieldId) {
+  db.prepare(`DELETE FROM event_custom_fields WHERE id = ?`).run(fieldId);
+}
+
+// ── Form Responses ─────────────────────────────────────────────────────────
+
+export function saveFormResponse(responseData) {
+  const id = `${responseData.event_id}_${responseData.user_id}_${responseData.field_id}`;
+  const stmt = db.prepare(`
+    INSERT INTO event_form_responses (id, event_id, user_id, field_id, response_value, timestamp)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      response_value = excluded.response_value,
+      timestamp = excluded.timestamp
+  `);
+  stmt.run(
+    id,
+    responseData.event_id,
+    responseData.user_id,
+    responseData.field_id,
+    String(responseData.response_value || ''),
+    Date.now()
+  );
+}
+
+export function getFormResponses(eventId) {
+  const stmt = db.prepare(`SELECT * FROM event_form_responses WHERE event_id = ?`);
+  return stmt.all(eventId);
+}
+
+export function getFormResponsesForUser(eventId, userId) {
+  const stmt = db.prepare(`SELECT * FROM event_form_responses WHERE event_id = ? AND user_id = ?`);
+  return stmt.all(eventId, userId);
+}
+
+// ── Teams ──────────────────────────────────────────────────────────────────
+
+export function saveTeam(teamData) {
+  const stmt = db.prepare(`
+    INSERT INTO event_teams (id, event_id, team_name, captain_id, created_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      team_name = excluded.team_name,
+      captain_id = excluded.captain_id
+  `);
+  stmt.run(
+    teamData.id,
+    teamData.event_id,
+    teamData.team_name,
+    teamData.captain_id,
+    Date.now()
+  );
+}
+
+export function getTeams(eventId) {
+  const stmt = db.prepare(`SELECT * FROM event_teams WHERE event_id = ? ORDER BY created_at ASC`);
+  return stmt.all(eventId);
+}
+
+// ── Reminders ──────────────────────────────────────────────────────────────
+
+export function saveReminder(reminderData) {
+  const stmt = db.prepare(`
+    INSERT INTO event_reminders (id, event_id, remind_at, target_role_id, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  stmt.run(
+    reminderData.id,
+    reminderData.event_id,
+    reminderData.remind_at,
+    reminderData.target_role_id || null,
+    'pending',
+    Date.now()
+  );
+}
+
+export function getPendingReminders() {
+  const stmt = db.prepare(`SELECT * FROM event_reminders WHERE status = 'pending' AND remind_at <= ?`);
+  return stmt.all(Date.now());
+}
+
+export function markReminderSent(reminderId) {
+  db.prepare(`UPDATE event_reminders SET status = 'sent' WHERE id = ?`).run(reminderId);
+}
+
+// ── Templates & Guild Settings ──────────────────────────────────────────────
 
 export function saveTemplate(templateData) {
   const stmt = db.prepare(`

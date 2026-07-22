@@ -35,6 +35,7 @@ import { eventBus, Events } from '../services/eventBus.js';
 import { db as memoryDb, addContributedKey, deleteKey, updateKeyStatus } from '../database/memoryDb.js';
 import { getDbMode, setDbMode, syncDatabases, isStandaloneTursoMode, getMemoryClient, getGameClient, invalidateTursoCache } from '../database/turso.js';
 import { logger } from '../utils/logger.js';
+import { getClientInstance } from '../utils/clientInstance.js';
 
 let gameDb = null;
 try {
@@ -4232,11 +4233,76 @@ a:hover{background:#2ea043}
   });
 
   // --- Event System API Routes ---
+  app.get('/api/guild/:guildId/channels-and-roles', requireGuildAccess, async (req, res) => {
+    try {
+      const { getClientInstance } = await import('../utils/clientInstance.js');
+      const botClient = getClientInstance() || clientInstance;
+
+      // 1. Try Discord Client instance if active & non-dummy
+      if (botClient && !botClient.isDummy && botClient.guilds) {
+        const guild = await botClient.guilds.fetch(req.params.guildId).catch(() => null);
+        if (guild) {
+          const fetchedChannels = await guild.channels.fetch().catch(() => null);
+          const channelsList = fetchedChannels ? Array.from(fetchedChannels.values()) : Array.from(guild.channels.cache.values());
+          const channels = channelsList
+            .filter(c => c && (typeof c.isTextBased === 'function' ? c.isTextBased() : c.isTextBased) && !(typeof c.isThread === 'function' ? c.isThread() : c.isThread))
+            .map(c => ({ id: c.id, name: c.name }));
+
+          const fetchedRoles = await guild.roles.fetch().catch(() => null);
+          const rolesList = fetchedRoles ? Array.from(fetchedRoles.values()) : Array.from(guild.roles.cache.values());
+          const roles = rolesList
+            .filter(r => r && r.name !== '@everyone')
+            .map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
+
+          return res.json({ channels, roles });
+        }
+      }
+
+      // 2. Fallback to Discord REST API using bot token
+      if (process.env.DISCORD_TOKEN) {
+        const { REST, Routes } = await import('discord.js');
+        const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+
+        const channelsData = await rest.get(Routes.guildChannels(req.params.guildId)).catch(() => []);
+        const rolesData = await rest.get(Routes.guildRoles(req.params.guildId)).catch(() => []);
+
+        const channels = (channelsData || [])
+          .filter(c => [0, 5].includes(c.type)) // 0: GUILD_TEXT, 5: GUILD_ANNOUNCEMENT
+          .map(c => ({ id: c.id, name: c.name }));
+
+        const roles = (rolesData || [])
+          .filter(r => r && r.name !== '@everyone')
+          .map(r => ({ id: r.id, name: r.name, color: r.color ? `#${r.color.toString(16).padStart(6, '0')}` : '#99AAB5' }));
+
+        return res.json({ channels, roles });
+      }
+
+      res.json({ channels: [], roles: [] });
+    } catch (e) {
+      console.error('❌ Error fetching channels and roles:', e);
+      res.status(500).json({ error: 'Failed to fetch channels and roles' });
+    }
+  });
+
   app.get('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
-      const { getEventsForGuild } = await import('../database/eventsDb.js');
+      const { getEventsForGuild, getParticipants, getCustomFields } = await import('../database/eventsDb.js');
       const events = getEventsForGuild(req.params.guildId);
-      res.json(events);
+      const enriched = events.map(ev => {
+        const participants = getParticipants(ev.id);
+        const customFields = getCustomFields(ev.id);
+        const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+        const waitlist = participants.filter(p => p.status === 'waitlist').length;
+        const pending = participants.filter(p => (p.approval_status || 'approved') === 'pending').length;
+        return {
+          ...ev,
+          participant_count: accepted,
+          waitlist_count: waitlist,
+          pending_count: pending,
+          custom_fields_count: customFields.length
+        };
+      });
+      res.json(enriched);
     } catch (e) {
       res.status(500).json({ error: 'Failed to fetch events' });
     }
@@ -4244,36 +4310,283 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
     try {
-      const { getEvent, getParticipants } = await import('../database/eventsDb.js');
+      const { getEvent, getParticipants, getCustomFields, getFormResponses, getTeams } = await import('../database/eventsDb.js');
+      const { getEventRoles } = await import('../database/eventRolesDb.js');
       const event = getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
       const participants = getParticipants(req.params.eventId);
-      res.json({ event, participants });
+      const customFields = getCustomFields(req.params.eventId);
+      const formResponses = getFormResponses(req.params.eventId);
+      const teams = getTeams(req.params.eventId);
+      const eventRoles = getEventRoles(req.params.eventId);
+
+      res.json({ event, participants, customFields, formResponses, teams, eventRoles });
     } catch (e) {
-      res.status(500).json({ error: 'Failed to fetch event' });
+      res.status(500).json({ error: 'Failed to fetch event details' });
     }
   });
 
+  // ── Guild Role Library CRUD ────────────────────────────────────────────────
+  app.get('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
+    try {
+      const { getGuildRoles } = await import('../database/eventRolesDb.js');
+      res.json(getGuildRoles(req.params.guildId));
+    } catch (e) { res.status(500).json({ error: 'Failed to fetch guild roles' }); }
+  });
+
+  app.post('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
+    try {
+      const { saveGuildRole } = await import('../database/eventRolesDb.js');
+      const { randomUUID } = await import('crypto');
+      const id = randomUUID();
+      saveGuildRole({ id, guild_id: req.params.guildId, name: req.body.name, emoji: req.body.emoji || null, color: req.body.color || null });
+      res.json({ success: true, id });
+    } catch (e) { res.status(500).json({ error: 'Failed to save guild role' }); }
+  });
+
+  app.delete('/api/guild/:guildId/event-guild-roles/:roleId', requireGuildAccess, async (req, res) => {
+    try {
+      const { deleteGuildRole } = await import('../database/eventRolesDb.js');
+      deleteGuildRole(req.params.roleId);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: 'Failed to delete guild role' }); }
+  });
+
+  // ── Per-Event Roles CRUD ───────────────────────────────────────────────────
+  app.get('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
+    try {
+      const { getEventRoles } = await import('../database/eventRolesDb.js');
+      res.json(getEventRoles(req.params.eventId));
+    } catch (e) { res.status(500).json({ error: 'Failed to fetch event roles' }); }
+  });
+
+  app.put('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
+    try {
+      const { saveEventRolesBatch } = await import('../database/eventRolesDb.js');
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      saveEventRolesBatch(req.params.eventId, req.body.roles || []);
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      res.json({ success: true });
+    } catch (e) {
+      console.error('❌ Error saving event roles:', e);
+      res.status(500).json({ error: 'Failed to save event roles' });
+    }
+  });
+
+
   app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
-      const { createEvent } = await import('../database/eventsDb.js');
+      const { createEvent, saveCustomFieldsBatch } = await import('../database/eventsDb.js');
+      const { syncEventDiscordEmbed, handleAutoChannelCreation } = await import('../services/eventSyncService.js');
       const { randomUUID } = await import('crypto');
       const eventId = randomUUID();
+
+      const startTime = req.body.start_time ? new Date(req.body.start_time).getTime() : (req.body.timestamp || Date.now() + 86400000);
+      const endTime = req.body.end_time ? new Date(req.body.end_time).getTime() : null;
+      const regOpen = req.body.reg_open_time ? new Date(req.body.reg_open_time).getTime() : null;
+      const regClose = req.body.reg_close_time ? new Date(req.body.reg_close_time).getTime() : null;
+
       const eventData = {
         id: eventId,
         guild_id: req.params.guildId,
         channel_id: req.body.channel_id || '',
         title: req.body.title || 'New Event',
         description: req.body.description || '',
-        timestamp: req.body.timestamp || Date.now(),
+        timestamp: startTime,
+        start_time: startTime,
+        end_time: endTime,
+        reg_open_time: regOpen,
+        reg_close_time: regClose,
+        max_participants: parseInt(req.body.max_participants || 0, 10),
+        allow_waitlist: req.body.allow_waitlist !== false,
+        require_approval: Boolean(req.body.require_approval),
+        auto_role_id: req.body.auto_role_id || null,
+        auto_channel_type: req.body.auto_channel_type || 'none',
         template_id: req.body.template_id || null,
+        banner_url: req.body.banner_url || null,
+        embed_color: req.body.embed_color || '#5865F2',
         leader_id: req.user.userId,
         status: 'published'
       };
+
       createEvent(eventData);
+
+      if (Array.isArray(req.body.custom_fields) && req.body.custom_fields.length > 0) {
+        saveCustomFieldsBatch(eventId, req.body.custom_fields);
+      }
+
+      if (eventData.channel_id) {
+        const botClient = getClientInstance() || clientInstance;
+        await syncEventDiscordEmbed(botClient, eventId);
+        await handleAutoChannelCreation(botClient, eventData);
+      }
+
       res.json({ success: true, id: eventId });
     } catch (e) {
+      console.error('❌ Error in POST /api/guild/:guildId/events:', e);
       res.status(500).json({ error: 'Failed to create event' });
+    }
+  });
+
+  app.put('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
+    try {
+      const { updateEvent, saveCustomFieldsBatch } = await import('../database/eventsDb.js');
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+
+      const updates = {};
+      if (req.body.title !== undefined) updates.title = req.body.title;
+      if (req.body.description !== undefined) updates.description = req.body.description;
+      if (req.body.channel_id !== undefined) updates.channel_id = req.body.channel_id;
+      if (req.body.banner_url !== undefined) updates.banner_url = req.body.banner_url;
+      if (req.body.embed_color !== undefined) updates.embed_color = req.body.embed_color;
+      if (req.body.max_participants !== undefined) updates.max_participants = parseInt(req.body.max_participants, 10);
+      if (req.body.allow_waitlist !== undefined) updates.allow_waitlist = req.body.allow_waitlist ? 1 : 0;
+      if (req.body.require_approval !== undefined) updates.require_approval = req.body.require_approval ? 1 : 0;
+      if (req.body.auto_role_id !== undefined) updates.auto_role_id = req.body.auto_role_id;
+      if (req.body.auto_channel_type !== undefined) updates.auto_channel_type = req.body.auto_channel_type;
+      if (req.body.status !== undefined) updates.status = req.body.status;
+
+      if (req.body.start_time) {
+        const st = new Date(req.body.start_time).getTime();
+        if (!isNaN(st)) { updates.start_time = st; updates.timestamp = st; }
+      }
+      if (req.body.end_time) {
+        const et = new Date(req.body.end_time).getTime();
+        if (!isNaN(et)) updates.end_time = et;
+      }
+
+      updateEvent(req.params.eventId, updates);
+
+      if (Array.isArray(req.body.custom_fields)) {
+        saveCustomFieldsBatch(req.params.eventId, req.body.custom_fields);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
+
+      res.json({ success: true });
+    } catch (e) {
+      console.error('❌ Error in PUT /api/guild/:guildId/events/:eventId:', e);
+      res.status(500).json({ error: 'Failed to update event' });
+    }
+  });
+
+  app.delete('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
+    try {
+      const { deleteEvent, getEvent } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (event && event.channel_id && event.message_id) {
+        const botClient = getClientInstance() || clientInstance;
+        if (botClient && !botClient.isDummy) {
+          const ch = await botClient.channels.fetch(event.channel_id).catch(() => null);
+          if (ch) {
+            const msg = await ch.messages.fetch(event.message_id).catch(() => null);
+            if (msg) await msg.delete().catch(() => null);
+          }
+        }
+      }
+
+      deleteEvent(req.params.eventId);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to delete event' });
+    }
+  });
+
+  app.put('/api/guild/:guildId/events/:eventId/participants/:userId', requireGuildAccess, async (req, res) => {
+    try {
+      const { updateParticipantApproval, upsertParticipant } = await import('../database/eventsDb.js');
+      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      const { eventId, userId } = req.params;
+
+      if (req.body.approval_status) {
+        updateParticipantApproval(eventId, userId, req.body.approval_status, req.body.check_in_time || null);
+      } else if (req.body.status) {
+        upsertParticipant({
+          event_id: eventId,
+          user_id: userId,
+          username: req.body.username || 'User',
+          status: req.body.status,
+          approval_status: req.body.approval_status || 'approved',
+          check_in_time: req.body.check_in_time || null
+        });
+      }
+
+      if (req.body.auto_role_id) {
+        const add = req.body.approval_status === 'approved' || req.body.status === 'accepted';
+        handleAutoRoleAssignment(req.params.guildId, userId, req.body.auto_role_id, add);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, eventId);
+
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to update participant' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/events/:eventId/export', requireGuildAccess, async (req, res) => {
+    try {
+      const { getEvent, getParticipants, getCustomFields, getFormResponses } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).send('Event not found');
+
+      const participants = getParticipants(req.params.eventId);
+      const customFields = getCustomFields(req.params.eventId);
+      const responses = getFormResponses(req.params.eventId);
+
+      const fieldMap = {};
+      for (const r of responses) {
+        if (!fieldMap[r.user_id]) fieldMap[r.user_id] = {};
+        fieldMap[r.user_id][r.field_id] = r.response_value;
+      }
+
+      const format = req.query.format === 'json' ? 'json' : 'csv';
+
+      if (format === 'json') {
+        const exportData = participants.map(p => ({
+          user_id: p.user_id,
+          username: p.username,
+          status: p.status,
+          role_selected: p.role_selected || '',
+          approval_status: p.approval_status || 'approved',
+          checked_in: Boolean(p.check_in_time),
+          signup_time: new Date(p.timestamp).toISOString(),
+          custom_responses: customFields.reduce((acc, f) => {
+            acc[f.label] = fieldMap[p.user_id]?.[f.id] || '';
+            return acc;
+          }, {})
+        }));
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Content-Disposition', `attachment; filename="event_${event.id}_roster.json"`);
+        return res.send(JSON.stringify(exportData, null, 2));
+      }
+
+      // CSV Export
+      const headers = ['User ID', 'Username', 'Status', 'Role Selected', 'Approval Status', 'Checked In', 'Signup Time', ...customFields.map(f => f.label)];
+      const csvRows = [headers.join(',')];
+
+      for (const p of participants) {
+        const row = [
+          `"${p.user_id}"`,
+          `"${(p.username || '').replace(/"/g, '""')}"`,
+          `"${p.status}"`,
+          `"${(p.role_selected || '').replace(/"/g, '""')}"`,
+          `"${p.approval_status || 'approved'}"`,
+          `"${p.check_in_time ? 'Yes' : 'No'}"`,
+          `"${new Date(p.timestamp).toLocaleString()}"`,
+          ...customFields.map(f => `"${(fieldMap[p.user_id]?.[f.id] || '').replace(/"/g, '""')}"`)
+        ];
+        csvRows.push(row.join(','));
+      }
+
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="event_${event.id}_roster.csv"`);
+      res.send(csvRows.join('\n'));
+    } catch (e) {
+      res.status(500).send('Failed to generate export');
     }
   });
 
@@ -4303,6 +4616,35 @@ a:hover{background:#2ea043}
       res.json({ success: true, id: templateData.id });
     } catch (e) {
       res.status(500).json({ error: 'Failed to save template' });
+    }
+  });
+
+  app.put('/api/guild/:guildId/event-templates/:templateId', requireGuildAccess, async (req, res) => {
+    try {
+      const { getTemplate, saveTemplate } = await import('../database/eventsDb.js');
+      const existing = getTemplate(req.params.templateId);
+      if (!existing) return res.status(404).json({ error: 'Template not found' });
+      saveTemplate({
+        id: req.params.templateId,
+        guild_id: req.params.guildId,
+        name: req.body.name || existing.name,
+        roles: req.body.roles !== undefined ? req.body.roles : existing.roles,
+        layout_config: req.body.layout_config || existing.layout_config || {},
+        created_by: existing.created_by || req.user.userId
+      });
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to update template' });
+    }
+  });
+
+  app.delete('/api/guild/:guildId/event-templates/:templateId', requireGuildAccess, async (req, res) => {
+    try {
+      const { db } = await import('../database/memoryDb.js');
+      db.prepare(`DELETE FROM event_templates WHERE id = ? AND guild_id = ?`).run(req.params.templateId, req.params.guildId);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to delete template' });
     }
   });
 

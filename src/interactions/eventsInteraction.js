@@ -1,9 +1,16 @@
 import _discordPkg from 'discord.js';
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder  } = _discordPkg;
-import { getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate } from '../database/eventsDb.js';
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder } = _discordPkg;
+import { 
+  getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate, 
+  getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist 
+} from '../database/eventsDb.js';
+import { getEventRoles } from '../database/eventRolesDb.js';
+import { 
+  buildEventEmbed, buildEventComponents, syncEventDiscordEmbed, 
+  handleAutoRoleAssignment, handleAutoChannelCreation 
+} from '../services/eventSyncService.js';
 
 export async function handleEventWizardSelect(interaction) {
-  // customId: event_wizard_<uuid>
   const eventId = interaction.customId.slice('event_wizard_'.length);
   const selected = interaction.values[0];
 
@@ -13,71 +20,48 @@ export async function handleEventWizardSelect(interaction) {
   }
 
   if (selected === 'title') {
-    const modal = new ModalBuilder()
-      .setCustomId(`event_modal_title_${eventId}`)
-      .setTitle('Edit Event Title');
-    
-    const input = new TextInputBuilder()
-      .setCustomId('title_input')
-      .setLabel('Title')
-      .setStyle(TextInputStyle.Short)
-      .setValue(event.title || '')
-      .setRequired(true);
-
+    const modal = new ModalBuilder().setCustomId(`event_modal_title_${eventId}`).setTitle('Edit Event Title');
+    const input = new TextInputBuilder().setCustomId('title_input').setLabel('Title').setStyle(TextInputStyle.Short).setValue(event.title || '').setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   } else if (selected === 'description') {
-    const modal = new ModalBuilder()
-      .setCustomId(`event_modal_desc_${eventId}`)
-      .setTitle('Edit Event Description');
-    
-    const input = new TextInputBuilder()
-      .setCustomId('desc_input')
-      .setLabel('Description')
-      .setStyle(TextInputStyle.Paragraph)
-      .setValue(event.description || '')
-      .setRequired(true);
-
+    const modal = new ModalBuilder().setCustomId(`event_modal_desc_${eventId}`).setTitle('Edit Event Description');
+    const input = new TextInputBuilder().setCustomId('desc_input').setLabel('Description').setStyle(TextInputStyle.Paragraph).setValue(event.description || '').setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   } else if (selected === 'time') {
-    const modal = new ModalBuilder()
-      .setCustomId(`event_modal_time_${eventId}`)
-      .setTitle('Edit Event Date & Time');
-    
-    const input = new TextInputBuilder()
-      .setCustomId('time_input')
-      .setLabel('Date & Time (YYYY-MM-DD HH:MM)')
-      .setPlaceholder('e.g. 2026-07-10 18:00')
-      .setStyle(TextInputStyle.Short)
-      .setRequired(true);
-
+    const modal = new ModalBuilder().setCustomId(`event_modal_time_${eventId}`).setTitle('Edit Event Start Time');
+    const input = new TextInputBuilder().setCustomId('time_input').setLabel('Start Time (YYYY-MM-DD HH:MM)').setPlaceholder('e.g. 2026-07-25 18:00').setStyle(TextInputStyle.Short).setRequired(true);
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    await interaction.showModal(modal);
+  } else if (selected === 'banner') {
+    const modal = new ModalBuilder().setCustomId(`event_modal_banner_${eventId}`).setTitle('Set Banner Image URL');
+    const input = new TextInputBuilder().setCustomId('banner_input').setLabel('Banner Image URL (HTTP/HTTPS)').setPlaceholder('https://example.com/banner.png').setStyle(TextInputStyle.Short).setRequired(false);
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    await interaction.showModal(modal);
+  } else if (selected === 'capacity') {
+    const modal = new ModalBuilder().setCustomId(`event_modal_capacity_${eventId}`).setTitle('Set Max Capacity');
+    const input = new TextInputBuilder().setCustomId('capacity_input').setLabel('Max Participants (0 for Unlimited)').setPlaceholder('e.g. 20').setStyle(TextInputStyle.Short).setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   } else if (selected === 'roles') {
-    const modal = new ModalBuilder()
-      .setCustomId(`event_modal_roles_${eventId}`)
-      .setTitle('Define Custom Roles');
-    
-    const input = new TextInputBuilder()
-      .setCustomId('roles_input')
-      .setLabel('Roles (comma separated)')
-      .setPlaceholder('e.g. Tank, Healer, Ranged DPS, Melee DPS')
-      .setStyle(TextInputStyle.Short)
-      .setRequired(true);
-
+    const modal = new ModalBuilder().setCustomId(`event_modal_roles_${eventId}`).setTitle('Define Custom Sign-Up Roles');
+    const input = new TextInputBuilder().setCustomId('roles_input').setLabel('Roles (comma separated)').setPlaceholder('e.g. Tank, Healer, Ranged DPS, Melee DPS').setStyle(TextInputStyle.Short).setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   }
 }
 
 export async function handleEventModal(interaction) {
-  // customId format: event_modal_<type>_<uuid>
-  // e.g. event_modal_title_550e8400-e29b-41d4-a716-446655440000
-  const withoutPrefix = interaction.customId.slice('event_modal_'.length); // 'title_<uuid>'
+  const withoutPrefix = interaction.customId.slice('event_modal_'.length);
   const firstUnderscoreIdx = withoutPrefix.indexOf('_');
-  const type = withoutPrefix.slice(0, firstUnderscoreIdx);    // 'title' | 'desc' | 'time'
-  const eventId = withoutPrefix.slice(firstUnderscoreIdx + 1); // full UUID
+  const type = withoutPrefix.slice(0, firstUnderscoreIdx);
+  const eventId = withoutPrefix.slice(firstUnderscoreIdx + 1);
+
+  // Check if this is a custom registration form submission
+  if (type === 'customform') {
+    return handleCustomFormSubmission(interaction, eventId);
+  }
 
   const event = getEvent(eventId);
   if (!event || event.leader_id !== interaction.user.id) {
@@ -91,11 +75,16 @@ export async function handleEventModal(interaction) {
     updates.description = interaction.fields.getTextInputValue('desc_input');
   } else if (type === 'time') {
     const timeInput = interaction.fields.getTextInputValue('time_input');
-    // basic parsing
     const parsed = new Date(timeInput);
     if (!isNaN(parsed.getTime())) {
       updates.timestamp = parsed.getTime();
+      updates.start_time = parsed.getTime();
     }
+  } else if (type === 'banner') {
+    updates.banner_url = interaction.fields.getTextInputValue('banner_input');
+  } else if (type === 'capacity') {
+    const cap = parseInt(interaction.fields.getTextInputValue('capacity_input'), 10);
+    updates.max_participants = isNaN(cap) ? 0 : Math.max(0, cap);
   } else if (type === 'roles') {
     const rolesStr = interaction.fields.getTextInputValue('roles_input');
     const rolesArr = rolesStr.split(',').map(r => r.trim()).filter(r => r.length > 0);
@@ -117,7 +106,6 @@ export async function handleEventModal(interaction) {
     updateEvent(eventId, updates);
   }
 
-  // After modal submit, we can't call interaction.update() — use reply instead
   await refreshWizardAfterModal(interaction, eventId);
 }
 
@@ -127,13 +115,18 @@ async function refreshWizardAfterModal(interaction, eventId) {
 
   const embed = new EmbedBuilder()
     .setTitle('Event Creation Wizard')
-    .setDescription('Select an option from the menu below to configure your event. Click **Publish** when done.')
+    .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
     .addFields(
       { name: 'Title', value: event.title, inline: true },
-      { name: 'Date & Time', value: `<t:${Math.floor(event.timestamp/1000)}:F>`, inline: true },
+      { name: 'Date & Time', value: `<t:${Math.floor((event.start_time || event.timestamp)/1000)}:F>`, inline: true },
+      { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
       { name: 'Description', value: event.description || 'No description provided.' }
     )
     .setColor('#0099ff');
+
+  if (event.banner_url) {
+    embed.setImage(event.banner_url);
+  }
 
   const selectMenu = new StringSelectMenuBuilder()
     .setCustomId(`event_wizard_${eventId}`)
@@ -141,7 +134,9 @@ async function refreshWizardAfterModal(interaction, eventId) {
     .addOptions([
       { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
       { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
-      { label: 'Date & Time', description: 'Set when the event occurs', value: 'time', emoji: '⏰' },
+      { label: 'Date & Time', description: 'Set start date and time', value: 'time', emoji: '⏰' },
+      { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
+      { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
       { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
     ]);
 
@@ -160,7 +155,6 @@ async function refreshWizardAfterModal(interaction, eventId) {
   const row1 = new ActionRowBuilder().addComponents(selectMenu);
   const row2 = new ActionRowBuilder().addComponents(publishBtn, cancelBtn);
 
-  // Use update() to modify the original ephemeral wizard message
   await interaction.update({ embeds: [embed], components: [row1, row2] }).catch(() => null);
 }
 
@@ -168,39 +162,54 @@ export async function handleEventButton(interaction) {
   const customId = interaction.customId;
 
   if (customId.startsWith('event_publish_')) {
-    const eventId = customId.slice('event_publish_'.length); // full UUID
+    const eventId = customId.slice('event_publish_'.length);
     const event = getEvent(eventId);
     if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
 
-    updateEvent(eventId, { status: 'published' });
+    updateEvent(eventId, { status: 'published', channel_id: interaction.channelId });
 
     const embed = buildEventEmbed(eventId);
-    const row = buildEventButtons(eventId);
+    const components = buildEventComponents(eventId);
 
-    await interaction.channel.send({ embeds: [embed], components: [row] });
-    await interaction.update({ content: '✅ Event published!', embeds: [], components: [] });
+    const sentMsg = await interaction.channel.send({ embeds: [embed], components: components });
+    if (sentMsg) {
+      updateEvent(eventId, { message_id: sentMsg.id });
+    }
+
+    await handleAutoChannelCreation(interaction.client, { ...event, message_id: sentMsg?.id });
+
+    await interaction.update({ content: '✅ **Event published successfully to this channel!**', embeds: [], components: [] });
   } else if (customId.startsWith('event_cancel_')) {
-    const eventId = customId.slice('event_cancel_'.length); // full UUID
+    const eventId = customId.slice('event_cancel_'.length);
     updateEvent(eventId, { status: 'cancelled' });
     await interaction.update({ content: '❌ Event creation cancelled.', embeds: [], components: [] });
-  } else if (customId.startsWith('event_signup_')) {
-    // format: event_signup_<status>_<uuid> — UUID contains hyphens, so slice after 3rd underscore
-    const prefix = 'event_signup_';
-    const remainder = customId.slice(prefix.length); // e.g. 'accepted_some-uuid-here'
-    const underscoreIdx = remainder.indexOf('_');
-    const status = remainder.slice(0, underscoreIdx); // 'accepted'
-    const eventId = remainder.slice(underscoreIdx + 1); // full UUID
+  } else if (customId.startsWith('event_checkin_')) {
+    const eventId = customId.slice('event_checkin_'.length);
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
 
     upsertParticipant({
       event_id: eventId,
       user_id: interaction.user.id,
       username: interaction.user.displayName || interaction.user.username,
-      status: status
+      status: 'accepted',
+      approval_status: 'approved',
+      check_in_time: Date.now()
     });
 
-    // Refresh embed
-    const embed = buildEventEmbed(eventId);
-    await interaction.update({ embeds: [embed] });
+    await syncEventDiscordEmbed(interaction.client, eventId);
+    await interaction.reply({ content: `📍 **Checked in!** You are checked in for **${event.title}**.`, ephemeral: true });
+  } else if (customId.startsWith('event_form_')) {
+    const eventId = customId.slice('event_form_'.length);
+    await openCustomFormModal(interaction, eventId);
+  } else if (customId.startsWith('event_signup_')) {
+    const prefix = 'event_signup_';
+    const remainder = customId.slice(prefix.length);
+    const underscoreIdx = remainder.indexOf('_');
+    const statusChoice = remainder.slice(0, underscoreIdx);
+    const eventId = remainder.slice(underscoreIdx + 1);
+
+    await processSignup(interaction, eventId, statusChoice, null);
   }
 }
 
@@ -208,108 +217,169 @@ export async function handleEventSignupSelect(interaction) {
   const eventId = interaction.customId.slice('event_signup_select_'.length);
   const selected = interaction.values[0];
 
-  let status = selected;
+  let statusChoice = selected;
   let role_selected = null;
   if (selected.startsWith('accepted_')) {
-    status = 'accepted';
+    statusChoice = 'accepted';
     role_selected = selected.slice('accepted_'.length);
+  }
+
+  await processSignup(interaction, eventId, statusChoice, role_selected);
+}
+
+/**
+ * Handles the event_role_select_* select menu — new role-based registration.
+ */
+export async function handleEventRoleSelect(interaction) {
+  const eventId = interaction.customId.slice('event_role_select_'.length);
+  const selected = interaction.values[0]; // e.g. "register_Tank" or "tentative"
+
+  let statusChoice = selected;
+  let role_selected = null;
+
+  if (selected.startsWith('register_')) {
+    statusChoice = 'accepted';
+    role_selected = selected.slice('register_'.length);
+
+    // Check if this role is full
+    const eventRoles = getEventRoles(eventId);
+    const eventRole = eventRoles.find(r => r.name === role_selected);
+    if (eventRole && eventRole.max_slots > 0) {
+      const participants = getParticipants(eventId);
+      const taken = participants.filter(p => p.status === 'accepted' && p.role_selected === role_selected).length;
+      if (taken >= eventRole.max_slots) {
+        const event = getEvent(eventId);
+        if (event && event.allow_waitlist) {
+          // Add to waitlist with role preference stored
+          upsertParticipant({
+            event_id: eventId,
+            user_id: interaction.user.id,
+            username: interaction.user.displayName || interaction.user.username,
+            status: 'waitlist',
+            role_selected: role_selected,
+            approval_status: 'approved'
+          });
+          await syncEventDiscordEmbed(interaction.client, eventId);
+          return interaction.reply({ content: `⏳ **${role_selected} is full!** You've been added to the waitlist for this role.`, ephemeral: true });
+        }
+        return interaction.reply({ content: `❌ **${role_selected} is full!** No more slots available.`, ephemeral: true });
+      }
+    }
+  }
+
+  await processSignup(interaction, eventId, statusChoice, role_selected);
+}
+
+
+async function processSignup(interaction, eventId, statusChoice, roleSelected) {
+  const event = getEvent(eventId);
+  if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+
+  const participants = getParticipants(eventId);
+  const existing = participants.find(p => p.user_id === interaction.user.id);
+
+  let finalStatus = statusChoice;
+  let approvalStatus = event.require_approval ? 'pending' : 'approved';
+
+  if (statusChoice === 'accepted') {
+    const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+    if (event.max_participants > 0 && acceptedCount >= event.max_participants && (!existing || existing.status !== 'accepted')) {
+      if (event.allow_waitlist) {
+        finalStatus = 'waitlist';
+        approvalStatus = 'approved';
+      } else {
+        return interaction.reply({ content: '❌ **Event full!** Registration has reached the maximum capacity limit.', ephemeral: true });
+      }
+    }
+  } else if (statusChoice === 'absent' && existing && existing.status === 'accepted') {
+    // When an accepted user declines, auto promote from waitlist if available
+    const promoted = promoteFromWaitlist(eventId);
+    if (promoted) {
+      handleAutoRoleAssignment(interaction.guildId, promoted.user_id, event.auto_role_id, true);
+    }
   }
 
   upsertParticipant({
     event_id: eventId,
     user_id: interaction.user.id,
     username: interaction.user.displayName || interaction.user.username,
-    status: status,
-    role_selected: role_selected
+    status: finalStatus,
+    role_selected: roleSelected,
+    approval_status: approvalStatus
   });
 
-  const embed = buildEventEmbed(eventId);
-  await interaction.update({ embeds: [embed] });
-}
-
-function buildEventEmbed(eventId) {
-  const event = getEvent(eventId);
-  const participants = getParticipants(eventId);
-
-  const embed = new EmbedBuilder()
-    .setTitle(event.title)
-    .setDescription(event.description || '*No description*')
-    .setColor('#5865F2')
-    .setFooter({ text: `Event ID: ${eventId}` });
-
-  embed.addFields({ name: '📅 Date & Time', value: `<t:${Math.floor(event.timestamp/1000)}:F>\n<t:${Math.floor(event.timestamp/1000)}:R>`, inline: false });
-
-  if (event.template_id) {
-    const template = getTemplate(event.template_id);
-    if (template && template.roles) {
-      for (const role of template.roles) {
-        const roleParticipants = participants.filter(p => p.status === 'accepted' && p.role_selected === role.name);
-        const name = role.max > 0 ? `${role.name} (${roleParticipants.length}/${role.max})` : `${role.name} (${roleParticipants.length})`;
-        const value = roleParticipants.length > 0 ? roleParticipants.map(p => `✅ ${p.username}`).join('\n') : '*None*';
-        embed.addFields({ name, value, inline: true });
-      }
+  // Auto Role Assignment
+  if (event.auto_role_id) {
+    if (finalStatus === 'accepted' && approvalStatus === 'approved') {
+      handleAutoRoleAssignment(interaction.guildId, interaction.user.id, event.auto_role_id, true);
+    } else {
+      handleAutoRoleAssignment(interaction.guildId, interaction.user.id, event.auto_role_id, false);
     }
-  } else {
-    const accepted = participants.filter(p => p.status === 'accepted');
-    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${p.username}`).join('\n') : '*None*';
-    embed.addFields({ name: `Accepted (${accepted.length})`, value: acceptedStr, inline: true });
   }
 
-  const tentative = participants.filter(p => p.status === 'tentative');
-  const late = participants.filter(p => p.status === 'late');
-  const absent = participants.filter(p => p.status === 'absent');
+  await syncEventDiscordEmbed(interaction.client, eventId);
 
-  embed.addFields(
-    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${p.username}`).join('\n') : '*None*', inline: true },
-    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${p.username}`).join('\n') : '*None*', inline: true },
-    { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `❌ ${p.username}`).join('\n') : '*None*', inline: false }
-  );
+  let msg = '✅ Registration updated!';
+  if (finalStatus === 'waitlist') msg = '⏳ **Event capacity reached.** You have been added to the **Waitlist**!';
+  else if (approvalStatus === 'pending') msg = '🛡️ **Sign-up submitted!** Your registration is pending host approval.';
 
-  return embed;
+  await interaction.reply({ content: msg, ephemeral: true }).catch(async () => {
+    await interaction.followUp({ content: msg, ephemeral: true }).catch(() => null);
+  });
 }
 
-function buildEventButtons(eventId) {
-  const event = getEvent(eventId);
+async function openCustomFormModal(interaction, eventId) {
+  const customFields = getCustomFields(eventId);
+  if (customFields.length === 0) {
+    return interaction.reply({ content: 'ℹ️ This event does not require any custom fields.', ephemeral: true });
+  }
+
+  const userResponses = getFormResponsesForUser(eventId, interaction.user.id);
+  const responseMap = {};
+  for (const r of userResponses) responseMap[r.field_id] = r.response_value;
+
+  const modal = new ModalBuilder()
+    .setCustomId(`event_modal_customform_${eventId}`)
+    .setTitle('Event Registration Form');
+
+  // Discord modals allow max 5 text inputs
+  const fieldsToShow = customFields.slice(0, 5);
+
+  for (const field of fieldsToShow) {
+    const style = field.field_type === 'textarea' ? TextInputStyle.Paragraph : TextInputStyle.Short;
+    const input = new TextInputBuilder()
+      .setCustomId(`field_${field.id}`)
+      .setLabel(field.label.slice(0, 45))
+      .setStyle(style)
+      .setRequired(Boolean(field.required))
+      .setValue(responseMap[field.id] || '');
+
+    if (field.field_type === 'select' && field.options && field.options.length > 0) {
+      input.setPlaceholder(`Options: ${field.options.join(', ')}`.slice(0, 100));
+    }
+
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+  }
+
+  await interaction.showModal(modal);
+}
+
+async function handleCustomFormSubmission(interaction, eventId) {
+  const customFields = getCustomFields(eventId);
   
-  if (event.template_id) {
-    const template = getTemplate(event.template_id);
-    if (template && template.roles && template.roles.length > 0) {
-      const selectMenu = new StringSelectMenuBuilder()
-        .setCustomId(`event_signup_select_${eventId}`)
-        .setPlaceholder('Select your role to sign up...')
-        .addOptions(
-          ...template.roles.map((r, i) => ({ label: r.name, value: `accepted_${r.name}`, emoji: '✅' })).slice(0, 22),
-          { label: 'Tentative', value: 'tentative', emoji: '❔' },
-          { label: 'Late', value: 'late', emoji: '⏰' },
-          { label: 'Decline / Absent', value: 'absent', emoji: '❌' }
-        );
-      return new ActionRowBuilder().addComponents(selectMenu);
-    }
+  for (const field of customFields) {
+    try {
+      const val = interaction.fields.getTextInputValue(`field_${field.id}`);
+      if (val !== undefined) {
+        saveFormResponse({
+          event_id: eventId,
+          user_id: interaction.user.id,
+          field_id: field.id,
+          response_value: val
+        });
+      }
+    } catch (_) {}
   }
 
-  const btnAccept = new ButtonBuilder()
-    .setCustomId(`event_signup_accepted_${eventId}`)
-    .setLabel('Accept')
-    .setStyle(ButtonStyle.Success)
-    .setEmoji('✅');
-    
-  const btnTentative = new ButtonBuilder()
-    .setCustomId(`event_signup_tentative_${eventId}`)
-    .setLabel('Tentative')
-    .setStyle(ButtonStyle.Secondary)
-    .setEmoji('❔');
-    
-  const btnLate = new ButtonBuilder()
-    .setCustomId(`event_signup_late_${eventId}`)
-    .setLabel('Late')
-    .setStyle(ButtonStyle.Primary)
-    .setEmoji('⏰');
-    
-  const btnAbsent = new ButtonBuilder()
-    .setCustomId(`event_signup_absent_${eventId}`)
-    .setLabel('Decline')
-    .setStyle(ButtonStyle.Danger)
-    .setEmoji('❌');
-
-  return new ActionRowBuilder().addComponents(btnAccept, btnTentative, btnLate, btnAbsent);
+  await interaction.reply({ content: '📋 **Custom registration form submitted successfully!**', ephemeral: true });
 }

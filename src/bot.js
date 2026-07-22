@@ -30,6 +30,8 @@ import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWe
 import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
 
+import { startEventScheduler } from './services/eventSyncService.js';
+
 // Always initialize the memory DB schema first — this must complete before any DB queries.
 await initMemoryDb();
 
@@ -140,6 +142,9 @@ async function activateBot(c) {
 
   // Start the daily AFK maintenance scheduler
   scheduleAFKMaintenance();
+
+  // Start the event reminder & lifecycle ticker
+  startEventScheduler(c);
 
   // Run initial sync and sweeps in the background asynchronously
   (async () => {

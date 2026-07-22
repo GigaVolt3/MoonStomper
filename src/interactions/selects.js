@@ -211,6 +211,11 @@ export async function handleSelect(interaction) {
     return handleEventSignupSelect(interaction);
   }
 
+  if (customId.startsWith('event_role_select_')) {
+    const { handleEventRoleSelect } = await import('./eventsInteraction.js');
+    return handleEventRoleSelect(interaction);
+  }
+
   if (customId === 'select_owner_manage_server') {
     const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
     if (interaction.user.id !== OWNER_ID) {

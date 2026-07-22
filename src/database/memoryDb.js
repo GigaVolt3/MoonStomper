@@ -65,14 +65,18 @@ try {
 } catch (e) {
   const isLocalStateError = e.message.includes('local state is incorrect') || e.message.includes('InvalidLocalState') || (e.message.includes('db file exists') && e.message.includes('metadata file does not'));
   if (isLocalStateError) {
-    console.warn('[SQLite] Stale local replica detected (metadata missing). Deleting local db file and retrying...');
-    try { fs.unlinkSync(DB_PATH); } catch (_) {}
-    try { fs.unlinkSync(DB_PATH + '-wal'); } catch (_) {}
-    try { fs.unlinkSync(DB_PATH + '-shm'); } catch (_) {}
-    try { fs.unlinkSync(DB_PATH + '-info'); } catch (_) {}
-    try { rawDb = new Database(DB_PATH, dbOptions); } catch (e2) {
-      console.error('[SQLite] Retry also failed after deleting stale replica:', e2.message);
-      throw e2;
+    console.warn('[SQLite] Stale local replica detected or embedded sync conflict. Retrying with local SQLite mode...');
+    try {
+      rawDb = new Database(DB_PATH, { timeout: 5000 });
+    } catch (e2) {
+      console.warn('[SQLite] Local-only retry failed. Clearing stale metadata files and retrying...');
+      try { fs.unlinkSync(DB_PATH + '-info'); } catch (_) {}
+      try {
+        rawDb = new Database(DB_PATH, { timeout: 5000 });
+      } catch (e3) {
+        console.error('[SQLite] Plain local fallback failed:', e3.message);
+        throw e3;
+      }
     }
   } else if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('db file exists')) {
     console.error('CRITICAL DB CORRUPTION ON INIT. MOVING LOCAL MEMORY REPLICA...');
@@ -316,6 +320,9 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
         safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
         console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
         fatalDbExit(1);
+      } else if (e.message && (e.message.includes('SyncNotSupported') || e.message.includes('sync not supported'))) {
+        // Running in local-only file mode — remote sync not available, silently stop the interval
+        clearInterval(tursoSyncInterval);
       } else {
         console.error('[Turso] Memory DB manual sync error:', e);
       }
@@ -735,7 +742,19 @@ export function initializeMemorySchemas() {
       template_id TEXT,
       leader_id TEXT NOT NULL,
       status TEXT DEFAULT 'active',
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      banner_url TEXT,
+      start_time INTEGER,
+      end_time INTEGER,
+      reg_open_time INTEGER,
+      reg_close_time INTEGER,
+      max_participants INTEGER DEFAULT 0,
+      allow_waitlist INTEGER DEFAULT 1,
+      require_approval INTEGER DEFAULT 0,
+      auto_role_id TEXT,
+      auto_channel_type TEXT DEFAULT 'none',
+      custom_messages_json TEXT,
+      embed_color TEXT DEFAULT '#5865F2'
     );
 
     CREATE TABLE IF NOT EXISTS event_participants (
@@ -746,6 +765,9 @@ export function initializeMemorySchemas() {
       status TEXT NOT NULL,
       role_selected TEXT,
       timestamp INTEGER NOT NULL,
+      approval_status TEXT DEFAULT 'approved',
+      check_in_time INTEGER,
+      team_id TEXT,
       FOREIGN KEY (event_id) REFERENCES events(id)
     );
 
@@ -764,6 +786,76 @@ export function initializeMemorySchemas() {
       settings_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS event_custom_fields (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      field_key TEXT NOT NULL,
+      label TEXT NOT NULL,
+      field_type TEXT NOT NULL,
+      options_json TEXT,
+      required INTEGER DEFAULT 0,
+      validation_rules_json TEXT,
+      order_index INTEGER DEFAULT 0,
+      FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS event_form_responses (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      field_id TEXT NOT NULL,
+      response_value TEXT,
+      timestamp INTEGER NOT NULL,
+      FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS event_teams (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      team_name TEXT NOT NULL,
+      captain_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS event_reminders (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      remind_at INTEGER NOT NULL,
+      target_role_id TEXT,
+      status TEXT DEFAULT 'pending',
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_event_participants_event ON event_participants(event_id);
+    CREATE INDEX IF NOT EXISTS idx_events_guild ON events(guild_id);
+    CREATE INDEX IF NOT EXISTS idx_event_custom_fields_event ON event_custom_fields(event_id);
+    CREATE INDEX IF NOT EXISTS idx_event_form_responses_event_user ON event_form_responses(event_id, user_id);
+
+    CREATE TABLE IF NOT EXISTS event_guild_roles (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      emoji TEXT,
+      color TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS event_event_roles (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      guild_role_id TEXT,
+      name TEXT NOT NULL,
+      emoji TEXT,
+      max_slots INTEGER DEFAULT 0,
+      sort_order INTEGER DEFAULT 0,
+      FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_event_guild_roles_guild ON event_guild_roles(guild_id);
+    CREATE INDEX IF NOT EXISTS idx_event_event_roles_event ON event_event_roles(event_id);
   `;
   // Run schema DDL through a plain local-only connection to guarantee tables are
   // created even when Turso remote is unreachable. The embedded replica will pick
@@ -820,6 +912,21 @@ export function initializeMemorySchemas() {
       "ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT",
       "ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT ''",
       "ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT ''",
+      "ALTER TABLE events ADD COLUMN banner_url TEXT",
+      "ALTER TABLE events ADD COLUMN start_time INTEGER",
+      "ALTER TABLE events ADD COLUMN end_time INTEGER",
+      "ALTER TABLE events ADD COLUMN reg_open_time INTEGER",
+      "ALTER TABLE events ADD COLUMN reg_close_time INTEGER",
+      "ALTER TABLE events ADD COLUMN max_participants INTEGER DEFAULT 0",
+      "ALTER TABLE events ADD COLUMN allow_waitlist INTEGER DEFAULT 1",
+      "ALTER TABLE events ADD COLUMN require_approval INTEGER DEFAULT 0",
+      "ALTER TABLE events ADD COLUMN auto_role_id TEXT",
+      "ALTER TABLE events ADD COLUMN auto_channel_type TEXT DEFAULT 'none'",
+      "ALTER TABLE events ADD COLUMN custom_messages_json TEXT",
+      "ALTER TABLE events ADD COLUMN embed_color TEXT DEFAULT '#5865F2'",
+      "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'",
+      "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER",
+      "ALTER TABLE event_participants ADD COLUMN team_id TEXT",
     ];
     for (const sql of alterMigrations) {
       try { localDb2.exec(sql); } catch (_) { /* column already exists — expected */ }

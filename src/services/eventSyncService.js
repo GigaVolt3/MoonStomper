@@ -1,0 +1,389 @@
+import _discordPkg from 'discord.js';
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser } from '../database/eventsDb.js';
+import { getEventRoles } from '../database/eventRolesDb.js';
+import { getClientInstance } from '../utils/clientInstance.js';
+
+/**
+ * Builds the unified Discord Embed for an Event.
+ */
+export function buildEventEmbed(eventId) {
+  const event = getEvent(eventId);
+  if (!event) return new EmbedBuilder().setTitle('Event Not Found').setColor('#ED4245');
+
+  const participants = getParticipants(eventId);
+  const customFields = getCustomFields(eventId);
+  const eventRoles = getEventRoles(eventId);
+
+  const embed = new EmbedBuilder()
+    .setTitle(event.title)
+    .setDescription(event.description || '*No description provided.*')
+    .setColor(event.embed_color || '#5865F2')
+    .setFooter({ text: `Event ID: ${eventId}` });
+
+  if (event.banner_url && event.banner_url.startsWith('http')) {
+    embed.setImage(event.banner_url);
+  }
+
+  // Timing Information
+  const startTimeUnix = Math.floor((event.start_time || event.timestamp) / 1000);
+  let timeStr = `📅 **Start:** <t:${startTimeUnix}:F> (<t:${startTimeUnix}:R>)`;
+  
+  if (event.end_time) {
+    const endTimeUnix = Math.floor(event.end_time / 1000);
+    timeStr += `\n🏁 **End:** <t:${endTimeUnix}:F>`;
+  }
+  embed.addFields({ name: 'Date & Time', value: timeStr, inline: false });
+
+  // Registration Window & Capacity Status
+  const now = Date.now();
+  let statusStr = '';
+  if (event.reg_open_time && now < event.reg_open_time) {
+    statusStr = `🔒 Signups open <t:${Math.floor(event.reg_open_time / 1000)}:R>`;
+  } else if (event.reg_close_time && now > event.reg_close_time) {
+    statusStr = `🔒 Signups closed`;
+  } else {
+    statusStr = `🟢 Signups Open`;
+  }
+
+  const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+  const waitlist = participants.filter(p => p.status === 'waitlist');
+  const pending = participants.filter(p => (p.approval_status || 'approved') === 'pending');
+  const tentative = participants.filter(p => p.status === 'tentative');
+  const late = participants.filter(p => p.status === 'late');
+  const absent = participants.filter(p => p.status === 'absent');
+
+  let capStr = '';
+  if (event.max_participants > 0) {
+    capStr = ` (${accepted.length}/${event.max_participants})`;
+  }
+
+  embed.addFields({ 
+    name: 'Registration Status', 
+    value: `${statusStr}${capStr}${waitlist.length > 0 ? ` | ⏳ Waitlist: ${waitlist.length}` : ''}${event.require_approval ? ` | 🛡️ Approval Required` : ''}`, 
+    inline: false 
+  });
+
+  // Custom Fields Note
+  if (customFields.length > 0) {
+    embed.addFields({ 
+      name: '📋 Custom Form', 
+      value: `This event requires ${customFields.length} custom field response(s). Click **Register** below to fill them out.`,
+      inline: false
+    });
+  }
+
+  // ── Role-Based Participant Layout ──────────────────────────────────────────
+  if (eventRoles.length > 0) {
+    for (const role of eventRoles) {
+      const emoji = role.emoji || '🎭';
+      const roleParticipants = accepted.filter(p => p.role_selected === role.name);
+      const slotStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
+      const fieldName = `${emoji} ${role.name} (${slotStr})`;
+      const fieldValue = roleParticipants.length > 0
+        ? roleParticipants.map(p => `✅ ${p.username}${p.check_in_time ? ' 📍' : ''}`).join('\n')
+        : '*No one registered yet*';
+      embed.addFields({ name: fieldName, value: fieldValue.slice(0, 1024), inline: true });
+    }
+    const unassigned = accepted.filter(p => !p.role_selected || !eventRoles.some(r => r.name === p.role_selected));
+    if (unassigned.length > 0) {
+      embed.addFields({ name: `✅ Accepted (${unassigned.length})`, value: unassigned.map(p => `✅ ${p.username}`).join('\n').slice(0, 1024), inline: true });
+    }
+  } else if (event.template_id) {
+    const template = getTemplate(event.template_id);
+    if (template && template.roles && template.roles.length > 0) {
+      for (const role of template.roles) {
+        const roleParticipants = accepted.filter(p => p.role_selected === role.name);
+        const name = role.max > 0 ? `${role.name} (${roleParticipants.length}/${role.max})` : `${role.name} (${roleParticipants.length})`;
+        const value = roleParticipants.length > 0 ? roleParticipants.map(p => `✅ ${p.username}`).join('\n') : '*None*';
+        embed.addFields({ name, value, inline: true });
+      }
+    }
+  } else {
+    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${p.username}${p.check_in_time ? ' (Checked-in)' : ''}`).join('\n') : '*None*';
+    embed.addFields({ name: `Accepted (${accepted.length})`, value: acceptedStr, inline: true });
+  }
+
+  if (pending.length > 0) {
+    embed.addFields({ name: `Pending Approval (${pending.length})`, value: pending.map(p => `⏳ ${p.username}`).join('\n'), inline: true });
+  }
+  if (waitlist.length > 0) {
+    embed.addFields({ name: `Waitlist (${waitlist.length})`, value: waitlist.map(p => `⏱️ ${p.username}`).join('\n'), inline: true });
+  }
+
+  embed.addFields(
+    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${p.username}`).join('\n') : '*None*', inline: true },
+    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${p.username}`).join('\n') : '*None*', inline: true },
+    { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `❌ ${p.username}`).join('\n') : '*None*', inline: false }
+  );
+
+  return embed;
+}
+
+/**
+ * Builds Action Component Rows for an Event announcement message.
+ */
+export function buildEventComponents(eventId) {
+  const event = getEvent(eventId);
+  if (!event) return [];
+
+  const rows = [];
+  const now = Date.now();
+  const isClosed = !!((event.reg_close_time && now > event.reg_close_time) || (event.reg_open_time && now < event.reg_open_time));
+  const eventRoles = getEventRoles(eventId);
+  const customFields = getCustomFields(eventId);
+
+  // ── Role-based registration select menu ──────────────────────────────────
+  if (eventRoles.length > 0) {
+    const participants = getParticipants(eventId);
+    const roleOptions = eventRoles.map(role => {
+      const taken = participants.filter(p => p.status === 'accepted' && p.role_selected === role.name).length;
+      const isFull = role.max_slots > 0 && taken >= role.max_slots;
+      const label = isFull
+        ? `${role.name} (Full)`
+        : role.max_slots > 0 ? `${role.name} (${taken}/${role.max_slots})` : role.name;
+      const opt = { label: label.slice(0, 100), value: `register_${role.name}` };
+      if (role.emoji) opt.emoji = role.emoji;
+      return opt;
+    });
+    roleOptions.push(
+      { label: 'Tentative', value: 'tentative', emoji: '❔' },
+      { label: 'Late', value: 'late', emoji: '⏰' },
+      { label: 'Decline / Absent', value: 'absent', emoji: '❌' }
+    );
+    const selectMenu = new StringSelectMenuBuilder()
+      .setCustomId(`event_role_select_${eventId}`)
+      .setPlaceholder(isClosed ? 'Signups are closed...' : 'Select your role to register...')
+      .setDisabled(isClosed)
+      .addOptions(roleOptions.slice(0, 25));
+    rows.push(new ActionRowBuilder().addComponents(selectMenu));
+  } else if (event.template_id) {
+    // Legacy template select menu
+    const template = getTemplate(event.template_id);
+    if (template && template.roles && template.roles.length > 0) {
+      const selectMenu = new StringSelectMenuBuilder()
+        .setCustomId(`event_signup_select_${eventId}`)
+        .setPlaceholder(isClosed ? 'Signups are closed...' : 'Select your role to sign up...')
+        .setDisabled(isClosed)
+        .addOptions(
+          ...template.roles.map((r) => ({ label: r.name, value: `accepted_${r.name}`, emoji: '✅' })).slice(0, 21),
+          { label: 'Tentative', value: 'tentative', emoji: '❔' },
+          { label: 'Late', value: 'late', emoji: '⏰' },
+          { label: 'Decline / Absent', value: 'absent', emoji: '❌' }
+        );
+      rows.push(new ActionRowBuilder().addComponents(selectMenu));
+    }
+  } else {
+    // Standard Register / Tentative / Late / Decline buttons
+    rows.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register').setStyle(ButtonStyle.Success).setEmoji('✅').setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_signup_tentative_${eventId}`).setLabel('Tentative').setStyle(ButtonStyle.Secondary).setEmoji('❔').setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_signup_late_${eventId}`).setLabel('Late').setStyle(ButtonStyle.Primary).setEmoji('⏰').setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Decline').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed)
+    ));
+  }
+
+  // Row for Custom Fields & Check-In
+  const row2Components = [];
+  if (customFields.length > 0) {
+    row2Components.push(
+      new ButtonBuilder()
+        .setCustomId(`event_form_${eventId}`)
+        .setLabel('Fill Registration Form')
+        .setStyle(ButtonStyle.Primary)
+        .setEmoji('📋')
+        .setDisabled(isClosed)
+    );
+  }
+  row2Components.push(
+    new ButtonBuilder()
+      .setCustomId(`event_checkin_${eventId}`)
+      .setLabel('Check-In')
+      .setStyle(ButtonStyle.Success)
+      .setEmoji('📍')
+  );
+  if (row2Components.length > 0) {
+    rows.push(new ActionRowBuilder().addComponents(...row2Components));
+  }
+
+  return rows;
+}
+
+/**
+ * Synchronizes the Discord Embed message in real-time when event details change.
+ */
+export async function syncEventDiscordEmbed(client, eventId) {
+  const clientInstance = client || getClientInstance();
+  const isDummy = !clientInstance || clientInstance.isDummy;
+
+  const event = getEvent(eventId);
+  if (!event || !event.channel_id) return;
+
+  const embed = buildEventEmbed(eventId);
+  const components = buildEventComponents(eventId);
+
+  if (!isDummy && clientInstance.channels) {
+    try {
+      const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
+      if (channel) {
+        if (event.message_id) {
+          const message = await channel.messages.fetch(event.message_id).catch(() => null);
+          if (message) {
+            await message.edit({ embeds: [embed], components });
+            return;
+          }
+        }
+        const sentMsg = await channel.send({ embeds: [embed], components });
+        if (sentMsg) {
+          updateEvent(eventId, { message_id: sentMsg.id });
+        }
+        return;
+      }
+    } catch (_) {}
+  }
+
+  // REST API Fallback for Web Dashboard process
+  if (process.env.DISCORD_TOKEN) {
+    try {
+      const { REST, Routes } = await import('discord.js');
+      const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+      const payload = { embeds: [embed.toJSON()], components: components.map(c => c.toJSON()) };
+
+      if (event.message_id) {
+        const edited = await rest.patch(Routes.channelMessage(event.channel_id, event.message_id), { body: payload }).catch(() => null);
+        if (edited) return;
+      }
+
+      const created = await rest.post(Routes.channelMessages(event.channel_id), { body: payload }).catch(err => {
+        console.error('[EventSync REST] Failed to post event message:', err.message);
+        return null;
+      });
+
+      if (created && created.id) {
+        updateEvent(eventId, { message_id: created.id });
+      }
+    } catch (restErr) {
+      console.error(`❌ [EventSync REST] Error syncing Discord embed for event ${eventId}:`, restErr.message);
+    }
+  }
+}
+
+/**
+ * Handles automatic Discord Role assignment when a member is approved/accepted.
+ */
+export async function handleAutoRoleAssignment(guildId, userId, roleId, add = true) {
+  if (!roleId) return;
+  const clientInstance = getClientInstance();
+  const isDummy = !clientInstance || clientInstance.isDummy;
+
+  if (!isDummy && clientInstance.guilds) {
+    try {
+      const guild = await clientInstance.guilds.fetch(guildId).catch(() => null);
+      if (guild) {
+        const member = await guild.members.fetch(userId).catch(() => null);
+        if (member) {
+          const role = await guild.roles.fetch(roleId).catch(() => null);
+          if (role) {
+            if (add) {
+              if (!member.roles.cache.has(roleId)) await member.roles.add(role).catch(() => null);
+            } else {
+              if (member.roles.cache.has(roleId)) await member.roles.remove(role).catch(() => null);
+            }
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // REST API Fallback
+  if (process.env.DISCORD_TOKEN) {
+    try {
+      const { REST, Routes } = await import('discord.js');
+      const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+      if (add) {
+        await rest.put(Routes.guildMemberRole(guildId, userId, roleId)).catch(() => null);
+      } else {
+        await rest.delete(Routes.guildMemberRole(guildId, userId, roleId)).catch(() => null);
+      }
+    } catch (_) {}
+  }
+}
+
+/**
+ * Handles automatic Thread or Channel creation upon event publication.
+ */
+export async function handleAutoChannelCreation(client, event) {
+  if (!event || event.auto_channel_type === 'none' || !event.channel_id) return;
+  const clientInstance = client || getClientInstance();
+  if (!clientInstance || clientInstance.isDummy) return;
+
+  try {
+    const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
+    if (!channel) return;
+
+    if (event.auto_channel_type === 'thread' && event.message_id) {
+      const message = await channel.messages.fetch(event.message_id).catch(() => null);
+      if (message && typeof message.startThread === 'function') {
+        await message.startThread({
+          name: `💬 ${event.title} - Discussion`,
+          autoArchiveDuration: 1440
+        }).catch(e => console.warn('[EventSync] Could not create thread:', e.message));
+      }
+    } else if (event.auto_channel_type === 'channel' && channel.guild) {
+      await channel.guild.channels.create({
+        name: `event-${event.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        type: ChannelType.GuildText,
+        parent: channel.parentId || null,
+        topic: `Discussion channel for event: ${event.title}`
+      }).catch(e => console.warn('[EventSync] Could not create channel:', e.message));
+    }
+  } catch (err) {
+    console.warn('[EventSync] Failed auto channel creation:', err.message);
+  }
+}
+
+/**
+ * Background scheduler ticker for processing pending reminders & auto-closing registrations.
+ */
+let eventSchedulerInterval = null;
+
+export function startEventScheduler(client) {
+  if (eventSchedulerInterval) return;
+
+  eventSchedulerInterval = setInterval(async () => {
+    try {
+      const { getPendingReminders, markReminderSent } = await import('../database/eventsDb.js');
+      const pending = getPendingReminders();
+
+      for (const rem of pending) {
+        const event = getEvent(rem.event_id);
+        if (event && event.channel_id) {
+          const clientInstance = client || getClientInstance();
+          if (clientInstance && !clientInstance.isDummy) {
+            const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
+            if (channel) {
+              const roleMention = rem.target_role_id ? `<@&${rem.target_role_id}> ` : '';
+              await channel.send({
+                content: `⏰ **Event Reminder:** ${roleMention}**${event.title}** is starting soon! (<t:${Math.floor((event.start_time || event.timestamp) / 1000)}:R>)`
+              }).catch(() => null);
+            }
+          }
+        }
+        markReminderSent(rem.id);
+      }
+    } catch (e) {
+      console.warn('[EventScheduler] Error processing event scheduler tick:', e.message);
+    }
+  }, 60000);
+
+  console.log('⏰ [EventScheduler] Event reminder & lifecycle scheduler started.');
+}
+
+export function stopEventScheduler() {
+  if (eventSchedulerInterval) {
+    clearInterval(eventSchedulerInterval);
+    eventSchedulerInterval = null;
+  }
+}
+
