@@ -70,8 +70,14 @@ export async function renderGuildEvents() {
   // Events Card
   const eventsCard = el('div', 'card');
   eventsCard.innerHTML = `
-    <h3>Upcoming & Active Events</h3>
-    <div class="table-responsive" style="margin-top: 15px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+      <h3 style="margin:0;">📅 Server Events</h3>
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-sm btn-primary" id="filter-tab-active">Upcoming &amp; Active</button>
+        <button class="btn btn-sm btn-secondary" id="filter-tab-history">📜 Event History</button>
+      </div>
+    </div>
+    <div class="table-responsive">
       <table class="table" id="events-table">
         <thead>
           <tr>
@@ -90,6 +96,24 @@ export async function renderGuildEvents() {
     </div>
   `;
   grid.appendChild(eventsCard);
+
+  let currentEventFilter = 'active'; // 'active' or 'history'
+  const tabActiveBtn = eventsCard.querySelector('#filter-tab-active');
+  const tabHistoryBtn = eventsCard.querySelector('#filter-tab-history');
+
+  tabActiveBtn.addEventListener('click', () => {
+    currentEventFilter = 'active';
+    tabActiveBtn.className = 'btn btn-sm btn-primary';
+    tabHistoryBtn.className = 'btn btn-sm btn-secondary';
+    loadEvents(guildId, 'active');
+  });
+
+  tabHistoryBtn.addEventListener('click', () => {
+    currentEventFilter = 'history';
+    tabActiveBtn.className = 'btn btn-sm btn-secondary';
+    tabHistoryBtn.className = 'btn btn-sm btn-primary';
+    loadEvents(guildId, 'history');
+  });
 
   // Templates Card
   const templatesCard = el('div', 'card');
@@ -179,13 +203,28 @@ function formatBrowserLocalTime(ts) {
   return tzName ? `${localTimeStr} (${tzName})` : localTimeStr;
 }
 
-async function loadEvents(guildId) {
+async function loadEvents(guildId, filterMode = 'active') {
   const tbody = document.querySelector('#events-table tbody');
   if (!tbody) return;
   
-  const events = await api(`/api/guild/${guildId}/events`);
+  const allEvents = await api(`/api/guild/${guildId}/events`) || [];
+  const now = Date.now();
+
+  const events = allEvents.filter(ev => {
+    if (ev.status === 'deleted' || ev.status === 'cancelled') return false;
+    const isPast = ev.start_time ? (ev.start_time < now) : (ev.timestamp < now);
+    if (filterMode === 'history') {
+      return isPast || ev.status === 'completed';
+    }
+    // 'active' mode shows upcoming events or paused events
+    return !isPast || ev.status === 'paused' || (ev.recurrence_type && ev.recurrence_type !== 'none');
+  });
+
   if (!events || events.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding:20px;">No events found. Click "Create Event" to build one!</td></tr>';
+    const emptyMsg = filterMode === 'history' 
+      ? 'No past event history found for this server.' 
+      : 'No upcoming active events found. Click "Create Event" to build one!';
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding:20px;">${emptyMsg}</td></tr>`;
     return;
   }
 
@@ -197,16 +236,26 @@ async function loadEvents(guildId) {
     const waitlistStr = ev.waitlist_count > 0 ? ` <span class="badge warning" style="margin-left:4px;">Waitlist: ${ev.waitlist_count}</span>` : '';
     const channelName = cachedChannelsAndRoles.channels.find(c => c.id === ev.channel_id)?.name || ev.channel_id;
 
+    const isPaused = ev.status === 'paused';
+    const statusBadgeHtml = isPaused 
+      ? '<span class="badge warning">⏸️ Paused (On Hold)</span>' 
+      : `<span class="badge ${ev.status === 'published' ? 'success' : 'secondary'}">${ev.status}</span>`;
+
+    const togglePauseBtnHtml = isPaused
+      ? `<button class="btn btn-sm btn-success btn-pause-event" data-id="${ev.id}" title="Resume Event Signups">▶️ Resume</button>`
+      : `<button class="btn btn-sm btn-warning btn-pause-event" data-id="${ev.id}" title="Hold / Pause Event Signups & Recurrence">⏸️ Hold</button>`;
+
     tr.innerHTML = `
       <td style="font-weight: 600;">${escapeHtml(ev.title)}</td>
       <td>${startTimeStr}</td>
       <td><span class="badge info">${capStr}</span>${waitlistStr}</td>
       <td>${ev.channel_id ? `<span class="badge" style="background:rgba(88,101,242,0.2); color:#5865F2;">#${escapeHtml(channelName)}</span>` : '<span style="color:var(--text-muted);">Not posted</span>'}</td>
-      <td><span class="badge ${ev.status === 'published' ? 'success' : 'secondary'}">${ev.status}</span></td>
+      <td>${statusBadgeHtml}</td>
       <td style="text-align:right;">
         <div style="display:flex; gap:6px; justify-content:flex-end;">
           <button class="btn btn-sm btn-secondary btn-edit-event" data-id="${ev.id}">⚙️ Edit</button>
           <button class="btn btn-sm btn-primary btn-roster-event" data-id="${ev.id}">👥 Roster</button>
+          ${togglePauseBtnHtml}
           <button class="btn btn-sm btn-danger btn-delete-event" data-id="${ev.id}">🗑️</button>
         </div>
       </td>
@@ -223,13 +272,32 @@ async function loadEvents(guildId) {
     btn.addEventListener('click', () => openRosterModal(guildId, btn.dataset.id));
   });
 
+  tbody.querySelectorAll('.btn-pause-event').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const ev = allEvents.find(e => e.id === btn.dataset.id);
+      if (!ev) return;
+      const newStatus = ev.status === 'paused' ? 'published' : 'paused';
+      const actionName = newStatus === 'paused' ? 'hold/pause' : 'resume';
+      if (!confirm(`Are you sure you want to ${actionName} "${ev.title}"?`)) return;
+
+      const res = await api(`/api/guild/${guildId}/events/${ev.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ status: newStatus })
+      });
+      if (res && res.success) {
+        toast(`Event ${newStatus === 'paused' ? 'paused and put on hold' : 'resumed'}!`);
+        loadEvents(guildId, filterMode);
+      }
+    });
+  });
+
   tbody.querySelectorAll('.btn-delete-event').forEach(btn => {
     btn.addEventListener('click', async () => {
       if (confirm("Are you sure you want to delete this event? This action cannot be undone.")) {
         const res = await api(`/api/guild/${guildId}/events/${btn.dataset.id}`, { method: 'DELETE' });
         if (res && res.success) {
           toast('Event deleted');
-          loadEvents(guildId);
+          loadEvents(guildId, filterMode);
         }
       }
     });

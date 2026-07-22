@@ -52,7 +52,9 @@ export function buildEventEmbed(eventId) {
   // Registration Window & Capacity Status
   const now = Date.now();
   let statusStr = '';
-  if (event.reg_open_time && now < event.reg_open_time) {
+  if (event.status === 'paused') {
+    statusStr = `⏸️ Event Paused (On Hold)`;
+  } else if (event.reg_open_time && now < event.reg_open_time) {
     statusStr = `🔒 Signups open at ${formatUtcTime(event.reg_open_time)}`;
   } else if (event.reg_close_time && now > event.reg_close_time) {
     statusStr = `🔒 Signups closed`;
@@ -143,7 +145,8 @@ export function buildEventComponents(eventId) {
 
   const rows = [];
   const now = Date.now();
-  const isClosed = !!((event.reg_close_time && now > event.reg_close_time) || (event.reg_open_time && now < event.reg_open_time));
+  const isPaused = event.status === 'paused';
+  const isClosed = isPaused || !!((event.reg_close_time && now > event.reg_close_time) || (event.reg_open_time && now < event.reg_open_time));
   const eventRoles = getEventRoles(eventId);
   const customFields = getCustomFields(eventId);
 

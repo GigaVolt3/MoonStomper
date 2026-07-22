@@ -57,9 +57,12 @@ function renderPageLayout() {
             </select>
           </div>
         ` : ''}
-        <button class="btn ${currentFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-all">All Events (${cachedUserEvents.length})</button>
+        <button class="btn ${currentFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-all">Upcoming Events (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) >= Date.now() || e.status === 'paused' || (e.recurrence_type && e.recurrence_type !== 'none')).length})</button>
         <button class="btn ${currentFilter === 'registered' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-mine">
           My Signups (${cachedUserEvents.filter(e => e.my_registration).length})
+        </button>
+        <button class="btn ${currentFilter === 'history' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-history">
+          📜 Event History (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) < Date.now() && e.status !== 'paused').length})
         </button>
       </div>
     </div>
@@ -92,6 +95,11 @@ function renderPageLayout() {
     renderPageLayout();
   });
 
+  $('btn-filter-history').addEventListener('click', () => {
+    currentFilter = 'history';
+    renderPageLayout();
+  });
+
   renderEventsList();
   initIcons();
 }
@@ -121,23 +129,37 @@ function renderEventsList() {
   if (!grid) return;
   grid.innerHTML = '';
 
+  const now = Date.now();
   let filtered = cachedUserEvents;
   if (selectedServerFilter !== 'all') {
     filtered = filtered.filter(e => e.guild_id === selectedServerFilter);
   }
-  if (currentFilter === 'registered') {
+
+  if (currentFilter === 'history') {
+    filtered = filtered.filter(e => {
+      const isPast = (e.start_time || e.timestamp) < now;
+      return (isPast && e.status !== 'paused') || e.status === 'completed';
+    });
+  } else if (currentFilter === 'registered') {
     filtered = filtered.filter(e => e.my_registration && e.my_registration.status !== 'declined');
+  } else {
+    // 'all' = Upcoming or active or paused events
+    filtered = filtered.filter(e => {
+      const isPast = (e.start_time || e.timestamp) < now;
+      return !isPast || e.status === 'paused' || (e.recurrence_type && e.recurrence_type !== 'none');
+    });
   }
 
   if (filtered.length === 0) {
     grid.style.display = 'block';
+    const noEventsMsg = currentFilter === 'history' 
+      ? 'No past event history recorded yet.' 
+      : (currentFilter === 'registered' ? 'You have not registered for any upcoming events yet.' : 'There are currently no active events scheduled.');
     grid.innerHTML = `
       <div class="card" style="padding:40px; text-align:center;">
         <div style="font-size:2.5rem; margin-bottom:10px;">📅</div>
-        <h3 style="font-size:1.2rem; font-weight:700;">${currentFilter === 'registered' ? 'No Active Event Signups' : 'No Upcoming Events'}</h3>
-        <p class="text-secondary text-sm" style="margin-top:4px;">
-          ${currentFilter === 'registered' ? 'You have not registered for any upcoming events yet.' : 'There are currently no published events scheduled.'}
-        </p>
+        <h3 style="font-size:1.2rem; font-weight:700;">${currentFilter === 'history' ? 'No Past Event History' : (currentFilter === 'registered' ? 'No Active Event Signups' : 'No Upcoming Events')}</h3>
+        <p class="text-secondary text-sm" style="margin-top:4px;">${noEventsMsg}</p>
       </div>
     `;
     return;
@@ -154,7 +176,9 @@ function renderEventsList() {
     const myReg = ev.my_registration;
 
     let statusBadge = '<span class="badge secondary">Not Registered</span>';
-    if (myReg) {
+    if (ev.status === 'paused') {
+      statusBadge = '<span class="badge warning">⏸️ Paused (On Hold)</span>';
+    } else if (myReg) {
       if (myReg.status === 'accepted') {
         if (myReg.approval_status === 'pending') {
           statusBadge = '<span class="badge warning">⏳ Pending Approval</span>';
@@ -194,6 +218,11 @@ function renderEventsList() {
       recurrenceBadge = `<div style="font-size:0.8rem; color:#3498db; font-weight:600; display:flex; align-items:center; gap:4px; margin-bottom:8px;">🔄 Repeats ${escHtml(ev.recurrence_type)}${escHtml(daysStr)}${escHtml(weeksStr)}</div>`;
     }
 
+    const isPaused = ev.status === 'paused';
+    const signupBtnHtml = isPaused
+      ? `<button class="btn btn-secondary" disabled style="flex:1; opacity:0.6; cursor:not-allowed;">⏸️ Signups On Hold</button>`
+      : `<button class="btn btn-primary btn-signup-event" data-id="${ev.id}" style="flex:1;">${myReg ? '✏️ Edit Signup' : '📝 Register Now'}</button>`;
+
     card.innerHTML = `
       ${ev.banner_url ? `<div style="height:120px; background:url('${escHtml(ev.banner_url)}') center/cover no-repeat; border-bottom:1px solid var(--border,#333);"></div>` : ''}
       <div style="padding:18px; display:flex; flex-direction:column; flex:1; justify-content:space-between; gap:14px;">
@@ -206,24 +235,20 @@ function renderEventsList() {
 
           <h3 style="font-size:1.15rem; font-weight:700; margin:0 0 6px;">${escHtml(ev.title)}</h3>
           
-          <div style="font-size:0.85rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
-            <span>🕒 ${startTimeStr}</span>
-            <span>•</span>
-            <span>👥 ${capacityStr}</span>
-            ${ev.waitlist_count > 0 ? `<span style="color:#e67e22;">(Waitlist: ${ev.waitlist_count})</span>` : ''}
-          </div>
-
           ${recurrenceBadge}
 
-          ${ev.description ? `<p style="font-size:0.88rem; color:var(--text-normal,#ddd); line-height:1.4; margin:0 0 12px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">${escHtml(ev.description)}</p>` : ''}
+          <div style="font-size:0.85rem; color:var(--text-muted); display:flex; flex-direction:column; gap:4px; margin-bottom:10px;">
+            <div>⏰ <strong>Start:</strong> ${startTimeStr}</div>
+            <div>👥 <strong>Capacity:</strong> ${capacityStr} ${isFull ? '<span style="color:#e74c3c; font-weight:700;">(FULL)</span>' : ''}</div>
+          </div>
 
-          ${rolesChips ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">${rolesChips}</div>` : ''}
+          ${ev.description ? `<p style="font-size:0.88rem; color:var(--text-normal); margin-bottom:12px; line-height:1.4;">${escHtml(ev.description)}</p>` : ''}
+
+          ${rolesChips ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">${rolesChips}</div>` : ''}
         </div>
 
         <div style="display:flex; gap:8px; border-top:1px solid var(--border,#333); padding-top:12px; margin-top:auto;">
-          <button class="btn btn-primary btn-signup-event" data-id="${ev.id}" style="flex:1;">
-            ${myReg ? '✏️ Edit Signup' : '📝 Register Now'}
-          </button>
+          ${signupBtnHtml}
           <button class="btn btn-secondary btn-view-public-roster" data-id="${ev.id}" title="View Event Roster & Signups">
             📋 Roster
           </button>
@@ -233,9 +258,12 @@ function renderEventsList() {
       </div>
     `;
 
-    card.querySelector('.btn-signup-event').addEventListener('click', () => {
-      openRegistrationModal(ev);
-    });
+    const mainSignupBtn = card.querySelector('.btn-signup-event');
+    if (mainSignupBtn) {
+      mainSignupBtn.addEventListener('click', () => {
+        openRegistrationModal(ev);
+      });
+    }
 
     card.querySelector('.btn-view-public-roster').addEventListener('click', () => {
       openPublicRosterModal(ev);
