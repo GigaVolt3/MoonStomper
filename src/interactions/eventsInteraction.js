@@ -47,6 +47,17 @@ export async function handleEventWizardSelect(interaction) {
     const input = new TextInputBuilder().setCustomId('time_input').setLabel('Start Time UTC (YYYY-MM-DD HH:MM)').setPlaceholder('e.g. 2026-07-25 18:00').setStyle(TextInputStyle.Short).setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
+  } else if (selected === 'duration') {
+    const modal = new ModalBuilder().setCustomId(`event_modal_duration_${eventId}`).setTitle('Set Active Duration (24h HH:MM)');
+    const input = new TextInputBuilder().setCustomId('duration_input').setLabel('Active Duration (HH:MM)').setPlaceholder('e.g. 02:00 (2h), 01:30 (1h30m), 24:00 (24h)').setStyle(TextInputStyle.Short).setRequired(true);
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    await interaction.showModal(modal);
+  } else if (selected === 'recurrence') {
+    const modal = new ModalBuilder().setCustomId(`event_modal_recurrence_${eventId}`).setTitle('Set Event Recurrence & Days');
+    const inputFreq = new TextInputBuilder().setCustomId('recurrence_freq_input').setLabel('Frequency (weekly, biweekly, monthly, none)').setPlaceholder('e.g. weekly').setStyle(TextInputStyle.Short).setRequired(false);
+    const inputDays = new TextInputBuilder().setCustomId('recurrence_days_input').setLabel('Repeat Days (Mon, Tue, Wed, Thu, Fri...)').setPlaceholder('e.g. Mon, Wed, Fri').setStyle(TextInputStyle.Short).setRequired(false);
+    modal.addComponents(new ActionRowBuilder().addComponents(inputFreq), new ActionRowBuilder().addComponents(inputDays));
+    await interaction.showModal(modal);
   } else if (selected === 'banner') {
     const modal = new ModalBuilder().setCustomId(`event_modal_banner_${eventId}`).setTitle('Set Banner Image URL');
     const input = new TextInputBuilder().setCustomId('banner_input').setLabel('Banner Image URL (HTTP/HTTPS)').setPlaceholder('https://example.com/banner.png').setStyle(TextInputStyle.Short).setRequired(false);
@@ -93,6 +104,27 @@ export async function handleEventModal(interaction) {
       updates.timestamp = parsed.getTime();
       updates.start_time = parsed.getTime();
     }
+  } else if (type === 'duration') {
+    const durStr = interaction.fields.getTextInputValue('duration_input').trim();
+    const parts = durStr.split(':');
+    const hours = parseInt(parts[0], 10) || 0;
+    const mins = parseInt(parts[1], 10) || 0;
+    const durationMs = ((hours * 60) + mins) * 60 * 1000;
+    const startMs = event.start_time || event.timestamp || Date.now();
+    if (durationMs > 0) {
+      updates.end_time = startMs + durationMs;
+    }
+  } else if (type === 'recurrence') {
+    let freq = interaction.fields.getTextInputValue('recurrence_freq_input').trim().toLowerCase();
+    const daysStr = interaction.fields.getTextInputValue('recurrence_days_input').trim();
+    const daysArr = daysStr.split(',').map(d => d.trim()).filter(d => d.length > 0);
+    
+    if (daysArr.length > 0 && (!freq || freq === 'none')) {
+      freq = 'weekly';
+    }
+
+    if (freq) updates.recurrence_type = freq;
+    if (daysArr.length > 0) updates.recurrence_days = daysArr;
   } else if (type === 'banner') {
     updates.banner_url = interaction.fields.getTextInputValue('banner_input');
   } else if (type === 'capacity') {
@@ -128,12 +160,29 @@ async function refreshWizardAfterModal(interaction, eventId) {
 
   const startSec = Math.floor((event.start_time || event.timestamp) / 1000);
 
+  let durationStr = '02:00 (2h)';
+  if (event.end_time && (event.start_time || event.timestamp)) {
+    const diffMs = event.end_time - (event.start_time || event.timestamp);
+    const totalMins = Math.max(0, Math.floor(diffMs / 60000));
+    const h = String(Math.floor(totalMins / 60)).padStart(2, '0');
+    const m = String(totalMins % 60).padStart(2, '0');
+    durationStr = `${h}:${m}`;
+  }
+
+  let recurrenceStr = 'One-time';
+  if (event.recurrence_type && event.recurrence_type !== 'none') {
+    const days = Array.isArray(event.recurrence_days) ? event.recurrence_days.join(', ') : '';
+    recurrenceStr = `${event.recurrence_type}${days ? ` (${days})` : ''}`;
+  }
+
   const embed = new EmbedBuilder()
     .setTitle('Event Creation Wizard')
     .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
     .addFields(
       { name: 'Title', value: event.title, inline: true },
-      { name: 'Date & Time', value: `<t:${startSec}:F> (\`${formatUtcTime(event.start_time || event.timestamp)}\`)`, inline: true },
+      { name: 'Start Time', value: `<t:${startSec}:F> (\`${formatUtcTime(event.start_time || event.timestamp)}\`)`, inline: true },
+      { name: 'Active Duration', value: durationStr, inline: true },
+      { name: 'Recurrence', value: recurrenceStr, inline: true },
       { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
       { name: 'Description', value: event.description || 'No description provided.' }
     )
@@ -149,7 +198,9 @@ async function refreshWizardAfterModal(interaction, eventId) {
     .addOptions([
       { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
       { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
-      { label: 'Date & Time', description: 'Set start date and time', value: 'time', emoji: '⏰' },
+      { label: 'Start Time', description: 'Set start date and time UTC', value: 'time', emoji: '⏰' },
+      { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration', emoji: '⏱️' },
+      { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence', emoji: '🔄' },
       { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
       { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
       { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }

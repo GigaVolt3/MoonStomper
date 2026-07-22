@@ -108,7 +108,9 @@ export async function execute(interaction) {
       .addOptions([
         { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
         { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
-        { label: 'Date & Time', description: 'Set start date and time', value: 'time', emoji: '⏰' },
+        { label: 'Start Time', description: 'Set start date and time UTC', value: 'time', emoji: '⏰' },
+        { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration', emoji: '⏱️' },
+        { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence', emoji: '🔄' },
         { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
         { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
         { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
