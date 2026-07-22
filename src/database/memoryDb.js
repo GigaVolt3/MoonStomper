@@ -807,6 +807,15 @@ export function initializeMemorySchemas() {
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS custom_stickers (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      uploaded_by TEXT NOT NULL,
+      name TEXT NOT NULL,
+      image_url TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS event_custom_fields (
       id TEXT PRIMARY KEY,
       event_id TEXT NOT NULL,
@@ -926,6 +935,9 @@ export function initializeMemorySchemas() {
     { table: "events", col: "auto_channel_type", sql: "ALTER TABLE events ADD COLUMN auto_channel_type TEXT DEFAULT 'none'" },
     { table: "events", col: "custom_messages_json", sql: "ALTER TABLE events ADD COLUMN custom_messages_json TEXT" },
     { table: "events", col: "embed_color", sql: "ALTER TABLE events ADD COLUMN embed_color TEXT DEFAULT '#5865F2'" },
+    { table: "events", col: "recurrence_type", sql: "ALTER TABLE events ADD COLUMN recurrence_type TEXT DEFAULT 'none'" },
+    { table: "events", col: "recurrence_days", sql: "ALTER TABLE events ADD COLUMN recurrence_days TEXT DEFAULT '[]'" },
+    { table: "events", col: "recurrence_weeks", sql: "ALTER TABLE events ADD COLUMN recurrence_weeks INTEGER DEFAULT 0" },
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
     { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },

@@ -174,14 +174,25 @@ function renderEventsList() {
       const slotText = r.max_slots > 0 ? `${r.current_slots}/${r.max_slots}` : `${r.current_slots}`;
       const isMyRole = myReg?.role_selected === r.name;
       const isRoleFull = r.is_full;
-      return `<span style="font-size:0.78rem; padding:3px 10px; border-radius:12px; background:${isMyRole ? 'rgba(88,101,242,0.3)' : 'rgba(255,255,255,0.06)'}; border:1px solid ${isMyRole ? '#5865F2' : 'rgba(255,255,255,0.12)'}; color:${isRoleFull ? 'var(--text-muted)' : '#fff'};">
-        ${r.emoji || '🎭'} <strong>${escHtml(r.name)}</strong> (${slotText})
+      const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+        ? `<img src="${escHtml(r.emoji)}" alt="Role Icon" style="width:16px; height:16px; border-radius:4px; object-fit:cover; display:inline-block; vertical-align:middle;" />`
+        : (r.emoji || '🎭');
+
+      return `<span style="font-size:0.78rem; padding:3px 10px; border-radius:12px; background:${isMyRole ? 'rgba(88,101,242,0.3)' : 'rgba(255,255,255,0.06)'}; border:1px solid ${isMyRole ? '#5865F2' : 'rgba(255,255,255,0.12)'}; color:${isRoleFull ? 'var(--text-muted)' : '#fff'}; display:inline-flex; align-items:center; gap:4px;">
+        ${roleIconHtml} <strong>${escHtml(r.name)}</strong> (${slotText})
       </span>`;
     }).join(' ');
 
     const serverIconHtml = ev.guild_icon 
       ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:18px; height:18px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;" />` 
       : '🏰';
+
+    let recurrenceBadge = '';
+    if (ev.recurrence_type && ev.recurrence_type !== 'none') {
+      const daysStr = Array.isArray(ev.recurrence_days) && ev.recurrence_days.length > 0 ? ` (${ev.recurrence_days.join(', ')})` : '';
+      const weeksStr = ev.recurrence_weeks > 0 ? ` for ${ev.recurrence_weeks} weeks` : ' (Indefinitely)';
+      recurrenceBadge = `<div style="font-size:0.8rem; color:#3498db; font-weight:600; display:flex; align-items:center; gap:4px; margin-bottom:8px;">🔄 Repeats ${escHtml(ev.recurrence_type)}${escHtml(daysStr)}${escHtml(weeksStr)}</div>`;
+    }
 
     card.innerHTML = `
       ${ev.banner_url ? `<div style="height:120px; background:url('${escHtml(ev.banner_url)}') center/cover no-repeat; border-bottom:1px solid var(--border,#333);"></div>` : ''}
@@ -201,6 +212,8 @@ function renderEventsList() {
             <span>👥 ${capacityStr}</span>
             ${ev.waitlist_count > 0 ? `<span style="color:#e67e22;">(Waitlist: ${ev.waitlist_count})</span>` : ''}
           </div>
+
+          ${recurrenceBadge}
 
           ${ev.description ? `<p style="font-size:0.88rem; color:var(--text-normal,#ddd); line-height:1.4; margin:0 0 12px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">${escHtml(ev.description)}</p>` : ''}
 
@@ -256,11 +269,15 @@ function openRegistrationModal(ev) {
   const rolesHtml = roles.length > 0 ? roles.map((r, idx) => {
     const isSelected = myReg?.role_selected === r.name || (idx === 0 && !myReg);
     const isFull = r.is_full;
+    const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+      ? `<img src="${escHtml(r.emoji)}" alt="Role Icon" style="width:22px; height:22px; border-radius:4px; object-fit:cover; display:inline-block; vertical-align:middle;" />`
+      : `<span style="font-size:1.2rem;">${escHtml(r.emoji || '🎭')}</span>`;
+
     return `
       <label style="display:flex; align-items:center; justify-content:space-between; background:rgba(255,255,255,0.04); border:1px solid ${isSelected ? '#5865F2' : 'var(--border,#333)'}; padding:10px 14px; border-radius:8px; cursor:pointer; margin-bottom:8px;">
         <div style="display:flex; align-items:center; gap:10px;">
           <input type="radio" name="event-role-radio" value="${escHtml(r.name)}" ${isSelected ? 'checked' : ''}>
-          <span style="font-size:1.2rem;">${r.emoji || '🎭'}</span>
+          ${roleIconHtml}
           <span style="font-weight:600;">${escHtml(r.name)}</span>
         </div>
         <span style="font-size:0.8rem; color:${isFull ? '#e74c3c' : 'var(--text-muted)'}; font-weight:500;">

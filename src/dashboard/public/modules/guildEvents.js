@@ -357,12 +357,53 @@ async function openEventEditorModal(guildId, eventId) {
             <label for="evt-approval" style="font-weight:600;">Require Host Approval for Signups</label>
           </div>
 
+          <!-- ── Advanced Recurrence / Repeat Section ───────────────── -->
+          <div style="grid-column:1 / -1; background:rgba(255,255,255,0.03); border:1px solid rgba(88,101,242,0.25); border-radius:8px; padding:14px; margin-top:4px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <div style="font-weight:700; font-size:0.95rem; display:flex; align-items:center; gap:6px;">
+                <span>🔄 Advanced Event Recurrence</span>
+                <span style="font-size:0.75rem; color:var(--text-muted); font-weight:normal;">(Optional - Schedule repeating events)</span>
+              </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+              <div>
+                <label style="font-weight:600; display:block; font-size:0.85rem; margin-bottom:4px;">Repeat Frequency</label>
+                <select class="input" id="evt-recurrence-type" style="width:100%; padding:7px 10px; border-radius:6px;">
+                  <option value="none" ${event.recurrence_type === 'none' || !event.recurrence_type ? 'selected' : ''}>No Repeat (One-Time Event)</option>
+                  <option value="weekly" ${event.recurrence_type === 'weekly' ? 'selected' : ''}>Weekly</option>
+                  <option value="biweekly" ${event.recurrence_type === 'biweekly' ? 'selected' : ''}>Bi-weekly (Every 2 weeks)</option>
+                  <option value="monthly" ${event.recurrence_type === 'monthly' ? 'selected' : ''}>Monthly</option>
+                </select>
+              </div>
+
+              <div>
+                <label style="font-weight:600; display:block; font-size:0.85rem; margin-bottom:4px;">Duration in Weeks (0 = Every week indefinitely)</label>
+                <input type="number" class="input" id="evt-recurrence-weeks" min="0" max="52" value="${event.recurrence_weeks || 0}" style="width:100%; padding:7px 10px; border-radius:6px;">
+              </div>
+
+              <div id="recurrence-days-container" style="grid-column:1 / -1; ${event.recurrence_type === 'weekly' || event.recurrence_type === 'biweekly' ? '' : 'display:none;'} margin-top:4px;">
+                <label style="font-weight:600; display:block; font-size:0.85rem; margin-bottom:6px;">Repeat Days</label>
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                  ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => {
+                    const isChecked = Array.isArray(event.recurrence_days) && event.recurrence_days.includes(day);
+                    return `
+                      <label style="display:inline-flex; align-items:center; gap:4px; background:rgba(255,255,255,0.05); padding:4px 10px; border-radius:6px; border:1px solid var(--border,#333); font-size:0.85rem; cursor:pointer;">
+                        <input type="checkbox" class="evt-rec-day" value="${day}" ${isChecked ? 'checked' : ''}> ${day}
+                      </label>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Role-Based Registration -->
           <div style="grid-column:1 / -1; border-top:1px solid var(--border,#333); padding-top:16px; margin-top:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
               <div>
-                <div style="font-size:1rem; font-weight:700;">🎭 Role-Based Registration</div>
-                <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">Roles users pick when registering. Replaces Register button with a select menu on Discord.</div>
+                <div style="font-size:1rem; font-weight:700;">🎭 Role-Based Registration (Classes)</div>
+                <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">Set role names and click the icon button to pick standard emojis or custom server stickers!</div>
               </div>
               <div style="display:flex; gap:6px;">
                 <button type="button" class="btn btn-sm btn-secondary" id="btn-add-event-role">➕ Add Role</button>
@@ -396,13 +437,20 @@ async function openEventEditorModal(guildId, eventId) {
   let fieldsState = [...(event.custom_fields || [])];
   let eventRolesState = [...(event.event_roles || [])];
 
+  // Recurrence frequency listener to toggle day checkboxes
+  const recTypeSel = modal.querySelector('#evt-recurrence-type');
+  const recDaysBox = modal.querySelector('#recurrence-days-container');
+  recTypeSel.addEventListener('change', (e) => {
+    const val = e.target.value;
+    recDaysBox.style.display = (val === 'weekly' || val === 'biweekly') ? 'block' : 'none';
+  });
+
   // ── Template selector: when a template is chosen, auto-load its roles ──
   modal.querySelector('#evt-template').addEventListener('change', (e) => {
     const tplId = e.target.value;
     if (!tplId) return;
     const tpl = guildTemplates.find(t => t.id === tplId);
     if (!tpl || !Array.isArray(tpl.roles) || tpl.roles.length === 0) return;
-    // Merge template roles into eventRolesState (don't wipe existing manual ones)
     const existingNames = new Set(eventRolesState.map(r => r.name));
     for (const r of tpl.roles) {
       if (!existingNames.has(r.name)) {
@@ -422,24 +470,36 @@ async function openEventEditorModal(guildId, eventId) {
     }
     eventRolesState.forEach((r, idx) => {
       const row = el('div');
-      row.style.cssText = 'display:grid; grid-template-columns:auto 1fr 1fr auto auto; gap:8px; align-items:center; background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:8px;';
+      row.style.cssText = 'display:grid; grid-template-columns:auto 1fr 1fr auto; gap:10px; align-items:center; background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:8px;';
+      
+      const iconDisplayHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+        ? `<img src="${escapeHtml(r.emoji)}" alt="Sticker" style="width:24px; height:24px; border-radius:4px; object-fit:cover;" />`
+        : `<span style="font-size:1.3rem;">${escapeHtml(r.emoji || '🎭')}</span>`;
+
       row.innerHTML = `
-        <span style="font-size:1.3rem; cursor:pointer; width:36px; text-align:center;" class="role-emoji-display" title="Click to set emoji">${r.emoji || '🎭'}</span>
+        <button type="button" class="btn btn-secondary btn-open-role-picker" data-idx="${idx}" title="Click to select Emoji or Custom Sticker Icon" style="display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:6px 12px; border-radius:8px; min-width:65px;">
+          ${iconDisplayHtml}
+          <span style="font-size:0.65rem; opacity:0.7;">▼</span>
+        </button>
         <input type="text" class="input role-name" value="${escapeHtml(r.name)}" placeholder="Role name (e.g. Tank, Healer, DPS)" style="padding:6px 10px;">
         <div style="display:flex; align-items:center; gap:6px;">
           <span style="font-size:0.8rem; color:var(--text-muted); white-space:nowrap;">Max Slots:</span>
           <input type="number" class="input role-slots" value="${r.max_slots || 0}" min="0" placeholder="0=∞" style="padding:6px 8px; width:70px;">
           <span style="font-size:0.75rem; color:var(--text-muted);">0 = unlimited</span>
         </div>
-        <input type="text" class="input role-emoji-input" value="${r.emoji || ''}" placeholder="Emoji" style="padding:6px 8px; width:70px;">
         <button type="button" class="btn btn-sm btn-danger btn-remove-event-role" data-idx="${idx}">🗑️</button>
       `;
+
       row.querySelector('.role-name').addEventListener('input', e => { eventRolesState[idx].name = e.target.value; });
       row.querySelector('.role-slots').addEventListener('input', e => { eventRolesState[idx].max_slots = parseInt(e.target.value, 10) || 0; });
-      row.querySelector('.role-emoji-input').addEventListener('input', e => {
-        eventRolesState[idx].emoji = e.target.value.trim();
-        row.querySelector('.role-emoji-display').textContent = e.target.value.trim() || '🎭';
+      
+      row.querySelector('.btn-open-role-picker').addEventListener('click', () => {
+        openEmojiAndStickerPicker(r.emoji, (selectedIcon) => {
+          eventRolesState[idx].emoji = selectedIcon;
+          renderEventRolesUI();
+        });
       });
+
       row.querySelector('.btn-remove-event-role').addEventListener('click', () => {
         eventRolesState.splice(idx, 1);
         renderEventRolesUI();
@@ -508,6 +568,10 @@ async function openEventEditorModal(guildId, eventId) {
   modal.querySelector('#event-editor-form').addEventListener('submit', async (e) => {
     e.preventDefault();
 
+    const recType = modal.querySelector('#evt-recurrence-type').value;
+    const recWeeks = parseInt(modal.querySelector('#evt-recurrence-weeks').value, 10) || 0;
+    const recDays = Array.from(modal.querySelectorAll('.evt-rec-day:checked')).map(cb => cb.value);
+
     const payload = {
       title: modal.querySelector('#evt-title').value.trim(),
       description: modal.querySelector('#evt-desc').value.trim(),
@@ -519,6 +583,9 @@ async function openEventEditorModal(guildId, eventId) {
       banner_url: modal.querySelector('#evt-banner').value.trim() || null,
       allow_waitlist: modal.querySelector('#evt-waitlist').checked,
       require_approval: modal.querySelector('#evt-approval').checked,
+      recurrence_type: recType,
+      recurrence_weeks: recWeeks,
+      recurrence_days: recDays,
       custom_fields: fieldsState
     };
 
@@ -839,4 +906,228 @@ async function openTemplateEditorModal(guildId, tpl) {
 function escapeHtml(str) {
   if (!str) return '';
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+export async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
+  const backdrop = el('div');
+  backdrop.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.8); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
+
+  const modal = el('div', 'card');
+  modal.style.cssText = 'max-width:540px; width:100%; max-height:85vh; overflow:hidden; display:flex; flex-direction:column; background:var(--bg-surface, #1e1f22); color:var(--text-normal, #fff); padding:20px; border-radius:12px; box-shadow:0 8px 32px rgba(0,0,0,0.6);';
+
+  modal.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h3 style="font-size:1.15rem; font-weight:700; margin:0;">🎭 Select Role Icon / Custom Sticker</h3>
+      <button class="btn btn-sm btn-secondary" id="picker-close-x">✖</button>
+    </div>
+
+    <!-- Tab Navigation Buttons -->
+    <div style="display:flex; gap:8px; border-bottom:1px solid var(--border,#333); padding-bottom:10px; margin-bottom:12px;">
+      <button class="btn btn-sm btn-primary" id="picker-tab-emojis" style="flex:1;">😀 Standard Emojis</button>
+      <button class="btn btn-sm btn-secondary" id="picker-tab-stickers" style="flex:1;">🖼️ Custom Server Stickers</button>
+    </div>
+
+    <!-- Tab Content 1: Standard Emojis -->
+    <div id="picker-content-emojis" style="display:flex; flex-direction:column; flex:1; overflow:hidden;">
+      <input type="text" id="emoji-search-input" class="input" placeholder="🔍 Search emojis (e.g. Tank, Healer, Shield, Sword)..." style="width:100%; padding:8px 12px; margin-bottom:12px; border-radius:6px;">
+      <div id="emoji-grid-container" style="flex:1; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(42px, 1fr)); gap:8px; padding-right:4px;"></div>
+    </div>
+
+    <!-- Tab Content 2: Custom Server Stickers -->
+    <div id="picker-content-stickers" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px;">
+        <span style="font-size:0.85rem; color:var(--text-muted);" id="sticker-limit-info">Loading stickers...</span>
+        <button class="btn btn-sm btn-success" id="btn-upload-sticker">➕ Upload Sticker</button>
+        <input type="file" id="sticker-file-input" accept="image/*" style="display:none;">
+      </div>
+      <div id="stickers-grid-container" style="flex:1; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(80px, 1fr)); gap:12px; padding-right:4px;"></div>
+    </div>
+  `;
+
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+
+  const closeModal = () => { if (backdrop.isConnected) backdrop.remove(); };
+  modal.querySelector('#picker-close-x').addEventListener('click', closeModal);
+
+  // Curated RPG & Combat Emojis
+  const EMOJI_LIST = [
+    { emoji: '🛡️', tags: 'shield tank defense guard paladin' },
+    { emoji: '💚', tags: 'healer health green heart medic support' },
+    { emoji: '⚔️', tags: 'dps swords fight combat attack warrior' },
+    { emoji: '🏹', tags: 'ranged archer bow hunter ranger' },
+    { emoji: '🔮', tags: 'mage magic orb wizard sorcerer' },
+    { emoji: '🗡️', tags: 'dps rogue dagger assassin stealth' },
+    { emoji: '🐉', tags: 'boss dragon raid monster' },
+    { emoji: '🎯', tags: 'target mark sniper aim' },
+    { emoji: '👑', tags: 'leader king crown main officer' },
+    { emoji: '⭐', tags: 'star main core priority' },
+    { emoji: '🔥', tags: 'fire flame dps burn' },
+    { emoji: '❄️', tags: 'ice frost freeze dps' },
+    { emoji: '⚡', tags: 'lightning shock zap burst' },
+    { emoji: '💀', tags: 'death skull undead necromancer' },
+    { emoji: '🏆', tags: 'trophy mvp winner' },
+    { emoji: '🩹', tags: 'bandage heal support' },
+    { emoji: '🧙', tags: 'wizard mage caster' },
+    { emoji: '🧝', tags: 'elf ranger archer' },
+    { emoji: '🥷', tags: 'ninja rogue assassin' },
+    { emoji: '💥', tags: 'burst explosion nuke' },
+    { emoji: '📌', tags: 'pin note' },
+    { emoji: '🚀', tags: 'rocket fast rush' },
+    { emoji: '💎', tags: 'gem diamond VIP' },
+    { emoji: '🎲', tags: 'dice RNG roll' },
+    { emoji: '🎮', tags: 'gamer controller gaming' },
+    { emoji: '👾', tags: 'alien monster retro' },
+    { emoji: '🤖', tags: 'bot robot automation' },
+    { emoji: '👻', tags: 'ghost stealth shadow' },
+    { emoji: '💣', tags: 'bomb demotion explode' },
+    { emoji: '🥇', tags: 'gold first rank' },
+    { emoji: '🥈', tags: 'silver second rank' },
+    { emoji: '🥉', tags: 'bronze third rank' },
+    { emoji: '🎖️', tags: 'medal flex honorable' },
+    { emoji: '✅', tags: 'check confirm yes' },
+    { emoji: '❌', tags: 'cancel cross no' },
+    { emoji: '❓', tags: 'question maybe help' }
+  ];
+
+  const emojiGrid = modal.querySelector('#emoji-grid-container');
+  function renderEmojis(filter = '') {
+    emojiGrid.innerHTML = '';
+    const query = filter.toLowerCase().trim();
+    const list = query 
+      ? EMOJI_LIST.filter(item => item.emoji.includes(query) || item.tags.includes(query))
+      : EMOJI_LIST;
+
+    list.forEach(item => {
+      const btn = el('button');
+      btn.type = 'button';
+      btn.style.cssText = 'font-size:1.6rem; background:rgba(255,255,255,0.06); border:1px solid var(--border,#333); border-radius:8px; padding:6px; cursor:pointer; text-align:center; transition:transform 0.1s;';
+      btn.textContent = item.emoji;
+      btn.addEventListener('mouseenter', () => btn.style.transform = 'scale(1.15)');
+      btn.addEventListener('mouseleave', () => btn.style.transform = 'scale(1)');
+      btn.addEventListener('click', () => {
+        onSelectCallback(item.emoji);
+        closeModal();
+      });
+      emojiGrid.appendChild(btn);
+    });
+  }
+  renderEmojis();
+
+  modal.querySelector('#emoji-search-input').addEventListener('input', (e) => {
+    renderEmojis(e.target.value);
+  });
+
+  // Tab Switching
+  const tabEmojisBtn = modal.querySelector('#picker-tab-emojis');
+  const tabStickersBtn = modal.querySelector('#picker-tab-stickers');
+  const contentEmojis = modal.querySelector('#picker-content-emojis');
+  const contentStickers = modal.querySelector('#picker-content-stickers');
+
+  tabEmojisBtn.addEventListener('click', () => {
+    tabEmojisBtn.className = 'btn btn-sm btn-primary';
+    tabStickersBtn.className = 'btn btn-sm btn-secondary';
+    contentEmojis.style.display = 'flex';
+    contentStickers.style.display = 'none';
+  });
+
+  tabStickersBtn.addEventListener('click', () => {
+    tabEmojisBtn.className = 'btn btn-sm btn-secondary';
+    tabStickersBtn.className = 'btn btn-sm btn-primary';
+    contentEmojis.style.display = 'none';
+    contentStickers.style.display = 'flex';
+    loadStickersUI();
+  });
+
+  // Load & Upload Stickers
+  async function loadStickersUI() {
+    const stickersGrid = modal.querySelector('#stickers-grid-container');
+    const infoText = modal.querySelector('#sticker-limit-info');
+    stickersGrid.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--text-muted); padding:20px;">Loading custom stickers...</div>';
+
+    const stickers = await api('/api/stickers') || [];
+    const currentGuildStickers = stickers.filter(s => s.guild_id === State.currentGuildId);
+    
+    infoText.textContent = `Server Stickers: ${currentGuildStickers.length}/10 uploaded`;
+
+    stickersGrid.innerHTML = '';
+    if (stickers.length === 0) {
+      stickersGrid.innerHTML = `
+        <div style="grid-column:1/-1; text-align:center; color:var(--text-muted); padding:20px;">
+          <div style="font-size:2rem; margin-bottom:6px;">🖼️</div>
+          <div>No custom stickers uploaded yet.</div>
+          <div style="font-size:0.75rem; margin-top:4px;">Server Owners / Admins can upload up to 10 custom sticker icons per server!</div>
+        </div>
+      `;
+      return;
+    }
+
+    stickers.forEach(st => {
+      const card = el('div');
+      card.style.cssText = 'background:rgba(255,255,255,0.06); border:1px solid var(--border,#333); border-radius:8px; padding:8px; text-align:center; cursor:pointer; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;';
+      card.innerHTML = `
+        <img src="${escapeHtml(st.image_url)}" alt="${escapeHtml(st.name)}" style="width:40px; height:40px; object-fit:cover; border-radius:6px;" />
+        <span style="font-size:0.72rem; color:var(--text-normal,#ddd); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:70px;">${escapeHtml(st.name)}</span>
+        <button class="btn-del-sticker" data-id="${st.id}" title="Delete Sticker" style="position:absolute; top:2px; right:2px; background:rgba(231,76,60,0.8); color:#fff; border:none; border-radius:50%; width:18px; height:18px; font-size:0.65rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✖</button>
+      `;
+
+      card.addEventListener('click', (e) => {
+        if (e.target.classList.contains('btn-del-sticker')) return;
+        onSelectCallback(st.image_url);
+        closeModal();
+      });
+
+      const delBtn = card.querySelector('.btn-del-sticker');
+      delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete sticker "${st.name}"?`)) return;
+        const res = await api(`/api/stickers/${st.id}`, { method: 'DELETE' });
+        if (res && res.success) {
+          toast('Sticker deleted.');
+          loadStickersUI();
+        } else {
+          toast(res?.error || 'Failed to delete sticker.', 'error');
+        }
+      });
+
+      stickersGrid.appendChild(card);
+    });
+  }
+
+  // Handle Sticker File Upload
+  const btnUpload = modal.querySelector('#btn-upload-sticker');
+  const fileInput = modal.querySelector('#sticker-file-input');
+
+  btnUpload.addEventListener('click', () => {
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('guild_id', State.currentGuildId || 'global');
+    formData.append('name', file.name.replace(/\.[^/.]+$/, ''));
+
+    toast('Uploading sticker...');
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch('/api/stickers/upload', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        body: formData
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        toast('Sticker uploaded successfully!');
+        loadStickersUI();
+      } else {
+        toast(data.error || 'Upload failed', 'error');
+      }
+    } catch (e) {
+      toast('Failed to upload sticker', 'error');
+    }
+  });
 }

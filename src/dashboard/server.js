@@ -4612,6 +4612,9 @@ a:hover{background:#2ea043}
         template_id: req.body.template_id || null,
         banner_url: req.body.banner_url || null,
         embed_color: req.body.embed_color || '#5865F2',
+        recurrence_type: req.body.recurrence_type || 'none',
+        recurrence_days: req.body.recurrence_days || [],
+        recurrence_weeks: parseInt(req.body.recurrence_weeks || 0, 10),
         leader_id: req.user.userId,
         status: 'published'
       };
@@ -4652,6 +4655,9 @@ a:hover{background:#2ea043}
       if (req.body.auto_role_id !== undefined) updates.auto_role_id = req.body.auto_role_id;
       if (req.body.auto_channel_type !== undefined) updates.auto_channel_type = req.body.auto_channel_type;
       if (req.body.status !== undefined) updates.status = req.body.status;
+      if (req.body.recurrence_type !== undefined) updates.recurrence_type = req.body.recurrence_type;
+      if (req.body.recurrence_days !== undefined) updates.recurrence_days = req.body.recurrence_days;
+      if (req.body.recurrence_weeks !== undefined) updates.recurrence_weeks = parseInt(req.body.recurrence_weeks, 10) || 0;
 
       if (req.body.start_time) {
         const st = new Date(req.body.start_time).getTime();
@@ -4675,6 +4681,88 @@ a:hover{background:#2ea043}
     } catch (e) {
       console.error('❌ Error in PUT /api/guild/:guildId/events/:eventId:', e);
       res.status(500).json({ error: 'Failed to update event' });
+    }
+  });
+
+  // ── Custom Sticker Management APIs ────────────────────────────────────────
+  app.get('/api/stickers', requireAuth, async (req, res) => {
+    try {
+      const { db } = await import('../database/memoryDb.js');
+      const stickers = db.prepare('SELECT * FROM custom_stickers ORDER BY created_at DESC').all();
+      res.json(stickers);
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch stickers' });
+    }
+  });
+
+  app.post('/api/stickers/upload', requireAuth, (req, res) => {
+    uploadMiddleware(req, res, async function (err) {
+      try {
+        const { db } = await import('../database/memoryDb.js');
+        const userRole = req.user.role;
+        const guildId = req.body.guild_id || 'global';
+        const name = req.body.name || 'Sticker';
+
+        const isOwner = userRole === 'owner';
+        const isGuildAdmin = req.user.managedGuilds && req.user.managedGuilds.includes(guildId);
+        if (!isOwner && !isGuildAdmin) {
+          return res.status(403).json({ error: 'Only Server Owners / Admins or Bot Owner can upload stickers.' });
+        }
+
+        if (!isOwner) {
+          const countRow = db.prepare('SELECT COUNT(*) as count FROM custom_stickers WHERE guild_id = ?').get(guildId);
+          if (countRow && countRow.count >= 10) {
+            return res.status(400).json({ error: 'Upload limit reached. Non-owner server admins can upload up to 10 custom stickers per server.' });
+          }
+        }
+
+        let imageUrl = '';
+        if (req.file) {
+          imageUrl = `/uploads/${req.file.filename}`;
+        } else if (req.body && req.body.data) {
+          const { filename, data } = req.body;
+          const ext = path.extname(filename || 'sticker.png').toLowerCase() || '.png';
+          const safeFilename = `sticker_${crypto.randomBytes(8).toString('hex')}${ext}`;
+          const STICKERS_DIR = path.join(__dirname, 'public', 'uploads');
+          if (!fs.existsSync(STICKERS_DIR)) fs.mkdirSync(STICKERS_DIR, { recursive: true });
+          const filePath = path.join(STICKERS_DIR, safeFilename);
+          const buffer = Buffer.from(data.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+          fs.writeFileSync(filePath, buffer);
+          imageUrl = `/uploads/${safeFilename}`;
+        } else {
+          return res.status(400).json({ error: 'No image file provided' });
+        }
+
+        const stickerId = crypto.randomUUID();
+        db.prepare('INSERT INTO custom_stickers (id, guild_id, uploaded_by, name, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(stickerId, guildId, req.user.userId, name, imageUrl, Date.now());
+
+        res.json({ success: true, sticker: { id: stickerId, guild_id: guildId, name, image_url: imageUrl } });
+      } catch (uploadErr) {
+        console.error('❌ Sticker upload error:', uploadErr);
+        res.status(500).json({ error: 'Failed to save sticker' });
+      }
+    });
+  });
+
+  app.delete('/api/stickers/:stickerId', requireAuth, async (req, res) => {
+    try {
+      const { db } = await import('../database/memoryDb.js');
+      const sticker = db.prepare('SELECT * FROM custom_stickers WHERE id = ?').get(req.params.stickerId);
+      if (!sticker) return res.status(404).json({ error: 'Sticker not found' });
+
+      const isOwner = req.user.role === 'owner';
+      const isUploader = sticker.uploaded_by === req.user.userId;
+      const isGuildAdmin = req.user.managedGuilds && req.user.managedGuilds.includes(sticker.guild_id);
+
+      if (!isOwner && !isUploader && !isGuildAdmin) {
+        return res.status(403).json({ error: 'Permission denied to delete sticker' });
+      }
+
+      db.prepare('DELETE FROM custom_stickers WHERE id = ?').run(req.params.stickerId);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to delete sticker' });
     }
   });
 

@@ -5,9 +5,9 @@ export function createEvent(eventData) {
     INSERT INTO events (
       id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
       banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
-      auto_role_id, auto_channel_type, custom_messages_json, embed_color
+      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     eventData.id,
@@ -32,7 +32,10 @@ export function createEvent(eventData) {
     eventData.auto_role_id || null,
     eventData.auto_channel_type || 'none',
     typeof eventData.custom_messages_json === 'object' ? JSON.stringify(eventData.custom_messages_json) : (eventData.custom_messages_json || null),
-    eventData.embed_color || '#5865F2'
+    eventData.embed_color || '#5865F2',
+    eventData.recurrence_type || 'none',
+    typeof eventData.recurrence_days === 'object' ? JSON.stringify(eventData.recurrence_days) : (eventData.recurrence_days || '[]'),
+    eventData.recurrence_weeks || 0
   );
 }
 
@@ -42,6 +45,9 @@ export function updateEvent(eventId, updates) {
 
   const validKeys = keys.map(k => {
     if (k === 'custom_messages_json' && typeof updates[k] === 'object') {
+      updates[k] = JSON.stringify(updates[k]);
+    }
+    if (k === 'recurrence_days' && typeof updates[k] === 'object') {
       updates[k] = JSON.stringify(updates[k]);
     }
     return `${k} = ?`;
@@ -61,6 +67,9 @@ export function getEvent(eventId) {
   if (!row) return null;
   if (row.custom_messages_json) {
     try { row.custom_messages = JSON.parse(row.custom_messages_json); } catch (_) { row.custom_messages = {}; }
+  }
+  if (row.recurrence_days) {
+    try { row.recurrence_days = JSON.parse(row.recurrence_days); } catch (_) { row.recurrence_days = []; }
   }
   return row;
 }
