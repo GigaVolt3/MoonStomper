@@ -224,6 +224,9 @@ function renderEventsList() {
           <button class="btn btn-primary btn-signup-event" data-id="${ev.id}" style="flex:1;">
             ${myReg ? '✏️ Edit Signup' : '📝 Register Now'}
           </button>
+          <button class="btn btn-secondary btn-view-public-roster" data-id="${ev.id}" title="View Event Roster & Signups">
+            📋 Roster
+          </button>
           ${myReg ? `<button class="btn btn-danger btn-cancel-signup" data-id="${ev.id}" title="Cancel Registration">🚪</button>` : ''}
         </div>
 
@@ -232,6 +235,10 @@ function renderEventsList() {
 
     card.querySelector('.btn-signup-event').addEventListener('click', () => {
       openRegistrationModal(ev);
+    });
+
+    card.querySelector('.btn-view-public-roster').addEventListener('click', () => {
+      openPublicRosterModal(ev);
     });
 
     const cancelBtn = card.querySelector('.btn-cancel-signup');
@@ -248,6 +255,16 @@ function renderEventsList() {
 
     grid.appendChild(card);
   });
+
+  // Auto-open roster if deep link URL query parameter `?id=EVENT_ID` is present
+  const urlParams = new URLSearchParams(window.location.search);
+  const targetId = urlParams.get('id');
+  if (targetId) {
+    const targetEv = cachedUserEvents.find(e => e.id === targetId);
+    if (targetEv) {
+      openPublicRosterModal(targetEv);
+    }
+  }
 }
 
 function openRegistrationModal(ev) {
@@ -389,4 +406,109 @@ function openRegistrationModal(ev) {
       renderUserEvents();
     }
   });
+}
+
+export async function openPublicRosterModal(ev) {
+  const backdrop = el('div');
+  backdrop.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.8); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
+
+  const modal = el('div', 'card');
+  modal.style.cssText = 'max-width:680px; width:100%; max-height:88vh; overflow-y:auto; background:var(--bg-surface, #1e1f22); color:var(--text-normal, #fff); padding:24px; border-radius:12px; box-shadow:0 8px 32px rgba(0,0,0,0.6);';
+
+  const serverIconHtml = ev.guild_icon 
+    ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:20px; height:20px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;" />` 
+    : '🏰';
+
+  modal.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border,#333); padding-bottom:12px;">
+      <div>
+        <div style="font-size:0.82rem; font-weight:700; color:#5865F2; display:inline-flex; align-items:center; gap:6px; margin-bottom:4px;">${serverIconHtml} <span>${escHtml(ev.guild_name || 'MoonStep Server')}</span></div>
+        <h2 style="font-size:1.25rem; font-weight:700; margin:0;">📋 ${escHtml(ev.title)} — Event Roster</h2>
+      </div>
+      <button class="btn btn-sm btn-secondary" id="roster-close">✖</button>
+    </div>
+
+    <div id="public-roster-content" style="padding:10px 0;">
+      <div style="text-align:center; color:var(--text-muted); padding:20px;">Loading event roster...</div>
+    </div>
+  `;
+
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+
+  const closeModal = () => { if (backdrop.isConnected) backdrop.remove(); };
+  modal.querySelector('#roster-close').addEventListener('click', closeModal);
+
+  // Fetch event roster details
+  const details = await api(`/api/guild/${ev.guild_id || 'global'}/events/${ev.id}`);
+  const rosterContent = modal.querySelector('#public-roster-content');
+
+  if (!details || !details.event) {
+    rosterContent.innerHTML = '<div style="text-align:center; color:#e74c3c; padding:20px;">Failed to load roster details.</div>';
+    return;
+  }
+
+  const { eventRoles = [], participants = [] } = details;
+  const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+  const waitlist = participants.filter(p => p.status === 'waitlist');
+  const tentative = participants.filter(p => p.status === 'tentative');
+
+  let html = `
+    <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin-bottom:18px; text-align:center;">
+      <div style="background:rgba(46,204,113,0.12); border:1px solid rgba(46,204,113,0.3); border-radius:8px; padding:10px;">
+        <div style="font-size:1.4rem; font-weight:800; color:#2ecc71;">${accepted.length}</div>
+        <div style="font-size:0.78rem; font-weight:600; color:var(--text-muted);">Accepted</div>
+      </div>
+      <div style="background:rgba(230,126,34,0.12); border:1px solid rgba(230,126,34,0.3); border-radius:8px; padding:10px;">
+        <div style="font-size:1.4rem; font-weight:800; color:#e67e22;">${waitlist.length}</div>
+        <div style="font-size:0.78rem; font-weight:600; color:var(--text-muted);">Waitlist</div>
+      </div>
+      <div style="background:rgba(52,152,219,0.12); border:1px solid rgba(52,152,219,0.3); border-radius:8px; padding:10px;">
+        <div style="font-size:1.4rem; font-weight:800; color:#3498db;">${tentative.length}</div>
+        <div style="font-size:0.78rem; font-weight:600; color:var(--text-muted);">Tentative</div>
+      </div>
+    </div>
+  `;
+
+  if (eventRoles.length > 0) {
+    html += `<h4 style="font-size:1rem; font-weight:700; margin-bottom:10px;">🎭 Signed-Up Classes & Roles</h4>`;
+    eventRoles.forEach(r => {
+      const roleParticipants = accepted.filter(p => p.role_selected === r.name);
+      const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+        ? `<img src="${escHtml(r.emoji)}" alt="Icon" style="width:18px; height:18px; border-radius:4px; object-fit:cover; display:inline-block; vertical-align:middle;" />`
+        : (r.emoji || '🎭');
+
+      const maxStr = r.max_slots > 0 ? `(${roleParticipants.length}/${r.max_slots})` : `(${roleParticipants.length})`;
+      
+      html += `
+        <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border,#333); border-radius:8px; padding:12px; margin-bottom:10px;">
+          <div style="font-weight:700; font-size:0.92rem; display:flex; align-items:center; gap:6px; margin-bottom:8px;">
+            ${roleIconHtml} <span>${escHtml(r.name)}</span> <span style="font-size:0.78rem; color:var(--text-muted);">${maxStr}</span>
+          </div>
+          ${roleParticipants.length > 0 ? `
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              ${roleParticipants.map(p => `
+                <span style="font-size:0.82rem; background:rgba(88,101,242,0.15); border:1px solid rgba(88,101,242,0.3); padding:4px 10px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;">
+                  👤 ${escHtml(p.username)} ${p.check_in_time ? '📍' : ''}
+                </span>
+              `).join('')}
+            </div>
+          ` : '<span style="font-size:0.8rem; color:var(--text-muted); italic;">No participants signed up for this role yet.</span>'}
+        </div>
+      `;
+    });
+  } else {
+    html += `
+      <div style="background:rgba(255,255,255,0.03); border:1px solid var(--border,#333); border-radius:8px; padding:14px; margin-bottom:12px;">
+        <h4 style="font-size:0.95rem; font-weight:700; margin:0 0 8px;">👥 Registered Members</h4>
+        ${accepted.length > 0 ? `
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            ${accepted.map(p => `<span style="font-size:0.82rem; background:rgba(88,101,242,0.15); border:1px solid rgba(88,101,242,0.3); padding:4px 10px; border-radius:12px;">👤 ${escHtml(p.username)}</span>`).join('')}
+          </div>
+        ` : '<span style="font-size:0.8rem; color:var(--text-muted);">No signups yet.</span>'}
+      </div>
+    `;
+  }
+
+  rosterContent.innerHTML = html;
 }

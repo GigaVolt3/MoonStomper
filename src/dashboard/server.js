@@ -4629,6 +4629,11 @@ a:hover{background:#2ea043}
         const botClient = getClientInstance() || clientInstance;
         await syncEventDiscordEmbed(botClient, eventId);
         await handleAutoChannelCreation(botClient, eventData);
+
+        if (eventData.recurrence_type && eventData.recurrence_type !== 'none') {
+          const { sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
+          sendRecurringEventNotifications(botClient, eventData).catch(() => null);
+        }
       }
 
       res.json({ success: true, id: eventId });
@@ -4640,8 +4645,8 @@ a:hover{background:#2ea043}
 
   app.put('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
     try {
-      const { updateEvent, saveCustomFieldsBatch } = await import('../database/eventsDb.js');
-      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { updateEvent, saveCustomFieldsBatch, getEvent } = await import('../database/eventsDb.js');
+      const { syncEventDiscordEmbed, sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
 
       const updates = {};
       if (req.body.title !== undefined) updates.title = req.body.title;
@@ -4676,6 +4681,11 @@ a:hover{background:#2ea043}
 
       const botClient = getClientInstance() || clientInstance;
       await syncEventDiscordEmbed(botClient, req.params.eventId);
+
+      const updatedEv = getEvent(req.params.eventId);
+      if (updatedEv && updatedEv.recurrence_type && updatedEv.recurrence_type !== 'none') {
+        sendRecurringEventNotifications(botClient, updatedEv).catch(() => null);
+      }
 
       res.json({ success: true });
     } catch (e) {

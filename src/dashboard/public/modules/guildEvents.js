@@ -892,8 +892,15 @@ async function openTemplateEditorModal(guildId, tpl) {
     rolesState.forEach((r, idx) => {
       const row = el('div');
       row.style.cssText = 'display:grid;grid-template-columns:44px 1fr 110px 70px 36px;gap:8px;align-items:center;background:rgba(255,255,255,0.04);padding:10px 12px;border-radius:8px;';
+
+      const roleIconBtnHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+        ? `<img src="${escapeHtml(r.emoji)}" alt="Icon" style="width:24px; height:24px; border-radius:4px; object-fit:cover;" />`
+        : `<span style="font-size:1.2rem;">${escapeHtml(r.emoji || '🎭')}</span>`;
+
       row.innerHTML = `
-        <input type="text" class="input r-emoji" value="${escapeHtml(r.emoji || '')}" placeholder="🎭" style="padding:6px 4px;text-align:center;font-size:1.1rem;">
+        <button type="button" class="btn btn-secondary btn-tpl-pick-emoji" title="Pick Role Icon / Custom Sticker" style="padding:4px; width:40px; height:38px; display:flex; align-items:center; justify-content:center;">
+          ${roleIconBtnHtml}
+        </button>
         <input type="text" class="input r-name" value="${escapeHtml(r.name || '')}" placeholder="Role name (e.g. Tank, Healer, DPS)" style="padding:6px 10px;">
         <div style="display:flex;align-items:center;gap:4px;">
           <input type="number" class="input r-max" value="${r.max || r.max_slots || 0}" min="0" style="padding:6px 6px;width:60px;" title="Max slots (0 = unlimited)">
@@ -905,7 +912,14 @@ async function openTemplateEditorModal(guildId, tpl) {
         </div>
         <button type="button" class="btn btn-sm btn-danger r-del">🗑️</button>
       `;
-      row.querySelector('.r-emoji').addEventListener('input', e => { rolesState[idx].emoji = e.target.value.trim(); });
+
+      row.querySelector('.btn-tpl-pick-emoji').addEventListener('click', () => {
+        openEmojiAndStickerPicker(r.emoji, (selectedIcon) => {
+          rolesState[idx].emoji = selectedIcon;
+          renderRolesUI();
+        });
+      });
+
       row.querySelector('.r-name').addEventListener('input', e => { rolesState[idx].name = e.target.value; });
       row.querySelector('.r-max').addEventListener('input', e => { rolesState[idx].max = parseInt(e.target.value, 10) || 0; });
       row.querySelector('.r-required').addEventListener('change', e => { rolesState[idx].required = e.target.checked; });

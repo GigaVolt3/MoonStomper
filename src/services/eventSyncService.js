@@ -197,7 +197,7 @@ export function buildEventComponents(eventId) {
     ));
   }
 
-  // Row for Custom Fields & Check-In
+  // Row for Custom Fields, Check-In & Check Roster link
   const row2Components = [];
   if (customFields.length > 0) {
     row2Components.push(
@@ -205,7 +205,7 @@ export function buildEventComponents(eventId) {
         .setCustomId(`event_form_${eventId}`)
         .setLabel('Fill Registration Form')
         .setStyle(ButtonStyle.Primary)
-        .setEmoji('📋')
+        .setEmoji('📝')
         .setDisabled(isClosed)
     );
   }
@@ -216,6 +216,18 @@ export function buildEventComponents(eventId) {
       .setStyle(ButtonStyle.Success)
       .setEmoji('📍')
   );
+
+  const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
+  const rosterUrl = `${dashboardUrl}/user-events?id=${eventId}`;
+
+  row2Components.push(
+    new ButtonBuilder()
+      .setLabel('Check Roster')
+      .setStyle(ButtonStyle.Link)
+      .setURL(rosterUrl)
+      .setEmoji('📋')
+  );
+
   if (row2Components.length > 0) {
     rows.push(new ActionRowBuilder().addComponents(...row2Components));
   }
@@ -354,6 +366,50 @@ export async function handleAutoChannelCreation(client, event) {
     }
   } catch (err) {
     console.warn('[EventSync] Failed auto channel creation:', err.message);
+  }
+}
+
+/**
+ * Sends @everyone ping in the event channel and DMs to participants from up to the last 2 weeks (14 days).
+ */
+export async function sendRecurringEventNotifications(client, event) {
+  const clientInstance = client || getClientInstance();
+  if (!clientInstance || clientInstance.isDummy) return;
+
+  const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
+  const rosterUrl = `${dashboardUrl}/user-events?id=${event.id}`;
+
+  // 1. Send @everyone ping in event announcement channel
+  if (event.channel_id) {
+    try {
+      const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
+      if (channel && channel.isTextBased()) {
+        await channel.send({
+          content: `@everyone 📢 **New Event Session Scheduled!**\n**${event.title}** is active again!\n\n📋 **Check Roster & Sign Up:**\n${rosterUrl}`
+        }).catch(err => console.warn('[RecurringEvent] Could not send @everyone ping:', err.message));
+      }
+    } catch (e) {
+      console.warn('[RecurringEvent] Channel notification error:', e.message);
+    }
+  }
+
+  // 2. DM participants from up to the last 2 weeks (14 days)
+  try {
+    const { getRecentParticipantsForEvent } = await import('../database/eventsDb.js');
+    const pastUsers = getRecentParticipantsForEvent(event.id, 14);
+
+    for (const u of pastUsers) {
+      try {
+        const discordUser = await clientInstance.users.fetch(u.user_id).catch(() => null);
+        if (discordUser) {
+          await discordUser.send({
+            content: `📢 **Event Re-engagement Invitation!**\nHello **${u.username}**! You previously signed up for **${event.title}** in the last 2 weeks.\n\nA new session has been scheduled!\nWould you like to join again?\n\n👉 **Register Now on the Dashboard:**\n${rosterUrl}`
+          }).catch(() => null);
+        }
+      } catch (_) {}
+    }
+  } catch (err) {
+    console.warn('[RecurringEvent] DM invitation error:', err.message);
   }
 }
 

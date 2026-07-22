@@ -128,6 +128,16 @@ export function getParticipants(eventId) {
   return stmt.all(eventId);
 }
 
+export function getRecentParticipantsForEvent(eventId, days = 14) {
+  const cutoff = Date.now() - (days * 86400000);
+  const stmt = db.prepare(`
+    SELECT DISTINCT user_id, username 
+    FROM event_participants 
+    WHERE event_id = ? AND timestamp >= ?
+  `);
+  return stmt.all(eventId, cutoff);
+}
+
 export function removeParticipant(eventId, userId) {
   const id = `${eventId}_${userId}`;
   const stmt = db.prepare(`DELETE FROM event_participants WHERE id = ?`);
