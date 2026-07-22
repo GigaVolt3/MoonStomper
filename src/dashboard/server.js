@@ -4292,8 +4292,8 @@ a:hover{background:#2ea043}
       const { db } = await import('../database/memoryDb.js');
       const userId = req.user.userId;
 
-      // Get all published events from memory database
-      const rows = db.prepare("SELECT * FROM events WHERE status = 'published' ORDER BY start_time ASC, timestamp ASC").all();
+      // Get all non-cancelled events from memory database across all servers
+      const rows = db.prepare("SELECT * FROM events WHERE (status IS NULL OR status != 'cancelled') ORDER BY start_time ASC, timestamp ASC").all();
 
       const botClient = getClientInstance() || clientInstance;
 

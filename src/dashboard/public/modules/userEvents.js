@@ -3,6 +3,7 @@ import { escHtml } from '../app.js';
 
 let cachedUserEvents = [];
 let currentFilter = 'all';
+let selectedServerFilter = 'all';
 
 let renderToken = 0;
 
@@ -24,6 +25,19 @@ function renderPageLayout() {
   if (!container) return;
   container.innerHTML = '';
 
+  const uniqueServers = [];
+  const serverMap = new Map();
+  cachedUserEvents.forEach(e => {
+    if (e.guild_id && !serverMap.has(e.guild_id)) {
+      serverMap.set(e.guild_id, e.guild_name || 'Server');
+      uniqueServers.push({ id: e.guild_id, name: e.guild_name || 'Server' });
+    }
+  });
+
+  const serverSelectOptionsHtml = uniqueServers.map(s => 
+    `<option value="${s.id}" ${selectedServerFilter === s.id ? 'selected' : ''}>🏰 ${escHtml(s.name)}</option>`
+  ).join('');
+
   // Header Card
   const header = el('div', 'card mb-3');
   header.style.marginBottom = '20px';
@@ -33,7 +47,16 @@ function renderPageLayout() {
         <div class="section-title" style="font-size:1.4rem; font-weight:700;">📅 Community Events & Signups</div>
         <p class="text-secondary text-sm" style="margin-top:4px;">Browse upcoming server events, register with your preferred role, and manage your signups.</p>
       </div>
-      <div style="display:flex; gap:8px;">
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        ${uniqueServers.length > 1 ? `
+          <div style="display:flex; align-items:center; gap:6px;">
+            <label style="font-size:0.88rem; font-weight:600;">Server:</label>
+            <select id="user-event-server-select" class="input" style="padding:6px 10px; border-radius:6px; background:var(--bg-input,#1a1b1e); color:var(--text-normal,#fff); border:1px solid var(--border,#333); font-size:0.88rem; min-width:160px;">
+              <option value="all" ${selectedServerFilter === 'all' ? 'selected' : ''}>All Servers (${cachedUserEvents.length})</option>
+              ${serverSelectOptionsHtml}
+            </select>
+          </div>
+        ` : ''}
         <button class="btn ${currentFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-all">All Events (${cachedUserEvents.length})</button>
         <button class="btn ${currentFilter === 'registered' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-mine">
           My Signups (${cachedUserEvents.filter(e => e.my_registration).length})
@@ -48,6 +71,15 @@ function renderPageLayout() {
   eventsGrid.id = 'user-events-grid';
   eventsGrid.style.cssText = 'display:grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap:20px;';
   container.appendChild(eventsGrid);
+
+  // Bind Server Filter Listener
+  const serverSel = $('user-event-server-select');
+  if (serverSel) {
+    serverSel.addEventListener('change', (e) => {
+      selectedServerFilter = e.target.value;
+      renderEventsList();
+    });
+  }
 
   // Filter Event Listeners
   $('btn-filter-all').addEventListener('click', () => {
@@ -70,8 +102,11 @@ function renderEventsList() {
   grid.innerHTML = '';
 
   let filtered = cachedUserEvents;
+  if (selectedServerFilter !== 'all') {
+    filtered = filtered.filter(e => e.guild_id === selectedServerFilter);
+  }
   if (currentFilter === 'registered') {
-    filtered = cachedUserEvents.filter(e => e.my_registration && e.my_registration.status !== 'declined');
+    filtered = filtered.filter(e => e.my_registration && e.my_registration.status !== 'declined');
   }
 
   if (filtered.length === 0) {
