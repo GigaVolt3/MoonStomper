@@ -889,6 +889,48 @@ export function initializeMemorySchemas() {
   }
 
   const statements = schemaSql.split(';').map(s => s.trim()).filter(s => s.length > 0);
+  const alterMigrations = [
+    "ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0",
+    "ALTER TABLE chat_history ADD COLUMN model_used TEXT",
+    "ALTER TABLE chat_history ADD COLUMN category TEXT",
+    "ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0",
+    "ALTER TABLE guide_pages ADD COLUMN metadata TEXT",
+    "ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT",
+    "ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT 'standard'",
+    "ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT ''",
+    "ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT ''",
+    "ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT ''",
+    "ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT 'published'",
+    "ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0",
+    "ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0",
+    "ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER",
+    "ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT",
+    "ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT ''",
+    "ALTER TABLE guide_pages ADD COLUMN created_by TEXT",
+    "ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT",
+    "ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT",
+    "ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER",
+    "ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT",
+    "ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT",
+    "ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT ''",
+    "ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT ''",
+    "ALTER TABLE events ADD COLUMN banner_url TEXT",
+    "ALTER TABLE events ADD COLUMN start_time INTEGER",
+    "ALTER TABLE events ADD COLUMN end_time INTEGER",
+    "ALTER TABLE events ADD COLUMN reg_open_time INTEGER",
+    "ALTER TABLE events ADD COLUMN reg_close_time INTEGER",
+    "ALTER TABLE events ADD COLUMN max_participants INTEGER DEFAULT 0",
+    "ALTER TABLE events ADD COLUMN allow_waitlist INTEGER DEFAULT 1",
+    "ALTER TABLE events ADD COLUMN require_approval INTEGER DEFAULT 0",
+    "ALTER TABLE events ADD COLUMN auto_role_id TEXT",
+    "ALTER TABLE events ADD COLUMN auto_channel_type TEXT DEFAULT 'none'",
+    "ALTER TABLE events ADD COLUMN custom_messages_json TEXT",
+    "ALTER TABLE events ADD COLUMN embed_color TEXT DEFAULT '#5865F2'",
+    "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'",
+    "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER",
+    "ALTER TABLE event_participants ADD COLUMN team_id TEXT",
+  ];
+
   for (const stmt of statements) {
     try {
       localDb.exec(stmt);
@@ -907,47 +949,6 @@ export function initializeMemorySchemas() {
   let localDb2;
   try {
     localDb2 = new Database(DB_PATH);
-    const alterMigrations = [
-      "ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0",
-      "ALTER TABLE chat_history ADD COLUMN model_used TEXT",
-      "ALTER TABLE chat_history ADD COLUMN category TEXT",
-      "ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0",
-      "ALTER TABLE guide_pages ADD COLUMN metadata TEXT",
-      "ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT",
-      "ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT 'standard'",
-      "ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT ''",
-      "ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT ''",
-      "ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT ''",
-      "ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT 'published'",
-      "ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0",
-      "ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0",
-      "ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER",
-      "ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT",
-      "ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT ''",
-      "ALTER TABLE guide_pages ADD COLUMN created_by TEXT",
-      "ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT",
-      "ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT",
-      "ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER",
-      "ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT",
-      "ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT",
-      "ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT ''",
-      "ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT ''",
-      "ALTER TABLE events ADD COLUMN banner_url TEXT",
-      "ALTER TABLE events ADD COLUMN start_time INTEGER",
-      "ALTER TABLE events ADD COLUMN end_time INTEGER",
-      "ALTER TABLE events ADD COLUMN reg_open_time INTEGER",
-      "ALTER TABLE events ADD COLUMN reg_close_time INTEGER",
-      "ALTER TABLE events ADD COLUMN max_participants INTEGER DEFAULT 0",
-      "ALTER TABLE events ADD COLUMN allow_waitlist INTEGER DEFAULT 1",
-      "ALTER TABLE events ADD COLUMN require_approval INTEGER DEFAULT 0",
-      "ALTER TABLE events ADD COLUMN auto_role_id TEXT",
-      "ALTER TABLE events ADD COLUMN auto_channel_type TEXT DEFAULT 'none'",
-      "ALTER TABLE events ADD COLUMN custom_messages_json TEXT",
-      "ALTER TABLE events ADD COLUMN embed_color TEXT DEFAULT '#5865F2'",
-      "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'",
-      "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER",
-      "ALTER TABLE event_participants ADD COLUMN team_id TEXT",
-    ];
     for (const sql of alterMigrations) {
       try { localDb2.exec(sql); } catch (_) { /* column already exists — expected */ }
     }
