@@ -43,22 +43,57 @@ async function init() {
     showTestBanner(State.user.testExpiresAt);
   }
 
-  // ── Sidebar collapse toggle (icon-only mode on collapse) ──────
-  $('sidebar-toggle').addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const s = $('sidebar');
-    const m = $('main-content');
-    const isCollapsed = s.classList.contains('collapsed');
-    if (isCollapsed) {
-      s.classList.remove('collapsed');
-      m.classList.remove('sidebar-collapsed');
-    } else {
+  // ── Sidebar toggle: collapse ↔ expand ─────────────────────────
+  // Use document-level delegation so it survives lucide icon replacement
+  let _sidebarTimer = null;
+
+  function setSidebarCollapsed(collapsed) {
+    const s = document.getElementById('sidebar');
+    const m = document.getElementById('main-content');
+    if (!s || !m) return;
+    if (collapsed) {
       s.classList.add('collapsed');
       m.classList.add('sidebar-collapsed');
+    } else {
+      s.classList.remove('collapsed');
+      m.classList.remove('sidebar-collapsed');
+    }
+  }
+
+  function resetSidebarTimer() {
+    if (_sidebarTimer) clearTimeout(_sidebarTimer);
+    // Auto-collapse after 8s of no mouse movement inside sidebar
+    _sidebarTimer = setTimeout(() => setSidebarCollapsed(true), 8000);
+  }
+
+  // Delegation: catch clicks on the toggle button or anything inside it
+  document.addEventListener('click', function(e) {
+    if (e.target.closest('#sidebar-toggle')) {
+      const s = document.getElementById('sidebar');
+      if (!s) return;
+      const isCollapsed = s.classList.contains('collapsed');
+      setSidebarCollapsed(!isCollapsed);
+      if (!isCollapsed) {
+        // just collapsed — clear timer
+        if (_sidebarTimer) { clearTimeout(_sidebarTimer); _sidebarTimer = null; }
+      } else {
+        // just expanded — start auto-collapse timer
+        resetSidebarTimer();
+      }
     }
   });
 
+  // Mouse activity inside sidebar resets the auto-collapse timer
+  document.addEventListener('mousemove', function(e) {
+    if (e.target.closest('#sidebar')) {
+      const s = document.getElementById('sidebar');
+      if (s && !s.classList.contains('collapsed')) resetSidebarTimer();
+    }
+  });
+
+  // Sidebar starts fully expanded; start the idle timer
+  setSidebarCollapsed(false);
+  resetSidebarTimer();
 
   // Only connect WebSocket and show indicator for the bot owner
   if (State.user.role === 'owner') {
