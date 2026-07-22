@@ -262,7 +262,19 @@ scheduler.addPhase('Background', [
       }
     }, DAILY_SYNC_INTERVAL);
   },
-], { concurrency: 2, delay: 2000, dependsOn: ['GuildSync'] });
+  // Scheduled Auto-Restart (default 24 hours to prevent memory creep & stale WebSocket streams)
+  async () => {
+    const restartHours = parseFloat(process.env.AUTO_RESTART_HOURS || '24');
+    if (restartHours > 0) {
+      const restartMs = restartHours * 60 * 60 * 1000;
+      console.log(`⏰ [Auto-Restart] Scheduled automatic restart in ${restartHours} hours.`);
+      setTimeout(async () => {
+        console.log(`⏰ [Auto-Restart] ${restartHours}-hour runtime limit reached. Triggering graceful restart...`);
+        await handleShutdown('AUTO_RESTART');
+      }, restartMs);
+    }
+  },
+], { concurrency: 3, delay: 2000, dependsOn: ['GuildSync'] });
 
 if (process.env.DISCORD_TOKEN && process.env.DISCORD_TOKEN !== "YOUR_DISCORD_BOT_TOKEN_HERE") {
   scheduler.execute().catch(err => {
