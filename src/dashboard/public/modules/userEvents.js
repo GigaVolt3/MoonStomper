@@ -473,12 +473,18 @@ export async function openPublicRosterModal(ev) {
     : '🏰';
 
   modal.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border,#333); padding-bottom:12px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border,#333); padding-bottom:12px; gap:12px; flex-wrap:wrap;">
       <div>
         <div style="font-size:0.82rem; font-weight:700; color:#5865F2; display:inline-flex; align-items:center; gap:6px; margin-bottom:4px;">${serverIconHtml} <span>${escHtml(ev.guild_name || 'MoonStep Server')}</span></div>
         <h2 style="font-size:1.25rem; font-weight:700; margin:0;">📋 ${escHtml(ev.title)} — Event Roster</h2>
       </div>
-      <button class="btn btn-sm btn-secondary" id="roster-close">✖</button>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <a href="/roster/${ev.id}" target="_blank" class="btn btn-sm btn-primary" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; font-weight:600; padding:6px 12px; border-radius:6px;" title="Open public shareable web page in a new tab">
+          🔗 Shareable Link ↗
+        </a>
+        <button class="btn btn-sm btn-secondary" id="btn-copy-roster-link" title="Copy Shareable Link" style="padding:6px 10px;">📋 Copy Link</button>
+        <button class="btn btn-sm btn-secondary" id="roster-close">✖</button>
+      </div>
     </div>
 
     <div id="public-roster-content" style="padding:10px 0;">
@@ -491,6 +497,15 @@ export async function openPublicRosterModal(ev) {
 
   const closeModal = () => { if (backdrop.isConnected) backdrop.remove(); };
   modal.querySelector('#roster-close').addEventListener('click', closeModal);
+
+  modal.querySelector('#btn-copy-roster-link')?.addEventListener('click', () => {
+    const shareUrl = `${window.location.origin}/roster/${ev.id}`;
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      toast('📋 Shareable roster link copied to clipboard!');
+    }).catch(() => {
+      prompt('Shareable Roster Link:', shareUrl);
+    });
+  });
 
   // Fetch event roster details via public endpoint (no auth required)
   const details = await api(`/api/events/${ev.id}/roster`);
