@@ -3,12 +3,18 @@ import { navigate } from '../app.js';
 
 let cachedChannelsAndRoles = { channels: [], roles: [] };
 
+let renderToken = 0;
+
 export async function renderGuildEvents() {
   const container = $('page-content');
-  container.innerHTML = '';
+  if (!container) return;
+
+  const currentToken = ++renderToken;
+  container.innerHTML = '<div class="card" style="padding:30px; text-align:center;">Loading event creation system...</div>';
 
   // Fetch managed/accessible servers for the user
   const guilds = await api('/api/my-guilds') || [];
+  if (currentToken !== renderToken) return;
 
   if (!guilds || guilds.length === 0) {
     container.innerHTML = `
@@ -27,6 +33,8 @@ export async function renderGuildEvents() {
   }
   let guildId = State.currentGuildId;
 
+  container.innerHTML = '';
+
   // Header Card with Server Selection Dropdown
   const header = el('div', 'card');
   const serverOptionsHtml = guilds.map(g =>
@@ -36,7 +44,7 @@ export async function renderGuildEvents() {
   header.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
       <div>
-        <div class="section-title" style="font-size:1.4rem; font-weight:700;">📅 Advanced Event System</div>
+        <div class="section-title" style="font-size:1.4rem; font-weight:700;">📅 Event Creation</div>
         <p class="text-secondary text-sm" style="margin-top:4px;">Manage custom server events, registration fields, participant rosters, waitlists, and exports.</p>
       </div>
       <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
@@ -110,10 +118,14 @@ export async function renderGuildEvents() {
 
   // Load Channels & Roles Cache for Selectors
   cachedChannelsAndRoles = await api(`/api/guild/${guildId}/channels-and-roles`) || { channels: [], roles: [] };
+  if (currentToken !== renderToken) return;
 
   // Load Main Data
   await loadEvents(guildId);
+  if (currentToken !== renderToken) return;
+
   await loadTemplates(guildId);
+  if (currentToken !== renderToken) return;
 
   // Bind Server Selector Dropdown
   const serverSelect = $('event-server-select');

@@ -4,12 +4,18 @@ import { escHtml } from '../app.js';
 let cachedUserEvents = [];
 let currentFilter = 'all';
 
+let renderToken = 0;
+
 export async function renderUserEvents() {
   const container = $('page-content');
   if (!container) return;
+
+  const currentToken = ++renderToken;
   container.innerHTML = '<div class="card" style="padding:30px; text-align:center;">Loading community events...</div>';
 
   cachedUserEvents = await api('/api/user-events') || [];
+  if (currentToken !== renderToken) return;
+
   renderPageLayout();
 }
 
