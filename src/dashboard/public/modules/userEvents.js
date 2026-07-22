@@ -28,11 +28,23 @@ function renderPageLayout() {
   const uniqueServers = [];
   const serverMap = new Map();
   cachedUserEvents.forEach(e => {
-    if (e.guild_id && !serverMap.has(e.guild_id)) {
-      serverMap.set(e.guild_id, e.guild_name || 'Server');
-      uniqueServers.push({ id: e.guild_id, name: e.guild_name || 'Server' });
+    const gId = e.guild_id || 'global';
+    const gName = e.guild_name || 'Global Server';
+    if (!serverMap.has(gId)) {
+      serverMap.set(gId, gName);
     }
   });
+
+  const seenNames = new Set();
+  for (const [id, rawName] of serverMap.entries()) {
+    let displayName = rawName;
+    if (seenNames.has(rawName)) {
+      displayName = `${rawName} (#${id.slice(-4)})`;
+    } else {
+      seenNames.add(rawName);
+    }
+    uniqueServers.push({ id, name: displayName });
+  }
 
   const serverSelectOptionsHtml = uniqueServers.map(s => 
     `<option value="${s.id}" ${selectedServerFilter === s.id ? 'selected' : ''}>🏰 ${escHtml(s.name)}</option>`

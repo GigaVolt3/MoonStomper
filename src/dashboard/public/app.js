@@ -108,7 +108,7 @@ function getAllowedNavItems() {
   const items = NAV_CONFIG[State.user.role] || NAV_CONFIG.user;
   const features = State.user.features || { game: true, ai: true }; // fallback if not loaded
   return items.filter(item => {
-    if (item.section) return false;
+    if (item.section) return true;
     if (item.id === 'user-game' && !features.game) return false;
     if (item.id === 'user-chat' && !features.ai) return false;
     return true;
