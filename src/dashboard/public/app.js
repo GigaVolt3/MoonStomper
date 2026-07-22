@@ -44,10 +44,11 @@ async function init() {
   }
 
   // ── Sidebar toggle: collapse ↔ expand ─────────────────────────
-  // Use document-level delegation so it survives lucide icon replacement
-  let _sidebarTimer = null;
+  // Expose as window globals so onclick="" in HTML always works,
+  // surviving any DOM/lucide replacements and ES module scope restrictions.
+  window._sidebarTimer = null;
 
-  function setSidebarCollapsed(collapsed) {
+  window._setSidebarCollapsed = function(collapsed) {
     const s = document.getElementById('sidebar');
     const m = document.getElementById('main-content');
     if (!s || !m) return;
@@ -58,42 +59,39 @@ async function init() {
       s.classList.remove('collapsed');
       m.classList.remove('sidebar-collapsed');
     }
-  }
+  };
 
-  function resetSidebarTimer() {
-    if (_sidebarTimer) clearTimeout(_sidebarTimer);
+  window._resetSidebarTimer = function() {
+    if (window._sidebarTimer) clearTimeout(window._sidebarTimer);
     // Auto-collapse after 8s of no mouse movement inside sidebar
-    _sidebarTimer = setTimeout(() => setSidebarCollapsed(true), 8000);
-  }
+    window._sidebarTimer = setTimeout(() => window._setSidebarCollapsed(true), 8000);
+  };
 
-  // Delegation: catch clicks on the toggle button or anything inside it
-  document.addEventListener('click', function(e) {
-    if (e.target.closest('#sidebar-toggle')) {
-      const s = document.getElementById('sidebar');
-      if (!s) return;
-      const isCollapsed = s.classList.contains('collapsed');
-      setSidebarCollapsed(!isCollapsed);
-      if (!isCollapsed) {
-        // just collapsed — clear timer
-        if (_sidebarTimer) { clearTimeout(_sidebarTimer); _sidebarTimer = null; }
-      } else {
-        // just expanded — start auto-collapse timer
-        resetSidebarTimer();
-      }
+  window.toggleSidebar = function() {
+    const s = document.getElementById('sidebar');
+    if (!s) return;
+    const isCollapsed = s.classList.contains('collapsed');
+    window._setSidebarCollapsed(!isCollapsed);
+    if (!isCollapsed) {
+      // just collapsed — clear timer
+      if (window._sidebarTimer) { clearTimeout(window._sidebarTimer); window._sidebarTimer = null; }
+    } else {
+      // just expanded — start auto-collapse timer
+      window._resetSidebarTimer();
     }
-  });
+  };
 
   // Mouse activity inside sidebar resets the auto-collapse timer
   document.addEventListener('mousemove', function(e) {
-    if (e.target.closest('#sidebar')) {
+    if (e.target.closest && e.target.closest('#sidebar')) {
       const s = document.getElementById('sidebar');
-      if (s && !s.classList.contains('collapsed')) resetSidebarTimer();
+      if (s && !s.classList.contains('collapsed')) window._resetSidebarTimer();
     }
   });
 
   // Sidebar starts fully expanded; start the idle timer
-  setSidebarCollapsed(false);
-  resetSidebarTimer();
+  window._setSidebarCollapsed(false);
+  window._resetSidebarTimer();
 
   // Only connect WebSocket and show indicator for the bot owner
   if (State.user.role === 'owner') {
