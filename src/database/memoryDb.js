@@ -194,7 +194,79 @@ export async function initMemoryDb() {
 try { rawDb.pragma('busy_timeout = 5000'); } catch (_) {}
 try { rawDb.pragma('foreign_keys = ON'); } catch (_) {}
 
-export let db = rawDb;
+function handleRuntimeDbError(e) {
+  if (e && (e.code === 'SQLITE_CORRUPT' || e.Code === 'SQLITE_CORRUPT' || (e.message && e.message.includes('disk image is malformed')))) {
+    console.error('CRITICAL DB CORRUPTION DETECTED DURING RUNTIME. MOVING LOCAL MEMORY REPLICA...');
+    try { rawDb.close(); } catch(err){}
+    function safeMove(src, dest) {
+      if (!fs.existsSync(src)) return;
+      try { fs.renameSync(src, dest); return; } catch (e) {}
+      try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch(_){}
+    }
+    const ts = Date.now();
+    safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
+    safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
+    safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
+    safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
+    console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
+    fatalDbExit(1);
+  }
+}
+
+function createDbProxy(targetDb) {
+  const handler = {
+    get(target, prop, receiver) {
+      const origMethod = target[prop];
+      if (typeof origMethod === 'function') {
+        if (prop === 'prepare') {
+          return function (...args) {
+            try {
+              const stmt = origMethod.apply(target, args);
+              return createStmtProxy(stmt);
+            } catch (e) {
+              handleRuntimeDbError(e);
+              throw e;
+            }
+          };
+        }
+        if (prop === 'exec' || prop === 'pragma' || prop === 'sync') {
+          return function (...args) {
+            try {
+              return origMethod.apply(target, args);
+            } catch (e) {
+              handleRuntimeDbError(e);
+              throw e;
+            }
+          };
+        }
+      }
+      return Reflect.get(target, prop, receiver);
+    }
+  };
+  return new Proxy(targetDb, handler);
+}
+
+function createStmtProxy(stmt) {
+  const handler = {
+    get(target, prop, receiver) {
+      const origMethod = target[prop];
+      if (typeof origMethod === 'function' && (prop === 'get' || prop === 'all' || prop === 'run' || prop === 'iterate')) {
+        return function (...args) {
+          try {
+            return origMethod.apply(target, args);
+          } catch (e) {
+            handleRuntimeDbError(e);
+            throw e;
+          }
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    }
+  };
+  return new Proxy(stmt, handler);
+}
+
+export let db = createDbProxy(rawDb);
 
 if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
   let syncing = false;

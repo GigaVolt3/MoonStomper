@@ -178,7 +178,74 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
   }, 5000);
 }
 
-db = rawDb;
+function handleRuntimeDbError(e) {
+  if (e && (e.code === 'SQLITE_CORRUPT' || e.Code === 'SQLITE_CORRUPT' || (e.message && e.message.includes('disk image is malformed')))) {
+    console.error('CRITICAL DB CORRUPTION DETECTED DURING RUNTIME. PURGING LOCAL GAME REPLICA...');
+    try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
+    if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
+    if (fs.existsSync(DB_PATH + '-wal')) fs.unlinkSync(DB_PATH + '-wal');
+    if (fs.existsSync(DB_PATH + '-shm')) fs.unlinkSync(DB_PATH + '-shm');
+    if (fs.existsSync(DB_PATH + '-info')) fs.unlinkSync(DB_PATH + '-info');
+    console.log('Local game replica deleted. Forcing restart to re-sync from cloud...');
+    process.exit(1);
+  }
+}
+
+function createDbProxy(targetDb) {
+  const handler = {
+    get(target, prop, receiver) {
+      const origMethod = target[prop];
+      if (typeof origMethod === 'function') {
+        if (prop === 'prepare') {
+          return function (...args) {
+            try {
+              const stmt = origMethod.apply(target, args);
+              return createStmtProxy(stmt);
+            } catch (e) {
+              handleRuntimeDbError(e);
+              throw e;
+            }
+          };
+        }
+        if (prop === 'exec' || prop === 'pragma' || prop === 'sync') {
+          return function (...args) {
+            try {
+              return origMethod.apply(target, args);
+            } catch (e) {
+              handleRuntimeDbError(e);
+              throw e;
+            }
+          };
+        }
+      }
+      return Reflect.get(target, prop, receiver);
+    }
+  };
+  return new Proxy(targetDb, handler);
+}
+
+function createStmtProxy(stmt) {
+  const handler = {
+    get(target, prop, receiver) {
+      const origMethod = target[prop];
+      if (typeof origMethod === 'function' && (prop === 'get' || prop === 'all' || prop === 'run' || prop === 'iterate')) {
+        return function (...args) {
+          try {
+            return origMethod.apply(target, args);
+          } catch (e) {
+            handleRuntimeDbError(e);
+            throw e;
+          }
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    }
+  };
+  return new Proxy(stmt, handler);
+}
+
+db = createDbProxy(rawDb);
+
 
 
 export function initializeGameSchemas() {
