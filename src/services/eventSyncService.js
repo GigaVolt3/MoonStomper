@@ -38,14 +38,16 @@ export function buildEventEmbed(eventId) {
     embed.setImage(event.banner_url);
   }
 
-  // Timing Information - Display in UTC 24-hour format
+  // Timing Information - Display with Discord dynamic timestamp tags + UTC
   const startTime = event.start_time || event.timestamp;
-  let timeStr = `📅 **Start:** ${formatUtcTime(startTime)}`;
+  const startSec = Math.floor(startTime / 1000);
+  let timeStr = `📅 **Start:** <t:${startSec}:F> (<t:${startSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(startTime)}\``;
 
   if (event.end_time) {
-    timeStr += `\n🏁 **End:** ${formatUtcTime(event.end_time)}`;
+    const endSec = Math.floor(event.end_time / 1000);
+    timeStr += `\n🏁 **End:** <t:${endSec}:F> (<t:${endSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(event.end_time)}\``;
   }
-  embed.addFields({ name: 'Date & Time (UTC)', value: timeStr, inline: false });
+  embed.addFields({ name: 'Date & Time', value: timeStr, inline: false });
 
   // Registration Window & Capacity Status
   const now = Date.now();

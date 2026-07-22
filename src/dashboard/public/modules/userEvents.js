@@ -96,6 +96,26 @@ function renderPageLayout() {
   initIcons();
 }
 
+function formatBrowserLocalTime(ts) {
+  if (!ts) return 'TBD';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return 'TBD';
+
+  const localTimeStr = d.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
+
+  let tzName = '';
+  try {
+    const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(d);
+    const tzPart = parts.find(p => p.type === 'timeZoneName');
+    if (tzPart) tzName = tzPart.value;
+  } catch (e) {}
+
+  return tzName ? `${localTimeStr} (${tzName})` : localTimeStr;
+}
+
 function renderEventsList() {
   const grid = $('user-events-grid');
   if (!grid) return;
@@ -128,7 +148,7 @@ function renderEventsList() {
     const card = el('div', 'card');
     card.style.cssText = 'display:flex; flex-direction:column; justify-space-between; padding:0; overflow:hidden; border-radius:12px; position:relative;';
 
-    const startTimeStr = ev.start_time || ev.timestamp ? new Date(ev.start_time || ev.timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'TBD';
+    const startTimeStr = formatBrowserLocalTime(ev.start_time || ev.timestamp);
     const capacityStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} (Unlimited)`;
     const isFull = ev.is_full;
     const myReg = ev.my_registration;

@@ -159,6 +159,26 @@ export async function renderGuildEvents() {
   });
 }
 
+function formatBrowserLocalTime(ts) {
+  if (!ts) return 'TBD';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return 'TBD';
+
+  const localTimeStr = d.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
+
+  let tzName = '';
+  try {
+    const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(d);
+    const tzPart = parts.find(p => p.type === 'timeZoneName');
+    if (tzPart) tzName = tzPart.value;
+  } catch (e) {}
+
+  return tzName ? `${localTimeStr} (${tzName})` : localTimeStr;
+}
+
 async function loadEvents(guildId) {
   const tbody = document.querySelector('#events-table tbody');
   if (!tbody) return;
@@ -172,7 +192,7 @@ async function loadEvents(guildId) {
   tbody.innerHTML = '';
   for (const ev of events) {
     const tr = el('tr');
-    const startTimeStr = ev.start_time || ev.timestamp ? new Date(ev.start_time || ev.timestamp).toLocaleString() : 'TBD';
+    const startTimeStr = formatBrowserLocalTime(ev.start_time || ev.timestamp);
     const capStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} (Unlimited)`;
     const waitlistStr = ev.waitlist_count > 0 ? ` <span class="badge warning" style="margin-left:4px;">Waitlist: ${ev.waitlist_count}</span>` : '';
     const channelName = cachedChannelsAndRoles.channels.find(c => c.id === ev.channel_id)?.name || ev.channel_id;
