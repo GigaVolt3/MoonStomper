@@ -256,6 +256,17 @@ async function openEventEditorModal(guildId, eventId) {
       };
     }
   }
+  let defaultDuration = '02:00';
+  if (eventId && event.end_time && event.start_time) {
+    const startMs = new Date(event.start_time).getTime();
+    const endMs = new Date(event.end_time).getTime();
+    if (!isNaN(startMs) && !isNaN(endMs) && endMs > startMs) {
+      const totalMins = Math.floor((endMs - startMs) / 60000);
+      const hrs = String(Math.floor(totalMins / 60)).padStart(2, '0');
+      const mins = String(totalMins % 60).padStart(2, '0');
+      defaultDuration = `${hrs}:${mins}`;
+    }
+  }
 
   const backdrop = el('div');
   backdrop.className = 'modal-backdrop';
@@ -317,8 +328,9 @@ async function openEventEditorModal(guildId, eventId) {
           </div>
 
           <div>
-            <label style="font-weight:600; display:block; margin-bottom:4px;">End Date &amp; Time</label>
-            <input type="datetime-local" class="input" id="evt-end" value="${event.end_time}" style="width:100%; padding:8px 12px; border-radius:6px;">
+            <label style="font-weight:600; display:block; margin-bottom:4px;">Active Duration (24h Format: HH:MM) *</label>
+            <input type="text" class="input" id="evt-duration" value="${defaultDuration}" placeholder="e.g. 02:00 (2h) or 24:00 (24h)" style="width:100%; padding:8px 12px; border-radius:6px;">
+            <span style="font-size:0.75rem; color:var(--text-muted); margin-top:2px; display:block;">Active duration in HH:MM (e.g. 01:30 for 1h30m, 02:00 for 2h, 24:00 for 24h)</span>
           </div>
 
           <div>
@@ -382,14 +394,23 @@ async function openEventEditorModal(guildId, eventId) {
                 <input type="number" class="input" id="evt-recurrence-weeks" min="0" max="52" value="${event.recurrence_weeks || 0}" style="width:100%; padding:7px 10px; border-radius:6px;">
               </div>
 
-              <div id="recurrence-days-container" style="grid-column:1 / -1; ${event.recurrence_type === 'weekly' || event.recurrence_type === 'biweekly' ? '' : 'display:none;'} margin-top:4px;">
-                <label style="font-weight:600; display:block; font-size:0.85rem; margin-bottom:6px;">Repeat Days</label>
-                <div style="display:flex; flex-wrap:wrap; gap:8px;">
-                  ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => {
-                    const isChecked = Array.isArray(event.recurrence_days) && event.recurrence_days.includes(day);
+              <div id="recurrence-days-container" style="grid-column:1 / -1; ${event.recurrence_type && event.recurrence_type !== 'none' ? '' : 'display:none;'} margin-top:4px;">
+                <label style="font-weight:600; display:block; font-size:0.88rem; margin-bottom:6px;">Select Repeat Weekdays (Tick all days that apply)</label>
+                <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:8px;">
+                  ${[
+                    { id: 'Mon', name: 'Monday' },
+                    { id: 'Tue', name: 'Tuesday' },
+                    { id: 'Wed', name: 'Wednesday' },
+                    { id: 'Thu', name: 'Thursday' },
+                    { id: 'Fri', name: 'Friday' },
+                    { id: 'Sat', name: 'Saturday' },
+                    { id: 'Sun', name: 'Sunday' }
+                  ].map(day => {
+                    const isChecked = Array.isArray(event.recurrence_days) && (event.recurrence_days.includes(day.id) || event.recurrence_days.includes(day.name));
                     return `
-                      <label style="display:inline-flex; align-items:center; gap:4px; background:rgba(255,255,255,0.05); padding:4px 10px; border-radius:6px; border:1px solid var(--border,#333); font-size:0.85rem; cursor:pointer;">
-                        <input type="checkbox" class="evt-rec-day" value="${day}" ${isChecked ? 'checked' : ''}> ${day}
+                      <label style="display:flex; align-items:center; gap:8px; background:rgba(255,255,255,0.06); padding:8px 12px; border-radius:8px; border:1px solid var(--border,#333); font-size:0.88rem; font-weight:600; cursor:pointer;">
+                        <input type="checkbox" class="evt-rec-day" value="${day.id}" ${isChecked ? 'checked' : ''} style="width:16px; height:16px;">
+                        <span>📅 ${day.name}</span>
                       </label>
                     `;
                   }).join('')}
@@ -572,11 +593,29 @@ async function openEventEditorModal(guildId, eventId) {
     const recWeeks = parseInt(modal.querySelector('#evt-recurrence-weeks').value, 10) || 0;
     const recDays = Array.from(modal.querySelectorAll('.evt-rec-day:checked')).map(cb => cb.value);
 
+    const startTimeISO = modal.querySelector('#evt-start').value;
+    const durationStr = modal.querySelector('#evt-duration').value.trim();
+    let endTimeISO = null;
+
+    if (startTimeISO && durationStr) {
+      const parts = durationStr.split(':');
+      const hours = parseInt(parts[0], 10) || 0;
+      const mins = parseInt(parts[1], 10) || 0;
+      const durationMs = ((hours * 60) + mins) * 60 * 1000;
+      
+      if (durationMs > 0) {
+        const startMs = new Date(startTimeISO).getTime();
+        if (!isNaN(startMs)) {
+          endTimeISO = new Date(startMs + durationMs).toISOString();
+        }
+      }
+    }
+
     const payload = {
       title: modal.querySelector('#evt-title').value.trim(),
       description: modal.querySelector('#evt-desc').value.trim(),
-      start_time: modal.querySelector('#evt-start').value,
-      end_time: modal.querySelector('#evt-end').value || null,
+      start_time: startTimeISO,
+      end_time: endTimeISO,
       channel_id: modal.querySelector('#evt-channel').value,
       auto_role_id: modal.querySelector('#evt-role').value,
       max_participants: parseInt(modal.querySelector('#evt-capacity').value, 10) || 0,
@@ -908,7 +947,7 @@ function escapeHtml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-export async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
+async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
   const backdrop = el('div');
   backdrop.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.8); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
 
