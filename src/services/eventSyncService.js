@@ -5,6 +5,19 @@ import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 
 /**
+ * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
+ */
+function formatUtcTime(timestamp) {
+  const date = new Date(timestamp);
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const hours = String(date.getUTCHours()).padStart(2, '0');
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
+}
+
+/**
  * Builds the unified Discord Embed for an Event.
  */
 export function buildEventEmbed(eventId) {
@@ -25,21 +38,20 @@ export function buildEventEmbed(eventId) {
     embed.setImage(event.banner_url);
   }
 
-  // Timing Information
-  const startTimeUnix = Math.floor((event.start_time || event.timestamp) / 1000);
-  let timeStr = `📅 **Start:** <t:${startTimeUnix}:F> (<t:${startTimeUnix}:R>)`;
-  
+  // Timing Information - Display in UTC 24-hour format
+  const startTime = event.start_time || event.timestamp;
+  let timeStr = `📅 **Start:** ${formatUtcTime(startTime)}`;
+
   if (event.end_time) {
-    const endTimeUnix = Math.floor(event.end_time / 1000);
-    timeStr += `\n🏁 **End:** <t:${endTimeUnix}:F>`;
+    timeStr += `\n🏁 **End:** ${formatUtcTime(event.end_time)}`;
   }
-  embed.addFields({ name: 'Date & Time', value: timeStr, inline: false });
+  embed.addFields({ name: 'Date & Time (UTC)', value: timeStr, inline: false });
 
   // Registration Window & Capacity Status
   const now = Date.now();
   let statusStr = '';
   if (event.reg_open_time && now < event.reg_open_time) {
-    statusStr = `🔒 Signups open <t:${Math.floor(event.reg_open_time / 1000)}:R>`;
+    statusStr = `🔒 Signups open at ${formatUtcTime(event.reg_open_time)}`;
   } else if (event.reg_close_time && now > event.reg_close_time) {
     statusStr = `🔒 Signups closed`;
   } else {
@@ -365,7 +377,7 @@ export function startEventScheduler(client) {
             if (channel) {
               const roleMention = rem.target_role_id ? `<@&${rem.target_role_id}> ` : '';
               await channel.send({
-                content: `⏰ **Event Reminder:** ${roleMention}**${event.title}** is starting soon! (<t:${Math.floor((event.start_time || event.timestamp) / 1000)}:R>)`
+                content: `⏰ **Event Reminder:** ${roleMention}**${event.title}** is starting soon! (${formatUtcTime(event.start_time || event.timestamp)})`
               }).catch(() => null);
             }
           }

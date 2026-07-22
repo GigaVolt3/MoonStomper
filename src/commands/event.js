@@ -4,6 +4,19 @@ import { createEvent, getEvent, upsertParticipant } from '../database/eventsDb.j
 import { buildEventEmbed, buildEventComponents, syncEventDiscordEmbed } from '../services/eventSyncService.js';
 import crypto from 'crypto';
 
+/**
+ * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
+ */
+function formatUtcTime(timestamp) {
+  const date = new Date(timestamp);
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const hours = String(date.getUTCHours()).padStart(2, '0');
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
+}
+
 export const data = new SlashCommandBuilder()
   .setName('event')
   .setDescription('Manage events, signups, and check-ins')
@@ -84,7 +97,7 @@ export async function execute(interaction) {
       .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
       .addFields(
         { name: 'Title', value: 'New Event', inline: true },
-        { name: 'Date & Time', value: `<t:${Math.floor(startTime / 1000)}:F>`, inline: true },
+        { name: 'Date & Time (UTC)', value: formatUtcTime(startTime), inline: true },
         { name: 'Description', value: 'No description provided.' }
       )
       .setColor('#0099ff');

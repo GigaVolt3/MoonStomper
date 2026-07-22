@@ -1,14 +1,27 @@
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder } = _discordPkg;
-import { 
-  getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate, 
-  getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist 
+import {
+  getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate,
+  getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist
 } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
-import { 
-  buildEventEmbed, buildEventComponents, syncEventDiscordEmbed, 
-  handleAutoRoleAssignment, handleAutoChannelCreation 
+import {
+  buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
+  handleAutoRoleAssignment, handleAutoChannelCreation
 } from '../services/eventSyncService.js';
+
+/**
+ * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
+ */
+function formatUtcTime(timestamp) {
+  const date = new Date(timestamp);
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(date.getUTCDate()).padStart(2, '0');
+  const hours = String(date.getUTCHours()).padStart(2, '0');
+  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
+}
 
 export async function handleEventWizardSelect(interaction) {
   const eventId = interaction.customId.slice('event_wizard_'.length);
@@ -30,8 +43,8 @@ export async function handleEventWizardSelect(interaction) {
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   } else if (selected === 'time') {
-    const modal = new ModalBuilder().setCustomId(`event_modal_time_${eventId}`).setTitle('Edit Event Start Time');
-    const input = new TextInputBuilder().setCustomId('time_input').setLabel('Start Time (YYYY-MM-DD HH:MM)').setPlaceholder('e.g. 2026-07-25 18:00').setStyle(TextInputStyle.Short).setRequired(true);
+    const modal = new ModalBuilder().setCustomId(`event_modal_time_${eventId}`).setTitle('Edit Event Start Time (UTC)');
+    const input = new TextInputBuilder().setCustomId('time_input').setLabel('Start Time UTC (YYYY-MM-DD HH:MM)').setPlaceholder('e.g. 2026-07-25 18:00').setStyle(TextInputStyle.Short).setRequired(true);
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
   } else if (selected === 'banner') {
@@ -118,7 +131,7 @@ async function refreshWizardAfterModal(interaction, eventId) {
     .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
     .addFields(
       { name: 'Title', value: event.title, inline: true },
-      { name: 'Date & Time', value: `<t:${Math.floor((event.start_time || event.timestamp)/1000)}:F>`, inline: true },
+      { name: 'Date & Time (UTC)', value: formatUtcTime(event.start_time || event.timestamp), inline: true },
       { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
       { name: 'Description', value: event.description || 'No description provided.' }
     )
