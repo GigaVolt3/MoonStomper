@@ -26,7 +26,7 @@
 }
 
 /* Hidden state: slide fully off-screen to the left */
-.sidebar.hidden { transform: translateX(-100%); }
+.sidebar.sidebar-out { transform: translateX(-100%); }
 
 /* Overlay backdrop shown when sidebar is open on desktop */
 .sidebar-overlay {

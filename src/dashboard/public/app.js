@@ -58,7 +58,7 @@ async function init() {
   function openSidebar() {
     const s = $('sidebar');
     const m = $('main-content');
-    s.classList.remove('hidden');
+    s.classList.remove('sidebar-out');
     m.classList.remove('sidebar-collapsed');
     _overlay.classList.add('visible');
     startAutoHide();
@@ -67,7 +67,7 @@ async function init() {
   function closeSidebar() {
     const s = $('sidebar');
     const m = $('main-content');
-    s.classList.add('hidden');
+    s.classList.add('sidebar-out');
     m.classList.add('sidebar-collapsed');
     _overlay.classList.remove('visible');
     clearAutoHide();
@@ -95,7 +95,7 @@ async function init() {
     e.preventDefault();
     e.stopPropagation();
     const s = $('sidebar');
-    if (s.classList.contains('hidden')) {
+    if (s.classList.contains('sidebar-out')) {
       openSidebar();
     } else {
       closeSidebar();
