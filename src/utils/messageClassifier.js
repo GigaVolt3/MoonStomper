@@ -1,5 +1,5 @@
-import { isKeyRateLimited, isModelNearLimit, TEXT_MODEL_CHAIN, PRIMARY_MODEL, MODEL_LIMITS, fetchWithTimeout, getAPIKeysPool, selectBestKey, GROQ_URL } from './modelRouter.js';
-import { getDailyModelUsage } from '../database/memoryDb.js';
+import { isKeyRateLimited, isModelNearLimit, TEXT_MODEL_CHAIN, PRIMARY_MODEL, MODEL_LIMITS, fetchWithTimeout, getAPIKeysPool, selectBestKey, GROQ_URL, markKeyFailure, markKeyRateLimited } from './modelRouter.js';
+import { getDailyModelUsage, disableKeyAutomatically } from '../database/memoryDb.js';
 
 export function classifyComplexity(userPrompt) {
   const prompt = userPrompt.trim().toLowerCase();
@@ -303,9 +303,6 @@ export async function judgeMessageTrigger(newMessage, recentMessages, keysPool) 
     return 'IGNORE';
   }
 
-  const keyObj = selectBestKey(keysPool, 'llm-judge');
-  const apiKey = keyObj.key;
-
   const contextString = recentMessages.map((m, idx) => `${idx + 1}. ${m.author}: ${m.content}`).join('\n');
   
   const prompt = `You are the trigger classification brain for the Discord bot "MoonStomper".
@@ -322,35 +319,61 @@ Reply with exactly one word: REPLY or IGNORE.
 
 Decision:`;
 
-  try {
-    const response = await fetchWithTimeout(GROQ_URL, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'llama-3.1-8b-instant',
-        messages: [{ role: 'user', content: prompt }],
-        temperature: 0,
-        max_tokens: 3
-      })
-    }, 8000);
+  const triedKeyIds = new Set();
 
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    const rawResult = data.choices?.[0]?.message?.content?.trim() || '';
-    const result = rawResult.toUpperCase();
-    
-    console.log(`🤖 [LLM Judge] Raw Output: "${rawResult}" | Cleaned: "${result}" (Key: ${keyObj.owner}/${keyObj.id})`);
+  while (triedKeyIds.size < keysPool.length) {
+    const keyObj = selectBestKey(keysPool, 'llm-judge', triedKeyIds);
+    if (!keyObj) break;
+    triedKeyIds.add(keyObj.id);
 
-    if (result === 'REPLY') return 'REPLY';
-    if (result === 'IGNORE') return 'IGNORE';
-    
-    if (result.includes('REPLY')) return 'REPLY';
-    return 'IGNORE';
-  } catch (err) {
-    console.error("⚠️ [LLM Judge] Classification failed (failing closed):", err.message);
-    return 'IGNORE';
+    try {
+      const response = await fetchWithTimeout(GROQ_URL, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${keyObj.key}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: 'llama-3.1-8b-instant',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0,
+          max_tokens: 3
+        })
+      }, 8000);
+
+      if (!response.ok) {
+        const errText = await response.text().catch(() => '');
+        throw new Error(`HTTP ${response.status}${errText ? `: ${errText}` : ''}`);
+      }
+
+      const data = await response.json();
+      const rawResult = data.choices?.[0]?.message?.content?.trim() || '';
+      const result = rawResult.toUpperCase();
+      
+      console.log(`🤖 [LLM Judge] Raw Output: "${rawResult}" | Cleaned: "${result}" (Key: ${keyObj.owner}/${keyObj.id})`);
+
+      if (result === 'REPLY' || result.includes('REPLY')) return 'REPLY';
+      return 'IGNORE';
+    } catch (err) {
+      const msg = err.message;
+      const lowerMsg = msg.toLowerCase();
+      const isRateLimit = msg.includes('429') || lowerMsg.includes('rate limit');
+      const isUnauthorized = msg.includes('401') || lowerMsg.includes('unauthorized') || lowerMsg.includes('invalid api key');
+      const isForbidden = msg.includes('403') || lowerMsg.includes('forbidden');
+
+      markKeyFailure(keyObj.id);
+      if (isRateLimit) {
+        markKeyRateLimited(keyObj.id, 60000);
+      }
+      if (isUnauthorized || isForbidden) {
+        if (!keyObj.isDefault) {
+          disableKeyAutomatically(keyObj.id);
+        }
+      }
+
+      console.error(`⚠️ [LLM Judge] Key ${keyObj.owner}/${keyObj.id} failed (${msg}). ${triedKeyIds.size < keysPool.length ? 'Trying next key...' : 'Failing closed.'}`);
+    }
   }
+
+  return 'IGNORE';
 }
