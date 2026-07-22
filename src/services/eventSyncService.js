@@ -476,6 +476,231 @@ export async function processRecurringEvents(client) {
 }
 
 /**
+ * Sends DMs to all accepted participants 15 minutes before an event starts.
+ */
+async function sendPreEventDMs(client) {
+  try {
+    const { getEvents, updateEvent } = await import('../database/eventsDb.js');
+    const allEvents = getEvents();
+    const now = Date.now();
+    const window15Min = 15 * 60 * 1000; // 15 minutes in ms
+    const buffer = 60 * 1000; // ±1 min buffer
+
+    for (const ev of allEvents) {
+      if (ev.status !== 'published') continue;
+      if (ev.dm_15min_sent) continue;
+
+      const startTime = ev.start_time || ev.timestamp;
+      const timeUntilStart = startTime - now;
+
+      // Within the 15-min window (14–16 min before start)
+      if (timeUntilStart > (window15Min - buffer) && timeUntilStart < (window15Min + buffer)) {
+        const participants = getParticipants(ev.id);
+        const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+        const DASHBOARD_URL = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
+        const rosterUrl = `${DASHBOARD_URL}/user-events?id=${ev.id}`;
+        const startSec = Math.floor(startTime / 1000);
+
+        console.log(`⏰ [PreEventDM] Sending 15-min DMs for "${ev.title}" to ${accepted.length} participants`);
+
+        for (const p of accepted) {
+          try {
+            const clientInstance = client || getClientInstance();
+            const discordUser = await clientInstance.users.fetch(p.user_id).catch(() => null);
+            if (discordUser) {
+              await discordUser.send({
+                embeds: [new EmbedBuilder()
+                  .setTitle(`⏰ Event Starting in 15 Minutes!`)
+                  .setDescription(`**${ev.title}** is starting soon!\n\n📅 **Starts:** <t:${startSec}:F> (<t:${startSec}:R>)\n\n👉 [View Roster & Event Details](${rosterUrl})`)
+                  .setColor('#F39C12')
+                  .setFooter({ text: `Event ID: ${ev.id}` })
+                ]
+              }).catch(() => null);
+            }
+          } catch (_) {}
+        }
+
+        // Mark as sent to avoid duplicate DMs
+        updateEvent(ev.id, { dm_15min_sent: 1 });
+      }
+    }
+  } catch (err) {
+    console.warn('[PreEventDM] Error:', err.message);
+  }
+}
+
+/**
+ * Posts a @everyone announcement in the event channel 9 hours before event starts.
+ */
+async function sendEventDayAnnouncements(client) {
+  try {
+    const { getEvents, updateEvent } = await import('../database/eventsDb.js');
+    const allEvents = getEvents();
+    const now = Date.now();
+    const window9Hr = 9 * 60 * 60 * 1000;
+    const buffer = 60 * 1000; // ±1 min buffer
+
+    for (const ev of allEvents) {
+      if (ev.status !== 'published') continue;
+      if (ev.announcement_9hr_sent) continue;
+
+      const startTime = ev.start_time || ev.timestamp;
+      const timeUntilStart = startTime - now;
+
+      if (timeUntilStart > (window9Hr - buffer) && timeUntilStart < (window9Hr + buffer)) {
+        // Determine which channel to post in
+        let channelId = ev.channel_id; // fallback: event's announcement channel
+        try {
+          if (ev.channel_config) {
+            const cfg = typeof ev.channel_config === 'string' ? JSON.parse(ev.channel_config) : ev.channel_config;
+            if (cfg.text && cfg.text.mode === 'dedicated' && cfg.text.channelId) {
+              channelId = cfg.text.channelId;
+            }
+          }
+        } catch (_) {}
+
+        const clientInstance = client || getClientInstance();
+        if (clientInstance && !clientInstance.isDummy && channelId) {
+          const channel = await clientInstance.channels.fetch(channelId).catch(() => null);
+          if (channel) {
+            const startSec = Math.floor(startTime / 1000);
+            const DASHBOARD_URL = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
+            const rosterUrl = `${DASHBOARD_URL}/user-events?id=${ev.id}`;
+            await channel.send({
+              content: `@everyone`,
+              embeds: [new EmbedBuilder()
+                .setTitle(`📅 Event Today: ${ev.title}`)
+                .setDescription(`${ev.description ? ev.description + '\n\n' : ''}⏰ **Starts in ~9 hours:** <t:${startSec}:F> (<t:${startSec}:R>)\n\n👉 [Register & View Roster](${rosterUrl})`)
+                .setColor(ev.embed_color || '#5865F2')
+                .setFooter({ text: `Event ID: ${ev.id}` })
+                .setImage(ev.banner_url && ev.banner_url.startsWith('http') ? ev.banner_url : null)
+              ]
+            }).catch(() => null);
+          }
+        }
+
+        updateEvent(ev.id, { announcement_9hr_sent: 1 });
+        console.log(`📢 [EventDayAnnounce] 9-hr @everyone posted for "${ev.title}"`);
+      }
+    }
+  } catch (err) {
+    console.warn('[EventDayAnnounce] Error:', err.message);
+  }
+}
+
+/**
+ * Creates temp text/voice channels when an event's start time arrives.
+ */
+async function createEventChannels(client) {
+  try {
+    const { getEvents, updateEvent } = await import('../database/eventsDb.js');
+    const allEvents = getEvents();
+    const now = Date.now();
+
+    for (const ev of allEvents) {
+      if (ev.status !== 'published') continue;
+      if (!ev.channel_config) continue;
+
+      const startTime = ev.start_time || ev.timestamp;
+      const timeUntilStart = startTime - now;
+      // Only act within the 1-min window at event start
+      if (timeUntilStart > 60000 || timeUntilStart < -60000) continue;
+
+      let cfg;
+      try {
+        cfg = typeof ev.channel_config === 'string' ? JSON.parse(ev.channel_config) : ev.channel_config;
+      } catch (_) { continue; }
+
+      const clientInstance = client || getClientInstance();
+      if (!clientInstance || clientInstance.isDummy || !ev.guild_id) continue;
+      const guild = clientInstance.guilds.cache.get(ev.guild_id);
+      if (!guild) continue;
+
+      const channelUpdates = {};
+      const safeName = ev.title.replace(/[^a-z0-9\s-]/gi, '').trim().toLowerCase().replace(/\s+/g, '-').slice(0, 50) || 'event';
+
+      // Create temp text channel
+      if (cfg.text && cfg.text.mode === 'temp' && !ev.temp_text_channel_id) {
+        try {
+          const textCh = await guild.channels.create({
+            name: `📝-${safeName}`,
+            type: ChannelType.GuildText,
+            topic: `Temporary text channel for event: ${ev.title}`,
+            reason: `Auto-created for event: ${ev.title}`
+          });
+          channelUpdates.temp_text_channel_id = textCh.id;
+          console.log(`✅ [EventChannels] Created temp text channel #${textCh.name} for "${ev.title}"`);
+        } catch (e) { console.warn('[EventChannels] Temp text create error:', e.message); }
+      }
+
+      // Create temp voice channel
+      if (cfg.voice && cfg.voice.mode === 'temp' && !ev.temp_voice_channel_id) {
+        try {
+          const voiceCh = await guild.channels.create({
+            name: `🔊 ${ev.title}`.slice(0, 50),
+            type: ChannelType.GuildVoice,
+            reason: `Auto-created for event: ${ev.title}`
+          });
+          channelUpdates.temp_voice_channel_id = voiceCh.id;
+          console.log(`✅ [EventChannels] Created temp voice channel "${voiceCh.name}" for "${ev.title}"`);
+        } catch (e) { console.warn('[EventChannels] Temp voice create error:', e.message); }
+      }
+
+      if (Object.keys(channelUpdates).length > 0) {
+        updateEvent(ev.id, channelUpdates);
+      }
+    }
+  } catch (err) {
+    console.warn('[EventChannels] Error:', err.message);
+  }
+}
+
+/**
+ * Deletes temp channels when an event's end_time passes.
+ */
+async function cleanupEventChannels(client) {
+  try {
+    const { getEvents, updateEvent } = await import('../database/eventsDb.js');
+    const allEvents = getEvents();
+    const now = Date.now();
+
+    for (const ev of allEvents) {
+      if (!ev.end_time || now < ev.end_time) continue;
+      if (!ev.temp_text_channel_id && !ev.temp_voice_channel_id) continue;
+
+      const clientInstance = client || getClientInstance();
+      if (!clientInstance || clientInstance.isDummy) continue;
+
+      const cleanedUp = {};
+
+      if (ev.temp_text_channel_id) {
+        try {
+          const ch = await clientInstance.channels.fetch(ev.temp_text_channel_id).catch(() => null);
+          if (ch) { await ch.delete(`Event "${ev.title}" ended — auto-cleanup`).catch(() => null); }
+          cleanedUp.temp_text_channel_id = null;
+          console.log(`🗑️ [EventChannels] Deleted temp text channel for "${ev.title}"`);
+        } catch (_) {}
+      }
+
+      if (ev.temp_voice_channel_id) {
+        try {
+          const ch = await clientInstance.channels.fetch(ev.temp_voice_channel_id).catch(() => null);
+          if (ch) { await ch.delete(`Event "${ev.title}" ended — auto-cleanup`).catch(() => null); }
+          cleanedUp.temp_voice_channel_id = null;
+          console.log(`🗑️ [EventChannels] Deleted temp voice channel for "${ev.title}"`);
+        } catch (_) {}
+      }
+
+      if (Object.keys(cleanedUp).length > 0) {
+        updateEvent(ev.id, cleanedUp);
+      }
+    }
+  } catch (err) {
+    console.warn('[EventChannels] Cleanup error:', err.message);
+  }
+}
+
+/**
  * Background scheduler ticker for processing pending reminders & auto-closing registrations.
  */
 let eventSchedulerInterval = null;
@@ -507,6 +732,19 @@ export function startEventScheduler(client) {
 
       // Check & auto-advance recurring events
       await processRecurringEvents(client);
+
+      // 15-min pre-event DMs to registered participants
+      await sendPreEventDMs(client);
+
+      // 9-hour @everyone event day announcement
+      await sendEventDayAnnouncements(client);
+
+      // Create temp channels at event start
+      await createEventChannels(client);
+
+      // Cleanup temp channels after event ends
+      await cleanupEventChannels(client);
+
     } catch (e) {
       console.warn('[EventScheduler] Error processing event scheduler tick:', e.message);
     }

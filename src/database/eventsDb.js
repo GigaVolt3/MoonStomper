@@ -5,9 +5,9 @@ export function createEvent(eventData) {
     INSERT INTO events (
       id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
       banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
-      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone
+      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     eventData.id,
@@ -36,7 +36,8 @@ export function createEvent(eventData) {
     eventData.recurrence_type || 'none',
     typeof eventData.recurrence_days === 'object' ? JSON.stringify(eventData.recurrence_days) : (eventData.recurrence_days || '[]'),
     eventData.recurrence_weeks || 0,
-    eventData.ping_everyone !== undefined ? (eventData.ping_everyone ? 1 : 0) : 0
+    eventData.ping_everyone !== undefined ? (eventData.ping_everyone ? 1 : 0) : 0,
+    typeof eventData.channel_config === 'object' ? JSON.stringify(eventData.channel_config) : (eventData.channel_config || null)
   );
 }
 

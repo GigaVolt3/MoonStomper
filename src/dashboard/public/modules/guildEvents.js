@@ -455,6 +455,62 @@ async function openEventEditorModal(guildId, eventId) {
             <label for="evt-ping-everyone" style="font-weight:700; color:#f39c12; cursor:pointer;">📢 Mention @everyone when posting/updating event embed in Discord channel</label>
           </div>
 
+          <!-- ── Event Channel Configuration ─────────────────────── -->
+          <div id="evt-channel-config-wrapper" style="grid-column:1 / -1; background:rgba(88,101,242,0.06); border:1px solid rgba(88,101,242,0.25); border-radius:8px; padding:14px; margin-top:4px;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+              <input type="checkbox" id="evt-channel-enable" style="width:16px; height:16px;">
+              <label for="evt-channel-enable" style="font-weight:700; font-size:0.95rem; cursor:pointer;">🔗 Enable Event Channel (Connect participants in text/voice)</label>
+            </div>
+            <div id="evt-channel-options" style="display:none; padding-top:4px; border-top:1px solid rgba(88,101,242,0.2);">
+              <!-- Text channel row -->
+              <div style="margin-top:10px;">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+                  <input type="checkbox" id="evt-ch-text-enable" style="width:15px; height:15px;">
+                  <label for="evt-ch-text-enable" style="font-weight:600; cursor:pointer;">💬 Text Channel</label>
+                </div>
+                <div id="evt-ch-text-options" style="display:none; margin-left:24px; display:flex; flex-direction:column; gap:8px;">
+                  <div style="display:flex; gap:16px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                      <input type="radio" name="evt-ch-text-mode" value="temp" checked> Create Temp Channel
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                      <input type="radio" name="evt-ch-text-mode" value="dedicated"> Use Dedicated Channel
+                    </label>
+                  </div>
+                  <div id="evt-ch-text-dedicated" style="display:none;">
+                    <select class="input" id="evt-ch-text-channel" style="width:100%; padding:7px 10px; border-radius:6px;">
+                      <option value="">-- Select Text Channel --</option>
+                      ${cachedChannelsAndRoles.channels.filter(c => c.type === 0 || c.type === undefined).map(c => `<option value="${c.id}">#${escapeHtml(c.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <!-- Voice channel row -->
+              <div style="margin-top:12px;">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+                  <input type="checkbox" id="evt-ch-voice-enable" style="width:15px; height:15px;">
+                  <label for="evt-ch-voice-enable" style="font-weight:600; cursor:pointer;">🔊 Voice Channel</label>
+                </div>
+                <div id="evt-ch-voice-options" style="display:none; margin-left:24px; display:flex; flex-direction:column; gap:8px;">
+                  <div style="display:flex; gap:16px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                      <input type="radio" name="evt-ch-voice-mode" value="temp" checked> Create Temp Channel
+                    </label>
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                      <input type="radio" name="evt-ch-voice-mode" value="dedicated"> Use Dedicated Channel
+                    </label>
+                  </div>
+                  <div id="evt-ch-voice-dedicated" style="display:none;">
+                    <select class="input" id="evt-ch-voice-channel" style="width:100%; padding:7px 10px; border-radius:6px;">
+                      <option value="">-- Select Voice Channel --</option>
+                      ${cachedChannelsAndRoles.channels.filter(c => c.type === 2).map(c => `<option value="${c.id}">🔊 ${escapeHtml(c.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- ── Advanced Recurrence / Repeat Section ───────────────── -->
           <div style="grid-column:1 / -1; background:rgba(255,255,255,0.03); border:1px solid rgba(88,101,242,0.25); border-radius:8px; padding:14px; margin-top:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -543,6 +599,8 @@ async function openEventEditorModal(guildId, eventId) {
 
   let fieldsState = [...(event.custom_fields || [])];
   let eventRolesState = [...(event.event_roles || [])];
+
+  initChannelConfigUI(modal, event);
 
   const recTypeSel = modal.querySelector('#evt-recurrence-type');
   modal.querySelectorAll('.evt-rec-day').forEach(cb => {
@@ -715,6 +773,7 @@ async function openEventEditorModal(guildId, eventId) {
       allow_waitlist: modal.querySelector('#evt-waitlist').checked,
       require_approval: modal.querySelector('#evt-approval').checked,
       ping_everyone: modal.querySelector('#evt-ping-everyone').checked ? 1 : 0,
+      channel_config: getChannelConfigFromModal(modal),
       recurrence_type: recType,
       recurrence_weeks: recWeeks,
       recurrence_days: recDays,
@@ -1342,3 +1401,116 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
     }
   });
 }
+
+function initChannelConfigUI(modal, event) {
+  const mainEnable = modal.querySelector('#evt-channel-enable');
+  const mainOptions = modal.querySelector('#evt-channel-options');
+
+  const textEnable = modal.querySelector('#evt-ch-text-enable');
+  const textOptions = modal.querySelector('#evt-ch-text-options');
+  const textDedicated = modal.querySelector('#evt-ch-text-dedicated');
+
+  const voiceEnable = modal.querySelector('#evt-ch-voice-enable');
+  const voiceOptions = modal.querySelector('#evt-ch-voice-options');
+  const voiceDedicated = modal.querySelector('#evt-ch-voice-dedicated');
+
+  if (!mainEnable || !mainOptions) return;
+
+  mainEnable.addEventListener('change', () => {
+    mainOptions.style.display = mainEnable.checked ? 'block' : 'none';
+  });
+
+  if (textEnable && textOptions) {
+    textEnable.addEventListener('change', () => {
+      textOptions.style.display = textEnable.checked ? 'flex' : 'none';
+    });
+  }
+
+  modal.querySelectorAll('input[name="evt-ch-text-mode"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      if (textDedicated) {
+        textDedicated.style.display = modal.querySelector('input[name="evt-ch-text-mode"]:checked')?.value === 'dedicated' ? 'block' : 'none';
+      }
+    });
+  });
+
+  if (voiceEnable && voiceOptions) {
+    voiceEnable.addEventListener('change', () => {
+      voiceOptions.style.display = voiceEnable.checked ? 'flex' : 'none';
+    });
+  }
+
+  modal.querySelectorAll('input[name="evt-ch-voice-mode"]').forEach(radio => {
+    radio.addEventListener('change', () => {
+      if (voiceDedicated) {
+        voiceDedicated.style.display = modal.querySelector('input[name="evt-ch-voice-mode"]:checked')?.value === 'dedicated' ? 'block' : 'none';
+      }
+    });
+  });
+
+  // Populate initial values if event.channel_config exists
+  let cfg = null;
+  if (event && event.channel_config) {
+    try {
+      cfg = typeof event.channel_config === 'string' ? JSON.parse(event.channel_config) : event.channel_config;
+    } catch (_) {}
+  }
+
+  if (cfg && (cfg.text || cfg.voice)) {
+    mainEnable.checked = true;
+    mainOptions.style.display = 'block';
+
+    if (cfg.text && cfg.text.mode && cfg.text.mode !== 'none') {
+      if (textEnable) textEnable.checked = true;
+      if (textOptions) textOptions.style.display = 'flex';
+      const textRadio = modal.querySelector(`input[name="evt-ch-text-mode"][value="${cfg.text.mode}"]`);
+      if (textRadio) textRadio.checked = true;
+      if (cfg.text.mode === 'dedicated') {
+        if (textDedicated) textDedicated.style.display = 'block';
+        if (cfg.text.channelId) {
+          const textSel = modal.querySelector('#evt-ch-text-channel');
+          if (textSel) textSel.value = cfg.text.channelId;
+        }
+      }
+    }
+
+    if (cfg.voice && cfg.voice.mode && cfg.voice.mode !== 'none') {
+      if (voiceEnable) voiceEnable.checked = true;
+      if (voiceOptions) voiceOptions.style.display = 'flex';
+      const voiceRadio = modal.querySelector(`input[name="evt-ch-voice-mode"][value="${cfg.voice.mode}"]`);
+      if (voiceRadio) voiceRadio.checked = true;
+      if (cfg.voice.mode === 'dedicated') {
+        if (voiceDedicated) voiceDedicated.style.display = 'block';
+        if (cfg.voice.channelId) {
+          const voiceSel = modal.querySelector('#evt-ch-voice-channel');
+          if (voiceSel) voiceSel.value = cfg.voice.channelId;
+        }
+      }
+    }
+  }
+}
+
+function getChannelConfigFromModal(modal) {
+  const mainEnable = modal.querySelector('#evt-channel-enable');
+  if (!mainEnable || !mainEnable.checked) return null;
+
+  const textEnable = modal.querySelector('#evt-ch-text-enable');
+  const textMode = modal.querySelector('input[name="evt-ch-text-mode"]:checked')?.value || 'temp';
+  const textChannelId = modal.querySelector('#evt-ch-text-channel')?.value || null;
+
+  const voiceEnable = modal.querySelector('#evt-ch-voice-enable');
+  const voiceMode = modal.querySelector('input[name="evt-ch-voice-mode"]:checked')?.value || 'temp';
+  const voiceChannelId = modal.querySelector('#evt-ch-voice-channel')?.value || null;
+
+  return {
+    text: textEnable && textEnable.checked ? {
+      mode: textMode,
+      channelId: textMode === 'dedicated' ? textChannelId : null
+    } : { mode: 'none', channelId: null },
+    voice: voiceEnable && voiceEnable.checked ? {
+      mode: voiceMode,
+      channelId: voiceMode === 'dedicated' ? voiceChannelId : null
+    } : { mode: 'none', channelId: null }
+  };
+}
+
