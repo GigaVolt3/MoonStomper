@@ -938,6 +938,7 @@ export function initializeMemorySchemas() {
     { table: "events", col: "recurrence_type", sql: "ALTER TABLE events ADD COLUMN recurrence_type TEXT DEFAULT 'none'" },
     { table: "events", col: "recurrence_days", sql: "ALTER TABLE events ADD COLUMN recurrence_days TEXT DEFAULT '[]'" },
     { table: "events", col: "recurrence_weeks", sql: "ALTER TABLE events ADD COLUMN recurrence_weeks INTEGER DEFAULT 0" },
+    { table: "events", col: "ping_everyone", sql: "ALTER TABLE events ADD COLUMN ping_everyone INTEGER DEFAULT 0" },
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
     { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },

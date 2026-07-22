@@ -259,7 +259,11 @@ export async function syncEventDiscordEmbed(client, eventId) {
             return;
           }
         }
-        const sentMsg = await channel.send({ embeds: [embed], components });
+        const msgPayload = { embeds: [embed], components };
+        if (event.ping_everyone) {
+          msgPayload.content = '@everyone';
+        }
+        const sentMsg = await channel.send(msgPayload);
         if (sentMsg) {
           updateEvent(eventId, { message_id: sentMsg.id });
         }
@@ -384,9 +388,10 @@ export async function sendRecurringEventNotifications(client, event) {
     try {
       const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
       if (channel && channel.isTextBased()) {
+        const pingMention = event.ping_everyone ? '@everyone ' : '';
         await channel.send({
-          content: `@everyone 📢 **New Event Session Scheduled!**\n**${event.title}** is active again!\n\n📋 **Check Roster & Sign Up:**\n${rosterUrl}`
-        }).catch(err => console.warn('[RecurringEvent] Could not send @everyone ping:', err.message));
+          content: `${pingMention}📢 **New Event Session Scheduled!**\n**${event.title}** is active again!\n\n📋 **Check Roster & Sign Up:**\n${rosterUrl}`
+        }).catch(err => console.warn('[RecurringEvent] Could not send channel ping:', err.message));
       }
     } catch (e) {
       console.warn('[RecurringEvent] Channel notification error:', e.message);

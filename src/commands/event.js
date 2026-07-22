@@ -111,6 +111,7 @@ export async function execute(interaction) {
         { label: 'Start Time', description: 'Set start date and time UTC', value: 'time', emoji: '⏰' },
         { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration', emoji: '⏱️' },
         { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence', emoji: '🔄' },
+        { label: 'Mention @everyone', description: 'Toggle @everyone ping on embed posting', value: 'ping', emoji: '📢' },
         { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
         { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
         { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }

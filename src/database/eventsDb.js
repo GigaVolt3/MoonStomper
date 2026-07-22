@@ -5,9 +5,9 @@ export function createEvent(eventData) {
     INSERT INTO events (
       id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
       banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
-      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks
+      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     eventData.id,
@@ -35,7 +35,8 @@ export function createEvent(eventData) {
     eventData.embed_color || '#5865F2',
     eventData.recurrence_type || 'none',
     typeof eventData.recurrence_days === 'object' ? JSON.stringify(eventData.recurrence_days) : (eventData.recurrence_days || '[]'),
-    eventData.recurrence_weeks || 0
+    eventData.recurrence_weeks || 0,
+    eventData.ping_everyone !== undefined ? (eventData.ping_everyone ? 1 : 0) : 0
   );
 }
 

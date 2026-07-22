@@ -369,6 +369,11 @@ async function openEventEditorModal(guildId, eventId) {
             <label for="evt-approval" style="font-weight:600;">Require Host Approval for Signups</label>
           </div>
 
+          <div style="grid-column:1 / -1; display:flex; align-items:center; gap:8px; background:rgba(241,196,15,0.08); padding:10px 14px; border-radius:8px; border:1px solid rgba(241,196,15,0.25);">
+            <input type="checkbox" id="evt-ping-everyone" ${event.ping_everyone ? 'checked' : ''} style="width:16px; height:16px;">
+            <label for="evt-ping-everyone" style="font-weight:700; color:#f39c12; cursor:pointer;">📢 Mention @everyone when posting/updating event embed in Discord channel</label>
+          </div>
+
           <!-- ── Advanced Recurrence / Repeat Section ───────────────── -->
           <div style="grid-column:1 / -1; background:rgba(255,255,255,0.03); border:1px solid rgba(88,101,242,0.25); border-radius:8px; padding:14px; margin-top:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -628,6 +633,7 @@ async function openEventEditorModal(guildId, eventId) {
       banner_url: modal.querySelector('#evt-banner').value.trim() || null,
       allow_waitlist: modal.querySelector('#evt-waitlist').checked,
       require_approval: modal.querySelector('#evt-approval').checked,
+      ping_everyone: modal.querySelector('#evt-ping-everyone').checked ? 1 : 0,
       recurrence_type: recType,
       recurrence_weeks: recWeeks,
       recurrence_days: recDays,

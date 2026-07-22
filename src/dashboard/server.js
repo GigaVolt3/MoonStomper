@@ -4611,7 +4611,7 @@ a:hover{background:#2ea043}
         auto_channel_type: req.body.auto_channel_type || 'none',
         template_id: req.body.template_id || null,
         banner_url: req.body.banner_url || null,
-        embed_color: req.body.embed_color || '#5865F2',
+        ping_everyone: req.body.ping_everyone ? 1 : 0,
         recurrence_type: req.body.recurrence_type || 'none',
         recurrence_days: req.body.recurrence_days || [],
         recurrence_weeks: parseInt(req.body.recurrence_weeks || 0, 10),
@@ -4657,6 +4657,7 @@ a:hover{background:#2ea043}
       if (req.body.max_participants !== undefined) updates.max_participants = parseInt(req.body.max_participants, 10);
       if (req.body.allow_waitlist !== undefined) updates.allow_waitlist = req.body.allow_waitlist ? 1 : 0;
       if (req.body.require_approval !== undefined) updates.require_approval = req.body.require_approval ? 1 : 0;
+      if (req.body.ping_everyone !== undefined) updates.ping_everyone = req.body.ping_everyone ? 1 : 0;
       if (req.body.auto_role_id !== undefined) updates.auto_role_id = req.body.auto_role_id;
       if (req.body.auto_channel_type !== undefined) updates.auto_channel_type = req.body.auto_channel_type;
       if (req.body.status !== undefined) updates.status = req.body.status;

@@ -58,6 +58,10 @@ export async function handleEventWizardSelect(interaction) {
     const inputDays = new TextInputBuilder().setCustomId('recurrence_days_input').setLabel('Repeat Days (Mon, Tue, Wed, Thu, Fri...)').setPlaceholder('e.g. Mon, Wed, Fri').setStyle(TextInputStyle.Short).setRequired(false);
     modal.addComponents(new ActionRowBuilder().addComponents(inputFreq), new ActionRowBuilder().addComponents(inputDays));
     await interaction.showModal(modal);
+  } else if (selected === 'ping') {
+    const newPingState = event.ping_everyone ? 0 : 1;
+    updateEvent(eventId, { ping_everyone: newPingState });
+    return refreshWizardAfterModal(interaction, eventId);
   } else if (selected === 'banner') {
     const modal = new ModalBuilder().setCustomId(`event_modal_banner_${eventId}`).setTitle('Set Banner Image URL');
     const input = new TextInputBuilder().setCustomId('banner_input').setLabel('Banner Image URL (HTTP/HTTPS)').setPlaceholder('https://example.com/banner.png').setStyle(TextInputStyle.Short).setRequired(false);
@@ -177,16 +181,16 @@ async function refreshWizardAfterModal(interaction, eventId) {
 
   const embed = new EmbedBuilder()
     .setTitle('Event Creation Wizard')
-    .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
-    .addFields(
-      { name: 'Title', value: event.title, inline: true },
-      { name: 'Start Time', value: `<t:${startSec}:F> (\`${formatUtcTime(event.start_time || event.timestamp)}\`)`, inline: true },
-      { name: 'Active Duration', value: durationStr, inline: true },
-      { name: 'Recurrence', value: recurrenceStr, inline: true },
-      { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
-      { name: 'Description', value: event.description || 'No description provided.' }
-    )
-    .setColor('#0099ff');
+    .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.');
+  embed.addFields(
+    { name: 'Title', value: event.title, inline: true },
+    { name: 'Start Time', value: `<t:${startSec}:F> (\`${formatUtcTime(event.start_time || event.timestamp)}\`)`, inline: true },
+    { name: 'Active Duration', value: durationStr, inline: true },
+    { name: 'Recurrence', value: recurrenceStr, inline: true },
+    { name: '@everyone Ping', value: event.ping_everyone ? '✅ Enabled' : '❌ Disabled', inline: true },
+    { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
+    { name: 'Description', value: event.description || 'No description provided.' }
+  );
 
   if (event.banner_url) {
     embed.setImage(event.banner_url);
@@ -201,6 +205,7 @@ async function refreshWizardAfterModal(interaction, eventId) {
       { label: 'Start Time', description: 'Set start date and time UTC', value: 'time', emoji: '⏰' },
       { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration', emoji: '⏱️' },
       { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence', emoji: '🔄' },
+      { label: `Mention @everyone (${event.ping_everyone ? 'ON' : 'OFF'})`, description: 'Toggle @everyone ping on embed posting', value: 'ping', emoji: '📢' },
       { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
       { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
       { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
