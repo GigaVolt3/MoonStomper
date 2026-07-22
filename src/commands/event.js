@@ -97,7 +97,7 @@ export async function execute(interaction) {
       .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
       .addFields(
         { name: 'Title', value: 'New Event', inline: true },
-        { name: 'Date & Time (UTC)', value: formatUtcTime(startTime), inline: true },
+        { name: 'Date & Time', value: `<t:${Math.floor(startTime / 1000)}:F> (\`${formatUtcTime(startTime)}\`)`, inline: true },
         { name: 'Description', value: 'No description provided.' }
       )
       .setColor('#0099ff');

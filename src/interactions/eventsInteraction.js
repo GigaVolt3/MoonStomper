@@ -126,12 +126,14 @@ async function refreshWizardAfterModal(interaction, eventId) {
   const event = getEvent(eventId);
   if (!event) return;
 
+  const startSec = Math.floor((event.start_time || event.timestamp) / 1000);
+
   const embed = new EmbedBuilder()
     .setTitle('Event Creation Wizard')
     .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
     .addFields(
       { name: 'Title', value: event.title, inline: true },
-      { name: 'Date & Time (UTC)', value: formatUtcTime(event.start_time || event.timestamp), inline: true },
+      { name: 'Date & Time', value: `<t:${startSec}:F> (\`${formatUtcTime(event.start_time || event.timestamp)}\`)`, inline: true },
       { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
       { name: 'Description', value: event.description || 'No description provided.' }
     )
