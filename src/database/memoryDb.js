@@ -198,21 +198,41 @@ export async function initMemoryDb() {
 try { rawDb.pragma('busy_timeout = 5000'); } catch (_) {}
 try { rawDb.pragma('foreign_keys = ON'); } catch (_) {}
 
+// Check if an error is a transient Turso stream/replication error
+function isTransientStreamError(msg) {
+  return msg.includes('stream not found') ||
+         msg.includes('Hrana') ||
+         msg.includes('ConnectionReset') ||
+         msg.includes('connection reset') ||
+         msg.includes('Broken pipe') ||
+         msg.includes('ECONNRESET') ||
+         msg.includes('EPIPE') ||
+         msg.includes('Connection timed out') ||
+         msg.includes('tcp connect error') ||
+         msg.includes('UnexpectedEof');
+}
+
 function handleRuntimeDbError(e) {
   if (!e) return;
   const msg = e.message || '';
-  const isCorruptOrStreamError = 
-    e.code === 'SQLITE_CORRUPT' || 
-    e.Code === 'SQLITE_CORRUPT' || 
+
+  // Transient stream errors (replication stream expired, network issues) — re-sync on next interval
+  if (isTransientStreamError(msg)) {
+    console.warn(`[Turso] Transient stream/network error during runtime (${msg}). Will re-sync on next interval.`);
+    return;
+  }
+
+  // Actual corruption errors — move replica and restart
+  const isCorruptError =
+    e.code === 'SQLITE_CORRUPT' ||
+    e.Code === 'SQLITE_CORRUPT' ||
     msg.includes('disk image is malformed') ||
-    msg.includes('stream not found') ||
-    msg.includes('Hrana') ||
     msg.includes('InvalidLocalState') ||
     msg.includes('WalConflict') ||
     msg.includes('malformed database schema');
 
-  if (isCorruptOrStreamError) {
-    console.error(`CRITICAL DB / STREAM ERROR DETECTED DURING RUNTIME (${msg}). MOVING LOCAL MEMORY REPLICA...`);
+  if (isCorruptError) {
+    console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (${msg}). MOVING LOCAL MEMORY REPLICA...`);
     try { rawDb.close(); } catch(err){}
     function safeMove(src, dest) {
       if (!fs.existsSync(src)) return;
