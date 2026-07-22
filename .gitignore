@@ -28,3 +28,8 @@ src/database/memory.db
 src/database/memory.db-shm
 src/database/memory.db-wal
 src/database/memory.db-info
+.claude/
+.agents/
+.github/
+jcode-windows-x86_64.exe
+skills-lock.json
