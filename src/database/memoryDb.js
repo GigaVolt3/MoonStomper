@@ -200,6 +200,9 @@ try { rawDb.pragma('foreign_keys = ON'); } catch (_) {}
 
 // Check if an error is a transient Turso stream/replication error
 function isTransientStreamError(msg) {
+  if (!msg || msg.includes('duplicate column') || msg.includes('already exists')) {
+    return false;
+  }
   return msg.includes('stream not found') ||
          msg.includes('Hrana') ||
          msg.includes('ConnectionReset') ||
@@ -983,9 +986,7 @@ export function initializeMemorySchemas() {
         if (!cols.includes(m.col)) {
           localDb2.exec(m.sql);
         }
-      } catch (_) {
-        try { localDb2.exec(m.sql); } catch (e) {}
-      }
+      } catch (_) {}
     }
 
     // ── guide_contributors composite PK migration (local-only) ─────────────────
@@ -1027,11 +1028,17 @@ export function initializeMemorySchemas() {
   }
   for (const m of alterMigrations) {
     try {
-      db.exec(m.sql);
+      const info = db.prepare(`PRAGMA table_info(${m.table})`).all();
+      const cols = info.map(c => c.name);
+      if (!cols.includes(m.col)) {
+        db.exec(m.sql);
+      }
     } catch (e) {
-      // Ignore if column already exists or table info warning
-      if (e.message && !e.message.includes('duplicate column') && !e.message.includes('already exists')) {
-        // Log unexpected error
+      // If table info check fails or column is missing, attempt alter safely
+      try {
+        db.exec(m.sql);
+      } catch (alterErr) {
+        // Ignore duplicate column errors
       }
     }
   }

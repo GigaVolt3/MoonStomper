@@ -262,7 +262,7 @@ export function initializeGuideSchemas(db) {
 
   for (const [table, columns] of Object.entries(REQUIRED_WIKI_COLUMNS)) {
     try {
-      const columnInfo = db.prepare(`PRAGMA table_info('${table}')`).all();
+      const columnInfo = db.prepare(`PRAGMA table_info(\`${table}\`)`).all();
       const existingColumns = new Set(columnInfo.map(c => c.name));
       const missingColumns = columns.filter(c => !existingColumns.has(c));
 
