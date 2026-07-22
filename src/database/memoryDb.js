@@ -774,7 +774,16 @@ export function initializeMemorySchemas() {
       auto_role_id TEXT,
       auto_channel_type TEXT DEFAULT 'none',
       custom_messages_json TEXT,
-      embed_color TEXT DEFAULT '#5865F2'
+      embed_color TEXT DEFAULT '#5865F2',
+      recurrence_type TEXT DEFAULT 'none',
+      recurrence_days TEXT DEFAULT '[]',
+      recurrence_weeks INTEGER DEFAULT 0,
+      ping_everyone INTEGER DEFAULT 0,
+      channel_config TEXT,
+      dm_15min_sent INTEGER DEFAULT 0,
+      announcement_9hr_sent INTEGER DEFAULT 0,
+      temp_text_channel_id TEXT,
+      temp_voice_channel_id TEXT
     );
 
     CREATE TABLE IF NOT EXISTS event_participants (
@@ -974,7 +983,9 @@ export function initializeMemorySchemas() {
         if (!cols.includes(m.col)) {
           localDb2.exec(m.sql);
         }
-      } catch (_) {}
+      } catch (_) {
+        try { localDb2.exec(m.sql); } catch (e) {}
+      }
     }
 
     // ── guide_contributors composite PK migration (local-only) ─────────────────
@@ -1016,12 +1027,13 @@ export function initializeMemorySchemas() {
   }
   for (const m of alterMigrations) {
     try {
-      const info = db.prepare(`PRAGMA table_info(${m.table})`).all();
-      const cols = info.map(c => c.name);
-      if (!cols.includes(m.col)) {
-        db.exec(m.sql);
+      db.exec(m.sql);
+    } catch (e) {
+      // Ignore if column already exists or table info warning
+      if (e.message && !e.message.includes('duplicate column') && !e.message.includes('already exists')) {
+        // Log unexpected error
       }
-    } catch (_) {}
+    }
   }
 
   // Migrate legacy model performance scores (≤ 2.0) to percentages (10–100)
