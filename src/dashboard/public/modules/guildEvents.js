@@ -1122,12 +1122,16 @@ export async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
     }
 
     stickers.forEach(st => {
+      const isOwner = State.user?.role === 'owner';
+      const isUploader = String(st.uploaded_by) === String(State.user?.userId);
+      const canDelete = isOwner || isUploader;
+
       const card = el('div');
       card.style.cssText = 'background:rgba(255,255,255,0.06); border:1px solid var(--border,#333); border-radius:8px; padding:8px; text-align:center; cursor:pointer; position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;';
       card.innerHTML = `
         <img src="${escapeHtml(st.image_url)}" alt="${escapeHtml(st.name)}" style="width:40px; height:40px; object-fit:cover; border-radius:6px;" />
         <span style="font-size:0.72rem; color:var(--text-normal,#ddd); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:70px;">${escapeHtml(st.name)}</span>
-        <button class="btn-del-sticker" data-id="${st.id}" title="Delete Sticker" style="position:absolute; top:2px; right:2px; background:rgba(231,76,60,0.8); color:#fff; border:none; border-radius:50%; width:18px; height:18px; font-size:0.65rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✖</button>
+        ${canDelete ? `<button class="btn-del-sticker" data-id="${st.id}" title="Delete Sticker" style="position:absolute; top:2px; right:2px; background:rgba(231,76,60,0.8); color:#fff; border:none; border-radius:50%; width:18px; height:18px; font-size:0.65rem; cursor:pointer; display:flex; align-items:center; justify-content:center;">✖</button>` : ''}
       `;
 
       card.addEventListener('click', (e) => {
@@ -1137,17 +1141,19 @@ export async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
       });
 
       const delBtn = card.querySelector('.btn-del-sticker');
-      delBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (!confirm(`Delete sticker "${st.name}"?`)) return;
-        const res = await api(`/api/stickers/${st.id}`, { method: 'DELETE' });
-        if (res && res.success) {
-          toast('Sticker deleted.');
-          loadStickersUI();
-        } else {
-          toast(res?.error || 'Failed to delete sticker.', 'error');
-        }
-      });
+      if (delBtn) {
+        delBtn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          if (!confirm(`Delete sticker "${st.name}"?`)) return;
+          const res = await api(`/api/stickers/${st.id}`, { method: 'DELETE' });
+          if (res && res.success) {
+            toast('Sticker deleted.');
+            loadStickersUI();
+          } else {
+            toast(res?.error || 'Failed to delete sticker.', 'error');
+          }
+        });
+      }
 
       stickersGrid.appendChild(card);
     });

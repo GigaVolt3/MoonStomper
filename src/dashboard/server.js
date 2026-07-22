@@ -4752,11 +4752,10 @@ a:hover{background:#2ea043}
       if (!sticker) return res.status(404).json({ error: 'Sticker not found' });
 
       const isOwner = req.user.role === 'owner';
-      const isUploader = sticker.uploaded_by === req.user.userId;
-      const isGuildAdmin = req.user.managedGuilds && req.user.managedGuilds.includes(sticker.guild_id);
+      const isUploader = String(sticker.uploaded_by) === String(req.user.userId);
 
-      if (!isOwner && !isUploader && !isGuildAdmin) {
-        return res.status(403).json({ error: 'Permission denied to delete sticker' });
+      if (!isOwner && !isUploader) {
+        return res.status(403).json({ error: 'Permission denied: Only the uploader or the Bot Owner can delete this sticker.' });
       }
 
       db.prepare('DELETE FROM custom_stickers WHERE id = ?').run(req.params.stickerId);
