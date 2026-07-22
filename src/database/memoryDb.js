@@ -984,6 +984,15 @@ export function initializeMemorySchemas() {
     try { localDb2.close(); } catch (_) {}
   }
 
+  // Also execute schema statements & migrations on primary embedded replica client (db)
+  // so remote Turso cloud database creates missing tables (e.g. event_form_responses) and columns.
+  for (const stmt of statements) {
+    try { db.exec(stmt); } catch (_) {}
+  }
+  for (const sql of alterMigrations) {
+    try { db.exec(sql); } catch (_) {}
+  }
+
   // Migrate legacy model performance scores (≤ 2.0) to percentages (10–100)
   try {
     const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='model_performance'").get();
