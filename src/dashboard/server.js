@@ -3083,19 +3083,23 @@ a:hover{background:#2ea043}
   // Build version fingerprint — changes every server restart, busts browser cache
   const BUILD_VERSION = Date.now();
 
-  // Serve index.html with no-cache so browser always fetches fresh HTML.
-  // app.js and style.css URLs in the HTML include ?v= for cache-busting.
-  app.get('/', (req, res) => {
+  function sendIndexHtml(res) {
     const htmlPath = path.join(__dirname, 'public', 'index.html');
     let html = fs.readFileSync(htmlPath, 'utf8');
     // Inject build version into asset URLs
     html = html
-      .replace('src="app.js"', `src="app.js?v=${BUILD_VERSION}"`)
-      .replace('href="style.css"', `href="style.css?v=${BUILD_VERSION}"`);
+      .replace('src="/app.js"', `src="/app.js?v=${BUILD_VERSION}"`)
+      .replace('href="/style.css"', `href="/style.css?v=${BUILD_VERSION}"`)
+      .replace('src="app.js"', `src="/app.js?v=${BUILD_VERSION}"`)
+      .replace('href="style.css"', `href="/style.css?v=${BUILD_VERSION}"`);
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     res.type('html').send(html);
+  }
+
+  app.get('/', (req, res) => {
+    sendIndexHtml(res);
   });
 
   // Serve all other static files (js, css, images) normally with etag support
@@ -4304,7 +4308,7 @@ a:hover{background:#2ea043}
 
   app.use((req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
-    res.sendFile(path.join(__dirname, 'public/index.html'));
+    sendIndexHtml(res);
   });
 
   const HOST = '0.0.0.0';
