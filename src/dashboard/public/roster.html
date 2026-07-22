@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Event Roster — MoonStomper</title>
+  <meta name="description" content="View the event roster, registered participants, and sign-up slots for MoonStomper community events." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%23FBBF24%22><path d=%22M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z%22/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1014;
+      --bg-surface: #1a1b1e;
+      --bg-card: #1e1f24;
+      --border: rgba(255,255,255,0.08);
+      --text: #e8e9ed;
+      --text-muted: #8b8d97;
+      --accent: #5865F2;
+      --accent-soft: rgba(88,101,242,0.15);
+      --green: #2ecc71;
+      --green-soft: rgba(46,204,113,0.12);
+      --orange: #e67e22;
+      --orange-soft: rgba(230,126,34,0.12);
+      --blue: #3498db;
+      --blue-soft: rgba(52,152,219,0.12);
+      --red: #e74c3c;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 0;
+    }
+
+    /* Background orbs */
+    .bg-orbs { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.12; }
+    .orb-1 { width: 600px; height: 600px; background: #5865F2; top: -200px; right: -100px; }
+    .orb-2 { width: 400px; height: 400px; background: #2ecc71; bottom: -100px; left: -100px; }
+
+    /* Page layout */
+    .page { position: relative; z-index: 1; max-width: 800px; margin: 0 auto; padding: 40px 20px 80px; }
+
+    /* Header */
+    .page-header {
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 36px;
+    }
+    .page-header .logo {
+      width: 36px; height: 36px;
+      background: var(--accent); border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem;
+    }
+    .page-header .brand {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1rem; font-weight: 700; color: var(--text-muted);
+    }
+    .page-header .back-link {
+      margin-left: auto;
+      font-size: 0.85rem; color: var(--accent);
+      text-decoration: none; display: flex; align-items: center; gap: 4px;
+    }
+    .page-header .back-link:hover { text-decoration: underline; }
+
+    /* Event card */
+    .event-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+    }
+    .event-server {
+      font-size: 0.78rem; font-weight: 700; color: var(--accent);
+      text-transform: uppercase; letter-spacing: 0.05em;
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 10px;
+    }
+    .event-server img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
+    .event-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.7rem; font-weight: 800;
+      line-height: 1.2; margin-bottom: 10px;
+    }
+    .event-desc {
+      font-size: 0.92rem; color: var(--text-muted);
+      line-height: 1.6; margin-bottom: 18px;
+      white-space: pre-line;
+    }
+    .event-meta {
+      display: flex; flex-wrap: wrap; gap: 12px;
+    }
+    .meta-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--accent-soft); border: 1px solid rgba(88,101,242,0.25);
+      border-radius: 20px; padding: 5px 12px;
+      font-size: 0.82rem; font-weight: 600; color: var(--accent);
+    }
+    .status-chip {
+      background: var(--green-soft); border-color: rgba(46,204,113,0.3); color: var(--green);
+    }
+    .status-chip.paused { background: var(--orange-soft); border-color: rgba(230,126,34,0.3); color: var(--orange); }
+
+    /* Stats row */
+    .stats-row {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 14px; margin-bottom: 28px;
+    }
+    .stat-box {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 14px; text-align: center;
+    }
+    .stat-num { font-family: 'Outfit', sans-serif; font-size: 2rem; font-weight: 800; }
+    .stat-label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-accepted .stat-num { color: var(--green); }
+    .stat-waitlist .stat-num { color: var(--orange); }
+    .stat-tentative .stat-num { color: var(--blue); }
+    .stat-accepted { background: var(--green-soft); border-color: rgba(46,204,113,0.2); }
+    .stat-waitlist { background: var(--orange-soft); border-color: rgba(230,126,34,0.2); }
+    .stat-tentative { background: var(--blue-soft); border-color: rgba(52,152,219,0.2); }
+
+    /* Role sections */
+    .section-title {
+      font-size: 1rem; font-weight: 700;
+      margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .role-block {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 18px; margin-bottom: 12px;
+    }
+    .role-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .role-name {
+      display: flex; align-items: center; gap: 8px;
+      font-weight: 700; font-size: 0.95rem;
+    }
+    .role-name img { width: 22px; height: 22px; border-radius: 4px; object-fit: cover; }
+    .role-name .emoji { font-size: 1.2rem; }
+    .role-slots { font-size: 0.8rem; color: var(--text-muted); font-weight: 600; }
+    .role-slots.full { color: var(--red); }
+
+    /* Participant chips */
+    .participants { display: flex; flex-wrap: wrap; gap: 8px; }
+    .p-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--accent-soft); border: 1px solid rgba(88,101,242,0.25);
+      border-radius: 20px; padding: 5px 12px;
+      font-size: 0.82rem; font-weight: 500;
+    }
+    .p-chip.checked-in { background: var(--green-soft); border-color: rgba(46,204,113,0.3); color: var(--green); }
+    .empty-msg { font-size: 0.85rem; color: var(--text-muted); font-style: italic; }
+
+    /* CTA Banner */
+    .cta-banner {
+      background: linear-gradient(135deg, rgba(88,101,242,0.15), rgba(88,101,242,0.05));
+      border: 1px solid rgba(88,101,242,0.3);
+      border-radius: 14px; padding: 22px 28px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 14px; margin-top: 28px;
+    }
+    .cta-text h3 { font-family: 'Outfit', sans-serif; font-size: 1.1rem; font-weight: 700; margin-bottom: 4px; }
+    .cta-text p { font-size: 0.85rem; color: var(--text-muted); }
+    .btn-primary {
+      background: var(--accent); color: #fff;
+      border: none; border-radius: 8px; padding: 10px 22px;
+      font-size: 0.9rem; font-weight: 700; cursor: pointer;
+      text-decoration: none; display: inline-block;
+      transition: opacity 0.15s;
+    }
+    .btn-primary:hover { opacity: 0.85; }
+
+    /* Loading / error states */
+    .state-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 60px 20px; text-align: center;
+    }
+    .state-card .icon { font-size: 2.5rem; margin-bottom: 14px; }
+    .state-card h2 { font-family: 'Outfit', sans-serif; font-size: 1.3rem; font-weight: 700; margin-bottom: 8px; }
+    .state-card p { font-size: 0.9rem; color: var(--text-muted); }
+
+    /* Spinner */
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      margin: 0 auto 14px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 500px) {
+      .event-card { padding: 20px 18px; }
+      .stats-row { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .stat-num { font-size: 1.4rem; }
+      .event-title { font-size: 1.3rem; }
+      .cta-banner { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="bg-orbs">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+</div>
+
+<div class="page">
+  <div class="page-header">
+    <div class="logo">🌙</div>
+    <span class="brand">MoonStomper</span>
+    <a class="back-link" href="/user-events">📅 All Events →</a>
+  </div>
+
+  <div id="roster-root">
+    <div class="state-card">
+      <div class="spinner"></div>
+      <h2>Loading Event Roster…</h2>
+      <p>Fetching the latest sign-up data.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(async function() {
+  // Extract event ID from path: /roster/EVENT_ID
+  const pathParts = window.location.pathname.split('/').filter(Boolean);
+  const eventId = pathParts[1]; // ["roster", "EVENT_ID"]
+
+  const root = document.getElementById('roster-root');
+
+  if (!eventId) {
+    root.innerHTML = `<div class="state-card"><div class="icon">❓</div><h2>No Event Specified</h2><p>No event ID found in the URL.</p></div>`;
+    return;
+  }
+
+  let data;
+  try {
+    const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/roster`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    data = await res.json();
+  } catch (err) {
+    root.innerHTML = `<div class="state-card"><div class="icon">⚠️</div><h2>Could Not Load Roster</h2><p>The event may no longer exist, or there was a server error.</p></div>`;
+    return;
+  }
+
+  const { event, participants = [], eventRoles = [] } = data;
+
+  // Update page title
+  document.title = `${event.title} — Event Roster`;
+
+  const accepted  = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+  const waitlist  = participants.filter(p => p.status === 'waitlist');
+  const tentative = participants.filter(p => p.status === 'tentative');
+
+  // Format time nicely in user's local timezone
+  function fmtTime(ts) {
+    if (!ts) return 'TBD';
+    const d = new Date(ts);
+    if (isNaN(d)) return 'TBD';
+    const base = d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    let tz = '';
+    try {
+      const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(d);
+      const tzPart = parts.find(p => p.type === 'timeZoneName');
+      if (tzPart) tz = ` (${tzPart.value})`;
+    } catch (_) {}
+    return base + tz;
+  }
+
+  function esc(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // Status label
+  const statusClass = event.status === 'paused' ? 'status-chip paused' : 'status-chip';
+  const statusLabel = { published: '🟢 Live', paused: '⏸ Paused', draft: '📝 Draft', completed: '✅ Completed' }[event.status] || event.status;
+
+  // Slots chip
+  const slotsChip = event.max_participants > 0
+    ? `<span class="meta-chip">👥 ${accepted.length} / ${event.max_participants} slots</span>`
+    : `<span class="meta-chip">👥 ${accepted.length} registered</span>`;
+
+  // Event card HTML
+  const eventCardHtml = `
+    <div class="event-card">
+      <div class="event-server">🏰 Community Event</div>
+      <div class="event-title">${esc(event.title)}</div>
+      ${event.description ? `<div class="event-desc">${esc(event.description)}</div>` : ''}
+      <div class="event-meta">
+        <span class="${statusClass}">${statusLabel}</span>
+        ${event.start_time ? `<span class="meta-chip">📅 ${esc(fmtTime(event.start_time))}</span>` : ''}
+        ${slotsChip}
+      </div>
+    </div>
+  `;
+
+  // Stats row
+  const statsHtml = `
+    <div class="stats-row">
+      <div class="stat-box stat-accepted"><div class="stat-num">${accepted.length}</div><div class="stat-label">Accepted</div></div>
+      <div class="stat-box stat-waitlist"><div class="stat-num">${waitlist.length}</div><div class="stat-label">Waitlist</div></div>
+      <div class="stat-box stat-tentative"><div class="stat-num">${tentative.length}</div><div class="stat-label">Tentative</div></div>
+    </div>
+  `;
+
+  // Participants / roles section
+  let rosterHtml = '';
+  if (eventRoles.length > 0) {
+    rosterHtml += `<div class="section-title">🎭 Signed-Up Classes &amp; Roles</div>`;
+    for (const role of eventRoles) {
+      const roleParticipants = accepted.filter(p => p.role_selected === role.name);
+      const maxStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
+      const isFull = role.max_slots > 0 && roleParticipants.length >= role.max_slots;
+      const roleIconHtml = role.emoji && (role.emoji.startsWith('http') || role.emoji.startsWith('/uploads') || role.emoji.startsWith('data:'))
+        ? `<img src="${esc(role.emoji)}" alt="Icon" />`
+        : `<span class="emoji">${esc(role.emoji || '🎭')}</span>`;
+      const chips = roleParticipants.map(p => `
+        <span class="p-chip ${p.check_in_time ? 'checked-in' : ''}">
+          👤 ${esc(p.username)}${p.check_in_time ? ' 📍' : ''}
+        </span>
+      `).join('');
+      rosterHtml += `
+        <div class="role-block">
+          <div class="role-header">
+            <div class="role-name">${roleIconHtml}<span>${esc(role.name)}</span></div>
+            <span class="role-slots ${isFull ? 'full' : ''}">${maxStr} slots${isFull ? ' · Full' : ''}</span>
+          </div>
+          <div class="participants">
+            ${roleParticipants.length > 0 ? chips : '<span class="empty-msg">No participants for this role yet.</span>'}
+          </div>
+        </div>
+      `;
+    }
+  } else if (accepted.length > 0 || participants.length > 0) {
+    rosterHtml += `<div class="section-title">👥 Registered Members</div>`;
+    rosterHtml += `<div class="role-block"><div class="participants">`;
+    if (accepted.length > 0) {
+      rosterHtml += accepted.map(p => `
+        <span class="p-chip ${p.check_in_time ? 'checked-in' : ''}">👤 ${esc(p.username)}${p.check_in_time ? ' 📍' : ''}</span>
+      `).join('');
+    } else {
+      rosterHtml += `<span class="empty-msg">No signups yet.</span>`;
+    }
+    rosterHtml += `</div></div>`;
+  } else {
+    rosterHtml += `<div class="role-block"><span class="empty-msg" style="display:block; padding:4px 0;">No signups yet — be the first to register!</span></div>`;
+  }
+
+  // Waitlist section (if any)
+  if (waitlist.length > 0) {
+    rosterHtml += `<div class="section-title" style="margin-top:20px;">⏳ Waitlist</div>`;
+    rosterHtml += `<div class="role-block"><div class="participants">`;
+    rosterHtml += waitlist.map(p => `<span class="p-chip">👤 ${esc(p.username)}</span>`).join('');
+    rosterHtml += `</div></div>`;
+  }
+
+  // CTA banner
+  const ctaHtml = `
+    <div class="cta-banner">
+      <div class="cta-text">
+        <h3>Want to join this event?</h3>
+        <p>Log in to the MoonStomper Dashboard to register, pick your role, and manage your signup.</p>
+      </div>
+      <a class="btn-primary" href="/user-events">Sign Up on Dashboard →</a>
+    </div>
+  `;
+
+  root.innerHTML = eventCardHtml + statsHtml + rosterHtml + ctaHtml;
+})();
+</script>
+</body>
+</html>

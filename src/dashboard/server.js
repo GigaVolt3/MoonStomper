@@ -4284,6 +4284,44 @@ a:hover{background:#2ea043}
     }
   });
 
+  // ── Public Event Roster (No auth required — linked from Discord "Check Roster" button) ──
+  app.get('/api/events/:eventId/roster', async (req, res) => {
+    try {
+      const { getEvent, getParticipants } = await import('../database/eventsDb.js');
+      const { getEventRoles } = await import('../database/eventRolesDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+
+      const participants = getParticipants(req.params.eventId);
+      const eventRoles = getEventRoles(req.params.eventId);
+
+      // Only expose safe public fields — no form responses, no internal IDs
+      const safeParticipants = participants.map(p => ({
+        username: p.username,
+        status: p.status,
+        role_selected: p.role_selected || null,
+        approval_status: p.approval_status || 'approved',
+        check_in_time: p.check_in_time || null
+      }));
+
+      const safeEvent = {
+        id: event.id,
+        title: event.title,
+        description: event.description,
+        start_time: event.start_time || event.timestamp,
+        end_time: event.end_time || null,
+        status: event.status,
+        max_participants: event.max_participants,
+        guild_id: event.guild_id
+      };
+
+      res.json({ event: safeEvent, participants: safeParticipants, eventRoles });
+    } catch (e) {
+      console.error('❌ Error fetching public event roster:', e);
+      res.status(500).json({ error: 'Failed to fetch event roster' });
+    }
+  });
+
   // ── Member Events & Registration (Accessible to all members) ─────────────
   app.get('/api/user-events', requireAuth, async (req, res) => {
     try {
@@ -4954,10 +4992,20 @@ a:hover{background:#2ea043}
     }
   });
 
+  // ── Public Roster page — served without auth ─────────────────────────────
+  app.get('/roster/:eventId', (req, res) => {
+    const rosterPath = path.join(__dirname, 'public', 'roster.html');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.sendFile(rosterPath);
+  });
+
   app.use((req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
     sendIndexHtml(res);
   });
+
 
   const HOST = '0.0.0.0';
   

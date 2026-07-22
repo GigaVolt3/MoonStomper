@@ -274,7 +274,7 @@ export async function buildEventComponents(eventId, guild) {
   }
 
   const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
-  const rosterUrl = `${dashboardUrl}/user-events?id=${eventId}`;
+  const rosterUrl = `${dashboardUrl}/roster/${eventId}`;
 
   row2Components.push(
     new ButtonBuilder()
@@ -448,7 +448,7 @@ export async function sendRecurringEventNotifications(client, event) {
   if (!clientInstance || clientInstance.isDummy) return;
 
   const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
-  const rosterUrl = `${dashboardUrl}/user-events?id=${event.id}`;
+  const rosterUrl = `${dashboardUrl}/roster/${event.id}`;
 
   // 1. Send @everyone ping in event announcement channel
   if (event.channel_id) {
@@ -562,7 +562,7 @@ async function sendPreEventDMs(client) {
         const participants = getParticipants(ev.id);
         const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
         const DASHBOARD_URL = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
-        const rosterUrl = `${DASHBOARD_URL}/user-events?id=${ev.id}`;
+        const rosterUrl = `${DASHBOARD_URL}/roster/${ev.id}`;
         const startSec = Math.floor(startTime / 1000);
 
         console.log(`⏰ [PreEventDM] Sending 15-min DMs for "${ev.title}" to ${accepted.length} participants`);
@@ -629,7 +629,7 @@ async function sendEventDayAnnouncements(client) {
           if (channel) {
             const startSec = Math.floor(startTime / 1000);
             const DASHBOARD_URL = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
-            const rosterUrl = `${DASHBOARD_URL}/user-events?id=${ev.id}`;
+            const rosterUrl = `${DASHBOARD_URL}/roster/${ev.id}`;
             await channel.send({
               content: `@everyone`,
               embeds: [new EmbedBuilder()

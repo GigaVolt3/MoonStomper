@@ -492,8 +492,8 @@ export async function openPublicRosterModal(ev) {
   const closeModal = () => { if (backdrop.isConnected) backdrop.remove(); };
   modal.querySelector('#roster-close').addEventListener('click', closeModal);
 
-  // Fetch event roster details
-  const details = await api(`/api/guild/${ev.guild_id || 'global'}/events/${ev.id}`);
+  // Fetch event roster details via public endpoint (no auth required)
+  const details = await api(`/api/events/${ev.id}/roster`);
   const rosterContent = modal.querySelector('#public-roster-content');
 
   if (!details || !details.event) {
@@ -502,6 +502,7 @@ export async function openPublicRosterModal(ev) {
   }
 
   const { eventRoles = [], participants = [] } = details;
+
   const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
   const waitlist = participants.filter(p => p.status === 'waitlist');
   const tentative = participants.filter(p => p.status === 'tentative');
