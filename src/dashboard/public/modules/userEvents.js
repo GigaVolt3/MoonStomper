@@ -1,0 +1,302 @@
+import { $, el, api, State, toast, initIcons } from '../core.js';
+import { escHtml } from '../app.js';
+
+let cachedUserEvents = [];
+let currentFilter = 'all';
+
+export async function renderUserEvents() {
+  const container = $('page-content');
+  if (!container) return;
+  container.innerHTML = '<div class="card" style="padding:30px; text-align:center;">Loading community events...</div>';
+
+  cachedUserEvents = await api('/api/user-events') || [];
+  renderPageLayout();
+}
+
+function renderPageLayout() {
+  const container = $('page-content');
+  if (!container) return;
+  container.innerHTML = '';
+
+  // Header Card
+  const header = el('div', 'card mb-3');
+  header.style.marginBottom = '20px';
+  header.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px;">
+      <div>
+        <div class="section-title" style="font-size:1.4rem; font-weight:700;">📅 Community Events & Signups</div>
+        <p class="text-secondary text-sm" style="margin-top:4px;">Browse upcoming server events, register with your preferred role, and manage your signups.</p>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn ${currentFilter === 'all' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-all">All Events (${cachedUserEvents.length})</button>
+        <button class="btn ${currentFilter === 'registered' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-mine">
+          My Signups (${cachedUserEvents.filter(e => e.my_registration).length})
+        </button>
+      </div>
+    </div>
+  `;
+  container.appendChild(header);
+
+  // Events Container Grid
+  const eventsGrid = el('div');
+  eventsGrid.id = 'user-events-grid';
+  eventsGrid.style.cssText = 'display:grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap:20px;';
+  container.appendChild(eventsGrid);
+
+  // Filter Event Listeners
+  $('btn-filter-all').addEventListener('click', () => {
+    currentFilter = 'all';
+    renderPageLayout();
+  });
+
+  $('btn-filter-mine').addEventListener('click', () => {
+    currentFilter = 'registered';
+    renderPageLayout();
+  });
+
+  renderEventsList();
+  initIcons();
+}
+
+function renderEventsList() {
+  const grid = $('user-events-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+
+  let filtered = cachedUserEvents;
+  if (currentFilter === 'registered') {
+    filtered = cachedUserEvents.filter(e => e.my_registration && e.my_registration.status !== 'declined');
+  }
+
+  if (filtered.length === 0) {
+    grid.style.display = 'block';
+    grid.innerHTML = `
+      <div class="card" style="padding:40px; text-align:center;">
+        <div style="font-size:2.5rem; margin-bottom:10px;">📅</div>
+        <h3 style="font-size:1.2rem; font-weight:700;">${currentFilter === 'registered' ? 'No Active Event Signups' : 'No Upcoming Events'}</h3>
+        <p class="text-secondary text-sm" style="margin-top:4px;">
+          ${currentFilter === 'registered' ? 'You have not registered for any upcoming events yet.' : 'There are currently no published events scheduled.'}
+        </p>
+      </div>
+    `;
+    return;
+  }
+
+  grid.style.display = 'grid';
+  filtered.forEach(ev => {
+    const card = el('div', 'card');
+    card.style.cssText = 'display:flex; flex-direction:column; justify-space-between; padding:0; overflow:hidden; border-radius:12px; position:relative;';
+
+    const startTimeStr = ev.start_time || ev.timestamp ? new Date(ev.start_time || ev.timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'TBD';
+    const capacityStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} (Unlimited)`;
+    const isFull = ev.is_full;
+    const myReg = ev.my_registration;
+
+    let statusBadge = '<span class="badge secondary">Not Registered</span>';
+    if (myReg) {
+      if (myReg.status === 'accepted') {
+        if (myReg.approval_status === 'pending') {
+          statusBadge = '<span class="badge warning">⏳ Pending Approval</span>';
+        } else {
+          statusBadge = `<span class="badge success">✅ Registered${myReg.role_selected ? `: ${escHtml(myReg.role_selected)}` : ''}</span>`;
+        }
+      } else if (myReg.status === 'waitlist') {
+        statusBadge = '<span class="badge warning">⏳ On Waitlist</span>';
+      } else if (myReg.status === 'tentative') {
+        statusBadge = '<span class="badge info">❓ Tentative (Maybe)</span>';
+      } else if (myReg.status === 'declined') {
+        statusBadge = '<span class="badge secondary">❌ Declined</span>';
+      }
+    }
+
+    const rolesChips = (ev.event_roles || []).map(r => {
+      const slotText = r.max_slots > 0 ? `${r.current_slots}/${r.max_slots}` : `${r.current_slots}`;
+      const isMyRole = myReg?.role_selected === r.name;
+      const isRoleFull = r.is_full;
+      return `<span style="font-size:0.78rem; padding:3px 10px; border-radius:12px; background:${isMyRole ? 'rgba(88,101,242,0.3)' : 'rgba(255,255,255,0.06)'}; border:1px solid ${isMyRole ? '#5865F2' : 'rgba(255,255,255,0.12)'}; color:${isRoleFull ? 'var(--text-muted)' : '#fff'};">
+        ${r.emoji || '🎭'} <strong>${escHtml(r.name)}</strong> (${slotText})
+      </span>`;
+    }).join(' ');
+
+    card.innerHTML = `
+      ${ev.banner_url ? `<div style="height:120px; background:url('${escHtml(ev.banner_url)}') center/cover no-repeat; border-bottom:1px solid var(--border,#333);"></div>` : ''}
+      <div style="padding:18px; display:flex; flex-direction:column; flex:1; justify-content:space-between; gap:14px;">
+        
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span style="font-size:0.8rem; font-weight:600; color:var(--text-muted);">🏰 ${escHtml(ev.guild_name)}</span>
+            ${statusBadge}
+          </div>
+
+          <h3 style="font-size:1.15rem; font-weight:700; margin:0 0 6px;">${escHtml(ev.title)}</h3>
+          
+          <div style="font-size:0.85rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
+            <span>🕒 ${startTimeStr}</span>
+            <span>•</span>
+            <span>👥 ${capacityStr}</span>
+            ${ev.waitlist_count > 0 ? `<span style="color:#e67e22;">(Waitlist: ${ev.waitlist_count})</span>` : ''}
+          </div>
+
+          ${ev.description ? `<p style="font-size:0.88rem; color:var(--text-normal,#ddd); line-height:1.4; margin:0 0 12px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;">${escHtml(ev.description)}</p>` : ''}
+
+          ${rolesChips ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">${rolesChips}</div>` : ''}
+        </div>
+
+        <div style="display:flex; gap:8px; border-top:1px solid var(--border,#333); padding-top:12px; margin-top:auto;">
+          <button class="btn btn-primary btn-signup-event" data-id="${ev.id}" style="flex:1;">
+            ${myReg ? '✏️ Edit Signup' : '📝 Register Now'}
+          </button>
+          ${myReg ? `<button class="btn btn-danger btn-cancel-signup" data-id="${ev.id}" title="Cancel Registration">🚪</button>` : ''}
+        </div>
+
+      </div>
+    `;
+
+    card.querySelector('.btn-signup-event').addEventListener('click', () => {
+      openRegistrationModal(ev);
+    });
+
+    const cancelBtn = card.querySelector('.btn-cancel-signup');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', async () => {
+        if (!confirm(`Cancel your registration for "${ev.title}"?`)) return;
+        const res = await api(`/api/user-events/${ev.id}/cancel`, { method: 'POST' });
+        if (res && res.success) {
+          toast('Registration canceled.');
+          renderUserEvents();
+        }
+      });
+    }
+
+    grid.appendChild(card);
+  });
+}
+
+function openRegistrationModal(ev) {
+  const backdrop = el('div');
+  backdrop.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.75); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
+
+  const modal = el('div', 'card');
+  modal.style.cssText = 'max-width:600px; width:100%; max-height:90vh; overflow-y:auto; background:var(--bg-surface, #1e1f22); color:var(--text-normal, #fff); padding:24px; border-radius:12px; box-shadow:0 8px 32px rgba(0,0,0,0.6);';
+
+  const myReg = ev.my_registration;
+  const roles = ev.event_roles || [];
+  const fields = ev.custom_fields || [];
+  const myResponses = ev.my_responses || {};
+
+  const rolesHtml = roles.length > 0 ? roles.map((r, idx) => {
+    const isSelected = myReg?.role_selected === r.name || (idx === 0 && !myReg);
+    const isFull = r.is_full;
+    return `
+      <label style="display:flex; align-items:center; justify-content:space-between; background:rgba(255,255,255,0.04); border:1px solid ${isSelected ? '#5865F2' : 'var(--border,#333)'}; padding:10px 14px; border-radius:8px; cursor:pointer; margin-bottom:8px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <input type="radio" name="event-role-radio" value="${escHtml(r.name)}" ${isSelected ? 'checked' : ''}>
+          <span style="font-size:1.2rem;">${r.emoji || '🎭'}</span>
+          <span style="font-weight:600;">${escHtml(r.name)}</span>
+        </div>
+        <span style="font-size:0.8rem; color:${isFull ? '#e74c3c' : 'var(--text-muted)'}; font-weight:500;">
+          ${r.max_slots > 0 ? `${r.current_slots}/${r.max_slots} slots` : `${r.current_slots} signed up`} ${isFull ? '(Waitlist)' : ''}
+        </span>
+      </label>
+    `;
+  }).join('') : '';
+
+  const fieldsHtml = fields.length > 0 ? fields.map(f => {
+    const val = myResponses[f.id] || '';
+    if (f.field_type === 'textarea') {
+      return `
+        <div style="margin-bottom:12px;">
+          <label style="display:block; font-weight:600; font-size:0.9rem; margin-bottom:4px;">${escHtml(f.label)} ${f.required ? '*' : ''}</label>
+          <textarea class="input custom-field-input" data-fid="${f.id}" ${f.required ? 'required' : ''} rows="3" style="width:100%; padding:8px 12px; border-radius:6px;">${escHtml(val)}</textarea>
+        </div>
+      `;
+    }
+    return `
+      <div style="margin-bottom:12px;">
+        <label style="display:block; font-weight:600; font-size:0.9rem; margin-bottom:4px;">${escHtml(f.label)} ${f.required ? '*' : ''}</label>
+        <input type="${f.field_type === 'number' ? 'number' : 'text'}" class="input custom-field-input" data-fid="${f.id}" value="${escHtml(val)}" ${f.required ? 'required' : ''} style="width:100%; padding:8px 12px; border-radius:6px;">
+      </div>
+    `;
+  }).join('') : '';
+
+  modal.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+      <div>
+        <h2 style="font-size:1.3rem; font-weight:700; margin:0;">📝 Event Registration</h2>
+        <p style="font-size:0.82rem; color:var(--text-muted); margin-top:2px;">${escHtml(ev.title)} — 🏰 ${escHtml(ev.guild_name)}</p>
+      </div>
+      <button class="btn btn-sm btn-secondary" id="reg-close">✖</button>
+    </div>
+
+    <form id="event-reg-form">
+
+      <!-- Registration Status Select -->
+      <div style="margin-bottom:18px;">
+        <label style="display:block; font-weight:600; font-size:0.95rem; margin-bottom:6px;">Your Attendance Status</label>
+        <select class="input" id="reg-status-select" style="width:100%; padding:9px 12px; border-radius:6px; font-weight:600;">
+          <option value="accepted" ${!myReg || myReg.status === 'accepted' || myReg.status === 'waitlist' ? 'selected' : ''}>✅ Attending (Register)</option>
+          <option value="tentative" ${myReg?.status === 'tentative' ? 'selected' : ''}>❓ Tentative (Maybe)</option>
+          <option value="declined" ${myReg?.status === 'declined' ? 'selected' : ''}>❌ Declined (Not Attending)</option>
+        </select>
+      </div>
+
+      <!-- Role Selection Section -->
+      ${roles.length > 0 ? `
+        <div style="margin-bottom:18px;">
+          <label style="display:block; font-weight:600; font-size:0.95rem; margin-bottom:6px;">Select Registration Role</label>
+          <div>${rolesHtml}</div>
+        </div>
+      ` : ''}
+
+      <!-- Custom Fields Section -->
+      ${fields.length > 0 ? `
+        <div style="margin-bottom:18px; border-top:1px solid var(--border,#333); padding-top:14px;">
+          <label style="display:block; font-weight:700; font-size:0.95rem; margin-bottom:8px;">📋 Event Registration Form</label>
+          <div>${fieldsHtml}</div>
+        </div>
+      ` : ''}
+
+      <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
+        <button type="button" class="btn btn-secondary" id="reg-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary">Submit Registration</button>
+      </div>
+    </form>
+  `;
+
+  backdrop.appendChild(modal);
+  document.body.appendChild(backdrop);
+
+  const closeModal = () => { if (backdrop.isConnected) backdrop.remove(); };
+  modal.querySelector('#reg-close').addEventListener('click', closeModal);
+  modal.querySelector('#reg-cancel').addEventListener('click', closeModal);
+
+  modal.querySelector('#event-reg-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const status = modal.querySelector('#reg-status-select').value;
+    const selectedRoleEl = modal.querySelector('input[name="event-role-radio"]:checked');
+    const role_selected = selectedRoleEl ? selectedRoleEl.value : null;
+
+    const form_responses = {};
+    modal.querySelectorAll('.custom-field-input').forEach(inp => {
+      form_responses[inp.dataset.fid] = inp.value.trim();
+    });
+
+    const res = await api(`/api/user-events/${ev.id}/register`, {
+      method: 'POST',
+      body: JSON.stringify({ status, role_selected, form_responses })
+    });
+
+    if (res && res.success) {
+      if (res.status === 'waitlist') {
+        toast('Event full — you have been placed on the waitlist!', 'info');
+      } else if (res.approval_status === 'pending') {
+        toast('Registration submitted! Pending host approval.', 'info');
+      } else {
+        toast('Registration updated!');
+      }
+      closeModal();
+      renderUserEvents();
+    }
+  });
+}

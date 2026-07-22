@@ -26,6 +26,7 @@ async function resolveUserNames(ids) {
 // ── Navigation Config by Role ─────────────────────────────────────────────────
 const NAV_CONFIG = {
   user: [
+    { id: 'user-events',   icon: 'calendar', label: 'Events' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'user-game',     icon: 'swords', label: 'Game Character' },
@@ -37,6 +38,7 @@ const NAV_CONFIG = {
   ],
   server_admin: [
     { section: 'MY ACCOUNT' },
+    { id: 'user-events',   icon: 'calendar', label: 'Events' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'user-game',     icon: 'swords', label: 'Game Character' },
@@ -47,7 +49,7 @@ const NAV_CONFIG = {
     { section: 'SERVER MANAGEMENT' },
     { id: 'guild-select',  icon: 'server', label: 'My Servers' },
     { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
-    { id: 'guild-events',  icon: 'calendar', label: 'Events & Templates' },
+    { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Creation' },
     { id: 'guild-members', icon: 'users', label: 'Away Members' },
     { id: 'guild-logs',    icon: 'clipboard-list', label: 'Command Logs' },
     { id: 'guild-modules', icon: 'wrench', label: 'Modules' },
@@ -59,7 +61,7 @@ const NAV_CONFIG = {
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'owner-analytics',icon:'bar-chart-2', label: 'Analytics' },
     { id: 'owner-servers', icon: 'server', label: 'All Servers' },
-    { id: 'guild-events',  icon: 'calendar', label: 'Events & Templates' },
+    { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Creation' },
     { section: 'INFRASTRUCTURE' },
     { id: 'owner-console', icon: 'terminal', label: 'Live Console' },
     { id: 'owner-database',icon: 'database', label: 'DB Explorer' },
@@ -67,6 +69,7 @@ const NAV_CONFIG = {
     { section: 'CONTROLS' },
     { id: 'owner-controls',icon: 'sliders', label: 'Bot Controls' },
     { section: 'MY ACCOUNT' },
+    { id: 'user-events',   icon: 'calendar', label: 'Events' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'user-game',     icon: 'swords', label: 'Game Character' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },

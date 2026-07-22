@@ -215,6 +215,7 @@ export async function navigate(pageId, pushState = true) {
   // Route
   const routes = {
     // User tier
+    'user-events':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents()),
     'user-profile':   () => import('./modules/userProfile.js').then(m => m.renderUserProfile()),
     'user-story':     () => { State.activeTownTab = 'campaign'; return navigate('user-game'); },
     'user-game':      () => import('./modules/userGame.js').then(m => m.renderUserGame()),

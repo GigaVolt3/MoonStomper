@@ -4284,6 +4284,174 @@ a:hover{background:#2ea043}
     }
   });
 
+  // ── Member Events & Registration (Accessible to all members) ─────────────
+  app.get('/api/user-events', requireAuth, async (req, res) => {
+    try {
+      const { getParticipants, getCustomFields, getFormResponsesForUser } = await import('../database/eventsDb.js');
+      const { getEventRoles } = await import('../database/eventRolesDb.js');
+      const memoryDb = await import('../database/memoryDb.js');
+      const userId = req.user.userId;
+
+      // Get all published events from memory database
+      const rows = memoryDb.db.prepare("SELECT * FROM events WHERE status = 'published' ORDER BY start_time ASC, timestamp ASC").all();
+
+      const events = rows.map(ev => {
+        const participants = getParticipants(ev.id);
+        const customFields = getCustomFields(ev.id);
+        const eventRoles = getEventRoles(ev.id);
+        const myParticipant = participants.find(p => String(p.user_id) === String(userId)) || null;
+        const myResponses = getFormResponsesForUser(ev.id, userId);
+
+        const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+        const waitlistCount = participants.filter(p => p.status === 'waitlist').length;
+        
+        const enrichedRoles = eventRoles.map(r => {
+          const roleSignups = participants.filter(p => p.role_selected === r.name && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+          return {
+            ...r,
+            current_slots: roleSignups,
+            is_full: r.max_slots > 0 && roleSignups >= r.max_slots
+          };
+        });
+
+        const botClient = getClientInstance() || clientInstance;
+        const guild = botClient?.guilds?.cache?.get(ev.guild_id);
+        const guildName = guild ? guild.name : 'Discord Server';
+
+        return {
+          ...ev,
+          guild_name: guildName,
+          guild_icon: guild?.iconURL() || null,
+          participant_count: acceptedCount,
+          waitlist_count: waitlistCount,
+          is_full: ev.max_participants > 0 && acceptedCount >= ev.max_participants,
+          my_registration: myParticipant ? {
+            status: myParticipant.status,
+            role_selected: myParticipant.role_selected,
+            approval_status: myParticipant.approval_status || 'approved',
+            timestamp: myParticipant.timestamp
+          } : null,
+          my_responses: myResponses.reduce((acc, r) => { acc[r.field_id] = r.response_value; return acc; }, {}),
+          event_roles: enrichedRoles,
+          custom_fields: customFields
+        };
+      });
+
+      res.json(events);
+    } catch (e) {
+      console.error('❌ Error fetching user events:', e);
+      res.status(500).json({ error: 'Failed to fetch user events' });
+    }
+  });
+
+  app.post('/api/user-events/:eventId/register', requireAuth, async (req, res) => {
+    try {
+      const { getEvent, getParticipants, upsertParticipant, saveFormResponse } = await import('../database/eventsDb.js');
+      const { getEventRoles } = await import('../database/eventRolesDb.js');
+      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      
+      const { eventId } = req.params;
+      const userId = req.user.userId;
+      const username = req.user.username || req.user.tag || 'Member';
+      const { status = 'accepted', role_selected = null, form_responses = {} } = req.body;
+
+      const event = getEvent(eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+
+      let finalStatus = status;
+      let approvalStatus = event.require_approval ? 'pending' : 'approved';
+
+      if (status === 'accepted') {
+        const participants = getParticipants(eventId);
+        const acceptedCount = participants.filter(p => String(p.user_id) !== String(userId) && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+
+        let isFull = event.max_participants > 0 && acceptedCount >= event.max_participants;
+
+        if (role_selected) {
+          const roles = getEventRoles(eventId);
+          const targetRole = roles.find(r => r.name === role_selected);
+          if (targetRole && targetRole.max_slots > 0) {
+            const roleCount = participants.filter(p => String(p.user_id) !== String(userId) && p.role_selected === role_selected && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+            if (roleCount >= targetRole.max_slots) {
+              isFull = true;
+            }
+          }
+        }
+
+        if (isFull) {
+          if (event.allow_waitlist) {
+            finalStatus = 'waitlist';
+          } else {
+            return res.status(400).json({ error: 'Event capacity reached.' });
+          }
+        }
+      }
+
+      upsertParticipant({
+        event_id: eventId,
+        user_id: userId,
+        username: username,
+        status: finalStatus,
+        role_selected: role_selected,
+        approval_status: approvalStatus
+      });
+
+      if (form_responses && typeof form_responses === 'object') {
+        for (const [fieldId, val] of Object.entries(form_responses)) {
+          saveFormResponse({
+            event_id: eventId,
+            user_id: userId,
+            field_id: fieldId,
+            response_value: String(val)
+          });
+        }
+      }
+
+      if (event.auto_role_id && approvalStatus === 'approved' && finalStatus === 'accepted') {
+        handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, true);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, eventId);
+
+      res.json({ success: true, status: finalStatus, approval_status: approvalStatus });
+    } catch (e) {
+      console.error('❌ Error registering for event:', e);
+      res.status(500).json({ error: 'Failed to register for event' });
+    }
+  });
+
+  app.post('/api/user-events/:eventId/cancel', requireAuth, async (req, res) => {
+    try {
+      const { getEvent, removeParticipant, promoteFromWaitlist } = await import('../database/eventsDb.js');
+      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      const { eventId } = req.params;
+      const userId = req.user.userId;
+
+      const event = getEvent(eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+
+      removeParticipant(eventId, userId);
+
+      if (event.auto_role_id) {
+        handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, false);
+      }
+
+      const promoted = promoteFromWaitlist(eventId);
+      if (promoted && event.auto_role_id) {
+        handleAutoRoleAssignment(event.guild_id, promoted.user_id, event.auto_role_id, true);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, eventId);
+
+      res.json({ success: true, promoted: promoted ? promoted.username : null });
+    } catch (e) {
+      console.error('❌ Error canceling event registration:', e);
+      res.status(500).json({ error: 'Failed to cancel registration' });
+    }
+  });
+
   app.get('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
       const { getEventsForGuild, getParticipants, getCustomFields } = await import('../database/eventsDb.js');
