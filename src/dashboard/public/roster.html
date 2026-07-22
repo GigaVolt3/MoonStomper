@@ -232,9 +232,10 @@
 
 <script>
 (async function() {
-  // Extract event ID from path: /roster/EVENT_ID
+  // Extract event ID from path: /roster/EVENT_ID or query ?id=EVENT_ID
   const pathParts = window.location.pathname.split('/').filter(Boolean);
-  const eventId = pathParts[1]; // ["roster", "EVENT_ID"]
+  const urlParams = new URLSearchParams(window.location.search);
+  const eventId = pathParts[1] || urlParams.get('id');
 
   const root = document.getElementById('roster-root');
 

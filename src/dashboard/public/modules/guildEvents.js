@@ -292,9 +292,10 @@ async function loadEvents(guildId, filterMode = 'active') {
       <td>${ev.channel_id ? `<span class="badge" style="background:rgba(88,101,242,0.2); color:#5865F2;">#${escapeHtml(channelName)}</span>` : '<span style="color:var(--text-muted);">Not posted</span>'}</td>
       <td>${statusBadgeHtml}</td>
       <td style="text-align:right;">
-        <div style="display:flex; gap:6px; justify-content:flex-end;">
+        <div style="display:flex; gap:6px; justify-content:flex-end; align-items:center;">
           <button class="btn btn-sm btn-secondary btn-edit-event" data-id="${ev.id}">⚙️ Edit</button>
-          <button class="btn btn-sm btn-primary btn-roster-event" data-id="${ev.id}">👥 Roster</button>
+          <a href="/roster/${ev.id}" target="_blank" class="btn btn-sm btn-primary" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px;">👥 Roster ↗</a>
+          <button class="btn btn-sm btn-secondary btn-roster-event" data-id="${ev.id}" title="Manage Approvals & Attendance Check-ins">🛠️ Admin Roster</button>
           ${togglePauseBtnHtml}
           <button class="btn btn-sm btn-danger btn-delete-event" data-id="${ev.id}">🗑️</button>
         </div>
@@ -768,82 +769,111 @@ async function openEventEditorModal(guildId, eventId) {
   modal.querySelector('#event-editor-form').addEventListener('submit', async (e) => {
     e.preventDefault();
 
-    let recType = modal.querySelector('#evt-recurrence-type').value;
-    const recWeeks = parseInt(modal.querySelector('#evt-recurrence-weeks').value, 10) || 0;
-    const recDays = Array.from(modal.querySelectorAll('.evt-rec-day:checked')).map(cb => cb.value);
-
-    if (recDays.length > 0 && recType === 'none') {
-      recType = 'weekly';
+    const submitBtn = modal.querySelector('button[type="submit"]');
+    const originalBtnText = submitBtn ? submitBtn.innerHTML : 'Save &amp; Sync Event';
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '⏳ Saving &amp; Syncing to Discord...';
     }
 
-    const startVal = modal.querySelector('#evt-start').value;
-    let startTimeISO = null;
-    let endTimeISO = null;
+    try {
+      let recType = modal.querySelector('#evt-recurrence-type').value;
+      const recWeeks = parseInt(modal.querySelector('#evt-recurrence-weeks').value, 10) || 0;
+      const recDays = Array.from(modal.querySelectorAll('.evt-rec-day:checked')).map(cb => cb.value);
 
-    if (startVal) {
-      const startDt = new Date(startVal);
-      if (!isNaN(startDt.getTime())) {
-        startTimeISO = startDt.toISOString();
-        const durationStr = modal.querySelector('#evt-duration').value.trim();
-        if (durationStr) {
-          const parts = durationStr.split(':');
-          const hours = parseInt(parts[0], 10) || 0;
-          const mins = parseInt(parts[1], 10) || 0;
-          const durationMs = ((hours * 60) + mins) * 60 * 1000;
-          
-          if (durationMs > 0) {
-            endTimeISO = new Date(startDt.getTime() + durationMs).toISOString();
+      if (recDays.length > 0 && recType === 'none') {
+        recType = 'weekly';
+      }
+
+      const startVal = modal.querySelector('#evt-start').value;
+      let startTimeISO = null;
+      let endTimeISO = null;
+
+      if (startVal) {
+        const startDt = new Date(startVal);
+        if (!isNaN(startDt.getTime())) {
+          startTimeISO = startDt.toISOString();
+          const durationStr = modal.querySelector('#evt-duration').value.trim();
+          if (durationStr) {
+            const parts = durationStr.split(':');
+            const hours = parseInt(parts[0], 10) || 0;
+            const mins = parseInt(parts[1], 10) || 0;
+            const durationMs = ((hours * 60) + mins) * 60 * 1000;
+            
+            if (durationMs > 0) {
+              endTimeISO = new Date(startDt.getTime() + durationMs).toISOString();
+            }
           }
         }
       }
-    }
 
-    const payload = {
-      title: modal.querySelector('#evt-title').value.trim(),
-      description: modal.querySelector('#evt-desc').value.trim(),
-      start_time: startTimeISO,
-      end_time: endTimeISO,
-      channel_id: modal.querySelector('#evt-channel').value,
-      auto_role_id: modal.querySelector('#evt-role').value,
-      max_participants: parseInt(modal.querySelector('#evt-capacity').value, 10) || 0,
-      banner_url: modal.querySelector('#evt-banner').value.trim() || null,
-      allow_waitlist: modal.querySelector('#evt-waitlist').checked,
-      require_approval: modal.querySelector('#evt-approval').checked,
-      ping_everyone: modal.querySelector('#evt-ping-everyone').checked ? 1 : 0,
-      channel_config: getChannelConfigFromModal(modal),
-      recurrence_type: recType,
-      recurrence_weeks: recWeeks,
-      recurrence_days: recDays,
-      custom_fields: fieldsState
-    };
+      const payload = {
+        title: modal.querySelector('#evt-title').value.trim(),
+        description: modal.querySelector('#evt-desc').value.trim(),
+        start_time: startTimeISO,
+        end_time: endTimeISO,
+        channel_id: modal.querySelector('#evt-channel').value,
+        auto_role_id: modal.querySelector('#evt-role').value,
+        max_participants: parseInt(modal.querySelector('#evt-capacity').value, 10) || 0,
+        banner_url: modal.querySelector('#evt-banner').value.trim() || null,
+        allow_waitlist: modal.querySelector('#evt-waitlist').checked,
+        require_approval: modal.querySelector('#evt-approval').checked,
+        ping_everyone: modal.querySelector('#evt-ping-everyone').checked ? 1 : 0,
+        channel_config: getChannelConfigFromModal(modal),
+        recurrence_type: recType,
+        recurrence_weeks: recWeeks,
+        recurrence_days: recDays,
+        custom_fields: fieldsState
+      };
 
-    let res;
-    if (eventId) {
-      res = await api(`/api/guild/${guildId}/events/${eventId}`, { method: 'PUT', body: JSON.stringify(payload) });
-    } else {
-      res = await api(`/api/guild/${guildId}/events`, { method: 'POST', body: JSON.stringify(payload) });
-    }
-
-    if (res && res.success) {
-      const savedEventId = eventId || res.id;
-      // Save event roles separately
-      if (savedEventId && eventRolesState.length >= 0) {
-        const validRoles = eventRolesState.filter(r => r.name && r.name.trim());
-        await api(`/api/guild/${guildId}/events/${savedEventId}/roles`, {
-          method: 'PUT',
-          body: JSON.stringify({ roles: validRoles })
-        });
+      let res;
+      if (eventId) {
+        res = await api(`/api/guild/${guildId}/events/${eventId}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        res = await api(`/api/guild/${guildId}/events`, { method: 'POST', body: JSON.stringify(payload) });
       }
-      toast(eventId ? 'Event updated & synced to Discord!' : 'Event created & published!');
-      closeModal();
-      loadEvents(guildId);
+
+      if (res && res.success) {
+        const savedEventId = eventId || res.id;
+        // Save event roles separately
+        if (savedEventId && eventRolesState.length >= 0) {
+          const validRoles = eventRolesState.filter(r => r.name && r.name.trim());
+          await api(`/api/guild/${guildId}/events/${savedEventId}/roles`, {
+            method: 'PUT',
+            body: JSON.stringify({ roles: validRoles })
+          });
+        }
+        toast(eventId ? '✅ Event updated & synced to Discord!' : '✅ Event created & published!');
+        closeModal();
+        loadEvents(guildId);
+      } else {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = originalBtnText;
+        }
+        toast('❌ Failed to save event: ' + (res?.error || 'Unknown error'), 'error');
+      }
+    } catch (err) {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = originalBtnText;
+      }
+      toast('❌ Error saving event: ' + err.message, 'error');
     }
   });
 }
 
 async function openRosterModal(guildId, eventId) {
-  const details = await api(`/api/guild/${guildId}/events/${eventId}`);
-  if (!details || !details.event) return toast('Failed to load roster', 'error');
+  let details = await api(`/api/guild/${guildId}/events/${eventId}`);
+  if (!details || !details.event) {
+    const pub = await api(`/api/events/${eventId}/roster`);
+    if (pub && pub.event) {
+      details = { event: pub.event, participants: pub.participants || [], customFields: pub.customFields || [], formResponses: [] };
+    } else {
+      window.open(`/roster/${eventId}`, '_blank');
+      return;
+    }
+  }
 
   const { event, participants = [], customFields = [], formResponses = [] } = details;
 
@@ -898,6 +928,7 @@ async function openRosterModal(guildId, eventId) {
         <p class="text-secondary text-sm">Total Registrations: ${participants.length}</p>
       </div>
       <div style="display:flex; gap:8px;">
+        <a href="/roster/${eventId}" target="_blank" class="btn btn-sm btn-primary">🌐 View Public Page ↗</a>
         <a href="/api/guild/${guildId}/events/${eventId}/export?format=csv" target="_blank" class="btn btn-sm btn-secondary">📥 Export CSV</a>
         <a href="/api/guild/${guildId}/events/${eventId}/export?format=json" target="_blank" class="btn btn-sm btn-secondary">📄 Export JSON</a>
         <button class="btn btn-sm btn-secondary" id="roster-close">✖</button>
