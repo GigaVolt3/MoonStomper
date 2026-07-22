@@ -394,8 +394,8 @@ async function openEventEditorModal(guildId, eventId) {
                 <input type="number" class="input" id="evt-recurrence-weeks" min="0" max="52" value="${event.recurrence_weeks || 0}" style="width:100%; padding:7px 10px; border-radius:6px;">
               </div>
 
-              <div id="recurrence-days-container" style="grid-column:1 / -1; ${event.recurrence_type && event.recurrence_type !== 'none' ? '' : 'display:none;'} margin-top:4px;">
-                <label style="font-weight:600; display:block; font-size:0.88rem; margin-bottom:6px;">Select Repeat Weekdays (Tick all days that apply)</label>
+              <div id="recurrence-days-container" style="grid-column:1 / -1; margin-top:6px;">
+                <label style="font-weight:600; display:block; font-size:0.88rem; margin-bottom:6px;">Select Event Weekdays (Tick all days this event takes place on)</label>
                 <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(130px, 1fr)); gap:8px;">
                   ${[
                     { id: 'Mon', name: 'Monday' },
@@ -458,12 +458,14 @@ async function openEventEditorModal(guildId, eventId) {
   let fieldsState = [...(event.custom_fields || [])];
   let eventRolesState = [...(event.event_roles || [])];
 
-  // Recurrence frequency listener to toggle day checkboxes
   const recTypeSel = modal.querySelector('#evt-recurrence-type');
-  const recDaysBox = modal.querySelector('#recurrence-days-container');
-  recTypeSel.addEventListener('change', (e) => {
-    const val = e.target.value;
-    recDaysBox.style.display = (val === 'weekly' || val === 'biweekly') ? 'block' : 'none';
+  modal.querySelectorAll('.evt-rec-day').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const anyChecked = modal.querySelectorAll('.evt-rec-day:checked').length > 0;
+      if (anyChecked && recTypeSel.value === 'none') {
+        recTypeSel.value = 'weekly';
+      }
+    });
   });
 
   // ── Template selector: when a template is chosen, auto-load its roles ──
@@ -589,9 +591,13 @@ async function openEventEditorModal(guildId, eventId) {
   modal.querySelector('#event-editor-form').addEventListener('submit', async (e) => {
     e.preventDefault();
 
-    const recType = modal.querySelector('#evt-recurrence-type').value;
+    let recType = modal.querySelector('#evt-recurrence-type').value;
     const recWeeks = parseInt(modal.querySelector('#evt-recurrence-weeks').value, 10) || 0;
     const recDays = Array.from(modal.querySelectorAll('.evt-rec-day:checked')).map(cb => cb.value);
+
+    if (recDays.length > 0 && recType === 'none') {
+      recType = 'weekly';
+    }
 
     const startTimeISO = modal.querySelector('#evt-start').value;
     const durationStr = modal.querySelector('#evt-duration').value.trim();
