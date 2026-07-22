@@ -129,8 +129,8 @@ function renderEventsList() {
       <div style="padding:18px; display:flex; flex-direction:column; flex:1; justify-content:space-between; gap:14px;">
         
         <div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <span style="font-size:0.8rem; font-weight:600; color:var(--text-muted);">🏰 ${escHtml(ev.guild_name)}</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
+            <span style="font-size:0.82rem; font-weight:700; color:#5865F2; background:rgba(88,101,242,0.15); padding:3px 10px; border-radius:12px; border:1px solid rgba(88,101,242,0.3); display:inline-flex; align-items:center; gap:4px;">🏰 ${escHtml(ev.guild_name)}</span>
             ${statusBadge}
           </div>
 
@@ -229,7 +229,7 @@ function openRegistrationModal(ev) {
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
       <div>
         <h2 style="font-size:1.3rem; font-weight:700; margin:0;">📝 Event Registration</h2>
-        <p style="font-size:0.82rem; color:var(--text-muted); margin-top:2px;">${escHtml(ev.title)} — 🏰 ${escHtml(ev.guild_name)}</p>
+        <p style="font-size:0.9rem; color:var(--text-normal,#fff); margin-top:4px; font-weight:600;"><span style="color:#5865F2;">🏰 ${escHtml(ev.guild_name)}</span> &bull; ${escHtml(ev.title)}</p>
       </div>
       <button class="btn btn-sm btn-secondary" id="reg-close">✖</button>
     </div>

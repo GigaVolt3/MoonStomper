@@ -4289,11 +4289,11 @@ a:hover{background:#2ea043}
     try {
       const { getParticipants, getCustomFields, getFormResponsesForUser } = await import('../database/eventsDb.js');
       const { getEventRoles } = await import('../database/eventRolesDb.js');
-      const memoryDb = await import('../database/memoryDb.js');
+      const { db } = await import('../database/memoryDb.js');
       const userId = req.user.userId;
 
       // Get all published events from memory database
-      const rows = memoryDb.db.prepare("SELECT * FROM events WHERE status = 'published' ORDER BY start_time ASC, timestamp ASC").all();
+      const rows = db.prepare("SELECT * FROM events WHERE status = 'published' ORDER BY start_time ASC, timestamp ASC").all();
 
       const botClient = getClientInstance() || clientInstance;
 
@@ -4311,7 +4311,7 @@ a:hover{background:#2ea043}
 
           if (!name) {
             try {
-              const approvalRow = memoryDb.db.prepare('SELECT guild_name FROM guild_approval WHERE guild_id = ?').get(ev.guild_id);
+              const approvalRow = db.prepare('SELECT guild_name FROM guild_approval WHERE guild_id = ?').get(ev.guild_id);
               if (approvalRow && approvalRow.guild_name) {
                 name = approvalRow.guild_name;
               }
