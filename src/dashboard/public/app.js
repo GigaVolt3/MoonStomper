@@ -43,67 +43,21 @@ async function init() {
     showTestBanner(State.user.testExpiresAt);
   }
 
-  // ── Sidebar slide-out toggle ──────────────────────────────────
-  // Ensure overlay element exists
-  let _overlay = document.getElementById('sidebar-overlay');
-  if (!_overlay) {
-    _overlay = document.createElement('div');
-    _overlay.id = 'sidebar-overlay';
-    _overlay.className = 'sidebar-overlay';
-    document.body.appendChild(_overlay);
-  }
-
-  let _autoHideTimer = null;
-
-  function openSidebar() {
-    const s = $('sidebar');
-    const m = $('main-content');
-    s.classList.remove('sidebar-out');
-    m.classList.remove('sidebar-collapsed');
-    _overlay.classList.add('visible');
-    startAutoHide();
-  }
-
-  function closeSidebar() {
-    const s = $('sidebar');
-    const m = $('main-content');
-    s.classList.add('sidebar-out');
-    m.classList.add('sidebar-collapsed');
-    _overlay.classList.remove('visible');
-    clearAutoHide();
-  }
-
-  function startAutoHide() {
-    clearAutoHide();
-    _autoHideTimer = setTimeout(closeSidebar, 5000);
-  }
-
-  function clearAutoHide() {
-    if (_autoHideTimer) { clearTimeout(_autoHideTimer); _autoHideTimer = null; }
-  }
-
-  // Reset auto-hide timer whenever the user moves inside the sidebar
-  $('sidebar').addEventListener('mousemove', startAutoHide);
-  $('sidebar').addEventListener('mouseenter', startAutoHide);
-  $('sidebar').addEventListener('mouseleave', startAutoHide);
-
-  // Clicking overlay closes sidebar
-  _overlay.addEventListener('click', closeSidebar);
-
-  // Toggle on hamburger button click
+  // ── Sidebar collapse toggle (icon-only mode on collapse) ──────
   $('sidebar-toggle').addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
     const s = $('sidebar');
-    if (s.classList.contains('sidebar-out')) {
-      openSidebar();
+    const m = $('main-content');
+    const isCollapsed = s.classList.contains('collapsed');
+    if (isCollapsed) {
+      s.classList.remove('collapsed');
+      m.classList.remove('sidebar-collapsed');
     } else {
-      closeSidebar();
+      s.classList.add('collapsed');
+      m.classList.add('sidebar-collapsed');
     }
   });
-
-  // Start hidden; user opens it by clicking the hamburger
-  closeSidebar();
 
 
   // Only connect WebSocket and show indicator for the bot owner
