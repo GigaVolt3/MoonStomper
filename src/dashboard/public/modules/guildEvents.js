@@ -237,9 +237,22 @@ async function loadEvents(guildId, filterMode = 'active') {
     const channelName = cachedChannelsAndRoles.channels.find(c => c.id === ev.channel_id)?.name || ev.channel_id;
 
     const isPaused = ev.status === 'paused';
-    const statusBadgeHtml = isPaused 
-      ? '<span class="badge warning">⏸️ Paused (On Hold)</span>' 
-      : `<span class="badge ${ev.status === 'published' ? 'success' : 'secondary'}">${ev.status}</span>`;
+    const isPast = ev.start_time ? (ev.start_time < now) : (ev.timestamp < now);
+
+    let rowStyle = '';
+    let statusBadgeHtml = `<span class="badge ${ev.status === 'published' ? 'success' : 'secondary'}">${ev.status}</span>`;
+
+    if (isPaused) {
+      statusBadgeHtml = '<span class="badge danger" style="background:rgba(231,76,60,0.2); color:#e74c3c; border:1px solid rgba(231,76,60,0.4);">⏸️ Suspended / Paused</span>';
+      rowStyle = 'background: rgba(231, 76, 60, 0.05);';
+    } else if (isPast || filterMode === 'history') {
+      statusBadgeHtml = '<span class="badge warning" style="background:rgba(241,196,15,0.2); color:#f39c12; border:1px solid rgba(241,196,15,0.4);">📜 Past Event</span>';
+      rowStyle = 'background: rgba(241, 196, 15, 0.05);';
+    } else if (ev.status === 'published') {
+      rowStyle = 'background: rgba(46, 204, 113, 0.03);';
+    }
+
+    if (rowStyle) tr.style.cssText = rowStyle;
 
     const togglePauseBtnHtml = isPaused
       ? `<button class="btn btn-sm btn-success btn-pause-event" data-id="${ev.id}" title="Resume Event Signups">▶️ Resume</button>`

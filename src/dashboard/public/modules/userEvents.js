@@ -175,17 +175,28 @@ function renderEventsList() {
     const isFull = ev.is_full;
     const myReg = ev.my_registration;
 
+    // Color Coding Logic for History & Active Cards:
+    // 🟢 Green Hue: Signed Up & Accepted
+    // 🟡 Yellow Hue: Missed Event (Did not register / Tentative)
+    // 🔴 Red Hue: Suspended / Paused / On Hold
+    let cardBgStyle = 'background:var(--bg-surface, #1e1f22); border:1px solid var(--border,#333);';
+
     let statusBadge = '<span class="badge secondary">Not Registered</span>';
     if (ev.status === 'paused') {
-      statusBadge = '<span class="badge warning">⏸️ Paused (On Hold)</span>';
+      statusBadge = '<span class="badge danger" style="background:rgba(231,76,60,0.2); color:#e74c3c; border:1px solid rgba(231,76,60,0.4);">⏸️ Suspended / Paused</span>';
+      cardBgStyle = 'background: rgba(231, 76, 60, 0.08); border: 1px solid rgba(231, 76, 60, 0.35); box-shadow: 0 4px 20px rgba(231, 76, 60, 0.08);';
+    } else if (myReg && myReg.status === 'accepted') {
+      if (myReg.approval_status === 'pending') {
+        statusBadge = '<span class="badge warning">⏳ Pending Approval</span>';
+      } else {
+        statusBadge = `<span class="badge success" style="background:rgba(46,204,113,0.2); color:#2ecc71; border:1px solid rgba(46,204,113,0.4);">✅ Signed Up${myReg.role_selected ? `: ${escHtml(myReg.role_selected)}` : ''}</span>`;
+      }
+      cardBgStyle = 'background: rgba(46, 204, 113, 0.08); border: 1px solid rgba(46, 204, 113, 0.35); box-shadow: 0 4px 20px rgba(46, 204, 113, 0.08);';
+    } else if (currentFilter === 'history') {
+      statusBadge = '<span class="badge warning" style="background:rgba(241,196,15,0.2); color:#f39c12; border:1px solid rgba(241,196,15,0.4);">⚠️ Missed Event</span>';
+      cardBgStyle = 'background: rgba(241, 196, 15, 0.08); border: 1px solid rgba(241, 196, 15, 0.35); box-shadow: 0 4px 20px rgba(241, 196, 15, 0.08);';
     } else if (myReg) {
-      if (myReg.status === 'accepted') {
-        if (myReg.approval_status === 'pending') {
-          statusBadge = '<span class="badge warning">⏳ Pending Approval</span>';
-        } else {
-          statusBadge = `<span class="badge success">✅ Registered${myReg.role_selected ? `: ${escHtml(myReg.role_selected)}` : ''}</span>`;
-        }
-      } else if (myReg.status === 'waitlist') {
+      if (myReg.status === 'waitlist') {
         statusBadge = '<span class="badge warning">⏳ On Waitlist</span>';
       } else if (myReg.status === 'tentative') {
         statusBadge = '<span class="badge info">❓ Tentative (Maybe)</span>';
@@ -193,6 +204,8 @@ function renderEventsList() {
         statusBadge = '<span class="badge secondary">❌ Declined</span>';
       }
     }
+
+    card.style.cssText = `display:flex; flex-direction:column; justify-space-between; padding:0; overflow:hidden; border-radius:12px; position:relative; ${cardBgStyle}`;
 
     const rolesChips = (ev.event_roles || []).map(r => {
       const slotText = r.max_slots > 0 ? `${r.current_slots}/${r.max_slots}` : `${r.current_slots}`;
