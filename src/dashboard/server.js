@@ -4295,6 +4295,36 @@ a:hover{background:#2ea043}
       // Get all published events from memory database
       const rows = memoryDb.db.prepare("SELECT * FROM events WHERE status = 'published' ORDER BY start_time ASC, timestamp ASC").all();
 
+      const botClient = getClientInstance() || clientInstance;
+
+      // Pre-resolve guild names & icons asynchronously
+      const guildInfoCache = {};
+      for (const ev of rows) {
+        if (ev.guild_id && !guildInfoCache[ev.guild_id]) {
+          let g = botClient?.guilds?.cache?.get(ev.guild_id);
+          if (!g && botClient?.guilds?.fetch) {
+            g = await botClient.guilds.fetch(ev.guild_id).catch(() => null);
+          }
+
+          let name = g?.name;
+          let icon = g?.iconURL() || null;
+
+          if (!name) {
+            try {
+              const approvalRow = memoryDb.db.prepare('SELECT guild_name FROM guild_approval WHERE guild_id = ?').get(ev.guild_id);
+              if (approvalRow && approvalRow.guild_name) {
+                name = approvalRow.guild_name;
+              }
+            } catch (err) {}
+          }
+
+          guildInfoCache[ev.guild_id] = {
+            name: name || `Server (${ev.guild_id})`,
+            icon: icon
+          };
+        }
+      }
+
       const events = rows.map(ev => {
         const participants = getParticipants(ev.id);
         const customFields = getCustomFields(ev.id);
@@ -4314,14 +4344,12 @@ a:hover{background:#2ea043}
           };
         });
 
-        const botClient = getClientInstance() || clientInstance;
-        const guild = botClient?.guilds?.cache?.get(ev.guild_id);
-        const guildName = guild ? guild.name : 'Discord Server';
+        const info = guildInfoCache[ev.guild_id] || { name: `Server (${ev.guild_id})`, icon: null };
 
         return {
           ...ev,
-          guild_name: guildName,
-          guild_icon: guild?.iconURL() || null,
+          guild_name: info.name,
+          guild_icon: info.icon,
           participant_count: acceptedCount,
           waitlist_count: waitlistCount,
           is_full: ev.max_participants > 0 && acceptedCount >= ev.max_participants,
