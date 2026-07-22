@@ -179,8 +179,20 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
 }
 
 function handleRuntimeDbError(e) {
-  if (e && (e.code === 'SQLITE_CORRUPT' || e.Code === 'SQLITE_CORRUPT' || (e.message && e.message.includes('disk image is malformed')))) {
-    console.error('CRITICAL DB CORRUPTION DETECTED DURING RUNTIME. PURGING LOCAL GAME REPLICA...');
+  if (!e) return;
+  const msg = e.message || '';
+  const isCorruptOrStreamError = 
+    e.code === 'SQLITE_CORRUPT' || 
+    e.Code === 'SQLITE_CORRUPT' || 
+    msg.includes('disk image is malformed') ||
+    msg.includes('stream not found') ||
+    msg.includes('Hrana') ||
+    msg.includes('InvalidLocalState') ||
+    msg.includes('WalConflict') ||
+    msg.includes('malformed database schema');
+
+  if (isCorruptOrStreamError) {
+    console.error(`CRITICAL DB / STREAM ERROR DETECTED DURING RUNTIME (${msg}). PURGING LOCAL GAME REPLICA...`);
     try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
     if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
     if (fs.existsSync(DB_PATH + '-wal')) fs.unlinkSync(DB_PATH + '-wal');

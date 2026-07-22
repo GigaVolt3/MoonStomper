@@ -195,8 +195,20 @@ try { rawDb.pragma('busy_timeout = 5000'); } catch (_) {}
 try { rawDb.pragma('foreign_keys = ON'); } catch (_) {}
 
 function handleRuntimeDbError(e) {
-  if (e && (e.code === 'SQLITE_CORRUPT' || e.Code === 'SQLITE_CORRUPT' || (e.message && e.message.includes('disk image is malformed')))) {
-    console.error('CRITICAL DB CORRUPTION DETECTED DURING RUNTIME. MOVING LOCAL MEMORY REPLICA...');
+  if (!e) return;
+  const msg = e.message || '';
+  const isCorruptOrStreamError = 
+    e.code === 'SQLITE_CORRUPT' || 
+    e.Code === 'SQLITE_CORRUPT' || 
+    msg.includes('disk image is malformed') ||
+    msg.includes('stream not found') ||
+    msg.includes('Hrana') ||
+    msg.includes('InvalidLocalState') ||
+    msg.includes('WalConflict') ||
+    msg.includes('malformed database schema');
+
+  if (isCorruptOrStreamError) {
+    console.error(`CRITICAL DB / STREAM ERROR DETECTED DURING RUNTIME (${msg}). MOVING LOCAL MEMORY REPLICA...`);
     try { rawDb.close(); } catch(err){}
     function safeMove(src, dest) {
       if (!fs.existsSync(src)) return;
