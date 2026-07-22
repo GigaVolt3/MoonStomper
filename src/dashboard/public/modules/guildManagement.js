@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache } from '../core.js';
 import { navigate, escHtml } from '../app.js';
 
 async function renderGuildSelect() {
@@ -236,7 +236,7 @@ async function renderGuildModules() {
 }
 
 window.requestModule = async function(key, label) {
-  if (!confirm(`Are you sure you want to request access to the ${label} module?`)) return;
+  if (!(await showConfirmDialog(`Are you sure you want to request access to the ${label} module?`))) return;
   
   const result = await api(`/api/guild/${State.currentGuildId}/request-module`, {
     method: 'POST',
@@ -300,7 +300,7 @@ window.saveServerStatus = async function() {
 };
 
 window.requestModule = async function(moduleKey, moduleLabel) {
-  if (!confirm(`Send a request to the Bot Owner to enable the ${moduleLabel} module for this server?`)) return;
+  if (!(await showConfirmDialog(`Send a request to the Bot Owner to enable the ${moduleLabel} module for this server?`))) return;
   const result = await api(`/api/guild/${State.currentGuildId}/request-module`, {
     method: 'POST',
     body: JSON.stringify({ moduleKey, moduleLabel })

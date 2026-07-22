@@ -1,6 +1,5 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
 import { navigate, escHtml, appendLogLine, updateTelemetryDisplay, renderSparkline } from '../app.js';
-import { renderUserGame } from './userGame.js';
 import { renderGuildMembers } from './guildManagement.js';
 import { wikiEscape } from '../wiki/helpers.js';
 
@@ -91,7 +90,7 @@ async function renderOwnerOverview() {
       <button class="btn btn-secondary" onclick="navigate('owner-controls')"><i data-lucide="sliders"></i> Controls</button>
     </div>
   `;
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 async function renderOwnerAnalytics() {
@@ -177,7 +176,7 @@ async function renderOwnerAnalytics() {
       </div>
     </div>
   `;
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 async function renderOwnerServers() {
@@ -215,7 +214,7 @@ async function renderOwnerServers() {
     });
     grid.appendChild(card);
   }
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 function renderOwnerConsole() {
@@ -292,7 +291,7 @@ function renderOwnerConsole() {
     renderSparkline('spark-cpu', State.perfHistory.cpu, 'accent');
     renderSparkline('spark-ram', State.perfHistory.ram, 'green');
   }
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 window._autoscroll = true;
@@ -307,7 +306,7 @@ window.toggleAutoscroll = function() {
     btn.innerHTML = window._autoscroll 
       ? '<i data-lucide="arrow-down-to-line" style="width:14px;height:14px"></i> Autoscroll: ON' 
       : '<i data-lucide="pause" style="width:14px;height:14px"></i> Autoscroll: OFF';
-    if (window.lucide) lucide.createIcons();
+    initIcons();
   }
 };
 
@@ -395,7 +394,7 @@ async function renderOwnerDatabase() {
       </div>
     </div>
   `;
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 
   if (State.dbBrowser.table && tables.includes(State.dbBrowser.table)) {
     loadTable(State.dbBrowser.table);
@@ -456,7 +455,7 @@ window.loadTable = async function(tableName, page = 1) {
       </div>
     </div>
   `;
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 };
 
 async function renderOwnerSystem() {
@@ -642,7 +641,7 @@ async function renderOwnerControls() {
       </div>
     </div>
   `;
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 window.botControl = async function(action, body = {}) {
@@ -653,8 +652,8 @@ window.botControl = async function(action, body = {}) {
   if (result?.success) toast(result.message, 'success');
 };
 
-window.confirmRestart = function() {
-  if (!confirm('Are you sure you want to restart the bot process? It will be offline for ~5 seconds.')) return;
+window.confirmRestart = async function() {
+  if (!(await showConfirmDialog('Are you sure you want to restart the bot process? It will be offline for ~5 seconds.'))) return;
   botControl('restart');
 };
 
@@ -711,7 +710,7 @@ async function renderOwnerKeys() {
 
 window.adminClearVacation = async function(targetUserId, guildId) {
   if (!targetUserId) { toast('No user ID found', 'error'); return; }
-  if (!confirm("Force-clear this member's vacation/leave status?")) return;
+  if (!(await showConfirmDialog("Force-clear this member's vacation/leave status?"))) return;
   const gId = guildId || State.currentGuildId;
   const res = await api(`/api/guild/${gId}/vacation/clear`, {
     method: 'POST',
@@ -720,59 +719,9 @@ window.adminClearVacation = async function(targetUserId, guildId) {
   if (res && res.success) { toast('Vacation cleared.', 'success'); renderGuildMembers(); }
 };
 
-window.switchTownTab = function(tab) {
-  State.activeTownTab = tab;
-  localStorage.setItem('moonstomper_game_tab', tab);
-  renderUserGame();
-};
-
-window.triggerEquip = async function(itemId, slot) {
-  const res = await api('/api/user/game/equip', {
-    method: 'POST',
-    body: JSON.stringify({ itemId, slot })
-  });
-  if (res && res.success) {
-    toast(res.message, 'success');
-    renderUserGame();
-  }
-};
-
-window.triggerUnequip = async function(slot) {
-  const res = await api('/api/user/game/unequip', {
-    method: 'POST',
-    body: JSON.stringify({ slot })
-  });
-  if (res && res.success) {
-    toast(res.message, 'success');
-    renderUserGame();
-  }
-};
-
-window.triggerShopBuy = async function(item) {
-  const res = await api('/api/user/game/shop/buy', {
-    method: 'POST',
-    body: JSON.stringify({ item })
-  });
-  if (res && res.success) {
-    toast(res.message, 'success');
-    renderUserGame();
-  }
-};
-
-window.triggerCraft = async function(recipe) {
-  const res = await api('/api/user/game/craft', {
-    method: 'POST',
-    body: JSON.stringify({ recipe })
-  });
-  if (res && res.success) {
-    toast(res.message, 'success');
-    renderUserGame();
-  }
-};
-
 
 window.ownerRevokeKey = async function(keyId) {
-  if (!confirm('Revoke this API key? The contributor loses model selection access.')) return;
+  if (!(await showConfirmDialog('Revoke this API key? The contributor loses model selection access.'))) return;
   const res = await api(`/api/owner/keys/${keyId}/revoke`, { method: 'POST' });
   if (res && res.success) { toast('Key revoked.', 'success'); renderOwnerKeys(); }
 };
@@ -784,9 +733,9 @@ window.ownerRestoreKey = async function(keyId) {
 
 window.toggleMaintenance = async function(currentlyEnabled) {
   const enable = !currentlyEnabled;
-  if (!confirm(enable
+  if (!(await showConfirmDialog(enable
     ? 'Enable maintenance mode? All bot commands will be blocked for non-owners.'
-    : 'Disable maintenance mode? Commands will be restored for everyone.')) return;
+    : 'Disable maintenance mode? Commands will be restored for everyone.'))) return;
   const result = await api('/api/bot/control/maintenance', {
     method: 'POST',
     body: JSON.stringify({ enable })
@@ -799,9 +748,9 @@ window.toggleMaintenance = async function(currentlyEnabled) {
 
 window.toggleStandaloneTurso = async function(currentlyEnabled) {
   const enable = !currentlyEnabled;
-  if (!confirm(enable
+  if (!(await showConfirmDialog(enable
     ? 'Enable Standalone Turso Mode? This will query Turso directly, completely disabling local SQLite sync, replication, backups, and local DB dashboard views.'
-    : 'Disable Standalone Turso Mode? This will resume local database replica sync, replication intervals, and backup standby failover loops.')) return;
+    : 'Disable Standalone Turso Mode? This will resume local database replica sync, replication intervals, and backup standby failover loops.'))) return;
   const result = await api('/api/bot/control/toggle-standalone-turso', {
     method: 'POST',
     body: JSON.stringify({ enable })

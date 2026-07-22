@@ -884,10 +884,17 @@ $('#json-btn-validate').addEventListener('click', function() {
 });
 
 $('#json-btn-reset').addEventListener('click', function() {
-  if (!confirm('Discard all changes and reset to original page?')) return;
-  aceEditor.setValue(JSON.stringify(originalJsonBlocks, null, 2), -1);
-  localStorage.removeItem('wiki_json_draft_' + currentSlug);
-  toast('Reset to original', 'success');
+  var overlay = document.getElementById('confirm-overlay');
+  document.getElementById('confirm-title').textContent = 'Reset';
+  document.getElementById('confirm-msg').textContent = 'Discard all changes and reset to original page?';
+  overlay._callback = function(yes) {
+    closeOverlay('confirm-overlay');
+    if (!yes) return;
+    aceEditor.setValue(JSON.stringify(originalJsonBlocks, null, 2), -1);
+    localStorage.removeItem('wiki_json_draft_' + currentSlug);
+    toast('Reset to original', 'success');
+  };
+  openOverlay('confirm-overlay');
 });
 
 $('#json-btn-download').addEventListener('click', function() {

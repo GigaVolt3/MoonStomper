@@ -1,21 +1,39 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MoonStomper Dashboard</title>
   <meta name="description" content="MoonStomper Bot control panel — manage your servers, view analytics, and monitor infrastructure." />
+  <script>
+    (function() {
+      var t = localStorage.getItem('theme');
+      if (t === 'light' || (t !== 'dark' && window.matchMedia('(prefers-color-scheme: light)').matches)) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%23FBBF24%22><path d=%22M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z%22/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" /></noscript>
-  <link rel="stylesheet" href="/style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&subset=latin&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&subset=latin&display=swap" rel="stylesheet" /></noscript>
+  <link rel="stylesheet" href="/design-tokens.css" />
+  <link rel="stylesheet" href="/login.css" />
+  <link rel="stylesheet" href="/layout.css" />
+  <link rel="stylesheet" href="/components.css" />
+  <link rel="stylesheet" href="/modals.css" />
+  <link rel="stylesheet" href="/chat.css" />
+  <link rel="stylesheet" href="/namecard.css" />
+  <link rel="stylesheet" href="/rpg.css" />
+  <link rel="stylesheet" href="/wiki.css" />
 </head>
 <body>
 
+<a href="#main-content" class="skip-to-content">Skip to main content</a>
+
 <!-- ── Login Screen ── -->
-<div id="login-screen" class="login-screen hidden">
+<div id="login-screen" class="login-screen hidden" role="region" aria-label="Login">
   <div class="login-bg-orb orb-1"></div>
   <div class="login-bg-orb orb-2"></div>
   <div class="login-bg-orb orb-3"></div>
@@ -44,11 +62,11 @@
     </div>
     
     <!-- Dev Login Bypass -->
-    <div id="dev-login-section" style="display: none; margin-top: 15px; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px;">
-      <p class="login-note" style="margin-bottom: 10px; color: #f87171; font-weight: 600;">Development Bypass</p>
-      <button style="display: block; width: 100%; padding: 8px; margin-bottom: 8px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2); color: white; border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='rgba(255,255,255,0.1)'" onclick="devLogin('member')">Login as Member</button>
-      <button style="display: block; width: 100%; padding: 8px; margin-bottom: 8px; background: rgba(99,102,241,0.2); border: 1px solid rgba(99,102,241,0.4); color: white; border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.background='rgba(99,102,241,0.4)'" onmouseout="this.style.background='rgba(99,102,241,0.2)'" onclick="devLogin('server_admin')">Login as Admin</button>
-      <button style="display: block; width: 100%; padding: 8px; background: rgba(239,68,68,0.2); border: 1px solid rgba(239,68,68,0.4); color: white; border-radius: 4px; cursor: pointer; transition: 0.2s;" onmouseover="this.style.background='rgba(239,68,68,0.4)'" onmouseout="this.style.background='rgba(239,68,68,0.2)'" onclick="devLogin('owner')">Login as Owner</button>
+    <div id="dev-login-section" class="dev-login-section">
+      <p class="dev-login-label">Development Bypass</p>
+      <button class="dev-login-btn dev-login-member" data-role="member">Login as Member</button>
+      <button class="dev-login-btn dev-login-admin" data-role="server_admin">Login as Admin</button>
+      <button class="dev-login-btn dev-login-owner" data-role="owner">Login as Owner</button>
     </div>
     
   </div>
@@ -58,7 +76,7 @@
 <div id="app" class="app hidden">
 
   <!-- Sidebar -->
-  <nav class="sidebar" id="sidebar">
+  <nav class="sidebar" id="sidebar" aria-label="Main navigation">
     <div class="sidebar-header">
       <div class="sidebar-logo">
         <i data-lucide="moon" class="logo-moon"></i>
@@ -78,7 +96,7 @@
     </div>
 
     <!-- Navigation items populated by JS based on role -->
-    <nav class="sidebar-nav" id="sidebar-nav"></nav>
+    <div class="sidebar-nav" id="sidebar-nav" role="navigation" aria-label="Page sections">
 
     <div class="sidebar-footer">
       <a href="/auth/logout" class="logout-btn">
@@ -89,14 +107,17 @@
   </nav>
 
   <!-- Main Content -->
-  <main class="main-content" id="main-content">
+  <main class="main-content" id="main-content" role="main">
     <div class="topbar">
       <div class="topbar-title" id="topbar-title">Dashboard</div>
 
 
 
       <div class="topbar-right">
-        <button onclick="hardReload()" class="btn btn-secondary" style="margin-right: 15px; padding: 6px 12px; font-size: 13px; border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; gap: 6px;" title="Force Hard Reload (Clears Cache)">
+        <button class="btn btn-icon theme-toggle" id="theme-toggle" title="Toggle light/dark mode">
+          <i data-lucide="moon" id="theme-icon"></i>
+        </button>
+        <button id="hard-reload-btn" class="btn btn-secondary" style="margin-right: 15px; padding: 6px 12px; font-size: 13px; border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; gap: 6px;" title="Force Hard Reload (Clears Cache)">
           <i data-lucide="refresh-cw" style="width: 14px; height: 14px;"></i> Hard Reload
         </button>
         <div class="connection-status" id="connection-status" title="Connection status">
@@ -121,7 +142,7 @@
 <nav class="mobile-top-nav" id="mobile-top-nav"></nav>
 
 <!-- Toast Container -->
-<div class="toast-container" id="toast-container"></div>
+<div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
 
 <!-- Icons & App -->
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
@@ -132,20 +153,46 @@
 
 <script>
   // Dev Bypass Check
-  fetch('/api/dev/status').then(r => r.json()).then(data => {
-    if (data.devMode) document.getElementById('dev-login-section').style.display = 'block';
-  }).catch(() => {});
-  
-  function devLogin(role) {
+  document.addEventListener('DOMContentLoaded', function() {
+    fetch('/api/dev/status').then(r => r.json()).then(function(data) {
+      if (data.devMode) document.getElementById('dev-login-section').style.display = 'block';
+    }).catch(function() {});
+  });
+
+  document.addEventListener('click', function(e) {
+    var btn = e.target.closest('.dev-login-btn');
+    if (!btn) return;
+    var role = btn.getAttribute('data-role');
     fetch('/api/dev/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role })
-    }).then(res => {
-      if(res.ok) window.location.reload();
+      body: JSON.stringify({ role: role })
+    }).then(function(res) {
+      if (res.ok) window.location.reload();
       else alert('Dev login failed');
-    }).catch(err => alert('Dev login error: ' + err));
-  }
+    }).catch(function(err) { alert('Dev login error: ' + err); });
+  });
+
+  // Theme Toggle
+  document.addEventListener('DOMContentLoaded', () => {
+    const btn = document.getElementById('theme-toggle');
+    const icon = document.getElementById('theme-icon');
+    if (btn && icon) {
+      var updateIcon = function() {
+        var theme = document.documentElement.getAttribute('data-theme');
+        icon.setAttribute('data-lucide', theme === 'light' ? 'sun' : 'moon');
+        if (window.lucide) lucide.createIcons();
+      };
+      updateIcon();
+      btn.addEventListener('click', function() {
+        var theme = document.documentElement.getAttribute('data-theme');
+        var next = theme === 'light' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', next);
+        localStorage.setItem('theme', next);
+        updateIcon();
+      });
+    }
+  });
 
   // Demo Login
   document.addEventListener('DOMContentLoaded', () => {

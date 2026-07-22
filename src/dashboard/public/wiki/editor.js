@@ -1,7 +1,7 @@
 import { registry } from './blocks/registry.js';
 import { getActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiEditMode, setWikiEditMode } from './state.js';
 import { wikiEscape } from './helpers.js';
-import { $, toast } from './context.js';
+import { $, toast, showConfirmDialog } from './context.js';
 import { createRenderContext, wikiRenderBlockWithContext, wikiRenderFlowEditBlocks } from './render.js';
 import { pushHistory, undo, redo, clearHistory } from './editor/core.js';
 import { showSlashMenu, hideSlashMenu } from './editor/slash-commands.js';
@@ -101,8 +101,8 @@ window.wikiResetDraftAndEdit = function() {
   wikiEnterEditMode();
 };
 
-window.wikiClearDraftBtn = function() {
-  if (confirm('Are you sure you want to discard your draft? This cannot be undone.')) {
+window.wikiClearDraftBtn = async function() {
+  if (await showConfirmDialog('Are you sure you want to discard your draft? This cannot be undone.')) {
     var page = getActiveWikiPage();
     if (page && page.id) clearDraft(page.id);
     wikiExitEditMode();
@@ -1597,8 +1597,8 @@ window.wikiSaveBlockEdit = function(index) {
   toast('Block updated', 'success');
 };
 
-window.wikiDeleteBlock = function(index) {
-  if (!confirm('Remove this block?')) return;
+window.wikiDeleteBlock = async function(index) {
+  if (!(await showConfirmDialog('Remove this block?'))) return;
   var blocks = getActiveWikiBlocks();
   blocks.splice(index, 1);
   setActiveWikiBlocks(blocks);
@@ -1606,9 +1606,9 @@ window.wikiDeleteBlock = function(index) {
   wikiRenderEditBlocks();
 };
 
-window.wikiDeleteSelected = function() {
+window.wikiDeleteSelected = async function() {
   if (!selectedBlockIndices.size) return;
-  if (!confirm('Remove ' + selectedBlockIndices.size + ' block(s)?')) return;
+  if (!(await showConfirmDialog('Remove ' + selectedBlockIndices.size + ' block(s)?'))) return;
   var blocks = getActiveWikiBlocks();
   var sorted = Array.from(selectedBlockIndices).sort(function(a, b) { return b - a; });
   sorted.forEach(function(idx) {
@@ -2123,8 +2123,8 @@ window.wikiToggleJsonMode = function() {
       document.getElementById('json-btn-validate').addEventListener('click', function() {
         window.validateJsonContent(true);
       });
-      document.getElementById('json-btn-reset').addEventListener('click', function() {
-        if (!confirm('Discard all changes and reset to original page?')) return;
+      document.getElementById('json-btn-reset').addEventListener('click', async function() {
+        if (!(await showConfirmDialog('Discard all changes and reset to original page?'))) return;
         jsonAceEditor.setValue(JSON.stringify(jsonOriginalBlocks, null, 2), -1);
         localStorage.removeItem('wiki_json_draft_' + window.getActiveWikiPageSlug());
         window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'Reset to original', type: 'success'}}));

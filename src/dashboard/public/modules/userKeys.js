@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD } from '../core.js';
 import { navigate } from '../app.js';
 
 async function renderUserKeys() {
@@ -26,10 +26,10 @@ async function renderUserKeys() {
             Getting a Groq API key is completely free. No credit card required. Visit the <a href="https://console.groq.com/" target="_blank" class="text-accent font-semibold" style="text-decoration: underline;">Groq Console</a> to generate one, then paste it below.
           </p>
           
-          <form id="user-add-key-form" class="wuxia-form">
-            <div class="wuxia-form-group">
-              <label for="user-new-api-key">Groq API Key</label>
-              <input type="password" id="user-new-api-key" class="wuxia-input-text" placeholder="gsk_..." required autocomplete="off" />
+          <form id="user-add-key-form" class="flex-col gap-6">
+            <div class="form-group">
+              <label for="user-new-api-key" class="form-label">Groq API Key</label>
+              <input type="password" id="user-new-api-key" class="form-control" placeholder="gsk_..." required autocomplete="off" />
             </div>
             
             <button type="submit" id="user-submit-key-btn" class="btn btn-primary" style="margin-top: 0.5rem; width: 100%;">
@@ -167,7 +167,7 @@ async function renderUserKeys() {
 }
 
 window.toggleUserKey = async function(keyId, newStatus) {
-  if (!confirm(`Are you sure you want to ${newStatus === 'ACTIVE' ? 'enable' : 'disable'} this key?`)) return;
+  if (!(await showConfirmDialog(`Are you sure you want to ${newStatus === 'ACTIVE' ? 'enable' : 'disable'} this key?`))) return;
   const res = await api('/api/user/keys/toggle', {
     method: 'POST',
     body: JSON.stringify({ keyId, status: newStatus })
@@ -181,7 +181,7 @@ window.toggleUserKey = async function(keyId, newStatus) {
 };
 
 window.deleteUserKey = async function(keyId) {
-  if (!confirm('Are you sure you want to permanently delete this key? This action cannot be undone.')) return;
+  if (!(await showConfirmDialog('Are you sure you want to permanently delete this key? This action cannot be undone.'))) return;
   const res = await api(`/api/user/keys/${keyId}`, {
     method: 'DELETE'
   });

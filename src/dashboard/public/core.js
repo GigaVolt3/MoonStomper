@@ -89,29 +89,67 @@ const fmtUptime = s => { const h = Math.floor(s/3600); const m = Math.floor((s%3
 const fmtBytes = b => { if (b < 1024) return b + ' B'; if (b < 1048576) return (b/1024).toFixed(1) + ' KB'; return (b/1048576).toFixed(1) + ' MB'; };
 let currentModal = null;
 
+function removeModalStyles(el) {
+  const els = el.querySelectorAll('[style]');
+  for (let i = 0; i < els.length; i++) els[i].removeAttribute('style');
+}
+
+function trapFocus(container) {
+  const focusable = container.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  if (!focusable.length) return;
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  first.focus();
+  container.addEventListener('keydown', function handler(e) {
+    if (e.key === 'Tab') {
+      if (e.shiftKey) {
+        if (document.activeElement === first) { e.preventDefault(); last.focus(); }
+      } else {
+        if (document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    }
+  });
+}
+
 function showModal(title, contentHtml, onConfirm, onCancel = null, confirmText = 'Confirm', cancelText = 'Cancel') {
   if (currentModal) closeModal();
 
   const overlay = document.createElement('div');
-  overlay.className = 'modal-overlay';
-  overlay.className = 'modal-overlay wiki-overlay';
+  overlay.className = 'modal-backdrop';
 
   const modal = document.createElement('div');
-  modal.className = 'modal-content';
-  modal.style.cssText = 'background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 24px; max-width: 400px; width: 90%; box-shadow: 0 10px 40px rgba(0,0,0,0.5);';
+  modal.className = 'modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-label', title);
+  modal.style.maxWidth = '400px';
 
   modal.innerHTML = `
-    <h3 style="margin: 0 0 1rem 0; font-family: var(--font-cinzel); font-size: 1.5rem; color: var(--text-primary); border-bottom: 1px solid var(--border-color); padding-bottom: 0.5rem;">${title}</h3>
-    <div style="margin-bottom: 1.5rem; color: var(--text-secondary);">${contentHtml}</div>
-    <div style="display: flex; justify-content: flex-end; gap: 12px;">
+    <div class="modal-header">
+      <h2 class="modal-title">${title}</h2>
+    </div>
+    <div class="modal-body">${contentHtml}</div>
+    <div class="modal-footer">
       <button id="modal-cancel-btn" class="btn btn-secondary">${cancelText}</button>
       <button id="modal-confirm-btn" class="btn btn-primary">${confirmText}</button>
     </div>
   `;
 
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.setAttribute('aria-hidden', 'true');
+
+  removeModalStyles(modal);
   overlay.appendChild(modal);
   document.body.appendChild(overlay);
   currentModal = overlay;
+
+  overlay._handleEscape = function(e) {
+    if (e.key === 'Escape') {
+      if (onCancel) onCancel();
+      closeModal();
+    }
+  };
+  document.addEventListener('keydown', overlay._handleEscape);
 
   document.getElementById('modal-cancel-btn').addEventListener('click', () => {
     if (onCancel) onCancel();
@@ -124,69 +162,149 @@ function showModal(title, contentHtml, onConfirm, onCancel = null, confirmText =
       closeModal();
     }
   });
+
+  requestAnimationFrame(() => trapFocus(modal));
+}
+
+function showConfirmDialog(message, confirmText = 'Confirm', cancelText = 'Cancel') {
+  return new Promise((resolve) => {
+    showModal('Confirm', `<p>${message}</p>`, () => { resolve(true); closeModal(); }, () => { resolve(false); }, confirmText, cancelText);
+  });
+}
+
+function showPromptDialog(label, defaultValue = '', confirmText = 'OK', cancelText = 'Cancel') {
+  return new Promise((resolve) => {
+    const id = 'prompt-input-' + Date.now();
+    const html = `<label class="form-label" for="${id}">${label}</label><input id="${id}" class="form-control" value="${defaultValue}" style="margin-top:6px" />`;
+    showModal('Input', html, () => {
+      const val = document.getElementById(id)?.value || '';
+      resolve(val);
+    }, () => { resolve(null); }, confirmText, cancelText);
+  });
 }
 
 function closeModal() {
   if (currentModal) {
+    if (currentModal._handleEscape) document.removeEventListener('keydown', currentModal._handleEscape);
     currentModal.remove();
     currentModal = null;
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.removeAttribute('aria-hidden');
   }
 }
 
-function toast(msg, type = 'info') {
-  const icons = { success: '✅', error: '❌', warning: '⚠️', info: 'ℹ️' };
+const TOAST_SVG = {
+  success: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+  error: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+  warning: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+};
+
+function toast(msg, type = 'info', action = null) {
+  const icon = TOAST_SVG[type] || TOAST_SVG.info;
   const t = el('div', `toast ${type}`);
-  t.innerHTML = `<span class="toast-icon">${icons[type] || 'ℹ️'}</span><span>${msg}</span>`;
-  $('toast-container').appendChild(t);
-  setTimeout(() => t.remove(), 4000);
+  t.innerHTML = '<span class="toast-icon">' + icon + '</span><span class="toast-msg">' + msg + '</span>' + (action ? '<button class="toast-action">' + action.label + '</button>' : '') + '<button class="toast-dismiss" aria-label="Dismiss">&times;</button>';
+  const container = $('toast-container');
+  container.appendChild(t);
+  t.querySelector('.toast-dismiss').addEventListener('click', function() { t.remove(); });
+  if (action) {
+    t.querySelector('.toast-action').addEventListener('click', function() { action.fn(); t.remove(); });
+  }
+  var autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 4000);
+  t.addEventListener('mouseenter', function() { clearTimeout(autoRemove); });
+  t.addEventListener('mouseleave', function() { autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 2000); });
 }
 
+const _apiCache = new Map();
+const _apiPending = new Map();
+
 async function api(url, opts = {}) {
-  const controller = new AbortController();
-  const timeoutMs = opts.timeout || 10000;
-  const timer = setTimeout(() => controller.abort(), timeoutMs); // configurable timeout
-  try {
-    const isFormData = opts.body instanceof FormData;
-    const defaultHeaders = isFormData ? {} : { 'Content-Type': 'application/json' };
-    const mergedHeaders = { ...defaultHeaders, ...(opts.headers || {}) };
-    const r = await fetch(url, { signal: controller.signal, ...opts, headers: mergedHeaders });
-    clearTimeout(timer);
-    if (r.status === 401) { window.location.href = '/auth/login'; return null; }
-    if (r.status === 403) {
-      const errData = await r.json().catch(() => ({}));
-      if (errData.isTestUser) {
-        toast('This feature is not available in demo mode. Sign in with Discord for full access.', 'warning');
+  const isGet = !opts.method || opts.method === 'GET';
+  const cacheKey = url + '|' + JSON.stringify(opts.headers || {});
+  const cacheTtl = opts.cacheTtl || 5000;
+
+  if (isGet && _apiCache.has(cacheKey)) {
+    const entry = _apiCache.get(cacheKey);
+    if (Date.now() - entry.ts < cacheTtl) return entry.data;
+    _apiCache.delete(cacheKey);
+  }
+
+  if (isGet && _apiPending.has(cacheKey)) {
+    return _apiPending.get(cacheKey);
+  }
+
+  const fetchPromise = (async () => {
+    const controller = new AbortController();
+    const timeoutMs = opts.timeout || 10000;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const isFormData = opts.body instanceof FormData;
+      const defaultHeaders = isFormData ? {} : { 'Content-Type': 'application/json' };
+      const mergedHeaders = { ...defaultHeaders, ...(opts.headers || {}) };
+      const r = await fetch(url, { signal: controller.signal, ...opts, headers: mergedHeaders });
+      clearTimeout(timer);
+      if (r.status === 401) { window.location.href = '/auth/login'; return null; }
+      if (r.status === 403) {
+        const errData = await r.json().catch(() => ({}));
+        if (errData.isTestUser) {
+          toast('This feature is not available in demo mode. Sign in with Discord for full access.', 'warning');
+        } else {
+          toast('You do not have permission for that action.', 'error');
+        }
+        return null;
+      }
+      if (!r.ok) {
+        const data = await r.json().catch(() => ({}));
+        toast(data.error || `Error ${r.status}`, 'error');
+        return null;
+      }
+      const result = await r.clone().json().catch(async (err) => {
+        const text = await r.text();
+        console.error(`[API Parse Error for ${url}]:`, err.message);
+        console.error(`[Raw Response for ${url}]:`, text.substring(0, 200));
+        throw err;
+      });
+      return result;
+    } catch (e) {
+      clearTimeout(timer);
+      if (e.name === 'AbortError') {
+        console.error('[API Timeout]:', url);
+        toast(`Request timed out: ${url}`, 'error');
       } else {
-        toast('You do not have permission for that action.', 'error');
+        console.error(`[API Fetch Error for ${url}]:`, e);
+        toast(`Network error: ${e.message}`, 'error');
       }
       return null;
     }
-    if (!r.ok) {
-      const data = await r.json().catch(() => ({}));
-      toast(data.error || `Error ${r.status}`, 'error');
-      return null;
-    }
-    const result = await r.clone().json().catch(async (err) => {
-      const text = await r.text();
-      console.error(`[API Parse Error for ${url}]:`, err.message);
-      console.error(`[Raw Response for ${url}]:`, text.substring(0, 200));
-      throw err;
+  })();
+
+  if (isGet) {
+    _apiPending.set(cacheKey, fetchPromise);
+    fetchPromise.finally(() => {
+      _apiPending.delete(cacheKey);
     });
-    return result;
-  } catch (e) {
-    clearTimeout(timer);
-    if (e.name === 'AbortError') {
-      console.error('[API Timeout]:', url);
-      toast(`Request timed out: ${url}`, 'error');
-    } else {
-      console.error(`[API Fetch Error for ${url}]:`, e);
-      toast(`Network error: ${e.message}`, 'error');
+    const result = await fetchPromise;
+    if (result !== null) {
+      _apiCache.set(cacheKey, { data: result, ts: Date.now() });
     }
-    return null;
+    return result;
   }
+
+  return fetchPromise;
 }
 
-function setLoading(html = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading...</p></div>') {
+function setLoading(html) {
+  if (html === undefined) {
+    html = '<div class="skeleton-page">' +
+      '<div class="skeleton-block" style="height:32px;width:40%;margin-bottom:24px"></div>' +
+      '<div class="skeleton-block" style="height:16px;width:100%;margin-bottom:8px"></div>' +
+      '<div class="skeleton-block" style="height:16px;width:85%;margin-bottom:8px"></div>' +
+      '<div class="skeleton-block" style="height:16px;width:60%;margin-bottom:24px"></div>' +
+      '<div class="skeleton-block" style="height:120px;width:100%;margin-bottom:16px"></div>' +
+      '<div class="skeleton-block" style="height:16px;width:90%;margin-bottom:8px"></div>' +
+      '<div class="skeleton-block" style="height:16px;width:70%"></div>' +
+      '</div>';
+  }
   $('page-content').innerHTML = html;
 }
 
@@ -194,9 +312,100 @@ function badge(text, type = 'gray') {
   return `<span class="badge badge-${type}">${text}</span>`;
 }
 
+function initIcons(root) {
+  if (window.lucide) lucide.createIcons({ root: root || document.body });
+}
+
+function EmptyState(icon, title, subtitle) {
+  const i = icon || '🔍';
+  return '<div class="empty-state"><div class="empty-icon">' + i + '</div><div class="empty-title">' + title + '</div>' + (subtitle ? '<div class="empty-sub">' + subtitle + '</div>' : '') + '</div>';
+}
+
+function ErrorState(title, detail) {
+  return '<div class="empty-state" style="color:var(--red)"><div class="empty-icon">⚠️</div><div class="empty-title">' + title + '</div>' + (detail ? '<div class="empty-sub">' + detail + '</div>' : '') + '</div>';
+}
+
 async function syncHUD() {
   // Global topbar HUD has been removed.
 }
 
+// ── Command Palette (⌘K) ──────────────────────────────────────────────────────
+function showCommandPalette() {
+  if (document.getElementById('cmd-palette-overlay')) return;
+  var allItems = [];
+  for (var key in NAV_CONFIG) {
+    allItems = allItems.concat(NAV_CONFIG[key]);
+  }
+
+  var overlay = document.createElement('div');
+  overlay.id = 'cmd-palette-overlay';
+  overlay.className = 'cmd-palette-overlay';
+  overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-label="Command palette">' +
+    '<div class="cmd-palette-header"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+    '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Type to search..." autofocus></div>' +
+    '<div class="cmd-palette-results" id="cmd-palette-results"></div></div>';
+
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', function(e) { if (e.target === overlay) closeCommandPalette(); });
+  var input = document.getElementById('cmd-palette-input');
+  var results = document.getElementById('cmd-palette-results');
+
+  function renderResults(query) {
+    var q = query.toLowerCase();
+    var filtered = q ? allItems.filter(function(i) { return i.label.toLowerCase().includes(q); }) : allItems;
+    if (!filtered.length) { results.innerHTML = '<div class="cmd-palette-empty">No results</div>'; return; }
+    results.innerHTML = filtered.map(function(i) {
+      return '<button class="cmd-palette-item" data-page="' + i.id + '"><span>' + i.label + '</span></button>';
+    }).join('');
+    results.querySelectorAll('.cmd-palette-item').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        closeCommandPalette();
+        var pageId = btn.getAttribute('data-page');
+        if (window.navigate) window.navigate(pageId);
+      });
+    });
+  }
+
+  renderResults('');
+  input.addEventListener('input', function() { renderResults(input.value); });
+  input.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeCommandPalette();
+    if (e.key === 'Enter') {
+      var first = results.querySelector('.cmd-palette-item');
+      if (first) { first.click(); }
+    }
+  });
+  setTimeout(function() { input.focus(); }, 50);
+}
+
+function closeCommandPalette() {
+  var el = document.getElementById('cmd-palette-overlay');
+  if (el) el.remove();
+}
+
+// ── Keyboard Shortcuts ────────────────────────────────────────────────────────
+const _shortcuts = [];
+
+function registerShortcut(keyCombo, description, fn) {
+  _shortcuts.push({ keyCombo, description, fn });
+}
+
+document.addEventListener('keydown', function(e) {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+  var ctrl = e.ctrlKey || e.metaKey;
+  for (var i = 0; i < _shortcuts.length; i++) {
+    var s = _shortcuts[i];
+    var parts = s.keyCombo.split('+');
+    var needsCtrl = parts.length > 1 && parts[0] === 'Ctrl';
+    var key = parts[needsCtrl ? 1 : 0];
+    if (needsCtrl && !ctrl) continue;
+    if (e.key.toLowerCase() === key.toLowerCase()) {
+      e.preventDefault();
+      s.fn();
+      return;
+    }
+  }
+});
+
 // ── Init ──────────────────────────────────────────────────────────────────────
-export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, syncHUD };
+export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, badge, syncHUD, initIcons, EmptyState, ErrorState, registerShortcut, showCommandPalette, closeCommandPalette };

@@ -1,5 +1,5 @@
 import { getActiveWikiPage, setActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiUserRole, setWikiUserRole } from './state.js';
-import { $, api, toast, getState } from './context.js';
+import { $, api, toast, getState, showConfirmDialog } from './context.js';
 import { wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiJsArg, wikiAvatarColor, wikiAvatarInitials } from './helpers.js';
 import { wikiGetTemplate } from './templates.js';
 import { wikiRenderBlocks } from './render.js';
@@ -304,8 +304,8 @@ export async function wikiLoadNavPage(page, btn) {
 }
 
 window.wikiDeletePage = async function(pageId, pageTitle) {
-  if (!confirm('Permanently delete "' + pageTitle + '"? This cannot be undone.')) return;
-  if (!confirm('Are you absolutely sure? All versions, history, and comments will be removed.')) return;
+  if (!(await showConfirmDialog('Permanently delete "' + pageTitle + '"? This cannot be undone.'))) return;
+  if (!(await showConfirmDialog('Are you absolutely sure? All versions, history, and comments will be removed.'))) return;
   const res = await api('/api/wiki/pages/' + pageId, { method: 'DELETE' });
   if (res?.success) {
     toast('Page "' + pageTitle + '" deleted.', 'success');
@@ -316,7 +316,7 @@ window.wikiDeletePage = async function(pageId, pageTitle) {
 };
 
 window.wikiRequestApproval = async function(pageId) {
-  if (!confirm('Send an approval request to the admin?')) return;
+  if (!(await showConfirmDialog('Send an approval request to the admin?'))) return;
   const res = await api('/api/wiki/pages/' + pageId + '/request-approval', { method: 'POST' });
   if (res?.success) {
     toast('Approval request sent to admin!', 'success');

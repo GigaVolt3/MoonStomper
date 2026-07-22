@@ -1,4 +1,4 @@
-import { $, el, api, State, toast } from '../core.js';
+import { $, el, api, State, toast, showPromptDialog, initIcons } from '../core.js';
 import { navigate } from '../app.js';
 
 export async function renderGuildEvents() {
@@ -8,20 +8,12 @@ export async function renderGuildEvents() {
   if (!State.currentGuildId) { navigate('guild-select'); return; }
   const guildId = State.currentGuildId;
 
-  const header = el('div', 'page-header');
-  header.innerHTML = `
-    <div>
-      <h2>Events & Templates</h2>
-      <p>Manage server events, signups, and custom templates.</p>
-    </div>
-    <div style="display:flex; gap:10px;">
-      <button class="btn btn-primary" id="btn-create-event"><i data-lucide="plus"></i> Create Event</button>
-      <button class="btn btn-secondary" id="btn-create-template"><i data-lucide="layout"></i> New Template</button>
-    </div>
-  `;
+  var header = el('div', 'card');
+  header.className = 'card';
+  header.innerHTML = '<div class="items-center justify-between"><div><div class="section-title">Events & Templates</div><p class="text-secondary text-sm">Manage server events, signups, and custom templates.</p></div><div class="flex gap-8"><button class="btn btn-primary" id="btn-create-event"><i data-lucide="plus"></i> Create Event</button><button class="btn btn-secondary" id="btn-create-template"><i data-lucide="layout"></i> New Template</button></div></div>';
   container.appendChild(header);
 
-  const grid = el('div', 'dashboard-grid');
+  var grid = el('div', 'flex-col gap-8');
   
   // Events Section
   const eventsCard = el('div', 'card');
@@ -71,7 +63,7 @@ export async function renderGuildEvents() {
   
   container.appendChild(grid);
   
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 
   // Load Data
   await loadEvents(guildId);
@@ -79,7 +71,7 @@ export async function renderGuildEvents() {
 
   // Bind Buttons
   $('btn-create-event').addEventListener('click', async () => {
-    const title = prompt("Enter Event Title:");
+    const title = await showPromptDialog("Enter Event Title:");
     if (!title) return;
     const res = await api(`/api/guild/${guildId}/events`, {
       method: 'POST',
@@ -92,7 +84,7 @@ export async function renderGuildEvents() {
   });
 
   $('btn-create-template').addEventListener('click', async () => {
-    const name = prompt("Enter Template Name:");
+    const name = await showPromptDialog("Enter Template Name:");
     if (!name) return;
     const res = await api(`/api/guild/${guildId}/event-templates`, {
       method: 'POST',

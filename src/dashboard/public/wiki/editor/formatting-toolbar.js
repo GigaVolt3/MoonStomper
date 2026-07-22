@@ -1,3 +1,5 @@
+import { showPromptDialog } from '../context.js';
+
 var activeToolbar = null;
 
 const ICONS = {
@@ -10,8 +12,8 @@ const ICONS = {
   clear: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>'
 };
 
-function insertLink() {
-  var url = prompt('Enter URL:', 'https://');
+async function insertLink() {
+  var url = await showPromptDialog('Enter URL:', 'https://');
   if (url) {
     document.execCommand('createLink', false, url);
   }
@@ -106,7 +108,7 @@ export function showFormattingToolbar(element) {
     e.preventDefault();
   });
 
-  toolbar.addEventListener('click', function(e) {
+  toolbar.addEventListener('click', async function(e) {
     var btn = e.target.closest('button');
     if (!btn) return;
     e.preventDefault();
@@ -121,8 +123,8 @@ export function showFormattingToolbar(element) {
       case 'list': document.execCommand('insertUnorderedList'); break;
       case 'clear': document.execCommand('removeFormat'); break;
       case 'color': applyColor(val); break;
-      case 'link': insertLink(); break;
-      case 'code': wrapCode(); break; // keep custom wrap for code
+      case 'link': await insertLink(); break;
+      case 'code': wrapCode(); break;
     }
   });
 }

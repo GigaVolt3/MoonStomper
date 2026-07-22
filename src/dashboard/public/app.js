@@ -1,8 +1,7 @@
 'use strict';
 
-import { renderWiki, renderWikiAdmin } from './wiki/index.js';
 import { initContext } from './wiki/context.js';
-import { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, syncHUD } from './core.js';
+import { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, badge, syncHUD, registerShortcut, showCommandPalette } from './core.js';
 
 // Returns the page ID from pathname (preferred) or hash (backward compat)
 function getPageIdFromUrl() {
@@ -56,95 +55,14 @@ async function init() {
     if (isCollapsed) {
       s.classList.remove('collapsed');
       m.classList.remove('sidebar-collapsed');
-      if (s.matches(':hover')) {
-        cancelUiHideTimer();
-      } else {
-        startUiHideTimer();
-      }
     } else {
       s.classList.add('collapsed');
       m.classList.add('sidebar-collapsed');
-      cancelUiHideTimer();
     }
   });
 
-  // Unified UI Auto-Hide Logic
-  let uiIdleTimer;
-  const scrollStates = new WeakMap();
-
-  function hideIdleUI() {
-    if (window.innerWidth > 1024) {
-      const sbar = $('sidebar');
-      const mcont = $('main-content');
-      if (sbar && !sbar.classList.contains('collapsed')) {
-        sbar.classList.add('collapsed');
-        if (mcont) mcont.classList.add('sidebar-collapsed');
-      }
-    } else {
-      const mobileBar = $('mobile-top-nav');
-      if (mobileBar) {
-        mobileBar.style.transform = 'translateY(-100%)';
-        document.body.classList.add('mobile-nav-hidden');
-      }
-    }
-  }
-
-  function startUiHideTimer() {
-    clearTimeout(uiIdleTimer);
-    uiIdleTimer = setTimeout(hideIdleUI, 5000);
-  }
-
-  function cancelUiHideTimer() {
-    clearTimeout(uiIdleTimer);
-  }
-
-  function showMobileNav() {
-    if (window.innerWidth <= 1024) {
-      const mobileBar = $('mobile-top-nav');
-      if (mobileBar) {
-        mobileBar.style.transform = 'translateY(0)';
-        document.body.classList.remove('mobile-nav-hidden');
-      }
-      startUiHideTimer();
-    }
-  }
-
-  window.addEventListener('scroll', (e) => {
-    if (e.target.id === 'mobile-top-nav' || (e.target.closest && e.target.closest('#mobile-top-nav'))) return;
-    if (window.innerWidth > 1024) return;
-    
-    const isDocument = (e.target === document || e.target === window);
-    const currentScrollY = isDocument ? window.scrollY : e.target.scrollTop;
-    if (currentScrollY === undefined) return;
-    
-    const targetElement = isDocument ? document.body : e.target;
-    let lastScroll = scrollStates.get(targetElement) || 0;
-    
-    if (currentScrollY > lastScroll && currentScrollY > 50) {
-      hideIdleUI();
-      cancelUiHideTimer();
-    } else if (currentScrollY < lastScroll) {
-      showMobileNav();
-    }
-    
-    scrollStates.set(targetElement, currentScrollY);
-  }, { passive: true, capture: true });
-
-  ['mouseenter', 'touchstart'].forEach(evt => {
-    const sbar = $('sidebar');
-    const mobileBar = $('mobile-top-nav');
-    if (sbar) sbar.addEventListener(evt, cancelUiHideTimer, { passive: true });
-    if (mobileBar) mobileBar.addEventListener(evt, cancelUiHideTimer, { passive: true });
-  });
-
-  ['mouseleave', 'touchend'].forEach(evt => {
-    const sbar = $('sidebar');
-    const mobileBar = $('mobile-top-nav');
-    if (sbar) sbar.addEventListener(evt, startUiHideTimer, { passive: true });
-    if (mobileBar) mobileBar.addEventListener(evt, startUiHideTimer, { passive: true });
-  });
-
-  startUiHideTimer();
+  // Removed auto-hide logic (was bug-prone, collapsed sidebar while reading, scroll perf issues).
+  // Sidebar collapse is now user-initiated only via the toggle button above.
 
   // Only connect WebSocket and show indicator for the bot owner
   if (State.user.role === 'owner') {
@@ -321,9 +239,9 @@ export async function navigate(pageId, pushState = true) {
     'owner-system':   () => import('./modules/ownerManagement.js').then(m => m.renderOwnerSystem()),
     'owner-controls': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerControls()),
     'owner-keys':     () => import('./modules/ownerManagement.js').then(m => m.renderOwnerKeys()),
-    // Wiki tier
-    'wiki':           renderWiki,
-    'wiki-admin':     renderWikiAdmin,
+    // Wiki tier (lazy-loaded for non-wiki users)
+    'wiki':           () => import('./wiki/index.js').then(m => m.renderWiki()),
+    'wiki-admin':     () => import('./wiki/index.js').then(m => m.renderWikiAdmin()),
   };
 
 
@@ -331,28 +249,53 @@ export async function navigate(pageId, pushState = true) {
   if (fn) {
     if (baseRoute !== 'user-story') setLoading();
     try {
-      await fn();
+      if (document.startViewTransition) {
+        const transition = document.startViewTransition(async function() { return fn(); });
+        if (transition.ready) transition.ready.catch(function() {});
+        if (transition.updateCallbackDone) transition.updateCallbackDone.catch(function() {});
+        await transition.finished.catch(function(e) {
+          if (e && e.name !== 'AbortError') throw e;
+        });
+      } else {
+        await fn();
+      }
     } catch(err) {
-      console.error(err);
-      toast('Failed to load module: ' + err.message, 'error');
+      if (err && err.name !== 'AbortError') {
+        console.error(err);
+        toast('Failed to load module: ' + err.message, 'error');
+      }
     }
   }
   else setLoading('<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Page not found</div></div>');
 }
 
 // ── WebSocket ────────────────────────────────────────────────────────────────
+var _wsRetryCount = 0;
+var _wsRetryTimeout = null;
+var _wsConnecting = false;
+
 function connectWS() {
+  if (_wsConnecting) return;
+  _wsConnecting = true;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   State.ws = new WebSocket(`${proto}://${location.host}`);
 
   State.ws.onopen = () => {
+    _wsRetryCount = 0;
+    _wsConnecting = false;
     $('connection-status').querySelector('.status-dot').classList.remove('offline');
     $('connection-status').querySelector('.status-text').textContent = 'Connected';
   };
   State.ws.onclose = () => {
+    _wsConnecting = false;
     $('connection-status').querySelector('.status-dot').classList.add('offline');
     $('connection-status').querySelector('.status-text').textContent = 'Disconnected';
-    setTimeout(connectWS, 5000);
+    if (_wsRetryCount < 8) {
+      _wsRetryCount++;
+      var delay = Math.min(1000 * Math.pow(2, _wsRetryCount - 1), 30000);
+      if (_wsRetryTimeout) clearTimeout(_wsRetryTimeout);
+      _wsRetryTimeout = setTimeout(connectWS, delay);
+    }
   };
   State.ws.onmessage = e => {
     try {
@@ -473,14 +416,18 @@ function showTestBanner(expiresAt) {
 
 // ── ── ── ── USER TIER PAGES ── ── ── ── ── ── ── ── ── ── ── ── ── ── ──
 
-initContext({ $, api, toast, State, el });
+initContext({ $, api, toast, State, el, showConfirmDialog, showPromptDialog });
 init();
 
+// ── Keyboard Shortcuts ───────────────────────────────────────────────────────
+registerShortcut('b', 'Toggle sidebar', function() { var btn = $('sidebar-toggle'); if (btn) btn.click(); });
+registerShortcut('Ctrl+k', 'Command palette', function() { showCommandPalette(); });
+
 // ── Auto-Reload on New Deploy ─────────────────────────────────────────────────
-// Polls /api/version every 60s. If the server restarted with a new build,
-// the version number changes and the page reloads to pick up latest assets.
+// Polls /api/version every 60s. Pauses when tab is backgrounded.
 (function startVersionPoller() {
   let knownVersion = null;
+  let intervalId = null;
 
   async function checkVersion() {
     try {
@@ -488,21 +435,30 @@ init();
       if (!res.ok) return;
       const { version } = await res.json();
       if (knownVersion === null) {
-        // First check — store current version
         knownVersion = version;
       } else if (version !== knownVersion) {
-        // New deploy detected — notify user instead of aggressively reloading
         console.log('[MoonStomper] New version detected. Please refresh.');
         toast('A new version of the dashboard is available. Please save your work and refresh.', 'info');
         knownVersion = version;
       }
-    } catch (e) {
-      // Server unreachable — silently skip
-    }
+    } catch (e) {}
   }
 
+  function startPolling() {
+    if (intervalId) return;
+    intervalId = setInterval(checkVersion, 60_000);
+  }
+
+  function stopPolling() {
+    if (intervalId) { clearInterval(intervalId); intervalId = null; }
+  }
+
+  document.addEventListener('visibilitychange', function() {
+    if (document.hidden) { stopPolling(); } else { checkVersion(); startPolling(); }
+  });
+
   checkVersion();
-  setInterval(checkVersion, 60_000); // check every 60 seconds
+  startPolling();
 })();
 
 
@@ -514,3 +470,6 @@ window.hardReload = async function() {
   const noCacheUrl = window.location.pathname + '?v=' + new Date().getTime();
   window.location.replace(noCacheUrl);
 };
+
+document.getElementById('hard-reload-btn')?.addEventListener('click', () => window.hardReload());
+

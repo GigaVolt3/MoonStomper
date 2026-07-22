@@ -1,5 +1,8 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD, initIcons } from '../core.js';
 import { navigate, escHtml } from '../app.js';
+
+var _typingTimeout = null;
+var _skipTyping = null;
 
 async function renderUserChat() {
   setLoading();
@@ -77,7 +80,7 @@ async function renderUserChat() {
 
   // Bind clear history
   $('clear-chat-btn').addEventListener('click', async () => {
-    if (!confirm('Are you sure you want to clear your chat history?')) return;
+    if (!(await showConfirmDialog('Are you sure you want to clear your chat history?'))) return;
     const res = await api('/api/user/chat/clear', { method: 'POST' });
     if (res && res.success) {
       $('chat-messages').innerHTML = '';
@@ -148,13 +151,13 @@ async function renderUserChat() {
       $('chat-submit-btn').disabled = false;
       input.focus();
       scrollToBottom();
-      if (window.lucide) lucide.createIcons();
+      initIcons();
     }
   });
 
   // Scroll to bottom initial
   scrollToBottom();
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 function formatChatContent(content) {
@@ -226,7 +229,7 @@ function appendBubble(role, content, timestamp, modelUsed = '') {
     ${isUser ? `<img src="${avatar || ''}" class="msg-avatar" alt="You" onerror="this.src='https://cdn.discordapp.com/embed/avatars/0.png'" />` : ''}
   `;
   container.appendChild(div);
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 function appendTypingIndicator() {
@@ -250,7 +253,7 @@ function appendTypingIndicator() {
     </div>
   `;
   container.appendChild(div);
-  if (window.lucide) lucide.createIcons();
+  initIcons();
   return id;
 }
 
@@ -290,9 +293,9 @@ async function renderCampaignInsideTab() {
   const choices = node.choices || [];
 
   // Clear any existing typing timeout to avoid ghost overlaps
-  if (window.activeTypingTimeout) {
-    clearTimeout(window.activeTypingTimeout);
-    window.activeTypingTimeout = null;
+    if (_typingTimeout) {
+      clearTimeout(_typingTimeout);
+      _typingTimeout = null;
   }
 
   // Construct Visual Novel layout inside the tab container
@@ -307,7 +310,7 @@ async function renderCampaignInsideTab() {
           </div>
           
           <!-- RIGHT COLUMN: Elegant scroll typewriter + choices -->
-          <div class="story-content-wrap" style="cursor: pointer;" onclick="if(window.skipStoryTypewriter) window.skipStoryTypewriter()" title="Click to skip typewriter text reveal">
+          <div class="story-content-wrap" style="cursor: pointer;" onclick="if(window._skipStoryTyping) window._skipStoryTyping()" title="Click to skip typewriter text reveal">
             <div>
               <div class="story-header-title">📜 Jianghu Chronicles</div>
               <div class="story-text-container story-typewriter-text" id="story-typewriter-text" style="font-family: 'Spectral', serif;">
@@ -434,7 +437,7 @@ async function renderCampaignInsideTab() {
         textBuffer += char;
         if (textContainer) textContainer.innerHTML = textBuffer;
         i++;
-        window.activeTypingTimeout = setTimeout(typeChar, 5);
+        _typingTimeout = setTimeout(typeChar, 5);
         return;
       }
       
@@ -442,7 +445,7 @@ async function renderCampaignInsideTab() {
       if (!isTag) {
         if (textContainer) textContainer.innerHTML = textBuffer;
         i++;
-        window.activeTypingTimeout = setTimeout(typeChar, 10);
+        _typingTimeout = setTimeout(typeChar, 10);
       } else {
         i++;
         typeChar();
@@ -453,7 +456,7 @@ async function renderCampaignInsideTab() {
   };
 
   const finishTyping = () => {
-    if (window.activeTypingTimeout) clearTimeout(window.activeTypingTimeout);
+    if (_typingTimeout) clearTimeout(_typingTimeout);
     if (textContainer) {
       textContainer.innerHTML = cleanedText;
       textContainer.classList.remove('story-typewriter-text');
@@ -468,11 +471,11 @@ async function renderCampaignInsideTab() {
       customWrap.style.pointerEvents = 'auto';
       customWrap.style.transition = 'opacity 0.4s ease';
     }
-    window.activeTypingTimeout = null;
-    window.skipStoryTypewriter = null;
+    _typingTimeout = null;
+    window._skipStoryTyping = null;
   };
 
-  window.skipStoryTypewriter = finishTyping;
+  window._skipStoryTyping = finishTyping;
   typeChar();
 }
 

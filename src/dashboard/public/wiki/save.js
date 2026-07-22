@@ -1,5 +1,5 @@
 import { getActiveWikiPage, getActiveWikiBlocks } from './state.js';
-import { api, toast } from './context.js';
+import { api, toast, showConfirmDialog, showPromptDialog } from './context.js';
 import { wikiExitEditMode } from './editor.js';
 import { clearDraft } from './editor/auto-save.js';
 
@@ -23,10 +23,10 @@ window.wikiExecuteSaveBlocks = async function() {
 
   var latestPage = await api('/api/wiki/pages/' + page.slug);
   if (latestPage && latestPage.version !== page.version) {
-    var proceed = confirm(
-      'This page has been updated by someone else since you started editing.\n\n' +
-      'Their version: v' + latestPage.version + '\n' +
-      'Your base version: v' + page.version + '\n\n' +
+    var proceed = await showConfirmDialog(
+      'This page has been updated by someone else since you started editing.<br><br>' +
+      'Their version: v' + latestPage.version + '<br>' +
+      'Your base version: v' + page.version + '<br><br>' +
       'Continue submitting your changes?'
     );
     if (!proceed) return;

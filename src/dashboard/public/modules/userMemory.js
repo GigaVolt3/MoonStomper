@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD, initIcons } from '../core.js';
 import { navigate, escHtml } from '../app.js';
 
 async function renderUserMemory() {
@@ -41,7 +41,7 @@ async function renderUserMemory() {
     </div>
         `}
   `;
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 }
 
 export { renderUserMemory };

@@ -1,4 +1,4 @@
-import { $, api, toast } from './context.js';
+import { $, api, toast, showConfirmDialog, showPromptDialog } from './context.js';
 import { wikiEscape, wikiDate } from './helpers.js';
 
 export async function renderWikiAdmin() {
@@ -130,7 +130,7 @@ window.wikiAdminSaveCategory = async function() {
 };
 
 window.wikiAdminDeleteCategory = async function(id) {
-  if (!confirm('Delete this category? Pages will not be deleted but will lose their category grouping.')) return;
+  if (!(await showConfirmDialog('Delete this category? Pages will not be deleted but will lose their category grouping.'))) return;
   const res = await api('/api/wiki/categories/' + id, { method: 'DELETE' });
   if (res?.success) {
     toast('Category deleted.', 'info');
@@ -139,14 +139,14 @@ window.wikiAdminDeleteCategory = async function(id) {
 };
 
 window.wikiApproveChange = async function(id) {
-  if (!confirm('Approve this edit and publish to the live wiki?')) return;
+  if (!(await showConfirmDialog('Approve this edit and publish to the live wiki?'))) return;
   const res = await api('/api/wiki/changes/' + id + '/approve', { method: 'POST' });
   if (res?.success) { toast('Change approved! \u2713', 'success'); renderWikiAdmin(); }
   else { toast(res?.error || 'Failed to approve', 'error'); }
 };
 
 window.wikiRejectChange = async function(id, btn) {
-  const notes = prompt('Optional rejection reason:');
+  const notes = await showPromptDialog('Optional rejection reason:');
   const res = await api('/api/wiki/changes/' + id + '/reject', { method: 'POST', body: JSON.stringify({ notes: notes || '' }) });
   if (res?.success) { toast('Change rejected.', 'info'); btn.closest('.wiki-change-card')?.remove(); }
   else { toast(res?.error || 'Failed to reject', 'error'); }

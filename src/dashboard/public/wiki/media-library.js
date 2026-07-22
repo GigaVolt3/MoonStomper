@@ -1,4 +1,4 @@
-import { api, toast } from './context.js';
+import { api, toast, showConfirmDialog } from './context.js';
 
 var mediaState = { items: [], total: 0, page: 0, loading: false, search: '' };
 
@@ -46,12 +46,12 @@ export function openMediaLibrary(onSelect) {
     }
   });
 
-  grid.addEventListener('click', function(e) {
+  grid.addEventListener('click', async function(e) {
     var delBtn = e.target.closest('.wiki-media-delete');
     if (!delBtn) return;
     e.stopPropagation();
     var id = delBtn.closest('.wiki-media-item').dataset.id;
-    if (confirm('Delete this media item?')) {
+    if (await showConfirmDialog('Delete this media item?')) {
       api('/api/wiki/media/' + id, { method: 'DELETE' }).then(function() {
         loadMediaItems(grid, mediaState.page, mediaState.search);
       });

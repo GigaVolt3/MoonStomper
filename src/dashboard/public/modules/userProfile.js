@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD, initIcons } from '../core.js';
 import { navigate, escHtml } from '../app.js';
 
 async function renderUserProfile() {
@@ -408,7 +408,7 @@ async function renderUserProfile() {
       </div>
     </div>
   `;
-  if (window.lucide) lucide.createIcons();
+  initIcons();
 
   // Bind edit profile modal open
   $('open-edit-profile-btn').addEventListener('click', () => {
@@ -540,7 +540,7 @@ async function renderUserProfile() {
   const endVacBtn = $('end-vacation-btn');
   if (endVacBtn) {
     endVacBtn.addEventListener('click', async () => {
-      if (!confirm('End your vacation now?')) return;
+      if (!(await showConfirmDialog('End your vacation now?'))) return;
       const res = await api('/api/user/vacation/end', { method: 'POST' });
       if (res && res.success) { toast(res.message || 'Vacation ended!', 'success'); }
       renderUserProfile();

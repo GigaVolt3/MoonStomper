@@ -1,10 +1,10 @@
 import { getActiveWikiPage } from './state.js';
-import { api, toast } from './context.js';
+import { api, toast, showConfirmDialog } from './context.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { wikiEscape } from './helpers.js';
 
 window.wikiDeleteComment = async function(commentId, pageId) {
-  if (!confirm('Delete this comment?')) return;
+  if (!(await showConfirmDialog('Delete this comment?'))) return;
   const res = await api('/api/wiki/comments/' + commentId, { method: 'DELETE' });
   if (res?.success) {
     wikiLoadPageContent(getActiveWikiPage());

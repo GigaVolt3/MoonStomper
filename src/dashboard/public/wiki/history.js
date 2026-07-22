@@ -1,5 +1,5 @@
 import { getActiveWikiPage, getWikiUserRole } from './state.js';
-import { api, toast } from './context.js';
+import { api, toast, showConfirmDialog } from './context.js';
 import { wikiEscape, wikiDate } from './helpers.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { renderVersionTimeline } from './version-timeline.js';
@@ -72,7 +72,7 @@ window.wikiCompareVersions = async function(v1Id, v2Id) {
 };
 
 window.wikiRollback = async function(pageId, targetVersion) {
-  if (!confirm('Restore to version ' + targetVersion + '? This will create a new version with the old content.')) return;
+  if (!(await showConfirmDialog('Restore to version ' + targetVersion + '? This will create a new version with the old content.'))) return;
   const res = await api('/api/wiki/pages/' + pageId + '/rollback', {
     method: 'POST',
     body: JSON.stringify({ target_version: targetVersion })
