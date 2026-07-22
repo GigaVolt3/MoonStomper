@@ -950,67 +950,126 @@ export async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
   const closeModal = () => { if (backdrop.isConnected) backdrop.remove(); };
   modal.querySelector('#picker-close-x').addEventListener('click', closeModal);
 
-  // Curated RPG & Combat Emojis
-  const EMOJI_LIST = [
-    { emoji: '🛡️', tags: 'shield tank defense guard paladin' },
-    { emoji: '💚', tags: 'healer health green heart medic support' },
-    { emoji: '⚔️', tags: 'dps swords fight combat attack warrior' },
-    { emoji: '🏹', tags: 'ranged archer bow hunter ranger' },
-    { emoji: '🔮', tags: 'mage magic orb wizard sorcerer' },
-    { emoji: '🗡️', tags: 'dps rogue dagger assassin stealth' },
-    { emoji: '🐉', tags: 'boss dragon raid monster' },
-    { emoji: '🎯', tags: 'target mark sniper aim' },
-    { emoji: '👑', tags: 'leader king crown main officer' },
-    { emoji: '⭐', tags: 'star main core priority' },
-    { emoji: '🔥', tags: 'fire flame dps burn' },
-    { emoji: '❄️', tags: 'ice frost freeze dps' },
-    { emoji: '⚡', tags: 'lightning shock zap burst' },
-    { emoji: '💀', tags: 'death skull undead necromancer' },
-    { emoji: '🏆', tags: 'trophy mvp winner' },
-    { emoji: '🩹', tags: 'bandage heal support' },
-    { emoji: '🧙', tags: 'wizard mage caster' },
-    { emoji: '🧝', tags: 'elf ranger archer' },
-    { emoji: '🥷', tags: 'ninja rogue assassin' },
-    { emoji: '💥', tags: 'burst explosion nuke' },
-    { emoji: '📌', tags: 'pin note' },
-    { emoji: '🚀', tags: 'rocket fast rush' },
-    { emoji: '💎', tags: 'gem diamond VIP' },
-    { emoji: '🎲', tags: 'dice RNG roll' },
-    { emoji: '🎮', tags: 'gamer controller gaming' },
-    { emoji: '👾', tags: 'alien monster retro' },
-    { emoji: '🤖', tags: 'bot robot automation' },
-    { emoji: '👻', tags: 'ghost stealth shadow' },
-    { emoji: '💣', tags: 'bomb demotion explode' },
-    { emoji: '🥇', tags: 'gold first rank' },
-    { emoji: '🥈', tags: 'silver second rank' },
-    { emoji: '🥉', tags: 'bronze third rank' },
-    { emoji: '🎖️', tags: 'medal flex honorable' },
-    { emoji: '✅', tags: 'check confirm yes' },
-    { emoji: '❌', tags: 'cancel cross no' },
-    { emoji: '❓', tags: 'question maybe help' }
+  // Curated RPG, Combat, Gaming & Symbol Emoji Categories
+  const EMOJI_CATEGORIES = [
+    {
+      name: '⚔️ RPG & Combat',
+      emojis: [
+        { emoji: '🛡️', tags: 'shield tank defense guard paladin' },
+        { emoji: '💚', tags: 'healer health green heart medic support' },
+        { emoji: '⚔️', tags: 'dps swords fight combat attack warrior' },
+        { emoji: '🏹', tags: 'ranged archer bow hunter ranger' },
+        { emoji: '🔮', tags: 'mage magic orb wizard sorcerer' },
+        { emoji: '🗡️', tags: 'dps rogue dagger assassin stealth' },
+        { emoji: '🐉', tags: 'boss dragon raid monster' },
+        { emoji: '🎯', tags: 'target mark sniper aim' },
+        { emoji: '👑', tags: 'leader king crown main officer' },
+        { emoji: '⭐', tags: 'star main core priority' },
+        { emoji: '🔥', tags: 'fire flame dps burn' },
+        { emoji: '❄️', tags: 'ice frost freeze dps' },
+        { emoji: '⚡', tags: 'lightning shock zap burst' },
+        { emoji: '💀', tags: 'death skull undead necromancer' },
+        { emoji: '🧙', tags: 'wizard mage caster' },
+        { emoji: '🧝', tags: 'elf ranger archer' },
+        { emoji: '🥷', tags: 'ninja rogue assassin' },
+        { emoji: '💥', tags: 'burst explosion nuke' },
+        { emoji: '🩹', tags: 'bandage heal support' },
+        { emoji: '🩸', tags: 'blood leech vampire' },
+        { emoji: '🔱', tags: 'trident spear guard' },
+        { emoji: '🪓', tags: 'axe berserker warrior' },
+        { emoji: '📜', tags: 'scroll buff quest' },
+        { emoji: '🧪', tags: 'potion buff alchemy' },
+        { emoji: '🍖', tags: 'food buff feast' }
+      ]
+    },
+    {
+      name: '🎮 Gaming & Badges',
+      emojis: [
+        { emoji: '🏆', tags: 'trophy mvp winner' },
+        { emoji: '📌', tags: 'pin note' },
+        { emoji: '🚀', tags: 'rocket fast rush' },
+        { emoji: '💎', tags: 'gem diamond VIP' },
+        { emoji: '🎲', tags: 'dice RNG roll' },
+        { emoji: '🎮', tags: 'gamer controller gaming' },
+        { emoji: '👾', tags: 'alien monster retro' },
+        { emoji: '🤖', tags: 'bot robot automation' },
+        { emoji: '👻', tags: 'ghost stealth shadow' },
+        { emoji: '💣', tags: 'bomb demotion explode' },
+        { emoji: '🥇', tags: 'gold first rank' },
+        { emoji: '🥈', tags: 'silver second rank' },
+        { emoji: '🥉', tags: 'bronze third rank' },
+        { emoji: '🎖️', tags: 'medal flex honorable' },
+        { emoji: '🚩', tags: 'flag capture goal' },
+        { emoji: '🔑', tags: 'key unlock access' },
+        { emoji: '🪙', tags: 'coin gold money' },
+        { emoji: '🎁', tags: 'gift reward prize' }
+      ]
+    },
+    {
+      name: '😃 Symbols & Reactions',
+      emojis: [
+        { emoji: '✅', tags: 'check confirm yes' },
+        { emoji: '❌', tags: 'cancel cross no' },
+        { emoji: '❓', tags: 'question maybe help' },
+        { emoji: '❗', tags: 'exclamation alert warning' },
+        { emoji: '⚠️', tags: 'warning danger alert' },
+        { emoji: '⛔', tags: 'stop forbidden restricted' },
+        { emoji: '🔒', tags: 'lock closed private' },
+        { emoji: '🔓', tags: 'unlock open public' },
+        { emoji: '⏰', tags: 'clock time alarm' },
+        { emoji: '📢', tags: 'announcement speaker info' },
+        { emoji: '💬', tags: 'chat talk message' },
+        { emoji: '👁️', tags: 'scout watch eye' }
+      ]
+    }
   ];
+
+  const ALL_EMOJIS = EMOJI_CATEGORIES.flatMap(c => c.emojis);
 
   const emojiGrid = modal.querySelector('#emoji-grid-container');
   function renderEmojis(filter = '') {
     emojiGrid.innerHTML = '';
     const query = filter.toLowerCase().trim();
-    const list = query 
-      ? EMOJI_LIST.filter(item => item.emoji.includes(query) || item.tags.includes(query))
-      : EMOJI_LIST;
 
-    list.forEach(item => {
-      const btn = el('button');
-      btn.type = 'button';
-      btn.style.cssText = 'font-size:1.6rem; background:rgba(255,255,255,0.06); border:1px solid var(--border,#333); border-radius:8px; padding:6px; cursor:pointer; text-align:center; transition:transform 0.1s;';
-      btn.textContent = item.emoji;
-      btn.addEventListener('mouseenter', () => btn.style.transform = 'scale(1.15)');
-      btn.addEventListener('mouseleave', () => btn.style.transform = 'scale(1)');
-      btn.addEventListener('click', () => {
-        onSelectCallback(item.emoji);
-        closeModal();
+    if (!query) {
+      EMOJI_CATEGORIES.forEach(cat => {
+        const catHeader = el('div');
+        catHeader.style.cssText = 'grid-column:1/-1; font-weight:700; font-size:0.85rem; color:var(--text-muted); margin-top:8px; margin-bottom:2px;';
+        catHeader.textContent = cat.name;
+        emojiGrid.appendChild(catHeader);
+
+        cat.emojis.forEach(item => {
+          const btn = el('button');
+          btn.type = 'button';
+          btn.style.cssText = 'font-size:1.6rem; font-family:"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif; background:rgba(255,255,255,0.06); border:1px solid var(--border,#333); border-radius:8px; width:44px; height:44px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; transform:translateZ(0); will-change:transform; user-select:none; line-height:1;';
+          btn.textContent = item.emoji;
+
+          btn.addEventListener('click', () => {
+            onSelectCallback(item.emoji);
+            closeModal();
+          });
+          emojiGrid.appendChild(btn);
+        });
       });
-      emojiGrid.appendChild(btn);
-    });
+    } else {
+      const list = ALL_EMOJIS.filter(item => item.emoji.includes(query) || item.tags.includes(query));
+      if (list.length === 0) {
+        emojiGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; color:var(--text-muted); padding:20px;">No emojis found for "${escapeHtml(query)}"</div>`;
+        return;
+      }
+      list.forEach(item => {
+        const btn = el('button');
+        btn.type = 'button';
+        btn.style.cssText = 'font-size:1.6rem; font-family:"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif; background:rgba(255,255,255,0.06); border:1px solid var(--border,#333); border-radius:8px; width:44px; height:44px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; transform:translateZ(0); will-change:transform; user-select:none; line-height:1;';
+        btn.textContent = item.emoji;
+
+        btn.addEventListener('click', () => {
+          onSelectCallback(item.emoji);
+          closeModal();
+        });
+        emojiGrid.appendChild(btn);
+      });
+    }
   }
   renderEmojis();
 
