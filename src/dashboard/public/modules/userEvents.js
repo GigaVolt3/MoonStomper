@@ -29,8 +29,8 @@ function renderPageLayout() {
   const serverMap = new Map();
   cachedUserEvents.forEach(e => {
     const gId = e.guild_id || 'global';
-    const gName = e.guild_name || 'Global Server';
-    if (!serverMap.has(gId)) {
+    const gName = e.guild_name; // null if unresolvable
+    if (gName && !serverMap.has(gId)) {
       serverMap.set(gId, gName);
     }
   });
