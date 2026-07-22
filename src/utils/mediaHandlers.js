@@ -1,4 +1,4 @@
-import { AUDIO_MODEL, AUDIO_FALLBACK, VISION_MODEL, fetchWithTimeout, callGroqAPIWithChain } from './modelRouter.js';
+import { AUDIO_MODEL, AUDIO_FALLBACK, VISION_MODEL, fetchWithTimeout, callGroqAPIWithChain, GROQ_BASE_URL } from './modelRouter.js';
 import { getImageDescription, saveImageDescription } from '../database/memoryDb.js';
 
 const MAX_AUDIO_SIZE = 25 * 1024 * 1024; // 25MB max audio
@@ -26,7 +26,7 @@ async function runWhisperTranscription(audioUrl, contentType, model, apiKey) {
   formData.append('file', fileBlob, `audio.${ext}`);
 
   console.log(`🎙️ [Audio] Requesting transcription using ${model}...`);
-  const groqRes = await fetchWithTimeout('https://api.groq.com/openai/v1/audio/transcriptions', {
+  const groqRes = await fetchWithTimeout(`${GROQ_BASE_URL}/audio/transcriptions`, {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${apiKey}` },
     body: formData

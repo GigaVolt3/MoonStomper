@@ -3,7 +3,8 @@ import { getGuildConfig } from '../database/db.js';
 
 let loggedDedup = false;
 
-export const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+export const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || process.env.GROQ_API_BASE || 'https://api.groq.com/openai/v1').replace(/\/+$/, '');
+export const GROQ_URL = `${GROQ_BASE_URL}/chat/completions`;
 
 // ── Model chains (each model has its own independent rate-limit pool on Groq) ──
 // Text/Chat: fastest first, cascade through fallbacks on rate-limit or block
@@ -50,8 +51,15 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
     }
   }
 
+  const defaultHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 MoonStomperBot/1.0',
+    'Accept': 'application/json, text/plain, */*'
+  };
+
+  const mergedHeaders = { ...defaultHeaders, ...(options.headers || {}) };
+
   try {
-    return await fetch(url, { ...options, signal });
+    return await fetch(url, { ...options, headers: mergedHeaders, signal });
   } finally {
     clearTimeout(timeoutId);
   }

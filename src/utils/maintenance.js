@@ -1,27 +1,23 @@
 import { db, getActiveKeys, disableKeyAutomatically, decayAndPruneMemories, getRequestsServedCount, getContributorLeaderboard, decayModelPerformanceScores } from '../database/memoryDb.js';
 import { waitForDb } from './dbLock.js';
 import { runWikiMediaGC } from './wikiMediaGC.js';
+import { GROQ_BASE_URL, fetchWithTimeout } from './modelRouter.js';
 
 /**
  * Performs a fast test against the Groq API to verify if an API key is still valid.
  * Returns true if valid, false if dead (401 Unauthorized).
  */
 async function testApiKey(apiKey) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch('https://api.groq.com/openai/v1/models', {
+    const response = await fetchWithTimeout(`${GROQ_BASE_URL}/models`, {
       method: 'GET',
-      headers: { 'Authorization': `Bearer ${apiKey}` },
-      signal: controller.signal
-    });
+      headers: { 'Authorization': `Bearer ${apiKey}` }
+    }, 15000);
     return response.ok;
   } catch (err) {
     // If it's a network error or timeout, we don't disable the key (assume temporary network issue)
     console.error(`⚠️ [AFK Maintenance] Network error while testing key:`, err.message);
     return true; 
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 

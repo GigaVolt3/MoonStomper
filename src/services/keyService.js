@@ -1,4 +1,5 @@
 import { addContributedKey, deleteKey, updateKeyStatus, db as memoryDb, getActiveKeys } from '../database/memoryDb.js';
+import { GROQ_BASE_URL, fetchWithTimeout } from '../utils/modelRouter.js';
 
 export async function validateAndSaveKey(userId, username, apiKey) {
   if (!apiKey || !apiKey.trim().startsWith('gsk_')) {
@@ -18,18 +19,13 @@ export async function validateAndSaveKey(userId, username, apiKey) {
   }
 
   // Validate key against Groq API
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
   let response;
   try {
-    response = await fetch('https://api.groq.com/openai/v1/models', {
-      headers: { 'Authorization': `Bearer ${cleanKey}` },
-      signal: controller.signal
-    });
+    response = await fetchWithTimeout(`${GROQ_BASE_URL}/models`, {
+      headers: { 'Authorization': `Bearer ${cleanKey}` }
+    }, 15000);
   } catch (err) {
     return { success: false, error: 'Connection failed when validating API Key against Groq.' };
-  } finally {
-    clearTimeout(timeoutId);
   }
 
   if (!response.ok) {

@@ -12,8 +12,7 @@ import {
 } from '../database/db.js';
 import { generateCloudflareImage } from '../../utils/cloudflareAI.js';
 import { getAPIKeysPool } from '../../utils/groqChat.js';
-
-const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+import { GROQ_URL, fetchWithTimeout } from '../../utils/modelRouter.js';
 
 function safeParseHistory(val) {
   try {
@@ -112,21 +111,15 @@ async function callGroqAPI(messages, responseFormat = null, retries = 2) {
       body.response_format = responseFormat;
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000); // 12s timeout
-
     try {
-      const response = await fetch(GROQ_URL, {
+      const response = await fetchWithTimeout(GROQ_URL, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${apiKey}`,
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
+        body: JSON.stringify(body)
+      }, 12000);
 
       if (!response.ok) {
         const errorText = await response.text();
