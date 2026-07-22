@@ -203,6 +203,33 @@ function formatBrowserLocalTime(ts) {
   return tzName ? `${localTimeStr} (${tzName})` : localTimeStr;
 }
 
+function formatDateTimeLocal(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hours = String(d.getHours()).padStart(2, '0');
+  const mins = String(d.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${mins}`;
+}
+
+function getBrowserTimezoneInfo() {
+  try {
+    const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const offsetMin = -new Date().getTimezoneOffset();
+    const sign = offsetMin >= 0 ? '+' : '-';
+    const absMin = Math.abs(offsetMin);
+    const hrs = String(Math.floor(absMin / 60)).padStart(2, '0');
+    const mins = String(absMin % 60).padStart(2, '0');
+    const offsetStr = `UTC${sign}${hrs}:${mins}`;
+    return tzName ? `${tzName} (${offsetStr})` : offsetStr;
+  } catch (e) {
+    return 'Your Local Time';
+  }
+}
+
 async function loadEvents(guildId, filterMode = 'active') {
   const tbody = document.querySelector('#events-table tbody');
   if (!tbody) return;
@@ -320,7 +347,7 @@ async function loadEvents(guildId, filterMode = 'active') {
 async function openEventEditorModal(guildId, eventId) {
   let event = {
     title: '', description: '', channel_id: '', banner_url: '', embed_color: '#5865F2',
-    start_time: new Date(Date.now() + 86400000).toISOString().slice(0, 16),
+    start_time: formatDateTimeLocal(Date.now() + 86400000),
     end_time: '', max_participants: 0, allow_waitlist: true, require_approval: false,
     auto_role_id: '', auto_channel_type: 'none', custom_fields: []
   };
@@ -330,8 +357,8 @@ async function openEventEditorModal(guildId, eventId) {
     if (details && details.event) {
       event = {
         ...details.event,
-        start_time: details.event.start_time || details.event.timestamp ? new Date(details.event.start_time || details.event.timestamp).toISOString().slice(0, 16) : '',
-        end_time: details.event.end_time ? new Date(details.event.end_time).toISOString().slice(0, 16) : '',
+        start_time: details.event.start_time || details.event.timestamp ? formatDateTimeLocal(details.event.start_time || details.event.timestamp) : '',
+        end_time: details.event.end_time ? formatDateTimeLocal(details.event.end_time) : '',
         custom_fields: details.customFields || [],
         event_roles: details.eventRoles || []
       };
@@ -363,6 +390,8 @@ async function openEventEditorModal(guildId, eventId) {
   const channelOptionsHtml = cachedChannelsAndRoles.channels.map(c => `<option value="${c.id}" ${event.channel_id === c.id ? 'selected' : ''}>#${escapeHtml(c.name)}</option>`).join('');
   const roleOptionsHtml = cachedChannelsAndRoles.roles.map(r => `<option value="${r.id}" ${event.auto_role_id === r.id ? 'selected' : ''}>@${escapeHtml(r.name)}</option>`).join('');
   const templateOptionsHtml = guildTemplates.map(t => `<option value="${t.id}">${escapeHtml(t.name)} (${Array.isArray(t.roles) ? t.roles.length : 0} roles)</option>`).join('');
+
+  const browserTzStr = getBrowserTimezoneInfo();
 
   modal.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
@@ -404,8 +433,12 @@ async function openEventEditorModal(guildId, eventId) {
         <div style="padding:18px; display:grid; grid-template-columns:1fr 1fr; gap:16px;">
 
           <div>
-            <label style="font-weight:600; display:block; margin-bottom:4px;">Start Date &amp; Time *</label>
+            <label style="font-weight:600; display:block; margin-bottom:4px;">
+              Start Date &amp; Time * 
+              <span style="font-size:0.75rem; color:#5865F2; font-weight:700; margin-left:4px;">(📍 Your Timezone: ${escapeHtml(browserTzStr)})</span>
+            </label>
             <input type="datetime-local" class="input" id="evt-start" value="${event.start_time}" required style="width:100%; padding:8px 12px; border-radius:6px;">
+            <span style="font-size:0.72rem; color:var(--text-muted); margin-top:3px; display:block;">Select date & time in your local time; it will be converted globally for all Discord users.</span>
           </div>
 
           <div>
@@ -743,20 +776,24 @@ async function openEventEditorModal(guildId, eventId) {
       recType = 'weekly';
     }
 
-    const startTimeISO = modal.querySelector('#evt-start').value;
-    const durationStr = modal.querySelector('#evt-duration').value.trim();
+    const startVal = modal.querySelector('#evt-start').value;
+    let startTimeISO = null;
     let endTimeISO = null;
 
-    if (startTimeISO && durationStr) {
-      const parts = durationStr.split(':');
-      const hours = parseInt(parts[0], 10) || 0;
-      const mins = parseInt(parts[1], 10) || 0;
-      const durationMs = ((hours * 60) + mins) * 60 * 1000;
-      
-      if (durationMs > 0) {
-        const startMs = new Date(startTimeISO).getTime();
-        if (!isNaN(startMs)) {
-          endTimeISO = new Date(startMs + durationMs).toISOString();
+    if (startVal) {
+      const startDt = new Date(startVal);
+      if (!isNaN(startDt.getTime())) {
+        startTimeISO = startDt.toISOString();
+        const durationStr = modal.querySelector('#evt-duration').value.trim();
+        if (durationStr) {
+          const parts = durationStr.split(':');
+          const hours = parseInt(parts[0], 10) || 0;
+          const mins = parseInt(parts[1], 10) || 0;
+          const durationMs = ((hours * 60) + mins) * 60 * 1000;
+          
+          if (durationMs > 0) {
+            endTimeISO = new Date(startDt.getTime() + durationMs).toISOString();
+          }
         }
       }
     }

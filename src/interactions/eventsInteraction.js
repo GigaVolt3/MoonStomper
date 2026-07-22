@@ -103,7 +103,11 @@ export async function handleEventModal(interaction) {
     updates.description = interaction.fields.getTextInputValue('desc_input');
   } else if (type === 'time') {
     const timeInput = interaction.fields.getTextInputValue('time_input');
-    const parsed = new Date(timeInput);
+    let timeStr = timeInput.trim();
+    if (!timeStr.endsWith('Z') && !/[+-]\d{2}:?\d{2}$/.test(timeStr) && !timeStr.toUpperCase().includes('UTC')) {
+      timeStr = timeStr.replace(' ', 'T') + 'Z';
+    }
+    const parsed = new Date(timeStr);
     if (!isNaN(parsed.getTime())) {
       updates.timestamp = parsed.getTime();
       updates.start_time = parsed.getTime();

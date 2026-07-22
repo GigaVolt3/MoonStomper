@@ -273,7 +273,7 @@ export async function buildEventComponents(eventId, guild) {
     );
   }
 
-  const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
+  const dashboardUrl = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
   const rosterUrl = `${dashboardUrl}/roster/${eventId}`;
 
   row2Components.push(
@@ -447,7 +447,7 @@ export async function sendRecurringEventNotifications(client, event) {
   const clientInstance = client || getClientInstance();
   if (!clientInstance || clientInstance.isDummy) return;
 
-  const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
+  const dashboardUrl = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
   const rosterUrl = `${dashboardUrl}/roster/${event.id}`;
 
   // 1. Send @everyone ping in event announcement channel

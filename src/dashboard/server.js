@@ -4626,10 +4626,19 @@ a:hover{background:#2ea043}
       const { randomUUID } = await import('crypto');
       const eventId = randomUUID();
 
-      const startTime = req.body.start_time ? new Date(req.body.start_time).getTime() : (req.body.timestamp || Date.now() + 86400000);
-      const endTime = req.body.end_time ? new Date(req.body.end_time).getTime() : null;
-      const regOpen = req.body.reg_open_time ? new Date(req.body.reg_open_time).getTime() : null;
-      const regClose = req.body.reg_close_time ? new Date(req.body.reg_close_time).getTime() : null;
+      const parseEventTime = (val) => {
+        if (!val) return null;
+        if (typeof val === 'number') return val;
+        let str = String(val).trim();
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(str)) str += 'Z';
+        const parsed = new Date(str).getTime();
+        return isNaN(parsed) ? null : parsed;
+      };
+
+      const startTime = parseEventTime(req.body.start_time) || parseEventTime(req.body.timestamp) || (Date.now() + 86400000);
+      const endTime = parseEventTime(req.body.end_time);
+      const regOpen = parseEventTime(req.body.reg_open_time);
+      const regClose = parseEventTime(req.body.reg_close_time);
 
       const eventData = {
         id: eventId,
@@ -4687,6 +4696,15 @@ a:hover{background:#2ea043}
       const { updateEvent, saveCustomFieldsBatch, getEvent } = await import('../database/eventsDb.js');
       const { syncEventDiscordEmbed, sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
 
+      const parseEventTime = (val) => {
+        if (!val) return null;
+        if (typeof val === 'number') return val;
+        let str = String(val).trim();
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(str)) str += 'Z';
+        const parsed = new Date(str).getTime();
+        return isNaN(parsed) ? null : parsed;
+      };
+
       const updates = {};
       if (req.body.title !== undefined) updates.title = req.body.title;
       if (req.body.description !== undefined) updates.description = req.body.description;
@@ -4705,13 +4723,13 @@ a:hover{background:#2ea043}
       if (req.body.recurrence_days !== undefined) updates.recurrence_days = req.body.recurrence_days;
       if (req.body.recurrence_weeks !== undefined) updates.recurrence_weeks = parseInt(req.body.recurrence_weeks, 10) || 0;
 
-      if (req.body.start_time) {
-        const st = new Date(req.body.start_time).getTime();
-        if (!isNaN(st)) { updates.start_time = st; updates.timestamp = st; }
+      if (req.body.start_time !== undefined) {
+        const st = parseEventTime(req.body.start_time);
+        if (st !== null) { updates.start_time = st; updates.timestamp = st; }
       }
-      if (req.body.end_time) {
-        const et = new Date(req.body.end_time).getTime();
-        if (!isNaN(et)) updates.end_time = et;
+      if (req.body.end_time !== undefined) {
+        const et = parseEventTime(req.body.end_time);
+        if (et !== null) updates.end_time = et;
       }
 
       updateEvent(req.params.eventId, updates);
