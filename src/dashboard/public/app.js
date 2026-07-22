@@ -43,26 +43,68 @@ async function init() {
     showTestBanner(State.user.testExpiresAt);
   }
 
-  // Sidebar collapse toggle
+  // ── Sidebar slide-out toggle ──────────────────────────────────
+  // Ensure overlay element exists
+  let _overlay = document.getElementById('sidebar-overlay');
+  if (!_overlay) {
+    _overlay = document.createElement('div');
+    _overlay.id = 'sidebar-overlay';
+    _overlay.className = 'sidebar-overlay';
+    document.body.appendChild(_overlay);
+  }
+
+  let _autoHideTimer = null;
+
+  function openSidebar() {
+    const s = $('sidebar');
+    const m = $('main-content');
+    s.classList.remove('hidden');
+    m.classList.remove('sidebar-collapsed');
+    _overlay.classList.add('visible');
+    startAutoHide();
+  }
+
+  function closeSidebar() {
+    const s = $('sidebar');
+    const m = $('main-content');
+    s.classList.add('hidden');
+    m.classList.add('sidebar-collapsed');
+    _overlay.classList.remove('visible');
+    clearAutoHide();
+  }
+
+  function startAutoHide() {
+    clearAutoHide();
+    _autoHideTimer = setTimeout(closeSidebar, 5000);
+  }
+
+  function clearAutoHide() {
+    if (_autoHideTimer) { clearTimeout(_autoHideTimer); _autoHideTimer = null; }
+  }
+
+  // Reset auto-hide timer whenever the user moves inside the sidebar
+  $('sidebar').addEventListener('mousemove', startAutoHide);
+  $('sidebar').addEventListener('mouseenter', startAutoHide);
+  $('sidebar').addEventListener('mouseleave', startAutoHide);
+
+  // Clicking overlay closes sidebar
+  _overlay.addEventListener('click', closeSidebar);
+
+  // Toggle on hamburger button click
   $('sidebar-toggle').addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    
     const s = $('sidebar');
-    const m = $('main-content');
-    const isCollapsed = s.classList.contains('collapsed');
-    
-    if (isCollapsed) {
-      s.classList.remove('collapsed');
-      m.classList.remove('sidebar-collapsed');
+    if (s.classList.contains('hidden')) {
+      openSidebar();
     } else {
-      s.classList.add('collapsed');
-      m.classList.add('sidebar-collapsed');
+      closeSidebar();
     }
   });
 
-  // Removed auto-hide logic (was bug-prone, collapsed sidebar while reading, scroll perf issues).
-  // Sidebar collapse is now user-initiated only via the toggle button above.
+  // Start hidden; user opens it by clicking the hamburger
+  closeSidebar();
+
 
   // Only connect WebSocket and show indicator for the bot owner
   if (State.user.role === 'owner') {
