@@ -419,6 +419,60 @@ export async function sendRecurringEventNotifications(client, event) {
 }
 
 /**
+ * Automatically advances recurring events when their start time passes,
+ * updates start/end timestamps, posts the new session embed,
+ * and triggers channel pings and 2-week re-engagement DMs.
+ */
+export async function processRecurringEvents(client) {
+  try {
+    const { getEvents, updateEvent } = await import('../database/eventsDb.js');
+    const allEvents = getEvents();
+    const now = Date.now();
+
+    for (const ev of allEvents) {
+      if (!ev.recurrence_type || ev.recurrence_type === 'none') continue;
+      
+      const startTime = ev.start_time || ev.timestamp;
+      // If event start time has passed by more than 1 hour, auto-advance to next session
+      if (startTime && (now - startTime > 3600000)) {
+        let intervalMs = 7 * 86400000; // default weekly
+        if (ev.recurrence_type === 'weekly') intervalMs = 7 * 86400000;
+        else if (ev.recurrence_type === 'biweekly') intervalMs = 14 * 86400000;
+        else if (ev.recurrence_type === 'monthly') intervalMs = 30 * 86400000;
+
+        const durationMs = ev.end_time && ev.end_time > startTime ? (ev.end_time - startTime) : 7200000;
+        
+        let nextStartMs = startTime + intervalMs;
+        while (nextStartMs <= now) {
+          nextStartMs += intervalMs;
+        }
+
+        const nextEndMs = nextStartMs + durationMs;
+
+        console.log(`🔄 [RecurringScheduler] Auto-rescheduling recurring event "${ev.title}" (ID: ${ev.id}) to next session: ${new Date(nextStartMs).toISOString()}`);
+
+        updateEvent(ev.id, {
+          start_time: nextStartMs,
+          timestamp: nextStartMs,
+          end_time: nextEndMs,
+          status: 'published'
+        });
+
+        const clientInstance = client || getClientInstance();
+        // Resync Discord Embed
+        await syncEventDiscordEmbed(clientInstance, ev.id);
+
+        // Trigger channel ping (@everyone if configured) & DMs to 2-week past participants
+        const updatedEv = { ...ev, start_time: nextStartMs, timestamp: nextStartMs, end_time: nextEndMs };
+        await sendRecurringEventNotifications(clientInstance, updatedEv);
+      }
+    }
+  } catch (err) {
+    console.warn('[RecurringScheduler] Error processing recurring events:', err.message);
+  }
+}
+
+/**
  * Background scheduler ticker for processing pending reminders & auto-closing registrations.
  */
 let eventSchedulerInterval = null;
@@ -447,6 +501,9 @@ export function startEventScheduler(client) {
         }
         markReminderSent(rem.id);
       }
+
+      // Check & auto-advance recurring events
+      await processRecurringEvents(client);
     } catch (e) {
       console.warn('[EventScheduler] Error processing event scheduler tick:', e.message);
     }

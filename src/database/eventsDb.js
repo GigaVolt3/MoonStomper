@@ -75,6 +75,20 @@ export function getEvent(eventId) {
   return row;
 }
 
+export function getEvents() {
+  const stmt = db.prepare(`SELECT * FROM events ORDER BY timestamp ASC`);
+  const rows = stmt.all();
+  return rows.map(r => {
+    if (r.custom_messages_json) {
+      try { r.custom_messages = JSON.parse(r.custom_messages_json); } catch (_) { r.custom_messages = {}; }
+    }
+    if (r.recurrence_days) {
+      try { r.recurrence_days = JSON.parse(r.recurrence_days); } catch (_) { r.recurrence_days = []; }
+    }
+    return r;
+  });
+}
+
 export function getEventsForGuild(guildId) {
   const stmt = db.prepare(`SELECT * FROM events WHERE guild_id = ? ORDER BY timestamp ASC`);
   const rows = stmt.all(guildId);
