@@ -6,19 +6,46 @@ let cachedChannelsAndRoles = { channels: [], roles: [] };
 export async function renderGuildEvents() {
   const container = $('page-content');
   container.innerHTML = '';
-  
-  if (!State.currentGuildId) { navigate('guild-select'); return; }
-  const guildId = State.currentGuildId;
 
-  // Header Card
+  // Fetch managed/accessible servers for the user
+  const guilds = await api('/api/my-guilds') || [];
+
+  if (!guilds || guilds.length === 0) {
+    container.innerHTML = `
+      <div class="card" style="padding:40px; text-align:center;">
+        <div style="font-size:3rem; margin-bottom:12px;">🏰</div>
+        <h2 style="font-size:1.4rem; font-weight:700;">No Managed Servers Found</h2>
+        <p class="text-secondary" style="margin-top:8px;">You must be a Server Owner or Server Admin to manage events for a server.</p>
+      </div>
+    `;
+    return;
+  }
+
+  // Ensure currentGuildId is set to a valid guild
+  if (!State.currentGuildId || !guilds.some(g => g.id === State.currentGuildId)) {
+    State.currentGuildId = guilds[0].id;
+  }
+  let guildId = State.currentGuildId;
+
+  // Header Card with Server Selection Dropdown
   const header = el('div', 'card');
+  const serverOptionsHtml = guilds.map(g =>
+    `<option value="${g.id}" ${g.id === guildId ? 'selected' : ''}>🏰 ${escapeHtml(g.name)}</option>`
+  ).join('');
+
   header.innerHTML = `
-    <div class="items-center justify-between" style="display:flex; justify-content:space-between; align-items:center;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
       <div>
         <div class="section-title" style="font-size:1.4rem; font-weight:700;">📅 Advanced Event System</div>
         <p class="text-secondary text-sm" style="margin-top:4px;">Manage custom server events, registration fields, participant rosters, waitlists, and exports.</p>
       </div>
-      <div class="flex gap-8" style="display:flex; gap:8px;">
+      <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <label style="font-weight:600; white-space:nowrap; font-size:0.9rem;">Server:</label>
+          <select id="event-server-select" class="input" style="min-width:200px; padding:6px 12px; font-weight:600; background:var(--bg-input,#1a1b1e); color:var(--text-normal,#fff); border:1px solid var(--border,#333); border-radius:6px;">
+            ${serverOptionsHtml}
+          </select>
+        </div>
         <button class="btn btn-primary" id="btn-create-event"><i data-lucide="plus"></i> Create Event</button>
         <button class="btn btn-secondary" id="btn-create-template"><i data-lucide="layout"></i> New Template</button>
       </div>
@@ -76,25 +103,7 @@ export async function renderGuildEvents() {
       </table>
     </div>
   `;
-
   grid.appendChild(templatesCard);
-
-  // Role Library Card
-  const roleLibCard = el('div', 'card');
-  roleLibCard.id = 'role-library-card';
-  roleLibCard.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <div>
-        <h3 style="margin:0;">🎭 Role Library</h3>
-        <p class="text-secondary text-sm" style="margin-top:4px;">Define reusable registration roles (e.g. Tank, Healer, DPS). Attach these to events for role-based signups.</p>
-      </div>
-      <button class="btn btn-sm btn-primary" id="btn-add-guild-role">➕ Add Role</button>
-    </div>
-    <div id="role-library-list" style="display:flex; flex-wrap:wrap; gap:8px; min-height:40px;">
-      <span style="color:var(--text-muted); font-size:0.9rem;">Loading...</span>
-    </div>
-  `;
-  grid.appendChild(roleLibCard);
   
   container.appendChild(grid);
   initIcons();
@@ -105,21 +114,35 @@ export async function renderGuildEvents() {
   // Load Main Data
   await loadEvents(guildId);
   await loadTemplates(guildId);
-  await loadRoleLibrary(guildId);
+
+  // Bind Server Selector Dropdown
+  const serverSelect = $('event-server-select');
+  if (serverSelect) {
+    serverSelect.addEventListener('change', async (e) => {
+      const selectedGuildId = e.target.value;
+      State.currentGuildId = selectedGuildId;
+      guildId = selectedGuildId;
+
+      cachedChannelsAndRoles = await api(`/api/guild/${selectedGuildId}/channels-and-roles`) || { channels: [], roles: [] };
+      await loadEvents(selectedGuildId);
+      await loadTemplates(selectedGuildId);
+    });
+  }
 
   // Bind Header Action Buttons
-  $('btn-create-event').addEventListener('click', () => openEventEditorModal(guildId, null));
+  $('btn-create-event').addEventListener('click', () => openEventEditorModal(State.currentGuildId, null));
 
   $('btn-create-template').addEventListener('click', async () => {
+    const targetGuildId = State.currentGuildId;
     const name = await showPromptDialog("Enter Template Name:");
     if (!name) return;
-    const res = await api(`/api/guild/${guildId}/event-templates`, {
+    const res = await api(`/api/guild/${targetGuildId}/event-templates`, {
       method: 'POST',
       body: JSON.stringify({ name })
     });
     if (res && res.success) {
       toast('Template created!');
-      loadTemplates(guildId);
+      loadTemplates(targetGuildId);
     }
   });
 }
@@ -310,7 +333,6 @@ async function openEventEditorModal(guildId, eventId) {
                 <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">Roles users pick when registering. Replaces Register button with a select menu on Discord.</div>
               </div>
               <div style="display:flex; gap:6px;">
-                <button type="button" class="btn btn-sm btn-secondary" id="btn-pick-guild-role">📋 Library</button>
                 <button type="button" class="btn btn-sm btn-secondary" id="btn-add-event-role">➕ Add Role</button>
               </div>
             </div>
@@ -341,9 +363,6 @@ async function openEventEditorModal(guildId, eventId) {
 
   let fieldsState = [...(event.custom_fields || [])];
   let eventRolesState = [...(event.event_roles || [])];
-
-  // Load guild library roles for the picker
-  const guildLibRoles = await api(`/api/guild/${guildId}/event-guild-roles`) || [];
 
   // ── Template selector: when a template is chosen, auto-load its roles ──
   modal.querySelector('#evt-template').addEventListener('change', (e) => {
@@ -404,38 +423,6 @@ async function openEventEditorModal(guildId, eventId) {
     renderEventRolesUI();
     // Scroll to role
     modal.querySelector('#event-roles-container').lastElementChild?.scrollIntoView({ behavior: 'smooth' });
-  });
-
-  modal.querySelector('#btn-pick-guild-role').addEventListener('click', () => {
-    if (guildLibRoles.length === 0) {
-      toast('No roles in your Role Library yet. Add some using the Role Library section below the events table.', 'info');
-      return;
-    }
-    // Show a quick picker
-    const picker = el('div');
-    picker.style.cssText = 'background:var(--bg-card,#2b2d31); border:1px solid var(--border,#333); border-radius:8px; padding:12px; position:absolute; z-index:10001; display:flex; flex-wrap:wrap; gap:8px; max-width:400px; box-shadow:0 4px 20px rgba(0,0,0,0.5);';
-    guildLibRoles.forEach(gr => {
-      const chip = el('button');
-      chip.type = 'button';
-      chip.style.cssText = 'background:rgba(88,101,242,0.2); border:1px solid #5865F2; border-radius:20px; padding:4px 14px; color:#fff; cursor:pointer; font-size:0.9rem;';
-      chip.textContent = `${gr.emoji || '🎭'} ${gr.name}`;
-      chip.onclick = () => {
-        // Only add if not already present
-        if (!eventRolesState.some(r => r.name === gr.name)) {
-          eventRolesState.push({ name: gr.name, emoji: gr.emoji || '', max_slots: 0, guild_role_id: gr.id });
-          renderEventRolesUI();
-        }
-        picker.remove();
-      };
-      picker.appendChild(chip);
-    });
-    const closePickerBtn = el('button');
-    closePickerBtn.type = 'button';
-    closePickerBtn.textContent = '✖ Close';
-    closePickerBtn.style.cssText = 'width:100%; margin-top:4px; padding:4px; background:transparent; border:none; color:var(--text-muted); cursor:pointer;';
-    closePickerBtn.onclick = () => picker.remove();
-    picker.appendChild(closePickerBtn);
-    modal.querySelector('#btn-pick-guild-role').after(picker);
   });
 
   function renderFieldsUI() {
@@ -651,57 +638,7 @@ async function openRosterModal(guildId, eventId) {
   });
 }
 
-async function loadRoleLibrary(guildId) {
-  const list = document.querySelector('#role-library-list');
-  const addBtn = document.querySelector('#btn-add-guild-role');
-  if (!list) return;
 
-  const roles = await api(`/api/guild/${guildId}/event-guild-roles`) || [];
-
-  function renderRoles(rolesArr) {
-    list.innerHTML = '';
-    if (rolesArr.length === 0) {
-      list.innerHTML = '<span style="color:var(--text-muted); font-size:0.9rem;">No roles yet. Click ➕ Add Role to create your first reusable registration role.</span>';
-      return;
-    }
-    rolesArr.forEach(role => {
-      const chip = el('div');
-      chip.style.cssText = 'display:inline-flex; align-items:center; gap:8px; background:rgba(88,101,242,0.15); border:1px solid rgba(88,101,242,0.4); border-radius:20px; padding:6px 14px; font-size:0.9rem;';
-      chip.innerHTML = `
-        <span style="font-size:1.2rem;">${role.emoji || '🎭'}</span>
-        <strong>${escapeHtml(role.name)}</strong>
-        <button class="btn-del-role" data-id="${role.id}" style="background:none; border:none; cursor:pointer; color:var(--text-muted); padding:0; font-size:1rem; line-height:1;" title="Remove from library">✖</button>
-      `;
-      chip.querySelector('.btn-del-role').addEventListener('click', async () => {
-        if (!confirm(`Remove "${role.name}" from the role library?`)) return;
-        const res = await api(`/api/guild/${guildId}/event-guild-roles/${role.id}`, { method: 'DELETE' });
-        if (res && res.success) {
-          toast(`Removed "${role.name}" from library`);
-          loadRoleLibrary(guildId);
-        }
-      });
-      list.appendChild(chip);
-    });
-  }
-
-  renderRoles(roles);
-
-  if (addBtn) {
-    addBtn.onclick = async () => {
-      const name = await showPromptDialog('Role Name (e.g. Tank, Healer, DPS):');
-      if (!name || !name.trim()) return;
-      const emoji = await showPromptDialog('Emoji for this role (optional, e.g. 🛡️ or leave blank):');
-      const res = await api(`/api/guild/${guildId}/event-guild-roles`, {
-        method: 'POST',
-        body: JSON.stringify({ name: name.trim(), emoji: emoji?.trim() || null })
-      });
-      if (res && res.success) {
-        toast(`Added "${name}" to Role Library!`);
-        loadRoleLibrary(guildId);
-      }
-    };
-  }
-}
 
 function loadTemplates(guildId) {
   const tbody = document.querySelector('#templates-table tbody');
