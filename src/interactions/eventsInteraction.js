@@ -239,8 +239,8 @@ export async function handleEventButton(interaction) {
 
     updateEvent(eventId, { status: 'published', channel_id: interaction.channelId });
 
-    const embed = buildEventEmbed(eventId);
-    const components = buildEventComponents(eventId);
+    const embed = await buildEventEmbed(eventId, interaction.guild);
+    const components = await buildEventComponents(eventId, interaction.guild);
 
     const sentMsg = await interaction.channel.send({ embeds: [embed], components: components });
     if (sentMsg) {

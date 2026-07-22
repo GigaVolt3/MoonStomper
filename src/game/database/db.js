@@ -152,8 +152,41 @@ export async function initGameDb() {
   }
 }
 
+function isTransientNetworkError(err) {
+  if (!err) return false;
+  const msg = (typeof err === 'string' ? err : (err.message || String(err))).toLowerCase();
+  return (
+    msg.includes('connectionreset') ||
+    msg.includes('connection reset') ||
+    msg.includes('dns error') ||
+    msg.includes('no such host is known') ||
+    msg.includes('httpdispatch') ||
+    msg.includes('connecterror') ||
+    msg.includes('hyper::error') ||
+    msg.includes('connect timeout error') ||
+    msg.includes('connecttimeout') ||
+    msg.includes('etimedout') ||
+    msg.includes('enotfound') ||
+    msg.includes('econnreset') ||
+    msg.includes('econnrefused') ||
+    msg.includes('epipe') ||
+    msg.includes('broken pipe') ||
+    msg.includes('connection timed out') ||
+    msg.includes('tcp connect error') ||
+    msg.includes('unexpectedeof') ||
+    msg.includes('fetch failed') ||
+    msg.includes('network timeout') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('10054') ||
+    msg.includes('11001') ||
+    msg.includes('stream not found') ||
+    msg.includes('hrana')
+  );
+}
+
 if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
   let syncing = false;
+  let lastTransientWarnTime = 0;
   tursoSyncInterval = setInterval(() => {
     if (syncing) return;
     syncing = true;
@@ -161,7 +194,13 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
       if (db) db.sync();
       else if (rawDb) rawDb.sync();
     } catch (e) {
-      if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+      if (isTransientNetworkError(e)) {
+        const now = Date.now();
+        if (now - lastTransientWarnTime > 5 * 60 * 1000) {
+          console.warn('[Turso] Game DB sync temporarily offline (network/DNS error). Will retry automatically on next interval.');
+          lastTransientWarnTime = now;
+        }
+      } else if (e.message && (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists'))) {
         console.error('CRITICAL DB SYNC CORRUPTION DETECTED. PURGING LOCAL GAME REPLICA...');
         try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
         if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
@@ -170,6 +209,8 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
         if (fs.existsSync(DB_PATH + '-info')) fs.unlinkSync(DB_PATH + '-info');
         console.log('Local game replica deleted. Forcing restart to re-sync from cloud...');
         process.exit(1);
+      } else if (e.message && (e.message.includes('SyncNotSupported') || e.message.includes('sync not supported'))) {
+        clearInterval(tursoSyncInterval);
       } else {
         console.error('[Turso] Game DB manual sync error:', e);
       }
@@ -180,19 +221,21 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
 
 function handleRuntimeDbError(e) {
   if (!e) return;
+  if (isTransientNetworkError(e)) {
+    console.warn(`[Turso] Transient network/stream error during game DB query (${e.message || e}). Will retry on next interval.`);
+    return;
+  }
   const msg = e.message || '';
-  const isCorruptOrStreamError = 
+  const isCorruptError = 
     e.code === 'SQLITE_CORRUPT' || 
     e.Code === 'SQLITE_CORRUPT' || 
     msg.includes('disk image is malformed') ||
-    msg.includes('stream not found') ||
-    msg.includes('Hrana') ||
     msg.includes('InvalidLocalState') ||
     msg.includes('WalConflict') ||
     msg.includes('malformed database schema');
 
-  if (isCorruptOrStreamError) {
-    console.error(`CRITICAL DB / STREAM ERROR DETECTED DURING RUNTIME (${msg}). PURGING LOCAL GAME REPLICA...`);
+  if (isCorruptError) {
+    console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (${msg}). PURGING LOCAL GAME REPLICA...`);
     try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
     if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
     if (fs.existsSync(DB_PATH + '-wal')) fs.unlinkSync(DB_PATH + '-wal');

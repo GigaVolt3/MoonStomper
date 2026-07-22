@@ -198,21 +198,38 @@ export async function initMemoryDb() {
 try { rawDb.pragma('busy_timeout = 5000'); } catch (_) {}
 try { rawDb.pragma('foreign_keys = ON'); } catch (_) {}
 
-// Check if an error is a transient Turso stream/replication error
-function isTransientStreamError(msg) {
-  if (!msg || msg.includes('duplicate column') || msg.includes('already exists')) {
+// Check if an error is a transient Turso stream/replication/network error
+function isTransientStreamError(err) {
+  if (!err) return false;
+  const msg = (typeof err === 'string' ? err : (err.message || String(err))).toLowerCase();
+  if (msg.includes('duplicate column') || msg.includes('already exists')) {
     return false;
   }
   return msg.includes('stream not found') ||
-         msg.includes('Hrana') ||
-         msg.includes('ConnectionReset') ||
+         msg.includes('hrana') ||
+         msg.includes('connectionreset') ||
          msg.includes('connection reset') ||
-         msg.includes('Broken pipe') ||
-         msg.includes('ECONNRESET') ||
-         msg.includes('EPIPE') ||
-         msg.includes('Connection timed out') ||
+         msg.includes('dns error') ||
+         msg.includes('no such host is known') ||
+         msg.includes('httpdispatch') ||
+         msg.includes('connecterror') ||
+         msg.includes('hyper::error') ||
+         msg.includes('connect timeout error') ||
+         msg.includes('connecttimeout') ||
+         msg.includes('etimedout') ||
+         msg.includes('enotfound') ||
+         msg.includes('econnreset') ||
+         msg.includes('econnrefused') ||
+         msg.includes('epipe') ||
+         msg.includes('broken pipe') ||
+         msg.includes('connection timed out') ||
          msg.includes('tcp connect error') ||
-         msg.includes('UnexpectedEof');
+         msg.includes('unexpectedeof') ||
+         msg.includes('fetch failed') ||
+         msg.includes('network timeout') ||
+         msg.includes('failed to fetch') ||
+         msg.includes('10054') ||
+         msg.includes('11001');
 }
 
 function handleRuntimeDbError(e) {
@@ -309,6 +326,7 @@ export let db = createDbProxy(rawDb);
 
 if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
   let syncing = false;
+  let lastMemoryTransientWarnTime = 0;
   tursoSyncInterval = setInterval(() => {
     if (syncing) return;
     syncing = true;
@@ -320,10 +338,13 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
         console.warn(`[MemoryDb] Skipping sync, write limit reached (${writes}/10M)`);
       }
     } catch (e) {
-      const isTransient = e.message.includes('ConnectionReset') || e.message.includes('connection reset') || e.message.includes('Broken pipe') || e.message.includes('ECONNRESET') || e.message.includes('EPIPE');
-      if (isTransient) {
-        // Transient network error — will retry next interval
-      } else if (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists')) {
+      if (isTransientStreamError(e)) {
+        const now = Date.now();
+        if (now - lastMemoryTransientWarnTime > 5 * 60 * 1000) {
+          console.warn('[Turso] Memory DB sync temporarily offline (network/DNS error). Will retry automatically on next interval.');
+          lastMemoryTransientWarnTime = now;
+        }
+      } else if (e.message && (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists'))) {
         console.error('CRITICAL DB SYNC CORRUPTION DETECTED. MOVING LOCAL MEMORY REPLICA...');
         try { db.close(); } catch(err){}
         function safeMove(src, dest) {

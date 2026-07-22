@@ -3,6 +3,7 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelect
 import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
+import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
 
 /**
  * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
@@ -19,8 +20,10 @@ function formatUtcTime(timestamp) {
 
 /**
  * Builds the unified Discord Embed for an Event.
+ * @param {string} eventId
+ * @param {import('discord.js').Guild|null} [guild]
  */
-export function buildEventEmbed(eventId) {
+export async function buildEventEmbed(eventId, guild = null) {
   const event = getEvent(eventId);
   if (!event) return new EmbedBuilder().setTitle('Event Not Found').setColor('#ED4245');
 
@@ -91,11 +94,34 @@ export function buildEventEmbed(eventId) {
 
   // ── Role-Based Participant Layout ──────────────────────────────────────────
   if (eventRoles.length > 0) {
-    for (const role of eventRoles) {
-      const emoji = role.emoji || '🎭';
+    // Resolve image-based role emojis to real Discord server emojis in parallel
+    const resolvedEmojis = await Promise.all(
+      eventRoles.map(async (role) => {
+        if (role.emoji && isImageEmoji(role.emoji) && guild) {
+          const slug = `${role.name}_${Buffer.from(role.emoji).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`;
+          return ensureGuildEmoji(guild, role.emoji, slug);
+        }
+        return null;
+      })
+    );
+
+    for (let idx = 0; idx < eventRoles.length; idx++) {
+      const role = eventRoles[idx];
+      let emojiStr = '🎭';
+
+      if (resolvedEmojis[idx]) {
+        emojiStr = `<:${resolvedEmojis[idx].name}:${resolvedEmojis[idx].id}>`;
+      } else if (role.emoji) {
+        if (!isImageEmoji(role.emoji)) {
+          emojiStr = role.emoji;
+        } else {
+          emojiStr = '🎭';
+        }
+      }
+
       const roleParticipants = accepted.filter(p => p.role_selected === role.name);
       const slotStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
-      const fieldName = `${emoji} ${role.name} (${slotStr})`;
+      const fieldName = `${emojiStr} ${role.name} (${slotStr})`;
       const fieldValue = roleParticipants.length > 0
         ? roleParticipants.map(p => `✅ ${p.username}${p.check_in_time ? ' 📍' : ''}`).join('\n')
         : '*No one registered yet*';
@@ -128,8 +154,8 @@ export function buildEventEmbed(eventId) {
   }
 
   embed.addFields(
-    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${p.username}`).join('\n') : '*None*', inline: true },
-    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${p.username}`).join('\n') : '*None*', inline: true },
+    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${p.username}`).join('\n') : '*None*', inline: false },
+    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${p.username}`).join('\n') : '*None*', inline: false },
     { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `❌ ${p.username}`).join('\n') : '*None*', inline: false }
   );
 
@@ -138,8 +164,12 @@ export function buildEventEmbed(eventId) {
 
 /**
  * Builds Action Component Rows for an Event announcement message.
+ * Async because image-based role emojis are uploaded to the server on demand.
+ *
+ * @param {string} eventId
+ * @param {import('discord.js').Guild|null} [guild]  Provide when available to enable image emoji upload.
  */
-export function buildEventComponents(eventId) {
+export async function buildEventComponents(eventId, guild) {
   const event = getEvent(eventId);
   if (!event) return [];
 
@@ -150,24 +180,42 @@ export function buildEventComponents(eventId) {
   const eventRoles = getEventRoles(eventId);
   const customFields = getCustomFields(eventId);
 
+  const hasCustomRoles = eventRoles.length > 0 || (event.template_id && getTemplate(event.template_id)?.roles?.length > 0);
+
   // ── Role-based registration select menu ──────────────────────────────────
   if (eventRoles.length > 0) {
     const participants = getParticipants(eventId);
-    const roleOptions = eventRoles.map(role => {
+
+    // Resolve image-based role emojis to real Discord server emojis in parallel
+    const resolvedEmojis = await Promise.all(
+      eventRoles.map(async (role) => {
+        if (role.emoji && isImageEmoji(role.emoji) && guild) {
+          // Use a slug based on role name + partial hash of the image URL for uniqueness
+          const slug = `${role.name}_${Buffer.from(role.emoji).toString('base64').replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`;
+          return ensureGuildEmoji(guild, role.emoji, slug);
+        }
+        return null; // Unicode emoji or empty — handled below
+      })
+    );
+
+    const roleOptions = eventRoles.map((role, idx) => {
       const taken = participants.filter(p => p.status === 'accepted' && p.role_selected === role.name).length;
       const isFull = role.max_slots > 0 && taken >= role.max_slots;
       const label = isFull
         ? `${role.name} (Full)`
         : role.max_slots > 0 ? `${role.name} (${taken}/${role.max_slots})` : role.name;
       const opt = { label: label.slice(0, 100), value: `register_${role.name}` };
-      if (role.emoji) opt.emoji = role.emoji;
+      if (resolvedEmojis[idx]) {
+        // Uploaded Discord emoji — use { id, name } object
+        opt.emoji = resolvedEmojis[idx];
+      } else if (role.emoji && !isImageEmoji(role.emoji)) {
+        // Standard Unicode emoji — pass as-is
+        opt.emoji = role.emoji;
+      }
+      // Image emoji that failed to upload → no emoji field (graceful degradation)
       return opt;
     });
-    roleOptions.push(
-      { label: 'Tentative', value: 'tentative', emoji: '❔' },
-      { label: 'Late', value: 'late', emoji: '⏰' },
-      { label: 'Decline / Absent', value: 'absent', emoji: '❌' }
-    );
+
     const selectMenu = new StringSelectMenuBuilder()
       .setCustomId(`event_role_select_${eventId}`)
       .setPlaceholder(isClosed ? 'Signups are closed...' : 'Select your role to register...')
@@ -183,25 +231,26 @@ export function buildEventComponents(eventId) {
         .setPlaceholder(isClosed ? 'Signups are closed...' : 'Select your role to sign up...')
         .setDisabled(isClosed)
         .addOptions(
-          ...template.roles.map((r) => ({ label: r.name, value: `accepted_${r.name}`, emoji: '✅' })).slice(0, 21),
-          { label: 'Tentative', value: 'tentative', emoji: '❔' },
-          { label: 'Late', value: 'late', emoji: '⏰' },
-          { label: 'Decline / Absent', value: 'absent', emoji: '❌' }
+          ...template.roles.map((r) => ({ label: r.name, value: `accepted_${r.name}`, emoji: '✅' })).slice(0, 25)
         );
       rows.push(new ActionRowBuilder().addComponents(selectMenu));
     }
   } else {
-    // Standard Register / Tentative / Late / Decline buttons
+    // Standard Register button
     rows.push(new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register').setStyle(ButtonStyle.Success).setEmoji('✅').setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_signup_tentative_${eventId}`).setLabel('Tentative').setStyle(ButtonStyle.Secondary).setEmoji('❔').setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_signup_late_${eventId}`).setLabel('Late').setStyle(ButtonStyle.Primary).setEmoji('⏰').setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Decline').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed)
+      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register').setStyle(ButtonStyle.Success).setEmoji('✅').setDisabled(isClosed)
     ));
   }
 
-  // Row for Custom Fields, Check-In & Check Roster link
-  const row2Components = [];
+  // Row 2: Status Buttons (Tentative, Late, Decline), Custom Form, Check-In & Check Roster link
+  const row2Components = [
+    new ButtonBuilder().setCustomId(`event_signup_tentative_${eventId}`).setLabel('Tentative').setStyle(ButtonStyle.Secondary).setEmoji('自由').setDisabled(isClosed),
+    new ButtonBuilder().setCustomId(`event_signup_late_${eventId}`).setLabel('Late').setStyle(ButtonStyle.Primary).setEmoji('⏰').setDisabled(isClosed),
+    new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Decline').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed)
+  ];
+  // Fix emoji for Tentative
+  row2Components[0].setEmoji('❔');
+
   if (customFields.length > 0) {
     row2Components.push(
       new ButtonBuilder()
@@ -212,13 +261,17 @@ export function buildEventComponents(eventId) {
         .setDisabled(isClosed)
     );
   }
-  row2Components.push(
-    new ButtonBuilder()
-      .setCustomId(`event_checkin_${eventId}`)
-      .setLabel('Check-In')
-      .setStyle(ButtonStyle.Success)
-      .setEmoji('📍')
-  );
+
+  // NO Check-In button if there are custom roles!
+  if (!hasCustomRoles) {
+    row2Components.push(
+      new ButtonBuilder()
+        .setCustomId(`event_checkin_${eventId}`)
+        .setLabel('Check-In')
+        .setStyle(ButtonStyle.Success)
+        .setEmoji('📍')
+    );
+  }
 
   const dashboardUrl = process.env.DASHBOARD_URL || 'http://localhost:3000';
   const rosterUrl = `${dashboardUrl}/user-events?id=${eventId}`;
@@ -232,7 +285,12 @@ export function buildEventComponents(eventId) {
   );
 
   if (row2Components.length > 0) {
-    rows.push(new ActionRowBuilder().addComponents(...row2Components));
+    if (row2Components.length <= 5) {
+      rows.push(new ActionRowBuilder().addComponents(...row2Components));
+    } else {
+      rows.push(new ActionRowBuilder().addComponents(...row2Components.slice(0, 3)));
+      rows.push(new ActionRowBuilder().addComponents(...row2Components.slice(3)));
+    }
   }
 
   return rows;
@@ -248,8 +306,14 @@ export async function syncEventDiscordEmbed(client, eventId) {
   const event = getEvent(eventId);
   if (!event || !event.channel_id) return;
 
-  const embed = buildEventEmbed(eventId);
-  const components = buildEventComponents(eventId);
+  // Resolve the guild so image-based role emojis can be uploaded as server emojis
+  let guild = null;
+  if (!isDummy && clientInstance.guilds && event.guild_id) {
+    guild = clientInstance.guilds.cache.get(event.guild_id) || null;
+  }
+
+  const embed = await buildEventEmbed(eventId, guild);
+  const components = await buildEventComponents(eventId, guild);
 
   if (!isDummy && clientInstance.channels) {
     try {
