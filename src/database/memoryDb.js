@@ -890,45 +890,45 @@ export function initializeMemorySchemas() {
 
   const statements = schemaSql.split(';').map(s => s.trim()).filter(s => s.length > 0);
   const alterMigrations = [
-    "ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0",
-    "ALTER TABLE chat_history ADD COLUMN model_used TEXT",
-    "ALTER TABLE chat_history ADD COLUMN category TEXT",
-    "ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0",
-    "ALTER TABLE guide_pages ADD COLUMN metadata TEXT",
-    "ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT",
-    "ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT 'standard'",
-    "ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT ''",
-    "ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT ''",
-    "ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT ''",
-    "ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT 'published'",
-    "ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0",
-    "ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0",
-    "ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER",
-    "ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT",
-    "ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT ''",
-    "ALTER TABLE guide_pages ADD COLUMN created_by TEXT",
-    "ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT",
-    "ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT",
-    "ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER",
-    "ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT",
-    "ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT",
-    "ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT ''",
-    "ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT ''",
-    "ALTER TABLE events ADD COLUMN banner_url TEXT",
-    "ALTER TABLE events ADD COLUMN start_time INTEGER",
-    "ALTER TABLE events ADD COLUMN end_time INTEGER",
-    "ALTER TABLE events ADD COLUMN reg_open_time INTEGER",
-    "ALTER TABLE events ADD COLUMN reg_close_time INTEGER",
-    "ALTER TABLE events ADD COLUMN max_participants INTEGER DEFAULT 0",
-    "ALTER TABLE events ADD COLUMN allow_waitlist INTEGER DEFAULT 1",
-    "ALTER TABLE events ADD COLUMN require_approval INTEGER DEFAULT 0",
-    "ALTER TABLE events ADD COLUMN auto_role_id TEXT",
-    "ALTER TABLE events ADD COLUMN auto_channel_type TEXT DEFAULT 'none'",
-    "ALTER TABLE events ADD COLUMN custom_messages_json TEXT",
-    "ALTER TABLE events ADD COLUMN embed_color TEXT DEFAULT '#5865F2'",
-    "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'",
-    "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER",
-    "ALTER TABLE event_participants ADD COLUMN team_id TEXT",
+    { table: "contributed_keys", col: "tokens_contributed", sql: "ALTER TABLE contributed_keys ADD COLUMN tokens_contributed INTEGER DEFAULT 0" },
+    { table: "chat_history", col: "model_used", sql: "ALTER TABLE chat_history ADD COLUMN model_used TEXT" },
+    { table: "chat_history", col: "category", sql: "ALTER TABLE chat_history ADD COLUMN category TEXT" },
+    { table: "guide_pages", col: "sort_order", sql: "ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0" },
+    { table: "guide_pages", col: "metadata", sql: "ALTER TABLE guide_pages ADD COLUMN metadata TEXT" },
+    { table: "guide_pages", col: "content_blocks", sql: "ALTER TABLE guide_pages ADD COLUMN content_blocks TEXT" },
+    { table: "guide_pages", col: "page_type", sql: "ALTER TABLE guide_pages ADD COLUMN page_type TEXT DEFAULT 'standard'" },
+    { table: "guide_pages", col: "tags", sql: "ALTER TABLE guide_pages ADD COLUMN tags TEXT DEFAULT ''" },
+    { table: "guide_pages", col: "game_version", sql: "ALTER TABLE guide_pages ADD COLUMN game_version TEXT DEFAULT ''" },
+    { table: "guide_pages", col: "summary", sql: "ALTER TABLE guide_pages ADD COLUMN summary TEXT DEFAULT ''" },
+    { table: "guide_pages", col: "status", sql: "ALTER TABLE guide_pages ADD COLUMN status TEXT DEFAULT 'published'" },
+    { table: "guide_pages", col: "locked", sql: "ALTER TABLE guide_pages ADD COLUMN locked INTEGER DEFAULT 0" },
+    { table: "guide_pages", col: "needs_update", sql: "ALTER TABLE guide_pages ADD COLUMN needs_update INTEGER DEFAULT 0" },
+    { table: "guide_pages", col: "last_verified_at", sql: "ALTER TABLE guide_pages ADD COLUMN last_verified_at INTEGER" },
+    { table: "guide_pages", col: "last_verified_by", sql: "ALTER TABLE guide_pages ADD COLUMN last_verified_by TEXT" },
+    { table: "guide_pages", col: "patch_version", sql: "ALTER TABLE guide_pages ADD COLUMN patch_version TEXT DEFAULT ''" },
+    { table: "guide_pages", col: "created_by", sql: "ALTER TABLE guide_pages ADD COLUMN created_by TEXT" },
+    { table: "guide_pages", col: "created_by_name", sql: "ALTER TABLE guide_pages ADD COLUMN created_by_name TEXT" },
+    { table: "guide_changes", col: "new_content_blocks", sql: "ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT" },
+    { table: "guide_changes", col: "reviewed_at", sql: "ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER" },
+    { table: "guide_changes", col: "moderator_notes", sql: "ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT" },
+    { table: "guide_versions", col: "snapshot_blocks", sql: "ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT" },
+    { table: "guide_versions", col: "changed_by_id", sql: "ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT ''" },
+    { table: "guide_versions", col: "game_version", sql: "ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT ''" },
+    { table: "events", col: "banner_url", sql: "ALTER TABLE events ADD COLUMN banner_url TEXT" },
+    { table: "events", col: "start_time", sql: "ALTER TABLE events ADD COLUMN start_time INTEGER" },
+    { table: "events", col: "end_time", sql: "ALTER TABLE events ADD COLUMN end_time INTEGER" },
+    { table: "events", col: "reg_open_time", sql: "ALTER TABLE events ADD COLUMN reg_open_time INTEGER" },
+    { table: "events", col: "reg_close_time", sql: "ALTER TABLE events ADD COLUMN reg_close_time INTEGER" },
+    { table: "events", col: "max_participants", sql: "ALTER TABLE events ADD COLUMN max_participants INTEGER DEFAULT 0" },
+    { table: "events", col: "allow_waitlist", sql: "ALTER TABLE events ADD COLUMN allow_waitlist INTEGER DEFAULT 1" },
+    { table: "events", col: "require_approval", sql: "ALTER TABLE events ADD COLUMN require_approval INTEGER DEFAULT 0" },
+    { table: "events", col: "auto_role_id", sql: "ALTER TABLE events ADD COLUMN auto_role_id TEXT" },
+    { table: "events", col: "auto_channel_type", sql: "ALTER TABLE events ADD COLUMN auto_channel_type TEXT DEFAULT 'none'" },
+    { table: "events", col: "custom_messages_json", sql: "ALTER TABLE events ADD COLUMN custom_messages_json TEXT" },
+    { table: "events", col: "embed_color", sql: "ALTER TABLE events ADD COLUMN embed_color TEXT DEFAULT '#5865F2'" },
+    { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
+    { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
+    { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },
   ];
 
   for (const stmt of statements) {
@@ -949,8 +949,14 @@ export function initializeMemorySchemas() {
   let localDb2;
   try {
     localDb2 = new Database(DB_PATH);
-    for (const sql of alterMigrations) {
-      try { localDb2.exec(sql); } catch (_) { /* column already exists — expected */ }
+    for (const m of alterMigrations) {
+      try {
+        const info = localDb2.prepare(`PRAGMA table_info(${m.table})`).all();
+        const cols = info.map(c => c.name);
+        if (!cols.includes(m.col)) {
+          localDb2.exec(m.sql);
+        }
+      } catch (_) {}
     }
 
     // ── guide_contributors composite PK migration (local-only) ─────────────────
@@ -990,8 +996,14 @@ export function initializeMemorySchemas() {
   for (const stmt of statements) {
     try { db.exec(stmt); } catch (_) {}
   }
-  for (const sql of alterMigrations) {
-    try { db.exec(sql); } catch (_) {}
+  for (const m of alterMigrations) {
+    try {
+      const info = db.prepare(`PRAGMA table_info(${m.table})`).all();
+      const cols = info.map(c => c.name);
+      if (!cols.includes(m.col)) {
+        db.exec(m.sql);
+      }
+    } catch (_) {}
   }
 
   // Migrate legacy model performance scores (≤ 2.0) to percentages (10–100)
