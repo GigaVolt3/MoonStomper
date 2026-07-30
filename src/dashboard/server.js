@@ -4618,6 +4618,37 @@ a:hover{background:#2ea043}
     }
   });
 
+  app.get('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
+    try {
+      const { getTournamentJudges } = await import('../database/eventsDb.js');
+      res.json(getTournamentJudges(req.params.eventId));
+    } catch (e) { res.status(500).json({ error: 'Failed to fetch judges' }); }
+  });
+
+  app.post('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
+    try {
+      const { addTournamentJudge } = await import('../database/eventsDb.js');
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const userId = (req.body.userId || '').replace(/[^0-9]/g, '');
+      if (!userId) return res.status(400).json({ error: 'Valid User ID required' });
+      addTournamentJudge(req.params.eventId, userId, req.user.userId);
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: 'Failed to add judge' }); }
+  });
+
+  app.delete('/api/guild/:guildId/events/:eventId/judges/:userId', requireGuildAccess, async (req, res) => {
+    try {
+      const { removeTournamentJudge } = await import('../database/eventsDb.js');
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      removeTournamentJudge(req.params.eventId, req.params.userId);
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: 'Failed to remove judge' }); }
+  });
+
 
   app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {

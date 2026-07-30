@@ -264,6 +264,13 @@
     </section>
 
     <section class="podium-section">
+      <div class="section-title">⚖️ Assigned Tournament Judges</div>
+      <div class="participants-list" id="judges-grid">
+        <div style="color:var(--text-muted); padding:10px;">No judges assigned yet.</div>
+      </div>
+    </section>
+
+    <section class="podium-section">
       <div class="section-title">👥 Registered Competitors (<span id="player-count">0</span>)</div>
       <div class="participants-list" id="players-grid">
         <div style="color:var(--text-muted); padding:10px;">No players registered yet.</div>
@@ -286,6 +293,7 @@
         renderHeader(data.event);
         renderPodium(data.event.podium);
         renderMatches(data.matches);
+        renderJudges(data.judges);
         renderPlayers(data.participants);
       } catch (err) {
         document.getElementById('tourney-header').innerHTML = `<div style="color:#e74c3c; font-weight:bold;">❌ Error: ${err.message}</div>`;
@@ -390,6 +398,19 @@
           </div>
         `;
       }).join('');
+    }
+
+    function renderJudges(judges) {
+      const grid = document.getElementById('judges-grid');
+      if (!judges || judges.length === 0) {
+        grid.innerHTML = '<div style="color:var(--text-muted); padding:10px;">No judges assigned yet.</div>';
+        return;
+      }
+      grid.innerHTML = judges.map(j => `
+        <div class="participant-pill" style="border-color:rgba(231,76,60,0.4); background:rgba(231,76,60,0.1);">
+          ⚖️ User ID: ${escapeHtml(j)}
+        </div>
+      `).join('');
     }
 
     function renderPlayers(players) {

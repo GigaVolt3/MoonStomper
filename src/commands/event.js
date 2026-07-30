@@ -49,6 +49,14 @@ export async function execute(interaction) {
   }
 
   if (subcommand === 'create') {
+    const isLeaderOrAdmin = interaction.member.permissions.has('ManageGuild') || interaction.member.roles.cache.some(r => r.name.toLowerCase() === 'leader');
+    if (!isLeaderOrAdmin) {
+      return interaction.reply({ 
+        content: '❌ Standard event creation is restricted to Server Leaders and Admins. Server members can use `/giveaway create` or `/tournament create` to host community events!', 
+        ephemeral: true 
+      });
+    }
+
     const eventId = crypto.randomUUID();
     const startTime = Date.now() + 86400000;
     

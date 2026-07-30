@@ -982,6 +982,10 @@ async function openRosterModal(guildId, eventId) {
     }).join('');
   }
 
+  const tourneyLinkBtnHtml = event.event_type === 'tournament'
+    ? `<a href="/tournament/${eventId}" target="_blank" class="btn btn-sm btn-primary" style="background:#e74c3c; border-color:#e74c3c;">⚔️ View Tournament Page & Brackets ↗</a>`
+    : '';
+
   modal.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
       <div>
@@ -989,7 +993,8 @@ async function openRosterModal(guildId, eventId) {
         <p class="text-secondary text-sm">Total Registrations: ${participants.length}</p>
       </div>
       <div style="display:flex; gap:8px;">
-        <a href="/roster/${eventId}" target="_blank" class="btn btn-sm btn-primary">🌐 View Public Page ↗</a>
+        ${tourneyLinkBtnHtml}
+        <a href="/roster/${eventId}" target="_blank" class="btn btn-sm btn-primary">🌐 View Public Roster ↗</a>
         <a href="/api/guild/${guildId}/events/${eventId}/export?format=csv" target="_blank" class="btn btn-sm btn-secondary">📥 Export CSV</a>
         <a href="/api/guild/${guildId}/events/${eventId}/export?format=json" target="_blank" class="btn btn-sm btn-secondary">📄 Export JSON</a>
         <button class="btn btn-sm btn-secondary" id="roster-close">✖</button>
@@ -1015,6 +1020,59 @@ async function openRosterModal(guildId, eventId) {
       </table>
     </div>
   `;
+
+  if (event.event_type === 'tournament') {
+    const judgesList = await api(`/api/guild/${guildId}/events/${eventId}/judges`) || [];
+    const judgesSection = el('div');
+    judgesSection.style.cssText = 'margin-top:20px; padding:16px; background:rgba(231,76,60,0.08); border:1px solid rgba(231,76,60,0.3); border-radius:10px;';
+    judgesSection.innerHTML = `
+      <div style="font-weight:700; font-size:1.05rem; margin-bottom:8px; display:flex; align-items:center; gap:8px;">
+        <span>⚖️ Tournament Judges Management</span>
+        <span style="font-size:0.8rem; color:var(--text-muted); font-weight:normal;">(Judges can generate matches and declare match winners)</span>
+      </div>
+      <div style="display:flex; gap:10px; margin-bottom:12px;">
+        <input type="text" class="input" id="judge-user-id-input" placeholder="Enter Discord User ID to assign as Judge" style="flex:1; padding:6px 12px; border-radius:6px;">
+        <button type="button" class="btn btn-sm btn-primary" id="btn-add-judge-submit">➕ Add Judge</button>
+      </div>
+      <div id="judges-chips-container" style="display:flex; flex-wrap:wrap; gap:8px;">
+        ${judgesList.length > 0 ? judgesList.map(j => `
+          <div style="background:rgba(255,255,255,0.08); padding:6px 12px; border-radius:20px; display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:0.88rem;">
+            <span>👤 ID: ${j}</span>
+            <button type="button" class="btn-remove-judge" data-uid="${j}" style="background:none; border:none; color:#e74c3c; cursor:pointer; font-weight:bold;">✖</button>
+          </div>
+        `).join('') : '<span style="color:var(--text-muted); font-size:0.85rem;">No judges assigned yet.</span>'}
+      </div>
+    `;
+    modal.appendChild(judgesSection);
+
+    judgesSection.querySelector('#btn-add-judge-submit').addEventListener('click', async () => {
+      const inputVal = judgesSection.querySelector('#judge-user-id-input').value.trim();
+      if (!inputVal) return toast('Please enter a valid User ID', 'error');
+      const res = await api(`/api/guild/${guildId}/events/${eventId}/judges`, {
+        method: 'POST',
+        body: JSON.stringify({ userId: inputVal })
+      });
+      if (res && res.success) {
+        toast('✅ Judge assigned successfully!');
+        closeModal();
+        openRosterModal(guildId, eventId);
+      } else {
+        toast('❌ Failed to assign judge', 'error');
+      }
+    });
+
+    judgesSection.querySelectorAll('.btn-remove-judge').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const uid = btn.dataset.uid;
+        const res = await api(`/api/guild/${guildId}/events/${eventId}/judges/${uid}`, { method: 'DELETE' });
+        if (res && res.success) {
+          toast('✅ Judge removed!');
+          closeModal();
+          openRosterModal(guildId, eventId);
+        }
+      });
+    });
+  }
 
   backdrop.appendChild(modal);
   document.body.appendChild(backdrop);
