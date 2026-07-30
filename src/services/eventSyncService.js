@@ -957,15 +957,27 @@ export async function generateInitialTournamentMatches(client, eventId) {
   const accepted = participants.filter(p => p.status === 'accepted');
   if (accepted.length < 2) return { success: false, error: 'At least 2 registered competitors required.' };
 
+  // Build compound player key: "userId§discordName§IGN"
+  // IGN comes from profile game_username, fallback to stored username
+  const { getProfile } = await import('../database/db.js');
+  function makePlayerKey(participant) {
+    const profile = getProfile(participant.user_id);
+    const ign = (profile?.game_username || '').trim() || participant.username;
+    const discordName = participant.username || `User ${participant.user_id}`;
+    return `${participant.user_id}§${discordName}§${ign}`;
+  }
+
   clearTournamentMatches(eventId);
   const shuffled = [...accepted].sort(() => 0.5 - Math.random());
   const format = event.tournament_format || '1v1';
   let matchNum = 1;
 
+  const BYE = 'BYE§BYE§BYE (Auto-Advance)';
+
   if (format === '1v1') {
     for (let i = 0; i < shuffled.length; i += 2) {
-      const p1 = shuffled[i].username;
-      const p2 = shuffled[i + 1] ? shuffled[i + 1].username : null;
+      const p1 = makePlayerKey(shuffled[i]);
+      const p2 = shuffled[i + 1] ? makePlayerKey(shuffled[i + 1]) : null;
 
       if (!p2) {
         createTournamentMatch({
@@ -973,7 +985,7 @@ export async function generateInitialTournamentMatches(client, eventId) {
           event_id: eventId,
           match_number: matchNum,
           round: 1,
-          player_ids: [p1, 'BYE (Auto-Advance)'],
+          player_ids: [p1, BYE],
           winner_id: p1,
           status: 'completed',
           declared_by: 'System (BYE)'
@@ -992,7 +1004,7 @@ export async function generateInitialTournamentMatches(client, eventId) {
     }
   } else if (format === '1v1v1') {
     for (let i = 0; i < shuffled.length; i += 3) {
-      const group = shuffled.slice(i, i + 3).map(p => p.username);
+      const group = shuffled.slice(i, i + 3).map(makePlayerKey);
       createTournamentMatch({
         id: `match_${eventId}_1_${matchNum}`,
         event_id: eventId,
@@ -1005,8 +1017,8 @@ export async function generateInitialTournamentMatches(client, eventId) {
     }
   } else if (format === '3v3') {
     for (let i = 0; i < shuffled.length; i += 6) {
-      const teamA = shuffled.slice(i, i + 3).map(p => p.username).join(' & ');
-      const teamB = shuffled.slice(i + 3, i + 6).map(p => p.username).join(' & ');
+      const teamA = shuffled.slice(i, i + 3).map(makePlayerKey).join('|');
+      const teamB = shuffled.slice(i + 3, i + 6).map(makePlayerKey).join('|');
 
       if (!teamB) {
         createTournamentMatch({
@@ -1014,7 +1026,7 @@ export async function generateInitialTournamentMatches(client, eventId) {
           event_id: eventId,
           match_number: matchNum,
           round: 1,
-          player_ids: [teamA, 'BYE (Auto-Advance)'],
+          player_ids: [teamA, BYE],
           winner_id: teamA,
           status: 'completed',
           declared_by: 'System (BYE)'

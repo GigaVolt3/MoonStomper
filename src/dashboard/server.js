@@ -5079,6 +5079,7 @@ a:hover{background:#2ea043}
   app.get('/api/tournament/:eventId', optionalAuth, async (req, res) => {
     try {
       const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches } = await import('../database/eventsDb.js');
+      const { getProfile } = await import('../database/db.js');
       const event = getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -5092,8 +5093,44 @@ a:hover{background:#2ea043}
       const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
       const canManage = Boolean(isHost || isJudge || isAdmin);
 
+      // Helper: parse compound player key "userId§discordName§IGN"
+      // Legacy keys (no §) are returned as-is for backwards compat
+      function parsePlayerKey(key) {
+        if (!key) return { key, userId: null, discordName: key, ign: key, isBye: false, label: key };
+        if (key.startsWith('BYE')) return { key, userId: null, discordName: 'BYE', ign: 'BYE', isBye: true, label: 'BYE (Auto-Advance)' };
+        const parts = key.split('§');
+        if (parts.length === 3) {
+          const [uid, discord, ign] = parts;
+          const label = ign && ign !== discord ? `${ign} (${discord})` : discord;
+          return { key, userId: uid, discordName: discord, ign, isBye: false, label };
+        }
+        // Legacy plain username
+        return { key, userId: null, discordName: key, ign: key, isBye: false, label: key };
+      }
+
+      // Enrich participants with IGN
+      const enrichedParticipants = participants.map(p => {
+        const profile = getProfile(p.user_id);
+        const ign = (profile?.game_username || '').trim() || p.username;
+        return {
+          user_id: p.user_id,
+          username: p.username,
+          ign,
+          display: ign !== p.username ? `${ign} (${p.username})` : p.username,
+          status: p.status,
+          check_in_time: p.check_in_time
+        };
+      });
+
+      // Enrich matches: parse player_ids into structured objects
+      const enrichedMatches = matches.map(m => ({
+        ...m,
+        players: (m.player_ids || []).map(parsePlayerKey),
+        winner: m.winner_id ? parsePlayerKey(m.winner_id) : null
+      }));
+
       res.json({
-        canManage: canManage,
+        canManage,
         event: {
           id: event.id,
           title: event.title,
@@ -5108,14 +5145,9 @@ a:hover{background:#2ea043}
           podium: event.podium || {},
           winners: event.winners || []
         },
-        participants: participants.map(p => ({
-          user_id: p.user_id,
-          username: p.username,
-          status: p.status,
-          check_in_time: p.check_in_time
-        })),
-        judges: judges,
-        matches: matches
+        participants: enrichedParticipants,
+        judges,
+        matches: enrichedMatches
       });
     } catch (err) {
       console.error('Error fetching tournament API:', err);

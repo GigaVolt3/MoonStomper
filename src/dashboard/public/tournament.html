@@ -647,10 +647,12 @@
 
         ms.forEach((m, mIdx) => {
           const isDone = m.status === 'completed';
-          const isBye = m.player_ids && m.player_ids.some(p => String(p).includes('BYE'));
+          const isCancelled = m.status === 'cancelled';
+          const isBye = m.players ? m.players.some(p => p.isBye) : (m.player_ids || []).some(p => String(p).includes('BYE'));
 
-          let statusText = isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress');
-          let statusCls  = isDone ? 'done' : (isBye ? 'bye' : 'progress');
+          let statusText = isCancelled ? 'No Contest' : (isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress'));
+          let statusCls  = isCancelled ? 'loser-slot' : (isDone ? 'done' : (isBye ? 'bye' : 'progress'));
+          statusCls = isCancelled ? 'progress' : statusCls; // use warning-ish style
 
           // Top spacing for bracket centering (each match in round R maps to 2 in round R-1)
           const spacerPx = rIdx > 0 ? (mIdx === 0 ? (CARD_HEIGHT + GAP) / 2 : (CARD_HEIGHT + GAP)) : 0;
@@ -666,18 +668,20 @@
             </div>
           `;
 
-          // Players
+          // Players — use structured m.players[] if available, fallback to raw player_ids
           html += `<div class="match-players">`;
-          const players = m.player_ids || [];
-          players.forEach((pid, pidx) => {
-            const isWinner   = m.winner_id && String(m.winner_id) === String(pid);
-            const isByeSlot  = String(pid).includes('BYE');
-            const isLoser    = isDone && m.winner_id && !isWinner && !isByeSlot;
+          const players = m.players || (m.player_ids || []).map(k => ({ key: k, label: k, isBye: String(k).includes('BYE') }));
+          players.forEach((p, pidx) => {
+            const isWinner  = m.winner && m.winner.key && p.key === m.winner.key;
+            const isByeSlot = p.isBye;
+            const isCancelled = m.status === 'cancelled';
+            const isLoser   = (isDone || isCancelled) && m.winner && !isWinner && !isByeSlot;
 
             let slotCls = '';
             let tagHtml = '';
 
-            if (isWinner)      { slotCls = 'winner-slot'; tagHtml = `<span class="player-tag tag-winner">🏆 Winner</span>`; }
+            if (isCancelled)   { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ No Contest</span>`; }
+            else if (isWinner) { slotCls = 'winner-slot'; tagHtml = `<span class="player-tag tag-winner">🏆 Winner</span>`; }
             else if (isByeSlot){ slotCls = 'bye-slot';    tagHtml = `<span class="player-tag tag-bye">BYE</span>`; }
             else if (isLoser)  { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ Out</span>`; }
 
@@ -686,17 +690,17 @@
             }
             html += `
               <div class="player-slot ${slotCls}">
-                <span class="player-name">${esc(pid)}</span>
+                <span class="player-name">${esc(p.label)}</span>
                 ${tagHtml}
               </div>
             `;
           });
-          html += `</div>`; // .match-players
+          html += `</div>`; 
 
-          // Declare winner control (only if can manage and not done and not a bye match)
-          if (canManageTournament && !isDone && !isBye && players.filter(p => !String(p).includes('BYE')).length > 0) {
-            const opts = players.filter(p => !String(p).includes('BYE'))
-              .map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+          // Declare winner control (only if can manage and not done and not a bye/cancelled match)
+          const realPlayers = players.filter(p => !p.isBye);
+          if (canManageTournament && !isDone && m.status !== 'cancelled' && !isBye && realPlayers.length > 0) {
+            const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
             html += `
               <div class="declare-winner-row">
                 <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
@@ -761,7 +765,7 @@
         el.innerHTML = '<div style="color:var(--text-muted);">No competitors registered yet.</div>';
         return;
       }
-      el.innerHTML = accepted.map(p => `<span class="pill">⚔️ ${esc(p.username)}</span>`).join('');
+      el.innerHTML = accepted.map(p => `<span class="pill" title="Discord: ${esc(p.username)}">⚔️ ${esc(p.display || p.username)}</span>`).join('');
     }
 
     // ── Event listeners ───────────────────────────────────────
