@@ -53,7 +53,7 @@ const __dirname = path.dirname(__filename);
 
 // Env settings
 // Respect Pterodactyl/Wispbyte SERVER_PORT environment variable first to pass panel health checks
-const PORT = process.env.PORT || process.env.SERVER_PORT || process.env.DASHBOARD_PORT || 9303;
+const PORT = parseInt(process.env.SERVER_PORT || process.env.PORT || process.env.DASHBOARD_PORT || '9303', 10);
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   logger.error('[Security] JWT_SECRET is not set in environment. Dashboard authentication will be insecure. Set JWT_SECRET in your .env file.');
@@ -168,8 +168,12 @@ function computeUserRole(userId, guildsData) {
   return { role: 'user', managedGuilds: [] };
 }
 
+let isServerStarted = false;
+
 export function startDashboardServer(clientInstanceParam) {
-  clientInstance = clientInstanceParam;
+  if (clientInstanceParam) clientInstance = clientInstanceParam;
+  if (isServerStarted) return;
+  isServerStarted = true;
 
   // Set up middleware from extracted module
   const { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, requireWikiRole, WIKI_ROLES } = createAuthMiddleware({

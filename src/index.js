@@ -55,6 +55,15 @@ scheduler.addPhase('Core', [
   // Register memory pressure callbacks with resource manager
   () => registerMemoryCacheManager(),
   () => registerProfileCacheManager(),
+  // Start Web Server immediately on container launch to satisfy Cloudflare health-checks
+  async () => {
+    try {
+      const { startDashboardServer } = await import('./dashboard/server.js');
+      startDashboardServer();
+    } catch (err) {
+      console.error('[Dashboard] Early startup warning:', err.message);
+    }
+  },
 ], { concurrency: 2, delay: 0 });
 
 // ── Phase 1b: Game DB (parallel with core) ──────────────────────────────
