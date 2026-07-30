@@ -4425,6 +4425,8 @@ a:hover{background:#2ea043}
 
   app.post('/api/user-events/:eventId/register', requireAuth, async (req, res) => {
     try {
+      const { eventId } = req.params;
+      const userId = req.user.userId;
       const { getEvent, getParticipants, upsertParticipant, saveFormResponse } = await import('../database/eventsDb.js');
       const { getEventRoles } = await import('../database/eventRolesDb.js');
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
