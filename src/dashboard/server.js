@@ -5080,7 +5080,14 @@ a:hover{background:#2ea043}
       const judges = getTournamentJudges(req.params.eventId);
       const matches = getTournamentMatches(req.params.eventId);
 
+      const userId = req.user ? req.user.userId : null;
+      const isHost = userId && userId === event.leader_id;
+      const isJudge = userId && judges.includes(userId);
+      const isAdmin = userId && (req.user.isAdmin || userId === process.env.OWNER_ID);
+      const canManage = Boolean(isHost || isJudge || isAdmin);
+
       res.json({
+        canManage: canManage,
         event: {
           id: event.id,
           title: event.title,
@@ -5112,6 +5119,20 @@ a:hover{background:#2ea043}
 
   app.post('/api/tournament/:eventId/generate-matches', async (req, res) => {
     try {
+      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost = userId && userId === event.leader_id;
+      const isJudge = userId && judges.includes(userId);
+      const isAdmin = userId && (req.user.isAdmin || userId === process.env.OWNER_ID);
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, or Server Admins can manage matches.' });
+      }
+
       const { generateInitialTournamentMatches } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
       const result = await generateInitialTournamentMatches(botClient, req.params.eventId);
@@ -5127,6 +5148,20 @@ a:hover{background:#2ea043}
     try {
       const { matchId, winnerId } = req.body || {};
       if (!matchId || !winnerId) return res.status(400).json({ error: 'matchId and winnerId required' });
+
+      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost = userId && userId === event.leader_id;
+      const isJudge = userId && judges.includes(userId);
+      const isAdmin = userId && (req.user.isAdmin || userId === process.env.OWNER_ID);
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, or Server Admins can declare match winners.' });
+      }
 
       const { setAndAdvanceMatchWinner } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;

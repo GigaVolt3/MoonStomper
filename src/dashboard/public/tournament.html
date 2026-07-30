@@ -288,11 +288,20 @@
   <script>
     const eventId = window.location.pathname.split('/').pop();
 
+    let canManageTournament = false;
+
     async function loadTournamentData() {
       try {
         const res = await fetch(`/api/tournament/${eventId}`);
         if (!res.ok) throw new Error('Failed to fetch tournament data');
         const data = await res.json();
+        canManageTournament = Boolean(data.canManage);
+
+        const genBtn = document.getElementById('btn-generate-matches-web');
+        if (genBtn) {
+          genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
+        }
+
         renderHeader(data.event);
         renderPodium(data.event.podium);
         renderMatches(data.matches);
@@ -472,7 +481,7 @@
           }).join('');
 
           let declareWinnerHtml = '';
-          if (!isDone && m.player_ids.length > 0) {
+          if (canManageTournament && !isDone && m.player_ids.length > 0) {
             const options = m.player_ids.filter(p => !p.includes('BYE')).map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
             declareWinnerHtml = `
               <div style="margin-top:12px; display:flex; gap:8px; align-items:center;">
