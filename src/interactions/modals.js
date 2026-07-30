@@ -195,7 +195,7 @@ async function handleGameUsernameModal(interaction) {
 export async function handleModal(interaction) {
   const customId = interaction.customId;
 
-  if (customId.startsWith('event_modal_')) {
+  if (customId.startsWith('event_modal_') || customId.startsWith('event_ign_modal_')) {
     const { handleEventModal } = await import('./eventsInteraction.js');
     return handleEventModal(interaction);
   }

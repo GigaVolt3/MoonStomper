@@ -807,7 +807,32 @@ export function initializeMemorySchemas() {
       dm_15min_sent INTEGER DEFAULT 0,
       announcement_9hr_sent INTEGER DEFAULT 0,
       temp_text_channel_id TEXT,
-      temp_voice_channel_id TEXT
+      temp_voice_channel_id TEXT,
+      event_type TEXT DEFAULT 'standard',
+      reward TEXT,
+      winner_count INTEGER DEFAULT 1,
+      tournament_format TEXT DEFAULT '1v1',
+      winners_json TEXT DEFAULT '[]'
+    );
+
+    CREATE TABLE IF NOT EXISTS tournament_judges (
+      event_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      assigned_by TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (event_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS tournament_matches (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      match_number INTEGER NOT NULL,
+      round INTEGER DEFAULT 1,
+      player_ids_json TEXT NOT NULL,
+      winner_id TEXT,
+      status TEXT DEFAULT 'pending',
+      declared_by TEXT,
+      created_at INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS event_participants (
@@ -977,6 +1002,12 @@ export function initializeMemorySchemas() {
     { table: "events", col: "announcement_9hr_sent", sql: "ALTER TABLE events ADD COLUMN announcement_9hr_sent INTEGER DEFAULT 0" },
     { table: "events", col: "temp_text_channel_id", sql: "ALTER TABLE events ADD COLUMN temp_text_channel_id TEXT" },
     { table: "events", col: "temp_voice_channel_id", sql: "ALTER TABLE events ADD COLUMN temp_voice_channel_id TEXT" },
+    { table: "events", col: "event_type", sql: "ALTER TABLE events ADD COLUMN event_type TEXT DEFAULT 'standard'" },
+    { table: "events", col: "reward", sql: "ALTER TABLE events ADD COLUMN reward TEXT" },
+    { table: "events", col: "winner_count", sql: "ALTER TABLE events ADD COLUMN winner_count INTEGER DEFAULT 1" },
+    { table: "events", col: "tournament_format", sql: "ALTER TABLE events ADD COLUMN tournament_format TEXT DEFAULT '1v1'" },
+    { table: "events", col: "winners_json", sql: "ALTER TABLE events ADD COLUMN winners_json TEXT DEFAULT '[]'" },
+    { table: "events", col: "podium_json", sql: "ALTER TABLE events ADD COLUMN podium_json TEXT DEFAULT '{}'" },
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
     { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },

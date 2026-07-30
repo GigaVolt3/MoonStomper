@@ -18,6 +18,8 @@ import * as wikiCmd from './commands/wiki.js';
 import * as myStatsCmd from './commands/mystats.js';
 import * as memoriesCmd from './commands/memories.js';
 import * as eventCmd from './commands/event.js';
+import * as giveawayCmd from './commands/giveaway.js';
+import * as tournamentCmd from './commands/tournament.js';
 
 import { startHourlyLogger } from './utils/hourlyLogger.js';
 import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline, syncMemberProfileInAllGuilds } from './utils/activeMemberSync.js';
@@ -89,6 +91,8 @@ client.commands.set(wikiCmd.data.name, wikiCmd);
 client.commands.set(myStatsCmd.data.name, myStatsCmd);
 client.commands.set(memoriesCmd.data.name, memoriesCmd);
 client.commands.set(eventCmd.data.name, eventCmd);
+client.commands.set(giveawayCmd.data.name, giveawayCmd);
+client.commands.set(tournamentCmd.data.name, tournamentCmd);
 
 // Register event modules
 client.on('messageCreate', async (message) => {

@@ -412,6 +412,41 @@ async function openEventEditorModal(guildId, eventId) {
           <label style="font-weight:600; display:block; margin-bottom:4px;">Description</label>
           <textarea class="input" id="evt-desc" rows="3" placeholder="Provide details, rules, or instructions..." style="width:100%; padding:8px 12px; border-radius:6px;">${escapeHtml(event.description || '')}</textarea>
         </div>
+        <div style="grid-column:1 / -1;">
+          <label style="font-weight:600; display:block; margin-bottom:4px;">Event Type *</label>
+          <select class="input" id="evt-type" style="width:100%; padding:8px 12px; border-radius:6px;">
+            <option value="standard" ${event.event_type === 'standard' || !event.event_type ? 'selected' : ''}>📅 Standard Guild Event</option>
+            <option value="giveaway" ${event.event_type === 'giveaway' ? 'selected' : ''}>🎉 Giveaway (Random Winner)</option>
+            <option value="tournament" ${event.event_type === 'tournament' ? 'selected' : ''}>⚔️ Tournament (PvP Matchmaking)</option>
+          </select>
+        </div>
+
+        <div id="evt-type-options-container" style="grid-column:1 / -1; display:${event.event_type && event.event_type !== 'standard' ? 'block' : 'none'}; background:rgba(231,76,60,0.06); border:1px solid rgba(231,76,60,0.25); border-radius:8px; padding:14px;">
+          <div id="evt-giveaway-options" style="display:${event.event_type === 'giveaway' ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:16px;">
+            <div>
+              <label style="font-weight:600; display:block; margin-bottom:4px;">🎁 Prize / Reward</label>
+              <input type="text" class="input" id="evt-giveaway-reward" value="${escapeHtml(event.reward || '')}" placeholder="e.g. 500 Gold / Discord Nitro / Special Title" style="width:100%; padding:8px 12px; border-radius:6px;">
+            </div>
+            <div>
+              <label style="font-weight:600; display:block; margin-bottom:4px;">🏆 Number of Winners</label>
+              <input type="number" class="input" id="evt-giveaway-winners" value="${event.winner_count || 1}" min="1" style="width:100%; padding:8px 12px; border-radius:6px;">
+            </div>
+          </div>
+          <div id="evt-tournament-options" style="display:${event.event_type === 'tournament' ? 'grid' : 'none'}; grid-template-columns:1fr 1fr; gap:16px;">
+            <div>
+              <label style="font-weight:600; display:block; margin-bottom:4px;">🎮 Tournament Format (PvP)</label>
+              <select class="input" id="evt-tournament-format" style="width:100%; padding:8px 12px; border-radius:6px;">
+                <option value="1v1" ${event.tournament_format === '1v1' || !event.tournament_format ? 'selected' : ''}>1v1 (Duel / Pairs)</option>
+                <option value="1v1v1" ${event.tournament_format === '1v1v1' ? 'selected' : ''}>1v1v1 (3-way Free-For-All)</option>
+                <option value="3v3" ${event.tournament_format === '3v3' ? 'selected' : ''}>3v3 (Teams of 3)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-weight:600; display:block; margin-bottom:4px;">🏆 Championship Reward</label>
+              <input type="text" class="input" id="evt-tournament-reward" value="${escapeHtml(event.reward || '')}" placeholder="e.g. Champion Trophy + 2,000 Gold" style="width:100%; padding:8px 12px; border-radius:6px;">
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- ── Template Section ────────────────────────────────────── -->
@@ -646,6 +681,28 @@ async function openEventEditorModal(guildId, eventId) {
     });
   });
 
+  const evtTypeSel = modal.querySelector('#evt-type');
+  const typeOptsWrapper = modal.querySelector('#evt-type-options-container');
+  const giveawayOpts = modal.querySelector('#evt-giveaway-options');
+  const tournamentOpts = modal.querySelector('#evt-tournament-options');
+
+  evtTypeSel.addEventListener('change', (e) => {
+    const val = e.target.value;
+    if (val === 'standard') {
+      typeOptsWrapper.style.display = 'none';
+      giveawayOpts.style.display = 'none';
+      tournamentOpts.style.display = 'none';
+    } else if (val === 'giveaway') {
+      typeOptsWrapper.style.display = 'block';
+      giveawayOpts.style.display = 'grid';
+      tournamentOpts.style.display = 'none';
+    } else if (val === 'tournament') {
+      typeOptsWrapper.style.display = 'block';
+      giveawayOpts.style.display = 'none';
+      tournamentOpts.style.display = 'grid';
+    }
+  });
+
   // ── Template selector: when a template is chosen, auto-load its roles ──
   modal.querySelector('#evt-template').addEventListener('change', (e) => {
     const tplId = e.target.value;
@@ -810,6 +867,10 @@ async function openEventEditorModal(guildId, eventId) {
       const payload = {
         title: modal.querySelector('#evt-title').value.trim(),
         description: modal.querySelector('#evt-desc').value.trim(),
+        event_type: evtTypeSel.value,
+        reward: evtTypeSel.value === 'giveaway' ? modal.querySelector('#evt-giveaway-reward').value.trim() : (evtTypeSel.value === 'tournament' ? modal.querySelector('#evt-tournament-reward').value.trim() : null),
+        winner_count: evtTypeSel.value === 'giveaway' ? (parseInt(modal.querySelector('#evt-giveaway-winners').value, 10) || 1) : 1,
+        tournament_format: evtTypeSel.value === 'tournament' ? modal.querySelector('#evt-tournament-format').value : '1v1',
         start_time: startTimeISO,
         end_time: endTimeISO,
         channel_id: modal.querySelector('#evt-channel').value,

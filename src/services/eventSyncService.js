@@ -31,6 +31,99 @@ export async function buildEventEmbed(eventId, guild = null) {
   const customFields = getCustomFields(eventId);
   const eventRoles = getEventRoles(eventId);
 
+  if (event.event_type === 'giveaway') {
+    const embed = new EmbedBuilder()
+      .setTitle(`🎉 Giveaway: ${event.title}`)
+      .setDescription(event.description || '*No description provided.*')
+      .setColor(event.embed_color || '#F1C40F')
+      .setFooter({ text: `Giveaway ID: ${eventId}` });
+
+    if (event.banner_url && event.banner_url.startsWith('http')) {
+      embed.setImage(event.banner_url);
+    }
+
+    embed.addFields(
+      { name: '🎁 Reward', value: event.reward || '*To be announced*', inline: true },
+      { name: '👑 Host', value: `<@${event.leader_id}>`, inline: true },
+      { name: '🏆 Max Winners', value: `${event.winner_count || 1}`, inline: true }
+    );
+
+    const accepted = participants.filter(p => p.status === 'accepted');
+    embed.addFields({
+      name: `🎟️ Registered Entries (${accepted.length})`,
+      value: accepted.length > 0 ? accepted.map(p => `• ${p.username}`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No entries yet. Click Enter Giveaway below!*',
+      inline: false
+    });
+
+    if (event.winners && event.winners.length > 0) {
+      embed.addFields({
+        name: '🎊 Winner(s)',
+        value: event.winners.map(w => `🏆 **${w.username || w}**`).join('\n'),
+        inline: false
+      });
+    }
+
+    return embed;
+  }
+
+  if (event.event_type === 'tournament') {
+    const embed = new EmbedBuilder()
+      .setTitle(`⚔️ Tournament (${event.tournament_format || '1v1'}): ${event.title}`)
+      .setDescription(event.description || '*No description provided.*')
+      .setColor(event.embed_color || '#E74C3C')
+      .setFooter({ text: `Tournament ID: ${eventId}` });
+
+    if (event.banner_url && event.banner_url.startsWith('http')) {
+      embed.setImage(event.banner_url);
+    }
+
+    const { getTournamentJudges, getTournamentMatches } = await import('../database/eventsDb.js');
+    const judges = getTournamentJudges(eventId);
+    const matches = getTournamentMatches(eventId);
+
+    const judgesStr = judges.length > 0 ? judges.map(j => `<@${j}>`).join(', ') : '*None assigned yet*';
+
+    embed.addFields(
+      { name: '🎁 Reward', value: event.reward || '*Championship Prize*', inline: true },
+      { name: '👑 Host', value: `<@${event.leader_id}>`, inline: true },
+      { name: '🎮 Format', value: `\`${event.tournament_format || '1v1'}\``, inline: true },
+      { name: '⚖️ Judges', value: judgesStr, inline: false }
+    );
+
+    const accepted = participants.filter(p => p.status === 'accepted');
+    embed.addFields({
+      name: `👥 Registered Players/Teams (${accepted.length})`,
+      value: accepted.length > 0 ? accepted.map(p => `⚔️ ${p.username}`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No players registered yet. Click Register below!*',
+      inline: false
+    });
+
+    if (matches.length > 0) {
+      let matchText = '';
+      for (const m of matches) {
+        const vsStr = m.player_ids.join(' vs ');
+        const winnerStr = m.winner_id ? ` 🏆 **Winner: ${m.winner_id}**` : ' *(In progress)*';
+        matchText += `**Match #${m.match_number}:** ${vsStr}${winnerStr}\n`;
+      }
+      embed.addFields({
+        name: '⚔️ Match Bracket',
+        value: matchText.slice(0, 1024) || '*No matches generated yet.*',
+        inline: false
+      });
+    }
+
+    if (event.podium && Object.keys(event.podium).length > 0) {
+      let podiumStr = '';
+      if (event.podium['1st']) podiumStr += `🥇 **1st Place:** **${event.podium['1st']}**\n`;
+      if (event.podium['2nd']) podiumStr += `🥈 **2nd Place:** **${event.podium['2nd']}**\n`;
+      if (event.podium['3rd']) podiumStr += `🥉 **3rd Place:** **${event.podium['3rd']}**\n`;
+      if (podiumStr) {
+        embed.addFields({ name: '🏆 Final Podium Standings', value: podiumStr, inline: false });
+      }
+    }
+
+    return embed;
+  }
+
   const embed = new EmbedBuilder()
     .setTitle(event.title)
     .setDescription(event.description || '*No description provided.*')
@@ -123,7 +216,7 @@ export async function buildEventEmbed(eventId, guild = null) {
       const slotStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
       const fieldName = `${emojiStr} ${role.name} (${slotStr})`;
       const fieldValue = roleParticipants.length > 0
-        ? roleParticipants.map(p => `✅ ${p.username}${p.check_in_time ? ' 📍' : ''}`).join('\n')
+        ? roleParticipants.map(p => `✅ ${p.username}`).join('\n')
         : '*No one registered yet*';
       embed.addFields({ name: fieldName, value: fieldValue.slice(0, 1024), inline: true });
     }
@@ -142,7 +235,7 @@ export async function buildEventEmbed(eventId, guild = null) {
       }
     }
   } else {
-    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${p.username}${p.check_in_time ? ' (Checked-in)' : ''}`).join('\n') : '*None*';
+    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${p.username}`).join('\n') : '*None*';
     embed.addFields({ name: `Accepted (${accepted.length})`, value: acceptedStr, inline: true });
   }
 
@@ -177,6 +270,34 @@ export async function buildEventComponents(eventId, guild) {
   const now = Date.now();
   const isPaused = event.status === 'paused';
   const isClosed = isPaused || !!((event.reg_close_time && now > event.reg_close_time) || (event.reg_open_time && now < event.reg_open_time));
+
+  if (event.event_type === 'giveaway') {
+    const row1 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Enter Giveaway').setStyle(ButtonStyle.Success).setEmoji('🎉').setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Giveaway').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_giveaway_draw_${eventId}`).setLabel('Pick Winners').setStyle(ButtonStyle.Primary).setEmoji('🎲')
+    );
+    return [row1];
+  }
+
+  if (event.event_type === 'tournament') {
+    const dashboardUrl = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
+    const tournamentPageUrl = `${dashboardUrl}/tournament/${eventId}`;
+
+    const row1 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register Tournament').setStyle(ButtonStyle.Success).setEmoji('⚔️').setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Tournament').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed),
+      new ButtonBuilder().setLabel('Match History / Bracket').setStyle(ButtonStyle.Link).setURL(tournamentPageUrl).setEmoji('📋')
+    );
+    const row2 = new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`event_tournament_matchmake_${eventId}`).setLabel('Generate Matches').setStyle(ButtonStyle.Primary).setEmoji('🔀'),
+      new ButtonBuilder().setCustomId(`event_tournament_judge_${eventId}`).setLabel('Assign Judge').setStyle(ButtonStyle.Secondary).setEmoji('⚖️'),
+      new ButtonBuilder().setCustomId(`event_tournament_declare_${eventId}`).setLabel('Declare Match Winner').setStyle(ButtonStyle.Success).setEmoji('🏆'),
+      new ButtonBuilder().setCustomId(`event_tournament_podium_${eventId}`).setLabel('Set Podium (1st/2nd/3rd)').setStyle(ButtonStyle.Secondary).setEmoji('🥇')
+    );
+    return [row1, row2];
+  }
+
   const eventRoles = getEventRoles(eventId);
   const customFields = getCustomFields(eventId);
 
@@ -259,17 +380,6 @@ export async function buildEventComponents(eventId, guild) {
         .setStyle(ButtonStyle.Primary)
         .setEmoji('📝')
         .setDisabled(isClosed)
-    );
-  }
-
-  // NO Check-In button if there are custom roles!
-  if (!hasCustomRoles) {
-    row2Components.push(
-      new ButtonBuilder()
-        .setCustomId(`event_checkin_${eventId}`)
-        .setLabel('Check-In')
-        .setStyle(ButtonStyle.Success)
-        .setEmoji('📍')
     );
   }
 
@@ -522,7 +632,9 @@ export async function processRecurringEvents(client) {
           start_time: nextStartMs,
           timestamp: nextStartMs,
           end_time: nextEndMs,
-          status: 'published'
+          status: 'published',
+          dm_15min_sent: 0,
+          announcement_9hr_sent: 0
         });
 
         const clientInstance = client || getClientInstance();
@@ -530,7 +642,7 @@ export async function processRecurringEvents(client) {
         await syncEventDiscordEmbed(clientInstance, ev.id);
 
         // Trigger channel ping (@everyone if configured) & DMs to 2-week past participants
-        const updatedEv = { ...ev, start_time: nextStartMs, timestamp: nextStartMs, end_time: nextEndMs };
+        const updatedEv = { ...ev, start_time: nextStartMs, timestamp: nextStartMs, end_time: nextEndMs, dm_15min_sent: 0, announcement_9hr_sent: 0 };
         await sendRecurringEventNotifications(clientInstance, updatedEv);
       }
     }
@@ -548,7 +660,6 @@ async function sendPreEventDMs(client) {
     const allEvents = getEvents();
     const now = Date.now();
     const window15Min = 15 * 60 * 1000; // 15 minutes in ms
-    const buffer = 60 * 1000; // ±1 min buffer
 
     for (const ev of allEvents) {
       if (ev.status !== 'published') continue;
@@ -557,8 +668,8 @@ async function sendPreEventDMs(client) {
       const startTime = ev.start_time || ev.timestamp;
       const timeUntilStart = startTime - now;
 
-      // Within the 15-min window (14–16 min before start)
-      if (timeUntilStart > (window15Min - buffer) && timeUntilStart < (window15Min + buffer)) {
+      // Within 15 minutes prior to start (up to 5 mins past start)
+      if (timeUntilStart <= window15Min && timeUntilStart > -300000) {
         const participants = getParticipants(ev.id);
         const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
         const DASHBOARD_URL = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
@@ -574,7 +685,7 @@ async function sendPreEventDMs(client) {
             if (discordUser) {
               await discordUser.send({
                 embeds: [new EmbedBuilder()
-                  .setTitle(`⏰ Event Starting in 15 Minutes!`)
+                  .setTitle(`⏰ Event Starting Soon!`)
                   .setDescription(`**${ev.title}** is starting soon!\n\n📅 **Starts:** <t:${startSec}:F> (<t:${startSec}:R>)\n\n👉 [View Roster & Event Details](${rosterUrl})`)
                   .setColor('#F39C12')
                   .setFooter({ text: `Event ID: ${ev.id}` })
@@ -602,7 +713,6 @@ async function sendEventDayAnnouncements(client) {
     const allEvents = getEvents();
     const now = Date.now();
     const window9Hr = 9 * 60 * 60 * 1000;
-    const buffer = 60 * 1000; // ±1 min buffer
 
     for (const ev of allEvents) {
       if (ev.status !== 'published') continue;
@@ -611,7 +721,8 @@ async function sendEventDayAnnouncements(client) {
       const startTime = ev.start_time || ev.timestamp;
       const timeUntilStart = startTime - now;
 
-      if (timeUntilStart > (window9Hr - buffer) && timeUntilStart < (window9Hr + buffer)) {
+      // Within 9 hours of event start (and hasn't started yet)
+      if (timeUntilStart <= window9Hr && timeUntilStart > 0) {
         // Determine which channel to post in
         let channelId = ev.channel_id; // fallback: event's announcement channel
         try {
@@ -667,8 +778,8 @@ async function createEventChannels(client) {
 
       const startTime = ev.start_time || ev.timestamp;
       const timeUntilStart = startTime - now;
-      // Only act within the 1-min window at event start
-      if (timeUntilStart > 60000 || timeUntilStart < -60000) continue;
+      // Only act within 15 minutes after event start
+      if (timeUntilStart > 60000 || timeUntilStart < -900000) continue;
 
       let cfg;
       try {
@@ -765,6 +876,51 @@ async function cleanupEventChannels(client) {
 }
 
 /**
+ * Executes a single event scheduler tick logic.
+ */
+export async function runEventSchedulerTick(client) {
+  try {
+    const { getPendingReminders, markReminderSent } = await import('../database/eventsDb.js');
+    const pending = getPendingReminders();
+
+    for (const rem of pending) {
+      const event = getEvent(rem.event_id);
+      if (event && event.channel_id) {
+        const clientInstance = client || getClientInstance();
+        if (clientInstance && !clientInstance.isDummy) {
+          const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
+          if (channel) {
+            const roleMention = rem.target_role_id ? `<@&${rem.target_role_id}> ` : '';
+            await channel.send({
+              content: `⏰ **Event Reminder:** ${roleMention}**${event.title}** is starting soon! (${formatUtcTime(event.start_time || event.timestamp)})`
+            }).catch(() => null);
+          }
+        }
+      }
+      markReminderSent(rem.id);
+    }
+
+    // Check & auto-advance recurring events
+    await processRecurringEvents(client);
+
+    // 15-min pre-event DMs to registered participants
+    await sendPreEventDMs(client);
+
+    // 9-hour @everyone event day announcement
+    await sendEventDayAnnouncements(client);
+
+    // Create temp channels at event start
+    await createEventChannels(client);
+
+    // Cleanup temp channels after event ends
+    await cleanupEventChannels(client);
+
+  } catch (e) {
+    console.warn('[EventScheduler] Error processing event scheduler tick:', e.message);
+  }
+}
+
+/**
  * Background scheduler ticker for processing pending reminders & auto-closing registrations.
  */
 let eventSchedulerInterval = null;
@@ -772,46 +928,11 @@ let eventSchedulerInterval = null;
 export function startEventScheduler(client) {
   if (eventSchedulerInterval) return;
 
-  eventSchedulerInterval = setInterval(async () => {
-    try {
-      const { getPendingReminders, markReminderSent } = await import('../database/eventsDb.js');
-      const pending = getPendingReminders();
+  // Immediate sweep on startup/restart
+  runEventSchedulerTick(client).catch(err => console.warn('[EventScheduler] Initial sweep error:', err.message));
 
-      for (const rem of pending) {
-        const event = getEvent(rem.event_id);
-        if (event && event.channel_id) {
-          const clientInstance = client || getClientInstance();
-          if (clientInstance && !clientInstance.isDummy) {
-            const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
-            if (channel) {
-              const roleMention = rem.target_role_id ? `<@&${rem.target_role_id}> ` : '';
-              await channel.send({
-                content: `⏰ **Event Reminder:** ${roleMention}**${event.title}** is starting soon! (${formatUtcTime(event.start_time || event.timestamp)})`
-              }).catch(() => null);
-            }
-          }
-        }
-        markReminderSent(rem.id);
-      }
-
-      // Check & auto-advance recurring events
-      await processRecurringEvents(client);
-
-      // 15-min pre-event DMs to registered participants
-      await sendPreEventDMs(client);
-
-      // 9-hour @everyone event day announcement
-      await sendEventDayAnnouncements(client);
-
-      // Create temp channels at event start
-      await createEventChannels(client);
-
-      // Cleanup temp channels after event ends
-      await cleanupEventChannels(client);
-
-    } catch (e) {
-      console.warn('[EventScheduler] Error processing event scheduler tick:', e.message);
-    }
+  eventSchedulerInterval = setInterval(() => {
+    runEventSchedulerTick(client).catch(err => console.warn('[EventScheduler] Interval tick error:', err.message));
   }, 60000);
 
   console.log('⏰ [EventScheduler] Event reminder & lifecycle scheduler started.');

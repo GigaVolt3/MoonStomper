@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tournament Bracket & Match History | MoonStomper</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0f1015;
+      --bg-surface: #181a20;
+      --bg-card: #20242c;
+      --primary: #e74c3c;
+      --primary-hover: #c0392b;
+      --accent-gold: #f1c40f;
+      --accent-silver: #bdc3c7;
+      --accent-bronze: #e67e22;
+      --text-main: #f5f6fa;
+      --text-muted: #8c9b9e;
+      --border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      min-height: 100vh;
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .container {
+      max-width: 1000px;
+      width: 100%;
+    }
+
+    header {
+      background: linear-gradient(135deg, rgba(231, 76, 60, 0.15) 0%, rgba(241, 196, 15, 0.1) 100%);
+      border: 1px solid rgba(231, 76, 60, 0.3);
+      border-radius: 16px;
+      padding: 28px;
+      margin-bottom: 24px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .banner-img {
+      width: 100%;
+      max-height: 240px;
+      object-fit: cover;
+      border-radius: 12px;
+      margin-bottom: 20px;
+      border: 1px solid var(--border-color);
+    }
+
+    h1 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 2rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .format-badge {
+      background: rgba(231, 76, 60, 0.25);
+      color: #ff6b6b;
+      border: 1px solid rgba(231, 76, 60, 0.5);
+      font-size: 0.85rem;
+      padding: 4px 12px;
+      border-radius: 20px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .desc {
+      color: var(--text-muted);
+      line-height: 1.6;
+      margin-bottom: 18px;
+      font-size: 0.98rem;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      background: rgba(0, 0, 0, 0.25);
+      padding: 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border-color);
+    }
+
+    .meta-item {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .meta-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .meta-val {
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: var(--text-main);
+    }
+
+    /* Podium Section */
+    .podium-section {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 28px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .section-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.3rem;
+      font-weight: 700;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .podium-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .podium-card {
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+      position: relative;
+    }
+
+    .podium-card.first {
+      background: linear-gradient(135deg, rgba(241, 196, 15, 0.2) 0%, rgba(241, 196, 15, 0.05) 100%);
+      border: 1.5px solid var(--accent-gold);
+    }
+
+    .podium-card.second {
+      background: linear-gradient(135deg, rgba(189, 195, 199, 0.2) 0%, rgba(189, 195, 199, 0.05) 100%);
+      border: 1.5px solid var(--accent-silver);
+    }
+
+    .podium-card.third {
+      background: linear-gradient(135deg, rgba(230, 126, 34, 0.2) 0%, rgba(230, 126, 34, 0.05) 100%);
+      border: 1.5px solid var(--accent-bronze);
+    }
+
+    .podium-icon { font-size: 2.2rem; margin-bottom: 6px; }
+    .podium-rank { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); }
+    .podium-name { font-size: 1.25rem; font-weight: 800; margin-top: 4px; }
+
+    /* Match History Grid */
+    .matches-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .match-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .match-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 8px;
+    }
+
+    .match-num { font-weight: 700; font-size: 0.95rem; color: #ff6b6b; }
+    .match-status { font-size: 0.75rem; padding: 2px 8px; border-radius: 12px; background: rgba(255,255,255,0.08); }
+
+    .vs-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .player-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(0, 0, 0, 0.2);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
+
+    .player-row.winner {
+      background: rgba(46, 204, 113, 0.15);
+      border: 1px solid rgba(46, 204, 113, 0.4);
+      color: #2ecc71;
+    }
+
+    .participants-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .participant-pill {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-color);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      margin-top: 36px;
+      padding: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header id="tourney-header">
+      <div style="text-align:center; padding:40px; color:var(--text-muted);">Loading tournament details...</div>
+    </header>
+
+    <section class="podium-section" id="podium-container" style="display:none;">
+      <div class="section-title">🏆 Final Podium Standings</div>
+      <div class="podium-grid" id="podium-grid"></div>
+    </section>
+
+    <section class="podium-section">
+      <div class="section-title">⚔️ Match History & Brackets</div>
+      <div class="matches-grid" id="matches-grid">
+        <div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>
+      </div>
+    </section>
+
+    <section class="podium-section">
+      <div class="section-title">👥 Registered Competitors (<span id="player-count">0</span>)</div>
+      <div class="participants-list" id="players-grid">
+        <div style="color:var(--text-muted); padding:10px;">No players registered yet.</div>
+      </div>
+    </section>
+
+    <footer>
+      Powered by <strong>MoonStomper</strong> • Guild Tournament Platform
+    </footer>
+  </div>
+
+  <script>
+    const eventId = window.location.pathname.split('/').pop();
+
+    async function loadTournamentData() {
+      try {
+        const res = await fetch(`/api/tournament/${eventId}`);
+        if (!res.ok) throw new Error('Failed to fetch tournament data');
+        const data = await res.json();
+        renderHeader(data.event);
+        renderPodium(data.event.podium);
+        renderMatches(data.matches);
+        renderPlayers(data.participants);
+      } catch (err) {
+        document.getElementById('tourney-header').innerHTML = `<div style="color:#e74c3c; font-weight:bold;">❌ Error: ${err.message}</div>`;
+      }
+    }
+
+    function renderHeader(event) {
+      const headerEl = document.getElementById('tourney-header');
+      const bannerHtml = event.banner_url ? `<img src="${event.banner_url}" class="banner-img" alt="Banner">` : '';
+      const dateStr = new Date(event.start_time).toLocaleString();
+
+      headerEl.innerHTML = `
+        ${bannerHtml}
+        <h1>
+          ⚔️ ${escapeHtml(event.title)}
+          <span class="format-badge">${escapeHtml(event.tournament_format || '1v1')}</span>
+        </h1>
+        <div class="desc">${escapeHtml(event.description || 'No description provided.')}</div>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span class="meta-label">🎁 Championship Reward</span>
+            <span class="meta-val" style="color:var(--accent-gold);">${escapeHtml(event.reward || 'Trophy')}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">📅 Event Date</span>
+            <span class="meta-val">${dateStr}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">👑 Host User</span>
+            <span class="meta-val">ID ${escapeHtml(event.leader_id)}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPodium(podium) {
+      if (!podium || Object.keys(podium).length === 0) return;
+      const container = document.getElementById('podium-container');
+      const grid = document.getElementById('podium-grid');
+      container.style.display = 'block';
+
+      grid.innerHTML = '';
+      if (podium['1st']) {
+        grid.innerHTML += `
+          <div class="podium-card first">
+            <div class="podium-icon">🥇</div>
+            <div class="podium-rank">1st Place Champion</div>
+            <div class="podium-name">${escapeHtml(podium['1st'])}</div>
+          </div>
+        `;
+      }
+      if (podium['2nd']) {
+        grid.innerHTML += `
+          <div class="podium-card second">
+            <div class="podium-icon">🥈</div>
+            <div class="podium-rank">2nd Place Runner-Up</div>
+            <div class="podium-name">${escapeHtml(podium['2nd'])}</div>
+          </div>
+        `;
+      }
+      if (podium['3rd']) {
+        grid.innerHTML += `
+          <div class="podium-card third">
+            <div class="podium-icon">🥉</div>
+            <div class="podium-rank">3rd Place Winner</div>
+            <div class="podium-name">${escapeHtml(podium['3rd'])}</div>
+          </div>
+        `;
+      }
+    }
+
+    function renderMatches(matches) {
+      const grid = document.getElementById('matches-grid');
+      if (!matches || matches.length === 0) {
+        grid.innerHTML = '<div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>';
+        return;
+      }
+
+      grid.innerHTML = matches.map(m => {
+        const isDone = m.status === 'completed';
+        const statusHtml = isDone ? '<span class="match-status" style="background:rgba(46,204,113,0.2); color:#2ecc71;">Completed</span>' : '<span class="match-status" style="background:rgba(241,196,15,0.2); color:#f39c12;">In Progress</span>';
+        
+        const playersHtml = m.player_ids.map(p => {
+          const isWinner = m.winner_id === p;
+          return `
+            <div class="player-row ${isWinner ? 'winner' : ''}">
+              <span>${escapeHtml(p)}</span>
+              ${isWinner ? '<span>🏆 WINNER</span>' : ''}
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="match-card">
+            <div class="match-header">
+              <span class="match-num">Match #${m.match_number}</span>
+              ${statusHtml}
+            </div>
+            <div class="vs-container">
+              ${playersHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderPlayers(players) {
+      const grid = document.getElementById('players-grid');
+      const countEl = document.getElementById('player-count');
+      const accepted = (players || []).filter(p => p.status === 'accepted');
+      countEl.textContent = accepted.length;
+
+      if (accepted.length === 0) {
+        grid.innerHTML = '<div style="color:var(--text-muted); padding:10px;">No competitors registered yet.</div>';
+        return;
+      }
+
+      grid.innerHTML = accepted.map(p => `
+        <div class="participant-pill">
+          ⚔️ ${escapeHtml(p.username)} ${p.check_in_time ? '📍' : ''}
+        </div>
+      `).join('');
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    loadTournamentData();
+  </script>
+</body>
+</html>

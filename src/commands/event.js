@@ -1,7 +1,9 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder } = _discordPkg;
 import { createEvent, getEvent, upsertParticipant } from '../database/eventsDb.js';
+import { getProfile } from '../database/db.js';
 import { buildEventEmbed, buildEventComponents, syncEventDiscordEmbed } from '../services/eventSyncService.js';
+import { showIgnModalForEvent } from '../interactions/eventsInteraction.js';
 import crypto from 'crypto';
 
 /**
@@ -19,7 +21,7 @@ function formatUtcTime(timestamp) {
 
 export const data = new SlashCommandBuilder()
   .setName('event')
-  .setDescription('Manage events, signups, and check-ins')
+  .setDescription('Manage events and signups')
   .addSubcommand(subcommand =>
     subcommand
       .setName('create')
@@ -29,16 +31,6 @@ export const data = new SlashCommandBuilder()
     subcommand
       .setName('manage')
       .setDescription('Get a link to manage events via the Web Dashboard')
-  )
-  .addSubcommand(subcommand =>
-    subcommand
-      .setName('checkin')
-      .setDescription('Check in to an event')
-      .addStringOption(option =>
-        option.setName('event_id')
-          .setDescription('The ID of the event to check in for')
-          .setRequired(true)
-      )
   );
 
 export async function execute(interaction) {
@@ -54,26 +46,6 @@ export async function execute(interaction) {
       content: `🌐 Manage your server events, custom registration fields, and templates here:\n**${dashboardUrl}/events**`, 
       ephemeral: true 
     });
-  }
-
-  if (subcommand === 'checkin') {
-    const eventId = interaction.options.getString('event_id');
-    const event = getEvent(eventId);
-    if (!event || event.guild_id !== interaction.guild.id) {
-      return interaction.reply({ content: '❌ Event not found or not in this server.', ephemeral: true });
-    }
-
-    upsertParticipant({
-      event_id: eventId,
-      user_id: interaction.user.id,
-      username: interaction.user.displayName || interaction.user.username,
-      status: 'accepted',
-      approval_status: 'approved',
-      check_in_time: Date.now()
-    });
-
-    await syncEventDiscordEmbed(interaction.client, eventId);
-    return interaction.reply({ content: `✅ **Checked in!** You have successfully checked in for **${event.title}**.`, ephemeral: true });
   }
 
   if (subcommand === 'create') {

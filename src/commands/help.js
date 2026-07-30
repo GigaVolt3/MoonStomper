@@ -34,6 +34,9 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
         '`/playercard <ign>` — View a Wanderer\'s player card by their In-Game Name (IGN).',
         '`/stats` — View guild-wide weapon, sect, and martial art build statistics.',
         '`/invite vc` — Send a VC invite to members currently playing Where Winds Meet.',
+        '`/giveaway create` — Create a random winner giveaway event (Open to all members).',
+        '`/tournament create` — Create a 1v1, 1v1v1, or 3v3 tournament event (Open to all members).',
+        '`/tournament judge` — Assign or remove a judge for a tournament.',
       ].join('\n'),
       inline: false
     });

@@ -5,9 +5,10 @@ export function createEvent(eventData) {
     INSERT INTO events (
       id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
       banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
-      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config
+      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config,
+      event_type, reward, winner_count, tournament_format, winners_json
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     eventData.id,
@@ -37,7 +38,12 @@ export function createEvent(eventData) {
     typeof eventData.recurrence_days === 'object' ? JSON.stringify(eventData.recurrence_days) : (eventData.recurrence_days || '[]'),
     eventData.recurrence_weeks || 0,
     eventData.ping_everyone !== undefined ? (eventData.ping_everyone ? 1 : 0) : 0,
-    typeof eventData.channel_config === 'object' ? JSON.stringify(eventData.channel_config) : (eventData.channel_config || null)
+    typeof eventData.channel_config === 'object' ? JSON.stringify(eventData.channel_config) : (eventData.channel_config || null),
+    eventData.event_type || 'standard',
+    eventData.reward || null,
+    eventData.winner_count || 1,
+    eventData.tournament_format || '1v1',
+    typeof eventData.winners_json === 'object' ? JSON.stringify(eventData.winners_json) : (eventData.winners_json || '[]')
   );
 }
 
@@ -50,6 +56,12 @@ export function updateEvent(eventId, updates) {
       updates[k] = JSON.stringify(updates[k]);
     }
     if (k === 'recurrence_days' && typeof updates[k] === 'object') {
+      updates[k] = JSON.stringify(updates[k]);
+    }
+    if (k === 'winners_json' && typeof updates[k] === 'object') {
+      updates[k] = JSON.stringify(updates[k]);
+    }
+    if (k === 'podium_json' && typeof updates[k] === 'object') {
       updates[k] = JSON.stringify(updates[k]);
     }
     return `${k} = ?`;
@@ -73,6 +85,12 @@ export function getEvent(eventId) {
   if (row.recurrence_days) {
     try { row.recurrence_days = JSON.parse(row.recurrence_days); } catch (_) { row.recurrence_days = []; }
   }
+  if (row.winners_json) {
+    try { row.winners = JSON.parse(row.winners_json); } catch (_) { row.winners = []; }
+  } else { row.winners = []; }
+  if (row.podium_json) {
+    try { row.podium = JSON.parse(row.podium_json); } catch (_) { row.podium = {}; }
+  } else { row.podium = {}; }
   return row;
 }
 
@@ -393,4 +411,69 @@ export function getGuildSettings(guildId) {
   const row = stmt.get(guildId);
   if (!row) return {};
   return JSON.parse(row.settings_json);
+}
+
+// ── Tournament & Giveaway Database Operations ───────────────────────────────
+
+export function addTournamentJudge(eventId, userId, assignedBy) {
+  const stmt = db.prepare(`
+    INSERT INTO tournament_judges (event_id, user_id, assigned_by, created_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(event_id, user_id) DO NOTHING
+  `);
+  stmt.run(eventId, userId, assignedBy, Date.now());
+}
+
+export function removeTournamentJudge(eventId, userId) {
+  const stmt = db.prepare(`DELETE FROM tournament_judges WHERE event_id = ? AND user_id = ?`);
+  stmt.run(eventId, userId);
+}
+
+export function getTournamentJudges(eventId) {
+  const stmt = db.prepare(`SELECT user_id FROM tournament_judges WHERE event_id = ?`);
+  return stmt.all(eventId).map(r => r.user_id);
+}
+
+export function isTournamentJudge(eventId, userId) {
+  const stmt = db.prepare(`SELECT 1 FROM tournament_judges WHERE event_id = ? AND user_id = ?`);
+  return !!stmt.get(eventId, userId);
+}
+
+export function createTournamentMatch(matchData) {
+  const stmt = db.prepare(`
+    INSERT INTO tournament_matches (id, event_id, match_number, round, player_ids_json, winner_id, status, declared_by, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  stmt.run(
+    matchData.id,
+    matchData.event_id,
+    matchData.match_number,
+    matchData.round || 1,
+    JSON.stringify(matchData.player_ids || []),
+    matchData.winner_id || null,
+    matchData.status || 'pending',
+    matchData.declared_by || null,
+    Date.now()
+  );
+}
+
+export function getTournamentMatches(eventId) {
+  const stmt = db.prepare(`SELECT * FROM tournament_matches WHERE event_id = ? ORDER BY match_number ASC`);
+  const rows = stmt.all(eventId);
+  return rows.map(r => ({
+    ...r,
+    player_ids: JSON.parse(r.player_ids_json || '[]')
+  }));
+}
+
+export function updateMatchWinner(matchId, winnerId, declaredBy) {
+  const stmt = db.prepare(`
+    UPDATE tournament_matches SET winner_id = ?, status = 'completed', declared_by = ? WHERE id = ?
+  `);
+  stmt.run(winnerId, declaredBy, matchId);
+}
+
+export function clearTournamentMatches(eventId) {
+  const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`);
+  stmt.run(eventId);
 }

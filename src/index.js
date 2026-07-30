@@ -17,6 +17,9 @@ import * as playercardCmd from './commands/playercard.js';
 import * as wikiCmd from './commands/wiki.js';
 import * as myStatsCmd from './commands/mystats.js';
 import * as memoriesCmd from './commands/memories.js';
+import * as eventCmd from './commands/event.js';
+import * as giveawayCmd from './commands/giveaway.js';
+import * as tournamentCmd from './commands/tournament.js';
 
 import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline, syncMemberProfileInAllGuilds } from './utils/activeMemberSync.js';
 import { startBotDreamsScheduler, stopBotDreamsScheduler } from './utils/botDreams.js';
@@ -142,6 +145,17 @@ scheduler.addPhase('DiscordLogin', [
       } catch (err) {
         console.error('❌ Failed to start dashboard server:', err.message);
       }
+
+      // Auto-register slash commands globally
+      try {
+        await registerCommands(c.user.id, process.env.DISCORD_TOKEN, process.env.DISCORD_TEST_GUILD_ID, false);
+        console.log('✅ [Auto-Register] Commands registered successfully.');
+      } catch (err) {
+        console.error('❌ [Auto-Register] Failed to register commands:', err.message);
+      }
+
+      // Start event scheduler
+      startEventScheduler(c);
 
       // Register activation callback with sync manager
       try {

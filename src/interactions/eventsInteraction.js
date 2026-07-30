@@ -2,13 +2,17 @@ import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder } = _discordPkg;
 import {
   getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate,
-  getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist
+  getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist,
+  addTournamentJudge, removeTournamentJudge, getTournamentJudges, isTournamentJudge,
+  createTournamentMatch, getTournamentMatches, updateMatchWinner, clearTournamentMatches
 } from '../database/eventsDb.js';
+import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import {
   buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
   handleAutoRoleAssignment, handleAutoChannelCreation
 } from '../services/eventSyncService.js';
+import { updateOriginalProfileMessage } from './selects.js';
 
 /**
  * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
@@ -80,7 +84,82 @@ export async function handleEventWizardSelect(interaction) {
   }
 }
 
+export async function showIgnModalForEvent(interaction, eventId, statusChoice, roleSelected = null) {
+  const encRole = roleSelected ? encodeURIComponent(roleSelected) : 'none';
+  const modal = new ModalBuilder()
+    .setCustomId(`event_ign_modal_${eventId}_${statusChoice}_${encRole}`)
+    .setTitle('Set In-Game Name (IGN) Profile');
+
+  const input = new TextInputBuilder()
+    .setCustomId('ign_input')
+    .setLabel('In-Game Username (IGN)')
+    .setPlaceholder('Enter your in-game character name...')
+    .setStyle(TextInputStyle.Short)
+    .setRequired(true);
+
+  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  await interaction.showModal(modal);
+}
+
+export async function handleEventIgnModal(interaction) {
+  const customId = interaction.customId; // event_ign_modal_{eventId}_{statusChoice}_{encRole}
+  const remainder = customId.slice('event_ign_modal_'.length);
+
+  const lastUnderscore = remainder.lastIndexOf('_');
+  const secondLastUnderscore = remainder.lastIndexOf('_', lastUnderscore - 1);
+
+  let eventId = remainder;
+  let statusChoice = 'accepted';
+  let encRole = 'none';
+
+  if (secondLastUnderscore !== -1 && lastUnderscore !== -1) {
+    eventId = remainder.slice(0, secondLastUnderscore);
+    statusChoice = remainder.slice(secondLastUnderscore + 1, lastUnderscore);
+    encRole = remainder.slice(lastUnderscore + 1);
+  }
+
+  const roleSelected = encRole && encRole !== 'none' ? decodeURIComponent(encRole) : null;
+
+  const ign = interaction.fields.getTextInputValue('ign_input').trim();
+  if (!ign) {
+    return interaction.reply({ content: '❌ In-Game Username cannot be empty.', ephemeral: true });
+  }
+
+  // Save IGN to Wanderer Nameplate profile
+  const { updateNameplate } = await import('../services/profileService.js');
+  await updateNameplate(interaction.user.id, interaction.user.username, { game_username: ign });
+  await updateOriginalProfileMessage(interaction.client, interaction.user.id, interaction.guild).catch(() => null);
+
+  if (statusChoice === 'checkin') {
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({ ephemeral: true }).catch(() => null);
+    }
+    const event = getEvent(eventId);
+    if (!event) return interaction.editReply({ content: '❌ Event not found.' }).catch(() => null);
+
+    upsertParticipant({
+      event_id: eventId,
+      user_id: interaction.user.id,
+      username: ign,
+      status: 'accepted',
+      approval_status: 'approved',
+      check_in_time: Date.now()
+    });
+
+    await syncEventDiscordEmbed(interaction.client, eventId);
+    return interaction.editReply({
+      content: `✅ **Nameplate Profile Created!** In-Game Name set to: \`${ign}\`\n📍 **Checked in!** You are checked in for **${event.title}**.`
+    }).catch(() => null);
+  }
+
+  await processSignup(interaction, eventId, statusChoice, roleSelected, ign);
+}
+
 export async function handleEventModal(interaction) {
+  if (interaction.customId.startsWith('event_ign_modal_')) {
+    return handleEventIgnModal(interaction);
+  }
+
   const withoutPrefix = interaction.customId.slice('event_modal_'.length);
   const firstUnderscoreIdx = withoutPrefix.indexOf('_');
   const type = withoutPrefix.slice(0, firstUnderscoreIdx);
@@ -89,6 +168,41 @@ export async function handleEventModal(interaction) {
   // Check if this is a custom registration form submission
   if (type === 'customform') {
     return handleCustomFormSubmission(interaction, eventId);
+  }
+
+  if (type === 'assignjudge') {
+    const rawInput = interaction.fields.getTextInputValue('judge_user_input').trim();
+    const userId = rawInput.replace(/[^0-9]/g, '');
+    if (!userId) {
+      return interaction.reply({ content: '❌ Invalid user ID or mention. Please enter a valid User ID.', ephemeral: true });
+    }
+    addTournamentJudge(eventId, userId, interaction.user.id);
+    await syncEventDiscordEmbed(interaction.client, eventId);
+    return interaction.reply({ content: `⚖️ **Assigned <@${userId}> as a Tournament Judge!**`, ephemeral: true });
+  }
+
+  if (type === 'podium') {
+    const p1 = interaction.fields.getTextInputValue('podium_1st').trim();
+    const p2 = interaction.fields.getTextInputValue('podium_2nd').trim();
+    const p3 = interaction.fields.getTextInputValue('podium_3rd').trim();
+
+    const podium = {};
+    if (p1) podium['1st'] = p1;
+    if (p2) podium['2nd'] = p2;
+    if (p3) podium['3rd'] = p3;
+
+    updateEvent(eventId, { podium_json: podium, status: 'completed' });
+    await syncEventDiscordEmbed(interaction.client, eventId);
+
+    const ev = getEvent(eventId);
+    let podMsg = `🏆 **TOURNAMENT PODIUM WINNERS DECLARED!**\n\nEvent: **${ev?.title || 'Tournament'}**\n`;
+    if (p1) podMsg += `🥇 **1st Place:** **${p1}**\n`;
+    if (p2) podMsg += `🥈 **2nd Place:** **${p2}**\n`;
+    if (p3) podMsg += `🥉 **3rd Place:** **${p3}**\n`;
+
+    await interaction.channel.send({ content: podMsg }).catch(() => null);
+
+    return interaction.reply({ content: '🏆 **Tournament podium standings set successfully!**', ephemeral: true });
   }
 
   const event = getEvent(eventId);
@@ -246,7 +360,12 @@ export async function handleEventButton(interaction) {
     const embed = await buildEventEmbed(eventId, interaction.guild);
     const components = await buildEventComponents(eventId, interaction.guild);
 
-    const sentMsg = await interaction.channel.send({ embeds: [embed], components: components });
+    const msgPayload = { embeds: [embed], components: components };
+    if (event.ping_everyone) {
+      msgPayload.content = '@everyone';
+    }
+
+    const sentMsg = await interaction.channel.send(msgPayload);
     if (sentMsg) {
       updateEvent(eventId, { message_id: sentMsg.id });
     }
@@ -258,30 +377,203 @@ export async function handleEventButton(interaction) {
     const eventId = customId.slice('event_cancel_'.length);
     updateEvent(eventId, { status: 'cancelled' });
     await interaction.update({ content: '❌ Event creation cancelled.', embeds: [], components: [] });
-  } else if (customId.startsWith('event_checkin_')) {
-    if (!interaction.deferred && !interaction.replied) {
-      await interaction.deferReply({ ephemeral: true }).catch(() => null);
-    }
-    const eventId = customId.slice('event_checkin_'.length);
-    const event = getEvent(eventId);
-    if (!event) {
-      return interaction.editReply({ content: '❌ Event not found.' }).catch(() => null);
-    }
-
-    upsertParticipant({
-      event_id: eventId,
-      user_id: interaction.user.id,
-      username: interaction.user.displayName || interaction.user.username,
-      status: 'accepted',
-      approval_status: 'approved',
-      check_in_time: Date.now()
-    });
-
-    await syncEventDiscordEmbed(interaction.client, eventId);
-    await interaction.editReply({ content: `📍 **Checked in!** You are checked in for **${event.title}**.` }).catch(() => null);
   } else if (customId.startsWith('event_form_')) {
     const eventId = customId.slice('event_form_'.length);
     await openCustomFormModal(interaction, eventId);
+  } else if (customId.startsWith('event_giveaway_draw_')) {
+    const eventId = customId.slice('event_giveaway_draw_'.length);
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+
+    if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
+      return interaction.reply({ content: '❌ Only the giveaway creator or server admins can draw winners.', ephemeral: true });
+    }
+
+    const participants = getParticipants(eventId);
+    const accepted = participants.filter(p => p.status === 'accepted');
+    if (accepted.length === 0) {
+      return interaction.reply({ content: '❌ No registered entries to draw from!', ephemeral: true });
+    }
+
+    const shuffled = [...accepted].sort(() => 0.5 - Math.random());
+    const count = Math.min(event.winner_count || 1, shuffled.length);
+    const winners = shuffled.slice(0, count);
+
+    updateEvent(eventId, {
+      winners_json: winners.map(w => ({ user_id: w.user_id, username: w.username })),
+      status: 'completed'
+    });
+
+    await syncEventDiscordEmbed(interaction.client, eventId);
+
+    const winnerListStr = winners.map(w => `🏆 **${w.username}** (<@${w.user_id}>)`).join('\n');
+    await interaction.channel.send({
+      content: `🎉 **GIVEAWAY WINNERS ANNOUNCED!**\n\nEvent: **${event.title}**\n🎁 Reward: **${event.reward || 'Prize'}**\n\n${winnerListStr}`
+    }).catch(() => null);
+
+    return interaction.reply({ content: `🎉 **Successfully drew ${winners.length} winner(s)!**`, ephemeral: true });
+  } else if (customId.startsWith('event_tournament_matchmake_')) {
+    const eventId = customId.slice('event_tournament_matchmake_'.length);
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+
+    const isJudge = isTournamentJudge(eventId, interaction.user.id);
+    if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
+      return interaction.reply({ content: '❌ Only the tournament creator, assigned judges, or admins can generate matches.', ephemeral: true });
+    }
+
+    const participants = getParticipants(eventId);
+    const accepted = participants.filter(p => p.status === 'accepted');
+    if (accepted.length < 2) {
+      return interaction.reply({ content: '❌ Need at least 2 registered players to generate matches.', ephemeral: true });
+    }
+
+    clearTournamentMatches(eventId);
+    const shuffled = [...accepted].sort(() => 0.5 - Math.random());
+    const format = event.tournament_format || '1v1';
+
+    let matchNum = 1;
+    if (format === '1v1') {
+      for (let i = 0; i < shuffled.length; i += 2) {
+        const p1 = shuffled[i].username;
+        const p2 = shuffled[i + 1] ? shuffled[i + 1].username : 'BYE (Auto-Advance)';
+        createTournamentMatch({
+          id: `match_${eventId}_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: 1,
+          player_ids: [p1, p2]
+        });
+        matchNum++;
+      }
+    } else if (format === '1v1v1') {
+      for (let i = 0; i < shuffled.length; i += 3) {
+        const group = shuffled.slice(i, i + 3).map(p => p.username);
+        createTournamentMatch({
+          id: `match_${eventId}_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: 1,
+          player_ids: group
+        });
+        matchNum++;
+      }
+    } else if (format === '3v3') {
+      for (let i = 0; i < shuffled.length; i += 6) {
+        const teamA = shuffled.slice(i, i + 3).map(p => p.username).join(' & ');
+        const teamB = shuffled.slice(i + 3, i + 6).map(p => p.username).join(' & ');
+        createTournamentMatch({
+          id: `match_${eventId}_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: 1,
+          player_ids: [teamA || 'Team 1', teamB || 'Team 2']
+        });
+        matchNum++;
+      }
+    }
+
+    await syncEventDiscordEmbed(interaction.client, eventId);
+    return interaction.reply({ content: `⚔️ **Random matches generated successfully for ${event.title}!**`, ephemeral: true });
+  } else if (customId.startsWith('event_tournament_judge_')) {
+    const eventId = customId.slice('event_tournament_judge_'.length);
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+
+    if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
+      return interaction.reply({ content: '❌ Only the event creator or admins can assign judges.', ephemeral: true });
+    }
+
+    const modal = new ModalBuilder()
+      .setCustomId(`event_modal_assignjudge_${eventId}`)
+      .setTitle('Assign Tournament Judge');
+
+    const input = new TextInputBuilder()
+      .setCustomId('judge_user_input')
+      .setLabel('Judge User ID or Mention')
+      .setPlaceholder('e.g. 123456789012345678 or @Member')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true);
+
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    await interaction.showModal(modal);
+  } else if (customId.startsWith('event_tournament_declare_')) {
+    const eventId = customId.slice('event_tournament_declare_'.length);
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+
+    const isJudge = isTournamentJudge(eventId, interaction.user.id);
+    if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
+      return interaction.reply({ content: '❌ Only judges, event creator, or admins can declare winners.', ephemeral: true });
+    }
+
+    const matches = getTournamentMatches(eventId);
+    if (matches.length === 0) {
+      return interaction.reply({ content: '❌ No matches generated yet! Click Generate Matches first.', ephemeral: true });
+    }
+
+    const matchOptions = matches.slice(0, 25).map(m => {
+      const vs = m.player_ids.join(' vs ');
+      const winnerNote = m.winner_id ? ` (Winner: ${m.winner_id})` : '';
+      return {
+        label: `Match #${m.match_number}: ${vs}`.slice(0, 100),
+        value: `match_pick_${eventId}_${m.id}`,
+        description: `Select to declare winner for Match #${m.match_number}${winnerNote}`.slice(0, 100)
+      };
+    });
+
+    const selectMenu = new StringSelectMenuBuilder()
+      .setCustomId(`event_declare_match_select_${eventId}`)
+      .setPlaceholder('Select match to declare winner...')
+      .addOptions(matchOptions);
+
+    const row = new ActionRowBuilder().addComponents(selectMenu);
+    return interaction.reply({ content: '🏆 **Select a match to declare the winner:**', components: [row], ephemeral: true });
+  } else if (customId.startsWith('event_tournament_podium_')) {
+    const eventId = customId.slice('event_tournament_podium_'.length);
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
+
+    const isJudge = isTournamentJudge(eventId, interaction.user.id);
+    if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
+      return interaction.reply({ content: '❌ Only judges, event creator, or admins can set tournament podium standings.', ephemeral: true });
+    }
+
+    const modal = new ModalBuilder()
+      .setCustomId(`event_modal_podium_${eventId}`)
+      .setTitle('Set Tournament Podium Standings');
+
+    const firstInput = new TextInputBuilder()
+      .setCustomId('podium_1st')
+      .setLabel('🥇 1st Place Winner (IGN / Team)')
+      .setPlaceholder('Enter 1st place winner name/IGN')
+      .setValue(event.podium?.['1st'] || '')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true);
+
+    const secondInput = new TextInputBuilder()
+      .setCustomId('podium_2nd')
+      .setLabel('🥈 2nd Place Runner-Up (IGN / Team)')
+      .setPlaceholder('Enter 2nd place runner-up name/IGN')
+      .setValue(event.podium?.['2nd'] || '')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false);
+
+    const thirdInput = new TextInputBuilder()
+      .setCustomId('podium_3rd')
+      .setLabel('🥉 3rd Place Winner (IGN / Team)')
+      .setPlaceholder('Enter 3rd place winner name/IGN')
+      .setValue(event.podium?.['3rd'] || '')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(false);
+
+    modal.addComponents(
+      new ActionRowBuilder().addComponents(firstInput),
+      new ActionRowBuilder().addComponents(secondInput),
+      new ActionRowBuilder().addComponents(thirdInput)
+    );
+
+    await interaction.showModal(modal);
   } else if (customId.startsWith('event_signup_')) {
     const prefix = 'event_signup_';
     const remainder = customId.slice(prefix.length);
@@ -291,6 +583,42 @@ export async function handleEventButton(interaction) {
 
     await processSignup(interaction, eventId, statusChoice, null);
   }
+}
+
+export async function handleTournamentDeclareMatchSelect(interaction) {
+  const eventId = interaction.customId.slice('event_declare_match_select_'.length);
+  const selectedVal = interaction.values[0]; // match_pick_{eventId}_{matchId}
+  const matchId = selectedVal.slice(`match_pick_${eventId}_`.length);
+
+  const matches = getTournamentMatches(eventId);
+  const match = matches.find(m => m.id === matchId);
+  if (!match) return interaction.reply({ content: '❌ Match not found.', ephemeral: true });
+
+  const winnerOptions = match.player_ids.map(p => ({
+    label: `🏆 ${p}`.slice(0, 100),
+    value: `setwinner_${match.id}_${encodeURIComponent(p)}`
+  }));
+
+  const selectMenu = new StringSelectMenuBuilder()
+    .setCustomId(`event_set_winner_select_${eventId}`)
+    .setPlaceholder(`Choose winner for Match #${match.match_number}...`)
+    .addOptions(winnerOptions);
+
+  const row = new ActionRowBuilder().addComponents(selectMenu);
+  return interaction.update({ content: `🏆 **Choose who won Match #${match.match_number}:** (${match.player_ids.join(' vs ')})`, components: [row] });
+}
+
+export async function handleTournamentSetWinnerSelect(interaction) {
+  const eventId = interaction.customId.slice('event_set_winner_select_'.length);
+  const selectedVal = interaction.values[0]; // setwinner_{matchId}_{encWinner}
+  const parts = selectedVal.split('_');
+  const matchId = parts[1];
+  const winnerName = decodeURIComponent(parts[2]);
+
+  updateMatchWinner(matchId, winnerName, interaction.user.id);
+  await syncEventDiscordEmbed(interaction.client, eventId);
+
+  return interaction.update({ content: `✅ **Declared ${winnerName} as the winner of Match!** Tournament bracket updated.`, components: [] });
 }
 
 export async function handleEventSignupSelect(interaction) {
@@ -330,11 +658,17 @@ export async function handleEventRoleSelect(interaction) {
       if (taken >= eventRole.max_slots) {
         const event = getEvent(eventId);
         if (event && event.allow_waitlist) {
+          const userProfile = getProfile(interaction.user.id);
+          const effectiveIgn = userProfile?.game_username?.trim();
+          if (!effectiveIgn) {
+            return showIgnModalForEvent(interaction, eventId, 'accepted', role_selected);
+          }
+
           // Add to waitlist with role preference stored
           upsertParticipant({
             event_id: eventId,
             user_id: interaction.user.id,
-            username: interaction.user.displayName || interaction.user.username,
+            username: effectiveIgn,
             status: 'waitlist',
             role_selected: role_selected,
             approval_status: 'approved'
@@ -357,7 +691,15 @@ export async function handleEventRoleSelect(interaction) {
 }
 
 
-async function processSignup(interaction, eventId, statusChoice, roleSelected) {
+async function processSignup(interaction, eventId, statusChoice, roleSelected, customIgn = null) {
+  const userProfile = getProfile(interaction.user.id);
+  const effectiveIgn = customIgn || userProfile?.game_username?.trim();
+
+  // If user hasn't set their IGN in nameplate and status is applying/registering (not absent)
+  if (!effectiveIgn && statusChoice !== 'absent') {
+    return showIgnModalForEvent(interaction, eventId, statusChoice, roleSelected);
+  }
+
   if (!interaction.deferred && !interaction.replied) {
     await interaction.deferReply({ ephemeral: true }).catch(() => null);
   }
@@ -397,10 +739,12 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected) {
     }
   }
 
+  const participantName = effectiveIgn || interaction.user.displayName || interaction.user.username;
+
   upsertParticipant({
     event_id: eventId,
     user_id: interaction.user.id,
-    username: interaction.user.displayName || interaction.user.username,
+    username: participantName,
     status: finalStatus,
     role_selected: roleSelected,
     approval_status: approvalStatus

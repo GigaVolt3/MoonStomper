@@ -4426,9 +4426,9 @@ a:hover{background:#2ea043}
       const { getEventRoles } = await import('../database/eventRolesDb.js');
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       
-      const { eventId } = req.params;
-      const userId = req.user.userId;
-      const username = req.user.username || req.user.tag || 'Member';
+      const { getProfile } = await import('../database/db.js');
+      const profile = getProfile(userId);
+      const username = profile?.game_username?.trim() || req.user.username || req.user.tag || 'Member';
       const { status = 'accepted', role_selected = null, form_responses = {} } = req.body;
 
       const event = getEvent(eventId);
@@ -4663,6 +4663,10 @@ a:hover{background:#2ea043}
         recurrence_type: req.body.recurrence_type || 'none',
         recurrence_days: req.body.recurrence_days || [],
         recurrence_weeks: parseInt(req.body.recurrence_weeks || 0, 10),
+        event_type: req.body.event_type || 'standard',
+        reward: req.body.reward || null,
+        winner_count: parseInt(req.body.winner_count || 1, 10),
+        tournament_format: req.body.tournament_format || '1v1',
         leader_id: req.user.userId,
         status: 'published'
       };
@@ -4722,6 +4726,10 @@ a:hover{background:#2ea043}
       if (req.body.recurrence_type !== undefined) updates.recurrence_type = req.body.recurrence_type;
       if (req.body.recurrence_days !== undefined) updates.recurrence_days = req.body.recurrence_days;
       if (req.body.recurrence_weeks !== undefined) updates.recurrence_weeks = parseInt(req.body.recurrence_weeks, 10) || 0;
+      if (req.body.event_type !== undefined) updates.event_type = req.body.event_type;
+      if (req.body.reward !== undefined) updates.reward = req.body.reward;
+      if (req.body.winner_count !== undefined) updates.winner_count = parseInt(req.body.winner_count, 10);
+      if (req.body.tournament_format !== undefined) updates.tournament_format = req.body.tournament_format;
 
       if (req.body.start_time !== undefined) {
         const st = parseEventTime(req.body.start_time);
@@ -5017,6 +5025,55 @@ a:hover{background:#2ea043}
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     res.sendFile(rosterPath);
+  });
+
+  // ── Public Dedicated Tournament Match History & Bracket page — served without auth ──
+  app.get('/tournament/:eventId', (req, res) => {
+    const tourneyPath = path.join(__dirname, 'public', 'tournament.html');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.sendFile(tourneyPath);
+  });
+
+  app.get('/api/tournament/:eventId', async (req, res) => {
+    try {
+      const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const participants = getParticipants(req.params.eventId);
+      const judges = getTournamentJudges(req.params.eventId);
+      const matches = getTournamentMatches(req.params.eventId);
+
+      res.json({
+        event: {
+          id: event.id,
+          title: event.title,
+          description: event.description,
+          event_type: event.event_type,
+          tournament_format: event.tournament_format || '1v1',
+          reward: event.reward,
+          status: event.status,
+          start_time: event.start_time || event.timestamp,
+          banner_url: event.banner_url,
+          leader_id: event.leader_id,
+          podium: event.podium || {},
+          winners: event.winners || []
+        },
+        participants: participants.map(p => ({
+          user_id: p.user_id,
+          username: p.username,
+          status: p.status,
+          check_in_time: p.check_in_time
+        })),
+        judges: judges,
+        matches: matches
+      });
+    } catch (err) {
+      console.error('Error fetching tournament API:', err);
+      res.status(500).json({ error: 'Failed to fetch tournament' });
+    }
   });
 
   app.use((req, res, next) => {
