@@ -281,18 +281,23 @@ async function loadEvents(guildId, filterMode = 'active') {
 
     if (rowStyle) tr.style.cssText = rowStyle;
 
-    const togglePauseBtnHtml = isPaused
-      ? `<button class="btn btn-sm btn-success btn-pause-event" data-id="${ev.id}" title="Resume Event Signups">▶️ Resume</button>`
-      : `<button class="btn btn-sm btn-warning btn-pause-event" data-id="${ev.id}" title="Hold / Pause Event Signups & Recurrence">⏸️ Hold</button>`;
+    const typeBadgeHtml = ev.event_type === 'tournament'
+      ? ' <span class="badge" style="background:rgba(231,76,60,0.2); color:#ff6b6b; border:1px solid rgba(231,76,60,0.4);">⚔️ Tournament</span>'
+      : (ev.event_type === 'giveaway' ? ' <span class="badge" style="background:rgba(241,196,15,0.2); color:#f39c12; border:1px solid rgba(241,196,15,0.4);">🎉 Giveaway</span>' : '');
+
+    const tourneyMatchBtnHtml = ev.event_type === 'tournament'
+      ? `<a href="/tournament/${ev.id}" target="_blank" class="btn btn-sm btn-primary" style="background:#e74c3c; border-color:#e74c3c; text-decoration:none; display:inline-flex; align-items:center; gap:4px;" title="View Live Match Progress & Brackets">⚔️ Matches & Brackets ↗</a>`
+      : '';
 
     tr.innerHTML = `
-      <td style="font-weight: 600;">${escapeHtml(ev.title)}</td>
+      <td style="font-weight: 600;">${escapeHtml(ev.title)}${typeBadgeHtml}</td>
       <td>${startTimeStr}</td>
       <td><span class="badge info">${capStr}</span>${waitlistStr}</td>
       <td>${ev.channel_id ? `<span class="badge" style="background:rgba(88,101,242,0.2); color:#5865F2;">#${escapeHtml(channelName)}</span>` : '<span style="color:var(--text-muted);">Not posted</span>'}</td>
       <td>${statusBadgeHtml}</td>
       <td style="text-align:right;">
         <div style="display:flex; gap:6px; justify-content:flex-end; align-items:center;">
+          ${tourneyMatchBtnHtml}
           <button class="btn btn-sm btn-secondary btn-edit-event" data-id="${ev.id}">⚙️ Edit</button>
           <a href="/roster/${ev.id}" target="_blank" class="btn btn-sm btn-primary" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px;">👥 Roster ↗</a>
           <button class="btn btn-sm btn-secondary btn-roster-event" data-id="${ev.id}" title="Manage Approvals & Attendance Check-ins">🛠️ Admin Roster</button>
