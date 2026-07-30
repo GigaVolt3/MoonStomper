@@ -18,6 +18,8 @@
       --accent-gold: #f1c40f;
       --accent-silver: #bdc3c7;
       --accent-bronze: #e67e22;
+      --green: #2ecc71;
+      --red: #e74c3c;
       --text-main: #f5f6fa;
       --text-muted: #8c9b9e;
       --border-color: rgba(255, 255, 255, 0.1);
@@ -27,86 +29,89 @@
 
     body {
       font-family: 'Inter', sans-serif;
-      background-color: var(--bg-dark);
+      background: var(--bg-dark);
       color: var(--text-main);
       min-height: 100vh;
-      padding: 24px 16px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
+      padding: 24px 16px 48px;
     }
 
     .container {
-      max-width: 1000px;
+      max-width: 1200px;
+      margin: 0 auto;
       width: 100%;
     }
 
+    /* ── Header ── */
     header {
-      background: linear-gradient(135deg, rgba(231, 76, 60, 0.15) 0%, rgba(241, 196, 15, 0.1) 100%);
-      border: 1px solid rgba(231, 76, 60, 0.3);
+      background: linear-gradient(135deg, rgba(231,76,60,0.15) 0%, rgba(241,196,15,0.08) 100%);
+      border: 1px solid rgba(231,76,60,0.3);
       border-radius: 16px;
       padding: 28px;
-      margin-bottom: 24px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      margin-bottom: 28px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.5);
       position: relative;
       overflow: hidden;
     }
 
+    header::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(ellipse at top right, rgba(231,76,60,0.07) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
     .banner-img {
       width: 100%;
-      max-height: 240px;
+      max-height: 220px;
       object-fit: cover;
-      border-radius: 12px;
+      border-radius: 10px;
       margin-bottom: 20px;
       border: 1px solid var(--border-color);
     }
 
     h1 {
       font-family: 'Outfit', sans-serif;
-      font-size: 2rem;
+      font-size: 2.1rem;
       font-weight: 800;
       display: flex;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
       margin-bottom: 10px;
     }
 
     .format-badge {
-      background: rgba(231, 76, 60, 0.25);
+      background: rgba(231,76,60,0.25);
       color: #ff6b6b;
-      border: 1px solid rgba(231, 76, 60, 0.5);
-      font-size: 0.85rem;
-      padding: 4px 12px;
+      border: 1px solid rgba(231,76,60,0.5);
+      font-size: 0.8rem;
+      padding: 3px 10px;
       border-radius: 20px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 1px;
     }
 
     .desc {
       color: var(--text-muted);
       line-height: 1.6;
       margin-bottom: 18px;
-      font-size: 0.98rem;
+      font-size: 0.95rem;
     }
 
     .meta-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 16px;
-      background: rgba(0, 0, 0, 0.25);
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      background: rgba(0,0,0,0.25);
       padding: 16px;
-      border-radius: 12px;
+      border-radius: 10px;
       border: 1px solid var(--border-color);
     }
 
-    .meta-item {
-      display: flex;
-      flex-direction: column;
-    }
-
     .meta-label {
-      font-size: 0.75rem;
+      font-size: 0.7rem;
       text-transform: uppercase;
       letter-spacing: 1px;
       color: var(--text-muted);
@@ -115,134 +120,333 @@
 
     .meta-val {
       font-weight: 700;
-      font-size: 1.05rem;
-      color: var(--text-main);
+      font-size: 1rem;
     }
 
-    /* Podium Section */
-    .podium-section {
+    /* ── Section ── */
+    .section {
       background: var(--bg-surface);
       border: 1px solid var(--border-color);
       border-radius: 16px;
       padding: 24px;
-      margin-bottom: 28px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+      margin-bottom: 24px;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.3);
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      gap: 12px;
+      flex-wrap: wrap;
     }
 
     .section-title {
       font-family: 'Outfit', sans-serif;
-      font-size: 1.3rem;
+      font-size: 1.2rem;
       font-weight: 700;
-      margin-bottom: 16px;
+    }
+
+    /* ── Bracket Tree ── */
+    .bracket-scroll {
+      overflow-x: auto;
+      padding-bottom: 12px;
+    }
+
+    .bracket-outer {
+      display: flex;
+      gap: 0;
+      align-items: flex-start;
+      min-width: max-content;
+      padding: 8px 0 24px;
+    }
+
+    .bracket-round {
+      display: flex;
+      flex-direction: column;
+      min-width: 280px;
+    }
+
+    .round-label {
+      font-family: 'Outfit', sans-serif;
+      font-size: 0.75rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      text-align: center;
+      margin: 0 16px 18px;
+    }
+
+    .round-label.final    { background: rgba(241,196,15,0.15); color: var(--accent-gold);   border: 1px solid rgba(241,196,15,0.4); }
+    .round-label.semi     { background: rgba(231,76,60,0.15);  color: #ff6b6b;              border: 1px solid rgba(231,76,60,0.35); }
+    .round-label.quarter  { background: rgba(52,152,219,0.15); color: #5dade2;              border: 1px solid rgba(52,152,219,0.35); }
+    .round-label.regular  { background: rgba(255,255,255,0.07); color: var(--text-muted);   border: 1px solid var(--border-color); }
+
+    .bracket-matches-col {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      flex: 1;
+    }
+
+    /* Each match is wrapped so we can attach connector lines */
+    .match-wrapper {
       display: flex;
       align-items: center;
-      gap: 8px;
-    }
-
-    .podium-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 16px;
-    }
-
-    .podium-card {
-      border-radius: 12px;
-      padding: 20px;
-      text-align: center;
-      box-shadow: 0 6px 16px rgba(0,0,0,0.3);
       position: relative;
     }
 
-    .podium-card.first {
-      background: linear-gradient(135deg, rgba(241, 196, 15, 0.2) 0%, rgba(241, 196, 15, 0.05) 100%);
-      border: 1.5px solid var(--accent-gold);
+    /* Right-side connector line going out from this match to next */
+    .connector-right {
+      width: 32px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      position: relative;
     }
 
-    .podium-card.second {
-      background: linear-gradient(135deg, rgba(189, 195, 199, 0.2) 0%, rgba(189, 195, 199, 0.05) 100%);
-      border: 1.5px solid var(--accent-silver);
-    }
-
-    .podium-card.third {
-      background: linear-gradient(135deg, rgba(230, 126, 34, 0.2) 0%, rgba(230, 126, 34, 0.05) 100%);
-      border: 1.5px solid var(--accent-bronze);
-    }
-
-    .podium-icon { font-size: 2.2rem; margin-bottom: 6px; }
-    .podium-rank { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); }
-    .podium-name { font-size: 1.25rem; font-weight: 800; margin-top: 4px; }
-
-    /* Match History Grid */
-    .matches-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 16px;
+    /* Vertical connector on the left side (incoming from prev round) */
+    .connector-left {
+      width: 32px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
     }
 
     .match-card {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
       border-radius: 12px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+      overflow: hidden;
+      flex: 1;
+      min-width: 230px;
+      max-width: 280px;
+      transition: border-color 0.2s;
     }
 
-    .match-header {
+    .match-card.completed {
+      border-color: rgba(46,204,113,0.3);
+    }
+
+    .match-card-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid var(--border-color);
-      padding-bottom: 8px;
-    }
-
-    .match-num { font-weight: 700; font-size: 0.95rem; color: #ff6b6b; }
-    .match-status { font-size: 0.75rem; padding: 2px 8px; border-radius: 12px; background: rgba(255,255,255,0.08); }
-
-    .vs-container {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .player-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: rgba(0, 0, 0, 0.2);
       padding: 8px 12px;
-      border-radius: 8px;
+      background: rgba(0,0,0,0.25);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .match-num-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #ff6b6b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .status-badge {
+      font-size: 0.68rem;
+      padding: 2px 7px;
+      border-radius: 10px;
       font-weight: 600;
     }
 
-    .player-row.winner {
-      background: rgba(46, 204, 113, 0.15);
-      border: 1px solid rgba(46, 204, 113, 0.4);
-      color: #2ecc71;
+    .status-badge.done     { background: rgba(46,204,113,0.15); color: #2ecc71; border: 1px solid rgba(46,204,113,0.3); }
+    .status-badge.progress { background: rgba(241,196,15,0.15); color: #f1c40f; border: 1px solid rgba(241,196,15,0.3); }
+    .status-badge.bye      { background: rgba(93,173,226,0.15); color: #5dade2; border: 1px solid rgba(93,173,226,0.3); }
+
+    .match-players {
+      display: flex;
+      flex-direction: column;
     }
 
-    .participants-list {
+    .player-slot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.04);
+      transition: background 0.15s;
+      min-height: 36px;
+    }
+
+    .player-slot:last-child { border-bottom: none; }
+
+    .player-slot.winner-slot {
+      background: rgba(46,204,113,0.12);
+      border-left: 3px solid var(--green);
+    }
+
+    .player-slot.loser-slot {
+      background: rgba(231,76,60,0.06);
+      opacity: 0.7;
+    }
+
+    .player-slot.bye-slot {
+      background: rgba(93,173,226,0.06);
+      opacity: 0.65;
+      font-style: italic;
+      color: var(--text-muted);
+    }
+
+    .player-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 150px;
+    }
+
+    .player-slot.loser-slot .player-name {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    .player-tag {
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 8px;
+      white-space: nowrap;
+      margin-left: 6px;
+      flex-shrink: 0;
+    }
+
+    .tag-winner { background: rgba(46,204,113,0.2); color: #2ecc71; }
+    .tag-elim   { background: rgba(231,76,60,0.2);  color: #e74c3c; }
+    .tag-bye    { background: rgba(93,173,226,0.2); color: #5dade2; }
+
+    /* VS divider */
+    .vs-divider {
+      text-align: center;
+      font-size: 0.65rem;
+      font-weight: 800;
+      color: rgba(255,255,255,0.2);
+      padding: 2px 0;
+      background: rgba(0,0,0,0.15);
+      letter-spacing: 2px;
+    }
+
+    /* Declare winner control */
+    .declare-winner-row {
+      padding: 8px 10px;
+      background: rgba(0,0,0,0.2);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .winner-select {
+      flex: 1;
+      padding: 5px 8px;
+      font-size: 0.78rem;
+      background: rgba(0,0,0,0.4);
+      color: #fff;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      font-family: inherit;
+    }
+
+    .btn-confirm-winner {
+      background: var(--green);
+      color: #fff;
+      border: none;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.78rem;
+      white-space: nowrap;
+      transition: opacity 0.2s;
+    }
+
+    .btn-confirm-winner:hover { opacity: 0.85; }
+
+    /* Bracket connector SVG lines */
+    .bracket-connector {
+      flex-shrink: 0;
+      align-self: stretch;
+      position: relative;
+      width: 40px;
+    }
+
+    /* ── Podium ── */
+    .podium-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+    }
+
+    .podium-card {
+      border-radius: 12px;
+      padding: 20px;
+      text-align: center;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.3);
+    }
+
+    .podium-card.first  { background: linear-gradient(135deg,rgba(241,196,15,0.2),rgba(241,196,15,0.04)); border: 1.5px solid var(--accent-gold); }
+    .podium-card.second { background: linear-gradient(135deg,rgba(189,195,199,0.2),rgba(189,195,199,0.04)); border: 1.5px solid var(--accent-silver); }
+    .podium-card.third  { background: linear-gradient(135deg,rgba(230,126,34,0.2),rgba(230,126,34,0.04)); border: 1.5px solid var(--accent-bronze); }
+
+    .podium-icon  { font-size: 2.2rem; margin-bottom: 4px; }
+    .podium-rank  { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); }
+    .podium-name  { font-size: 1.2rem; font-weight: 800; margin-top: 4px; }
+
+    /* ── Players/Judges pills ── */
+    .pills-list {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
     }
 
-    .participant-pill {
-      background: rgba(255, 255, 255, 0.06);
+    .pill {
+      background: rgba(255,255,255,0.06);
       border: 1px solid var(--border-color);
       padding: 6px 12px;
       border-radius: 20px;
-      font-size: 0.88rem;
+      font-size: 0.85rem;
       font-weight: 600;
     }
+
+    .pill.judge { border-color: rgba(231,76,60,0.35); background: rgba(231,76,60,0.08); }
+
+    /* ── Btn ── */
+    .btn-generate {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 9px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-family: inherit;
+      display: none;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    .btn-generate:hover { background: var(--primary-hover); }
 
     footer {
       text-align: center;
       color: var(--text-muted);
-      font-size: 0.85rem;
-      margin-top: 36px;
-      padding: 16px;
+      font-size: 0.82rem;
+      margin-top: 40px;
+      padding: 12px;
+    }
+
+    /* Spacer rows between matches for bracket alignment */
+    .match-spacer {
+      flex-shrink: 0;
     }
   </style>
 </head>
@@ -252,32 +456,34 @@
       <div style="text-align:center; padding:40px; color:var(--text-muted);">Loading tournament details...</div>
     </header>
 
-    <section class="podium-section" id="podium-container" style="display:none;">
+    <section class="section" id="podium-container" style="display:none;">
       <div class="section-title">🏆 Final Podium Standings</div>
       <div class="podium-grid" id="podium-grid"></div>
     </section>
 
-    <section class="podium-section">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-        <div class="section-title" style="margin-bottom:0;">⚔️ Live Match Brackets & Progression</div>
-        <button type="button" id="btn-generate-matches-web" style="background:#e74c3c; color:#fff; border:none; padding:8px 16px; border-radius:8px; font-weight:700; cursor:pointer; font-size:0.9rem;">🎲 Generate / Restart Matches</button>
+    <section class="section">
+      <div class="section-header">
+        <div class="section-title">⚔️ Live Match Brackets &amp; Progression</div>
+        <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate / Restart Matches</button>
       </div>
-      <div class="matches-grid" id="matches-grid">
-        <div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>
-      </div>
-    </section>
-
-    <section class="podium-section">
-      <div class="section-title">⚖️ Assigned Tournament Judges</div>
-      <div class="participants-list" id="judges-grid">
-        <div style="color:var(--text-muted); padding:10px;">No judges assigned yet.</div>
+      <div class="bracket-scroll">
+        <div id="matches-bracket">
+          <div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>
+        </div>
       </div>
     </section>
 
-    <section class="podium-section">
-      <div class="section-title">👥 Registered Competitors (<span id="player-count">0</span>)</div>
-      <div class="participants-list" id="players-grid">
-        <div style="color:var(--text-muted); padding:10px;">No players registered yet.</div>
+    <section class="section">
+      <div class="section-title" style="margin-bottom:14px;">⚖️ Assigned Tournament Judges</div>
+      <div class="pills-list" id="judges-grid">
+        <div style="color:var(--text-muted);">No judges assigned yet.</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-title" style="margin-bottom:14px;">👥 Registered Competitors (<span id="player-count">0</span>)</div>
+      <div class="pills-list" id="players-grid">
+        <div style="color:var(--text-muted);">No competitors registered yet.</div>
       </div>
     </section>
 
@@ -288,104 +494,110 @@
 
   <script>
     const eventId = window.location.pathname.split('/').pop();
-
     let canManageTournament = false;
 
+    // ── Helpers ──────────────────────────────────────────────
+    function esc(str) {
+      if (!str) return '';
+      return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function getRoundLabel(rNum, maxRound, matchCount) {
+      if (rNum === maxRound && matchCount <= 2) return { text: '🏆 Championship Final', cls: 'final' };
+      if (rNum === maxRound - 1 && matchCount <= 4) return { text: '⚔️ Semi-Finals', cls: 'semi' };
+      if (rNum === maxRound - 2 && matchCount <= 8) return { text: '🔥 Quarter-Finals', cls: 'quarter' };
+      return { text: `Round ${rNum}`, cls: 'regular' };
+    }
+
+    // ── Fetch ─────────────────────────────────────────────────
+    async function apiFetch(url, opts = {}) {
+      return fetch(url, { credentials: 'include', ...opts });
+    }
+
+    // ── Load ─────────────────────────────────────────────────
     async function loadTournamentData() {
       try {
-        const res = await fetch(`/api/tournament/${eventId}`, { credentials: 'include' });
+        const res = await apiFetch(`/api/tournament/${eventId}`);
         if (!res.ok) throw new Error('Failed to fetch tournament data');
         const data = await res.json();
         canManageTournament = Boolean(data.canManage);
 
         const genBtn = document.getElementById('btn-generate-matches-web');
-        if (genBtn) {
-          genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
-        }
+        if (genBtn) genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
 
         renderHeader(data.event);
         renderPodium(data.event.podium);
-        renderMatches(data.matches);
+        renderBracket(data.matches);
         renderJudges(data.judges);
         renderPlayers(data.participants);
       } catch (err) {
-        document.getElementById('tourney-header').innerHTML = `<div style="color:#e74c3c; font-weight:bold;">❌ Error: ${err.message}</div>`;
+        document.getElementById('tourney-header').innerHTML =
+          `<div style="color:#e74c3c; font-weight:bold; padding:24px;">❌ Error: ${esc(err.message)}</div>`;
       }
     }
 
+    // ── Header ────────────────────────────────────────────────
     function renderHeader(event) {
-      const headerEl = document.getElementById('tourney-header');
-      const bannerHtml = event.banner_url ? `<img src="${event.banner_url}" class="banner-img" alt="Banner">` : '';
+      const el = document.getElementById('tourney-header');
       const dateStr = new Date(event.start_time).toLocaleString();
-
-      headerEl.innerHTML = `
-        ${bannerHtml}
+      el.innerHTML = `
+        ${event.banner_url ? `<img src="${esc(event.banner_url)}" class="banner-img" alt="Banner">` : ''}
         <h1>
-          ⚔️ ${escapeHtml(event.title)}
-          <span class="format-badge">${escapeHtml(event.tournament_format || '1v1')}</span>
+          ⚔️ ${esc(event.title)}
+          <span class="format-badge">${esc(event.tournament_format || '1v1')}</span>
         </h1>
-        <div class="desc">${escapeHtml(event.description || 'No description provided.')}</div>
+        <div class="desc">${esc(event.description || 'No description provided.')}</div>
         <div class="meta-grid">
-          <div class="meta-item">
-            <span class="meta-label">🎁 Championship Reward</span>
-            <span class="meta-val" style="color:var(--accent-gold);">${escapeHtml(event.reward || 'Trophy')}</span>
+          <div>
+            <div class="meta-label">🎁 Championship Reward</div>
+            <div class="meta-val" style="color:var(--accent-gold);">${esc(event.reward || 'Trophy')}</div>
           </div>
-          <div class="meta-item">
-            <span class="meta-label">📅 Event Date</span>
-            <span class="meta-val">${dateStr}</span>
+          <div>
+            <div class="meta-label">📅 Event Date</div>
+            <div class="meta-val">${dateStr}</div>
           </div>
-          <div class="meta-item">
-            <span class="meta-label">👑 Host User</span>
-            <span class="meta-val">ID ${escapeHtml(event.leader_id)}</span>
+          <div>
+            <div class="meta-label">👑 Host</div>
+            <div class="meta-val">ID ${esc(event.leader_id)}</div>
+          </div>
+          <div>
+            <div class="meta-label">📊 Status</div>
+            <div class="meta-val">${esc(event.status || 'Active')}</div>
           </div>
         </div>
       `;
     }
 
+    // ── Podium ────────────────────────────────────────────────
     function renderPodium(podium) {
       if (!podium || Object.keys(podium).length === 0) return;
       const container = document.getElementById('podium-container');
       const grid = document.getElementById('podium-grid');
       container.style.display = 'block';
 
-      grid.innerHTML = '';
-      if (podium['1st']) {
-        grid.innerHTML += `
-          <div class="podium-card first">
-            <div class="podium-icon">🥇</div>
-            <div class="podium-rank">1st Place Champion</div>
-            <div class="podium-name">${escapeHtml(podium['1st'])}</div>
-          </div>
-        `;
-      }
-      if (podium['2nd']) {
-        grid.innerHTML += `
-          <div class="podium-card second">
-            <div class="podium-icon">🥈</div>
-            <div class="podium-rank">2nd Place Runner-Up</div>
-            <div class="podium-name">${escapeHtml(podium['2nd'])}</div>
-          </div>
-        `;
-      }
-      if (podium['3rd']) {
-        grid.innerHTML += `
-          <div class="podium-card third">
-            <div class="podium-icon">🥉</div>
-            <div class="podium-rank">3rd Place Winner</div>
-            <div class="podium-name">${escapeHtml(podium['3rd'])}</div>
-          </div>
-        `;
-      }
+      const medals = [
+        { key: '1st', icon: '🥇', rank: '1st Place Champion', cls: 'first' },
+        { key: '2nd', icon: '🥈', rank: '2nd Place Runner-Up', cls: 'second' },
+        { key: '3rd', icon: '🥉', rank: '3rd Place', cls: 'third' }
+      ];
+      grid.innerHTML = medals.filter(m => podium[m.key]).map(m => `
+        <div class="podium-card ${m.cls}">
+          <div class="podium-icon">${m.icon}</div>
+          <div class="podium-rank">${m.rank}</div>
+          <div class="podium-name">${esc(podium[m.key])}</div>
+        </div>
+      `).join('');
     }
 
-    function renderMatches(matches) {
-      const grid = document.getElementById('matches-grid');
+    // ── Bracket ───────────────────────────────────────────────
+    function renderBracket(matches) {
+      const container = document.getElementById('matches-bracket');
       if (!matches || matches.length === 0) {
-        grid.innerHTML = '<div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>';
+        container.innerHTML = '<div style="color:var(--text-muted); padding:12px;">No matches generated yet.</div>';
         return;
       }
 
-      // Group matches by Round
+      // Group by round
       const roundMap = {};
       matches.forEach(m => {
         const r = m.round || 1;
@@ -393,194 +605,173 @@
         roundMap[r].push(m);
       });
 
-      const maxRound = Math.max(...Object.keys(roundMap).map(Number));
+      const rounds = Object.keys(roundMap).map(Number).sort((a, b) => a - b);
+      const maxRound = rounds[rounds.length - 1];
 
-      let treeHtml = `
-        <style>
-          .bracket-tree-container {
-            display: flex;
-            gap: 24px;
-            overflow-x: auto;
-            padding: 12px 0 24px;
-            align-items: flex-start;
-          }
-          .bracket-round-column {
-            min-width: 280px;
-            max-width: 320px;
-            display: flex;
-            flex-direction: column;
-            gap: 20px;
-          }
-          .round-title-badge {
-            background: rgba(231, 76, 60, 0.2);
-            border: 1px solid rgba(231, 76, 60, 0.4);
-            color: #ff6b6b;
-            padding: 8px 16px;
-            border-radius: 8px;
-            font-family: 'Outfit', sans-serif;
-            font-weight: 800;
-            font-size: 1rem;
-            text-align: center;
-            letter-spacing: 0.5px;
-          }
-          .player-row.eliminated {
-            background: rgba(231, 76, 60, 0.1);
-            color: #8c9b9e;
-            text-decoration: line-through;
-            border: 1px solid rgba(231, 76, 60, 0.2);
-          }
-        </style>
-        <div class="bracket-tree-container">
-      `;
+      // Build bracket container
+      let html = '<div class="bracket-outer">';
 
-      Object.keys(roundMap).sort((a, b) => Number(a) - Number(b)).forEach(roundNum => {
-        const rNum = Number(roundNum);
-        let roundTitle = `Round ${rNum}`;
-        if (rNum === maxRound && roundMap[roundNum].length === 1) {
-          roundTitle = '🏆 Championship Final';
-        } else if (rNum === maxRound - 1 && roundMap[roundNum].length <= 2) {
-          roundTitle = '⚔️ Semi-Finals';
-        } else if (rNum === maxRound - 2 && roundMap[roundNum].length <= 4) {
-          roundTitle = '🔥 Quarter-Finals';
-        }
+      rounds.forEach((rNum, rIdx) => {
+        const ms = roundMap[rNum];
+        const labelInfo = getRoundLabel(rNum, maxRound, ms.length);
+        const isLast = rIdx === rounds.length - 1;
 
-        treeHtml += `
-          <div class="bracket-round-column">
-            <div class="round-title-badge">${roundTitle}</div>
-        `;
+        html += `<div class="bracket-round">`;
+        html += `<div class="round-label ${labelInfo.cls}">${labelInfo.text}</div>`;
+        html += `<div class="bracket-matches-col">`;
 
-        roundMap[roundNum].forEach(m => {
+        // Calculate spacing to vertically center matches between two parent matches
+        const prevCount = rIdx > 0 ? roundMap[rounds[rIdx - 1]].length : 0;
+        const CARD_HEIGHT = 112; // approximate px height of a match card
+        const GAP = 20;
+
+        ms.forEach((m, mIdx) => {
           const isDone = m.status === 'completed';
-          const statusHtml = isDone 
-            ? '<span class="match-status" style="background:rgba(46,204,113,0.2); color:#2ecc71;">Completed</span>' 
-            : '<span class="match-status" style="background:rgba(241,196,15,0.2); color:#f39c12;">In Progress</span>';
-          
-          const playersHtml = m.player_ids.map(p => {
-            const isWinner = m.winner_id === p;
-            const isEliminated = isDone && m.winner_id && m.winner_id !== p && !p.includes('BYE');
-            const isBye = p.includes('BYE');
+          const isBye = m.player_ids && m.player_ids.some(p => String(p).includes('BYE'));
 
-            let rowClass = '';
-            let badge = '';
+          let statusText = isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress');
+          let statusCls  = isDone ? 'done' : (isBye ? 'bye' : 'progress');
 
-            if (isWinner) {
-              rowClass = 'winner';
-              badge = '<span style="font-weight:700; color:#2ecc71;">🏆 WINNER</span>';
-            } else if (isEliminated) {
-              rowClass = 'eliminated';
-              badge = '<span style="font-size:0.75rem; color:#e74c3c;">❌ Eliminated</span>';
-            } else if (isBye) {
-              badge = '<span style="font-size:0.75rem; color:var(--text-muted);">Auto-Advance</span>';
-            }
+          // Top spacing for bracket centering (each match in round R maps to 2 in round R-1)
+          const spacerPx = rIdx > 0 ? (mIdx === 0 ? (CARD_HEIGHT + GAP) / 2 : (CARD_HEIGHT + GAP)) : 0;
 
-            return `
-              <div class="player-row ${rowClass}">
-                <span>${escapeHtml(p)}</span>
-                ${badge}
-              </div>
-            `;
-          }).join('');
+          html += `<div class="match-wrapper" style="flex-direction:column; margin-bottom:${GAP}px; margin-top:${mIdx === 0 && rIdx > 0 ? spacerPx : 0}px;">`;
+          html += `<div class="match-card ${isDone ? 'completed' : ''}">`;
 
-          let declareWinnerHtml = '';
-          if (canManageTournament && !isDone && m.player_ids.length > 0) {
-            const options = m.player_ids.filter(p => !p.includes('BYE')).map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
-            declareWinnerHtml = `
-              <div style="margin-top:12px; display:flex; gap:8px; align-items:center;">
-                <select class="winner-sel" id="winner-sel-${m.id}" style="flex:1; padding:6px 10px; font-size:0.85rem; background:rgba(0,0,0,0.4); color:#fff; border:1px solid var(--border-color); border-radius:6px;">
-                  ${options}
-                </select>
-                <button type="button" class="btn-declare-winner" data-mid="${m.id}" style="background:#2ecc71; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.85rem;">🏆 Confirm Winner</button>
-              </div>
-            `;
-          }
-
-          treeHtml += `
-            <div class="match-card" style="position:relative;">
-              <div class="match-header">
-                <span class="match-num">Match #${m.match_number}</span>
-                ${statusHtml}
-              </div>
-              <div class="vs-container">
-                ${playersHtml}
-              </div>
-              ${declareWinnerHtml}
+          // Card header
+          html += `
+            <div class="match-card-header">
+              <span class="match-num-badge">Match #${m.match_number || (mIdx + 1)}</span>
+              <span class="status-badge ${statusCls}">${statusText}</span>
             </div>
           `;
+
+          // Players
+          html += `<div class="match-players">`;
+          const players = m.player_ids || [];
+          players.forEach((pid, pidx) => {
+            const isWinner   = m.winner_id && String(m.winner_id) === String(pid);
+            const isByeSlot  = String(pid).includes('BYE');
+            const isLoser    = isDone && m.winner_id && !isWinner && !isByeSlot;
+
+            let slotCls = '';
+            let tagHtml = '';
+
+            if (isWinner)      { slotCls = 'winner-slot'; tagHtml = `<span class="player-tag tag-winner">🏆 Winner</span>`; }
+            else if (isByeSlot){ slotCls = 'bye-slot';    tagHtml = `<span class="player-tag tag-bye">BYE</span>`; }
+            else if (isLoser)  { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ Out</span>`; }
+
+            if (pidx > 0 && !isByeSlot) {
+              html += `<div class="vs-divider">— VS —</div>`;
+            }
+            html += `
+              <div class="player-slot ${slotCls}">
+                <span class="player-name">${esc(pid)}</span>
+                ${tagHtml}
+              </div>
+            `;
+          });
+          html += `</div>`; // .match-players
+
+          // Declare winner control (only if can manage and not done and not a bye match)
+          if (canManageTournament && !isDone && !isBye && players.filter(p => !String(p).includes('BYE')).length > 0) {
+            const opts = players.filter(p => !String(p).includes('BYE'))
+              .map(p => `<option value="${esc(p)}">${esc(p)}</option>`).join('');
+            html += `
+              <div class="declare-winner-row">
+                <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
+                <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
+              </div>
+            `;
+          }
+
+          html += `</div>`; // .match-card
+          html += `</div>`; // .match-wrapper
         });
 
-        treeHtml += `</div>`;
+        html += `</div>`; // .bracket-matches-col
+
+        // Right-side connector column if not the last round
+        if (!isLast) {
+          html += `
+            <div style="display:flex; flex-direction:column; width:40px; flex-shrink:0; padding-top:${46 + (CARD_HEIGHT + GAP) / 2}px;">
+              ${ms.map((m, i) => `
+                <div style="
+                  height:${CARD_HEIGHT}px;
+                  margin-bottom:${i < ms.length - 1 ? GAP : 0}px;
+                  position:relative;
+                  display:flex;
+                  align-items:center;
+                ">
+                  <svg width="40" height="${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg" style="overflow:visible; position:absolute; left:0; top:0;">
+                    <!-- Horizontal line right from match -->
+                    <line x1="0" y1="${CARD_HEIGHT/2}" x2="20" y2="${CARD_HEIGHT/2}" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
+                  </svg>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+
+        html += `</div>`; // .bracket-round
       });
 
-      treeHtml += '</div>';
-      grid.innerHTML = treeHtml;
+      html += '</div>'; // .bracket-outer
+      container.innerHTML = html;
     }
 
+    // ── Judges ────────────────────────────────────────────────
     function renderJudges(judges) {
-      const grid = document.getElementById('judges-grid');
+      const el = document.getElementById('judges-grid');
       if (!judges || judges.length === 0) {
-        grid.innerHTML = '<div style="color:var(--text-muted); padding:10px;">No judges assigned yet.</div>';
+        el.innerHTML = '<div style="color:var(--text-muted);">No judges assigned yet.</div>';
         return;
       }
-      grid.innerHTML = judges.map(j => `
-        <div class="participant-pill" style="border-color:rgba(231,76,60,0.4); background:rgba(231,76,60,0.1);">
-          ⚖️ User ID: ${escapeHtml(j)}
-        </div>
-      `).join('');
+      el.innerHTML = judges.map(j => `<span class="pill judge">⚖️ ${esc(j)}</span>`).join('');
     }
 
+    // ── Players ───────────────────────────────────────────────
     function renderPlayers(players) {
-      const grid = document.getElementById('players-grid');
+      const el = document.getElementById('players-grid');
       const countEl = document.getElementById('player-count');
       const accepted = (players || []).filter(p => p.status === 'accepted');
       countEl.textContent = accepted.length;
-
       if (accepted.length === 0) {
-        grid.innerHTML = '<div style="color:var(--text-muted); padding:10px;">No competitors registered yet.</div>';
+        el.innerHTML = '<div style="color:var(--text-muted);">No competitors registered yet.</div>';
         return;
       }
-
-      grid.innerHTML = accepted.map(p => `
-        <div class="participant-pill">
-          ⚔️ ${escapeHtml(p.username)}
-        </div>
-      `).join('');
+      el.innerHTML = accepted.map(p => `<span class="pill">⚔️ ${esc(p.username)}</span>`).join('');
     }
 
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
+    // ── Event listeners ───────────────────────────────────────
     document.getElementById('btn-generate-matches-web').addEventListener('click', async () => {
       if (!confirm('Generate or restart tournament matches? This will reset current match progress.')) return;
-      const res = await fetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST', credentials: 'include' });
+      const res = await apiFetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
         loadTournamentData();
       } else {
-        alert('❌ Error: ' + (data.error || 'Failed to generate matches'));
+        alert('❌ ' + (data.error || 'Failed to generate matches'));
       }
     });
 
     document.addEventListener('click', async (e) => {
-      if (e.target && e.target.classList.contains('btn-declare-winner')) {
-        const matchId = e.target.dataset.mid;
-        const sel = document.getElementById(`winner-sel-${matchId}`);
-        if (!sel || !sel.value) return alert('Select a winner first');
-        const winnerId = sel.value;
+      if (!e.target || !e.target.classList.contains('btn-declare-winner')) return;
+      const matchId = e.target.dataset.mid;
+      const sel = document.getElementById(`winner-sel-${matchId}`);
+      if (!sel || !sel.value) return alert('Select a winner first.');
+      const winnerId = sel.value;
 
-        const res = await fetch(`/api/tournament/${eventId}/declare-winner`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ matchId, winnerId })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          loadTournamentData();
-        } else {
-          alert('❌ Error: ' + (data.error || 'Failed to declare winner'));
-        }
+      const res = await apiFetch(`/api/tournament/${eventId}/declare-winner`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchId, winnerId })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        loadTournamentData();
+      } else {
+        alert('❌ ' + (data.error || 'Failed to declare winner'));
       }
     });
 
