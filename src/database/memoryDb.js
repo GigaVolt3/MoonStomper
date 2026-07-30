@@ -330,7 +330,6 @@ export function triggerAsyncTursoSync() {
     try {
       if (getMonthlyWriteCount() < 9999000) {
         db.sync();
-        try { _onMemoryPressure(); } catch (_) {}
       }
     } catch (e) {
       if (!isTransientStreamError(e)) {
@@ -350,7 +349,6 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
       const writes = getMonthlyWriteCount();
       if (writes < 9999000) {
         db.sync();
-        try { _onMemoryPressure(); } catch (_) {}
       } else {
         console.warn(`[MemoryDb] Skipping sync, write limit reached (${writes}/10M)`);
       }
@@ -413,7 +411,10 @@ export function _onMemoryPressure() {
   } catch (_) {}
   try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
   const after = process.memoryUsage().rss;
-  console.log(`[MemoryDb] Memory pressure handler freed ${Math.round((before - after) / 1024 / 1024)} MB RSS`);
+  const freedMB = Math.round((before - after) / 1024 / 1024);
+  if (freedMB > 0) {
+    console.log(`[MemoryDb] Memory pressure handler freed ${freedMB} MB RSS`);
+  }
 }
 
 export function registerCacheManager() {

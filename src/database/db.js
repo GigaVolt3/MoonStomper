@@ -63,7 +63,10 @@ export function _onMemoryPressure() {
     for (const [userId] of toDelete) _welcomeDmCache.delete(userId);
   }
   const after = process.memoryUsage().rss;
-  console.log(`[ProfileDb] Memory pressure handler cleared caches, freed ${Math.round((before - after) / 1024 / 1024)} MB RSS`);
+  const freedMB = Math.round((before - after) / 1024 / 1024);
+  if (freedMB > 0) {
+    console.log(`[ProfileDb] Memory pressure handler cleared caches, freed ${freedMB} MB RSS`);
+  }
 }
 
 export function registerCacheManager() {
