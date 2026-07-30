@@ -5360,6 +5360,66 @@ a:hover{background:#2ea043}
     }
   });
 
+  app.post('/api/tournament/:eventId/judges', optionalAuth, async (req, res) => {
+    try {
+      const { targetUserId } = req.body || {};
+      const cleanUserId = String(targetUserId || '').replace(/[^0-9]/g, '');
+      if (!cleanUserId) return res.status(400).json({ error: 'Valid User ID required' });
+
+      const { getEvent, getTournamentJudges, addTournamentJudge } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost  = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, or Admins can assign judges.' });
+      }
+
+      addTournamentJudge(req.params.eventId, cleanUserId, userId || 'Host/Admin');
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error adding judge:', err);
+      res.status(500).json({ error: 'Failed to add judge' });
+    }
+  });
+
+  app.delete('/api/tournament/:eventId/judges/:judgeUserId', optionalAuth, async (req, res) => {
+    try {
+      const { judgeUserId } = req.params;
+      const { getEvent, getTournamentJudges, removeTournamentJudge } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost  = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, or Admins can remove judges.' });
+      }
+
+      removeTournamentJudge(req.params.eventId, judgeUserId);
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error removing judge:', err);
+      res.status(500).json({ error: 'Failed to remove judge' });
+    }
+  });
+
+
 
   app.use((req, res, next) => {
 

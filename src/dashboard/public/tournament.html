@@ -510,7 +510,10 @@
     </section>
 
     <section class="section">
-      <div class="section-title" style="margin-bottom:14px;">⚖️ Assigned Tournament Judges</div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+        <div class="section-title" style="margin-bottom:0;">⚖️ Assigned Tournament Judges</div>
+        <button type="button" id="btn-add-judge-web" class="btn-restart" style="display:none; font-size:0.82rem; padding:6px 14px;">➕ Assign Judge</button>
+      </div>
       <div class="pills-list" id="judges-grid">
         <div style="color:var(--text-muted);">No judges assigned yet.</div>
       </div>
@@ -778,7 +781,12 @@
         el.innerHTML = '<div style="color:var(--text-muted);">No judges assigned yet.</div>';
         return;
       }
-      el.innerHTML = judges.map(j => `<span class="pill judge">⚖️ ${esc(typeof j === 'object' ? (j.display || j.user_id) : j)}</span>`).join('');
+      el.innerHTML = judges.map(j => {
+        const label = typeof j === 'object' ? (j.display || j.user_id) : j;
+        const userId = typeof j === 'object' ? j.user_id : j;
+        const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:#e74c3c; cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
+        return `<span class="pill judge">⚖️ ${esc(label)} ${removeBtn}</span>`;
+      }).join('');
     }
 
     // ── Players ───────────────────────────────────────────────
@@ -845,9 +853,43 @@
       }
     });
 
+    // ── Judge Listeners ───────────────────────────────────────
+    document.getElementById('btn-add-judge-web').addEventListener('click', async () => {
+      const input = prompt('Enter Discord User ID to assign as a Tournament Judge:');
+      if (!input) return;
+      const targetUserId = input.trim();
+
+      const res = await apiFetch(`/api/tournament/${eventId}/judges`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetUserId })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        _lastMatchHash = '';
+        loadTournamentData();
+      } else {
+        alert('❌ ' + (data.error || 'Failed to assign judge'));
+      }
+    });
+
     // ── Declare & Re-select Winner ─────────────────────────────
     document.addEventListener('click', async (e) => {
       if (!e.target) return;
+
+      // Remove Judge
+      if (e.target.classList.contains('btn-remove-judge')) {
+        const jId = e.target.dataset.jid;
+        if (!confirm('Remove this judge from the tournament?')) return;
+        const res = await apiFetch(`/api/tournament/${eventId}/judges/${jId}`, { method: 'DELETE' });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          _lastMatchHash = '';
+          loadTournamentData();
+        } else {
+          alert('❌ ' + (data.error || 'Failed to remove judge'));
+        }
+      }
 
       // Confirm Winner
       if (e.target.classList.contains('btn-declare-winner')) {
@@ -975,6 +1017,9 @@
 
         const endBtn = document.getElementById('btn-end-tournament');
         if (endBtn) endBtn.style.display = (canManageTournament && data.event.status !== 'completed') ? 'inline-block' : 'none';
+
+        const addJudgeBtn = document.getElementById('btn-add-judge-web');
+        if (addJudgeBtn) addJudgeBtn.style.display = canManageTournament ? 'inline-block' : 'none';
 
         // Keep track of available rounds for restart options
         if (data.matches && data.matches.length > 0) {
