@@ -165,6 +165,13 @@ function renderEventsList() {
     });
   }
 
+  // Sort History newest-first, Active soonest-first
+  filtered.sort((a, b) => {
+    const tA = a.start_time || a.timestamp;
+    const tB = b.start_time || b.timestamp;
+    return currentFilter === 'history' ? (tB - tA) : (tA - tB);
+  });
+
   if (filtered.length === 0) {
     grid.style.display = 'block';
     const noEventsMsg = currentFilter === 'history' 

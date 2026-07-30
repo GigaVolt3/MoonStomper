@@ -255,6 +255,13 @@ async function loadEvents(guildId, filterMode = 'active') {
     return;
   }
 
+  // Sort History newest-first, Active soonest-first
+  events.sort((a, b) => {
+    const tA = a.start_time || a.timestamp;
+    const tB = b.start_time || b.timestamp;
+    return filterMode === 'history' ? (tB - tA) : (tA - tB);
+  });
+
   tbody.innerHTML = '';
   for (const ev of events) {
     const tr = el('tr');
@@ -267,15 +274,25 @@ async function loadEvents(guildId, filterMode = 'active') {
     const isPast = ev.start_time ? (ev.start_time < now) : (ev.timestamp < now);
 
     let rowStyle = '';
-    let statusBadgeHtml = `<span class="badge ${ev.status === 'published' ? 'success' : 'secondary'}">${ev.status}</span>`;
+    let statusBadgeHtml = '';
 
-    if (isPaused) {
+    if (ev.status === 'completed') {
+      statusBadgeHtml = '<span class="badge success" style="background:rgba(46,204,113,0.2); color:#2ecc71; border:1px solid rgba(46,204,113,0.4);">🏆 Completed</span>';
+      rowStyle = 'background: rgba(46, 204, 113, 0.03);';
+    } else if (ev.status === 'cancelled') {
+      statusBadgeHtml = '<span class="badge danger" style="background:rgba(231,76,60,0.2); color:#e74c3c; border:1px solid rgba(231,76,60,0.4);">❌ Cancelled</span>';
+      rowStyle = 'background: rgba(231, 76, 60, 0.03);';
+    } else if (ev.status === 'deleted') {
+      statusBadgeHtml = '<span class="badge secondary" style="background:rgba(149,165,166,0.2); color:#95a5a6; border:1px solid rgba(149,165,166,0.4);">🗑️ Archived</span>';
+      rowStyle = 'background: rgba(149, 165, 166, 0.03);';
+    } else if (isPaused) {
       statusBadgeHtml = '<span class="badge danger" style="background:rgba(231,76,60,0.2); color:#e74c3c; border:1px solid rgba(231,76,60,0.4);">⏸️ Suspended / Paused</span>';
       rowStyle = 'background: rgba(231, 76, 60, 0.05);';
     } else if (isPast || filterMode === 'history') {
       statusBadgeHtml = '<span class="badge warning" style="background:rgba(241,196,15,0.2); color:#f39c12; border:1px solid rgba(241,196,15,0.4);">📜 Past Event</span>';
       rowStyle = 'background: rgba(241, 196, 15, 0.05);';
-    } else if (ev.status === 'published') {
+    } else {
+      statusBadgeHtml = `<span class="badge success">${ev.status}</span>`;
       rowStyle = 'background: rgba(46, 204, 113, 0.03);';
     }
 
