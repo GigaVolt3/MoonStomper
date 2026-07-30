@@ -497,6 +497,13 @@ export function updateMatchWinner(matchId, winnerId, declaredBy) {
   stmt.run(winnerId, declaredBy, matchId);
 }
 
+export function cancelTournamentMatch(matchId, declaredBy) {
+  const stmt = db.prepare(`
+    UPDATE tournament_matches SET winner_id = NULL, status = 'cancelled', declared_by = ? WHERE id = ?
+  `);
+  stmt.run(declaredBy, matchId);
+}
+
 export function clearTournamentMatches(eventId) {
   const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`);
   stmt.run(eventId);

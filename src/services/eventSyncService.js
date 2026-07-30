@@ -1,6 +1,6 @@
 import _discordPkg from 'discord.js';
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
-import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, clearTournamentMatches } from '../database/eventsDb.js';
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
@@ -1049,10 +1049,12 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
 
   const currentRound = currentMatch.round || 1;
   const roundMatches = matches.filter(m => (m.round || 1) === currentRound);
-  const allRoundCompleted = roundMatches.every(m => m.status === 'completed');
+  // A round is done when every match is either completed OR cancelled
+  const allRoundCompleted = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
   if (allRoundCompleted) {
-    const roundWinners = roundMatches.map(m => m.winner_id).filter(Boolean);
+    // Only include actual winners (skip cancelled matches — both players are eliminated)
+    const roundWinners = roundMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
 
     if (roundWinners.length === 1) {
       // Championship Final Complete!
@@ -1116,3 +1118,75 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   return { success: true };
 }
 
+/**
+ * Cancel a tournament match (No Contest — both players unavailable).
+ * Cancelled matches are skipped during round advancement; both players are eliminated.
+ */
+export async function cancelTournamentMatchById(client, eventId, matchId, declaredBy) {
+  cancelTournamentMatch(matchId, declaredBy);
+
+  const matches = getTournamentMatches(eventId);
+  const currentMatch = matches.find(m => m.id === matchId);
+  if (!currentMatch) return { success: false, error: 'Match not found' };
+
+  const currentRound = currentMatch.round || 1;
+  const roundMatches = matches.filter(m => (m.round || 1) === currentRound);
+  const allRoundDone = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
+
+  if (allRoundDone) {
+    const roundWinners = roundMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
+    if (roundWinners.length > 1) {
+      const nextRound = currentRound + 1;
+      const shuffled = [...roundWinners].sort(() => 0.5 - Math.random());
+      const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
+      let matchNum = maxMatchNum + 1;
+      for (let i = 0; i < shuffled.length; i += 2) {
+        const p1 = shuffled[i];
+        const p2 = shuffled[i + 1] || null;
+        if (!p2) {
+          createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, player_ids: [p1, 'BYE (Auto-Advance)'], winner_id: p1, status: 'completed', declared_by: 'System (BYE)' });
+        } else {
+          createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, player_ids: [p1, p2], status: 'pending' });
+        }
+        matchNum++;
+      }
+    } else if (roundWinners.length === 1) {
+      const champion = roundWinners[0];
+      const podium = { '1st': champion, '2nd': 'N/A (No Contest)', '3rd': 'N/A' };
+      updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
+    }
+  }
+
+  await syncEventDiscordEmbed(client, eventId);
+  return { success: true };
+}
+
+/**
+ * Manually end a tournament — set status to completed, freeze current results.
+ */
+export async function endTournament(client, eventId) {
+  const matches = getTournamentMatches(eventId);
+  const completedMatches = matches.filter(m => m.status === 'completed');
+  const event = getEvent(eventId);
+  if (!event) return { success: false, error: 'Event not found' };
+
+  let podium = {};
+  try { podium = event.podium ? (typeof event.podium === 'string' ? JSON.parse(event.podium) : event.podium) : {}; } catch (e) {}
+
+  if (!podium['1st'] && completedMatches.length > 0) {
+    const lastMatch = completedMatches[completedMatches.length - 1];
+    if (lastMatch.winner_id) {
+      const runnerUp = lastMatch.player_ids.find(p => p !== lastMatch.winner_id && !String(p).includes('BYE')) || 'N/A';
+      podium = { '1st': lastMatch.winner_id, '2nd': runnerUp, '3rd': 'N/A' };
+    }
+  }
+
+  updateEvent(eventId, {
+    status: 'completed',
+    podium_json: JSON.stringify(podium),
+    winners_json: JSON.stringify(podium['1st'] ? [podium['1st']] : [])
+  });
+
+  await syncEventDiscordEmbed(client, eventId);
+  return { success: true, podium };
+}

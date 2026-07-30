@@ -5182,7 +5182,66 @@ a:hover{background:#2ea043}
     }
   });
 
+  app.post('/api/tournament/:eventId/cancel-match', optionalAuth, async (req, res) => {
+    try {
+      const { matchId } = req.body || {};
+      if (!matchId) return res.status(400).json({ error: 'matchId required' });
+
+      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost  = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, or Admins can cancel matches.' });
+      }
+
+      const { cancelTournamentMatchById } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const declaredBy = req.user ? req.user.username : 'Judge / Host';
+      const result = await cancelTournamentMatchById(botClient, req.params.eventId, matchId, declaredBy);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error cancelling match:', err);
+      res.status(500).json({ error: 'Failed to cancel match' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/end', optionalAuth, async (req, res) => {
+    try {
+      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost  = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, or Admins can end the tournament.' });
+      }
+
+      const { endTournament } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await endTournament(botClient, req.params.eventId);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true, podium: result.podium });
+    } catch (err) {
+      console.error('Error ending tournament:', err);
+      res.status(500).json({ error: 'Failed to end tournament' });
+    }
+  });
+
   app.use((req, res, next) => {
+
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
     sendIndexHtml(res);
   });

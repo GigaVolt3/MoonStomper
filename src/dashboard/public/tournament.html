@@ -436,6 +436,22 @@
 
     .btn-generate:hover { background: var(--primary-hover); }
 
+    .btn-end {
+      background: rgba(241,196,15,0.15);
+      color: var(--accent-gold);
+      border: 1px solid rgba(241,196,15,0.4);
+      padding: 9px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-family: inherit;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    .btn-end:hover { background: rgba(241,196,15,0.25); }
+
     footer {
       text-align: center;
       color: var(--text-muted);
@@ -464,9 +480,10 @@
     <section class="section">
       <div class="section-header">
         <div class="section-title">⚔️ Live Match Brackets &amp; Progression</div>
-        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span id="live-indicator"></span>
           <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate / Restart Matches</button>
+          <button type="button" id="btn-end-tournament" class="btn-end" style="display:none;">🏁 End Tournament</button>
         </div>
       </div>
       <div class="bracket-scroll">
@@ -684,6 +701,7 @@
               <div class="declare-winner-row">
                 <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
                 <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
+                <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(231,76,60,0.15); color:#e74c3c; border:1px solid rgba(231,76,60,0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
               </div>
             `;
           }
@@ -758,23 +776,60 @@
       }
     });
 
+    // ── Declare Winner ─────────────────────────────────────────
     document.addEventListener('click', async (e) => {
-      if (!e.target || !e.target.classList.contains('btn-declare-winner')) return;
-      const matchId = e.target.dataset.mid;
-      const sel = document.getElementById(`winner-sel-${matchId}`);
-      if (!sel || !sel.value) return alert('Select a winner first.');
-      const winnerId = sel.value;
+      if (!e.target) return;
 
-      const res = await apiFetch(`/api/tournament/${eventId}/declare-winner`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ matchId, winnerId })
-      });
+      // Confirm Winner
+      if (e.target.classList.contains('btn-declare-winner')) {
+        const matchId = e.target.dataset.mid;
+        const sel = document.getElementById(`winner-sel-${matchId}`);
+        if (!sel || !sel.value) return alert('Select a winner first.');
+        const winnerId = sel.value;
+
+        const res = await apiFetch(`/api/tournament/${eventId}/declare-winner`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matchId, winnerId })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          _lastMatchHash = ''; // force re-render
+          loadTournamentData();
+        } else {
+          alert('❌ ' + (data.error || 'Failed to declare winner'));
+        }
+      }
+
+      // No Contest (cancel match)
+      if (e.target.classList.contains('btn-no-contest')) {
+        const matchId = e.target.dataset.mid;
+        if (!confirm('Mark this match as No Contest? Both players will be eliminated from the tournament.')) return;
+        const res = await apiFetch(`/api/tournament/${eventId}/cancel-match`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matchId })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          _lastMatchHash = '';
+          loadTournamentData();
+        } else {
+          alert('❌ ' + (data.error || 'Failed to cancel match'));
+        }
+      }
+    });
+
+    // ── End Tournament ────────────────────────────────────────
+    document.getElementById('btn-end-tournament').addEventListener('click', async () => {
+      if (!confirm('End the tournament now? This will freeze all results and mark it as completed.')) return;
+      const res = await apiFetch(`/api/tournament/${eventId}/end`, { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
+        _lastMatchHash = '';
         loadTournamentData();
       } else {
-        alert('❌ ' + (data.error || 'Failed to declare winner'));
+        alert('❌ ' + (data.error || 'Failed to end tournament'));
       }
     });
 
@@ -802,6 +857,9 @@
         canManageTournament = Boolean(data.canManage);
         const genBtn = document.getElementById('btn-generate-matches-web');
         if (genBtn) genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
+
+        const endBtn = document.getElementById('btn-end-tournament');
+        if (endBtn) endBtn.style.display = (canManageTournament && data.event.status !== 'completed') ? 'inline-block' : 'none';
 
         // Only re-render if something changed or it's the first load
         if (changed || _isFirstLoad) {
