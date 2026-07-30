@@ -943,6 +943,15 @@ export function initializeMemorySchemas() {
 
     CREATE INDEX IF NOT EXISTS idx_event_guild_roles_guild ON event_guild_roles(guild_id);
     CREATE INDEX IF NOT EXISTS idx_event_event_roles_event ON event_event_roles(event_id);
+
+    CREATE TABLE IF NOT EXISTS discord_users (
+      user_id TEXT PRIMARY KEY,
+      username TEXT NOT NULL DEFAULT '',
+      ign TEXT DEFAULT '',
+      avatar_url TEXT DEFAULT '',
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_discord_users_ign ON discord_users(ign);
   `;
   // Run schema DDL through a plain local-only connection to guarantee tables are
   // created even when Turso remote is unreachable. The embedded replica will pick
@@ -1011,6 +1020,8 @@ export function initializeMemorySchemas() {
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
     { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },
+    { table: "discord_users", col: "ign", sql: "ALTER TABLE discord_users ADD COLUMN ign TEXT DEFAULT ''" },
+    { table: "discord_users", col: "avatar_url", sql: "ALTER TABLE discord_users ADD COLUMN avatar_url TEXT DEFAULT ''" },
   ];
 
   for (const stmt of statements) {

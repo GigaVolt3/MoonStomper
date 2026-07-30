@@ -179,6 +179,9 @@ export function upsertParticipant(participantData) {
     participantData.check_in_time || null,
     participantData.team_id || null
   );
+
+  // Keep discord_users cache in sync
+  upsertDiscordUser(participantData.user_id, participantData.username, participantData.ign || '');
 }
 
 export function getParticipants(eventId) {
@@ -520,4 +523,111 @@ export function clearTournamentMatchesFromRound(eventId, roundNum) {
   const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ? AND round >= ?`);
   stmt.run(eventId, roundNum);
 }
+
+// ── Discord User Identity Cache ───────────────────────────────────────────
+// Flat table for fast lookups of Discord ID → username + IGN + avatar
+// without needing to JSON-parse the profile blob on every API call.
+
+export function upsertDiscordUser(userId, username, ign = '', avatarUrl = '') {
+  if (!userId) return;
+  try {
+    const stmt = db.prepare(`
+      INSERT INTO discord_users (user_id, username, ign, avatar_url, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        username    = CASE WHEN excluded.username != '' THEN excluded.username ELSE discord_users.username END,
+        ign         = CASE WHEN excluded.ign     != '' THEN excluded.ign     ELSE discord_users.ign END,
+        avatar_url  = CASE WHEN excluded.avatar_url != '' THEN excluded.avatar_url ELSE discord_users.avatar_url END,
+        updated_at  = excluded.updated_at
+    `);
+    stmt.run(userId, username || '', ign || '', avatarUrl || '', Date.now());
+  } catch (e) {
+    // Silently skip — table may not exist yet on first boot before schema init
+    if (!e.message.includes('no such table')) {
+      console.warn('[discord_users] upsert error:', e.message);
+    }
+  }
+}
+
+export function getDiscordUser(userId) {
+  if (!userId) return null;
+  try {
+    return db.prepare(`SELECT * FROM discord_users WHERE user_id = ?`).get(userId) || null;
+  } catch (e) { return null; }
+}
+
+/**
+ * Bulk fetch discord_users rows for an array of user IDs.
+ * Returns a Map<userId, { username, ign, avatar_url }> for O(1) lookups.
+ */
+export function getDiscordUsersMap(userIds) {
+  const map = new Map();
+  if (!userIds || userIds.length === 0) return map;
+  const uniqueIds = [...new Set(userIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return map;
+  try {
+    const placeholders = uniqueIds.map(() => '?').join(',');
+    const rows = db.prepare(`SELECT * FROM discord_users WHERE user_id IN (${placeholders})`).all(...uniqueIds);
+    for (const row of rows) map.set(row.user_id, row);
+  } catch (e) { /* silently return partial map */ }
+  return map;
+}
+
+/**
+ * Backfill discord_users from the profiles table and event_participants.
+ * Should be called once at bot startup after schema init.
+ */
+export function backfillDiscordUsersFromProfiles() {
+  try {
+    // From profiles table — extract game_username + username
+    const profiles = db.prepare(`
+      SELECT user_id, username, json_extract(profile_data, '$.game_username') as ign
+      FROM profiles
+    `).all();
+
+    const upsertStmt = db.prepare(`
+      INSERT INTO discord_users (user_id, username, ign, avatar_url, updated_at)
+      VALUES (?, ?, ?, '', ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        username   = CASE WHEN excluded.username != '' THEN excluded.username ELSE discord_users.username END,
+        ign        = CASE WHEN excluded.ign != '' THEN excluded.ign ELSE discord_users.ign END,
+        updated_at = excluded.updated_at
+    `);
+
+    const batchInsert = db.transaction((rows) => {
+      const now = Date.now();
+      for (const p of rows) {
+        upsertStmt.run(p.user_id, p.username || '', p.ign || '', now);
+      }
+    });
+
+    batchInsert(profiles);
+
+    // Also pick up any participant usernames not yet in discord_users
+    const participants = db.prepare(`
+      SELECT DISTINCT user_id, username FROM event_participants
+      WHERE user_id NOT IN (SELECT user_id FROM discord_users)
+    `).all();
+
+    if (participants.length > 0) {
+      db.transaction((rows) => {
+        const now = Date.now();
+        for (const p of rows) {
+          upsertStmt.run(p.user_id, p.username || '', '', now);
+        }
+      })(participants);
+    }
+
+    console.log(`[discord_users] Backfill complete: ${profiles.length} profiles, ${participants.length} new participants indexed.`);
+  } catch (e) {
+    if (!e.message.includes('no such table')) {
+      console.warn('[discord_users] Backfill error:', e.message);
+    }
+  }
+}
+
+// Auto-run backfill 2 seconds after boot to keep user identity cache fully warm
+setTimeout(() => {
+  backfillDiscordUsersFromProfiles();
+}, 2000);
 

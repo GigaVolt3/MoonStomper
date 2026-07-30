@@ -5078,8 +5078,7 @@ a:hover{background:#2ea043}
 
   app.get('/api/tournament/:eventId', optionalAuth, async (req, res) => {
     try {
-      const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches } = await import('../database/eventsDb.js');
-      const { getProfile } = await import('../database/db.js');
+      const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches, getDiscordUsersMap } = await import('../database/eventsDb.js');
       const event = getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -5093,6 +5092,37 @@ a:hover{background:#2ea043}
       const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
       const canManage = Boolean(isHost || isJudge || isAdmin);
 
+      // Collect ALL user IDs we'll need labels for (participants + judges + host + match players)
+      const allPlayerKeys = matches.flatMap(m => [...(m.player_ids || []), m.winner_id].filter(Boolean));
+      const rawUserIds = new Set([
+        ...participants.map(p => p.user_id),
+        ...judges,
+        event.leader_id,
+        ...allPlayerKeys.map(k => {
+          if (!k || String(k).startsWith('BYE')) return null;
+          const parts = String(k).split('§');
+          return parts.length === 3 ? parts[0] : (/^\d{17,20}$/.test(k) ? k : null);
+        }).filter(Boolean)
+      ].filter(Boolean));
+
+      // Single bulk DB query — replaces N getProfile() calls
+      const discordUsersMap = getDiscordUsersMap([...rawUserIds]);
+
+      // Helper: resolve a user ID to label from the cached Map
+      function resolveUserId(uid) {
+        const cached = discordUsersMap.get(String(uid));
+        if (cached) {
+          const label = cached.ign && cached.ign !== cached.username
+            ? `${cached.ign} (${cached.username})`
+            : (cached.username || `User ${uid}`);
+          return { discordName: cached.username, ign: cached.ign, label };
+        }
+        // Fallback: check participants list
+        const participant = participants.find(p => String(p.user_id) === String(uid));
+        const discordName = participant?.username || `User ${uid}`;
+        return { discordName, ign: discordName, label: discordName };
+      }
+
       // Helper: parse compound player key "userId§discordName§IGN" or raw user ID
       function parsePlayerKey(key) {
         if (!key) return { key: '', userId: null, discordName: '', ign: '', isBye: false, label: '' };
@@ -5102,32 +5132,33 @@ a:hover{background:#2ea043}
         const parts = keyStr.split('§');
         if (parts.length === 3) {
           const [uid, discord, ign] = parts;
-          const label = ign && ign !== discord ? `${ign} (${discord})` : discord;
-          return { key: keyStr, userId: uid, discordName: discord, ign, isBye: false, label };
+          // Try to get fresher data from discord_users cache
+          const cached = discordUsersMap.get(uid);
+          const freshIgn = (cached?.ign && cached.ign !== '') ? cached.ign : ign;
+          const freshDiscord = (cached?.username && cached.username !== '') ? cached.username : discord;
+          const label = freshIgn && freshIgn !== freshDiscord ? `${freshIgn} (${freshDiscord})` : freshDiscord;
+          return { key: keyStr, userId: uid, discordName: freshDiscord, ign: freshIgn, isBye: false, label };
         }
 
-        // If key is a raw Discord ID (e.g. 533451328014385182)
+        // Raw Discord ID
         if (/^\d{17,20}$/.test(keyStr)) {
-          const profile = getProfile(keyStr);
-          const participant = participants.find(p => String(p.user_id) === keyStr);
-          const discordName = participant?.username || `User ${keyStr}`;
-          const ign = (profile?.game_username || '').trim() || discordName;
-          const label = ign && ign !== discordName ? `${ign} (${discordName})` : discordName;
-          return { key: keyStr, userId: keyStr, discordName, ign, isBye: false, label };
+          const resolved = resolveUserId(keyStr);
+          return { key: keyStr, userId: keyStr, discordName: resolved.discordName, ign: resolved.ign, isBye: false, label: resolved.label };
         }
 
         return { key: keyStr, userId: null, discordName: keyStr, ign: keyStr, isBye: false, label: keyStr };
       }
 
-      // Enrich participants with IGN
+      // Enrich participants — use discord_users cache (no profile blob parsing)
       const enrichedParticipants = participants.map(p => {
-        const profile = getProfile(p.user_id);
-        const ign = (profile?.game_username || '').trim() || p.username;
+        const cached = discordUsersMap.get(String(p.user_id));
+        const ign = (cached?.ign && cached.ign !== '') ? cached.ign : p.username;
+        const display = ign !== p.username ? `${ign} (${p.username})` : p.username;
         return {
           user_id: p.user_id,
           username: p.username,
           ign,
-          display: ign !== p.username ? `${ign} (${p.username})` : p.username,
+          display,
           status: p.status,
           check_in_time: p.check_in_time
         };
@@ -5418,6 +5449,42 @@ a:hover{background:#2ea043}
       res.status(500).json({ error: 'Failed to remove judge' });
     }
   });
+
+  app.get('/api/admin/db-health', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user ? req.user.userId : null;
+      const isOwner = userId && (req.user.role === 'owner' || String(userId) === String(process.env.OWNER_ID));
+      if (!isOwner) return res.status(403).json({ error: '❌ Bot Owner access required' });
+
+      const { db } = await import('../database/memoryDb.js');
+      const { getDbMode, getMonthlyWriteCount } = await import('../database/turso.js');
+
+      const tables = ['events', 'event_participants', 'tournament_matches', 'tournament_judges', 'discord_users', 'profiles'];
+      const counts = {};
+
+      for (const t of tables) {
+        try {
+          const row = db.prepare(`SELECT COUNT(*) as cnt FROM ${t}`).get();
+          counts[t] = row ? row.cnt : 0;
+        } catch (e) {
+          counts[t] = `Error: ${e.message}`;
+        }
+      }
+
+      res.json({
+        dbMode: getDbMode(),
+        tursoConfigured: Boolean(process.env.TURSO_MEMORY_DATABASE_URL),
+        embeddedReplicaActive: process.env.IS_WEB !== 'true' && Boolean(process.env.TURSO_MEMORY_DATABASE_URL),
+        monthlyWriteCount: getMonthlyWriteCount(),
+        tableRowCounts: counts,
+        timestamp: new Date().toISOString()
+      });
+    } catch (err) {
+      console.error('Error fetching DB health:', err);
+      res.status(500).json({ error: 'Failed to check DB health' });
+    }
+  });
+
 
 
 
