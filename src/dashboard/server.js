@@ -3090,8 +3090,9 @@ a:hover{background:#2ea043}
 
   function bustAssetCache(html) {
     if (!html) return html;
+    const currentBuildTs = Date.now();
     return html.replace(/(href|src)=["'](?!\/\/|http|data:)([^"']+\.(?:css|js))(?:\?[^"']*)?["']/gi, (match, attr, filePath) => {
-      return `${attr}="${filePath}?v=${BUILD_VERSION}"`;
+      return `${attr}="${filePath}?v=${currentBuildTs}"`;
     });
   }
 
