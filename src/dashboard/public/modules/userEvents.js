@@ -23,7 +23,9 @@ export async function renderUserEvents() {
 function renderPageLayout() {
   const container = $('page-content');
   if (!container) return;
-  container.innerHTML = '';
+  while (container.firstChild) {
+    container.removeChild(container.firstChild);
+  }
 
   const uniqueServers = [];
   const serverMap = new Map();
