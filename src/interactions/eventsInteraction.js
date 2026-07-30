@@ -10,7 +10,8 @@ import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import {
   buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
-  handleAutoRoleAssignment, handleAutoChannelCreation
+  handleAutoRoleAssignment, handleAutoChannelCreation,
+  generateInitialTournamentMatches, setAndAdvanceMatchWinner
 } from '../services/eventSyncService.js';
 import { updateOriginalProfileMessage } from './selects.js';
 
@@ -412,8 +413,9 @@ export async function handleEventButton(interaction) {
     }).catch(() => null);
 
     return interaction.reply({ content: `🎉 **Successfully drew ${winners.length} winner(s)!**`, ephemeral: true });
-  } else if (customId.startsWith('event_tournament_matchmake_')) {
-    const eventId = customId.slice('event_tournament_matchmake_'.length);
+  } else if (customId.startsWith('event_tournament_matchmake_') || customId.startsWith('event_tournament_genmatches_')) {
+    const prefix = customId.startsWith('event_tournament_matchmake_') ? 'event_tournament_matchmake_' : 'event_tournament_genmatches_';
+    const eventId = customId.slice(prefix.length);
     const event = getEvent(eventId);
     if (!event) return interaction.reply({ content: '❌ Event not found.', ephemeral: true });
 
@@ -422,59 +424,12 @@ export async function handleEventButton(interaction) {
       return interaction.reply({ content: '❌ Only the tournament creator, assigned judges, or admins can generate matches.', ephemeral: true });
     }
 
-    const participants = getParticipants(eventId);
-    const accepted = participants.filter(p => p.status === 'accepted');
-    if (accepted.length < 2) {
-      return interaction.reply({ content: '❌ Need at least 2 registered players to generate matches.', ephemeral: true });
+    const res = await generateInitialTournamentMatches(interaction.client, eventId);
+    if (res && res.error) {
+      return interaction.reply({ content: `❌ ${res.error}`, ephemeral: true });
     }
 
-    clearTournamentMatches(eventId);
-    const shuffled = [...accepted].sort(() => 0.5 - Math.random());
-    const format = event.tournament_format || '1v1';
-
-    let matchNum = 1;
-    if (format === '1v1') {
-      for (let i = 0; i < shuffled.length; i += 2) {
-        const p1 = shuffled[i].username;
-        const p2 = shuffled[i + 1] ? shuffled[i + 1].username : 'BYE (Auto-Advance)';
-        createTournamentMatch({
-          id: `match_${eventId}_${matchNum}`,
-          event_id: eventId,
-          match_number: matchNum,
-          round: 1,
-          player_ids: [p1, p2]
-        });
-        matchNum++;
-      }
-    } else if (format === '1v1v1') {
-      for (let i = 0; i < shuffled.length; i += 3) {
-        const group = shuffled.slice(i, i + 3).map(p => p.username);
-        createTournamentMatch({
-          id: `match_${eventId}_${matchNum}`,
-          event_id: eventId,
-          match_number: matchNum,
-          round: 1,
-          player_ids: group
-        });
-        matchNum++;
-      }
-    } else if (format === '3v3') {
-      for (let i = 0; i < shuffled.length; i += 6) {
-        const teamA = shuffled.slice(i, i + 3).map(p => p.username).join(' & ');
-        const teamB = shuffled.slice(i + 3, i + 6).map(p => p.username).join(' & ');
-        createTournamentMatch({
-          id: `match_${eventId}_${matchNum}`,
-          event_id: eventId,
-          match_number: matchNum,
-          round: 1,
-          player_ids: [teamA || 'Team 1', teamB || 'Team 2']
-        });
-        matchNum++;
-      }
-    }
-
-    await syncEventDiscordEmbed(interaction.client, eventId);
-    return interaction.reply({ content: `⚔️ **Random matches generated successfully for ${event.title}!**`, ephemeral: true });
+    return interaction.reply({ content: `⚔️ **Smart tournament matches generated successfully for ${event.title}!**`, ephemeral: true });
   } else if (customId.startsWith('event_tournament_judge_')) {
     const eventId = customId.slice('event_tournament_judge_'.length);
     const event = getEvent(eventId);
