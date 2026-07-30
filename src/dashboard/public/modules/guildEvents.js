@@ -1207,6 +1207,8 @@ function loadTemplates(guildId, preFetched = null) {
         if (res && res.success) {
           toast(`Template deleted`);
           loadTemplates(guildId);
+        }
+      });
     });
   };
 
