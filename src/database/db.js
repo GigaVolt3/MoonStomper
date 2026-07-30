@@ -428,6 +428,11 @@ export function saveProfile(userId, profileData, username) {
       `);
       stmt.run(userId, base.username || 'unknown', JSON.stringify(base), Date.now());
       _profileCache.set(userId, base);
+
+      // Keep flat discord_users cache in sync
+      import('./eventsDb.js').then(({ upsertDiscordUser }) => {
+        upsertDiscordUser(userId, base.username || '', base.game_username || '');
+      }).catch(() => {});
     }
 
     return base;
