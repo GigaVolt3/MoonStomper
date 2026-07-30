@@ -30,6 +30,8 @@ import { stopRaidCleanup } from './game/raid/raidEngine.js';
 import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWelcomeDmCacheCleanup, registerCacheManager as registerProfileCacheManager } from './database/db.js';
 import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb, registerCacheManager as registerMemoryCacheManager } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
+import { registerCommands } from './register-commands.js';
+import { startEventScheduler } from './services/eventSyncService.js';
 
 import resourceManager, { StartupScheduler } from './utils/resourceManager.js';
 
