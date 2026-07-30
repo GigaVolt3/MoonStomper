@@ -594,7 +594,7 @@
           </div>
           <div>
             <div class="meta-label">👑 Host</div>
-            <div class="meta-val">ID ${esc(event.leader_id)}</div>
+            <div class="meta-val">${esc(event.leader_display || event.leader_id)}</div>
           </div>
           <div>
             <div class="meta-label">📊 Status</div>
@@ -727,13 +727,10 @@
                 </div>
               `;
             } else if ((isDone || m.status === 'cancelled') && !isBye) {
-              // Completed / Cancelled match controls: Re-select winner or Re-open match
-              const opts = realPlayers.map(p => `<option value="${esc(p.key)}" ${m.winner && m.winner.key === p.key ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+              // Completed / Cancelled match controls: Re-open match for rematch
               html += `
-                <div class="declare-winner-row" style="background:rgba(0,0,0,0.35); border-top:1px dashed var(--border-color);">
-                  <select class="winner-select" id="winner-reselect-${esc(m.id)}">${opts}</select>
-                  <button type="button" class="btn-reselect-winner" data-mid="${esc(m.id)}" style="background:#e67e22; color:#fff; border:none; padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Change winner or re-match">✏️ Change</button>
-                  <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(255,255,255,0.1); color:var(--text-muted); border:1px solid var(--border-color); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Reset match to pending for rematch">🔄 Re-open</button>
+                <div class="declare-winner-row" style="background:rgba(0,0,0,0.35); border-top:1px dashed var(--border-color); justify-content:center;">
+                  <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(52, 152, 219, 0.2); color:#5dade2; border:1px solid rgba(52, 152, 219, 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">🔄 Re-open Match</button>
                 </div>
               `;
             }
@@ -781,7 +778,7 @@
         el.innerHTML = '<div style="color:var(--text-muted);">No judges assigned yet.</div>';
         return;
       }
-      el.innerHTML = judges.map(j => `<span class="pill judge">⚖️ ${esc(j)}</span>`).join('');
+      el.innerHTML = judges.map(j => `<span class="pill judge">⚖️ ${esc(typeof j === 'object' ? (j.display || j.user_id) : j)}</span>`).join('');
     }
 
     // ── Players ───────────────────────────────────────────────

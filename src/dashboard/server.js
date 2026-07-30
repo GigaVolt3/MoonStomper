@@ -5093,19 +5093,30 @@ a:hover{background:#2ea043}
       const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
       const canManage = Boolean(isHost || isJudge || isAdmin);
 
-      // Helper: parse compound player key "userId§discordName§IGN"
-      // Legacy keys (no §) are returned as-is for backwards compat
+      // Helper: parse compound player key "userId§discordName§IGN" or raw user ID
       function parsePlayerKey(key) {
-        if (!key) return { key, userId: null, discordName: key, ign: key, isBye: false, label: key };
-        if (key.startsWith('BYE')) return { key, userId: null, discordName: 'BYE', ign: 'BYE', isBye: true, label: 'BYE (Auto-Advance)' };
-        const parts = key.split('§');
+        if (!key) return { key: '', userId: null, discordName: '', ign: '', isBye: false, label: '' };
+        const keyStr = String(key);
+        if (keyStr.startsWith('BYE')) return { key: keyStr, userId: null, discordName: 'BYE', ign: 'BYE', isBye: true, label: 'BYE (Auto-Advance)' };
+
+        const parts = keyStr.split('§');
         if (parts.length === 3) {
           const [uid, discord, ign] = parts;
           const label = ign && ign !== discord ? `${ign} (${discord})` : discord;
-          return { key, userId: uid, discordName: discord, ign, isBye: false, label };
+          return { key: keyStr, userId: uid, discordName: discord, ign, isBye: false, label };
         }
-        // Legacy plain username
-        return { key, userId: null, discordName: key, ign: key, isBye: false, label: key };
+
+        // If key is a raw Discord ID (e.g. 533451328014385182)
+        if (/^\d{17,20}$/.test(keyStr)) {
+          const profile = getProfile(keyStr);
+          const participant = participants.find(p => String(p.user_id) === keyStr);
+          const discordName = participant?.username || `User ${keyStr}`;
+          const ign = (profile?.game_username || '').trim() || discordName;
+          const label = ign && ign !== discordName ? `${ign} (${discordName})` : discordName;
+          return { key: keyStr, userId: keyStr, discordName, ign, isBye: false, label };
+        }
+
+        return { key: keyStr, userId: null, discordName: keyStr, ign: keyStr, isBye: false, label: keyStr };
       }
 
       // Enrich participants with IGN
@@ -5129,6 +5140,23 @@ a:hover{background:#2ea043}
         winner: m.winner_id ? parsePlayerKey(m.winner_id) : null
       }));
 
+      // Clean podium labels
+      let rawPodium = {};
+      try {
+        rawPodium = typeof event.podium_json === 'string' ? JSON.parse(event.podium_json || '{}') : (event.podium || {});
+      } catch (e) {}
+
+      const cleanPodium = {};
+      for (const [rank, val] of Object.entries(rawPodium)) {
+        if (val) cleanPodium[rank] = parsePlayerKey(val).label;
+      }
+
+      // Clean judge labels
+      const enrichedJudges = (judges || []).map(jId => parsePlayerKey(jId).label);
+
+      // Clean leader display
+      const leaderDisplay = parsePlayerKey(event.leader_id).label;
+
       res.json({
         canManage,
         event: {
@@ -5142,11 +5170,12 @@ a:hover{background:#2ea043}
           start_time: event.start_time || event.timestamp,
           banner_url: event.banner_url,
           leader_id: event.leader_id,
-          podium: event.podium || {},
+          leader_display: leaderDisplay,
+          podium: cleanPodium,
           winners: event.winners || []
         },
         participants: enrichedParticipants,
-        judges,
+        judges: enrichedJudges,
         matches: enrichedMatches
       });
     } catch (err) {

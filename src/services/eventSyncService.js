@@ -1052,7 +1052,7 @@ export async function generateInitialTournamentMatches(client, eventId, options 
     }
   }
 
-  await syncEventDiscordEmbed(client, eventId);
+  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   return { success: true };
 }
 
@@ -1093,7 +1093,7 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
 
       const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
       updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
-      await syncEventDiscordEmbed(client, eventId);
+      syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     } else if (roundWinners.length > 1) {
       // Auto-Generate Next Round Matches with Advancing Winners
       const nextRound = currentRound + 1;
@@ -1128,10 +1128,10 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
         }
         matchNum++;
       }
-      await syncEventDiscordEmbed(client, eventId);
+      syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     }
   } else {
-    await syncEventDiscordEmbed(client, eventId);
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   }
 
   return { success: true };
@@ -1176,7 +1176,7 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
     }
   }
 
-  await syncEventDiscordEmbed(client, eventId);
+  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   return { success: true };
 }
 
@@ -1206,7 +1206,7 @@ export async function endTournament(client, eventId) {
     winners_json: JSON.stringify(podium['1st'] ? [podium['1st']] : [])
   });
 
-  await syncEventDiscordEmbed(client, eventId);
+  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   return { success: true, podium };
 }
 
@@ -1255,7 +1255,7 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
     }
   }
 
-  await syncEventDiscordEmbed(client, eventId);
+  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   return { success: true };
 }
 
@@ -1280,7 +1280,7 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
   } else {
     // Re-open match (clear winner & status back to pending)
     resetMatchWinner(matchId);
-    await syncEventDiscordEmbed(client, eventId);
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     return { success: true };
   }
 }
