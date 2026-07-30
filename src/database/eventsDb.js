@@ -73,10 +73,9 @@ export function createEvent(eventData) {
 }
 
 export function updateEvent(eventId, updates) {
+  updates.updated_at = Date.now();
   const keys = Object.keys(updates);
   if (keys.length === 0) return;
-
-  updates.updated_at = Date.now();
 
   const validKeys = keys.map(k => {
     if (k === 'custom_messages_json' && typeof updates[k] === 'object') {
