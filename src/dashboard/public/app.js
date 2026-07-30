@@ -279,16 +279,7 @@ export async function navigate(pageId, pushState = true) {
   if (fn) {
     if (baseRoute !== 'user-story') setLoading();
     try {
-      if (document.startViewTransition) {
-        const transition = document.startViewTransition(async function() { return fn(); });
-        if (transition.ready) transition.ready.catch(function() {});
-        if (transition.updateCallbackDone) transition.updateCallbackDone.catch(function() {});
-        await transition.finished.catch(function(e) {
-          if (e && e.name !== 'AbortError') throw e;
-        });
-      } else {
-        await fn();
-      }
+      await fn();
     } catch(err) {
       if (err && err.name !== 'AbortError') {
         console.error(err);
