@@ -281,6 +281,10 @@ async function loadEvents(guildId, filterMode = 'active') {
 
     if (rowStyle) tr.style.cssText = rowStyle;
 
+    const togglePauseBtnHtml = isPaused
+      ? `<button class="btn btn-sm btn-success btn-pause-event" data-id="${ev.id}" title="Resume event signups">▶️ Resume</button>`
+      : `<button class="btn btn-sm btn-warning btn-pause-event" data-id="${ev.id}" title="Pause event signups">⏸️ Pause</button>`;
+
     const typeBadgeHtml = ev.event_type === 'tournament'
       ? ' <span class="badge" style="background:rgba(231,76,60,0.2); color:#ff6b6b; border:1px solid rgba(231,76,60,0.4);">⚔️ Tournament</span>'
       : (ev.event_type === 'giveaway' ? ' <span class="badge" style="background:rgba(241,196,15,0.2); color:#f39c12; border:1px solid rgba(241,196,15,0.4);">🎉 Giveaway</span>' : '');
