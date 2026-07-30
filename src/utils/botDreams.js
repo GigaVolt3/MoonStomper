@@ -8,6 +8,7 @@ import { waitForDb } from './dbLock.js';
 import { 
   callGroqAPIWithChain, 
   PRIMARY_MODEL, 
+  TEXT_MODEL_CHAIN,
   estimateTokens, 
   cleanResponse 
 } from './groqChat.js';
@@ -43,7 +44,7 @@ Output the optimized facts as a clean JSON string array (e.g., ["fact 1", "fact 
   ];
 
   const estTokens = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
-  const result = await callGroqAPIWithChain(messages, [PRIMARY_MODEL], estTokens, 'general');
+  const result = await callGroqAPIWithChain(messages, TEXT_MODEL_CHAIN, estTokens, 'general');
 
   if (result && result.content) {
     const cleaned = cleanResponse(result.content);

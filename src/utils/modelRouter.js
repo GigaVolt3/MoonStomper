@@ -599,6 +599,9 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           markKeyRateLimited(keyObj.id, Math.min(resetMs + 5000, 65000));
           console.warn(`⚠️ [Rate Limit] Model "${model}" hit rate limit with key ${keyObj.id}. Waiting ${resetMs}ms then trying next key...`);
           await sleep(Math.min(resetMs, 3000));
+        } else if (isBlocked) {
+          markKeyRateLimited(keyObj.id, 120000);
+          console.warn(`🚫 [Key Rotation] Model "${model}" failed with key ${keyObj.id}: Access Denied (HTTP 403). Check network settings/region/API key permissions. Trying next key...`);
         } else if (isTcpError) {
           console.warn(`🌐 [Network Error] Model "${model}" TCP error with key ${keyObj.id}: ${err.message}. Key not penalized, trying next...`);
           await sleep(2000);

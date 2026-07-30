@@ -704,7 +704,7 @@ async function runSpeculativeExecution(combinedMessages, modelChain, estimatedIn
 
   const fastPromise = (async () => {
     console.log("📡 [Speculative Execution] Starting fast model call concurrently...");
-    const fastChain = [PRIMARY_MODEL];
+    const fastChain = [PRIMARY_MODEL, ...TEXT_MODEL_CHAIN.filter(m => m !== PRIMARY_MODEL)];
     const result = await callGroqAPIWithChain(combinedMessages, fastChain, estimatedInputTokens, category, fastController.signal, guildId);
     
     const parsed = parseCompoundResponse(result.content);
@@ -1125,7 +1125,7 @@ export async function generateChatResponse(userId, username, channelId, userProm
     }
     if (isCheapBudget) {
       if (routingMode !== 'SEARCH') {
-        modelChain = [PRIMARY_MODEL];
+        modelChain = [PRIMARY_MODEL, ...TEXT_MODEL_CHAIN.filter(m => m !== PRIMARY_MODEL)];
       }
     } else if (isRegenerate) {
       modelChain = modelChain.filter(m => m !== PRIMARY_MODEL);
@@ -1442,7 +1442,7 @@ export async function generateChatResponse(userId, username, channelId, userProm
         
         const recoveryResult = await callGroqAPIWithChain(
           recoveryMessages, 
-          [PRIMARY_MODEL], 
+          TEXT_MODEL_CHAIN, 
           estimateTokens(userPrompt) + 100, 
           'general',
           null,
