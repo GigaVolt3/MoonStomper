@@ -248,6 +248,10 @@ function renderEventsList() {
       ? `<button class="btn btn-secondary" disabled style="flex:1; opacity:0.6; cursor:not-allowed;">⏸️ Signups On Hold</button>`
       : `<button class="btn btn-primary btn-signup-event" data-id="${ev.id}" style="flex:1;">${myReg ? '✏️ Edit Signup' : '📝 Register Now'}</button>`;
 
+    const tourneyBtnHtml = ev.event_type === 'tournament'
+      ? `<a href="/tournament/${ev.id}" target="_blank" class="btn btn-primary" style="background:#e74c3c; border-color:#e74c3c; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:4px; font-weight:700;" title="View Live Tournament Brackets & Matches">⚔️ Bracket ↗</a>`
+      : '';
+
     card.innerHTML = `
       ${ev.banner_url ? `<div style="height:120px; background:url('${escHtml(ev.banner_url)}') center/cover no-repeat; border-bottom:1px solid var(--border,#333);"></div>` : ''}
       <div style="padding:18px; display:flex; flex-direction:column; flex:1; justify-content:space-between; gap:14px;">
@@ -274,6 +278,7 @@ function renderEventsList() {
 
         <div style="display:flex; gap:8px; border-top:1px solid var(--border,#333); padding-top:12px; margin-top:auto;">
           ${signupBtnHtml}
+          ${tourneyBtnHtml}
           <button class="btn btn-secondary btn-view-public-roster" data-id="${ev.id}" title="View Event Roster & Signups">
             📋 Roster
           </button>
@@ -472,6 +477,10 @@ export async function openPublicRosterModal(ev) {
     ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:20px; height:20px; border-radius:50%; object-fit:cover; display:inline-block; vertical-align:middle;" />` 
     : '🏰';
 
+  const tourneyBtnModalHtml = ev.event_type === 'tournament'
+    ? `<a href="/tournament/${ev.id}" target="_blank" class="btn btn-sm btn-primary" style="background:#e74c3c; border-color:#e74c3c; display:inline-flex; align-items:center; gap:6px; text-decoration:none; font-weight:600; padding:6px 12px; border-radius:6px;">⚔️ Tournament Bracket ↗</a>`
+    : '';
+
   modal.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border,#333); padding-bottom:12px; gap:12px; flex-wrap:wrap;">
       <div>
@@ -479,6 +488,7 @@ export async function openPublicRosterModal(ev) {
         <h2 style="font-size:1.25rem; font-weight:700; margin:0;">📋 ${escHtml(ev.title)} — Event Roster</h2>
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
+        ${tourneyBtnModalHtml}
         <a href="/roster/${ev.id}" target="_blank" class="btn btn-sm btn-primary" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; font-weight:600; padding:6px 12px; border-radius:6px;" title="Open public shareable web page in a new tab">
           🔗 Shareable Link ↗
         </a>

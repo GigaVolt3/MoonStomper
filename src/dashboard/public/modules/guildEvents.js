@@ -447,6 +447,22 @@ async function openEventEditorModal(guildId, eventId) {
               </select>
             </div>
             <div>
+              <label style="font-weight:600; display:block; margin-bottom:4px;">💥 Elimination Round Rules</label>
+              <select class="input" id="evt-tournament-elimination" style="width:100%; padding:8px 12px; border-radius:6px;">
+                <option value="single" ${!event.elimination_type || event.elimination_type === 'single' ? 'selected' : ''}>Single Elimination (1 Loss = Out)</option>
+                <option value="double" ${event.elimination_type === 'double' ? 'selected' : ''}>Double Elimination (2 Losses / Lower Bracket)</option>
+                <option value="triple" ${event.elimination_type === 'triple' ? 'selected' : ''}>Triple Elimination (3 Losses / 3 Lives)</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-weight:600; display:block; margin-bottom:4px;">❤️ Player Lives / Max Losses Allowed</label>
+              <select class="input" id="evt-tournament-lives" style="width:100%; padding:8px 12px; border-radius:6px;">
+                <option value="1" ${!event.max_lives || event.max_lives === 1 ? 'selected' : ''}>1 Life (Knockout on 1st Loss)</option>
+                <option value="2" ${event.max_lives === 2 ? 'selected' : ''}>2 Lives (Knockout on 2nd Loss)</option>
+                <option value="3" ${event.max_lives === 3 ? 'selected' : ''}>3 Lives (Knockout on 3rd Loss)</option>
+              </select>
+            </div>
+            <div>
               <label style="font-weight:600; display:block; margin-bottom:4px;">🏆 Championship Reward</label>
               <input type="text" class="input" id="evt-tournament-reward" value="${escapeHtml(event.reward || '')}" placeholder="e.g. Champion Trophy + 2,000 Gold" style="width:100%; padding:8px 12px; border-radius:6px;">
             </div>
