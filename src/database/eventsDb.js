@@ -504,7 +504,20 @@ export function cancelTournamentMatch(matchId, declaredBy) {
   stmt.run(declaredBy, matchId);
 }
 
+export function resetMatchWinner(matchId) {
+  const stmt = db.prepare(`
+    UPDATE tournament_matches SET winner_id = NULL, status = 'pending', declared_by = NULL WHERE id = ?
+  `);
+  stmt.run(matchId);
+}
+
 export function clearTournamentMatches(eventId) {
   const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`);
   stmt.run(eventId);
 }
+
+export function clearTournamentMatchesFromRound(eventId, roundNum) {
+  const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ? AND round >= ?`);
+  stmt.run(eventId, roundNum);
+}
+

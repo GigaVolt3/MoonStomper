@@ -1,6 +1,6 @@
 import _discordPkg from 'discord.js';
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
-import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches } from '../database/eventsDb.js';
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, resetMatchWinner } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
@@ -949,9 +949,16 @@ export function stopEventScheduler() {
  * Smart Matchmaking Engine — Generates initial tournament match pairings.
  * Handles odd number of players smartly with automatic BYE advancement.
  */
-export async function generateInitialTournamentMatches(client, eventId) {
+export async function generateInitialTournamentMatches(client, eventId, options = {}) {
   const event = getEvent(eventId);
   if (!event) return { success: false, error: 'Event not found' };
+
+  const existingMatches = getTournamentMatches(eventId);
+  const hasSelectedWinners = existingMatches.some(m => m.status === 'completed' && !m.player_ids.some(p => String(p).includes('BYE')));
+
+  if (hasSelectedWinners && !options.force) {
+    return { success: false, error: 'Matches are already in progress with winners declared. Use "Restart" to select which round or whole tournament to reset.' };
+  }
 
   const participants = getParticipants(eventId);
   const accepted = participants.filter(p => p.status === 'accepted');
@@ -1202,3 +1209,79 @@ export async function endTournament(client, eventId) {
   await syncEventDiscordEmbed(client, eventId);
   return { success: true, podium };
 }
+
+/**
+ * Restarts a specific tournament round or the whole tournament from scratch.
+ * @param {string|number} roundTarget - 'all', 1, 2, etc.
+ */
+export async function restartTournamentRound(client, eventId, roundTarget) {
+  const event = getEvent(eventId);
+  if (!event) return { success: false, error: 'Event not found' };
+
+  if (roundTarget === 'all' || roundTarget === 1 || roundTarget === '1') {
+    updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
+    return await generateInitialTournamentMatches(client, eventId, { force: true });
+  }
+
+  const targetRoundNum = parseInt(roundTarget, 10);
+  if (isNaN(targetRoundNum) || targetRoundNum < 1) {
+    return { success: false, error: 'Invalid round number' };
+  }
+
+  // Clear matches from targetRoundNum onwards
+  clearTournamentMatchesFromRound(eventId, targetRoundNum);
+  updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
+
+  const matches = getTournamentMatches(eventId);
+  const prevRoundNum = targetRoundNum - 1;
+  const prevRoundMatches = matches.filter(m => (m.round || 1) === prevRoundNum);
+
+  if (prevRoundMatches.length > 0 && prevRoundMatches.every(m => m.status === 'completed' || m.status === 'cancelled')) {
+    const roundWinners = prevRoundMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
+    if (roundWinners.length > 1) {
+      const shuffled = [...roundWinners].sort(() => 0.5 - Math.random());
+      const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
+      let matchNum = maxMatchNum + 1;
+      for (let i = 0; i < shuffled.length; i += 2) {
+        const p1 = shuffled[i];
+        const p2 = shuffled[i + 1] || null;
+        if (!p2) {
+          createTournamentMatch({ id: `match_${eventId}_${targetRoundNum}_${matchNum}`, event_id: eventId, match_number: matchNum, round: targetRoundNum, player_ids: [p1, 'BYE§BYE§BYE (Auto-Advance)'], winner_id: p1, status: 'completed', declared_by: 'System (BYE)' });
+        } else {
+          createTournamentMatch({ id: `match_${eventId}_${targetRoundNum}_${matchNum}`, event_id: eventId, match_number: matchNum, round: targetRoundNum, player_ids: [p1, p2], status: 'pending' });
+        }
+        matchNum++;
+      }
+    }
+  }
+
+  await syncEventDiscordEmbed(client, eventId);
+  return { success: true };
+}
+
+/**
+ * Re-opens a completed match or re-selects a winner on any node in the tree.
+ * Automatically clears subsequent dependent rounds to keep tree consistent.
+ */
+export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId) {
+  const matches = getTournamentMatches(eventId);
+  const currentMatch = matches.find(m => m.id === matchId);
+  if (!currentMatch) return { success: false, error: 'Match not found' };
+
+  const currentRound = currentMatch.round || 1;
+
+  // Clear all subsequent rounds so bracket tree stays consistent
+  clearTournamentMatchesFromRound(eventId, currentRound + 1);
+  updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
+
+  if (newWinnerId) {
+    // Re-select winner
+    return await setAndAdvanceMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId);
+  } else {
+    // Re-open match (clear winner & status back to pending)
+    resetMatchWinner(matchId);
+    await syncEventDiscordEmbed(client, eventId);
+    return { success: true };
+  }
+}
+

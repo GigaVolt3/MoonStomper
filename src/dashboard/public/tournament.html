@@ -452,6 +452,21 @@
 
     .btn-end:hover { background: rgba(241,196,15,0.25); }
 
+    .btn-restart {
+      background: rgba(52, 152, 219, 0.18);
+      color: #5dade2;
+      border: 1px solid rgba(52, 152, 219, 0.4);
+      padding: 9px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-family: inherit;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+    .btn-restart:hover { background: rgba(52, 152, 219, 0.3); }
+
     footer {
       text-align: center;
       color: var(--text-muted);
@@ -482,7 +497,8 @@
         <div class="section-title">⚔️ Live Match Brackets &amp; Progression</div>
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span id="live-indicator"></span>
-          <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate / Restart Matches</button>
+          <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate Matches</button>
+          <button type="button" id="btn-restart-matches-web" class="btn-restart" style="display:none;">🔄 Restart...</button>
           <button type="button" id="btn-end-tournament" class="btn-end" style="display:none;">🏁 End Tournament</button>
         </div>
       </div>
@@ -697,17 +713,30 @@
           });
           html += `</div>`; 
 
-          // Declare winner control (only if can manage and not done and not a bye/cancelled match)
+          // Controls for match node
           const realPlayers = players.filter(p => !p.isBye);
-          if (canManageTournament && !isDone && m.status !== 'cancelled' && !isBye && realPlayers.length > 0) {
-            const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
-            html += `
-              <div class="declare-winner-row">
-                <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
-                <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
-                <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(231,76,60,0.15); color:#e74c3c; border:1px solid rgba(231,76,60,0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
-              </div>
-            `;
+          if (canManageTournament && realPlayers.length > 0) {
+            if (!isDone && m.status !== 'cancelled' && !isBye) {
+              // Pending match controls
+              const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
+              html += `
+                <div class="declare-winner-row">
+                  <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
+                  <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
+                  <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(231,76,60,0.15); color:#e74c3c; border:1px solid rgba(231,76,60,0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
+                </div>
+              `;
+            } else if ((isDone || m.status === 'cancelled') && !isBye) {
+              // Completed / Cancelled match controls: Re-select winner or Re-open match
+              const opts = realPlayers.map(p => `<option value="${esc(p.key)}" ${m.winner && m.winner.key === p.key ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+              html += `
+                <div class="declare-winner-row" style="background:rgba(0,0,0,0.35); border-top:1px dashed var(--border-color);">
+                  <select class="winner-select" id="winner-reselect-${esc(m.id)}">${opts}</select>
+                  <button type="button" class="btn-reselect-winner" data-mid="${esc(m.id)}" style="background:#e67e22; color:#fff; border:none; padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Change winner or re-match">✏️ Change</button>
+                  <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(255,255,255,0.1); color:var(--text-muted); border:1px solid var(--border-color); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Reset match to pending for rematch">🔄 Re-open</button>
+                </div>
+              `;
+            }
           }
 
           html += `</div>`; // .match-card
@@ -768,19 +797,58 @@
       el.innerHTML = accepted.map(p => `<span class="pill" title="Discord: ${esc(p.username)}">⚔️ ${esc(p.display || p.username)}</span>`).join('');
     }
 
-    // ── Event listeners ───────────────────────────────────────
+    // ── Generate & Restart Listeners ─────────────────────────
     document.getElementById('btn-generate-matches-web').addEventListener('click', async () => {
-      if (!confirm('Generate or restart tournament matches? This will reset current match progress.')) return;
       const res = await apiFetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST' });
       const data = await res.json();
       if (res.ok && data.success) {
+        _lastMatchHash = '';
         loadTournamentData();
       } else {
         alert('❌ ' + (data.error || 'Failed to generate matches'));
       }
     });
 
-    // ── Declare Winner ─────────────────────────────────────────
+    document.getElementById('btn-restart-matches-web').addEventListener('click', async () => {
+      const availableRounds = _availableRoundsList || [1];
+      let optionsText = 'Select what u want to restart:\n\n';
+      optionsText += '1: Whole Tournament (Reset All Rounds & Shuffles)\n';
+      availableRounds.forEach(r => {
+        optionsText += `${r + 1}: Round ${r}\n`;
+      });
+
+      const input = prompt(optionsText, '1');
+      if (!input) return;
+
+      let targetRound = 'all';
+      if (input.trim() === '1') {
+        targetRound = 'all';
+      } else {
+        const selectedIdx = parseInt(input.trim(), 10) - 2;
+        if (selectedIdx >= 0 && selectedIdx < availableRounds.length) {
+          targetRound = availableRounds[selectedIdx];
+        } else {
+          return alert('Invalid option selected.');
+        }
+      }
+
+      if (!confirm(`Are u sure u want to restart ${targetRound === 'all' ? 'the Whole Tournament' : 'Round ' + targetRound}? This will reset match progress for selected rounds.`)) return;
+
+      const res = await apiFetch(`/api/tournament/${eventId}/restart`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetRound })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        _lastMatchHash = '';
+        loadTournamentData();
+      } else {
+        alert('❌ ' + (data.error || 'Failed to restart tournament'));
+      }
+    });
+
+    // ── Declare & Re-select Winner ─────────────────────────────
     document.addEventListener('click', async (e) => {
       if (!e.target) return;
 
@@ -798,10 +866,52 @@
         });
         const data = await res.json();
         if (res.ok && data.success) {
-          _lastMatchHash = ''; // force re-render
+          _lastMatchHash = '';
           loadTournamentData();
         } else {
           alert('❌ ' + (data.error || 'Failed to declare winner'));
+        }
+      }
+
+      // Change / Reselect Winner
+      if (e.target.classList.contains('btn-reselect-winner')) {
+        const matchId = e.target.dataset.mid;
+        const sel = document.getElementById(`winner-reselect-${matchId}`);
+        if (!sel || !sel.value) return alert('Select a winner first.');
+        const newWinnerId = sel.value;
+
+        if (!confirm('Change the winner of this match? Subsequent dependent rounds will be reset.')) return;
+
+        const res = await apiFetch(`/api/tournament/${eventId}/reopen-match`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matchId, newWinnerId })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          _lastMatchHash = '';
+          loadTournamentData();
+        } else {
+          alert('❌ ' + (data.error || 'Failed to change winner'));
+        }
+      }
+
+      // Re-open Match
+      if (e.target.classList.contains('btn-reopen-match')) {
+        const matchId = e.target.dataset.mid;
+        if (!confirm('Re-open this match for a rematch? Winner status will be cleared and subsequent rounds reset.')) return;
+
+        const res = await apiFetch(`/api/tournament/${eventId}/reopen-match`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matchId, newWinnerId: null })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          _lastMatchHash = '';
+          loadTournamentData();
+        } else {
+          alert('❌ ' + (data.error || 'Failed to re-open match'));
         }
       }
 
@@ -841,6 +951,7 @@
     let _lastMatchHash = '';
     let _pollInterval = null;
     let _isFirstLoad = true;
+    let _availableRoundsList = [];
 
     // Lightweight hash of match states to detect actual changes
     function matchHash(matches) {
@@ -862,8 +973,18 @@
         const genBtn = document.getElementById('btn-generate-matches-web');
         if (genBtn) genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
 
+        const restartBtn = document.getElementById('btn-restart-matches-web');
+        if (restartBtn) restartBtn.style.display = (canManageTournament && data.matches && data.matches.length > 0) ? 'inline-block' : 'none';
+
         const endBtn = document.getElementById('btn-end-tournament');
         if (endBtn) endBtn.style.display = (canManageTournament && data.event.status !== 'completed') ? 'inline-block' : 'none';
+
+        // Keep track of available rounds for restart options
+        if (data.matches && data.matches.length > 0) {
+          _availableRoundsList = [...new Set(data.matches.map(m => m.round || 1))].sort((a,b) => a - b);
+        } else {
+          _availableRoundsList = [1];
+        }
 
         // Only re-render if something changed or it's the first load
         if (changed || _isFirstLoad) {

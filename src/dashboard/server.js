@@ -5272,6 +5272,66 @@ a:hover{background:#2ea043}
     }
   });
 
+  app.post('/api/tournament/:eventId/restart', optionalAuth, async (req, res) => {
+    try {
+      const { targetRound = 'all' } = req.body || {};
+      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost  = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, or Admins can restart tournament rounds.' });
+      }
+
+      const { restartTournamentRound } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await restartTournamentRound(botClient, req.params.eventId, targetRound);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error restarting tournament round:', err);
+      res.status(500).json({ error: 'Failed to restart tournament round' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/reopen-match', optionalAuth, async (req, res) => {
+    try {
+      const { matchId, newWinnerId } = req.body || {};
+      if (!matchId) return res.status(400).json({ error: 'matchId required' });
+
+      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      const userId = req.user ? req.user.userId : null;
+      const isHost  = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
+
+      if (!isHost && !isJudge && !isAdmin) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, or Admins can re-open or change match winners.' });
+      }
+
+      const { reopenOrChangeMatchWinner } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const declaredBy = req.user ? req.user.username : 'Judge / Host';
+      const result = await reopenOrChangeMatchWinner(botClient, req.params.eventId, matchId, newWinnerId, declaredBy);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error re-opening match:', err);
+      res.status(500).json({ error: 'Failed to re-open match' });
+    }
+  });
+
+
   app.use((req, res, next) => {
 
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
