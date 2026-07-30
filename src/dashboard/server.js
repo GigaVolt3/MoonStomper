@@ -5110,6 +5110,37 @@ a:hover{background:#2ea043}
     }
   });
 
+  app.post('/api/tournament/:eventId/generate-matches', async (req, res) => {
+    try {
+      const { generateInitialTournamentMatches } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await generateInitialTournamentMatches(botClient, req.params.eventId);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error generating matches:', err);
+      res.status(500).json({ error: 'Failed to generate matches' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/declare-winner', async (req, res) => {
+    try {
+      const { matchId, winnerId } = req.body || {};
+      if (!matchId || !winnerId) return res.status(400).json({ error: 'matchId and winnerId required' });
+
+      const { setAndAdvanceMatchWinner } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const declaredBy = req.user ? req.user.username : 'Judge / Host';
+      const result = await setAndAdvanceMatchWinner(botClient, req.params.eventId, matchId, winnerId, declaredBy);
+
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error declaring match winner:', err);
+      res.status(500).json({ error: 'Failed to declare winner' });
+    }
+  });
+
   app.use((req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
     sendIndexHtml(res);

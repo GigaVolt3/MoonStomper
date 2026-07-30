@@ -1,6 +1,6 @@
 import _discordPkg from 'discord.js';
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
-import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser } from '../database/eventsDb.js';
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, clearTournamentMatches } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
@@ -943,5 +943,176 @@ export function stopEventScheduler() {
     clearInterval(eventSchedulerInterval);
     eventSchedulerInterval = null;
   }
+}
+
+/**
+ * Smart Matchmaking Engine — Generates initial tournament match pairings.
+ * Handles odd number of players smartly with automatic BYE advancement.
+ */
+export async function generateInitialTournamentMatches(client, eventId) {
+  const event = getEvent(eventId);
+  if (!event) return { success: false, error: 'Event not found' };
+
+  const participants = getParticipants(eventId);
+  const accepted = participants.filter(p => p.status === 'accepted');
+  if (accepted.length < 2) return { success: false, error: 'At least 2 registered competitors required.' };
+
+  clearTournamentMatches(eventId);
+  const shuffled = [...accepted].sort(() => 0.5 - Math.random());
+  const format = event.tournament_format || '1v1';
+  let matchNum = 1;
+
+  if (format === '1v1') {
+    for (let i = 0; i < shuffled.length; i += 2) {
+      const p1 = shuffled[i].username;
+      const p2 = shuffled[i + 1] ? shuffled[i + 1].username : null;
+
+      if (!p2) {
+        createTournamentMatch({
+          id: `match_${eventId}_1_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: 1,
+          player_ids: [p1, 'BYE (Auto-Advance)'],
+          winner_id: p1,
+          status: 'completed',
+          declared_by: 'System (BYE)'
+        });
+      } else {
+        createTournamentMatch({
+          id: `match_${eventId}_1_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: 1,
+          player_ids: [p1, p2],
+          status: 'pending'
+        });
+      }
+      matchNum++;
+    }
+  } else if (format === '1v1v1') {
+    for (let i = 0; i < shuffled.length; i += 3) {
+      const group = shuffled.slice(i, i + 3).map(p => p.username);
+      createTournamentMatch({
+        id: `match_${eventId}_1_${matchNum}`,
+        event_id: eventId,
+        match_number: matchNum,
+        round: 1,
+        player_ids: group,
+        status: 'pending'
+      });
+      matchNum++;
+    }
+  } else if (format === '3v3') {
+    for (let i = 0; i < shuffled.length; i += 6) {
+      const teamA = shuffled.slice(i, i + 3).map(p => p.username).join(' & ');
+      const teamB = shuffled.slice(i + 3, i + 6).map(p => p.username).join(' & ');
+
+      if (!teamB) {
+        createTournamentMatch({
+          id: `match_${eventId}_1_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: 1,
+          player_ids: [teamA, 'BYE (Auto-Advance)'],
+          winner_id: teamA,
+          status: 'completed',
+          declared_by: 'System (BYE)'
+        });
+      } else {
+        createTournamentMatch({
+          id: `match_${eventId}_1_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: 1,
+          player_ids: [teamA, teamB],
+          status: 'pending'
+        });
+      }
+      matchNum++;
+    }
+  }
+
+  await syncEventDiscordEmbed(client, eventId);
+  return { success: true };
+}
+
+/**
+ * Declares a match winner and automatically generates Round N+1 or sets Championship Podium Standings.
+ */
+export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerId, declaredByUserId) {
+  updateMatchWinner(matchId, winnerId, declaredByUserId);
+
+  const matches = getTournamentMatches(eventId);
+  const currentMatch = matches.find(m => m.id === matchId);
+  if (!currentMatch) return { success: false, error: 'Match not found' };
+
+  const currentRound = currentMatch.round || 1;
+  const roundMatches = matches.filter(m => (m.round || 1) === currentRound);
+  const allRoundCompleted = roundMatches.every(m => m.status === 'completed');
+
+  if (allRoundCompleted) {
+    const roundWinners = roundMatches.map(m => m.winner_id).filter(Boolean);
+
+    if (roundWinners.length === 1) {
+      // Championship Final Complete!
+      const champion = roundWinners[0];
+      const finalMatch = roundMatches[0];
+      const runnersUp = finalMatch.player_ids.filter(p => p !== champion && !p.includes('BYE'));
+      const runnerUp = runnersUp[0] || 'Runner-Up';
+
+      let thirdPlace = 'N/A';
+      const prevRoundMatches = matches.filter(m => (m.round || 1) === currentRound - 1);
+      if (prevRoundMatches.length > 0) {
+        const prevLosers = prevRoundMatches
+          .flatMap(m => m.player_ids)
+          .filter(p => p !== champion && p !== runnerUp && !p.includes('BYE'));
+        if (prevLosers.length > 0) thirdPlace = prevLosers[0];
+      }
+
+      const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
+      updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
+      await syncEventDiscordEmbed(client, eventId);
+    } else if (roundWinners.length > 1) {
+      // Auto-Generate Next Round Matches with Advancing Winners
+      const nextRound = currentRound + 1;
+      const shuffled = [...roundWinners].sort(() => 0.5 - Math.random());
+      const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
+      let matchNum = maxMatchNum + 1;
+
+      for (let i = 0; i < shuffled.length; i += 2) {
+        const p1 = shuffled[i];
+        const p2 = shuffled[i + 1] || null;
+
+        if (!p2) {
+          createTournamentMatch({
+            id: `match_${eventId}_${nextRound}_${matchNum}`,
+            event_id: eventId,
+            match_number: matchNum,
+            round: nextRound,
+            player_ids: [p1, 'BYE (Auto-Advance)'],
+            winner_id: p1,
+            status: 'completed',
+            declared_by: 'System (BYE)'
+          });
+        } else {
+          createTournamentMatch({
+            id: `match_${eventId}_${nextRound}_${matchNum}`,
+            event_id: eventId,
+            match_number: matchNum,
+            round: nextRound,
+            player_ids: [p1, p2],
+            status: 'pending'
+          });
+        }
+        matchNum++;
+      }
+      await syncEventDiscordEmbed(client, eventId);
+    }
+  } else {
+    await syncEventDiscordEmbed(client, eventId);
+  }
+
+  return { success: true };
 }
 

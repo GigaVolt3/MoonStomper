@@ -257,7 +257,10 @@
     </section>
 
     <section class="podium-section">
-      <div class="section-title">⚔️ Match History & Brackets</div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+        <div class="section-title" style="margin-bottom:0;">⚔️ Live Match Brackets & Progression</div>
+        <button type="button" id="btn-generate-matches-web" style="background:#e74c3c; color:#fff; border:none; padding:8px 16px; border-radius:8px; font-weight:700; cursor:pointer; font-size:0.9rem;">🎲 Generate / Restart Matches</button>
+      </div>
       <div class="matches-grid" id="matches-grid">
         <div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>
       </div>
@@ -386,15 +389,29 @@
           `;
         }).join('');
 
+        let declareWinnerHtml = '';
+        if (!isDone && m.player_ids.length > 0) {
+          const options = m.player_ids.filter(p => !p.includes('BYE')).map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+          declareWinnerHtml = `
+            <div style="margin-top:12px; display:flex; gap:8px; align-items:center;">
+              <select class="winner-sel" id="winner-sel-${m.id}" style="flex:1; padding:6px 10px; font-size:0.85rem; background:rgba(0,0,0,0.4); color:#fff; border:1px solid var(--border-color); border-radius:6px;">
+                ${options}
+              </select>
+              <button type="button" class="btn-declare-winner" data-mid="${m.id}" style="background:#2ecc71; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.85rem;">🏆 Confirm Winner</button>
+            </div>
+          `;
+        }
+
         return `
           <div class="match-card">
             <div class="match-header">
-              <span class="match-num">Match #${m.match_number}</span>
+              <span class="match-num">Round ${m.round || 1} • Match #${m.match_number}</span>
               ${statusHtml}
             </div>
             <div class="vs-container">
               ${playersHtml}
             </div>
+            ${declareWinnerHtml}
           </div>
         `;
       }).join('');
@@ -426,7 +443,7 @@
 
       grid.innerHTML = accepted.map(p => `
         <div class="participant-pill">
-          ⚔️ ${escapeHtml(p.username)} ${p.check_in_time ? '📍' : ''}
+          ⚔️ ${escapeHtml(p.username)}
         </div>
       `).join('');
     }
@@ -435,6 +452,38 @@
       if (!str) return '';
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
+
+    document.getElementById('btn-generate-matches-web').addEventListener('click', async () => {
+      if (!confirm('Generate or restart tournament matches? This will reset current match progress.')) return;
+      const res = await fetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        loadTournamentData();
+      } else {
+        alert('❌ Error: ' + (data.error || 'Failed to generate matches'));
+      }
+    });
+
+    document.addEventListener('click', async (e) => {
+      if (e.target && e.target.classList.contains('btn-declare-winner')) {
+        const matchId = e.target.dataset.mid;
+        const sel = document.getElementById(`winner-sel-${matchId}`);
+        if (!sel || !sel.value) return alert('Select a winner first');
+        const winnerId = sel.value;
+
+        const res = await fetch(`/api/tournament/${eventId}/declare-winner`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matchId, winnerId })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          loadTournamentData();
+        } else {
+          alert('❌ Error: ' + (data.error || 'Failed to declare winner'));
+        }
+      }
+    });
 
     loadTournamentData();
   </script>
