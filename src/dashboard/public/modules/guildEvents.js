@@ -238,12 +238,12 @@ async function loadEvents(guildId, filterMode = 'active') {
   const now = Date.now();
 
   const events = allEvents.filter(ev => {
-    if (ev.status === 'deleted' || ev.status === 'cancelled') return false;
     const isPast = ev.start_time ? (ev.start_time < now) : (ev.timestamp < now);
     if (filterMode === 'history') {
-      return isPast || ev.status === 'completed';
+      return isPast || ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'deleted';
     }
-    // 'active' mode shows upcoming events or paused events
+    // 'active' mode shows upcoming events or published/paused events that aren't completed/cancelled/deleted
+    if (ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'deleted') return false;
     return !isPast || ev.status === 'paused' || (ev.recurrence_type && ev.recurrence_type !== 'none');
   });
 

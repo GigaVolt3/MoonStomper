@@ -152,13 +152,14 @@ function renderEventsList() {
   if (currentFilter === 'history') {
     filtered = filtered.filter(e => {
       const isPast = (e.start_time || e.timestamp) < now;
-      return (isPast && e.status !== 'paused') || e.status === 'completed';
+      return (isPast && e.status !== 'paused') || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted';
     });
   } else if (currentFilter === 'registered') {
     filtered = filtered.filter(e => e.my_registration && e.my_registration.status !== 'declined');
   } else {
     // 'all' = Upcoming or active or paused events
     filtered = filtered.filter(e => {
+      if (e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted') return false;
       const isPast = (e.start_time || e.timestamp) < now;
       return !isPast || e.status === 'paused' || (e.recurrence_type && e.recurrence_type !== 'none');
     });

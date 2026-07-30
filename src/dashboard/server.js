@@ -4881,7 +4881,7 @@ a:hover{background:#2ea043}
 
   app.delete('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
     try {
-      const { deleteEvent, getEvent } = await import('../database/eventsDb.js');
+      const { deleteEvent, updateEvent, getEvent } = await import('../database/eventsDb.js');
       const event = getEvent(req.params.eventId);
       if (event && event.channel_id && event.message_id) {
         const botClient = getClientInstance() || clientInstance;
@@ -4896,7 +4896,12 @@ a:hover{background:#2ea043}
         }
       }
 
-      deleteEvent(req.params.eventId);
+      if (req.query.permanent === 'true') {
+        deleteEvent(req.params.eventId);
+      } else {
+        // Soft delete / archive to Event History as cancelled
+        updateEvent(req.params.eventId, { status: 'cancelled' });
+      }
       res.json({ success: true });
     } catch (e) {
       res.status(500).json({ error: 'Failed to delete event' });
