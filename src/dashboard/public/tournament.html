@@ -464,7 +464,10 @@
     <section class="section">
       <div class="section-header">
         <div class="section-title">⚔️ Live Match Brackets &amp; Progression</div>
-        <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate / Restart Matches</button>
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <span id="live-indicator"></span>
+          <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate / Restart Matches</button>
+        </div>
       </div>
       <div class="bracket-scroll">
         <div id="matches-bracket">
@@ -775,7 +778,86 @@
       }
     });
 
+    // ── Live Polling ──────────────────────────────────────────
+    let _lastMatchHash = '';
+    let _pollInterval = null;
+    let _isFirstLoad = true;
+
+    // Lightweight hash of match states to detect actual changes
+    function matchHash(matches) {
+      if (!matches) return '';
+      return matches.map(m => `${m.id}:${m.status}:${m.winner_id || ''}`).join('|');
+    }
+
+    async function loadTournamentData(silent = false) {
+      try {
+        const res = await apiFetch(`/api/tournament/${eventId}`);
+        if (!res.ok) throw new Error('Failed to fetch tournament data');
+        const data = await res.json();
+
+        const newHash = matchHash(data.matches);
+        const changed = newHash !== _lastMatchHash;
+        _lastMatchHash = newHash;
+
+        canManageTournament = Boolean(data.canManage);
+        const genBtn = document.getElementById('btn-generate-matches-web');
+        if (genBtn) genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
+
+        // Only re-render if something changed or it's the first load
+        if (changed || _isFirstLoad) {
+          renderHeader(data.event);
+          renderPodium(data.event.podium);
+          renderBracket(data.matches);
+          renderJudges(data.judges);
+          renderPlayers(data.participants);
+          _isFirstLoad = false;
+        }
+
+        updateLiveIndicator(true);
+      } catch (err) {
+        if (_isFirstLoad) {
+          document.getElementById('tourney-header').innerHTML =
+            `<div style="color:#e74c3c; font-weight:bold; padding:24px;">❌ Error: ${esc(err.message)}</div>`;
+        }
+        updateLiveIndicator(false);
+      }
+    }
+
+    function updateLiveIndicator(ok) {
+      const el = document.getElementById('live-indicator');
+      if (!el) return;
+      const now = new Date().toLocaleTimeString();
+      el.innerHTML = ok
+        ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#2ecc71;">
+             <span style="width:7px;height:7px;border-radius:50%;background:#2ecc71;box-shadow:0 0 6px #2ecc71;animation:pulse 1.5s infinite;display:inline-block;"></span>
+             Live • ${now}
+           </span>`
+        : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#e74c3c;">
+             <span style="width:7px;height:7px;border-radius:50%;background:#e74c3c;display:inline-block;"></span>
+             Offline
+           </span>`;
+    }
+
+    // Pause polling when tab is hidden, resume when visible
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        clearInterval(_pollInterval);
+      } else {
+        loadTournamentData(true);
+        _pollInterval = setInterval(() => loadTournamentData(true), 10000);
+      }
+    });
+
+    // Initial load + start polling
     loadTournamentData();
+    _pollInterval = setInterval(() => loadTournamentData(true), 10000);
   </script>
+  <style>
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+  </style>
+
 </body>
 </html>
