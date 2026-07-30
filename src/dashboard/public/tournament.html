@@ -419,6 +419,29 @@
 
     .pill.judge { border-color: rgba(231,76,60,0.35); background: rgba(231,76,60,0.08); }
 
+    /* Toast notifications */
+    #toast-container {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .toast-msg {
+      background: #1e2430;
+      color: #5dade2;
+      border: 1px solid rgba(93,173,226,0.4);
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+      transition: opacity 0.3s ease;
+    }
+
     /* ── Btn ── */
     .btn-generate {
       background: var(--primary);
@@ -1036,6 +1059,9 @@
 
         // Only re-render if something changed or it's the first load
         if (changed || _isFirstLoad) {
+          if (changed && !_isFirstLoad) {
+            showToast('✨ Live tournament update received');
+          }
           renderHeader(data.event);
           renderPodium(data.event.podium);
           renderBracket(data.matches);
@@ -1061,6 +1087,23 @@
         }
         updateLiveIndicator(false);
       }
+    }
+
+    function showToast(msg) {
+      let container = document.getElementById('toast-container');
+      if (!container) {
+        container = document.createElement('div');
+        container.id = 'toast-container';
+        document.body.appendChild(container);
+      }
+      const el = document.createElement('div');
+      el.className = 'toast-msg';
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3000);
     }
 
     function updateLiveIndicator(status) {

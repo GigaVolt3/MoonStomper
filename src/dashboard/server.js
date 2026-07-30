@@ -5088,9 +5088,19 @@ a:hover{background:#2ea043}
       const event = getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
+      const matches = getTournamentMatches(req.params.eventId);
+
+      // Compute lightweight ETag based on event & match timestamps
+      const maxMatchTs = matches.reduce((max, m) => Math.max(max, m.updated_at || m.created_at || 0), 0);
+      const etag = `W/"t-${event.id}-${event.updated_at || event.timestamp}-${matches.length}-${maxMatchTs}"`;
+      res.setHeader('ETag', etag);
+
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
+
       const participants = getParticipants(req.params.eventId);
       const judges = getTournamentJudges(req.params.eventId);
-      const matches = getTournamentMatches(req.params.eventId);
 
       const userId = req.user ? req.user.userId : null;
       const isHost = userId && String(userId) === String(event.leader_id);
