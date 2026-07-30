@@ -5076,7 +5076,7 @@ a:hover{background:#2ea043}
     res.type('html').send(html);
   });
 
-  app.get('/api/tournament/:eventId', async (req, res) => {
+  app.get('/api/tournament/:eventId', optionalAuth, async (req, res) => {
     try {
       const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches } = await import('../database/eventsDb.js');
       const event = getEvent(req.params.eventId);
@@ -5087,9 +5087,9 @@ a:hover{background:#2ea043}
       const matches = getTournamentMatches(req.params.eventId);
 
       const userId = req.user ? req.user.userId : null;
-      const isHost = userId && userId === event.leader_id;
-      const isJudge = userId && judges.includes(userId);
-      const isAdmin = userId && (req.user.isAdmin || userId === process.env.OWNER_ID);
+      const isHost = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
       const canManage = Boolean(isHost || isJudge || isAdmin);
 
       res.json({
@@ -5123,7 +5123,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/generate-matches', async (req, res) => {
+  app.post('/api/tournament/:eventId/generate-matches', optionalAuth, async (req, res) => {
     try {
       const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
       const event = getEvent(req.params.eventId);
@@ -5131,9 +5131,9 @@ a:hover{background:#2ea043}
 
       const judges = getTournamentJudges(req.params.eventId);
       const userId = req.user ? req.user.userId : null;
-      const isHost = userId && userId === event.leader_id;
-      const isJudge = userId && judges.includes(userId);
-      const isAdmin = userId && (req.user.isAdmin || userId === process.env.OWNER_ID);
+      const isHost = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
 
       if (!isHost && !isJudge && !isAdmin) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, or Server Admins can manage matches.' });
@@ -5150,7 +5150,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/tournament/:eventId/declare-winner', async (req, res) => {
+  app.post('/api/tournament/:eventId/declare-winner', optionalAuth, async (req, res) => {
     try {
       const { matchId, winnerId } = req.body || {};
       if (!matchId || !winnerId) return res.status(400).json({ error: 'matchId and winnerId required' });
@@ -5161,9 +5161,9 @@ a:hover{background:#2ea043}
 
       const judges = getTournamentJudges(req.params.eventId);
       const userId = req.user ? req.user.userId : null;
-      const isHost = userId && userId === event.leader_id;
-      const isJudge = userId && judges.includes(userId);
-      const isAdmin = userId && (req.user.isAdmin || userId === process.env.OWNER_ID);
+      const isHost = userId && String(userId) === String(event.leader_id);
+      const isJudge = userId && judges.map(String).includes(String(userId));
+      const isAdmin = userId && (req.user.isAdmin || req.user.role === 'owner' || req.user.role === 'server_admin' || String(userId) === String(process.env.OWNER_ID));
 
       if (!isHost && !isJudge && !isAdmin) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, or Server Admins can declare match winners.' });

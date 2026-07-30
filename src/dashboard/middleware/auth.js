@@ -3,9 +3,18 @@ import jwt from 'jsonwebtoken';
 export function createAuthMiddleware(deps) {
   const { JWT_SECRET, memoryDb, discordAuthCache, getClientInstance } = deps;
 
+  /** Helper to extract JWT token from cookies or Authorization header */
+  function getToken(req) {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      return authHeader.slice(7).trim();
+    }
+    return req.cookies ? req.cookies.jwt_token : null;
+  }
+
   /** Requires any logged-in user. */
   function requireAuth(req, res, next) {
-    const token = req.cookies.jwt_token;
+    const token = getToken(req);
     if (!token) return res.status(401).json({ error: 'Unauthorized.' });
     try {
       req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
@@ -18,7 +27,7 @@ export function createAuthMiddleware(deps) {
 
   /** Optionally parses auth if token is present, but doesn't block if absent. */
   function optionalAuth(req, res, next) {
-    const token = req.cookies.jwt_token;
+    const token = getToken(req);
     if (token) {
       try {
         req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });

@@ -293,7 +293,7 @@
 
     async function loadTournamentData() {
       try {
-        const res = await fetch(`/api/tournament/${eventId}`);
+        const res = await fetch(`/api/tournament/${eventId}`, { credentials: 'include' });
         if (!res.ok) throw new Error('Failed to fetch tournament data');
         const data = await res.json();
         canManageTournament = Boolean(data.canManage);
@@ -553,7 +553,7 @@
 
     document.getElementById('btn-generate-matches-web').addEventListener('click', async () => {
       if (!confirm('Generate or restart tournament matches? This will reset current match progress.')) return;
-      const res = await fetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST' });
+      const res = await fetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST', credentials: 'include' });
       const data = await res.json();
       if (res.ok && data.success) {
         loadTournamentData();
@@ -571,6 +571,7 @@
 
         const res = await fetch(`/api/tournament/${eventId}/declare-winner`, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matchId, winnerId })
         });
