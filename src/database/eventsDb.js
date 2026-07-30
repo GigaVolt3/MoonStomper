@@ -1,4 +1,4 @@
-import { db } from './memoryDb.js';
+import { db, triggerAsyncTursoSync } from './memoryDb.js';
 
 export function createEvent(eventData) {
   const runInsert = () => {
@@ -65,6 +65,7 @@ export function createEvent(eventData) {
         try { db.exec(`ALTER TABLE events ADD COLUMN ${c.name} ${c.type}`); } catch (_) {}
       }
       runInsert();
+      triggerAsyncTursoSync();
     } else {
       throw err;
     }
@@ -74,6 +75,8 @@ export function createEvent(eventData) {
 export function updateEvent(eventId, updates) {
   const keys = Object.keys(updates);
   if (keys.length === 0) return;
+
+  updates.updated_at = Date.now();
 
   const validKeys = keys.map(k => {
     if (k === 'custom_messages_json' && typeof updates[k] === 'object') {
@@ -97,6 +100,7 @@ export function updateEvent(eventId, updates) {
   
   const stmt = db.prepare(`UPDATE events SET ${setClauses} WHERE id = ?`);
   stmt.run(...values);
+  triggerAsyncTursoSync();
 }
 
 export function getEvent(eventId) {
@@ -180,8 +184,9 @@ export function upsertParticipant(participantData) {
     participantData.team_id || null
   );
 
-  // Keep discord_users cache in sync
+  // Keep discord_users cache in sync & push to Turso
   upsertDiscordUser(participantData.user_id, participantData.username, participantData.ign || '');
+  triggerAsyncTursoSync();
 }
 
 export function getParticipants(eventId) {
@@ -449,11 +454,13 @@ export function addTournamentJudge(eventId, userId, assignedBy) {
     ON CONFLICT(event_id, user_id) DO NOTHING
   `);
   stmt.run(eventId, userId, assignedBy, Date.now());
+  triggerAsyncTursoSync();
 }
 
 export function removeTournamentJudge(eventId, userId) {
   const stmt = db.prepare(`DELETE FROM tournament_judges WHERE event_id = ? AND user_id = ?`);
   stmt.run(eventId, userId);
+  triggerAsyncTursoSync();
 }
 
 export function getTournamentJudges(eventId) {
@@ -467,9 +474,17 @@ export function isTournamentJudge(eventId, userId) {
 }
 
 export function createTournamentMatch(matchData) {
+  const now = Date.now();
   const stmt = db.prepare(`
-    INSERT INTO tournament_matches (id, event_id, match_number, round, player_ids_json, winner_id, status, declared_by, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO tournament_matches (id, event_id, match_number, round, player_ids_json, winner_id, status, declared_by, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      player_ids_json = excluded.player_ids_json,
+      winner_id = excluded.winner_id,
+      status = excluded.status,
+      declared_by = excluded.declared_by,
+      updated_at = excluded.updated_at
+    WHERE excluded.updated_at >= tournament_matches.updated_at
   `);
   stmt.run(
     matchData.id,
@@ -480,8 +495,10 @@ export function createTournamentMatch(matchData) {
     matchData.winner_id || null,
     matchData.status || 'pending',
     matchData.declared_by || null,
-    Date.now()
+    now,
+    now
   );
+  triggerAsyncTursoSync();
 }
 
 export function getTournamentMatches(eventId) {
@@ -495,33 +512,38 @@ export function getTournamentMatches(eventId) {
 
 export function updateMatchWinner(matchId, winnerId, declaredBy) {
   const stmt = db.prepare(`
-    UPDATE tournament_matches SET winner_id = ?, status = 'completed', declared_by = ? WHERE id = ?
+    UPDATE tournament_matches SET winner_id = ?, status = 'completed', declared_by = ?, updated_at = ? WHERE id = ?
   `);
-  stmt.run(winnerId, declaredBy, matchId);
+  stmt.run(winnerId, declaredBy, Date.now(), matchId);
+  triggerAsyncTursoSync();
 }
 
 export function cancelTournamentMatch(matchId, declaredBy) {
   const stmt = db.prepare(`
-    UPDATE tournament_matches SET winner_id = NULL, status = 'cancelled', declared_by = ? WHERE id = ?
+    UPDATE tournament_matches SET winner_id = NULL, status = 'cancelled', declared_by = ?, updated_at = ? WHERE id = ?
   `);
-  stmt.run(declaredBy, matchId);
+  stmt.run(declaredBy, Date.now(), matchId);
+  triggerAsyncTursoSync();
 }
 
 export function resetMatchWinner(matchId) {
   const stmt = db.prepare(`
-    UPDATE tournament_matches SET winner_id = NULL, status = 'pending', declared_by = NULL WHERE id = ?
+    UPDATE tournament_matches SET winner_id = NULL, status = 'pending', declared_by = NULL, updated_at = ? WHERE id = ?
   `);
-  stmt.run(matchId);
+  stmt.run(Date.now(), matchId);
+  triggerAsyncTursoSync();
 }
 
 export function clearTournamentMatches(eventId) {
   const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`);
   stmt.run(eventId);
+  triggerAsyncTursoSync();
 }
 
 export function clearTournamentMatchesFromRound(eventId, roundNum) {
   const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ? AND round >= ?`);
   stmt.run(eventId, roundNum);
+  triggerAsyncTursoSync();
 }
 
 // ── Discord User Identity Cache ───────────────────────────────────────────

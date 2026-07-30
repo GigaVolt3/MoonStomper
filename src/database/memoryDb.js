@@ -324,6 +324,22 @@ function createStmtProxy(stmt) {
 
 export let db = createDbProxy(rawDb);
 
+export function triggerAsyncTursoSync() {
+  if (!dbOptions.syncUrl || process.env.MOONSTOMPER_DISABLE_AUTO_SYNC === 'true' || process.env.MOONSTOMPER_DISABLE_AUTO_SYNC === true) return;
+  setTimeout(() => {
+    try {
+      if (getMonthlyWriteCount() < 9999000) {
+        db.sync();
+        try { _onMemoryPressure(); } catch (_) {}
+      }
+    } catch (e) {
+      if (!isTransientStreamError(e)) {
+        console.warn('[Turso] Async write-through sync warning:', e.message);
+      }
+    }
+  }, 50);
+}
+
 if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
   let syncing = false;
   let lastMemoryTransientWarnTime = 0;
@@ -334,6 +350,7 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
       const writes = getMonthlyWriteCount();
       if (writes < 9999000) {
         db.sync();
+        try { _onMemoryPressure(); } catch (_) {}
       } else {
         console.warn(`[MemoryDb] Skipping sync, write limit reached (${writes}/10M)`);
       }
@@ -372,7 +389,7 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
       }
     }
     syncing = false;
-  }, 30000);
+  }, 10000);
 }
 
 
@@ -1017,6 +1034,8 @@ export function initializeMemorySchemas() {
     { table: "events", col: "tournament_format", sql: "ALTER TABLE events ADD COLUMN tournament_format TEXT DEFAULT '1v1'" },
     { table: "events", col: "winners_json", sql: "ALTER TABLE events ADD COLUMN winners_json TEXT DEFAULT '[]'" },
     { table: "events", col: "podium_json", sql: "ALTER TABLE events ADD COLUMN podium_json TEXT DEFAULT '{}'" },
+    { table: "events", col: "updated_at", sql: "ALTER TABLE events ADD COLUMN updated_at INTEGER DEFAULT 0" },
+    { table: "tournament_matches", col: "updated_at", sql: "ALTER TABLE tournament_matches ADD COLUMN updated_at INTEGER DEFAULT 0" },
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
     { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },
