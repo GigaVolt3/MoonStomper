@@ -5080,6 +5080,9 @@ a:hover{background:#2ea043}
   });
 
   app.get('/api/tournament/:eventId', optionalAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     try {
       const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches, getDiscordUsersMap } = await import('../database/eventsDb.js');
       const event = getEvent(req.params.eventId);

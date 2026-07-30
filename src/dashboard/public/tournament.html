@@ -993,10 +993,15 @@
     let _isFirstLoad = true;
     let _availableRoundsList = [];
 
-    // Lightweight hash of match states to detect actual changes
-    function matchHash(matches) {
-      if (!matches) return '';
-      return matches.map(m => `${m.id}:${m.status}:${m.winner_id || ''}`).join('|');
+    // Complete data fingerprint across matches, judges, participants, podium & status
+    function fullDataFingerprint(data) {
+      if (!data) return '';
+      const matchStr = (data.matches || []).map(m => `${m.id}:${m.status}:${m.winner?.key || m.winner_id || ''}`).join('|');
+      const judgeStr = (data.judges || []).join(',');
+      const participantStr = (data.participants || []).map(p => `${p.user_id}:${p.status}:${p.ign}:${p.username}`).join(',');
+      const podiumStr = JSON.stringify(data.event?.podium || {});
+      const eventStatus = data.event?.status || '';
+      return `${eventStatus}#${matchStr}#${judgeStr}#${participantStr}#${podiumStr}`;
     }
 
     async function loadTournamentData(silent = false) {
@@ -1005,7 +1010,7 @@
         if (!res.ok) throw new Error('Failed to fetch tournament data');
         const data = await res.json();
 
-        const newHash = matchHash(data.matches);
+        const newHash = fullDataFingerprint(data);
         const changed = newHash !== _lastMatchHash;
         _lastMatchHash = newHash;
 
