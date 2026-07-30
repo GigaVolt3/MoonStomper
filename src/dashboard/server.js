@@ -3084,16 +3084,18 @@ a:hover{background:#2ea043}
   // Build version fingerprint — changes every server restart, busts browser cache
   const BUILD_VERSION = Date.now();
 
+  function bustAssetCache(html) {
+    if (!html) return html;
+    return html.replace(/(href|src)=["'](?!\/\/|http|data:)([^"']+\.(?:css|js))(?:\?[^"']*)?["']/gi, (match, attr, filePath) => {
+      return `${attr}="${filePath}?v=${BUILD_VERSION}"`;
+    });
+  }
+
   function sendIndexHtml(res) {
     const htmlPath = path.join(__dirname, 'public', 'index.html');
     let html = fs.readFileSync(htmlPath, 'utf8');
-    // Inject build version into asset URLs
-    html = html
-      .replace('src="/app.js"', `src="/app.js?v=${BUILD_VERSION}"`)
-      .replace('href="/style.css"', `href="/style.css?v=${BUILD_VERSION}"`)
-      .replace('src="app.js"', `src="/app.js?v=${BUILD_VERSION}"`)
-      .replace('href="style.css"', `href="/style.css?v=${BUILD_VERSION}"`);
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     res.type('html').send(html);
@@ -3103,23 +3105,20 @@ a:hover{background:#2ea043}
     sendIndexHtml(res);
   });
 
-  // Serve all other static files (js, css, images) normally with etag support
+  // Serve all other static files (js, css, images) normally with strict cache-busting headers
   app.use(express.static(path.join(__dirname, 'public'), {
-    etag: true,
-    lastModified: true,
-    setHeaders: function(res, path, stat) {
-      const cacheControl = 'no-cache';
-      if (path.endsWith('.html')) res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      else if (path.endsWith('.js')) {
-        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-        res.setHeader('Cache-Control', cacheControl);
-      }
-      else if (path.endsWith('.css')) {
-        res.setHeader('Content-Type', 'text/css; charset=utf-8');
-        res.setHeader('Cache-Control', cacheControl);
-      }
-      else if (path.endsWith('.svg')) res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-      else if (path.endsWith('.json')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    etag: false,
+    lastModified: false,
+    setHeaders: function(res, filePath, stat) {
+      const strictNoCache = 'no-cache, no-store, must-revalidate, max-age=0';
+      res.setHeader('Cache-Control', strictNoCache);
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      if (filePath.endsWith('.html')) res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      else if (filePath.endsWith('.js')) res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      else if (filePath.endsWith('.css')) res.setHeader('Content-Type', 'text/css; charset=utf-8');
+      else if (filePath.endsWith('.svg')) res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      else if (filePath.endsWith('.json')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
     }
   }));
 
@@ -5052,19 +5051,23 @@ a:hover{background:#2ea043}
   // ── Public Roster page — served without auth ─────────────────────────────
   app.get('/roster/:eventId', (req, res) => {
     const rosterPath = path.join(__dirname, 'public', 'roster.html');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    let html = fs.readFileSync(rosterPath, 'utf8');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(rosterPath);
+    res.type('html').send(html);
   });
 
   // ── Public Dedicated Tournament Match History & Bracket page — served without auth ──
   app.get('/tournament/:eventId', (req, res) => {
     const tourneyPath = path.join(__dirname, 'public', 'tournament.html');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    let html = fs.readFileSync(tourneyPath, 'utf8');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    res.sendFile(tourneyPath);
+    res.type('html').send(html);
   });
 
   app.get('/api/tournament/:eventId', async (req, res) => {
