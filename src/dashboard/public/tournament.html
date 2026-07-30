@@ -1038,7 +1038,16 @@
           _isFirstLoad = false;
         }
 
-        updateLiveIndicator(true);
+        // If event is completed, stop live polling completely to save browser/server resources
+        if (data.event.status === 'completed') {
+          if (_pollInterval) {
+            clearInterval(_pollInterval);
+            _pollInterval = null;
+          }
+          updateLiveIndicator('completed');
+        } else {
+          updateLiveIndicator(true);
+        }
       } catch (err) {
         if (_isFirstLoad) {
           document.getElementById('tourney-header').innerHTML =
@@ -1048,19 +1057,25 @@
       }
     }
 
-    function updateLiveIndicator(ok) {
+    function updateLiveIndicator(status) {
       const el = document.getElementById('live-indicator');
       if (!el) return;
       const now = new Date().toLocaleTimeString();
-      el.innerHTML = ok
-        ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#2ecc71;">
+      if (status === 'completed') {
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#f1c40f;font-weight:700;">
+             <span>🏁</span> Event Completed
+           </span>`;
+      } else if (status === true) {
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#2ecc71;">
              <span style="width:7px;height:7px;border-radius:50%;background:#2ecc71;box-shadow:0 0 6px #2ecc71;animation:pulse 1.5s infinite;display:inline-block;"></span>
              Live • ${now}
-           </span>`
-        : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#e74c3c;">
+           </span>`;
+      } else {
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#e74c3c;">
              <span style="width:7px;height:7px;border-radius:50%;background:#e74c3c;display:inline-block;"></span>
              Offline
            </span>`;
+      }
     }
 
     // Pause polling when tab is hidden, resume when visible
