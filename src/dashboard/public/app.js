@@ -29,6 +29,7 @@ async function init() {
 
   // Populate nav
   buildNav();
+  preloadAllDashboardModules();
 
   // Fill sidebar user info
   $('nav-avatar').src = State.user.avatar;
@@ -288,6 +289,27 @@ export async function navigate(pageId, pushState = true) {
     }
   }
   else setLoading('<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Page not found</div></div>');
+}
+
+function preloadAllDashboardModules() {
+  const preload = () => {
+    import('./modules/userEvents.js').catch(() => {});
+    import('./modules/userProfile.js').catch(() => {});
+    import('./modules/userGame.js').catch(() => {});
+    import('./modules/userChat.js').catch(() => {});
+    import('./modules/userMemory.js').catch(() => {});
+    import('./modules/userActivity.js').catch(() => {});
+    import('./modules/userKeys.js').catch(() => {});
+    import('./modules/guildManagement.js').catch(() => {});
+    import('./modules/guildEvents.js').catch(() => {});
+    import('./modules/ownerManagement.js').catch(() => {});
+    import('./wiki/index.js').catch(() => {});
+  };
+  if ('requestIdleCallback' in window) {
+    requestIdleCallback(preload);
+  } else {
+    setTimeout(preload, 100);
+  }
 }
 
 // ── WebSocket ────────────────────────────────────────────────────────────────
