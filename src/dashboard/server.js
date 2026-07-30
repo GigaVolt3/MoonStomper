@@ -4241,18 +4241,22 @@ a:hover{background:#2ea043}
       const { getClientInstance } = await import('../utils/clientInstance.js');
       const botClient = getClientInstance() || clientInstance;
 
-      // 1. Try Discord Client instance if active & non-dummy
+      // 1. Try Discord Client instance cache first (instant, <1ms)
       if (botClient && !botClient.isDummy && botClient.guilds) {
-        const guild = await botClient.guilds.fetch(req.params.guildId).catch(() => null);
+        const guild = botClient.guilds.cache.get(req.params.guildId) || await botClient.guilds.fetch(req.params.guildId).catch(() => null);
         if (guild) {
-          const fetchedChannels = await guild.channels.fetch().catch(() => null);
-          const channelsList = fetchedChannels ? Array.from(fetchedChannels.values()) : Array.from(guild.channels.cache.values());
+          const channelsList = (guild.channels?.cache?.size > 0)
+            ? Array.from(guild.channels.cache.values())
+            : Array.from((await guild.channels.fetch().catch(() => null) || new Map()).values());
+
           const channels = channelsList
             .filter(c => c && (typeof c.isTextBased === 'function' ? c.isTextBased() : c.isTextBased) && !(typeof c.isThread === 'function' ? c.isThread() : c.isThread))
             .map(c => ({ id: c.id, name: c.name }));
 
-          const fetchedRoles = await guild.roles.fetch().catch(() => null);
-          const rolesList = fetchedRoles ? Array.from(fetchedRoles.values()) : Array.from(guild.roles.cache.values());
+          const rolesList = (guild.roles?.cache?.size > 0)
+            ? Array.from(guild.roles.cache.values())
+            : Array.from((await guild.roles.fetch().catch(() => null) || new Map()).values());
+
           const roles = rolesList
             .filter(r => r && r.name !== '@everyone')
             .map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
@@ -4343,9 +4347,6 @@ a:hover{background:#2ea043}
       for (const ev of rows) {
         if (ev.guild_id && !guildInfoCache[ev.guild_id]) {
           let g = botClient?.guilds?.cache?.get(ev.guild_id);
-          if (!g && botClient?.guilds?.fetch) {
-            g = await botClient.guilds.fetch(ev.guild_id).catch(() => null);
-          }
 
           let name = g?.name;
           let icon = g?.iconURL?.({ extension: 'png', size: 64 }) || g?.iconURL?.() || null;
@@ -4715,8 +4716,8 @@ a:hover{background:#2ea043}
 
       if (eventData.channel_id) {
         const botClient = getClientInstance() || clientInstance;
-        await syncEventDiscordEmbed(botClient, eventId);
-        await handleAutoChannelCreation(botClient, eventData);
+        syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+        handleAutoChannelCreation(botClient, eventData).catch(err => console.error('❌ Async channel creation error:', err));
 
         if (eventData.recurrence_type && eventData.recurrence_type !== 'none') {
           const { sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
@@ -4783,7 +4784,7 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
 
       const updatedEv = getEvent(req.params.eventId);
       if (updatedEv && updatedEv.recurrence_type && updatedEv.recurrence_type !== 'none') {
@@ -4885,11 +4886,13 @@ a:hover{background:#2ea043}
       if (event && event.channel_id && event.message_id) {
         const botClient = getClientInstance() || clientInstance;
         if (botClient && !botClient.isDummy) {
-          const ch = await botClient.channels.fetch(event.channel_id).catch(() => null);
-          if (ch) {
-            const msg = await ch.messages.fetch(event.message_id).catch(() => null);
-            if (msg) await msg.delete().catch(() => null);
-          }
+          (async () => {
+            const ch = botClient.channels.cache.get(event.channel_id) || await botClient.channels.fetch(event.channel_id).catch(() => null);
+            if (ch) {
+              const msg = await ch.messages.fetch(event.message_id).catch(() => null);
+              if (msg) await msg.delete().catch(() => null);
+            }
+          })().catch(() => null);
         }
       }
 
@@ -4925,7 +4928,7 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      await syncEventDiscordEmbed(botClient, eventId);
+      syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
 
       res.json({ success: true });
     } catch (e) {
