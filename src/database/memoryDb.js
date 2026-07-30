@@ -1039,6 +1039,15 @@ export function initializeMemorySchemas() {
           localDb2.exec(m.sql);
         }
       } catch (_) {}
+
+      // Also apply schema alterations to active rawDb instance
+      try {
+        const info = rawDb.prepare(`PRAGMA table_info(${m.table})`).all();
+        const cols = info.map(c => c.name);
+        if (!cols.includes(m.col)) {
+          rawDb.exec(m.sql);
+        }
+      } catch (_) {}
     }
 
     // ── guide_contributors composite PK migration (local-only) ─────────────────

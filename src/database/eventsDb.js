@@ -1,50 +1,74 @@
 import { db } from './memoryDb.js';
 
 export function createEvent(eventData) {
-  const stmt = db.prepare(`
-    INSERT INTO events (
-      id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
-      banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
-      auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config,
-      event_type, reward, winner_count, tournament_format, winners_json
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  stmt.run(
-    eventData.id,
-    eventData.guild_id,
-    eventData.channel_id || '',
-    eventData.message_id || null,
-    eventData.title,
-    eventData.description || '',
-    eventData.timestamp || Date.now(),
-    eventData.template_id || null,
-    eventData.leader_id,
-    eventData.status || 'published',
-    Date.now(),
-    eventData.banner_url || null,
-    eventData.start_time || eventData.timestamp || Date.now(),
-    eventData.end_time || null,
-    eventData.reg_open_time || null,
-    eventData.reg_close_time || null,
-    eventData.max_participants || 0,
-    eventData.allow_waitlist !== undefined ? (eventData.allow_waitlist ? 1 : 0) : 1,
-    eventData.require_approval !== undefined ? (eventData.require_approval ? 1 : 0) : 0,
-    eventData.auto_role_id || null,
-    eventData.auto_channel_type || 'none',
-    typeof eventData.custom_messages_json === 'object' ? JSON.stringify(eventData.custom_messages_json) : (eventData.custom_messages_json || null),
-    eventData.embed_color || '#5865F2',
-    eventData.recurrence_type || 'none',
-    typeof eventData.recurrence_days === 'object' ? JSON.stringify(eventData.recurrence_days) : (eventData.recurrence_days || '[]'),
-    eventData.recurrence_weeks || 0,
-    eventData.ping_everyone !== undefined ? (eventData.ping_everyone ? 1 : 0) : 0,
-    typeof eventData.channel_config === 'object' ? JSON.stringify(eventData.channel_config) : (eventData.channel_config || null),
-    eventData.event_type || 'standard',
-    eventData.reward || null,
-    eventData.winner_count || 1,
-    eventData.tournament_format || '1v1',
-    typeof eventData.winners_json === 'object' ? JSON.stringify(eventData.winners_json) : (eventData.winners_json || '[]')
-  );
+  const runInsert = () => {
+    const stmt = db.prepare(`
+      INSERT INTO events (
+        id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
+        banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
+        auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config,
+        event_type, reward, winner_count, tournament_format, winners_json
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    stmt.run(
+      eventData.id,
+      eventData.guild_id,
+      eventData.channel_id || '',
+      eventData.message_id || null,
+      eventData.title,
+      eventData.description || '',
+      eventData.timestamp || Date.now(),
+      eventData.template_id || null,
+      eventData.leader_id,
+      eventData.status || 'published',
+      Date.now(),
+      eventData.banner_url || null,
+      eventData.start_time || eventData.timestamp || Date.now(),
+      eventData.end_time || null,
+      eventData.reg_open_time || null,
+      eventData.reg_close_time || null,
+      eventData.max_participants || 0,
+      eventData.allow_waitlist !== undefined ? (eventData.allow_waitlist ? 1 : 0) : 1,
+      eventData.require_approval !== undefined ? (eventData.require_approval ? 1 : 0) : 0,
+      eventData.auto_role_id || null,
+      eventData.auto_channel_type || 'none',
+      typeof eventData.custom_messages_json === 'object' ? JSON.stringify(eventData.custom_messages_json) : (eventData.custom_messages_json || null),
+      eventData.embed_color || '#5865F2',
+      eventData.recurrence_type || 'none',
+      typeof eventData.recurrence_days === 'object' ? JSON.stringify(eventData.recurrence_days) : (eventData.recurrence_days || '[]'),
+      eventData.recurrence_weeks || 0,
+      eventData.ping_everyone !== undefined ? (eventData.ping_everyone ? 1 : 0) : 0,
+      typeof eventData.channel_config === 'object' ? JSON.stringify(eventData.channel_config) : (eventData.channel_config || null),
+      eventData.event_type || 'standard',
+      eventData.reward || null,
+      eventData.winner_count || 1,
+      eventData.tournament_format || '1v1',
+      typeof eventData.winners_json === 'object' ? JSON.stringify(eventData.winners_json) : (eventData.winners_json || '[]')
+    );
+  };
+
+  try {
+    runInsert();
+  } catch (err) {
+    if (err.message && (err.message.includes('has no column') || err.message.includes('no column named'))) {
+      console.warn('⚠️ [eventsDb] Missing columns detected in events table, applying schema reconciliation...');
+      const colsToEnsure = [
+        { name: 'event_type', type: "TEXT DEFAULT 'standard'" },
+        { name: 'reward', type: "TEXT" },
+        { name: 'winner_count', type: "INTEGER DEFAULT 1" },
+        { name: 'tournament_format', type: "TEXT DEFAULT '1v1'" },
+        { name: 'winners_json', type: "TEXT DEFAULT '[]'" },
+        { name: 'podium_json', type: "TEXT DEFAULT '{}'" }
+      ];
+      for (const c of colsToEnsure) {
+        try { db.exec(`ALTER TABLE events ADD COLUMN ${c.name} ${c.type}`); } catch (_) {}
+      }
+      runInsert();
+    } else {
+      throw err;
+    }
+  }
 }
 
 export function updateEvent(eventId, updates) {
