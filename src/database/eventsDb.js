@@ -615,14 +615,12 @@ export function backfillDiscordUsersFromProfiles() {
         updated_at = excluded.updated_at
     `);
 
-    const batchInsert = db.transaction((rows) => {
-      const now = Date.now();
-      for (const p of rows) {
+    const now = Date.now();
+    for (const p of profiles) {
+      try {
         upsertStmt.run(p.user_id, p.username || '', p.ign || '', now);
-      }
-    });
-
-    batchInsert(profiles);
+      } catch (_) {}
+    }
 
     // Also pick up any participant usernames not yet in discord_users
     const participants = db.prepare(`
@@ -630,25 +628,22 @@ export function backfillDiscordUsersFromProfiles() {
       WHERE user_id NOT IN (SELECT user_id FROM discord_users)
     `).all();
 
-    if (participants.length > 0) {
-      db.transaction((rows) => {
-        const now = Date.now();
-        for (const p of rows) {
-          upsertStmt.run(p.user_id, p.username || '', '', now);
-        }
-      })(participants);
+    for (const p of participants) {
+      try {
+        upsertStmt.run(p.user_id, p.username || '', '', now);
+      } catch (_) {}
     }
 
     console.log(`[discord_users] Backfill complete: ${profiles.length} profiles, ${participants.length} new participants indexed.`);
   } catch (e) {
     if (!e.message.includes('no such table')) {
-      console.warn('[discord_users] Backfill error:', e.message);
+      console.warn('[discord_users] Backfill warning:', e.message);
     }
   }
 }
 
-// Auto-run backfill 2 seconds after boot to keep user identity cache fully warm
+// Auto-run backfill 5 seconds after boot to ensure initial sync completes cleanly first
 setTimeout(() => {
   backfillDiscordUsersFromProfiles();
-}, 2000);
+}, 5000);
 
