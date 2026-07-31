@@ -335,7 +335,15 @@ function renderEventsList() {
   }
 }
 
-function openRegistrationModal(ev) {
+async function openRegistrationModal(ev) {
+  if (!State.user?.game_username) {
+    const pData = await api('/api/user/profile');
+    if (pData && pData.profile && pData.profile.game_username) {
+      if (!State.user) State.user = {};
+      State.user.game_username = pData.profile.game_username;
+    }
+  }
+
   const userIgn = State.user?.game_username?.trim();
   if (!userIgn) {
     showModal(

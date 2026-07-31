@@ -530,6 +530,7 @@ async function renderUserProfile() {
     });
 
     if (res && res.success) {
+      if (State.user) State.user.game_username = game_username;
       toast('Wanderer nameplate updated successfully!', 'success');
       closeModal();
       renderUserProfile(); // reload

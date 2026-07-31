@@ -457,12 +457,17 @@ a:hover{background:#2ea043}
     return { game, ai, nameplate };
   }
 
-  app.get('/auth/user', (req, res) => {
+  app.get('/auth/user', async (req, res) => {
     const token = req.cookies.jwt_token;
     if (!token) return res.json({ loggedIn: false });
     try {
       const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
       const features = decoded.isTestUser ? { game: true, ai: true, nameplate: true } : getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
+      
+      const { getProfile } = await import('../database/db.js');
+      const profile = getProfile(decoded.userId);
+      const game_username = profile?.game_username || null;
+
       return res.json({
         loggedIn: true,
         user: {
@@ -470,6 +475,7 @@ a:hover{background:#2ea043}
           username: decoded.username,
           avatar: decoded.avatar,
           role: decoded.role,
+          game_username,
           managedGuilds: decoded.managedGuilds || [],
           sharedGuilds: decoded.sharedGuilds || [],
           features,
