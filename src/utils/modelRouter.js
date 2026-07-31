@@ -656,6 +656,212 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
 }
 
 /**
+ * Performs a streaming HTTP request to Groq API using SSE chunks.
+ */
+export async function executeStreamRequest(messages, model, apiKey, onChunk, estimatedInputTokens = 0, abortSignal = null) {
+  await requestSemaphore.acquire();
+  try {
+    if (estimatedInputTokens > 0) {
+      recordTokenUsage(model, estimatedInputTokens);
+    }
+
+    let requestMessages = messages;
+    if (model === 'groq/compound' || model === 'groq/compound-mini') {
+      requestMessages = messages.map(msg => {
+        if (msg.role === 'system' && msg.content.includes('--- CURRENT CONTEXT ---')) {
+          const parts = msg.content.split('--- CURRENT CONTEXT ---');
+          const shortInstructions = `You are "MoonStomper", a witty Discord bot for a Where Winds Meet RPG server. Keep replies short and conversational.`;
+          return { role: 'system', content: `${shortInstructions}\n\n--- CURRENT CONTEXT ---\n${parts[1].trim()}` };
+        }
+        return msg;
+      });
+    }
+
+    const bodyObj = {
+      model: model,
+      messages: requestMessages,
+      temperature: 0.7,
+      max_tokens: 1000,
+      stream: true
+    };
+
+    const response = await fetchWithTimeout(GROQ_URL, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(bodyObj),
+      signal: abortSignal || undefined
+    }, 60000);
+
+    const remainingTokens = parseInt(response.headers.get('x-ratelimit-remaining-tokens') || '-1');
+    const resetTokensHeader = response.headers.get('x-ratelimit-reset-tokens');
+    response._remainingTokens = remainingTokens;
+    response._resetTokensMs = parseResetMs(resetTokensHeader);
+
+    if (!response.ok) {
+      const errText = await response.text();
+      const err = new Error(`Groq API returned HTTP ${response.status}: ${errText}`);
+      err._resetTokensMs = response._resetTokensMs;
+      throw err;
+    }
+
+    let fullText = '';
+
+    if (response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
+          if (trimmed.startsWith('data: ')) {
+            try {
+              const parsed = JSON.parse(trimmed.slice(6));
+              const delta = parsed.choices?.[0]?.delta?.content;
+              if (delta) {
+                fullText += delta;
+                if (typeof onChunk === 'function') {
+                  onChunk(delta);
+                }
+              }
+            } catch (e) {}
+          }
+        }
+      }
+
+      if (buffer.trim().startsWith('data: ') && buffer.trim() !== 'data: [DONE]') {
+        try {
+          const parsed = JSON.parse(buffer.trim().slice(6));
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) {
+            fullText += delta;
+            if (typeof onChunk === 'function') {
+              onChunk(delta);
+            }
+          }
+        } catch (e) {}
+      }
+    } else if (response.body && typeof response.body[Symbol.asyncIterator] === 'function') {
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
+          if (trimmed.startsWith('data: ')) {
+            try {
+              const parsed = JSON.parse(trimmed.slice(6));
+              const delta = parsed.choices?.[0]?.delta?.content;
+              if (delta) {
+                fullText += delta;
+                if (typeof onChunk === 'function') {
+                  onChunk(delta);
+                }
+              }
+            } catch (e) {}
+          }
+        }
+      }
+    } else {
+      const text = await response.text();
+      const lines = text.split('\n');
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
+        if (trimmed.startsWith('data: ')) {
+          try {
+            const parsed = JSON.parse(trimmed.slice(6));
+            const delta = parsed.choices?.[0]?.delta?.content;
+            if (delta) {
+              fullText += delta;
+              if (typeof onChunk === 'function') {
+                onChunk(delta);
+              }
+            }
+          } catch (e) {}
+        }
+      }
+    }
+
+    if (!fullText || !fullText.trim()) {
+      throw new Error(`Groq API returned empty stream content.`);
+    }
+
+    try {
+      incrementDailyModelUsage(model);
+    } catch (err) {}
+
+    return { content: fullText, actualTokens: Math.ceil(fullText.length / 4) };
+  } finally {
+    requestSemaphore.release();
+  }
+}
+
+export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChain = TEXT_MODEL_CHAIN, estimatedInputTokens = 0, category = 'general', abortSignal = null, guildId = null) {
+  const keysPool = getAPIKeysPool(guildId);
+  if (keysPool.length === 0) {
+    throw new Error('No Groq API Keys are configured (neither env key nor contributed keys).');
+  }
+
+  const orderedChain = selectAndSortModels(modelChain, estimatedInputTokens, category);
+  let lastErr = null;
+
+  for (const model of orderedChain) {
+    if (isModelNearLimit(model)) continue;
+
+    const triedKeyIds = new Set();
+    while (triedKeyIds.size < keysPool.length) {
+      const keyObj = selectBestKey(keysPool, 'chain', triedKeyIds);
+      triedKeyIds.add(keyObj.id);
+
+      try {
+        console.log(`📡 [Key Rotation Stream] Trying model "${model}" with key from ${keyObj.owner} (${keyObj.id})...`);
+        const { content, actualTokens } = await executeStreamRequest(messages, model, keyObj.key, onChunk, estimatedInputTokens, abortSignal);
+
+        if (!keyObj.isDefault) {
+          incrementKeyUsage(keyObj.id);
+          incrementKeyTokens(keyObj.id, actualTokens);
+        }
+        incrementRequestsServed();
+        lastSuccessfulModel = model;
+        return { content, actualTokens, model, keyId: keyObj.id };
+      } catch (err) {
+        if (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted')) {
+          throw err;
+        }
+        lastErr = err;
+        const msg = err.message;
+        const lowerMsg = msg.toLowerCase();
+        const isRateLimit = msg.includes('429') || lowerMsg.includes('rate limit');
+        const isUnauthorized = msg.includes('401') || lowerMsg.includes('unauthorized');
+
+        if (!lowerMsg.includes('tcp connect error')) markKeyFailure(keyObj.id);
+        if (isUnauthorized && !keyObj.isDefault) disableKeyAutomatically(keyObj.id);
+        if (isRateLimit) {
+          markKeyRateLimited(keyObj.id, 10000);
+        }
+      }
+    }
+  }
+
+  throw lastErr || new Error('All model and key attempts failed for streaming request.');
+}
+
+/**
  * Legacy 2-model wrapper kept for internal callers that pass explicit model names.
  */
 export async function callGroqAPIWithFallback(messages, primaryModel, fallbackModel = FALLBACK_MODEL, estimatedInputTokens = 0) {
@@ -663,3 +869,4 @@ export async function callGroqAPIWithFallback(messages, primaryModel, fallbackMo
   const res = await callGroqAPIWithChain(messages, chain, estimatedInputTokens, 'general');
   return res.content;
 }
+

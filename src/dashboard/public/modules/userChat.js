@@ -119,29 +119,76 @@ async function renderUserChat() {
     input.disabled = true;
     $('chat-submit-btn').disabled = true;
 
+    let assistantBubbleId = null;
+    let assistantBodyEl = null;
+    let fullReply = '';
+
     try {
-      const res = await api('/api/user/chat', {
+      const response = await fetch('/api/user/chat', {
         method: 'POST',
-        body: JSON.stringify({ message: text, model: State.selectedModel || null }),
-        timeout: 60000 // 60s timeout for AI generation
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, model: State.selectedModel || null })
       });
 
-      removeTypingIndicator(typingId);
-
-      if (res && res.success) {
-        // Resolve new mentions in reply
-        const newMentionRegex = /<@!?(\d+)>/g;
-        const newIds = [];
-        const matches = res.reply.matchAll(newMentionRegex);
-        for (const m of matches) {
-          newIds.push(m[1]);
-        }
-        if (newIds.length > 0) {
-          await resolveUserNames(newIds);
-        }
-        appendBubble('assistant', res.reply, Date.now(), res.modelUsed);
-      } else {
+      if (!response.ok) {
+        removeTypingIndicator(typingId);
         appendBubble('system-error', 'Failed to get response from AI. Please try again.', Date.now());
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith('data: ')) continue;
+          try {
+            const data = JSON.parse(trimmed.slice(6));
+
+            if (data.type === 'chunk') {
+              if (!assistantBubbleId) {
+                removeTypingIndicator(typingId);
+                assistantBubbleId = appendStreamBubble('assistant', Date.now());
+                const bubbleRow = $(assistantBubbleId);
+                if (bubbleRow) {
+                  assistantBodyEl = bubbleRow.querySelector('.msg-body');
+                }
+              }
+              fullReply += data.text;
+              if (assistantBodyEl) {
+                assistantBodyEl.innerHTML = formatChatContent(fullReply);
+              }
+              scrollToBottom();
+            } else if (data.type === 'done') {
+              if (assistantBodyEl && data.modelUsed) {
+                assistantBodyEl.innerHTML = formatChatContent(data.reply || fullReply) + `<div class="model-badge">Generated via ${escHtml(data.modelUsed)}</div>`;
+              }
+            } else if (data.type === 'error') {
+              if (!assistantBubbleId) {
+                removeTypingIndicator(typingId);
+                appendBubble('system-error', data.error || 'AI generation error.', Date.now());
+              }
+            }
+          } catch (err) {}
+        }
+      }
+
+      if (!assistantBubbleId) {
+        removeTypingIndicator(typingId);
+        if (fullReply) {
+          appendBubble('assistant', fullReply, Date.now());
+        } else {
+          appendBubble('system-error', 'Empty response from AI.', Date.now());
+        }
       }
     } catch (err) {
       removeTypingIndicator(typingId);
@@ -197,6 +244,32 @@ function renderMessageBubble(role, content, timestamp) {
       ${isUser ? `<img src="${avatar || ''}" class="msg-avatar" alt="You" onerror="this.src='https://cdn.discordapp.com/embed/avatars/0.png'" />` : ''}
     </div>
   `;
+}
+
+function appendStreamBubble(role, timestamp) {
+  const container = $('chat-messages');
+  if (!container) return null;
+  
+  const id = 'stream-msg-' + Date.now();
+  const div = document.createElement('div');
+  div.id = id;
+  const name = 'MoonStomper';
+  const timeStr = new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  
+  div.className = 'chat-message-row row-bot';
+  div.innerHTML = `
+    <div class="msg-avatar" style="color:var(--accent);"><i data-lucide="bot"></i></div>
+    <div class="chat-message bot-message">
+      <div class="msg-header">
+        <span class="msg-author">${name}</span>
+        <span class="msg-time">${timeStr}</span>
+      </div>
+      <div class="msg-body"></div>
+    </div>
+  `;
+  container.appendChild(div);
+  initIcons();
+  return id;
 }
 
 function appendBubble(role, content, timestamp, modelUsed = '') {

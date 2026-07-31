@@ -12,7 +12,7 @@ import {
   selectAndSortModels, sortByMostRemaining, getAPIKeysPool,
   markKeyFailure, markKeyRateLimited, isKeyRateLimited, selectBestKey,
   Semaphore, requestSemaphore, parseResetMs,
-  executeRequest, callGroqAPIWithChain, callGroqAPIWithFallback,
+  executeRequest, callGroqAPIWithChain, callGroqAPIWithChainStreaming, callGroqAPIWithFallback,
   cleanResponse, estimateTokens,
   getActiveRequestsCount, incrementActiveRequests, decrementActiveRequests
 } from './modelRouter.js';
@@ -1683,3 +1683,74 @@ export async function runChatWorker(userId, username, channelId, userPrompt, his
     isRegenerate
   );
 }
+
+/**
+ * Generates a streaming response for the web chat interface.
+ */
+export async function generateChatStreamResponse(userId, username, channelId, userPrompt, history = [], guildName = 'Web Dashboard', imageUrl = null, onChunk = null, requestedModel = null) {
+  incrementActiveRequests();
+  try {
+    let displayName = username;
+    let rawUsername = username;
+    if (typeof username === 'object' && username !== null) {
+      rawUsername = username.username;
+      displayName = username.displayName || rawUsername;
+    }
+
+    const activeHistory = history.slice(-10);
+    const contextBudget = { history: 1000, memory: 500, user_profile: 200 };
+    const ctx = getUserMemoryFormatted(userId);
+
+    const systemPrompt = [
+      `You are "MoonStomper", a witty and adaptive AI assistant for the MoonStomper Web Dashboard.`,
+      `Keep replies friendly, helpful, and conversational. Do NOT output XML tags (like <should_reply> or <reply>). Speak directly to the user in clean Markdown.`,
+      `Talking to: "${displayName}" (@${rawUsername}, mention: <@${userId}>)`,
+      ctx ? `User facts: ${ctx}` : ''
+    ].filter(Boolean).join('\n');
+
+    const combinedMessages = [
+      { role: 'system', content: systemPrompt }
+    ];
+
+    for (const msg of activeHistory) {
+      combinedMessages.push({
+        role: msg.role === 'assistant' ? 'assistant' : 'user',
+        content: msg.content
+      });
+    }
+
+    combinedMessages.push({ role: 'user', content: `${displayName} (@${rawUsername}): ${userPrompt}` });
+
+    let modelChain = TEXT_MODEL_CHAIN;
+    if (requestedModel) {
+      modelChain = [requestedModel];
+    }
+
+    let accumulatedText = '';
+    const result = await callGroqAPIWithChainStreaming(
+      combinedMessages,
+      (delta) => {
+        accumulatedText += delta;
+        if (typeof onChunk === 'function') {
+          onChunk(delta);
+        }
+      },
+      modelChain,
+      estimateTokens(userPrompt) + 200,
+      'general',
+      null,
+      'DM'
+    );
+
+    const cleanedText = cleanResponse(accumulatedText);
+
+    return {
+      text: cleanedText,
+      modelUsed: result.model || 'groq',
+      category: 'general'
+    };
+  } finally {
+    decrementActiveRequests();
+  }
+}
+

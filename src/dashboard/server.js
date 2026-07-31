@@ -47,6 +47,7 @@ try {
 import { isBotActive, getBotState } from '../utils/syncManager.js';
 import { clearDbCaches } from '../database/db.js';
 import { INNER_WAYS_DB } from '../utils/innerWays.js';
+import { generateChatResponse, generateChatStreamResponse } from '../utils/groqChat.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1701,7 +1702,7 @@ a:hover{background:#2ea043}
     return `web-chat-${userId}`;
   }
 
-  // Web Chat with MoonStomper Bot
+  // Web Chat with MoonStomper Bot (SSE Streaming)
   app.post('/api/user/chat', requireAuth, async (req, res) => {
     try {
       const { userId, username } = req.user;
@@ -1733,31 +1734,34 @@ a:hover{background:#2ea043}
         content: msg.content
       }));
 
-      const { generateChatResponse } = await import('../utils/groqChat.js');
-      console.log(`[Web Chat] Received message from ${username}. Model: ${requestedModel || 'default'}. Starting generation...`);
+      // Set SSE Headers
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders();
+
+      console.log(`[Web Chat Stream] Received message from ${username}. Model: ${requestedModel || 'default'}. Starting streaming generation...`);
       const startTime = Date.now();
-      
-      const response = await generateChatResponse(
+
+      const response = await generateChatStreamResponse(
         userId,
         { username, displayName: username },
         channelId,
         message,
         history,
         'Web Dashboard',
-        false,
         null,
-        'text',
-        true,
-        false,
-        'DM',
-        null,
-        false,
+        (chunk) => {
+          res.write(`data: ${JSON.stringify({ type: 'chunk', text: chunk })}\n\n`);
+        },
         requestedModel
       );
-      
-      const timeTaken = ((Date.now() - startTime) / 1000).toFixed(2);
-      console.log(`[Web Chat] Generation completely finished in ${timeTaken} seconds.`);
 
+      const timeTaken = ((Date.now() - startTime) / 1000).toFixed(2);
+      console.log(`[Web Chat Stream] Generation completely finished in ${timeTaken} seconds.`);
+
+      // Post-stream database writes
       const insertStmt = memoryDb.prepare(`
         INSERT INTO chat_history (channel_id, user_id, username, role, content, timestamp, model_used, category)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1766,13 +1770,6 @@ a:hover{background:#2ea043}
       insertStmt.run(channelId, userId, username, 'user', message, now - 1000, response.modelUsed || 'groq', response.category || 'general');
       insertStmt.run(channelId, userId, 'MoonStomper', 'assistant', response.text, now, response.modelUsed || 'groq', response.category || 'general');
 
-      // Apply memory updates if any
-      if (response.memoryUpdates) {
-        const { applyMemoryUpdates } = await import('../database/memoryDb.js');
-        applyMemoryUpdates(userId, response.memoryUpdates, 'DM');
-      }
-
-      // Sync member profile with Discord bot nameplate and roles
       if (clientInstance) {
         const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
         syncMemberProfileInAllGuilds(clientInstance, userId).catch(err =>
@@ -1780,10 +1777,16 @@ a:hover{background:#2ea043}
         );
       }
 
-      res.json({ success: true, reply: response.text, modelUsed: response.modelUsed });
+      res.write(`data: ${JSON.stringify({ type: 'done', reply: response.text, modelUsed: response.modelUsed })}\n\n`);
+      res.end();
     } catch (e) {
-      console.error('❌ Web Chat Error:', e);
-      res.status(500).json({ error: 'Operation failed' });
+      console.error('❌ Web Chat Stream Error:', e);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Operation failed' });
+      } else {
+        res.write(`data: ${JSON.stringify({ type: 'error', error: 'Operation failed' })}\n\n`);
+        res.end();
+      }
     }
   });
 
