@@ -2,7 +2,7 @@ import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 import { getGuildConfig, saveGuildConfig, getVacationProfiles, saveProfile, getProfilesForUsers } from '../database/db.js';
 import { createNameplateEmbed } from './nameplate.js';
-import { getOrCreateVacationChannel, findGameTextChannel } from './channelSetup.js';
+import { getOrCreateVacationChannel, findGameTextChannel, getOrCreateSetProfileChannel } from './channelSetup.js';
 import { embedEquals, bulkDeleteMessages } from './rosterSync.js';
 
 export async function syncVacationChannel(guild) {
