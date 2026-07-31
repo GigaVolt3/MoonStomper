@@ -458,9 +458,9 @@ function openRegistrationModal(ev) {
   backdrop.appendChild(modal);
   document.body.appendChild(backdrop);
 
-  const closeModal = () => { if (backdrop.isConnected) backdrop.remove(); };
-  modal.querySelector('#reg-close').addEventListener('click', closeModal);
-  modal.querySelector('#reg-cancel').addEventListener('click', closeModal);
+  const closeRegModal = () => { if (backdrop.isConnected) backdrop.remove(); };
+  modal.querySelector('#reg-close').addEventListener('click', closeRegModal);
+  modal.querySelector('#reg-cancel').addEventListener('click', closeRegModal);
 
   modal.querySelector('#event-reg-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -487,7 +487,7 @@ function openRegistrationModal(ev) {
       } else {
         toast('Registration updated!');
       }
-      closeModal();
+      closeRegModal();
       renderUserEvents();
     }
   });

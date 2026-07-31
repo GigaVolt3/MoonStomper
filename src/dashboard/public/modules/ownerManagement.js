@@ -624,7 +624,7 @@ async function renderOwnerControls() {
       </div>
 
       <div class="card">
-        <div class="card-title mb-2"><i data-lucide="tool"></i> Maintenance Mode</div>
+        <div class="card-title mb-2"><i data-lucide="wrench"></i> Maintenance Mode</div>
         <p class="text-secondary mb-2" style="font-size:.875rem">When enabled, all Discord commands are blocked. Only the bot owner can still use commands.</p>
         <div class="flex items-center gap-2 mb-2">
           <span>Status:</span>

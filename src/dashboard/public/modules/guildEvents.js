@@ -174,9 +174,9 @@ export async function renderGuildEvents() {
   }
 
   // Bind Header Action Buttons
-  $('btn-create-event').addEventListener('click', () => openEventEditorModal(State.currentGuildId, null));
+  $('btn-create-event')?.addEventListener('click', () => openEventEditorModal(State.currentGuildId, null));
 
-  $('btn-create-template').addEventListener('click', async () => {
+  $('btn-create-template')?.addEventListener('click', async () => {
     const targetGuildId = State.currentGuildId;
     const name = await showPromptDialog("Enter Template Name:");
     if (!name) return;
