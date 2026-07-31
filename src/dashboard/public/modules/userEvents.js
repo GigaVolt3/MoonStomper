@@ -1,5 +1,5 @@
-import { $, el, api, State, toast, initIcons } from '../core.js';
-import { escHtml } from '../app.js';
+import { $, el, api, State, toast, showModal, closeModal, initIcons } from '../core.js';
+import { escHtml, navigate } from '../app.js';
 
 let cachedUserEvents = [];
 let currentFilter = 'all';
@@ -336,6 +336,23 @@ function renderEventsList() {
 }
 
 function openRegistrationModal(ev) {
+  const userIgn = State.user?.game_username?.trim();
+  if (!userIgn) {
+    showModal(
+      '⚠️ Player Card / IGN Required',
+      `<p style="font-size:0.95rem; line-height:1.5;">You must set your <strong>In-Game Name (IGN)</strong> on your Player Card before registering for community events.</p>
+       <p style="font-size:0.88rem; color:var(--text-muted); margin-top:8px;">Please navigate to <strong>My Profile</strong> to configure your IGN.</p>`,
+      () => {
+        closeModal();
+        navigate('user-profile');
+      },
+      null,
+      'Go to My Profile',
+      'Cancel'
+    );
+    return;
+  }
+
   const backdrop = el('div');
   backdrop.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(0,0,0,0.75); z-index:10000; display:flex; align-items:center; justify-content:center; padding:20px;';
 

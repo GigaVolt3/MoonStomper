@@ -4438,8 +4438,18 @@ a:hover{background:#2ea043}
       
       const { getProfile } = await import('../database/db.js');
       const profile = getProfile(userId);
-      const username = profile?.game_username?.trim() || req.user.username || req.user.tag || 'Member';
+      const ign = profile?.game_username?.trim();
       const { status = 'accepted', role_selected = null, form_responses = {} } = req.body;
+
+      if (!ign && status !== 'absent') {
+        return res.status(400).json({
+          error: 'In-Game Name (IGN) Required',
+          requiresIgn: true,
+          message: 'You must set your In-Game Name (IGN) on your Player Card before registering for community events.'
+        });
+      }
+
+      const username = ign || req.user.username || req.user.tag || 'Member';
 
       const event = getEvent(eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });

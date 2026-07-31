@@ -4,6 +4,21 @@ import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, g
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
+import { getProfile } from '../database/db.js';
+
+/**
+ * Resolves a participant's In-Game Name (IGN) from their profile if available.
+ */
+function getParticipantDisplayName(p) {
+  if (!p) return 'Member';
+  try {
+    const profile = getProfile(p.user_id);
+    if (profile && profile.game_username && profile.game_username.trim()) {
+      return profile.game_username.trim();
+    }
+  } catch (_) {}
+  return p.username || 'Member';
+}
 
 /**
  * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
@@ -216,13 +231,13 @@ export async function buildEventEmbed(eventId, guild = null) {
       const slotStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
       const fieldName = `${emojiStr} ${role.name} (${slotStr})`;
       const fieldValue = roleParticipants.length > 0
-        ? roleParticipants.map(p => `✅ ${p.username}`).join('\n')
+        ? roleParticipants.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n')
         : '*No one registered yet*';
       embed.addFields({ name: fieldName, value: fieldValue.slice(0, 1024), inline: true });
     }
     const unassigned = accepted.filter(p => !p.role_selected || !eventRoles.some(r => r.name === p.role_selected));
     if (unassigned.length > 0) {
-      embed.addFields({ name: `✅ Accepted (${unassigned.length})`, value: unassigned.map(p => `✅ ${p.username}`).join('\n').slice(0, 1024), inline: true });
+      embed.addFields({ name: `✅ Accepted (${unassigned.length})`, value: unassigned.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n').slice(0, 1024), inline: true });
     }
   } else if (event.template_id) {
     const template = getTemplate(event.template_id);
@@ -230,26 +245,26 @@ export async function buildEventEmbed(eventId, guild = null) {
       for (const role of template.roles) {
         const roleParticipants = accepted.filter(p => p.role_selected === role.name);
         const name = role.max > 0 ? `${role.name} (${roleParticipants.length}/${role.max})` : `${role.name} (${roleParticipants.length})`;
-        const value = roleParticipants.length > 0 ? roleParticipants.map(p => `✅ ${p.username}`).join('\n') : '*None*';
+        const value = roleParticipants.length > 0 ? roleParticipants.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n') : '*None*';
         embed.addFields({ name, value, inline: true });
       }
     }
   } else {
-    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${p.username}`).join('\n') : '*None*';
+    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n') : '*None*';
     embed.addFields({ name: `Accepted (${accepted.length})`, value: acceptedStr, inline: true });
   }
 
   if (pending.length > 0) {
-    embed.addFields({ name: `Pending Approval (${pending.length})`, value: pending.map(p => `⏳ ${p.username}`).join('\n'), inline: true });
+    embed.addFields({ name: `Pending Approval (${pending.length})`, value: pending.map(p => `⏳ ${getParticipantDisplayName(p)}`).join('\n'), inline: true });
   }
   if (waitlist.length > 0) {
-    embed.addFields({ name: `Waitlist (${waitlist.length})`, value: waitlist.map(p => `⏱️ ${p.username}`).join('\n'), inline: true });
+    embed.addFields({ name: `Waitlist (${waitlist.length})`, value: waitlist.map(p => `⏱️ ${getParticipantDisplayName(p)}`).join('\n'), inline: true });
   }
 
   embed.addFields(
-    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${p.username}`).join('\n') : '*None*', inline: false },
-    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${p.username}`).join('\n') : '*None*', inline: false },
-    { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `❌ ${p.username}`).join('\n') : '*None*', inline: false }
+    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${getParticipantDisplayName(p)}`).join('\n') : '*None*', inline: false },
+    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${getParticipantDisplayName(p)}`).join('\n') : '*None*', inline: false },
+    { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `❌ ${getParticipantDisplayName(p)}`).join('\n') : '*None*', inline: false }
   );
 
   return embed;
