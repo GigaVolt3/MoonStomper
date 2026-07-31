@@ -948,6 +948,7 @@ window.triggerCraft = async function(recipe) {
   }
 };
 
+window.renderUserGame = renderUserGame;
 export { renderUserGame };
 // Re-export game action functions so modules can import them
 export const gameActions = {

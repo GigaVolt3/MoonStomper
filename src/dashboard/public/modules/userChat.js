@@ -1,5 +1,6 @@
 import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, syncHUD, initIcons } from '../core.js';
 import { navigate, escHtml } from '../app.js';
+import { renderUserGame } from './userGame.js';
 
 var _typingTimeout = null;
 var _skipTyping = null;

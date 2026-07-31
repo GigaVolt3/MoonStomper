@@ -232,6 +232,44 @@ function isTransientStreamError(err) {
          msg.includes('11001');
 }
 
+function isRetryableDbError(e) {
+  if (!e) return false;
+  const msg = e.message || '';
+  return (
+    e.code === 'SQLITE_BUSY' ||
+    e.code === 'SQLITE_BUSY_RECOVERY' ||
+    e.code === 'SQLITE_LOCKED' ||
+    e.code === 'SQLITE_CORRUPT' ||
+    e.Code === 'SQLITE_CORRUPT' ||
+    msg.includes('database is locked') ||
+    msg.includes('disk image is malformed') ||
+    msg.includes('WalConflict') ||
+    msg.includes('wal_insert_begin failed')
+  );
+}
+
+function executeWithRetry(origFn, thisArg, args, maxRetries = 3) {
+  let lastErr;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      return origFn.apply(thisArg, args);
+    } catch (e) {
+      lastErr = e;
+      if (isRetryableDbError(e) && attempt < maxRetries) {
+        console.warn(`[SQLite/Turso Memory DB] Retryable query error on attempt ${attempt}/${maxRetries} (${e.message}). Retrying...`);
+        if (dbOptions && dbOptions.syncUrl) {
+          try { (rawDb || db).sync(); } catch (_) {}
+        }
+        syncSleep(100 * attempt);
+        continue;
+      }
+      break;
+    }
+  }
+  handleRuntimeDbError(lastErr);
+  throw lastErr;
+}
+
 function handleRuntimeDbError(e) {
   if (!e) return;
   const msg = e.message || '';
@@ -252,6 +290,16 @@ function handleRuntimeDbError(e) {
     msg.includes('malformed database schema');
 
   if (isCorruptError) {
+    if (dbOptions && dbOptions.syncUrl) {
+      console.warn(`[Turso] DB error encountered (${msg}). Attempting emergency replica resync before purging...`);
+      try {
+        (rawDb || db).sync();
+        console.log('✅ [Turso] Emergency memory DB replica resync succeeded. Recovered without restart.');
+        return;
+      } catch (syncErr) {
+        console.error('[Turso] Emergency memory DB resync failed:', syncErr.message);
+      }
+    }
     console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (${msg}). MOVING LOCAL MEMORY REPLICA...`);
     try { rawDb.close(); } catch(err){}
     function safeMove(src, dest) {
@@ -276,23 +324,15 @@ function createDbProxy(targetDb) {
       if (typeof origMethod === 'function') {
         if (prop === 'prepare') {
           return function (...args) {
-            try {
-              const stmt = origMethod.apply(target, args);
+            return executeWithRetry(function(...pArgs) {
+              const stmt = origMethod.apply(target, pArgs);
               return createStmtProxy(stmt);
-            } catch (e) {
-              handleRuntimeDbError(e);
-              throw e;
-            }
+            }, target, args);
           };
         }
         if (prop === 'exec' || prop === 'pragma' || prop === 'sync') {
           return function (...args) {
-            try {
-              return origMethod.apply(target, args);
-            } catch (e) {
-              handleRuntimeDbError(e);
-              throw e;
-            }
+            return executeWithRetry(origMethod, target, args);
           };
         }
       }
@@ -308,12 +348,7 @@ function createStmtProxy(stmt) {
       const origMethod = target[prop];
       if (typeof origMethod === 'function' && (prop === 'get' || prop === 'all' || prop === 'run' || prop === 'iterate')) {
         return function (...args) {
-          try {
-            return origMethod.apply(target, args);
-          } catch (e) {
-            handleRuntimeDbError(e);
-            throw e;
-          }
+          return executeWithRetry(origMethod, target, args);
         };
       }
       return Reflect.get(target, prop, receiver);
