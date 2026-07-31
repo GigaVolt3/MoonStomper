@@ -2,6 +2,7 @@ export {
   getOrCreateActiveMemberChannel,
   getOrCreateVacationChannel,
   getOrCreateStatusChannel,
+  getOrCreateSetProfileChannel,
   findGameTextChannel,
   setStatusChannelOnline,
   setStatusChannelOffline

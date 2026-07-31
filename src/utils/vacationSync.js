@@ -217,13 +217,7 @@ export async function setupVacationIntroMessage(guild) {
 }
 
 export async function setupSetProfileChannel(guild) {
-  const setProfileChannel = guild.channels.cache.find(
-    c => c.name.toLowerCase() === 'set-profile'
-  ) || guild.channels.cache.find(
-    c => c.name.toLowerCase().includes('profile') ||
-         c.name.toLowerCase().includes('loadout') ||
-         c.name.toLowerCase().includes('register')
-  );
+  const setProfileChannel = await getOrCreateSetProfileChannel(guild);
 
   if (!setProfileChannel || !setProfileChannel.isTextBased()) return;
 

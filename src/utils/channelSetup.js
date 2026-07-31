@@ -198,3 +198,65 @@ export async function findGameTextChannel(guild) {
   }
   return channel;
 }
+
+export async function getOrCreateSetProfileChannel(guild) {
+  if (!guild) return null;
+  let channel = guild.channels.cache.find(
+    c => c.type === ChannelType.GuildText && (
+      c.name === '🔹・set-profile' ||
+      c.name.toLowerCase() === 'set-profile' ||
+      c.name.toLowerCase() === 'set-profile-name' ||
+      c.name.toLowerCase() === 'set-loadout' ||
+      c.name.toLowerCase() === 'profile' ||
+      c.name.toLowerCase() === 'register'
+    )
+  );
+
+  if (!channel) {
+    await guild.channels.fetch().catch(() => null);
+    channel = guild.channels.cache.find(
+      c => c.type === ChannelType.GuildText && (
+        c.name === '🔹・set-profile' ||
+        c.name.toLowerCase() === 'set-profile' ||
+        c.name.toLowerCase() === 'set-profile-name' ||
+        c.name.toLowerCase() === 'set-loadout' ||
+        c.name.toLowerCase() === 'profile' ||
+        c.name.toLowerCase() === 'register'
+      )
+    );
+  }
+
+  if (!channel) {
+    console.log(`Creating '🔹・set-profile' channel in guild: ${guild.name}`);
+    try {
+      channel = await guild.channels.create({
+        name: '🔹・set-profile',
+        type: ChannelType.GuildText,
+        permissionOverwrites: [
+          {
+            id: guild.id,
+            deny: [
+              PermissionFlagsBits.SendMessagesInThreads,
+              PermissionFlagsBits.CreatePublicThreads,
+              PermissionFlagsBits.CreatePrivateThreads
+            ]
+          },
+          {
+            id: guild.client.user.id,
+            allow: [
+              PermissionFlagsBits.SendMessages,
+              PermissionFlagsBits.ManageMessages,
+              PermissionFlagsBits.EmbedLinks,
+              PermissionFlagsBits.ReadMessageHistory,
+              PermissionFlagsBits.ViewChannel
+            ]
+          }
+        ],
+        reason: 'MoonStomper profile & loadout registry channel'
+      });
+    } catch (err) {
+      console.error(`❌ Failed to create '🔹・set-profile' channel:`, err);
+    }
+  }
+  return channel;
+}

@@ -15,7 +15,8 @@ import {
 import { 
   syncActiveMemberThreads, 
   removeActiveMemberThread, 
-  syncMemberProfileInAllGuilds 
+  syncMemberProfileInAllGuilds,
+  getOrCreateSetProfileChannel
 } from '../utils/activeMemberSync.js';
 
 /**
@@ -249,6 +250,19 @@ export function registerGuildEvents(client) {
           last_message_id: dmMsg.id,
           last_channel_id: dmMsg.channelId
         }, member.user.username);
+      } else {
+        console.log(`⚠️ Welcome DM blocked for ${member.user.tag}. Sending fallback notice in #set-profile...`);
+        const setProfileChannel = await getOrCreateSetProfileChannel(member.guild);
+        if (setProfileChannel && setProfileChannel.isTextBased()) {
+          const welcomeNotice = await setProfileChannel.send({
+            content: `👋 **Welcome <@${member.id}>!**\n` +
+                     `To complete your registration and appear on the **Active Members Roster**, please click **👤 Check Profile** below (or run \`/profile\`) to set your In-Game Name (IGN)!`
+          }).catch(err => console.error(`❌ Failed to send fallback notice in #${setProfileChannel.name}:`, err.message));
+
+          if (welcomeNotice) {
+            setTimeout(() => welcomeNotice.delete().catch(() => null), 180000);
+          }
+        }
       }
       markDmSent(member.id);
     } catch (err) {

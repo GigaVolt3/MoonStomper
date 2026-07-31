@@ -103,7 +103,7 @@ async function performSyncActiveMemberThreads(guild) {
     const channel = await getOrCreateActiveMemberChannel(guild);
     if (!channel) return;
 
-    const allMembers = guild.members.cache;
+    const allMembers = await guild.members.fetch().catch(() => guild.members.cache);
     const members = allMembers.filter(m => !m.user.bot);
 
     const memberIds = Array.from(members.keys());
