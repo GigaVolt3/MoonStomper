@@ -67,6 +67,7 @@ async function renderUserProfile() {
               body: JSON.stringify({ game_username: ign })
             });
             if (res && res.success) {
+              if (State.user) State.user.game_username = ign;
               toast('IGN set successfully!', 'success');
               renderUserProfile();
               return true;
@@ -95,6 +96,7 @@ async function renderUserProfile() {
                 body: JSON.stringify({ game_username: u.username })
               });
               if (res && res.success) {
+                if (State.user) State.user.game_username = u.username;
                 toast('IGN set to Discord Name!', 'success');
                 closeModal();
                 renderUserProfile();
