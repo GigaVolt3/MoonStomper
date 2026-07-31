@@ -4580,6 +4580,21 @@ a:hover{background:#2ea043}
     }
   });
 
+  app.get('/api/guild/:guildId/events/series/:seriesId/latest', requireGuildAccess, async (req, res) => {
+    try {
+      const { getEventsForGuild } = await import('../database/eventsDb.js');
+      const events = getEventsForGuild(req.params.guildId);
+      const seriesEvents = events.filter(e => e.series_id === req.params.seriesId || e.id === req.params.seriesId);
+      if (seriesEvents.length === 0) return res.status(404).json({ error: 'Series not found' });
+      
+      seriesEvents.sort((a, b) => (b.start_time || b.timestamp) - (a.start_time || a.timestamp));
+      const activeEvent = seriesEvents.find(e => e.status === 'published' || e.status === 'paused') || seriesEvents[0];
+      res.json(activeEvent);
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch series latest event' });
+    }
+  });
+
   // ── Guild Role Library CRUD ────────────────────────────────────────────────
   app.get('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
     try {

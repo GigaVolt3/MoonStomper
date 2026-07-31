@@ -602,48 +602,100 @@ export async function sendRecurringEventNotifications(client, event) {
  */
 export async function processRecurringEvents(client) {
   try {
-    const { getEvents, updateEvent } = await import('../database/eventsDb.js');
+    const { getEvents, updateEvent, createEvent, cloneEventMetadata } = await import('../database/eventsDb.js');
+    const { randomUUID } = await import('crypto');
     const allEvents = getEvents();
     const now = Date.now();
 
     for (const ev of allEvents) {
       if (!ev.recurrence_type || ev.recurrence_type === 'none') continue;
-      
+      if (ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'deleted') continue;
+
       const startTime = ev.start_time || ev.timestamp;
-      // If event start time has passed by more than 1 hour, auto-advance to next session
+      // If event start time has passed by more than 1 hour, spawn next session instance
       if (startTime && (now - startTime > 3600000)) {
-        let intervalMs = 7 * 86400000; // default weekly
+        let intervalMs = 7 * 86400000;
         if (ev.recurrence_type === 'weekly') intervalMs = 7 * 86400000;
         else if (ev.recurrence_type === 'biweekly') intervalMs = 14 * 86400000;
         else if (ev.recurrence_type === 'monthly') intervalMs = 30 * 86400000;
 
         const durationMs = ev.end_time && ev.end_time > startTime ? (ev.end_time - startTime) : 7200000;
-        
+
         let nextStartMs = startTime + intervalMs;
         while (nextStartMs <= now) {
           nextStartMs += intervalMs;
         }
 
         const nextEndMs = nextStartMs + durationMs;
+        const seriesId = ev.series_id || ev.id;
 
-        console.log(`🔄 [RecurringScheduler] Auto-rescheduling recurring event "${ev.title}" (ID: ${ev.id}) to next session: ${new Date(nextStartMs).toISOString()}`);
+        console.log(`🔄 [RecurringScheduler] Spawning new session instance for "${ev.title}" (Series: ${seriesId}) for date: ${new Date(nextStartMs).toISOString()}`);
 
+        // 1. Mark previous session instance as completed so it moves into Event History
         updateEvent(ev.id, {
+          status: 'completed',
+          updated_at: Date.now()
+        });
+
+        // 2. Spawn a new event instance with a unique ID
+        const newEventId = randomUUID();
+
+        createEvent({
+          id: newEventId,
+          guild_id: ev.guild_id,
+          channel_id: ev.channel_id,
+          message_id: null,
+          title: ev.title,
+          description: ev.description,
+          timestamp: nextStartMs,
+          template_id: ev.template_id,
+          leader_id: ev.leader_id,
+          status: 'published',
+          banner_url: ev.banner_url,
+          start_time: nextStartMs,
+          end_time: nextEndMs,
+          reg_open_time: ev.reg_open_time,
+          reg_close_time: ev.reg_close_time,
+          max_participants: ev.max_participants,
+          allow_waitlist: ev.allow_waitlist,
+          require_approval: ev.require_approval,
+          auto_role_id: ev.auto_role_id,
+          auto_channel_type: ev.auto_channel_type,
+          custom_messages_json: ev.custom_messages_json,
+          embed_color: ev.embed_color,
+          recurrence_type: ev.recurrence_type,
+          recurrence_days: ev.recurrence_days,
+          recurrence_weeks: ev.recurrence_weeks,
+          ping_everyone: ev.ping_everyone,
+          channel_config: ev.channel_config,
+          event_type: ev.event_type,
+          reward: ev.reward,
+          winner_count: ev.winner_count,
+          tournament_format: ev.tournament_format,
+          series_id: seriesId
+        });
+
+        // 3. Clone custom fields & custom event roles to the new session instance
+        await cloneEventMetadata(ev.id, newEventId);
+
+        const clientInstance = client || getClientInstance();
+
+        // 4. Post fresh Discord embed & components for the new session instance
+        await syncEventDiscordEmbed(clientInstance, newEventId);
+
+        // 5. Send channel notifications & DMs with the new unique session URL
+        const newEv = {
+          ...ev,
+          id: newEventId,
+          series_id: seriesId,
           start_time: nextStartMs,
           timestamp: nextStartMs,
           end_time: nextEndMs,
           status: 'published',
           dm_15min_sent: 0,
           announcement_9hr_sent: 0
-        });
-
-        const clientInstance = client || getClientInstance();
-        // Resync Discord Embed
-        await syncEventDiscordEmbed(clientInstance, ev.id);
-
-        // Trigger channel ping (@everyone if configured) & DMs to 2-week past participants
-        const updatedEv = { ...ev, start_time: nextStartMs, timestamp: nextStartMs, end_time: nextEndMs, dm_15min_sent: 0, announcement_9hr_sent: 0 };
-        await sendRecurringEventNotifications(clientInstance, updatedEv);
+        };
+        await sendRecurringEventNotifications(clientInstance, newEv);
       }
     }
   } catch (err) {
