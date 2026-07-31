@@ -52,9 +52,8 @@ import { generateChatResponse, generateChatStreamResponse } from '../utils/groqC
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Env settings
-// Respect Pterodactyl/Wispbyte SERVER_PORT environment variable first to pass panel health checks
-const PORT = parseInt(process.env.SERVER_PORT || process.env.PORT || process.env.DASHBOARD_PORT || '9303', 10);
+// Dynamic PORT helper
+const getPort = () => parseInt(process.env.PORT || process.env.SERVER_PORT || process.env.DASHBOARD_PORT || '9303', 10);
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   logger.error('[Security] JWT_SECRET is not set in environment. Dashboard authentication will be insecure. Set JWT_SECRET in your .env file.');
@@ -175,6 +174,7 @@ export function startDashboardServer(clientInstanceParam) {
   if (clientInstanceParam) clientInstance = clientInstanceParam;
   if (isServerStarted) return;
   isServerStarted = true;
+  const PORT = getPort();
 
   // Set up middleware from extracted module
   const { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, requireWikiRole, WIKI_ROLES } = createAuthMiddleware({
@@ -2035,7 +2035,7 @@ a:hover{background:#2ea043}
 
       const list = guildIds.map(guildId => {
         const appRow = memoryDb.prepare('SELECT * FROM guild_approval WHERE guild_id = ?').get(guildId);
-        const guild = clientInstance.guilds.cache.get(guildId);
+        const guild = clientInstance?.guilds?.cache?.get(guildId);
         return {
           id: guildId,
           name: guild ? guild.name : (appRow?.guild_name || 'Unknown'),
@@ -2061,7 +2061,7 @@ a:hover{background:#2ea043}
       const cached = guildCache.get(cacheKey);
       if (cached) return res.json(cached);
 
-      const guild = clientInstance.guilds.cache.get(guildId);
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
       const appRow = memoryDb.prepare('SELECT * FROM guild_approval WHERE guild_id = ?').get(guildId) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
 
       const guildConfig = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
@@ -2113,7 +2113,7 @@ a:hover{background:#2ea043}
   app.get('/api/guild/:guildId/settings', requireGuildAccess, (req, res) => {
     const { guildId } = req.params;
     try {
-      const guild = clientInstance.guilds.cache.get(guildId);
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
       const approval = memoryDb.prepare('SELECT * FROM guild_approval WHERE guild_id = ?').get(guildId) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
       const confRow = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
       let config = {};
@@ -2142,7 +2142,7 @@ a:hover{background:#2ea043}
     const { guildId } = req.params;
     const { modules, config, status } = req.body;
     try {
-      const guild = clientInstance.guilds.cache.get(guildId);
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
       
       if (status && req.user.role === 'owner') {
         const current = memoryDb.prepare('SELECT status, modules FROM guild_approval WHERE guild_id = ?').get(guildId);
@@ -2209,7 +2209,7 @@ a:hover{background:#2ea043}
     const { guildId } = req.params;
     const { moduleKey, moduleLabel } = req.body;
     try {
-      const guild = clientInstance.guilds.cache.get(guildId);
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
       
       // Store the request in guild_config
       const currentConfRow = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
@@ -2228,7 +2228,7 @@ a:hover{background:#2ea043}
       `).run(guildId, JSON.stringify(currentConf), Date.now());
       clearDbCaches();
 
-      const ownerUser = await clientInstance.users.fetch(OWNER_ID);
+      const ownerUser = clientInstance ? await clientInstance.users.fetch(OWNER_ID).catch(() => null) : null;
       
       const requestMessage = 
         `🔔 **MODULE ACCESS REQUEST**\n\n` +
@@ -2238,7 +2238,7 @@ a:hover{background:#2ea043}
         `They are requesting access to the **${moduleLabel}** module for their server.\n` +
         `You can approve this request directly from the Dashboard Modules page!`;
 
-      await ownerUser.send({ content: requestMessage });
+      if (ownerUser) await ownerUser.send({ content: requestMessage }).catch(() => {});
       res.json({ success: true, message: 'Request sent successfully!' });
     } catch (e) {
       console.error("Failed to send module request to owner:", e);
@@ -2288,7 +2288,7 @@ a:hover{background:#2ea043}
   app.get('/api/guild/:guildId/members', requireGuildAccess, (req, res) => {
     const { guildId } = req.params;
     try {
-      const guild = clientInstance.guilds.cache.get(guildId);
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
       const vacRows = memoryDb.prepare(`
         SELECT user_id, username, profile_data, updated_at FROM profiles
         WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1
@@ -2427,18 +2427,18 @@ a:hover{background:#2ea043}
 
   app.get('/api/bot/status', requireOwner, (req, res) => {
     try {
-      const totalGuilds = clientInstance.guilds.cache.size;
-      const totalMembers = clientInstance.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0);
-      const totalChannels = clientInstance.channels.cache.size;
+      const totalGuilds = clientInstance?.guilds?.cache?.size || 0;
+      const totalMembers = clientInstance?.guilds?.cache ? clientInstance.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0) : 0;
+      const totalChannels = clientInstance?.channels?.cache?.size || 0;
       res.json({
-        status: 'online',
-        botUser: {
+        status: clientInstance ? 'online' : 'standalone',
+        botUser: clientInstance?.user ? {
           username: clientInstance.user.username,
           avatar: clientInstance.user.displayAvatarURL(),
           id: clientInstance.user.id
-        },
+        } : { username: 'MoonStomper', avatar: null, id: '0' },
         uptime: Math.round(process.uptime()),
-        ping: Number(clientInstance.ws.ping),
+        ping: clientInstance?.ws?.ping != null ? Number(clientInstance.ws.ping) : 0,
         version: '1.0.0',
         environment: process.env.NODE_ENV || 'production',
         hosting: process.env.BOT_ROLE === 'PRIMARY' ? 'Wispbyte Primary' : 'Wispbyte Secondary',
@@ -3268,6 +3268,7 @@ a:hover{background:#2ea043}
   app.put('/api/wiki/categories/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
     try {
       const { updates } = req.body;
+      if (!Array.isArray(updates)) return res.status(400).json({ error: 'updates must be an array' });
       const stmt = memoryDb.prepare('UPDATE wiki_categories SET sort_order = ? WHERE id = ?');
       const transaction = memoryDb.transaction((list) => {
         for (const item of list) stmt.run(item.sort_order, item.id);
@@ -3786,6 +3787,7 @@ a:hover{background:#2ea043}
   app.put('/api/wiki/pages/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
     try {
       const { updates } = req.body;
+      if (!Array.isArray(updates)) return res.status(400).json({ error: 'updates must be an array' });
       const stmtSort = memoryDb.prepare('UPDATE guide_pages SET sort_order = ? WHERE id = ?');
       const stmtCat = memoryDb.prepare('UPDATE guide_pages SET sort_order = ?, category = ? WHERE id = ?');
       const transaction = memoryDb.transaction((list) => {
@@ -4076,8 +4078,8 @@ a:hover{background:#2ea043}
       const relations = memoryDb.prepare(`
         SELECT r.*, p1.title as from_title, p2.title as to_title
         FROM wiki_page_relations r
-        LEFT JOIN wiki_pages p1 ON r.from_page_id = p1.id
-        LEFT JOIN wiki_pages p2 ON r.to_page_id = p2.id
+        LEFT JOIN guide_pages p1 ON r.from_page_id = p1.id
+        LEFT JOIN guide_pages p2 ON r.to_page_id = p2.id
         WHERE r.from_page_id = ? OR r.to_page_id = ?
       `).all(req.params.pageId, req.params.pageId);
       res.json(relations);
@@ -4615,10 +4617,11 @@ a:hover{background:#2ea043}
 
   app.post('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
     try {
+      if (!req.body?.name || !req.body.name.trim()) return res.status(400).json({ error: 'Role name is required' });
       const { saveGuildRole } = await import('../database/eventRolesDb.js');
       const { randomUUID } = await import('crypto');
       const id = randomUUID();
-      saveGuildRole({ id, guild_id: req.params.guildId, name: req.body.name, emoji: req.body.emoji || null, color: req.body.color || null });
+      saveGuildRole({ id, guild_id: req.params.guildId, name: req.body.name.trim(), emoji: req.body.emoji || null, color: req.body.color || null });
       res.json({ success: true, id });
     } catch (e) { res.status(500).json({ error: 'Failed to save guild role' }); }
   });
@@ -4939,9 +4942,17 @@ a:hover{background:#2ea043}
 
   app.put('/api/guild/:guildId/events/:eventId/participants/:userId', requireGuildAccess, async (req, res) => {
     try {
-      const { updateParticipantApproval, upsertParticipant } = await import('../database/eventsDb.js');
+      if (!req.body?.approval_status && !req.body?.status) {
+        return res.status(400).json({ error: 'approval_status or status required' });
+      }
+      const { getEvent, updateParticipantApproval, upsertParticipant } = await import('../database/eventsDb.js');
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId, userId } = req.params;
+
+      const event = getEvent(eventId);
+      if (!event) {
+        return res.status(404).json({ error: 'Event not found' });
+      }
 
       if (req.body.approval_status) {
         updateParticipantApproval(eventId, userId, req.body.approval_status, req.body.check_in_time || null);
