@@ -1228,14 +1228,21 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   const roundMatches = matches.filter(m => (m.round || 1) === currentRound);
   const allRoundCompleted = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
-  if (allRoundCompleted) {
-    const mainMatches = roundMatches.filter(m => !m.is_consolation);
-    const roundWinners = mainMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
+  if (!allRoundCompleted) {
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
+  }
 
-    if (roundWinners.length === 1) {
-      // Championship Final Complete!
-      const champion = roundWinners[0];
-      const finalMatch = mainMatches[0] || roundMatches[0];
+  // Round is complete! Filter main winners bracket matches
+  const mainMatches = roundMatches.filter(m => !m.is_consolation);
+  const winnersBracketWinners = mainMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
+
+  // 1. Championship Final Complete (When main winners bracket has only 1 match)
+  if (mainMatches.length === 1) {
+    const finalMatch = mainMatches[0];
+    const champion = finalMatch.winner_id || winnersBracketWinners[0];
+
+    if (champion) {
       const runnersUp = (finalMatch.player_ids || []).filter(p => p !== champion && !String(p).includes('BYE'));
       const runnerUp = runnersUp[0] || 'Runner-Up';
 
@@ -1256,66 +1263,67 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
 
       const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
       updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
-      syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
-    } else if (roundWinners.length > 1) {
-      // Auto-Generate Next Round Matches with Advancing Winners
-      const nextRound = currentRound + 1;
-      const shuffledWinners = [...roundWinners].sort(() => 0.5 - Math.random());
-      const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
-      let matchNum = maxMatchNum + 1;
+    }
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
+  }
 
-      // 1. Main Winners Bracket Matches
-      for (let i = 0; i < shuffledWinners.length; i += 2) {
-        const p1 = shuffledWinners[i];
-        const p2 = shuffledWinners[i + 1] || null;
+  // 2. Multi-Match Round Advancement (When 2+ matches exist in the main winners bracket)
+  if (mainMatches.length > 1 && winnersBracketWinners.length > 1) {
+    const nextRound = currentRound + 1;
+    const shuffledWinners = [...winnersBracketWinners].sort(() => 0.5 - Math.random());
+    const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
+    let matchNum = maxMatchNum + 1;
 
-        if (!p2) {
-          createTournamentMatch({
-            id: `match_${eventId}_${nextRound}_${matchNum}`,
-            event_id: eventId,
-            match_number: matchNum,
-            round: nextRound,
-            player_ids: [p1, 'BYE§BYE§BYE (Auto-Advance)'],
-            winner_id: p1,
-            status: 'completed',
-            declared_by: 'System (BYE)'
-          });
-        } else {
-          createTournamentMatch({
-            id: `match_${eventId}_${nextRound}_${matchNum}`,
-            event_id: eventId,
-            match_number: matchNum,
-            round: nextRound,
-            player_ids: [p1, p2],
-            status: 'pending'
-          });
-        }
+    // 1. Main Winners Bracket Matches
+    for (let i = 0; i < shuffledWinners.length; i += 2) {
+      const p1 = shuffledWinners[i];
+      const p2 = shuffledWinners[i + 1] || null;
+
+      if (!p2) {
+        createTournamentMatch({
+          id: `match_${eventId}_${nextRound}_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: nextRound,
+          player_ids: [p1, 'BYE§BYE§BYE (Auto-Advance)'],
+          winner_id: p1,
+          status: 'completed',
+          declared_by: 'System (BYE)'
+        });
+      } else {
+        createTournamentMatch({
+          id: `match_${eventId}_${nextRound}_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: nextRound,
+          player_ids: [p1, p2],
+          status: 'pending'
+        });
+      }
+      matchNum++;
+    }
+
+    // 2. Consolation / 2nd Life 3rd Place Match when exactly 2 winners advance to the Championship Final
+    if (winnersBracketWinners.length === 2) {
+      const roundLosers = mainMatches
+        .filter(m => m.status === 'completed')
+        .flatMap(m => (m.player_ids || []).filter(p => p !== m.winner_id && !String(p).includes('BYE')));
+      
+      if (roundLosers.length >= 2) {
+        createTournamentMatch({
+          id: `match_${eventId}_${nextRound}_${matchNum}`,
+          event_id: eventId,
+          match_number: matchNum,
+          round: nextRound,
+          is_consolation: true,
+          player_ids: [roundLosers[0], roundLosers[1]],
+          status: 'pending'
+        });
         matchNum++;
       }
-
-      // 2. Consolation / 2nd Life 3rd Place Match when 2 winners advance to Championship Final
-      if (roundWinners.length === 2) {
-        const roundLosers = mainMatches
-          .filter(m => m.status === 'completed')
-          .flatMap(m => (m.player_ids || []).filter(p => p !== m.winner_id && !String(p).includes('BYE')));
-        
-        if (roundLosers.length >= 2) {
-          createTournamentMatch({
-            id: `match_${eventId}_${nextRound}_${matchNum}`,
-            event_id: eventId,
-            match_number: matchNum,
-            round: nextRound,
-            is_consolation: true,
-            player_ids: [roundLosers[0], roundLosers[1]],
-            status: 'pending'
-          });
-          matchNum++;
-        }
-      }
-
-      syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     }
-  } else {
+
     syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   }
 
