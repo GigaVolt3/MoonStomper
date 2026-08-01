@@ -1261,11 +1261,14 @@
           const cardStyle = isRound1 ? 'position:relative;' : 'position:absolute; left:0; width:100%;';
 
           const cdAttr = (isCooldown && !isDone && !isCancelled && !isBye) ? `data-cooldown-until="${m.cooldown_until}"` : '';
+          const isPlacement = m.is_placement_match === 1 || (m.is_consolation === 1 && rNum === maxRound);
+          const matchTitleText = isPlacement ? '🥉 3rd-Place Match' : `Match #${m.match_number || (mIdx + 1)}`;
+          const badgeStyle = isPlacement ? 'background:rgba(241,196,15,0.2); color:#f1c40f; border:1px solid rgba(241,196,15,0.4);' : '';
 
           html += `
             <div class="match-card ${cardExtraCls}" id="match-card-${rNum}-${mIdx}" style="${cardStyle}">
               <div class="match-card-header">
-                <span class="match-num-badge">Match #${m.match_number || (mIdx + 1)}</span>
+                <span class="match-num-badge" style="${badgeStyle}">${matchTitleText}</span>
                 <span class="status-badge ${statusCls}" ${cdAttr}>${statusText}</span>
               </div>
               <div class="match-players">
@@ -2228,6 +2231,7 @@
             rawKey: key,
             label,
             parts,
+            finalPlacement: p.final_placement || 0,
             wins: 0,
             losses: 0,
             totalMatches: 0,
@@ -2238,6 +2242,7 @@
             opponents: []
           };
         } else {
+          if (p.final_placement) existing.finalPlacement = p.final_placement;
           if (label.length > existing.label.length) existing.label = label;
         }
       }
@@ -2356,6 +2361,12 @@
       }
 
       playersList.sort((a, b) => {
+        if (a.finalPlacement && b.finalPlacement && a.finalPlacement !== b.finalPlacement) {
+          return a.finalPlacement - b.finalPlacement;
+        }
+        if (a.finalPlacement && !b.finalPlacement) return -1;
+        if (!a.finalPlacement && b.finalPlacement) return 1;
+
         if (p1st && isPodiumMatch(a.label, p1st)) return -1;
         if (p1st && isPodiumMatch(b.label, p1st)) return 1;
         if (p2nd && isPodiumMatch(a.label, p2nd)) return -1;
@@ -2378,7 +2389,7 @@
 
       let html = '';
       playersList.forEach((p, idx) => {
-        const rank = idx + 1;
+        const rank = p.finalPlacement || (idx + 1);
         let rankBadgeCls = '';
         let rankIcon = `#${rank}`;
         if (rank === 1) { rankBadgeCls = 'rank-1'; rankIcon = '🥇'; }
@@ -2386,12 +2397,14 @@
         else if (rank === 3) { rankBadgeCls = 'rank-3'; rankIcon = '🥉'; }
 
         let statusHtml = `<span class="status-pill active">⚔️ Active</span>`;
-        if (p1st && isPodiumMatch(p.label, p1st)) {
+        if (p.finalPlacement === 1 || (p1st && isPodiumMatch(p.label, p1st))) {
           statusHtml = `<span class="status-pill champ">🥇 Champion</span>`;
-        } else if (p2nd && isPodiumMatch(p.label, p2nd)) {
+        } else if (p.finalPlacement === 2 || (p2nd && isPodiumMatch(p.label, p2nd))) {
           statusHtml = `<span class="status-pill runner">🥈 Runner-Up</span>`;
-        } else if ((p3rd && isPodiumMatch(p.label, p3rd)) || rank === 3) {
+        } else if (p.finalPlacement === 3 || (p3rd && isPodiumMatch(p.label, p3rd))) {
           statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
+        } else if (p.finalPlacement === 4) {
+          statusHtml = `<span class="status-pill elim">#4 Place</span>`;
         } else if (p.losses >= 2) {
           statusHtml = `<span class="status-pill elim">❌ Eliminated</span>`;
         }

@@ -1232,6 +1232,18 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   const currentMatch = allMatches.find(m => m.id === matchId);
   if (!currentMatch) return { success: false, error: 'Match not found' };
 
+  if (currentMatch.is_placement_match === 1 || currentMatch.is_consolation === 1) {
+    const loserId = (currentMatch.player_ids || []).find(p => p !== winnerId && !String(p).includes('BYE'));
+    const event = getEvent(eventId);
+    const currentPodiumStr = event?.podium_json || '{}';
+    let currentPodium = {};
+    try { currentPodium = JSON.parse(currentPodiumStr); } catch (_) {}
+    currentPodium['3rd'] = winnerId;
+    updateEvent(eventId, { podium_json: JSON.stringify(currentPodium) });
+    if (winnerId) updateParticipantPlacement(eventId, winnerId, 3);
+    if (loserId) updateParticipantPlacement(eventId, loserId, 4);
+  }
+
   const currentRound = currentMatch.round || 1;
   const roundMatches = allMatches.filter(m => (m.round || 1) === currentRound);
   const allRoundCompleted = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
@@ -1575,32 +1587,42 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     return bestPairing || [];
   }
 
-  // Universal Life Persistence: Play until a competitor exhausts all lives
+  // Universal Life Persistence & Placement Phase (Dedicated Bronze Match)
   if (activePlayers.length <= groupSize) {
     console.log(`[Tournament] Finals reached. Transitioning active players [${activePlayers.join(', ')}] to GRAND_FINAL.`);
     const sortedActive = activePlayers.sort(() => 0.5 - Math.random());
-    spawnMatchGroup(sortedActive, false, true, false);
+    spawnMatchGroup(sortedActive, false, true, false, false);
 
-    // Consolation / 3rd Place Match Life Persistence:
-    const activeConsolation = allMatches.filter(m => m.is_consolation && (m.status === 'completed' || m.status === 'pending'));
-    if (activeConsolation.length > 0) {
-      const lastCons = activeConsolation.sort((a, b) => (b.round || 0) - (a.round || 0))[0];
-      const consPlayers = (lastCons.player_ids || []).filter(p => p && !String(p).includes('BYE'));
-      const aliveCons = consPlayers.filter(p => stats[p].losses < maxLives);
+    // Dedicated Bronze Placement Match (Placement Phase):
+    const placementMode = event?.placement_mode || 'podium_only';
+    if (placementMode !== 'none') {
+      const hasPlacementMatch = allMatches.some(m => m.is_placement_match === 1 || (m.is_consolation === 1 && m.round === nextRound));
+      if (!hasPlacementMatch) {
+        const eliminated = [...allPlayerSet].filter(p => stats[p].losses >= maxLives);
+        const cohortBStats = eliminated.map(p => {
+          const pMatches = allMatches.filter(m => m.status === 'completed' && (m.player_ids || []).includes(p));
+          const finalLossMatch = pMatches
+            .filter(m => m.winner_id !== p)
+            .sort((a, b) => (b.round || b.match_number || 0) - (a.round || a.match_number || 0))[0];
+          const furthestRound = Math.max(...pMatches.map(m => m.round || 1), 0);
+          return {
+            player: p,
+            wins: stats[p].wins,
+            furthestRound,
+            matchNum: finalLossMatch ? (finalLossMatch.match_number || 0) : 0
+          };
+        });
 
-      if (aliveCons.length >= 2) {
-        spawnMatchGroup(aliveCons, true);
-      }
-    } else {
-      const recentEliminated = [...allPlayerSet].filter(p => stats[p].losses >= maxLives);
-      const sfLosers = recentEliminated.filter(p => {
-        const pMatches = allMatches.filter(m => m.status === 'completed' && (m.player_ids || []).includes(p));
-        const lastM = pMatches.sort((a, b) => (b.round || 0) - (a.round || 0))[0];
-        return lastM && lastM.round === currentRound && lastM.winner_id !== p;
-      });
+        cohortBStats.sort((a, b) => {
+          if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
+          if (b.wins !== a.wins) return b.wins - a.wins;
+          return b.matchNum - a.matchNum;
+        });
 
-      if (sfLosers.length >= 2) {
-        spawnMatchGroup(sfLosers, true);
+        const bronzeCandidates = cohortBStats.slice(0, 2).map(x => x.player);
+        if (bronzeCandidates.length >= 2 && !bronzeCandidates.some(p => activePlayers.includes(p))) {
+          spawnMatchGroup(bronzeCandidates, true, false, false, true); // isPlacementMatch = true
+        }
       }
     }
 

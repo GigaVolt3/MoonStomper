@@ -7,9 +7,9 @@ export function createEvent(eventData) {
         id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
         banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
         auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config,
-        event_type, reward, winner_count, tournament_format, winners_json, series_id, max_lives
+        event_type, reward, winner_count, tournament_format, winners_json, series_id, max_lives, placement_mode
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       eventData.id,
@@ -46,7 +46,8 @@ export function createEvent(eventData) {
       eventData.tournament_format || '1v1',
       typeof eventData.winners_json === 'object' ? JSON.stringify(eventData.winners_json) : (eventData.winners_json || '[]'),
       eventData.series_id || eventData.id,
-      eventData.max_lives !== undefined ? parseInt(eventData.max_lives, 10) : 1
+      eventData.max_lives !== undefined ? parseInt(eventData.max_lives, 10) : 1,
+      eventData.placement_mode || 'podium_only'
     );
   };
 
@@ -60,6 +61,7 @@ export function createEvent(eventData) {
         { name: 'reward', type: "TEXT" },
         { name: 'winner_count', type: "INTEGER DEFAULT 1" },
         { name: 'tournament_format', type: "TEXT DEFAULT '1v1'" },
+        { name: 'placement_mode', type: "TEXT DEFAULT 'podium_only'" },
         { name: 'winners_json', type: "TEXT DEFAULT '[]'" },
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
         { name: 'series_id', type: "TEXT" },
@@ -236,6 +238,7 @@ export function upsertParticipant(participantData) {
       try { db.exec("ALTER TABLE event_participants ADD COLUMN is_healer INTEGER DEFAULT 0;"); } catch (_) {}
       try { db.exec("ALTER TABLE event_participants ADD COLUMN role_confirmed INTEGER DEFAULT 0;"); } catch (_) {}
       try { db.exec("ALTER TABLE event_participants ADD COLUMN checked_in INTEGER DEFAULT 1;"); } catch (_) {}
+      try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch (_) {}
       doUpsert();
     } else {
       throw err;
@@ -573,17 +576,19 @@ export function isTournamentJudge(eventId, userId) {
 export function createTournamentMatch(matchData) {
   const now = Date.now();
   const cooldownUntil = matchData.cooldown_until || 0;
+  const isPlacementMatch = matchData.is_placement_match ? 1 : 0;
   const doInsert = () => {
     const stmt = db.prepare(`
-      INSERT INTO tournament_matches (id, event_id, match_number, round, player_ids_json, winner_id, status, declared_by, created_at, updated_at, cooldown_until)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tournament_matches (id, event_id, match_number, round, player_ids_json, winner_id, status, declared_by, created_at, updated_at, cooldown_until, is_placement_match)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         player_ids_json = excluded.player_ids_json,
         winner_id = excluded.winner_id,
         status = excluded.status,
         declared_by = excluded.declared_by,
         updated_at = excluded.updated_at,
-        cooldown_until = excluded.cooldown_until
+        cooldown_until = excluded.cooldown_until,
+        is_placement_match = excluded.is_placement_match
       WHERE excluded.updated_at >= tournament_matches.updated_at
     `);
     stmt.run(
@@ -597,7 +602,8 @@ export function createTournamentMatch(matchData) {
       matchData.declared_by || null,
       now,
       now,
-      cooldownUntil
+      cooldownUntil,
+      isPlacementMatch
     );
   };
 
@@ -606,6 +612,7 @@ export function createTournamentMatch(matchData) {
   } catch (err) {
     if (err.message && (err.message.includes('has no column') || err.message.includes('no column named'))) {
       try { db.exec("ALTER TABLE tournament_matches ADD COLUMN cooldown_until INTEGER DEFAULT 0;"); } catch (_) {}
+      try { db.exec("ALTER TABLE tournament_matches ADD COLUMN is_placement_match INTEGER DEFAULT 0;"); } catch (_) {}
       doInsert();
     } else {
       throw err;
@@ -613,6 +620,17 @@ export function createTournamentMatch(matchData) {
   }
 
   triggerAsyncTursoSync();
+}
+
+export function updateParticipantPlacement(eventId, userId, placementRank) {
+  try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch (_) {}
+  try {
+    const stmt = db.prepare(`UPDATE event_participants SET final_placement = ? WHERE event_id = ? AND user_id = ?`);
+    stmt.run(placementRank, eventId, userId);
+    triggerAsyncTursoSync();
+  } catch (err) {
+    console.error('❌ Failed to update participant placement:', err);
+  }
 }
 
 export function updateMatchCooldown(matchId, cooldownUntil = 0) {

@@ -4825,6 +4825,7 @@ a:hover{background:#2ea043}
       if (req.body.reward !== undefined) updates.reward = req.body.reward;
       if (req.body.winner_count !== undefined) updates.winner_count = parseInt(req.body.winner_count, 10);
       if (req.body.tournament_format !== undefined) updates.tournament_format = req.body.tournament_format;
+      if (req.body.placement_mode !== undefined) updates.placement_mode = req.body.placement_mode;
       if (req.body.max_lives !== undefined) updates.max_lives = parseInt(req.body.max_lives, 10) || 1;
 
       if (req.body.start_time !== undefined) {
@@ -5320,6 +5321,7 @@ a:hover{background:#2ea043}
           description: event.description,
           event_type: event.event_type,
           tournament_format: event.tournament_format || '1v1',
+          placement_mode: event.placement_mode || 'podium_only',
           reward: event.reward,
           status: event.status,
           start_time: event.start_time || event.timestamp,
