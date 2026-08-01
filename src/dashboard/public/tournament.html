@@ -1790,16 +1790,34 @@
       const tbody = document.getElementById('scoreboard-tbody');
       if (!tbody) return;
 
-      if (!participants || participants.length === 0) {
+      if ((!participants || participants.length === 0) && (!matches || matches.length === 0)) {
         tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:20px;">No registered competitors found.</td></tr>`;
         return;
       }
 
-      // Map participants to player objects
+      function getPlayerRawKey(p) {
+        if (!p) return null;
+        if (typeof p === 'string') return p;
+        if (typeof p === 'object') {
+          return p.user_id || p.raw_key || p.key || p.username || p.game_username || p.discord_tag || p.id || JSON.stringify(p);
+        }
+        return String(p);
+      }
+
+      function getPlayerDisplay(p) {
+        if (!p) return 'Unknown Player';
+        if (typeof p === 'string') return p;
+        if (typeof p === 'object') {
+          return p.display || p.label || p.game_username || p.username || p.discord_tag || p.user_id || 'Player';
+        }
+        return String(p);
+      }
+
       const playerMap = {};
-      for (const p of participants) {
-        const rawKey = p.raw_key || p.game_username || p.discord_tag || p;
-        const label = p.label || p.game_username || p.discord_tag || String(p);
+      for (const p of (participants || [])) {
+        const rawKey = getPlayerRawKey(p);
+        if (!rawKey || rawKey === '[object Object]') continue;
+        const label = getPlayerDisplay(p);
         playerMap[rawKey] = {
           rawKey,
           label,
@@ -1812,61 +1830,81 @@
         };
       }
 
-      // Process matches to compute wins, losses, rounds, battle log
-      for (const m of matches) {
-        const p1Key = m.players?.[0]?.rawKey || m.player_ids?.[0];
-        const p2Key = m.players?.[1]?.rawKey || m.player_ids?.[1];
+      function findOrCreatePlayer(pKey, pLabel) {
+        if (!pKey || String(pKey).includes('BYE')) return null;
+        const rawKeyStr = (typeof pKey === 'object') ? getPlayerRawKey(pKey) : String(pKey);
+        const labelStr = (typeof pLabel === 'object') ? getPlayerDisplay(pLabel) : (pLabel ? String(pLabel) : rawKeyStr);
 
-        // Process p1
-        if (p1Key && !String(p1Key).includes('BYE')) {
-          if (!playerMap[p1Key]) {
-            playerMap[p1Key] = { rawKey: p1Key, label: m.players?.[0]?.label || p1Key, wins: 0, losses: 0, totalMatches: 0, furthestRound: 0, lastLossMatchNum: 0, opponents: [] };
+        if (playerMap[rawKeyStr]) return playerMap[rawKeyStr];
+
+        for (const existingKey of Object.keys(playerMap)) {
+          const item = playerMap[existingKey];
+          if (existingKey.toLowerCase() === rawKeyStr.toLowerCase() || item.label.toLowerCase() === labelStr.toLowerCase()) {
+            return item;
           }
-          const obj = playerMap[p1Key];
-          obj.furthestRound = Math.max(obj.furthestRound, m.round || 1);
-          if (m.status === 'completed' && m.winner_id) {
-            obj.totalMatches++;
-            const isWin = (m.winner_id === p1Key);
-            if (isWin) obj.wins++;
-            else {
-              obj.losses++;
-              obj.lastLossMatchNum = Math.max(obj.lastLossMatchNum, m.match_number || 0);
+        }
+
+        playerMap[rawKeyStr] = {
+          rawKey: rawKeyStr,
+          label: labelStr,
+          wins: 0,
+          losses: 0,
+          totalMatches: 0,
+          furthestRound: 0,
+          lastLossMatchNum: 0,
+          opponents: []
+        };
+        return playerMap[rawKeyStr];
+      }
+
+      for (const m of (matches || [])) {
+        const obj1 = findOrCreatePlayer(m.players?.[0]?.rawKey || m.player_ids?.[0], m.players?.[0]?.label);
+        const obj2 = findOrCreatePlayer(m.players?.[1]?.rawKey || m.player_ids?.[1], m.players?.[1]?.label);
+
+        const mRound = m.round || 1;
+        const mNum = m.match_number || 0;
+
+        if (obj1) obj1.furthestRound = Math.max(obj1.furthestRound, mRound);
+        if (obj2) obj2.furthestRound = Math.max(obj2.furthestRound, mRound);
+
+        if (m.status === 'completed' && m.winner_id) {
+          const winnerKeyStr = String(m.winner_id);
+          const isP1Winner = (winnerKeyStr === String(m.players?.[0]?.rawKey || m.player_ids?.[0]) || (m.winner?.label && obj1 && m.winner.label === obj1.label));
+
+          if (obj1) {
+            obj1.totalMatches++;
+            if (isP1Winner) {
+              obj1.wins++;
+            } else {
+              obj1.losses++;
+              obj1.lastLossMatchNum = Math.max(obj1.lastLossMatchNum, mNum);
             }
-            if (p2Key) {
-              const oppLabel = String(p2Key).includes('BYE') ? 'BYE (Auto-Advance)' : (m.players?.[1]?.label || playerMap[p2Key]?.label || p2Key);
-              obj.opponents.push({
-                matchNum: m.match_number,
-                round: m.round || 1,
-                opponentLabel: oppLabel,
-                isWin,
+            if (obj2) {
+              obj1.opponents.push({
+                matchNum: mNum,
+                round: mRound,
+                opponentLabel: obj2.label,
+                isWin: isP1Winner,
                 status: m.status
               });
             }
           }
-        }
 
-        // Process p2
-        if (p2Key && !String(p2Key).includes('BYE')) {
-          if (!playerMap[p2Key]) {
-            playerMap[p2Key] = { rawKey: p2Key, label: m.players?.[1]?.label || p2Key, wins: 0, losses: 0, totalMatches: 0, furthestRound: 0, lastLossMatchNum: 0, opponents: [] };
-          }
-          const obj = playerMap[p2Key];
-          obj.furthestRound = Math.max(obj.furthestRound, m.round || 1);
-          if (m.status === 'completed' && m.winner_id) {
-            obj.totalMatches++;
-            const isWin = (m.winner_id === p2Key);
-            if (isWin) obj.wins++;
-            else {
-              obj.losses++;
-              obj.lastLossMatchNum = Math.max(obj.lastLossMatchNum, m.match_number || 0);
+          if (obj2) {
+            obj2.totalMatches++;
+            const isP2Winner = !isP1Winner;
+            if (isP2Winner) {
+              obj2.wins++;
+            } else {
+              obj2.losses++;
+              obj2.lastLossMatchNum = Math.max(obj2.lastLossMatchNum, mNum);
             }
-            if (p1Key) {
-              const oppLabel = String(p1Key).includes('BYE') ? 'BYE (Auto-Advance)' : (m.players?.[0]?.label || playerMap[p1Key]?.label || p1Key);
-              obj.opponents.push({
-                matchNum: m.match_number,
-                round: m.round || 1,
-                opponentLabel: oppLabel,
-                isWin,
+            if (obj1) {
+              obj2.opponents.push({
+                matchNum: mNum,
+                round: mRound,
+                opponentLabel: obj1.label,
+                isWin: isP2Winner,
                 status: m.status
               });
             }
@@ -1879,20 +1917,27 @@
       const playersList = Object.values(playerMap);
       const p1st = podium['1st'];
       const p2nd = podium['2nd'];
-      const p3rd = podium['3rd'];
 
+      // User requested rule:
+      // Champion (1st) and Runner-up (2nd) stay 1st and 2nd.
+      // All other players are prioritized by: Wins (W) DESC > Furthest Round DESC > Fewest Losses (L) ASC > Last Loss MatchNum DESC
       playersList.sort((a, b) => {
         if (p1st && a.label === p1st) return -1;
         if (p1st && b.label === p1st) return 1;
         if (p2nd && a.label === p2nd) return -1;
         if (p2nd && b.label === p2nd) return 1;
-        if (p3rd && a.label === p3rd) return -1;
-        if (p3rd && b.label === p3rd) return 1;
 
-        if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
-        if (b.lastLossMatchNum !== a.lastLossMatchNum) return b.lastLossMatchNum - a.lastLossMatchNum;
+        // Priority 2: Wins (W)
         if (b.wins !== a.wins) return b.wins - a.wins;
-        return a.losses - b.losses;
+
+        // Priority 3: Furthest Round Reached
+        if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
+
+        // Priority 4: Fewest Losses (L)
+        if (a.losses !== b.losses) return a.losses - b.losses;
+
+        // Priority 5: Elimination Match Recency
+        return b.lastLossMatchNum - a.lastLossMatchNum;
       });
 
       let html = '';
@@ -1909,7 +1954,7 @@
           statusHtml = `<span class="status-pill champ">🥇 Champion</span>`;
         } else if (p2nd && p.label === p2nd) {
           statusHtml = `<span class="status-pill runner">🥈 Runner-Up</span>`;
-        } else if (p3rd && p.label === p3rd) {
+        } else if (rank === 3) {
           statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
         } else if (p.losses >= 2) {
           statusHtml = `<span class="status-pill elim">❌ Eliminated</span>`;
