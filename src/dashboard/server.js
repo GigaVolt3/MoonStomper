@@ -61,6 +61,18 @@ if (!JWT_SECRET) {
 }
 const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
 let clientInstance = null;
+
+let APP_CACHE_VERSION = Date.now();
+
+export function getAppCacheVersion() {
+  return APP_CACHE_VERSION;
+}
+
+export function bumpAppCacheVersion() {
+  APP_CACHE_VERSION = Date.now();
+  broadcastWS({ event: 'cache_bump', version: APP_CACHE_VERSION });
+  return APP_CACHE_VERSION;
+}
 const discordAuthCache = new LRUCache({ max: 500, ttl: 1000 * 60 * 5 }); // 5 min cache
 const metadataCache = new LRUCache({ max: 2, ttl: 1000 * 60 * 30 }); // 30 min cache
 const guildCache = new LRUCache({ max: 100, ttl: 1000 * 30 }); // 30 second cache for fast dashboard loading
@@ -5255,11 +5267,11 @@ a:hover{background:#2ea043}
       // Clean judge labels
       const enrichedJudges = (judges || []).map(jId => parsePlayerKey(jId).label);
 
-      // Clean leader display
-      const leaderDisplay = parsePlayerKey(event.leader_id).label;
+      const isOwner = Boolean(userId && (String(userId) === String(OWNER_ID) || String(userId) === String(process.env.BOT_OWNER_ID || '533451328014385182') || (req.user && req.user.role === 'owner')));
 
       res.json({
         canManage,
+        isOwner,
         event: {
           id: event.id,
           title: event.title,
@@ -5517,6 +5529,32 @@ a:hover{background:#2ea043}
     } catch (err) {
       console.error('Error removing judge:', err);
       res.status(500).json({ error: 'Failed to remove judge' });
+    }
+  });
+
+  // ── System Cache Version Control (Owner Only) ──
+  app.get('/api/system/version', (req, res) => {
+    res.json({ version: APP_CACHE_VERSION, timestamp: Date.now() });
+  });
+
+  app.post('/api/system/bump-cache-version', optionalAuth, (req, res) => {
+    try {
+      const userId = req.user ? String(req.user.userId) : null;
+      const isOwner = userId && (userId === String(OWNER_ID) || userId === String(process.env.BOT_OWNER_ID || '533451328014385182') || req.user.role === 'owner' || req.user.isAdmin);
+
+      if (!isOwner) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Bot Owner can bump the web cache version.' });
+      }
+
+      const newVersion = bumpAppCacheVersion();
+      res.json({
+        success: true,
+        version: newVersion,
+        message: `🚀 Web cache version bumped to ${newVersion}! All connected client browsers will automatically reload.`
+      });
+    } catch (err) {
+      console.error('Error bumping web cache version:', err);
+      res.status(500).json({ error: 'Failed to bump web cache version' });
     }
   });
 

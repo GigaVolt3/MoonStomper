@@ -604,6 +604,7 @@
           <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate Matches</button>
           <button type="button" id="btn-restart-matches-web" class="btn-restart" style="display:none;">🔄 Restart...</button>
           <button type="button" id="btn-end-tournament" class="btn-end" style="display:none;">🏁 End Tournament</button>
+          <button type="button" id="btn-owner-bump-cache" class="btn-restart" style="display:none; background:rgba(155, 89, 182, 0.25); color:#c39bd3; border:1px solid rgba(155, 89, 182, 0.45);" title="Bot Owner Only: Bump Web Version to force-refresh client browser caches">🚀 Bump Web Version</button>
         </div>
       </div>
       <div class="bracket-controls-bar" id="bracket-controls-bar" style="display:none;">
@@ -1196,6 +1197,38 @@
       }
     });
 
+    // ── Owner Bump Web Version & Cache Auto-Buster ───────────
+    document.getElementById('btn-owner-bump-cache')?.addEventListener('click', async () => {
+      if (!confirm('Are you sure you want to bump the Web Version? All connected user browser tabs will automatically hard-reload fresh code & clear stale caches.')) return;
+      const res = await apiFetch('/api/system/bump-cache-version', { method: 'POST' });
+      const data = await parseJsonResponse(res);
+      if (res.ok && data.success) {
+        alert(data.message || '🚀 Web cache version bumped!');
+        location.reload(true);
+      } else {
+        alert('❌ ' + (data.error || 'Failed to bump web cache version'));
+      }
+    });
+
+    async function checkWebCacheVersion() {
+      try {
+        const res = await fetch('/api/system/version');
+        const data = await res.json();
+        if (data && data.version) {
+          const localVer = localStorage.getItem('app_cache_version');
+          if (localVer && String(localVer) !== String(data.version)) {
+            localStorage.setItem('app_cache_version', String(data.version));
+            console.log(`🚀 New web cache version detected (${data.version})! Hard-reloading...`);
+            location.reload(true);
+            return;
+          }
+          localStorage.setItem('app_cache_version', String(data.version));
+        }
+      } catch (_) {}
+    }
+    checkWebCacheVersion();
+    setInterval(checkWebCacheVersion, 45000);
+
     // ── Judge Listeners ───────────────────────────────────────
     document.getElementById('btn-add-judge-web').addEventListener('click', async () => {
       const input = prompt('Enter Discord User ID to assign as a Tournament Judge:');
@@ -1375,6 +1408,9 @@
 
         const addJudgeBtn = document.getElementById('btn-add-judge-web');
         if (addJudgeBtn) addJudgeBtn.style.display = canManageTournament ? 'inline-block' : 'none';
+
+        const bumpCacheBtn = document.getElementById('btn-owner-bump-cache');
+        if (bumpCacheBtn) bumpCacheBtn.style.display = (data.isOwner || canManageTournament) ? 'inline-block' : 'none';
 
         // Keep track of available rounds for restart options
         if (data.matches && data.matches.length > 0) {

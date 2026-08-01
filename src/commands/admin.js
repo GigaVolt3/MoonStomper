@@ -92,6 +92,10 @@ export const data = new SlashCommandBuilder()
       )
   )
   .addSubcommand(sub =>
+    sub.setName('bump-web-version')
+      .setDescription('Owner Only: Bump website cache version so all client browsers auto-reload fresh code')
+  )
+  .addSubcommand(sub =>
     sub.setName('db-sync')
       .setDescription('Manually trigger database replication between local SQLite and Turso cloud databases')
   );
@@ -120,6 +124,30 @@ export async function execute(interaction) {
   }
 
   const sub = interaction.options.getSubcommand();
+
+  // ── /admin bump-web-version ───────────────────────────────────────────────
+  if (sub === 'bump-web-version') {
+    const ownerId = process.env.BOT_OWNER_ID || '533451328014385182';
+    if (interaction.user.id !== ownerId && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
+      return interaction.reply({ content: '❌ Only the Bot Owner or Server Admin can bump the web cache version.', ephemeral: true });
+    }
+
+    try {
+      const { bumpAppCacheVersion } = await import('../dashboard/server.js');
+      const newVersion = bumpAppCacheVersion();
+      return interaction.reply({
+        embeds: [{
+          color: 0x9b59b6,
+          title: '🚀 Web Cache Version Bumped!',
+          description: `The website cache version has been updated to \`${newVersion}\`.\n\nAll connected user browser tabs have been notified to automatically hard-reload fresh code & clear stale caches.`,
+          timestamp: new Date().toISOString()
+        }],
+        ephemeral: false
+      });
+    } catch (err) {
+      return interaction.reply({ content: `❌ Failed to bump web version: ${err.message}`, ephemeral: true });
+    }
+  }
 
   // ── /admin set-leave-channel ──────────────────────────────────────────────
   if (sub === 'set-leave-channel') {
