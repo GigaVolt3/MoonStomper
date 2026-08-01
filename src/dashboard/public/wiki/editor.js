@@ -2318,8 +2318,8 @@ window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
   
   try {
     var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData });
-    var result = await res.json();
-    if (result.error) throw new Error(result.error);
+    var result = await res.json().catch(() => ({ error: 'Invalid server response format' }));
+    if (!result || result.error) throw new Error(result ? result.error : 'Upload failed');
     
     var editorData = window.getEditorJson();
     if (!editorData) throw new Error('JSON became invalid during upload');
@@ -2410,7 +2410,7 @@ window.wikiJsonSubmitEdit = function() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }).then(r => r.json()).then(res => {
+  }).then(r => r.json().catch(() => ({ error: 'Invalid response from server' }))).then(res => {
     if (res.error) throw new Error(res.error);
     window.dispatchEvent(new CustomEvent('toast', {detail: {msg: 'Changes saved successfully!', type: 'success'}}));
     localStorage.removeItem('wiki_json_draft_' + pageRef);

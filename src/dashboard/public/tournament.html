@@ -850,39 +850,9 @@
 
       const rounds = Object.keys(roundMap).map(Number).sort((a, b) => a - b);
       const maxRound = rounds[rounds.length - 1];
-
-      const CARD_HEIGHT = 124; // px height per match card
       const CARD_WIDTH = 270;
-      const ROUND1_GAP = 28;
-      const HORIZONTAL_GAP = 90; // gap between round columns
+      const HORIZONTAL_GAP = 90;
 
-      // Calculate Y-center positions for every match in every round
-      const matchCenterY = {};
-      const matchTopY = {};
-
-      rounds.forEach((rNum, rIdx) => {
-        const ms = roundMap[rNum];
-        matchCenterY[rNum] = [];
-        matchTopY[rNum] = [];
-
-        if (rIdx === 0) {
-          // Round 1 positions
-          ms.forEach((m, mIdx) => {
-            const top = mIdx * (CARD_HEIGHT + ROUND1_GAP);
-            const center = top + CARD_HEIGHT / 2;
-            matchTopY[rNum].push(top);
-            matchCenterY[rNum].push(center);
-          });
-        } else {
-          // Subsequent rounds: midpoint between feeder parent matches
-          const prevRoundNum = rounds[rIdx - 1];
-          ms.forEach((m, mIdx) => {
-            const p1Idx = mIdx * 2;
-            const p2Idx = mIdx * 2 + 1;
-            const p1Center = matchCenterY[prevRoundNum]?.[p1Idx];
-            const p2Center = matchCenterY[prevRoundNum]?.[p2Idx];
-
-            let center;
       // Build HTML for round columns
       let html = '';
       rounds.forEach((rNum, rIdx) => {
@@ -989,12 +959,124 @@
 
         // Position Round 2+
         rounds.forEach((rNum, rIdx) => {
+          if (rIdx === 0) return;
+          const prevRoundNum = rounds[rIdx - 1];
+          const colEl = document.getElementById(`round-col-${rNum}`);
+          if (!colEl) return;
+          const cards = colEl.querySelectorAll('.match-card');
+          matchCenterY[rNum] = [];
 
-        const totalWidth = rounds.length * CARD_WIDTH + (rounds.length - 1) * HORIZONTAL_GAP + 64;
-        svgLayer.setAttribute('width', totalWidth);
-        svgLayer.setAttribute('height', maxOverallHeight + HEADER_OFFSET);
-        svgLayer.innerHTML = svgHtml;
-      }
+          cards.forEach((card, mIdx) => {
+            const p1Center = matchCenterY[prevRoundNum]?.[mIdx * 2];
+            const p2Center = matchCenterY[prevRoundNum]?.[mIdx * 2 + 1];
+
+            let center;
+            if (p1Center !== undefined && p2Center !== undefined) {
+              center = (p1Center + p2Center) / 2;
+            } else if (p1Center !== undefined) {
+              center = p1Center;
+            } else {
+              center = mIdx * 180 + 90;
+            }
+
+            const top = Math.max(0, center - card.offsetHeight / 2);
+            card.style.top = top + 'px';
+            matchCenterY[rNum].push(center);
+          });
+        });
+
+        // Compute total heights for columns
+        let maxOverallHeight = 0;
+        rounds.forEach(rNum => {
+          const colEl = document.getElementById(`round-col-${rNum}`);
+          if (colEl) {
+            const cards = colEl.querySelectorAll('.match-card');
+            let colMax = 0;
+            cards.forEach(c => {
+              const bottom = c.offsetTop + c.offsetHeight + 40;
+              if (bottom > colMax) colMax = bottom;
+            });
+            colEl.style.height = colMax + 'px';
+            if (colMax > maxOverallHeight) maxOverallHeight = colMax;
+          }
+        });
+
+        // Render SVG Connectors
+        if (svgLayer) {
+          const HEADER_OFFSET = 42; 
+          let svgHtml = '';
+
+          rounds.forEach((rNum, rIdx) => {
+            if (rIdx >= rounds.length - 1) return;
+
+            const nextRoundNum = rounds[rIdx + 1];
+            const currentMs = roundMap[rNum];
+            const nextMs = roundMap[nextRoundNum];
+
+            const parentColLeft = rIdx * (CARD_WIDTH + HORIZONTAL_GAP) + 32; 
+            const parentRightX = parentColLeft + CARD_WIDTH;
+            const nextColLeft = (rIdx + 1) * (CARD_WIDTH + HORIZONTAL_GAP) + 32;
+            const midX = (parentRightX + nextColLeft) / 2;
+
+            nextMs.forEach((destMatch, destIdx) => {
+              const p1Idx = destIdx * 2;
+              const p2Idx = destIdx * 2 + 1;
+              const destY = (matchCenterY[nextRoundNum]?.[destIdx] || 0) + HEADER_OFFSET;
+
+              let strokeColorP1 = 'rgba(255,255,255,0.18)';
+              let strokeColorP2 = 'rgba(255,255,255,0.18)';
+              let destStrokeColor = 'rgba(255,255,255,0.18)';
+              let strokeWidthP1 = '2';
+              let strokeWidthP2 = '2';
+
+              let yMin = destY;
+              let yMax = destY;
+
+              if (currentMs[p1Idx]) {
+                const p1Y = (matchCenterY[rNum]?.[p1Idx] || 0) + HEADER_OFFSET;
+                const p1Match = currentMs[p1Idx];
+                yMin = Math.min(yMin, p1Y);
+                yMax = Math.max(yMax, p1Y);
+
+                if (p1Match.winner && p1Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p1Match.winner.key)) {
+                  strokeColorP1 = '#2ecc71';
+                  strokeWidthP1 = '3';
+                  destStrokeColor = '#2ecc71';
+                }
+
+                svgHtml += `<path d="M ${parentRightX} ${p1Y} H ${midX}" fill="none" stroke="${strokeColorP1}" stroke-width="${strokeWidthP1}" stroke-linecap="round"/>`;
+              }
+
+              if (currentMs[p2Idx]) {
+                const p2Y = (matchCenterY[rNum]?.[p2Idx] || 0) + HEADER_OFFSET;
+                const p2Match = currentMs[p2Idx];
+                yMin = Math.min(yMin, p2Y);
+                yMax = Math.max(yMax, p2Y);
+
+                if (p2Match.winner && p2Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p2Match.winner.key)) {
+                  strokeColorP2 = '#2ecc71';
+                  strokeWidthP2 = '3';
+                  destStrokeColor = '#2ecc71';
+                }
+
+                svgHtml += `<path d="M ${parentRightX} ${p2Y} H ${midX}" fill="none" stroke="${strokeColorP2}" stroke-width="${strokeWidthP2}" stroke-linecap="round"/>`;
+              }
+
+              if (currentMs[p1Idx] && currentMs[p2Idx]) {
+                const joinerColor = (strokeColorP1 === '#2ecc71' || strokeColorP2 === '#2ecc71') ? '#2ecc71' : 'rgba(255,255,255,0.18)';
+                svgHtml += `<path d="M ${midX} ${yMin} V ${yMax}" fill="none" stroke="${joinerColor}" stroke-width="2" stroke-linecap="round"/>`;
+              }
+
+              svgHtml += `<path d="M ${midX} ${destY} H ${nextColLeft}" fill="none" stroke="${destStrokeColor}" stroke-width="${destStrokeColor === '#2ecc71' ? '3' : '2'}" stroke-linecap="round"/>`;
+            });
+          });
+
+          const totalWidth = rounds.length * CARD_WIDTH + (rounds.length - 1) * HORIZONTAL_GAP + 64;
+          svgLayer.setAttribute('width', totalWidth);
+          svgLayer.setAttribute('height', maxOverallHeight + HEADER_OFFSET);
+          svgLayer.innerHTML = svgHtml;
+        }
+      });
     }
 
     // ── Judges ────────────────────────────────────────────────

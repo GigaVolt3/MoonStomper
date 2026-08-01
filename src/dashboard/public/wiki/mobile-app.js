@@ -490,8 +490,8 @@ window.mobileUploadMedia = async function(e, fieldKey) {
     formData.append('file', file);
     try {
       var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData, credentials: 'include' });
-      var data = await res.json();
-      if (data.error) throw new Error(data.error);
+      var data = await res.json().catch(() => ({ error: 'Invalid response from server' }));
+      if (!data || data.error) throw new Error(data ? data.error : 'Upload failed');
       var fieldEl = document.querySelector('#editor-body [data-field="' + fieldKey + '"]');
       if (fieldEl) {
         fieldEl.value = data.url;
@@ -843,8 +843,8 @@ window.handleJsonMediaUpload = async function(e, blockId, parentId, index) {
   
   try {
     var res = await fetch('/api/wiki/media/upload', { method: 'POST', body: formData, credentials: 'include' });
-    var result = await res.json();
-    if (result.error) throw new Error(result.error);
+    var result = await res.json().catch(() => ({ error: 'Invalid response from server' }));
+    if (!result || result.error) throw new Error(result ? result.error : 'Upload failed');
     
     var editorData = getEditorJson();
     if (!editorData) throw new Error('JSON became invalid during upload');
