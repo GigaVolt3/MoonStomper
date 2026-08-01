@@ -229,7 +229,12 @@ const _apiPending = new Map();
 
 async function api(url, opts = {}) {
   const isGet = !opts.method || opts.method === 'GET';
-  const cacheKey = url + '|' + JSON.stringify(opts.headers || {});
+  let targetUrl = url;
+  if (isGet) {
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    targetUrl += `${sep}_t=${Date.now()}`;
+  }
+  const cacheKey = targetUrl + '|' + JSON.stringify(opts.headers || {});
   const cacheTtl = opts.cacheTtl || 5000;
 
   if (isGet && _apiCache.has(cacheKey)) {
@@ -249,8 +254,9 @@ async function api(url, opts = {}) {
     try {
       const isFormData = opts.body instanceof FormData;
       const defaultHeaders = isFormData ? {} : { 'Content-Type': 'application/json' };
-      const mergedHeaders = { ...defaultHeaders, ...(opts.headers || {}) };
-      const r = await fetch(url, { signal: controller.signal, ...opts, headers: mergedHeaders });
+      const cacheHeaders = { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' };
+      const mergedHeaders = { ...defaultHeaders, ...cacheHeaders, ...(opts.headers || {}) };
+      const r = await fetch(targetUrl, { signal: controller.signal, cache: 'no-store', ...opts, headers: mergedHeaders });
       clearTimeout(timer);
 
       // Guard against HTML payloads returned instead of JSON (server restarting / proxy error / auth redirect)

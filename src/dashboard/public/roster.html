@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="google" content="notranslate" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>Event Roster — MoonStomper</title>
   <meta name="description" content="View the event roster, registered participants, and sign-up slots for MoonStomper community events." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%23FBBF24%22><path d=%22M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z%22/></svg>" />
@@ -246,15 +249,27 @@
   }
 
   let data;
-  try {
-    const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/roster`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const contentType = (res.headers.get('content-type') || '').toLowerCase();
-    if (!contentType.includes('application/json')) throw new Error('Invalid content type');
-    data = await res.json();
-  } catch (err) {
-    root.innerHTML = `<div class="state-card"><div class="icon">⚠️</div><h2>Could Not Load Roster</h2><p>The event may no longer exist, or there was a server error.</p></div>`;
-    return;
+  let retries = 0;
+  while (!data && retries < 15) {
+    try {
+      const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/roster?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) throw new Error('Invalid content type');
+      data = await res.json();
+    } catch (err) {
+      retries++;
+      if (retries < 15) {
+        root.innerHTML = `<div class="state-card"><div class="icon">⚡</div><h2>Server Restarting...</h2><p>Connecting to tournament server (attempt ${retries}/15)...</p></div>`;
+        await new Promise(r => setTimeout(r, 2000));
+      } else {
+        root.innerHTML = `<div class="state-card"><div class="icon">⚠️</div><h2>Could Not Load Roster</h2><p>The event may no longer exist, or there was a server error.</p></div>`;
+        return;
+      }
+    }
   }
 
   const { event, participants = [], eventRoles = [] } = data;

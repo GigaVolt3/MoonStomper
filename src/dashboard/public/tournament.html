@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="google" content="notranslate">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>Tournament Bracket & Match History | MoonStomper</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -676,21 +679,39 @@
 
     // ── Fetch ─────────────────────────────────────────────────
     async function apiFetch(url, opts = {}) {
-      return fetch(url, { credentials: 'include', ...opts });
+      const isGet = !opts.method || opts.method.toUpperCase() === 'GET';
+      let targetUrl = url;
+      if (isGet) {
+        const sep = targetUrl.includes('?') ? '&' : '?';
+        targetUrl += `${sep}_t=${Date.now()}`;
+      }
+      const headers = {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+        ...(opts.headers || {})
+      };
+      return fetch(targetUrl, { credentials: 'include', cache: 'no-store', ...opts, headers });
     }
 
     async function parseJsonResponse(res) {
       try {
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
         const text = await res.text();
+
+        // Guard against HTML payloads returned instead of JSON (e.g. server restarting / Wispbyte reverse proxy offline)
+        if (contentType.includes('text/html') || text.trim().startsWith('<')) {
+          const textWithoutCode = text.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '');
+          const cleanMsg = textWithoutCode.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Web server is offline or restarting';
+          return { offline: true, error: cleanMsg };
+        }
+
         try {
           return JSON.parse(text);
         } catch {
-          const textWithoutCode = text.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '');
-          const cleanMsg = textWithoutCode.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || res.statusText || 'Invalid response';
-          return { error: `Server response error (${res.status}): ${cleanMsg}` };
+          return { offline: true, error: 'Invalid server response format' };
         }
       } catch {
-        return { error: 'Failed to read server response' };
+        return { offline: true, error: 'Failed to read server response' };
       }
     }
 
@@ -1392,18 +1413,49 @@
       return `${eventStatus}#${matchStr}#${judgeStr}#${participantStr}#${podiumStr}`;
     }
 
+    function showReconnectingBanner(msg = 'Web server is restarting... Reconnecting automatically...') {
+      let banner = document.getElementById('reconnecting-banner');
+      if (!banner) {
+        banner = document.createElement('div');
+        banner.id = 'reconnecting-banner';
+        banner.style.cssText = 'background: linear-gradient(90deg, #d35400, #e67e22); color: #fff; padding: 10px 16px; border-radius: 8px; margin-bottom: 16px; text-align: center; font-weight: 600; font-size: 0.9rem; box-shadow: 0 4px 12px rgba(230,126,34,0.3); display: flex; align-items: center; justify-content: center; gap: 8px; animation: pulse 2s infinite;';
+        const container = document.querySelector('.container');
+        if (container) container.prepend(banner);
+      }
+      banner.innerHTML = `<span>⚡</span> ${esc(msg)}`;
+    }
+
+    function hideReconnectingBanner() {
+      const banner = document.getElementById('reconnecting-banner');
+      if (banner) banner.remove();
+    }
+
     async function loadTournamentData(silent = false) {
       try {
         const res = await apiFetch(`/api/tournament/${eventId}`);
         const data = await parseJsonResponse(res);
 
-        if (!res.ok || data.error || !data.event) {
+        if (!res.ok || data.offline || data.error || !data.event) {
+          if (data.offline || (res.status >= 500 && res.status <= 504) || !res.ok) {
+            updateLiveIndicator('reconnecting');
+            showReconnectingBanner();
+            if (_isFirstLoad) {
+              const headerEl = document.getElementById('tourney-header');
+              if (headerEl && (!headerEl.innerHTML || headerEl.innerHTML.trim() === '')) {
+                headerEl.innerHTML = `<div style="color:var(--text-muted); padding:32px; text-align:center; font-weight:500;">⚡ Connecting to tournament server...</div>`;
+              }
+            }
+            return;
+          }
+          hideReconnectingBanner();
           if (silent || !_isFirstLoad) {
             updateLiveIndicator(false);
             return;
           }
           throw new Error(data.error || `HTTP ${res.status}: ${res.statusText || 'Failed to fetch tournament data'}`);
         }
+
+        hideReconnectingBanner();
 
         const newHash = fullDataFingerprint(data);
         const changed = newHash !== _lastMatchHash;
@@ -1488,6 +1540,11 @@
       if (status === 'completed') {
         el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#f1c40f;font-weight:700;">
              <span>🏁</span> Event Completed
+           </span>`;
+      } else if (status === 'reconnecting') {
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#e67e22;font-weight:600;">
+             <span style="width:7px;height:7px;border-radius:50%;background:#e67e22;animation:pulse 1s infinite;display:inline-block;"></span>
+             Reconnecting...
            </span>`;
       } else if (status === true) {
         el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#2ecc71;">
