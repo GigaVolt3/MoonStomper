@@ -148,24 +148,129 @@
       font-weight: 700;
     }
 
-    /* ── Bracket Tree ── */
-    .bracket-scroll {
-      overflow-x: auto;
-      padding-bottom: 12px;
+    /* ── Bracket Controls Toolbar ── */
+    .bracket-controls-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(18, 24, 36, 0.85);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      padding: 8px 14px;
+      margin-bottom: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
+      backdrop-filter: blur(8px);
+    }
+
+    .bracket-controls-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-bracket-ctrl {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: var(--text-color, #fff);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .btn-bracket-ctrl:hover {
+      background: rgba(255,255,255,0.14);
+      border-color: rgba(255,255,255,0.35);
+      transform: translateY(-1px);
+    }
+
+    .btn-bracket-ctrl:active {
+      transform: translateY(0);
+    }
+
+    .btn-zoom-val {
+      color: var(--accent-gold);
+      font-weight: 800;
+      font-size: 0.85rem;
+      min-width: 48px;
+      text-align: center;
+      display: inline-block;
+      user-select: none;
+    }
+
+    .pan-hint {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-style: italic;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* ── Viewport & Canvas ── */
+    .bracket-viewport {
+      width: 100%;
+      min-height: 520px;
+      max-height: 82vh;
+      overflow: auto;
+      position: relative;
+      background: rgba(10, 14, 23, 0.6);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      cursor: grab;
+      user-select: none;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.2) transparent;
+      box-sizing: border-box;
+    }
+
+    .bracket-viewport.panning {
+      cursor: grabbing !important;
+    }
+
+    .bracket-canvas {
+      position: relative;
+      min-width: max-content;
+      min-height: max-content;
+      transform-origin: 0 0;
+      transition: transform 0.1s cubic-bezier(0.1, 0.9, 0.2, 1);
+      padding: 24px 32px 48px 32px;
+      box-sizing: border-box;
+    }
+
+    .bracket-svg-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+      overflow: visible;
     }
 
     .bracket-outer {
+      position: relative;
+      z-index: 2;
       display: flex;
-      gap: 0;
+      gap: 90px;
       align-items: flex-start;
       min-width: max-content;
-      padding: 8px 0 24px;
     }
 
     .bracket-round {
       display: flex;
       flex-direction: column;
-      min-width: 280px;
+      width: 270px;
+      min-width: 270px;
+      position: relative;
     }
 
     .round-label {
@@ -177,7 +282,10 @@
       padding: 6px 14px;
       border-radius: 20px;
       text-align: center;
-      margin: 0 16px 18px;
+      margin: 0 0 20px 0;
+      position: sticky;
+      top: 0;
+      z-index: 5;
     }
 
     .round-label.final    { background: rgba(241,196,15,0.15); color: var(--accent-gold);   border: 1px solid rgba(241,196,15,0.4); }
@@ -186,36 +294,8 @@
     .round-label.regular  { background: rgba(255,255,255,0.07); color: var(--text-muted);   border: 1px solid var(--border-color); }
 
     .bracket-matches-col {
-      display: flex;
-      flex-direction: column;
-      gap: 0;
-      flex: 1;
-    }
-
-    /* Each match is wrapped so we can attach connector lines */
-    .match-wrapper {
-      display: flex;
-      align-items: center;
       position: relative;
-    }
-
-    /* Right-side connector line going out from this match to next */
-    .connector-right {
-      width: 32px;
-      flex-shrink: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      position: relative;
-    }
-
-    /* Vertical connector on the left side (incoming from prev round) */
-    .connector-left {
-      width: 32px;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
+      width: 100%;
     }
 
     .match-card {
@@ -223,10 +303,10 @@
       border: 1px solid var(--border-color);
       border-radius: 12px;
       overflow: hidden;
-      flex: 1;
-      min-width: 280px;
-      max-width: 350px;
-      transition: border-color 0.2s;
+      width: 100%;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+      box-sizing: border-box;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
 
     .match-card.completed {
@@ -526,9 +606,25 @@
           <button type="button" id="btn-end-tournament" class="btn-end" style="display:none;">🏁 End Tournament</button>
         </div>
       </div>
-      <div class="bracket-scroll">
-        <div id="matches-bracket">
-          <div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>
+      <div class="bracket-controls-bar" id="bracket-controls-bar" style="display:none;">
+        <div class="bracket-controls-left">
+          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-in" title="Zoom In">🔍 +</button>
+          <span class="btn-zoom-val" id="zoom-level-display">100%</span>
+          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-out" title="Zoom Out">🔍 -</button>
+          <button type="button" class="btn-bracket-ctrl" id="btn-fit-screen" title="Fit Bracket to Screen Viewport">📐 Fit View</button>
+          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-reset" title="Reset View (100%)">🔄 Reset</button>
+        </div>
+        <div class="bracket-controls-right">
+          <span class="pan-hint">💡 Drag canvas or scroll to pan around</span>
+        </div>
+      </div>
+
+      <div class="bracket-viewport" id="bracket-viewport">
+        <div class="bracket-canvas" id="bracket-canvas">
+          <svg class="bracket-svg-layer" id="bracket-svg-layer"></svg>
+          <div id="matches-bracket" class="bracket-outer">
+            <div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>
+          </div>
         </div>
       </div>
     </section>
@@ -646,13 +742,98 @@
       `).join('');
     }
 
-    // ── Bracket ───────────────────────────────────────────────
+    // ── Bracket & Pan/Zoom Engine ─────────────────────────────
+    let _zoomScale = 1.0;
+    let _isPanning = false;
+    let _panStartX = 0;
+    let _panStartY = 0;
+    let _panScrollLeft = 0;
+    let _panScrollTop = 0;
+
+    function applyZoom(scale) {
+      _zoomScale = Math.max(0.25, Math.min(2.5, scale));
+      const canvas = document.getElementById('bracket-canvas');
+      const display = document.getElementById('zoom-level-display');
+      if (canvas) canvas.style.transform = `scale(${_zoomScale})`;
+      if (display) display.textContent = `${Math.round(_zoomScale * 100)}%`;
+    }
+
+    function initPanZoomListeners() {
+      const viewport = document.getElementById('bracket-viewport');
+      const canvas = document.getElementById('bracket-canvas');
+      if (!viewport || viewport.dataset.panInitialized) return;
+      viewport.dataset.panInitialized = 'true';
+
+      // Zoom Controls
+      document.getElementById('btn-zoom-in')?.addEventListener('click', () => applyZoom(_zoomScale + 0.15));
+      document.getElementById('btn-zoom-out')?.addEventListener('click', () => applyZoom(_zoomScale - 0.15));
+      document.getElementById('btn-zoom-reset')?.addEventListener('click', () => applyZoom(1.0));
+
+      document.getElementById('btn-fit-screen')?.addEventListener('click', () => {
+        if (!canvas) return;
+        const vWidth = viewport.clientWidth - 48;
+        const vHeight = viewport.clientHeight - 48;
+        const cWidth = canvas.scrollWidth || 1000;
+        const cHeight = canvas.scrollHeight || 600;
+        const scaleX = vWidth / cWidth;
+        const scaleY = vHeight / cHeight;
+        const fitScale = Math.min(scaleX, scaleY, 1.0);
+        applyZoom(fitScale);
+        viewport.scrollLeft = 0;
+        viewport.scrollTop = 0;
+      });
+
+      // Mouse Drag-to-Pan
+      viewport.addEventListener('mousedown', (e) => {
+        if (e.target.closest('button, select, input, option')) return;
+        _isPanning = true;
+        viewport.classList.add('panning');
+        _panStartX = e.pageX - viewport.offsetLeft;
+        _panStartY = e.pageY - viewport.offsetTop;
+        _panScrollLeft = viewport.scrollLeft;
+        _panScrollTop = viewport.scrollTop;
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!_isPanning) return;
+        e.preventDefault();
+        const x = e.pageX - viewport.offsetLeft;
+        const y = e.pageY - viewport.offsetTop;
+        const walkX = (x - _panStartX);
+        const walkY = (y - _panStartY);
+        viewport.scrollLeft = _panScrollLeft - walkX;
+        viewport.scrollTop = _panScrollTop - walkY;
+      });
+
+      window.addEventListener('mouseup', () => {
+        _isPanning = false;
+        viewport.classList.remove('panning');
+      });
+
+      // Wheel Zoom with Ctrl/Meta key
+      viewport.addEventListener('wheel', (e) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          const delta = e.deltaY < 0 ? 0.1 : -0.1;
+          applyZoom(_zoomScale + delta);
+        }
+      }, { passive: false });
+    }
+
     function renderBracket(matches) {
       const container = document.getElementById('matches-bracket');
+      const controlsBar = document.getElementById('bracket-controls-bar');
+      const svgLayer = document.getElementById('bracket-svg-layer');
+
       if (!matches || matches.length === 0) {
-        container.innerHTML = '<div style="color:var(--text-muted); padding:12px;">No matches generated yet.</div>';
+        if (controlsBar) controlsBar.style.display = 'none';
+        if (svgLayer) svgLayer.innerHTML = '';
+        container.innerHTML = '<div style="color:var(--text-muted); padding:16px;">No matches generated yet.</div>';
         return;
       }
+
+      if (controlsBar) controlsBar.style.display = 'flex';
+      initPanZoomListeners();
 
       // Group by round
       const roundMap = {};
@@ -665,53 +846,100 @@
       const rounds = Object.keys(roundMap).map(Number).sort((a, b) => a - b);
       const maxRound = rounds[rounds.length - 1];
 
-      // Build bracket container
-      let html = '<div class="bracket-outer">';
+      const CARD_HEIGHT = 124; // px height per match card
+      const CARD_WIDTH = 270;
+      const ROUND1_GAP = 28;
+      const HORIZONTAL_GAP = 90; // gap between round columns
+
+      // Calculate Y-center positions for every match in every round
+      const matchCenterY = {};
+      const matchTopY = {};
 
       rounds.forEach((rNum, rIdx) => {
         const ms = roundMap[rNum];
+        matchCenterY[rNum] = [];
+        matchTopY[rNum] = [];
+
+        if (rIdx === 0) {
+          // Round 1 positions
+          ms.forEach((m, mIdx) => {
+            const top = mIdx * (CARD_HEIGHT + ROUND1_GAP);
+            const center = top + CARD_HEIGHT / 2;
+            matchTopY[rNum].push(top);
+            matchCenterY[rNum].push(center);
+          });
+        } else {
+          // Subsequent rounds: midpoint between feeder parent matches
+          const prevRoundNum = rounds[rIdx - 1];
+          ms.forEach((m, mIdx) => {
+            const p1Idx = mIdx * 2;
+            const p2Idx = mIdx * 2 + 1;
+            const p1Center = matchCenterY[prevRoundNum]?.[p1Idx];
+            const p2Center = matchCenterY[prevRoundNum]?.[p2Idx];
+
+            let center;
+            if (p1Center !== undefined && p2Center !== undefined) {
+              center = (p1Center + p2Center) / 2;
+            } else if (p1Center !== undefined) {
+              center = p1Center;
+            } else {
+              center = mIdx * (CARD_HEIGHT + ROUND1_GAP * Math.pow(2, rIdx)) + CARD_HEIGHT / 2;
+            }
+
+            const top = center - CARD_HEIGHT / 2;
+            matchTopY[rNum].push(top);
+            matchCenterY[rNum].push(center);
+          });
+        }
+      });
+
+      // Calculate total container height
+      let maxOverallHeight = 0;
+      rounds.forEach(rNum => {
+        const tops = matchTopY[rNum];
+        if (tops.length > 0) {
+          const lastTop = tops[tops.length - 1];
+          const colMax = lastTop + CARD_HEIGHT + 40;
+          if (colMax > maxOverallHeight) maxOverallHeight = colMax;
+        }
+      });
+
+      // Build HTML for round columns
+      let html = '';
+      rounds.forEach((rNum, rIdx) => {
+        const ms = roundMap[rNum];
         const labelInfo = getRoundLabel(rNum, maxRound, ms.length);
-        const isLast = rIdx === rounds.length - 1;
 
         html += `<div class="bracket-round">`;
         html += `<div class="round-label ${labelInfo.cls}">${labelInfo.text}</div>`;
-        html += `<div class="bracket-matches-col">`;
-
-        // Calculate spacing to vertically center matches between two parent matches
-        const prevCount = rIdx > 0 ? roundMap[rounds[rIdx - 1]].length : 0;
-        const CARD_HEIGHT = 112; // approximate px height of a match card
-        const GAP = 20;
+        html += `<div class="bracket-matches-col" style="height:${maxOverallHeight}px;">`;
 
         ms.forEach((m, mIdx) => {
+          const top = matchTopY[rNum][mIdx];
           const isDone = m.status === 'completed';
           const isCancelled = m.status === 'cancelled';
           const isBye = m.players ? m.players.some(p => p.isBye) : (m.player_ids || []).some(p => String(p).includes('BYE'));
+          const isFinalRound = rNum === maxRound;
 
           let statusText = isCancelled ? 'No Contest' : (isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress'));
-          let statusCls  = isCancelled ? 'loser-slot' : (isDone ? 'done' : (isBye ? 'bye' : 'progress'));
-          statusCls = isCancelled ? 'progress' : statusCls; // use warning-ish style
+          let statusCls  = isCancelled ? 'progress' : (isDone ? 'done' : (isBye ? 'bye' : 'progress'));
 
-          // Top spacing for bracket centering (each match in round R maps to 2 in round R-1)
-          const spacerPx = rIdx > 0 ? (mIdx === 0 ? (CARD_HEIGHT + GAP) / 2 : (CARD_HEIGHT + GAP)) : 0;
+          let cardExtraCls = isDone ? 'completed' : '';
+          if (isFinalRound && m.winner && isDone) cardExtraCls += ' final-winner';
 
-          html += `<div class="match-wrapper" style="flex-direction:column; margin-bottom:${GAP}px; margin-top:${mIdx === 0 && rIdx > 0 ? spacerPx : 0}px;">`;
-          html += `<div class="match-card ${isDone ? 'completed' : ''}">`;
-
-          // Card header
           html += `
-            <div class="match-card-header">
-              <span class="match-num-badge">Match #${m.match_number || (mIdx + 1)}</span>
-              <span class="status-badge ${statusCls}">${statusText}</span>
-            </div>
+            <div class="match-card ${cardExtraCls}" id="match-card-${rNum}-${mIdx}" style="position:absolute; top:${top}px; left:0;">
+              <div class="match-card-header">
+                <span class="match-num-badge">Match #${m.match_number || (mIdx + 1)}</span>
+                <span class="status-badge ${statusCls}">${statusText}</span>
+              </div>
+              <div class="match-players">
           `;
 
-          // Players — use structured m.players[] if available, fallback to raw player_ids
-          html += `<div class="match-players">`;
           const players = m.players || (m.player_ids || []).map(k => ({ key: k, label: k, isBye: String(k).includes('BYE') }));
           players.forEach((p, pidx) => {
             const isWinner  = m.winner && m.winner.key && p.key === m.winner.key;
             const isByeSlot = p.isBye;
-            const isCancelled = m.status === 'cancelled';
             const isLoser   = (isDone || isCancelled) && m.winner && !isWinner && !isByeSlot;
 
             let slotCls = '';
@@ -734,11 +962,10 @@
           });
           html += `</div>`; 
 
-          // Controls for match node
+          // Admin / Manager Controls
           const realPlayers = players.filter(p => !p.isBye);
           if (canManageTournament && realPlayers.length > 0) {
             if (!isDone && m.status !== 'cancelled' && !isBye) {
-              // Pending match controls
               const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
               html += `
                 <div class="declare-winner-row">
@@ -748,7 +975,6 @@
                 </div>
               `;
             } else if ((isDone || m.status === 'cancelled') && !isBye) {
-              // Completed / Cancelled match controls: Re-open match for rematch
               html += `
                 <div class="declare-winner-row" style="background:rgba(0,0,0,0.35); border-top:1px dashed var(--border-color); justify-content:center;">
                   <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(52, 152, 219, 0.2); color:#5dade2; border:1px solid rgba(52, 152, 219, 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">🔄 Re-open Match</button>
@@ -758,38 +984,89 @@
           }
 
           html += `</div>`; // .match-card
-          html += `</div>`; // .match-wrapper
         });
 
         html += `</div>`; // .bracket-matches-col
-
-        // Right-side connector column if not the last round
-        if (!isLast) {
-          html += `
-            <div style="display:flex; flex-direction:column; width:40px; flex-shrink:0; padding-top:${46 + (CARD_HEIGHT + GAP) / 2}px;">
-              ${ms.map((m, i) => `
-                <div style="
-                  height:${CARD_HEIGHT}px;
-                  margin-bottom:${i < ms.length - 1 ? GAP : 0}px;
-                  position:relative;
-                  display:flex;
-                  align-items:center;
-                ">
-                  <svg width="40" height="${CARD_HEIGHT}" xmlns="http://www.w3.org/2000/svg" style="overflow:visible; position:absolute; left:0; top:0;">
-                    <!-- Horizontal line right from match -->
-                    <line x1="0" y1="${CARD_HEIGHT/2}" x2="20" y2="${CARD_HEIGHT/2}" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-                  </svg>
-                </div>
-              `).join('')}
-            </div>
-          `;
-        }
-
         html += `</div>`; // .bracket-round
       });
 
-      html += '</div>'; // .bracket-outer
       container.innerHTML = html;
+
+      // Render SVG connector tree paths
+      if (svgLayer) {
+        const HEADER_OFFSET = 42; 
+        let svgHtml = '';
+
+        rounds.forEach((rNum, rIdx) => {
+          if (rIdx >= rounds.length - 1) return;
+
+          const nextRoundNum = rounds[rIdx + 1];
+          const currentMs = roundMap[rNum];
+          const nextMs = roundMap[nextRoundNum];
+
+          const parentColLeft = rIdx * (CARD_WIDTH + HORIZONTAL_GAP) + 32; 
+          const parentRightX = parentColLeft + CARD_WIDTH;
+          const nextColLeft = (rIdx + 1) * (CARD_WIDTH + HORIZONTAL_GAP) + 32;
+          const midX = (parentRightX + nextColLeft) / 2;
+
+          nextMs.forEach((destMatch, destIdx) => {
+            const p1Idx = destIdx * 2;
+            const p2Idx = destIdx * 2 + 1;
+            const destY = matchCenterY[nextRoundNum][destIdx] + HEADER_OFFSET;
+
+            let strokeColorP1 = 'rgba(255,255,255,0.18)';
+            let strokeColorP2 = 'rgba(255,255,255,0.18)';
+            let destStrokeColor = 'rgba(255,255,255,0.18)';
+            let strokeWidthP1 = '2';
+            let strokeWidthP2 = '2';
+
+            let yMin = destY;
+            let yMax = destY;
+
+            if (currentMs[p1Idx]) {
+              const p1Y = matchCenterY[rNum][p1Idx] + HEADER_OFFSET;
+              const p1Match = currentMs[p1Idx];
+              yMin = Math.min(yMin, p1Y);
+              yMax = Math.max(yMax, p1Y);
+
+              if (p1Match.winner && p1Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p1Match.winner.key)) {
+                strokeColorP1 = '#2ecc71';
+                strokeWidthP1 = '3';
+                destStrokeColor = '#2ecc71';
+              }
+
+              svgHtml += `<path d="M ${parentRightX} ${p1Y} H ${midX}" fill="none" stroke="${strokeColorP1}" stroke-width="${strokeWidthP1}" stroke-linecap="round"/>`;
+            }
+
+            if (currentMs[p2Idx]) {
+              const p2Y = matchCenterY[rNum][p2Idx] + HEADER_OFFSET;
+              const p2Match = currentMs[p2Idx];
+              yMin = Math.min(yMin, p2Y);
+              yMax = Math.max(yMax, p2Y);
+
+              if (p2Match.winner && p2Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p2Match.winner.key)) {
+                strokeColorP2 = '#2ecc71';
+                strokeWidthP2 = '3';
+                destStrokeColor = '#2ecc71';
+              }
+
+              svgHtml += `<path d="M ${parentRightX} ${p2Y} H ${midX}" fill="none" stroke="${strokeColorP2}" stroke-width="${strokeWidthP2}" stroke-linecap="round"/>`;
+            }
+
+            if (currentMs[p1Idx] && currentMs[p2Idx]) {
+              const joinerColor = (strokeColorP1 === '#2ecc71' || strokeColorP2 === '#2ecc71') ? '#2ecc71' : 'rgba(255,255,255,0.18)';
+              svgHtml += `<path d="M ${midX} ${yMin} V ${yMax}" fill="none" stroke="${joinerColor}" stroke-width="2" stroke-linecap="round"/>`;
+            }
+
+            svgHtml += `<path d="M ${midX} ${destY} H ${nextColLeft}" fill="none" stroke="${destStrokeColor}" stroke-width="${destStrokeColor === '#2ecc71' ? '3' : '2'}" stroke-linecap="round"/>`;
+          });
+        });
+
+        const totalWidth = rounds.length * CARD_WIDTH + (rounds.length - 1) * HORIZONTAL_GAP + 64;
+        svgLayer.setAttribute('width', totalWidth);
+        svgLayer.setAttribute('height', maxOverallHeight + HEADER_OFFSET);
+        svgLayer.innerHTML = svgHtml;
+      }
     }
 
     // ── Judges ────────────────────────────────────────────────
