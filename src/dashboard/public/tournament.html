@@ -1207,13 +1207,17 @@
         html += `<div class="bracket-matches-col" id="round-col-${rNum}" style="${isRound1 ? 'display:flex; flex-direction:column; gap:36px;' : 'position:relative; width:100%;'}">`;
 
         ms.forEach((m, mIdx) => {
-          const isDone = m.status === 'completed';
-          const isCancelled = m.status === 'cancelled';
-          const isBye = m.players ? m.players.some(p => p.isBye) : (m.player_ids || []).some(p => String(p).includes('BYE'));
-          const isFinalRound = rNum === maxRound;
-
+          let isCooldown = m.cooldown_until && m.cooldown_until > Date.now();
           let statusText = isCancelled ? 'No Contest' : (isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress'));
           let statusCls  = isCancelled ? 'progress' : (isDone ? 'done' : (isBye ? 'bye' : 'progress'));
+
+          if (isCooldown && !isDone && !isCancelled && !isBye) {
+            const remMs = m.cooldown_until - Date.now();
+            const remMin = Math.floor(remMs / 60000);
+            const remSec = Math.floor((remMs % 60000) / 1000);
+            statusText = `⏱️ Break (${remMin}:${String(remSec).padStart(2,'0')})`;
+            statusCls = 'progress';
+          }
 
           let cardExtraCls = isDone ? 'completed' : '';
           if (isFinalRound && m.winner && isDone) cardExtraCls += ' final-winner';
@@ -1261,9 +1265,10 @@
             if (!isDone && m.status !== 'cancelled' && !isBye) {
               const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
               html += `
-                <div class="declare-winner-row">
+                <div class="declare-winner-row" style="flex-wrap:wrap; gap:4px;">
                   <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
                   <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
+                  ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(241,196,15,0.15); color:#f39c12; border:1px solid rgba(241,196,15,0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">⏩ Skip Cooldown</button>` : ''}
                   <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(231,76,60,0.15); color:#e74c3c; border:1px solid rgba(231,76,60,0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
                 </div>
               `;
@@ -1829,6 +1834,24 @@
           loadTournamentData();
         } else {
           alert('❌ ' + (data.error || 'Failed to declare winner'));
+        }
+      }
+
+      // Skip Cooldown
+      if (e.target.classList.contains('btn-skip-cooldown')) {
+        const matchId = e.target.dataset.mid;
+        const res = await apiFetch(`/api/tournament/${eventId}/skip-cooldown`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matchId })
+        });
+        const data = await parseJsonResponse(res);
+        if (res.ok && data.success) {
+          showToast('⏩ Cooldown skipped for match!');
+          _lastMatchHash = '';
+          loadTournamentData();
+        } else {
+          alert('❌ ' + (data.error || 'Failed to skip cooldown'));
         }
       }
 

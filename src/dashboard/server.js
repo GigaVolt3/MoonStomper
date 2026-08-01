@@ -5482,16 +5482,29 @@ a:hover{background:#2ea043}
   app.post('/api/tournament/:eventId/declare-winner', optionalAuth, async (req, res) => {
     const _t0 = Date.now();
     try {
-      const { matchId, winnerId } = req.body || {};
+      const { matchId, winnerId, skipCooldown } = req.body || {};
       if (!matchId || !winnerId) return res.status(400).json({ error: 'matchId and winnerId required' });
 
-      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
+      const { getEvent, getTournamentJudges, getTournamentMatches } = await import('../database/eventsDb.js');
       const event = getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can declare match winners.' });
+      }
+
+      // Check for active match cooldown timer unless skipCooldown is set
+      const matches = getTournamentMatches(req.params.eventId);
+      const matchObj = matches.find(m => m.id === matchId);
+      if (matchObj && matchObj.cooldown_until && matchObj.cooldown_until > Date.now() && !skipCooldown) {
+        const remMs = matchObj.cooldown_until - Date.now();
+        const remMin = Math.floor(remMs / 60000);
+        const remSec = Math.floor((remMs % 60000) / 1000);
+        return res.status(400).json({
+          error: `⏱️ Match is in mandatory preparation cooldown (${remMin}m ${remSec}s remaining). Use 'Skip Cooldown' if both competitors are ready.`,
+          cooldown_until: matchObj.cooldown_until
+        });
       }
 
       const { setAndAdvanceMatchWinner } = await import('../services/eventSyncService.js');
@@ -5508,6 +5521,33 @@ a:hover{background:#2ea043}
     } catch (err) {
       console.error(`[Perf] declare-winner failed after ${Date.now() - _t0}ms:`, err.message);
       res.status(500).json({ error: 'Failed to declare winner' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/skip-cooldown', optionalAuth, async (req, res) => {
+    try {
+      const { matchId } = req.body || {};
+      if (!matchId) return res.status(400).json({ error: 'matchId required' });
+
+      const { getEvent, getTournamentJudges, updateMatchCooldown } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can skip cooldowns.' });
+      }
+
+      updateMatchCooldown(matchId, 0);
+
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error skipping cooldown:', err);
+      res.status(500).json({ error: 'Failed to skip cooldown' });
     }
   });
 

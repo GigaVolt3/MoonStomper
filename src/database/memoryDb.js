@@ -1119,6 +1119,7 @@ export function initializeMemorySchemas() {
     { table: "events", col: "updated_at", sql: "ALTER TABLE events ADD COLUMN updated_at INTEGER DEFAULT 0" },
     { table: "events", col: "max_lives", sql: "ALTER TABLE events ADD COLUMN max_lives INTEGER DEFAULT 1" },
     { table: "tournament_matches", col: "updated_at", sql: "ALTER TABLE tournament_matches ADD COLUMN updated_at INTEGER DEFAULT 0" },
+    { table: "tournament_matches", col: "cooldown_until", sql: "ALTER TABLE tournament_matches ADD COLUMN cooldown_until INTEGER DEFAULT 0" },
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
     { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },
@@ -1145,7 +1146,10 @@ export function initializeMemorySchemas() {
     localDb.exec(auditSql);
     rawDb.exec(auditSql);
 
-    // Direct schema migration on rawDb & localDb for 3v3 healer columns
+    // Direct schema migration on rawDb & localDb for 3v3 healer columns & cooldown_until
+    try { localDb.exec(`ALTER TABLE tournament_matches ADD COLUMN cooldown_until INTEGER DEFAULT 0`); } catch (_) {}
+    try { rawDb.exec(`ALTER TABLE tournament_matches ADD COLUMN cooldown_until INTEGER DEFAULT 0`); } catch (_) {}
+
     for (const colName of ['is_healer', 'role_confirmed', 'checked_in']) {
       const defVal = colName === 'checked_in' ? 1 : 0;
       try { localDb.exec(`ALTER TABLE event_participants ADD COLUMN ${colName} INTEGER DEFAULT ${defVal}`); } catch (_) {}

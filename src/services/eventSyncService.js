@@ -1422,8 +1422,14 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
   const format = event?.tournament_format || '1v1';
   const groupSize = format === '1v1v1' ? 3 : 2;
 
-  function spawnMatchGroup(groupPlayers, isLosersBracket = false) {
-    const realPlayers = groupPlayers.filter(p => p && p !== BYE);
+  const lastRoundMatches = allMatches.filter(m => (m.round || 1) === currentRound && m.status === 'completed');
+  const recentPlayers = new Set();
+  lastRoundMatches.forEach(m => {
+    (m.player_ids || []).forEach(p => { if (p && !String(p).includes('BYE')) recentPlayers.add(p); });
+  });
+
+  function spawnMatchGroup(groupPlayers, isLosersBracket = false, isGrandFinals = false, isReset = false) {
+    const realPlayers = groupPlayers.filter(p => p && !String(p).includes('BYE'));
     if (realPlayers.length === 1) {
       createTournamentMatch({
         id: `match_${eventId}_${nextRound}_${matchNum}`,
@@ -1434,9 +1440,20 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
         player_ids: [realPlayers[0], BYE],
         winner_id: realPlayers[0],
         status: 'completed',
-        declared_by: 'System (BYE)'
+        declared_by: 'System (BYE)',
+        cooldown_until: 0
       });
     } else {
+      const playedRecently = realPlayers.some(p => recentPlayers.has(p));
+      let cooldownDuration = 0;
+      if (playedRecently) {
+        if (isGrandFinals) cooldownDuration = 10 * 60 * 1000; // 10-minute pre-finals prep break
+        else if (isReset) cooldownDuration = 5 * 60 * 1000; // 5-minute bracket reset break
+        else cooldownDuration = 5 * 60 * 1000; // 5-minute back-to-back match cooldown
+      }
+
+      const cooldownUntil = cooldownDuration > 0 ? Date.now() + cooldownDuration : 0;
+
       createTournamentMatch({
         id: `match_${eventId}_${nextRound}_${matchNum}`,
         event_id: eventId,
@@ -1444,7 +1461,8 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
         round: nextRound,
         is_consolation: isLosersBracket ? 1 : 0,
         player_ids: groupPlayers,
-        status: 'pending'
+        status: 'pending',
+        cooldown_until: cooldownUntil
       });
     }
     matchNum++;
@@ -1558,7 +1576,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
   if (activePlayers.length <= groupSize) {
     console.log(`[Tournament] Finals reached. Transitioning active players [${activePlayers.join(', ')}] to GRAND_FINAL.`);
     const sortedActive = activePlayers.sort(() => 0.5 - Math.random());
-    spawnMatchGroup(sortedActive, false);
+    spawnMatchGroup(sortedActive, false, true, false);
 
     // Consolation / 3rd Place Match Life Persistence:
     const activeConsolation = allMatches.filter(m => m.is_consolation && (m.status === 'completed' || m.status === 'pending'));

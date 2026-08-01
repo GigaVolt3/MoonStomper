@@ -572,30 +572,57 @@ export function isTournamentJudge(eventId, userId) {
 
 export function createTournamentMatch(matchData) {
   const now = Date.now();
-  const stmt = db.prepare(`
-    INSERT INTO tournament_matches (id, event_id, match_number, round, player_ids_json, winner_id, status, declared_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      player_ids_json = excluded.player_ids_json,
-      winner_id = excluded.winner_id,
-      status = excluded.status,
-      declared_by = excluded.declared_by,
-      updated_at = excluded.updated_at
-    WHERE excluded.updated_at >= tournament_matches.updated_at
-  `);
-  stmt.run(
-    matchData.id,
-    matchData.event_id,
-    matchData.match_number,
-    matchData.round || 1,
-    JSON.stringify(matchData.player_ids || []),
-    matchData.winner_id || null,
-    matchData.status || 'pending',
-    matchData.declared_by || null,
-    now,
-    now
-  );
+  const cooldownUntil = matchData.cooldown_until || 0;
+  const doInsert = () => {
+    const stmt = db.prepare(`
+      INSERT INTO tournament_matches (id, event_id, match_number, round, player_ids_json, winner_id, status, declared_by, created_at, updated_at, cooldown_until)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        player_ids_json = excluded.player_ids_json,
+        winner_id = excluded.winner_id,
+        status = excluded.status,
+        declared_by = excluded.declared_by,
+        updated_at = excluded.updated_at,
+        cooldown_until = excluded.cooldown_until
+      WHERE excluded.updated_at >= tournament_matches.updated_at
+    `);
+    stmt.run(
+      matchData.id,
+      matchData.event_id,
+      matchData.match_number,
+      matchData.round || 1,
+      JSON.stringify(matchData.player_ids || []),
+      matchData.winner_id || null,
+      matchData.status || 'pending',
+      matchData.declared_by || null,
+      now,
+      now,
+      cooldownUntil
+    );
+  };
+
+  try {
+    doInsert();
+  } catch (err) {
+    if (err.message && (err.message.includes('has no column') || err.message.includes('no column named'))) {
+      try { db.exec("ALTER TABLE tournament_matches ADD COLUMN cooldown_until INTEGER DEFAULT 0;"); } catch (_) {}
+      doInsert();
+    } else {
+      throw err;
+    }
+  }
+
   triggerAsyncTursoSync();
+}
+
+export function updateMatchCooldown(matchId, cooldownUntil = 0) {
+  try {
+    const stmt = db.prepare(`UPDATE tournament_matches SET cooldown_until = ?, updated_at = ? WHERE id = ?`);
+    stmt.run(cooldownUntil, Date.now(), matchId);
+    triggerAsyncTursoSync();
+  } catch (err) {
+    console.error('❌ Failed to update match cooldown:', err);
+  }
 }
 
 export function getTournamentMatches(eventId) {
