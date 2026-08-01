@@ -1165,6 +1165,37 @@
           applyZoom(_zoomScale + delta);
         }
       }, { passive: false });
+    let _cooldownTickerInterval = null;
+
+    function startLiveCooldownTicking() {
+      if (_cooldownTickerInterval) clearInterval(_cooldownTickerInterval);
+
+      const updateTimers = () => {
+        const badges = document.querySelectorAll('.status-badge[data-cooldown-until]');
+        if (badges.length === 0) return;
+
+        const now = Date.now();
+        badges.forEach(badge => {
+          const cdUntil = parseInt(badge.dataset.cooldownUntil, 10);
+          if (isNaN(cdUntil)) return;
+
+          const remMs = cdUntil - now;
+          if (remMs > 0) {
+            const remMin = Math.floor(remMs / 60000);
+            const remSec = Math.floor((remMs % 60000) / 1000);
+            badge.textContent = `⏱️ Break (${remMin}:${String(remSec).padStart(2, '0')})`;
+          } else {
+            badge.removeAttribute('data-cooldown-until');
+            badge.textContent = 'In Progress';
+            // Force reload data to reflect expired cooldown
+            _lastMatchHash = '';
+            loadTournamentData(true);
+          }
+        });
+      };
+
+      updateTimers();
+      _cooldownTickerInterval = setInterval(updateTimers, 1000);
     }
 
     function renderBracket(matches) {
@@ -1229,11 +1260,13 @@
 
           const cardStyle = isRound1 ? 'position:relative;' : 'position:absolute; left:0; width:100%;';
 
+          const cdAttr = (isCooldown && !isDone && !isCancelled && !isBye) ? `data-cooldown-until="${m.cooldown_until}"` : '';
+
           html += `
             <div class="match-card ${cardExtraCls}" id="match-card-${rNum}-${mIdx}" style="${cardStyle}">
               <div class="match-card-header">
                 <span class="match-num-badge">Match #${m.match_number || (mIdx + 1)}</span>
-                <span class="status-badge ${statusCls}">${statusText}</span>
+                <span class="status-badge ${statusCls}" ${cdAttr}>${statusText}</span>
               </div>
               <div class="match-players">
           `;
@@ -1294,6 +1327,7 @@
       });
 
       container.innerHTML = html;
+      startLiveCooldownTicking();
 
       // Post-DOM Layout Pass: Measure real heights and align Round 2+
       requestAnimationFrame(() => {
