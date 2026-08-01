@@ -438,6 +438,7 @@ document.addEventListener('keydown', function(e) {
       s.fn();
       return;
     }
+  }
 });
 
 // ── Global Website Cache Version Auto-Buster ────────────────────────────────
