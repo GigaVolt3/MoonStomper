@@ -253,21 +253,12 @@ async function api(url, opts = {}) {
       const r = await fetch(url, { signal: controller.signal, ...opts, headers: mergedHeaders });
       clearTimeout(timer);
 
-      // Guard against HTML payloads returned instead of JSON (stale cache / missing route / auth redirect)
+      // Guard against HTML payloads returned instead of JSON (server restarting / proxy error / auth redirect)
       const contentType = (r.headers.get('content-type') || '').toLowerCase();
       if (contentType.includes('text/html')) {
-        console.warn(`[API Cache Mismatch]: Expected JSON from ${url}, but received HTML payload.`);
-        const autoReloadKey = 'auto_reloaded_for_stale_cache';
-        if (!sessionStorage.getItem(autoReloadKey)) {
-          sessionStorage.setItem(autoReloadKey, 'true');
-          console.warn('[API Cache Mismatch]: Refreshing page to resolve stale cache mismatch...');
-          window.location.reload();
-          return null;
-        }
-        toast('Server returned HTML instead of JSON. Please try refreshing.', 'error');
+        console.warn(`[API Response Warning]: Expected JSON from ${url}, but received HTML payload (server may be restarting).`);
         return null;
       }
-      sessionStorage.removeItem('auto_reloaded_for_stale_cache');
 
       if (r.status === 401) { window.location.href = '/auth/login'; return null; }
       if (r.status === 403) {
