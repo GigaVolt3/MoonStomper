@@ -899,7 +899,7 @@
 
   <!-- Tournament Ranking Rules & Tie-Breakers Modal -->
   <div class="modal-overlay" id="ranking-rules-modal" onclick="if(event.target===this) closeRankingRulesModal();" style="display:none;">
-    <div class="modal-card" style="max-width:700px; max-height:85vh; overflow-y:auto; border:1px solid rgba(255,255,255,0.15); box-shadow:0 16px 48px rgba(0,0,0,0.6);">
+    <div class="modal-card" style="max-width:740px; max-height:88vh; overflow-y:auto; border:1px solid rgba(255,255,255,0.15); box-shadow:0 16px 48px rgba(0,0,0,0.6);">
       <div class="modal-header" style="border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:12px;">
         <div class="modal-title" style="font-size:1.15rem; font-weight:700; display:flex; align-items:center; gap:8px;">
           <span>❓</span> Official Tournament &amp; Matchmaking Engine Rules
@@ -912,62 +912,72 @@
         </div>
 
         <!-- Section 1: Engine & Matchmaking Mechanics -->
-        <h4 style="color:#fff; margin-bottom:10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">
-          <span>⚙️</span> Matchmaking &amp; Bracket Principles:
-        </h4>
+        <h4 style="color:#fff; margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">⚙️ Matchmaking &amp; Bracket Principles</h4>
         <ul style="padding-left:18px; display:flex; flex-direction:column; gap:8px; margin-bottom:20px; font-size:0.88rem;">
-          <li>
-            <strong style="color:#3498db;">• Structural BYEs (Round 1 Only):</strong> Bracket padding BYEs are distributed in Round 1 ONLY to reach the nearest power of 2 ($N_{\text{bracket}} = 2^{\lceil \log_2 P \rceil}$). Zero structural BYEs exist after Round 1.
-          </li>
-          <li>
-            <strong style="color:#2ecc71;">• Fair Rest Rotation:</strong> Unavoidable remainder rests in loss buckets use fair rotation candidate sorting (`lastRestRound`, fewest total rests, most played matches). <em>REST status awards 0 wins and 0 losses.</em>
-          </li>
-          <li>
-            <strong style="color:#e67e22;">• Solo Leader Protection (<code>PROTECTED_WAIT</code>):</strong> An undefeated solo leader pauses in the Grand Final slot while lower loss buckets catch up, eliminating free BYEs and stat inflation.
-          </li>
-          <li>
-            <strong style="color:#9b59b6;">• Global Rematch Avoidance:</strong> A set-partition solver evaluates all pairings to guarantee <strong>0 repeat matches</strong> whenever mathematically possible.
-          </li>
-          <li>
-            <strong style="color:#a569bd;">• 3v3 Role-Aware Composition:</strong> 3v3 team generation optimizes the player pool for $1\text{H} + 2\text{N}$ healer-balanced teams. Matchmaking prioritizes <code>HNN vs HNN</code> and <code>NNN vs NNN</code> like-vs-like matches.
-          </li>
-          <li>
-            <strong style="color:#e74c3c;">• Universal Life Persistence:</strong> Competitors remain active until reaching <code>losses >= maxLives</code> across all rounds, Grand Finals, and Bronze consolation matches.
-          </li>
+          <li><strong style="color:#3498db;">• Structural BYEs (Round 1 Only):</strong> Bracket padding BYEs are distributed in Round 1 ONLY to reach the nearest power-of-2 field size. Zero structural BYEs exist after Round 1.</li>
+          <li><strong style="color:#2ecc71;">• Fair Rest Rotation:</strong> Unavoidable remainder rests in loss buckets use fair rotation candidate sorting (<code>lastRestRound</code>, fewest total rests, most played). REST awards 0 wins and 0 losses.</li>
+          <li><strong style="color:#e67e22;">• Solo Leader Protection (<code>PROTECTED_WAIT</code>):</strong> An undefeated solo leader pauses in the Grand Final slot while lower loss-buckets catch up — no free BYEs, no stat inflation.</li>
+          <li><strong style="color:#9b59b6;">• Global Rematch Avoidance:</strong> A backtracking set-partition solver evaluates all possible pairings to guarantee <strong>0 repeat matches</strong> whenever mathematically possible.</li>
+          <li><strong style="color:#a569bd;">• 3v3 Role-Aware Composition:</strong> Team generation optimises for 1H + 2N healer-balanced teams. Matchmaking prioritises <code>HNN vs HNN</code> and <code>NNN vs NNN</code> like-vs-like pairings.</li>
+          <li><strong style="color:#e74c3c;">• Universal Life Persistence:</strong> Competitors remain active until <code>losses &gt;= maxLives</code> — the life counter carries across all rounds, including Grand Final and Bracket Reset.</li>
         </ul>
 
-        <!-- Section 2: Ranking Hierarchy -->
-        <h4 style="color:#fff; margin-bottom:10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">
-          <span>📊</span> Ranking &amp; Tie-Breaker Priority Hierarchy:
-        </h4>
-        <ol style="padding-left:20px; display:flex; flex-direction:column; gap:10px; font-size:0.88rem;">
-          <li>
-            <strong style="color:#f1c40f;">1. Grand Finals Podium (1st &amp; 2nd Place)</strong><br>
-            The Champion (🥇 1st Place) and Runner-Up (🥈 2nd Place) are determined by the Grand Finals match series.
-          </li>
-          <li>
-            <strong style="color:#3498db;">2. Direct Head-to-Head (H2H) Match Result</strong><br>
-            If two competitors have equal standing and fought each other, the direct winner of their head-to-head battle takes priority.
-          </li>
-          <li>
-            <strong style="color:#2ecc71;">3. Total Match Wins (W)</strong><br>
-            Competitors with more match victories rank higher.
-          </li>
-          <li>
-            <strong style="color:#9b59b6;">4. Strength of Schedule (Buchholz System)</strong><br>
-            If tied on wins, the average win-rate % of all opponents faced is evaluated. Defeating or playing against stronger opponents earns higher ranking priority.
-          </li>
-          <li>
-            <strong style="color:#e67e22;">5. Furthest Round Reached</strong><br>
-            Competitors who advanced deeper into the bracket take higher priority.
-          </li>
-          <li>
-            <strong style="color:#e74c3c;">6. Fewest Losses (L)</strong><br>
-            Fewer losses breaks remaining ties among competitors with equal win records.
-          </li>
+        <!-- Section 2: Round Types -->
+        <h4 style="color:#fff; margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">🗂️ Round Types &amp; What They Mean</h4>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px; font-size:0.85rem;">
+          <div style="background:rgba(52,152,219,0.12); border:1px solid rgba(52,152,219,0.3); border-radius:8px; padding:10px 12px;">
+            <div style="color:#3498db; font-weight:700; margin-bottom:4px;">🏹 Winners Round (W-R)</div>
+            Both competitors are undefeated (0 losses). Loser drops to the Losers bracket and gains 1 life used.
+          </div>
+          <div style="background:rgba(231,76,60,0.12); border:1px solid rgba(231,76,60,0.3); border-radius:8px; padding:10px 12px;">
+            <div style="color:#e74c3c; font-weight:700; margin-bottom:4px;">💀 Losers Round (L-R)</div>
+            Both competitors have ≥1 loss. Loser is immediately eliminated (all lives used).
+          </div>
+          <div style="background:rgba(155,89,182,0.12); border:1px solid rgba(155,89,182,0.3); border-radius:8px; padding:10px 12px;">
+            <div style="color:#9b59b6; font-weight:700; margin-bottom:4px;">⚡ Mixed Round</div>
+            One competitor from Winners meets one from Losers. Loser is eliminated; winner advances.
+          </div>
+          <div style="background:rgba(46,204,113,0.12); border:1px solid rgba(46,204,113,0.3); border-radius:8px; padding:10px 12px;">
+            <div style="color:#2ecc71; font-weight:700; margin-bottom:4px;">⚔️ Semi / Quarter-Finals</div>
+            Named milestone rounds approaching the Grand Final based on remaining field size.
+          </div>
+          <div style="background:rgba(241,196,15,0.12); border:1px solid rgba(241,196,15,0.3); border-radius:8px; padding:10px 12px;">
+            <div style="color:#f1c40f; font-weight:700; margin-bottom:4px;">🏆 Grand Final</div>
+            Undefeated champion vs. Losers finalist. Winner wins unless the Losers player wins first — then a Bracket Reset is triggered.
+          </div>
+          <div style="background:rgba(231,76,60,0.12); border:1px solid rgba(231,76,60,0.3); border-radius:8px; padding:10px 12px;">
+            <div style="color:#e74c3c; font-weight:700; margin-bottom:4px;">🔁 Bracket Reset</div>
+            Triggered only if the Losers finalist wins Grand Final Game 1. Both players restart with equal footing. A mandatory rest break precedes this match.
+          </div>
+          <div style="background:rgba(241,196,15,0.18); border:1px solid rgba(241,196,15,0.4); border-radius:8px; padding:10px 12px; grid-column:1/-1;">
+            <div style="color:#f1c40f; font-weight:700; margin-bottom:4px;">🥉 3rd-Place Match (Placement Round)</div>
+            A dedicated post-championship match between the two highest-ranked eliminated competitors. Determines locked #3 and #4 placements. <strong>Does NOT consume tournament lives</strong> — result only affects final rank.
+          </div>
+        </div>
+
+        <!-- Section 3: Scheduling & Cooldowns -->
+        <h4 style="color:#fff; margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">⏱️ Scheduling Fairness &amp; Cooldown System</h4>
+        <ul style="padding-left:18px; display:flex; flex-direction:column; gap:8px; margin-bottom:20px; font-size:0.88rem;">
+          <li><strong style="color:#3498db;">• Back-to-Back Cooldown (5 min):</strong> If a competitor just played in the previous round and has no free recovery round, a mandatory 5-minute rest is applied before their next match. Other ready matches in that round continue normally.</li>
+          <li><strong style="color:#e67e22;">• Pre-Grand Final Break (10 min):</strong> A 10-minute preparation break is automatically applied before the Grand Final so both finalists enter fully rested.</li>
+          <li><strong style="color:#9b59b6;">• Bracket Reset Break (5 min):</strong> A 5-minute cooldown precedes the Reset match to maintain equal conditions.</li>
+          <li><strong style="color:#2ecc71;">• Host Override:</strong> Hosts and judges can skip any active cooldown early via the <strong>[ ⏩ Skip Cooldown ]</strong> button shown on the match card during a break.</li>
+        </ul>
+
+        <!-- Section 4: Ranking Hierarchy -->
+        <h4 style="color:#fff; margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">📊 Ranking &amp; Tie-Breaker Priority (Highest → Lowest)</h4>
+        <ol style="padding-left:20px; display:flex; flex-direction:column; gap:9px; font-size:0.88rem; margin-bottom:24px;">
+          <li><strong style="color:#f1c40f;">Locked Final Placement</strong> — Placements written by the Placement Phase (Bronze Match) or Grand Finals podium are absolute and override all tiebreakers.</li>
+          <li><strong style="color:#f1c40f;">Grand Finals Podium (1st &amp; 2nd)</strong> — 🥇 Champion and 🥈 Runner-Up determined exclusively by the Grand Finals series.</li>
+          <li><strong style="color:#3498db;">Direct Head-to-Head (H2H)</strong> — If two tied competitors faced each other directly, their match result settles the tie.</li>
+          <li><strong style="color:#2ecc71;">Furthest Round Reached</strong> — The competitor who advanced deeper into the bracket ranks higher. <em>Takes strict precedence over win rate and SOS.</em></li>
+          <li><strong style="color:#9b59b6;">Total Match Wins (W)</strong> — More victories break ties among competitors who reached the same round.</li>
+          <li><strong style="color:#e74c3c;">Fewest Losses (L)</strong> — Fewer losses among equal win records.</li>
+          <li><strong style="color:#e67e22;">Strength of Schedule (Buchholz)</strong> — Average win-rate % of all opponents faced. Beating stronger opponents earns priority.</li>
+          <li><strong style="color:#95a5a6;">Latest Match Number (Last Loss)</strong> — Among perfectly tied competitors, the one eliminated latest (highest match number) ranks higher.</li>
         </ol>
 
-        <div style="text-align:right; margin-top:24px; border-top:1px solid rgba(255,255,255,0.1); padding-top:14px;">
+        <div style="text-align:right; border-top:1px solid rgba(255,255,255,0.1); padding-top:14px;">
           <button type="button" class="btn-history" onclick="closeRankingRulesModal();" style="padding:9px 24px; font-size:0.9rem; font-weight:700;">Got It!</button>
         </div>
       </div>
@@ -984,16 +994,46 @@
       return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
-    function getRoundLabel(rNum, maxRound, matchCount) {
+    function getRoundLabel(rNum, maxRound, matchCount, roundMatches) {
+      const hasPlacement = roundMatches && roundMatches.some(m => m.is_placement_match === 1);
+      const hasGrandFinal = roundMatches && roundMatches.some(m => !m.is_consolation && !m.is_placement_match);
+      const allLosers = roundMatches && roundMatches.every(m => m.is_consolation === 1);
+      const isReset = rNum === maxRound && matchCount === 1 && roundMatches && roundMatches.some(m => !m.is_consolation && !m.is_placement_match);
+
+      if (hasPlacement && hasGrandFinal) {
+        return { text: `Round ${rNum} • 🏆 Grand Final &amp; 🥉 Placement`, cls: 'final' };
+      }
+      if (hasPlacement && !hasGrandFinal) {
+        return { text: `Round ${rNum} • 🥉 Placement Round`, cls: 'semi' };
+      }
+
       if (maxRound === 1) {
         if (matchCount === 1) return { text: `Round ${rNum} • 🏆 Championship Final`, cls: 'final' };
         if (matchCount === 2) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
         return { text: `Round ${rNum}`, cls: 'regular' };
       }
-      if (rNum === maxRound) return { text: `Round ${rNum} • 🏆 Championship Final`, cls: 'final' };
-      if (rNum === maxRound - 1 && matchCount <= 4) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
+      if (rNum === maxRound) return { text: `Round ${rNum} • 🔁 Bracket Reset`, cls: 'final' };
+      if (rNum === maxRound - 1) {
+        if (matchCount === 1) return { text: `Round ${rNum} • 🏆 Grand Final`, cls: 'final' };
+        if (matchCount <= 4) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
+      }
       if (rNum === maxRound - 2 && matchCount <= 8) return { text: `Round ${rNum} • 🔥 Quarter-Finals`, cls: 'quarter' };
+      if (allLosers) return { text: `Round ${rNum} • 💀 Losers Bracket`, cls: 'regular' };
       return { text: `Round ${rNum}`, cls: 'regular' };
+    }
+
+    function getMatchTypeTag(m, rNum, maxRound) {
+      if (m.is_placement_match === 1) return { tag: '🥉 3rd-Place', color: '#f1c40f' };
+      if (m.is_consolation === 1) {
+        if (rNum === maxRound - 1 || rNum === maxRound) return { tag: '💀 Losers Final', color: '#e74c3c' };
+        return { tag: '💀 Losers Bracket', color: '#e74c3c' };
+      }
+      const isBye = (m.player_ids || []).some(p => String(p).includes('BYE'));
+      if (isBye) return { tag: '⏭️ BYE Round', color: '#7f8c8d' };
+      if (rNum === maxRound) return { tag: '🔁 Bracket Reset', color: '#e74c3c' };
+      if (rNum === maxRound - 1) return { tag: '🏆 Grand Final', color: '#f1c40f' };
+      if (rNum === maxRound - 2) return { tag: '🏹 Winners Semi', color: '#3498db' };
+      return { tag: '🏹 Winners Bracket', color: '#3498db' };
     }
 
     // ── Fetch ─────────────────────────────────────────────────
@@ -1230,7 +1270,7 @@
       let html = '';
       rounds.forEach((rNum, rIdx) => {
         const ms = roundMap[rNum];
-        const labelInfo = getRoundLabel(rNum, maxRound, ms.length);
+        const labelInfo = getRoundLabel(rNum, maxRound, ms.length, ms);
         const isRound1 = rIdx === 0;
 
         html += `<div class="bracket-round">`;
@@ -1261,14 +1301,19 @@
           const cardStyle = isRound1 ? 'position:relative;' : 'position:absolute; left:0; width:100%;';
 
           const cdAttr = (isCooldown && !isDone && !isCancelled && !isBye) ? `data-cooldown-until="${m.cooldown_until}"` : '';
-          const isPlacement = m.is_placement_match === 1 || (m.is_consolation === 1 && rNum === maxRound);
+          const isPlacement = m.is_placement_match === 1;
+          const typeTag = getMatchTypeTag(m, rNum, maxRound);
           const matchTitleText = isPlacement ? '🥉 3rd-Place Match' : `Match #${m.match_number || (mIdx + 1)}`;
           const badgeStyle = isPlacement ? 'background:rgba(241,196,15,0.2); color:#f1c40f; border:1px solid rgba(241,196,15,0.4);' : '';
+          const typeTagHtml = `<span style="font-size:0.7rem; color:${typeTag.color}; background:${typeTag.color}18; border:1px solid ${typeTag.color}40; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
 
           html += `
             <div class="match-card ${cardExtraCls}" id="match-card-${rNum}-${mIdx}" style="${cardStyle}">
               <div class="match-card-header">
-                <span class="match-num-badge" style="${badgeStyle}">${matchTitleText}</span>
+                <div style="display:flex; flex-direction:column; gap:2px;">
+                  <span class="match-num-badge" style="${badgeStyle}">${matchTitleText}</span>
+                  ${typeTagHtml}
+                </div>
                 <span class="status-badge ${statusCls}" ${cdAttr}>${statusText}</span>
               </div>
               <div class="match-players">
@@ -2474,10 +2519,12 @@
           const outcomeBadge = m.isWin
             ? `<span style="color:#2ecc71; font-weight:bold;">🏆 WIN</span>`
             : `<span style="color:#e74c3c; font-weight:bold;">❌ LOSS</span>`;
+          const rTypeTag = getMatchTypeTag(m, m.round || 1, 99);
+          const rTypeHtml = `<span style="font-size:0.72rem; color:${rTypeTag.color};">${rTypeTag.tag}</span>`;
           html += `
             <tr>
               <td><strong>Match #${m.matchNum || '?'}</strong></td>
-              <td>Round ${m.round}</td>
+              <td>Round ${m.round || '?'}<br>${rTypeHtml}</td>
               <td><strong>${esc(m.opponentLabel)}</strong></td>
               <td style="text-align:center;">${outcomeBadge}</td>
               <td><span style="color:var(--text-muted); font-size:0.8rem;">${esc(m.status)}</span></td>
