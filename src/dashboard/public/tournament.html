@@ -841,7 +841,7 @@
     document.getElementById('btn-restart-matches-web').addEventListener('click', async () => {
       const availableRounds = _availableRoundsList || [1];
       let optionsText = 'Select what u want to restart:\n\n';
-      optionsText += '1: Whole Tournament (Reset All Rounds & Shuffles)\n';
+      optionsText += '1: Whole Tournament (Wipe All Matches & Return to Blank Phase)\n';
       availableRounds.forEach(r => {
         optionsText += `${r + 1}: Round ${r}\n`;
       });
@@ -850,10 +850,11 @@
       if (!input) return;
 
       let targetRound = 'all';
-      if (input.trim() === '1') {
+      const val = input.trim();
+      if (val === '1') {
         targetRound = 'all';
       } else {
-        const selectedIdx = parseInt(input.trim(), 10) - 2;
+        const selectedIdx = parseInt(val, 10) - 2;
         if (selectedIdx >= 0 && selectedIdx < availableRounds.length) {
           targetRound = availableRounds[selectedIdx];
         } else {
@@ -861,7 +862,10 @@
         }
       }
 
-      if (!confirm(`Are u sure u want to restart ${targetRound === 'all' ? 'the Whole Tournament' : 'Round ' + targetRound}? This will reset match progress for selected rounds.`)) return;
+      const confirmMsg = targetRound === 'all'
+        ? 'Are u sure u want to reset the Whole Tournament? This will wipe all matches and return to the pre-generation phase.'
+        : `Are u sure u want to restart Round ${targetRound}? This will reset match progress from Round ${targetRound} onwards.`;
+      if (!confirm(confirmMsg)) return;
 
       const res = await apiFetch(`/api/tournament/${eventId}/restart`, {
         method: 'POST',

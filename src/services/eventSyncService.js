@@ -1310,7 +1310,14 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
   const event = getEvent(eventId);
   if (!event) return { success: false, error: 'Event not found' };
 
-  if (roundTarget === 'all' || roundTarget === 1 || roundTarget === '1') {
+  if (roundTarget === 'all' || roundTarget === 'clear' || roundTarget === 'blank') {
+    clearTournamentMatches(eventId);
+    updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
+  }
+
+  if (roundTarget === 1 || roundTarget === '1') {
     updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
     return await generateInitialTournamentMatches(client, eventId, { force: true });
   }
