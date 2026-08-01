@@ -1862,60 +1862,107 @@
         return;
       }
 
-      function getPlayerRawKey(p) {
-        if (!p) return null;
-        if (typeof p === 'string') return p;
-        if (typeof p === 'object') {
-          return p.user_id || p.raw_key || p.key || p.username || p.game_username || p.discord_tag || p.id || JSON.stringify(p);
+      function parseKeyParts(raw) {
+        if (!raw) return { userId: '', username: '', ign: '', rawStr: '' };
+        if (typeof raw === 'object') {
+          return {
+            userId: String(raw.user_id || raw.userId || ''),
+            username: String(raw.username || raw.discordName || ''),
+            ign: String(raw.ign || raw.game_username || ''),
+            rawStr: String(raw.display || raw.label || raw.raw_key || raw.key || '')
+          };
         }
-        return String(p);
+        const str = String(raw).trim();
+        if (str.includes('§')) {
+          const parts = str.split('§');
+          return { userId: parts[0] || '', username: parts[1] || '', ign: parts[2] || '', rawStr: str };
+        }
+        if (/^\d{17,20}$/.test(str)) {
+          return { userId: str, username: '', ign: '', rawStr: str };
+        }
+        return { userId: '', username: str, ign: str, rawStr: str };
       }
 
-      function getPlayerDisplay(p) {
+      function getCleanDisplay(p) {
         if (!p) return 'Unknown Player';
-        if (typeof p === 'string') return p;
         if (typeof p === 'object') {
-          return p.display || p.label || p.game_username || p.username || p.discord_tag || p.user_id || 'Player';
+          if (p.display) return p.display;
+          if (p.label) return p.label;
+          const ign = p.ign || p.game_username;
+          const uname = p.username || p.discordName;
+          if (ign && uname && ign !== uname) return `${ign} (${uname})`;
+          return ign || uname || 'Player';
         }
-        return String(p);
+        const parts = parseKeyParts(p);
+        if (parts.ign && parts.username && parts.ign !== parts.username) return `${parts.ign} (${parts.username})`;
+        return parts.ign || parts.username || parts.rawStr || String(p);
       }
 
       const playerMap = {};
-      for (const p of (participants || [])) {
-        const rawKey = getPlayerRawKey(p);
-        if (!rawKey || rawKey === '[object Object]') continue;
-        const label = getPlayerDisplay(p);
-        playerMap[rawKey] = {
-          rawKey,
-          label,
-          wins: 0,
-          losses: 0,
-          totalMatches: 0,
-          furthestRound: 0,
-          lastLossMatchNum: 0,
-          h2h: {},
-          opponentsList: [],
-          opponents: []
-        };
-      }
 
-      function findOrCreatePlayer(pKey, pLabel) {
-        if (!pKey || String(pKey).includes('BYE')) return null;
-        const rawKeyStr = (typeof pKey === 'object') ? getPlayerRawKey(pKey) : String(pKey);
-        const labelStr = (typeof pLabel === 'object') ? getPlayerDisplay(pLabel) : (pLabel ? String(pLabel) : rawKeyStr);
-
-        if (playerMap[rawKeyStr]) return playerMap[rawKeyStr];
+      function findExistingPlayer(targetKey, targetLabel) {
+        const parts = parseKeyParts(targetKey);
+        const targetLblStr = getCleanDisplay(targetLabel || targetKey).toLowerCase();
 
         for (const existingKey of Object.keys(playerMap)) {
-          const item = playerMap[existingKey];
-          if (existingKey.toLowerCase() === rawKeyStr.toLowerCase() || item.label.toLowerCase() === labelStr.toLowerCase()) {
-            return item;
-          }
-        }
+          const p = playerMap[existingKey];
+          const pParts = parseKeyParts(p.rawKey);
 
-        playerMap[rawKeyStr] = {
-          rawKey: rawKeyStr,
-          label: labelStr,
+          if (parts.userId && pParts.userId && parts.userId === pParts.userId) return p;
+          if (existingKey.toLowerCase() === String(targetKey).toLowerCase()) return p;
+
+          const targetUser = (parts.username || targetLblStr).toLowerCase();
+          const targetIgn = (parts.ign || targetLblStr).toLowerCase();
+
+          const pUser = (pParts.username || p.label).toLowerCase();
+          const pIgn = (pParts.ign || p.label).toLowerCase();
+
+          if (targetUser && (pUser.includes(targetUser) || targetUser.includes(pUser))) return p;
+          if (targetIgn && (pIgn.includes(targetIgn) || targetIgn.includes(pIgn))) return p;
+          if (p.label.toLowerCase().includes(targetLblStr) || targetLblStr.includes(p.label.toLowerCase())) return p;
+        }
+        return null;
+      }
+
+      for (const p of (participants || [])) {
+        const parts = parseKeyParts(p);
+        const key = parts.userId || parts.username || parts.rawStr || getCleanDisplay(p);
+        if (!key || key === '[object Object]') continue;
+
+        const label = getCleanDisplay(p);
+        const existing = findExistingPlayer(key, label);
+        if (!existing) {
+          playerMap[key] = {
+            rawKey: key,
+            label,
+            parts,
+            wins: 0,
+            losses: 0,
+            totalMatches: 0,
+            furthestRound: 0,
+            lastLossMatchNum: 0,
+            h2h: {},
+            opponentsList: [],
+            opponents: []
+          };
+        } else {
+          if (label.length > existing.label.length) existing.label = label;
+        }
+      }
+
+      function getOrCreatePlayer(pKey, pLabel) {
+        if (!pKey || String(pKey).includes('BYE')) return null;
+        const existing = findExistingPlayer(pKey, pLabel);
+        if (existing) return existing;
+
+        const parts = parseKeyParts(pKey);
+        const key = parts.userId || parts.username || parts.rawStr || String(pKey);
+        const label = getCleanDisplay(pLabel || pKey);
+
+        playerMap[key] = {
+          rawKey: key,
+          label,
+          parts,
           wins: 0,
           losses: 0,
           totalMatches: 0,
@@ -1925,12 +1972,12 @@
           opponentsList: [],
           opponents: []
         };
-        return playerMap[rawKeyStr];
+        return playerMap[key];
       }
 
       for (const m of (matches || [])) {
-        const obj1 = findOrCreatePlayer(m.players?.[0]?.rawKey || m.player_ids?.[0], m.players?.[0]?.label);
-        const obj2 = findOrCreatePlayer(m.players?.[1]?.rawKey || m.player_ids?.[1], m.players?.[1]?.label);
+        const obj1 = getOrCreatePlayer(m.players?.[0] || m.player_ids?.[0], m.players?.[0]?.label);
+        const obj2 = getOrCreatePlayer(m.players?.[1] || m.player_ids?.[1], m.players?.[1]?.label);
 
         const mRound = m.round || 1;
         const mNum = m.match_number || 0;
@@ -1939,8 +1986,13 @@
         if (obj2) obj2.furthestRound = Math.max(obj2.furthestRound, mRound);
 
         if (m.status === 'completed' && m.winner_id) {
-          const winnerKeyStr = String(m.winner_id);
-          const isP1Winner = (winnerKeyStr === String(m.players?.[0]?.rawKey || m.player_ids?.[0]) || (m.winner?.label && obj1 && m.winner.label === obj1.label));
+          const winnerStr = String(m.winner_id);
+          const isP1Winner = (obj1 && (
+            winnerStr === obj1.rawKey ||
+            winnerStr === obj1.parts.userId ||
+            winnerStr.includes(obj1.parts.username) ||
+            (m.winner?.label && obj1.label.includes(m.winner.label))
+          ));
 
           if (obj1) {
             obj1.totalMatches++;
@@ -1987,7 +2039,6 @@
         }
       }
 
-      // Calculate Strength of Schedule (Buchholz / Opponent Win-Rate %)
       for (const p of Object.values(playerMap)) {
         if (p.opponentsList.length > 0) {
           const sumRates = p.opponentsList.reduce((sum, opp) => sum + (opp.totalMatches > 0 ? (opp.wins / opp.totalMatches) : 0), 0);
@@ -2003,32 +2054,28 @@
       const p1st = podium['1st'];
       const p2nd = podium['2nd'];
 
-      playersList.sort((a, b) => {
-        // Priority 1: Grand Finals Champions (1st & 2nd)
-        if (p1st && a.label === p1st) return -1;
-        if (p1st && b.label === p1st) return 1;
-        if (p2nd && a.label === p2nd) return -1;
-        if (p2nd && b.label === p2nd) return 1;
+      function isPodiumMatch(pLabel, podName) {
+        if (!podName || !pLabel) return false;
+        const a = pLabel.toLowerCase();
+        const b = String(podName).toLowerCase();
+        return a === b || a.includes(b) || b.includes(a);
+      }
 
-        // Priority 2: Direct Head-to-Head (H2H) Result
+      playersList.sort((a, b) => {
+        if (p1st && isPodiumMatch(a.label, p1st)) return -1;
+        if (p1st && isPodiumMatch(b.label, p1st)) return 1;
+        if (p2nd && isPodiumMatch(a.label, p2nd)) return -1;
+        if (p2nd && isPodiumMatch(b.label, p2nd)) return 1;
+
         if (a.h2h && a.h2h[b.rawKey] !== undefined) {
           if (a.h2h[b.rawKey] === 1) return -1;
           if (a.h2h[b.rawKey] === -1) return 1;
         }
 
-        // Priority 3: Total Wins (W)
         if (b.wins !== a.wins) return b.wins - a.wins;
-
-        // Priority 4: Strength of Schedule (Buchholz / Opponent Win-Rate %)
         if (Math.abs(b.sos - a.sos) > 1e-9) return b.sos - a.sos;
-
-        // Priority 5: Furthest Round Reached
         if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
-
-        // Priority 6: Fewest Losses (L)
         if (a.losses !== b.losses) return a.losses - b.losses;
-
-        // Priority 7: Elimination Match Recency
         return b.lastLossMatchNum - a.lastLossMatchNum;
       });
 
@@ -2042,9 +2089,9 @@
         else if (rank === 3) { rankBadgeCls = 'rank-3'; rankIcon = '🥉'; }
 
         let statusHtml = `<span class="status-pill active">⚔️ Active</span>`;
-        if (p1st && p.label === p1st) {
+        if (p1st && isPodiumMatch(p.label, p1st)) {
           statusHtml = `<span class="status-pill champ">🥇 Champion</span>`;
-        } else if (p2nd && p.label === p2nd) {
+        } else if (p2nd && isPodiumMatch(p.label, p2nd)) {
           statusHtml = `<span class="status-pill runner">🥈 Runner-Up</span>`;
         } else if (rank === 3) {
           statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
