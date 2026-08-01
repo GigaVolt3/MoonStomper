@@ -444,16 +444,29 @@ document.addEventListener('keydown', function(e) {
 // ── Global Website Cache Version Auto-Buster ────────────────────────────────
 async function checkGlobalWebCacheVersion() {
   try {
-    const data = await api('/api/system/version');
-    if (data && data.version) {
+    const res = await fetch('/api/system/version', { headers: { 'Accept': 'application/json' } });
+    if (!res.ok) return;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) return;
+
+    const data = await res.json();
+    if (data && data.version && (typeof data.version === 'number' || typeof data.version === 'string')) {
+      const serverVer = String(data.version);
+      if (!serverVer || serverVer === 'undefined' || serverVer === 'null') return;
+
       const localVer = localStorage.getItem('app_cache_version');
-      if (localVer && String(localVer) !== String(data.version)) {
-        localStorage.setItem('app_cache_version', String(data.version));
-        console.log(`🚀 New website version detected (${data.version})! Hard-reloading fresh site code...`);
+      if (!localVer) {
+        localStorage.setItem('app_cache_version', serverVer);
+        return;
+      }
+
+      if (localVer !== 'undefined' && localVer !== 'null' && localVer !== serverVer) {
+        localStorage.setItem('app_cache_version', serverVer);
+        console.log(`🚀 New website version detected (${serverVer})! Reloading fresh site code...`);
         location.reload(true);
         return;
       }
-      localStorage.setItem('app_cache_version', String(data.version));
+      localStorage.setItem('app_cache_version', serverVer);
     }
   } catch (_) {}
 }
