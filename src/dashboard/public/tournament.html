@@ -577,6 +577,20 @@
       return fetch(url, { credentials: 'include', ...opts });
     }
 
+    async function parseJsonResponse(res) {
+      try {
+        const text = await res.text();
+        try {
+          return JSON.parse(text);
+        } catch {
+          const cleanMsg = text.replace(/<[^>]*>/g, '').trim().slice(0, 150) || res.statusText || 'Invalid response';
+          return { error: `Server response error (${res.status}): ${cleanMsg}` };
+        }
+      } catch {
+        return { error: 'Failed to read server response' };
+      }
+    }
+
     // ── Load ─────────────────────────────────────────────────
     async function loadTournamentData() {
       try {
@@ -829,7 +843,7 @@
     // ── Generate & Restart Listeners ─────────────────────────
     document.getElementById('btn-generate-matches-web').addEventListener('click', async () => {
       const res = await apiFetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST' });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
         loadTournamentData();
@@ -872,7 +886,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetRound })
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
         loadTournamentData();
@@ -892,7 +906,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetUserId })
       });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
         loadTournamentData();
@@ -910,7 +924,7 @@
         const jId = e.target.dataset.jid;
         if (!confirm('Remove this judge from the tournament?')) return;
         const res = await apiFetch(`/api/tournament/${eventId}/judges/${jId}`, { method: 'DELETE' });
-        const data = await res.json();
+        const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
           loadTournamentData();
@@ -931,7 +945,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matchId, winnerId })
         });
-        const data = await res.json();
+        const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
           loadTournamentData();
@@ -954,7 +968,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matchId, newWinnerId })
         });
-        const data = await res.json();
+        const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
           loadTournamentData();
@@ -973,7 +987,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matchId, newWinnerId: null })
         });
-        const data = await res.json();
+        const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
           loadTournamentData();
@@ -991,7 +1005,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ matchId })
         });
-        const data = await res.json();
+        const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
           loadTournamentData();
@@ -1005,7 +1019,7 @@
     document.getElementById('btn-end-tournament').addEventListener('click', async () => {
       if (!confirm('End the tournament now? This will freeze all results and mark it as completed.')) return;
       const res = await apiFetch(`/api/tournament/${eventId}/end`, { method: 'POST' });
-      const data = await res.json();
+      const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
         loadTournamentData();
@@ -1035,7 +1049,7 @@
       try {
         const res = await apiFetch(`/api/tournament/${eventId}`);
         if (!res.ok) throw new Error('Failed to fetch tournament data');
-        const data = await res.json();
+        const data = await parseJsonResponse(res);
 
         const newHash = fullDataFingerprint(data);
         const changed = newHash !== _lastMatchHash;
