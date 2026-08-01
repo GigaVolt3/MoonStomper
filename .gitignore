@@ -33,3 +33,6 @@ src/database/memory.db-info
 .github/
 jcode-windows-x86_64.exe
 skills-lock.json
+.mimocode
+.mimocode/
+
