@@ -2346,6 +2346,7 @@
       const playersList = Object.values(playerMap).filter(p => p && !isByeEntry(p.rawKey) && !isByeEntry(p.label));
       const p1st = podium['1st'];
       const p2nd = podium['2nd'];
+      const p3rd = podium['3rd'];
 
       function isPodiumMatch(pLabel, podName) {
         if (!podName || !pLabel) return false;
@@ -2359,16 +2360,19 @@
         if (p1st && isPodiumMatch(b.label, p1st)) return 1;
         if (p2nd && isPodiumMatch(a.label, p2nd)) return -1;
         if (p2nd && isPodiumMatch(b.label, p2nd)) return 1;
+        if (p3rd && isPodiumMatch(a.label, p3rd)) return -1;
+        if (p3rd && isPodiumMatch(b.label, p3rd)) return 1;
 
         if (a.h2h && a.h2h[b.rawKey] !== undefined) {
           if (a.h2h[b.rawKey] === 1) return -1;
           if (a.h2h[b.rawKey] === -1) return 1;
         }
 
-        if (b.wins !== a.wins) return b.wins - a.wins;
-        if (Math.abs(b.sos - a.sos) > 1e-9) return b.sos - a.sos;
+        // Rule 5: Furthest Round Reached comes BEFORE Strength of Schedule!
         if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
+        if (b.wins !== a.wins) return b.wins - a.wins;
         if (a.losses !== b.losses) return a.losses - b.losses;
+        if (Math.abs(b.sos - a.sos) > 1e-9) return b.sos - a.sos;
         return b.lastLossMatchNum - a.lastLossMatchNum;
       });
 
@@ -2386,7 +2390,7 @@
           statusHtml = `<span class="status-pill champ">🥇 Champion</span>`;
         } else if (p2nd && isPodiumMatch(p.label, p2nd)) {
           statusHtml = `<span class="status-pill runner">🥈 Runner-Up</span>`;
-        } else if (rank === 3) {
+        } else if ((p3rd && isPodiumMatch(p.label, p3rd)) || rank === 3) {
           statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
         } else if (p.losses >= 2) {
           statusHtml = `<span class="status-pill elim">❌ Eliminated</span>`;

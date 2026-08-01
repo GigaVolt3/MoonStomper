@@ -1361,7 +1361,8 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
       const pMatches = allMatches.filter(m => m.status === 'completed' && (m.player_ids || []).includes(p));
       const finalLossMatch = pMatches
         .filter(m => m.winner_id !== p)
-        .sort((a, b) => (b.match_number || b.round || 0) - (a.match_number || a.round || 0))[0];
+        .sort((a, b) => (b.round || b.match_number || 0) - (a.round || a.match_number || 0))[0];
+      const furthestRound = Math.max(...pMatches.map(m => m.round || 1), 0);
       const h2h = {};
       for (const m of pMatches) {
         const opp = (m.player_ids || []).find(id => id !== p && !String(id).includes('BYE'));
@@ -1370,14 +1371,16 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
       return {
         player: p,
         wins: stats[p].wins,
+        furthestRound,
         h2h,
-        matchNum: finalLossMatch ? (finalLossMatch.match_number || finalLossMatch.round || 0) : 0
+        matchNum: finalLossMatch ? (finalLossMatch.match_number || 0) : 0
       };
     });
 
     eliminatedStats.sort((a, b) => {
       if (a.h2h[b.player] === 1) return -1;
       if (a.h2h[b.player] === -1) return 1;
+      if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
       if (b.wins !== a.wins) return b.wins - a.wins;
       return b.matchNum - a.matchNum;
     });
