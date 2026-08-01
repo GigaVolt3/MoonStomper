@@ -1239,6 +1239,16 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     return { success: true };
   }
 
+  // ── Deduplication guard ──────────────────────────────────────────────────────
+  // Prevents double-generation when a match is reopened and winner is re-declared.
+  // If next-round matches already exist, this round was already advanced — skip.
+  const nextRoundCheck = currentRound + 1;
+  const existingNextRound = allMatches.filter(m => (m.round || 1) === nextRoundCheck);
+  if (existingNextRound.length > 0) {
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
+  }
+
   const event = getEvent(eventId);
   const maxLives = event && event.max_lives ? parseInt(event.max_lives, 10) : 1;
   const BYE = 'BYE§BYE§BYE (Auto-Advance)';
@@ -1390,6 +1400,14 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
   const allRoundDone = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
   if (!allRoundDone) {
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
+  }
+
+  // ── Deduplication guard ──────────────────────────────────────────────────────
+  const nextRoundCheck = currentRound + 1;
+  const existingNextRound = allMatches.filter(m => (m.round || 1) === nextRoundCheck);
+  if (existingNextRound.length > 0) {
     syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     return { success: true };
   }
