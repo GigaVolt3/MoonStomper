@@ -685,7 +685,8 @@
         try {
           return JSON.parse(text);
         } catch {
-          const cleanMsg = text.replace(/<[^>]*>/g, '').trim().slice(0, 150) || res.statusText || 'Invalid response';
+          const textWithoutCode = text.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<script[\s\S]*?<\/script>/gi, '');
+          const cleanMsg = textWithoutCode.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || res.statusText || 'Invalid response';
           return { error: `Server response error (${res.status}): ${cleanMsg}` };
         }
       } catch {
@@ -1397,7 +1398,7 @@
         const data = await parseJsonResponse(res);
 
         if (!res.ok || data.error || !data.event) {
-          if (silent) {
+          if (silent || !_isFirstLoad) {
             updateLiveIndicator(false);
             return;
           }
