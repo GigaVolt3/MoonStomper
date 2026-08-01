@@ -198,6 +198,13 @@
       transform: translateY(0);
     }
 
+    .btn-bracket-ctrl.active {
+      background: rgba(241,196,15,0.18);
+      border-color: rgba(241,196,15,0.55);
+      color: #f1c40f;
+      box-shadow: 0 0 10px rgba(241,196,15,0.15);
+    }
+
     .btn-zoom-val {
       color: var(--accent-gold);
       font-weight: 800;
@@ -295,6 +302,7 @@
     .round-label.semi     { background: rgba(231,76,60,0.15);  color: #ff6b6b;              border: 1px solid rgba(231,76,60,0.35); }
     .round-label.quarter  { background: rgba(52,152,219,0.15); color: #5dade2;              border: 1px solid rgba(52,152,219,0.35); }
     .round-label.regular  { background: rgba(255,255,255,0.07); color: var(--text-muted);   border: 1px solid var(--border-color); }
+    .round-label.placement{ background: rgba(241,196,15,0.12); color: var(--accent-gold);   border: 1px solid rgba(241,196,15,0.5); }
 
     .bracket-matches-col {
       position: relative;
@@ -314,6 +322,27 @@
 
     .match-card.completed {
       border-color: rgba(46,204,113,0.3);
+    }
+
+    .match-card.placement-card {
+      border-color: rgba(241,196,15,0.5);
+      background: linear-gradient(135deg, rgba(241,196,15,0.10), var(--bg-card) 55%);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.35), 0 0 16px rgba(241,196,15,0.10);
+    }
+
+    .match-card.placement-card .match-card-header {
+      background: rgba(241,196,15,0.08);
+      border-bottom-color: rgba(241,196,15,0.25);
+    }
+
+    .placement-banner {
+      padding: 6px 12px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #f1c40f;
+      text-align: center;
+      background: rgba(241,196,15,0.08);
+      border-top: 1px solid rgba(241,196,15,0.2);
     }
 
     .match-card-header {
@@ -426,6 +455,7 @@
       flex-wrap: wrap;
       gap: 6px;
       align-items: center;
+      min-height: 46px;
     }
 
     .winner-select {
@@ -806,6 +836,8 @@
           <button type="button" class="btn-bracket-ctrl" id="btn-zoom-out" title="Zoom Out">🔍 -</button>
           <button type="button" class="btn-bracket-ctrl" id="btn-fit-screen" title="Fit Bracket to Screen Viewport">📐 Fit View</button>
           <button type="button" class="btn-bracket-ctrl" id="btn-zoom-reset" title="Reset View (100%)">🔄 Reset</button>
+          <span style="width:1px; height:22px; background:rgba(255,255,255,0.12);"></span>
+          <button type="button" class="btn-bracket-ctrl" id="btn-trace-toggle" title="Toggle player path tracing — hover or click a player name to highlight their tournament path (disabled by default)">👁 Trace Path</button>
         </div>
         <div class="bracket-controls-right">
           <span class="pan-hint">💡 Drag canvas or scroll to pan around</span>
@@ -994,32 +1026,72 @@
       return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
+    // Detected from the real match graph: which matches are the Grand Final,
+    // which are Bracket Reset rematches, and which round the final is in.
+    // Computed on every render so labels never depend on fragile round math.
+    let _bracketMeta = { resetMatchIds: new Set(), finalMatchIds: new Set(), finalRound: 1 };
+
+    function detectFinalAndReset(nodes, edges, byId, depth) {
+      const resetMatchIds = new Set();
+      // A Bracket Reset is a rematch: every player of this match flowed in from
+      // the SAME single match one round earlier (the Grand Final itself).
+      nodes.forEach(n => {
+        if (n.isPlacement || n.isBye) return;
+        const incoming = edges.filter(e => e.toMatchId === n.id);
+        if (incoming.length < 2) return;
+        const fromIds = new Set(incoming.map(e => e.fromMatchId));
+        if (fromIds.size !== 1) return;
+        const from = byId[incoming[0].fromMatchId];
+        if (from && (from.round || 1) === (n.round || 1) - 1) resetMatchIds.add(n.id);
+      });
+
+      // Grand Final = the deepest competitive (non-placement, non-reset) match.
+      const competitive = nodes
+        .filter(n => !n.isPlacement && !n.isBye && !resetMatchIds.has(n.id))
+        .sort((a, b) => (depth[b.id] || 0) - (depth[a.id] || 0) || (b.round || 1) - (a.round || 1) || String(a.id).localeCompare(String(b.id)));
+      const finalMatch = competitive[0] || null;
+
+      return {
+        resetMatchIds,
+        finalMatchIds: finalMatch ? new Set([finalMatch.id]) : new Set(),
+        finalRound: finalMatch ? (finalMatch.round || 1) : Math.max(...nodes.map(n => n.round || 1), 1)
+      };
+    }
+
     function getRoundLabel(rNum, maxRound, matchCount, roundMatches) {
       const isPlacement = m => m.isPlacement || m.is_placement_match === 1;
       const isConsolation = m => m.isConsolation || m.is_consolation === 1;
       const hasPlacement = roundMatches && roundMatches.some(m => isPlacement(m));
       const hasGrandFinal = roundMatches && roundMatches.some(m => !isConsolation(m) && !isPlacement(m));
       const allLosers = roundMatches && roundMatches.every(m => isConsolation(m));
-      const isReset = rNum === maxRound && matchCount === 1 && roundMatches && roundMatches.some(m => !isConsolation(m) && !isPlacement(m));
+      const realInCol = (roundMatches || []).filter(m => !isPlacement(m));
+      const isReset = realInCol.length > 0 && realInCol.every(m => _bracketMeta.resetMatchIds.has(m.id));
 
       if (hasPlacement && hasGrandFinal) {
+        if (isReset) return { text: `Round ${rNum} • 🔁 Bracket Reset &amp; 🥉 Placement`, cls: 'final' };
         return { text: `Round ${rNum} • 🏆 Grand Final &amp; 🥉 Placement`, cls: 'final' };
       }
       if (hasPlacement && !hasGrandFinal) {
-        return { text: `Round ${rNum} • 🥉 Placement Round`, cls: 'semi' };
+        return { text: `Round ${rNum} • 🥉 Placement Round (3rd Place Decider)`, cls: 'placement' };
       }
+      if (isReset) return { text: `Round ${rNum} • 🔁 Bracket Reset`, cls: 'final' };
 
       if (maxRound === 1) {
         if (matchCount === 1) return { text: `Round ${rNum} • 🏆 Championship Final`, cls: 'final' };
         if (matchCount === 2) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
         return { text: `Round ${rNum}`, cls: 'regular' };
       }
-      if (rNum === maxRound) return { text: `Round ${rNum} • 🔁 Bracket Reset`, cls: 'final' };
-      if (rNum === maxRound - 1) {
-        if (matchCount === 1) return { text: `Round ${rNum} • 🏆 Grand Final`, cls: 'final' };
+
+      if (roundMatches && roundMatches.some(m => _bracketMeta.finalMatchIds.has(m.id))) {
+        return { text: `Round ${rNum} • 🏆 Grand Final`, cls: 'final' };
+      }
+
+      const finalRound = _bracketMeta.finalRound || maxRound;
+      if (rNum === finalRound - 1) {
+        if (matchCount === 1) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
         if (matchCount <= 4) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
       }
-      if (rNum === maxRound - 2 && matchCount <= 8) return { text: `Round ${rNum} • 🔥 Quarter-Finals`, cls: 'quarter' };
+      if (rNum === finalRound - 2 && matchCount <= 8) return { text: `Round ${rNum} • 🔥 Quarter-Finals`, cls: 'quarter' };
       if (allLosers) return { text: `Round ${rNum} • 💀 Losers Bracket`, cls: 'regular' };
       return { text: `Round ${rNum}`, cls: 'regular' };
     }
@@ -1030,14 +1102,15 @@
       const playerIds = m.player_ids || (m.players || []).map(p => p.key);
       if (isPlacement) return { tag: '🥉 3rd-Place', color: '#f1c40f' };
       if (isConsolation) {
-        if (rNum === maxRound - 1 || rNum === maxRound) return { tag: '💀 Losers Final', color: '#e74c3c' };
+        if (rNum === _bracketMeta.finalRound || rNum === _bracketMeta.finalRound - 1) return { tag: '💀 Losers Final', color: '#e74c3c' };
         return { tag: '💀 Losers Bracket', color: '#e74c3c' };
       }
       const isBye = (playerIds || []).some(p => String(p).includes('BYE'));
       if (isBye) return { tag: '⏭️ BYE Round', color: '#7f8c8d' };
-      if (rNum === maxRound) return { tag: '🔁 Bracket Reset', color: '#e74c3c' };
-      if (rNum === maxRound - 1) return { tag: '🏆 Grand Final', color: '#f1c40f' };
-      if (rNum === maxRound - 2) return { tag: '🏹 Winners Semi', color: '#3498db' };
+      if (_bracketMeta.resetMatchIds.has(m.id)) return { tag: '🔁 Bracket Reset', color: '#e74c3c' };
+      if (_bracketMeta.finalMatchIds.has(m.id)) return { tag: '🏆 Grand Final', color: '#f1c40f' };
+      if (rNum === _bracketMeta.finalRound - 1) return { tag: '⚔️ Semi-Finals', color: '#3498db' };
+      if (rNum === _bracketMeta.finalRound - 2) return { tag: '🔥 Quarter-Finals', color: '#3498db' };
       return { tag: '🏹 Winners Bracket', color: '#3498db' };
     }
 
@@ -1455,6 +1528,14 @@
         });
       }
 
+      // Push placement (3rd-place) matches into a dedicated TRAILING column
+      // that sits beyond ALL other columns (Grand Final / Bracket Reset
+      // included) so the placement round is always visually distinct.
+      const deepest = Math.max(...nodes.map(n => depth[n.id] || 0));
+      nodes.forEach(n => {
+        if (n.isPlacement) depth[n.id] = deepest + 1;
+      });
+
       // Group nodes by depth.
       const columns = {};
       nodes.forEach(n => {
@@ -1494,6 +1575,7 @@
 
       const cdAttr = (isCooldown && !isDone && !isCancelled && !isBye) ? `data-cooldown-until="${m.cooldownUntil}"` : '';
       const isPlacement = m.isPlacement;
+      if (isPlacement) cardExtraCls += ' placement-card';
       const typeTag = getMatchTypeTag(m, m.round, maxRound);
       const matchTitleText = isPlacement ? '🥉 3rd-Place Match' : `Match #${m.matchNumber}`;
       const badgeStyle = isPlacement ? 'background:rgba(241,196,15,0.2); color:#f1c40f; border:1px solid rgba(241,196,15,0.4);' : '';
@@ -1537,6 +1619,10 @@
       });
       html += `</div>`;
 
+      if (isPlacement) {
+        html += `<div class="placement-banner">🥉 3rd-Place Decider • Determines 3rd &amp; 4th Rank</div>`;
+      }
+
       // Admin / Manager Controls
       const realPlayers = players.filter(p => !p.isBye);
       if (canManageTournament && realPlayers.length > 0) {
@@ -1568,6 +1654,7 @@
       const container = document.getElementById('matches-bracket');
       const controlsBar = document.getElementById('bracket-controls-bar');
       const svgLayer = document.getElementById('bracket-svg-layer');
+      const viewport = document.getElementById('bracket-viewport');
 
       if (!matches || matches.length === 0) {
         if (controlsBar) controlsBar.style.display = 'none';
@@ -1579,11 +1666,42 @@
       if (controlsBar) controlsBar.style.display = 'flex';
       initPanZoomListeners();
 
+      // Capture the scroll anchor BEFORE rebuilding the DOM so the graph does
+      // not visibly jump after declaring a winner / receiving live updates.
+      const anchor = { colDepth: null, relX: 0, top: 0 };
+      if (viewport && (viewport.scrollLeft > 1 || viewport.scrollTop > 1)) {
+        anchor.top = viewport.scrollTop;
+        const canvas = document.getElementById('bracket-canvas');
+        const zoom = _zoomScale || 1;
+        if (canvas) {
+          const canvasLeft = canvas.getBoundingClientRect().left;
+          let lastCol = null;
+          document.querySelectorAll('.bracket-round').forEach(col => {
+            const colEl = col.querySelector('.bracket-matches-col');
+            if (!colEl) return;
+            const d = parseInt((colEl.id || '').replace('graph-col-', ''), 10);
+            if (isNaN(d)) return;
+            const colLeftUnscaled = (col.getBoundingClientRect().left - canvasLeft) / zoom;
+            if (colLeftUnscaled <= viewport.scrollLeft + 40) {
+              lastCol = { depth: d, left: colLeftUnscaled };
+            }
+          });
+          if (lastCol) {
+            anchor.colDepth = lastCol.depth;
+            anchor.relX = viewport.scrollLeft - lastCol.left;
+          }
+        }
+      }
+
       // 1) Build progression graph from actual match statistics.
       const { nodes, edges, histories, errors, byId } = buildProgressionGraph(matches);
 
       // 2) Assign graph depth (columns) from dependencies.
       const { depth, columns } = assignGraphDepth(nodes, edges);
+
+      // Detect the real Grand Final / Bracket Reset / Placement matches so
+      // round labels and match tags are accurate for every format.
+      _bracketMeta = detectFinalAndReset(nodes, edges, byId, depth);
 
       const maxRound = Math.max(...nodes.map(n => n.round || 1));
       const CARD_WIDTH = 270;
@@ -1749,6 +1867,17 @@
 
         // 6) Player-specific progression highlight (hover/click).
         setupProgressionHighlight(edges, byId, depth, cardEls, assignedCenter, colLeft, CARD_WIDTH, HORIZONTAL_GAP);
+
+        // Restore the scroll anchor: keep the previously visible column at the
+        // same relative position, even if new columns were appended.
+        if (viewport && anchor.colDepth !== null) {
+          const newIdx = depthKeys.indexOf(anchor.colDepth);
+          if (newIdx >= 0) {
+            const newColLeft = newIdx * (CARD_WIDTH + HORIZONTAL_GAP) + 32;
+            viewport.scrollLeft = Math.max(0, newColLeft + anchor.relX);
+            viewport.scrollTop = anchor.top;
+          }
+        }
       });
 
       // Log any graph integrity errors to console for debugging.
@@ -1759,10 +1888,32 @@
     }
 
     // ── Player-specific progression highlight ─────────────────────────────
+    // Path tracing is OPT-IN: it only activates when the "Trace Path" toolbar
+    // button is toggled on. Off by default so hovering/clicking names never
+    // dims the graph unintentionally.
+    let _traceMode = false;
+    let _pinnedEntityKey = null;
+
+    function setTraceMode(on) {
+      _traceMode = on;
+      const toggleBtn = document.getElementById('btn-trace-toggle');
+      if (toggleBtn) toggleBtn.classList.toggle('active', on);
+      document.querySelectorAll('.player-slot[data-entity-key]').forEach(s => {
+        s.style.cursor = on ? 'pointer' : '';
+      });
+      if (!on) {
+        _pinnedEntityKey = null;
+        clearProgressionHighlight();
+      } else if (_pinnedEntityKey) {
+        highlightEntityPath(_pinnedEntityKey);
+      }
+    }
+
     function setupProgressionHighlight(edges, byId, depth, cardEls, assignedCenter, colLeft, CARD_WIDTH, HORIZONTAL_GAP) {
       const svgLayer = document.getElementById('bracket-svg-layer');
       const allPaths = svgLayer ? svgLayer.querySelectorAll('path[data-edge-from]') : [];
       const allCards = document.querySelectorAll('.match-card');
+      const viewport = document.getElementById('bracket-viewport');
 
       // Build entity → ordered match path (chronological).
       const entityPath = {}; // entityKey -> [matchId...]
@@ -1809,13 +1960,57 @@
         });
       }
 
-      // Attach listeners to player slots.
+      window.highlightEntityPath = highlightEntity;
+      window.clearProgressionHighlight = clearHighlight;
+
+      // Toggle button (bound once — listeners survive re-renders).
+      const toggleBtn = document.getElementById('btn-trace-toggle');
+      if (toggleBtn && !toggleBtn.dataset.traceBound) {
+        toggleBtn.dataset.traceBound = 'true';
+        toggleBtn.addEventListener('click', () => setTraceMode(!_traceMode));
+      }
+
+      // Attach listeners to player slots — active ONLY while trace mode is on.
       document.querySelectorAll('.player-slot[data-entity-key]').forEach(slot => {
         const key = slot.dataset.entityKey;
         if (!entityPath[key]) return;
-        slot.addEventListener('mouseenter', () => highlightEntity(key));
-        slot.addEventListener('mouseleave', clearHighlight);
+        slot.addEventListener('mouseenter', () => {
+          if (!_traceMode || _pinnedEntityKey) return;
+          highlightEntity(key);
+        });
+        slot.addEventListener('mouseleave', () => {
+          if (!_traceMode || _pinnedEntityKey) return;
+          clearHighlight();
+        });
+        slot.addEventListener('click', (e) => {
+          if (!_traceMode) return;
+          if (_pinnedEntityKey === key) {
+            _pinnedEntityKey = null;
+            clearHighlight();
+          } else {
+            _pinnedEntityKey = key;
+            highlightEntity(key);
+          }
+          e.stopPropagation();
+        });
       });
+
+      // Clicking empty canvas space unpins the traced player.
+      if (viewport && !viewport.dataset.traceBound) {
+        viewport.dataset.traceBound = 'true';
+        viewport.addEventListener('click', (e) => {
+          if (!_traceMode || _pinnedEntityKey === null) return;
+          if (!e.target.closest('.player-slot')) {
+            _pinnedEntityKey = null;
+            clearHighlight();
+          }
+        });
+      }
+
+      // Re-apply the pinned trace after a re-render (e.g. winner declared).
+      if (_traceMode && _pinnedEntityKey && entityPath[_pinnedEntityKey]) {
+        highlightEntity(_pinnedEntityKey);
+      }
     }
 
     // ── Judges ────────────────────────────────────────────────
@@ -1954,7 +2149,7 @@
           if (res.ok && resData.success) {
             showToast('✅ 3v3 Roles & Check-in status saved!');
             _lastMatchHash = '';
-            loadTournamentData();
+            loadTournamentData(false, true);
           } else {
             alert('❌ ' + (resData.error || 'Failed to save roles'));
           }
@@ -1979,7 +2174,7 @@
       } else if (data.success) {
         showToast('⚡ 3v3 Teams & Round 1 Matches generated!');
         _lastMatchHash = '';
-        loadTournamentData();
+        loadTournamentData(false, true);
       }
     }
 
@@ -2040,7 +2235,7 @@
       const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
-        loadTournamentData();
+        loadTournamentData(false, true);
       } else {
         alert('❌ ' + (data.error || 'Failed to generate matches'));
       }
@@ -2083,7 +2278,7 @@
       const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
-        loadTournamentData();
+        loadTournamentData(false, true);
       } else {
         alert('❌ ' + (data.error || 'Failed to restart tournament'));
       }
@@ -2150,7 +2345,7 @@
       const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
-        loadTournamentData();
+        loadTournamentData(false, true);
       } else {
         alert('❌ ' + (data.error || 'Failed to assign judge'));
       }
@@ -2168,7 +2363,7 @@
         const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
-          loadTournamentData();
+          loadTournamentData(false, true);
         } else {
           alert('❌ ' + (data.error || 'Failed to remove judge'));
         }
@@ -2189,7 +2384,7 @@
         const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
-          loadTournamentData();
+          loadTournamentData(false, true);
         } else {
           alert('❌ ' + (data.error || 'Failed to declare winner'));
         }
@@ -2207,7 +2402,7 @@
         if (res.ok && data.success) {
           showToast('⏩ Cooldown skipped for match!');
           _lastMatchHash = '';
-          loadTournamentData();
+          loadTournamentData(false, true);
         } else {
           alert('❌ ' + (data.error || 'Failed to skip cooldown'));
         }
@@ -2230,7 +2425,7 @@
         const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
-          loadTournamentData();
+          loadTournamentData(false, true);
         } else {
           alert('❌ ' + (data.error || 'Failed to change winner'));
         }
@@ -2249,7 +2444,7 @@
         const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
-          loadTournamentData();
+          loadTournamentData(false, true);
         } else {
           alert('❌ ' + (data.error || 'Failed to re-open match'));
         }
@@ -2267,7 +2462,7 @@
         const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
           _lastMatchHash = '';
-          loadTournamentData();
+          loadTournamentData(false, true);
         } else {
           alert('❌ ' + (data.error || 'Failed to cancel match'));
         }
@@ -2281,7 +2476,7 @@
       const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
         _lastMatchHash = '';
-        loadTournamentData();
+        loadTournamentData(false, true);
       } else {
         alert('❌ ' + (data.error || 'Failed to end tournament'));
       }
@@ -2321,7 +2516,7 @@
       if (banner) banner.remove();
     }
 
-    async function loadTournamentData(silent = false) {
+    async function loadTournamentData(silent = false, skipToast = false) {
       try {
         const res = await apiFetch(`/api/tournament/${eventId}`);
         const data = await parseJsonResponse(res);
@@ -2377,7 +2572,7 @@
 
         // Only re-render if something changed or it's the first load
         if (changed || _isFirstLoad) {
-          if (changed && !_isFirstLoad) {
+          if (changed && !_isFirstLoad && !skipToast) {
             showToast('✨ Live tournament update received');
           }
           renderHeader(data.event);

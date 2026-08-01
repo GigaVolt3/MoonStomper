@@ -31,8 +31,12 @@ src/database/memory.db-info
 .claude/
 .agents/
 .github/
+.vscode/
 jcode-windows-x86_64.exe
 skills-lock.json
 .mimocode
 .mimocode/
+test-*.js
+test-*.mjs
+test-*.cjs
 
