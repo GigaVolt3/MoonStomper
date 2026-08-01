@@ -2020,7 +2020,7 @@
         if (b.wins !== a.wins) return b.wins - a.wins;
 
         // Priority 4: Strength of Schedule (Buchholz / Opponent Win-Rate %)
-        if (Math.abs(b.sos - a.sos) > 0.001) return b.sos - a.sos;
+        if (Math.abs(b.sos - a.sos) > 1e-9) return b.sos - a.sos;
 
         // Priority 5: Furthest Round Reached
         if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
