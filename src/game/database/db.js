@@ -2,7 +2,7 @@ import Database from 'libsql';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
-import { getDbMode, registerGameDb } from '../../database/turso.js';
+import { getDbMode, registerGameDb, registerSyncDbs } from '../../database/turso.js';
 import dotenv from 'dotenv';
 import resourceManager from '../../utils/resourceManager.js';
 
@@ -33,7 +33,7 @@ function applyPragmas(rawDb) {
 
 let dbOptions = { timeout: 5000 };
 
-if (getDbMode() === 'turso' && process.env.TURSO_GAME_DATABASE_URL && process.env.TURSO_GAME_AUTH_TOKEN && process.env.IS_WEB !== 'true') {
+if (getDbMode() === 'turso' && process.env.TURSO_GAME_DATABASE_URL && process.env.TURSO_GAME_AUTH_TOKEN) {
   console.log('[Turso] Initializing game database with Embedded Replica.');
   dbOptions = {
     syncUrl: process.env.TURSO_GAME_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://'),
@@ -85,6 +85,9 @@ let rawDb;
     }
   }
 }
+// Register rawDb with turso.js so syncDatabases() can call rawDb.sync() directly
+try { registerSyncDbs(null, rawDb); } catch (_) {}
+
 export async function initGameDb() {
   if (dbOptions.syncUrl) {
     if (process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {

@@ -5358,6 +5358,7 @@ a:hover{background:#2ea043}
   });
 
   app.post('/api/tournament/:eventId/declare-winner', optionalAuth, async (req, res) => {
+    const _t0 = Date.now();
     try {
       const { matchId, winnerId } = req.body || {};
       if (!matchId || !winnerId) return res.status(400).json({ error: 'matchId and winnerId required' });
@@ -5376,10 +5377,14 @@ a:hover{background:#2ea043}
       const declaredBy = req.user ? req.user.username : 'Judge / Host';
       const result = await setAndAdvanceMatchWinner(botClient, req.params.eventId, matchId, winnerId, declaredBy);
 
+      const elapsed = Date.now() - _t0;
+      if (elapsed > 500) console.warn(`[Perf] declare-winner slow: ${elapsed}ms (event=${req.params.eventId} match=${matchId})`);
+      else console.log(`[Perf] declare-winner: ${elapsed}ms (event=${req.params.eventId})`);
+
       if (result && result.error) return res.status(400).json({ error: result.error });
       res.json({ success: true });
     } catch (err) {
-      console.error('Error declaring match winner:', err);
+      console.error(`[Perf] declare-winner failed after ${Date.now() - _t0}ms:`, err.message);
       res.status(500).json({ error: 'Failed to declare winner' });
     }
   });
@@ -5528,6 +5533,26 @@ a:hover{background:#2ea043}
     } catch (err) {
       console.error('Error removing judge:', err);
       res.status(500).json({ error: 'Failed to remove judge' });
+    }
+  });
+
+  // ── System DB Sync Status (Owner/Admin) ──
+  app.get('/api/system/sync-status', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user ? String(req.user.userId) : null;
+      const isOwner = userId && (userId === String(OWNER_ID) || userId === String(process.env.BOT_OWNER_ID || '533451328014385182') || req.user.role === 'owner' || req.user.isAdmin);
+      if (!isOwner) return res.status(403).json({ error: '❌ Unauthorized.' });
+      const { getSyncStatus } = await import('../database/turso.js');
+      const { getMemorySyncStats } = await import('../database/memoryDb.js');
+      res.json({
+        process: process.env.IS_WEB === 'true' ? 'moon-web' : 'moon-bot',
+        turso: getSyncStatus(),
+        memoryDb: getMemorySyncStats(),
+        timestamp: Date.now()
+      });
+    } catch (err) {
+      console.error('Error fetching sync status:', err);
+      res.status(500).json({ error: 'Failed to get sync status' });
     }
   });
 

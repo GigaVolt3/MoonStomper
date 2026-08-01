@@ -5,7 +5,7 @@ import fs from 'fs';
 import { randomBytes } from 'crypto';
 import { encryptApiKey, decryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
 import { logSecurityAlert } from '../utils/clientInstance.js';
-import { getDbMode, getMonthlyWriteCount, registerMemoryDb } from './turso.js';
+import { getDbMode, getMonthlyWriteCount, registerMemoryDb, registerSyncDbs } from './turso.js';
 import dotenv from 'dotenv';
 import { initializeGuideSchemas } from './guideSchemas.js';
 import resourceManager from '../utils/resourceManager.js';
@@ -47,7 +47,7 @@ const DB_PATH = path.join(__dirname, 'memory.db');
 // Initialize database connection
 let dbOptions = { timeout: 5000 };
 
-if (getDbMode() === 'turso' && process.env.TURSO_MEMORY_DATABASE_URL && process.env.TURSO_MEMORY_AUTH_TOKEN && process.env.IS_WEB !== 'true') {
+if (getDbMode() === 'turso' && process.env.TURSO_MEMORY_DATABASE_URL && process.env.TURSO_MEMORY_AUTH_TOKEN) {
   console.log('[Turso] Initializing memory database with Embedded Replica.');
   dbOptions = {
     syncUrl: process.env.TURSO_MEMORY_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://'),
@@ -197,6 +197,9 @@ export async function initMemoryDb() {
 // replicas require network connectivity for pragma calls; non-fatal if unavailable.
 try { rawDb.pragma('busy_timeout = 5000'); } catch (_) {}
 try { rawDb.pragma('foreign_keys = ON'); } catch (_) {}
+
+// Register rawDb with turso.js so syncDatabases() can call rawDb.sync() directly
+try { registerSyncDbs(rawDb, null); } catch (_) {}
 
 // Check if an error is a transient Turso stream/replication/network error
 function isTransientStreamError(err) {
@@ -359,18 +362,54 @@ function createStmtProxy(stmt) {
 
 export let db = createDbProxy(rawDb);
 
+let lastMemorySyncTime = 0;
+let lastMemorySyncStatus = 'never';
+let lastMemorySyncError = null;
+let lastMemorySyncDurationMs = 0;
+
+export function getMemorySyncStats() {
+  return {
+    enabled: Boolean(dbOptions && dbOptions.syncUrl),
+    lastSyncTime: lastMemorySyncTime,
+    lastSyncStatus: lastMemorySyncStatus,
+    lastSyncError: lastMemorySyncError,
+    lastSyncDurationMs: lastMemorySyncDurationMs
+  };
+}
+
+export async function syncMemoryDb(force = false) {
+  if (!dbOptions.syncUrl || process.env.MOONSTOMPER_DISABLE_AUTO_SYNC === 'true' || process.env.MOONSTOMPER_DISABLE_AUTO_SYNC === true) {
+    return { success: false, reason: 'Sync not configured or disabled' };
+  }
+  const start = Date.now();
+  try {
+    const writes = getMonthlyWriteCount();
+    if (!force && writes >= 9999000) {
+      console.warn(`[MemoryDb] Skipping sync, write limit reached (${writes}/10M)`);
+      return { success: false, reason: 'Write limit safety buffer reached' };
+    }
+    db.sync();
+    lastMemorySyncTime = Date.now();
+    lastMemorySyncDurationMs = lastMemorySyncTime - start;
+    lastMemorySyncStatus = 'success';
+    lastMemorySyncError = null;
+    return { success: true, durationMs: lastMemorySyncDurationMs };
+  } catch (e) {
+    lastMemorySyncTime = Date.now();
+    lastMemorySyncDurationMs = lastMemorySyncTime - start;
+    lastMemorySyncStatus = 'error';
+    lastMemorySyncError = e.message || String(e);
+    if (!isTransientStreamError(e)) {
+      console.warn('[Turso] Memory DB sync error:', e.message);
+    }
+    return { success: false, error: lastMemorySyncError, durationMs: lastMemorySyncDurationMs };
+  }
+}
+
 export function triggerAsyncTursoSync() {
   if (!dbOptions.syncUrl || process.env.MOONSTOMPER_DISABLE_AUTO_SYNC === 'true' || process.env.MOONSTOMPER_DISABLE_AUTO_SYNC === true) return;
   setTimeout(() => {
-    try {
-      if (getMonthlyWriteCount() < 9999000) {
-        db.sync();
-      }
-    } catch (e) {
-      if (!isTransientStreamError(e)) {
-        console.warn('[Turso] Async write-through sync warning:', e.message);
-      }
-    }
+    syncMemoryDb().catch(() => null);
   }, 50);
 }
 

@@ -1224,7 +1224,9 @@ export async function generateInitialTournamentMatches(client, eventId, options 
  * max_lives = 3  →  Triple Elimination (knocked out on 3rd loss)
  */
 export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerId, declaredByUserId) {
+  const _t0 = Date.now();
   updateMatchWinner(matchId, winnerId, declaredByUserId);
+  const _tDb = Date.now() - _t0;
 
   const allMatches = getTournamentMatches(eventId);
   const currentMatch = allMatches.find(m => m.id === matchId);
@@ -1235,7 +1237,8 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   const allRoundCompleted = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
   if (!allRoundCompleted) {
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+    console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (round not complete yet, event=${eventId})`);
     return { success: true };
   }
 
@@ -1245,7 +1248,8 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   const nextRoundCheck = currentRound + 1;
   const existingNextRound = allMatches.filter(m => (m.round || 1) === nextRoundCheck);
   if (existingNextRound.length > 0) {
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+    console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (dedup skip, event=${eventId})`);
     return { success: true };
   }
 
@@ -1318,7 +1322,8 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     const champion = winnerId;
     const podium = { '1st': champion, '2nd': 'N/A', '3rd': 'N/A' };
     updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (0 active=edge case, event=${eventId})`);
+    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
     return { success: true };
   }
 
@@ -1339,7 +1344,8 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
 
     const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
     updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (1 active=champion, event=${eventId})`);
+    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
     return { success: true };
   }
 
@@ -1347,7 +1353,8 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   if (activePlayers.length === 2) {
     const [p1, p2] = activePlayers.sort(() => 0.5 - Math.random());
     spawnMatch(p1, p2, false);
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (grand final, event=${eventId})`);
+    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
     return { success: true };
   }
 
@@ -1380,7 +1387,8 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     spawnMatch(lbPlayers[i], lbPlayers[i + 1] || null, true);
   }
 
-  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+  setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+  console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (next round generated, event=${eventId})`);
   return { success: true };
 }
 

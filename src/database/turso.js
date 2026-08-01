@@ -131,12 +131,85 @@ export function closeClients() {
   console.log('[Turso] Clients closed.');
 }
 
-// Legacy function no longer needed, retained as a no-op for compatibility
+// Sync tracking state (module-level, shared across callers)
+let _memorySyncDb = null;
+let _gameSyncDb = null;
+let _lastMemorySyncTime = 0;
+let _lastMemorySyncStatus = 'never';
+let _lastGameSyncTime = 0;
+let _lastGameSyncStatus = 'never';
+
+/** Register the raw DB handles for use in syncDatabases() */
+export function registerSyncDbs(memDb, gameDb) {
+  if (memDb) _memorySyncDb = memDb;
+  if (gameDb) _gameSyncDb = gameDb;
+}
+
+/** Returns sync observability stats for the health/status endpoint */
+export function getSyncStatus() {
+  return {
+    memoryDb: {
+      lastSyncTime: _lastMemorySyncTime,
+      lastSyncStatus: _lastMemorySyncStatus,
+      staleSecs: _lastMemorySyncTime ? Math.floor((Date.now() - _lastMemorySyncTime) / 1000) : null
+    },
+    gameDb: {
+      lastSyncTime: _lastGameSyncTime,
+      lastSyncStatus: _lastGameSyncStatus,
+      staleSecs: _lastGameSyncTime ? Math.floor((Date.now() - _lastGameSyncTime) / 1000) : null
+    }
+  };
+}
+
+/**
+ * Explicitly sync memory and/or game embedded replicas from Turso cloud.
+ * Previously a no-op — now actively calls rawDb.sync() on both DBs when available.
+ */
 export async function syncDatabases(force = false) {
-  if (getDbMode() === 'turso') {
-    console.log("[Turso] Native libsql sync handles replication automatically. Skipping manual sync.");
+  const errors = [];
+
+  // Memory DB sync
+  if (_memorySyncDb && _memorySyncDb.sync) {
+    const start = Date.now();
+    try {
+      _memorySyncDb.sync();
+      _lastMemorySyncTime = Date.now();
+      _lastMemorySyncStatus = 'success';
+      console.log(`[Turso] Memory DB synced. (${Date.now() - start}ms)`);
+    } catch (e) {
+      _lastMemorySyncTime = Date.now();
+      _lastMemorySyncStatus = 'error';
+      const msg = e.message || String(e);
+      if (!msg.toLowerCase().includes('hrana') && !msg.includes('stream not found') && !msg.includes('connection')) {
+        console.warn('[Turso] Memory DB sync error during syncDatabases():', msg);
+      }
+      errors.push({ db: 'memory', error: msg });
+    }
+  } else if (process.env.TURSO_MEMORY_DATABASE_URL) {
+    console.warn('[Turso] syncDatabases() called but memory DB handle not registered. Call registerSyncDbs() first.');
   }
-  return;
+
+  // Game DB sync
+  if (_gameSyncDb && _gameSyncDb.sync) {
+    const start = Date.now();
+    try {
+      _gameSyncDb.sync();
+      _lastGameSyncTime = Date.now();
+      _lastGameSyncStatus = 'success';
+      console.log(`[Turso] Game DB synced. (${Date.now() - start}ms)`);
+    } catch (e) {
+      _lastGameSyncTime = Date.now();
+      _lastGameSyncStatus = 'error';
+      const msg = e.message || String(e);
+      if (!msg.toLowerCase().includes('hrana') && !msg.includes('stream not found') && !msg.includes('connection')) {
+        console.warn('[Turso] Game DB sync error during syncDatabases():', msg);
+      }
+      errors.push({ db: 'game', error: msg });
+    }
+  }
+
+  if (errors.length === 0) return;
+  // Non-fatal — don't throw, just return errors for callers that care
 }
 
 export function isStandaloneTursoMode() {
@@ -148,4 +221,3 @@ export function isStandaloneTursoMode() {
     return false;
   }
 }
-
