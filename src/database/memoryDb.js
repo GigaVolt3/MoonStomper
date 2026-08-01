@@ -865,7 +865,10 @@ export function initializeMemorySchemas() {
       reward TEXT,
       winner_count INTEGER DEFAULT 1,
       tournament_format TEXT DEFAULT '1v1',
-      winners_json TEXT DEFAULT '[]'
+      winners_json TEXT DEFAULT '[]',
+      podium_json TEXT DEFAULT '{}',
+      series_id TEXT,
+      updated_at INTEGER DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS tournament_judges (
@@ -1070,6 +1073,7 @@ export function initializeMemorySchemas() {
     { table: "events", col: "tournament_format", sql: "ALTER TABLE events ADD COLUMN tournament_format TEXT DEFAULT '1v1'" },
     { table: "events", col: "winners_json", sql: "ALTER TABLE events ADD COLUMN winners_json TEXT DEFAULT '[]'" },
     { table: "events", col: "podium_json", sql: "ALTER TABLE events ADD COLUMN podium_json TEXT DEFAULT '{}'" },
+    { table: "events", col: "series_id", sql: "ALTER TABLE events ADD COLUMN series_id TEXT" },
     { table: "events", col: "updated_at", sql: "ALTER TABLE events ADD COLUMN updated_at INTEGER DEFAULT 0" },
     { table: "tournament_matches", col: "updated_at", sql: "ALTER TABLE tournament_matches ADD COLUMN updated_at INTEGER DEFAULT 0" },
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },

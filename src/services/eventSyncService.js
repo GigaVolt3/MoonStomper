@@ -21,16 +21,36 @@ function getParticipantDisplayName(p) {
 }
 
 /**
- * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
+ * Formats a timestamp to UTC format with Day first (DD Mon YYYY HH:MM UTC)
  */
 function formatUtcTime(timestamp) {
-  const date = new Date(timestamp);
+  if (!timestamp) return 'TBD';
+  const date = new Date(Number(timestamp) || timestamp);
+  if (isNaN(date.getTime())) return 'TBD';
   const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthStr = monthNames[date.getUTCMonth()];
   const day = String(date.getUTCDate()).padStart(2, '0');
   const hours = String(date.getUTCHours()).padStart(2, '0');
   const minutes = String(date.getUTCMinutes()).padStart(2, '0');
-  return `${year}-${month}-${day} ${hours}:${minutes} UTC`;
+  return `${day} ${monthStr} ${year} ${hours}:${minutes} UTC`;
+}
+
+function buildEventTimeString(event) {
+  const startTime = event.start_time || event.timestamp;
+  const startMs = Number(startTime);
+  if (!startMs || isNaN(startMs)) {
+    return '📅 **Start:** *TBD*';
+  }
+  const startSec = Math.floor(startMs / 1000);
+  let timeStr = `📅 **Start:** <t:${startSec}:F> (<t:${startSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(startMs)}\``;
+
+  const endMs = Number(event.end_time);
+  if (endMs && !isNaN(endMs)) {
+    const endSec = Math.floor(endMs / 1000);
+    timeStr += `\n🏁 **End:** <t:${endSec}:F> (<t:${endSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(endMs)}\``;
+  }
+  return timeStr;
 }
 
 /**
@@ -60,7 +80,8 @@ export async function buildEventEmbed(eventId, guild = null) {
     embed.addFields(
       { name: '🎁 Reward', value: event.reward || '*To be announced*', inline: true },
       { name: '👑 Host', value: `<@${event.leader_id}>`, inline: true },
-      { name: '🏆 Max Winners', value: `${event.winner_count || 1}`, inline: true }
+      { name: '🏆 Max Winners', value: `${event.winner_count || 1}`, inline: true },
+      { name: '📅 Date & Time', value: buildEventTimeString(event), inline: false }
     );
 
     const accepted = participants.filter(p => p.status === 'accepted');
@@ -102,6 +123,7 @@ export async function buildEventEmbed(eventId, guild = null) {
       { name: '🎁 Reward', value: event.reward || '*Championship Prize*', inline: true },
       { name: '👑 Host', value: `<@${event.leader_id}>`, inline: true },
       { name: '🎮 Format', value: `\`${event.tournament_format || '1v1'}\``, inline: true },
+      { name: '📅 Date & Time', value: buildEventTimeString(event), inline: false },
       { name: '⚖️ Judges', value: judgesStr, inline: false }
     );
 
@@ -150,15 +172,7 @@ export async function buildEventEmbed(eventId, guild = null) {
   }
 
   // Timing Information - Display with Discord dynamic timestamp tags + UTC
-  const startTime = event.start_time || event.timestamp;
-  const startSec = Math.floor(startTime / 1000);
-  let timeStr = `📅 **Start:** <t:${startSec}:F> (<t:${startSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(startTime)}\``;
-
-  if (event.end_time) {
-    const endSec = Math.floor(event.end_time / 1000);
-    timeStr += `\n🏁 **End:** <t:${endSec}:F> (<t:${endSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(event.end_time)}\``;
-  }
-  embed.addFields({ name: 'Date & Time', value: timeStr, inline: false });
+  embed.addFields({ name: '📅 Date & Time', value: buildEventTimeString(event), inline: false });
 
   // Registration Window & Capacity Status
   const now = Date.now();
@@ -745,6 +759,9 @@ async function sendPreEventDMs(client) {
 
         console.log(`⏰ [PreEventDM] Sending 15-min DMs for "${ev.title}" to ${accepted.length} participants`);
 
+        // Mark as sent immediately to avoid duplicate DMs across concurrent scheduler ticks
+        updateEvent(ev.id, { dm_15min_sent: 1 });
+
         for (const p of accepted) {
           try {
             const clientInstance = client || getClientInstance();
@@ -761,9 +778,6 @@ async function sendPreEventDMs(client) {
             }
           } catch (_) {}
         }
-
-        // Mark as sent to avoid duplicate DMs
-        updateEvent(ev.id, { dm_15min_sent: 1 });
       }
     }
   } catch (err) {
@@ -773,6 +787,7 @@ async function sendPreEventDMs(client) {
 
 /**
  * Posts a @everyone announcement in the event channel 9 hours before event starts.
+ * Posts the full rich interactive event embed with roster breakdown and action buttons.
  */
 async function sendEventDayAnnouncements(client) {
   try {
@@ -790,6 +805,9 @@ async function sendEventDayAnnouncements(client) {
 
       // Within 9 hours of event start (and hasn't started yet)
       if (timeUntilStart <= window9Hr && timeUntilStart > 0) {
+        // Mark as sent immediately to prevent race conditions or repeated sends on subsequent ticks
+        updateEvent(ev.id, { announcement_9hr_sent: 1 });
+
         // Determine which channel to post in
         let channelId = ev.channel_id; // fallback: event's announcement channel
         try {
@@ -805,23 +823,30 @@ async function sendEventDayAnnouncements(client) {
         if (clientInstance && !clientInstance.isDummy && channelId) {
           const channel = await clientInstance.channels.fetch(channelId).catch(() => null);
           if (channel) {
-            const startSec = Math.floor(startTime / 1000);
-            const DASHBOARD_URL = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
-            const rosterUrl = `${DASHBOARD_URL}/roster/${ev.id}`;
-            await channel.send({
+            let guild = null;
+            if (clientInstance.guilds && ev.guild_id) {
+              guild = clientInstance.guilds.cache.get(ev.guild_id) || null;
+            }
+
+            // Build full rich event embed + interactive components (registration buttons/selects & roster per class)
+            const embed = await buildEventEmbed(ev.id, guild);
+            const components = await buildEventComponents(ev.id, guild);
+
+            const sentMsg = await channel.send({
               content: `@everyone`,
-              embeds: [new EmbedBuilder()
-                .setTitle(`📅 Event Today: ${ev.title}`)
-                .setDescription(`${ev.description ? ev.description + '\n\n' : ''}⏰ **Starts in ~9 hours:** <t:${startSec}:F> (<t:${startSec}:R>)\n\n👉 [Register & View Roster](${rosterUrl})`)
-                .setColor(ev.embed_color || '#5865F2')
-                .setFooter({ text: `Event ID: ${ev.id}` })
-                .setImage(ev.banner_url && ev.banner_url.startsWith('http') ? ev.banner_url : null)
-              ]
-            }).catch(() => null);
+              embeds: [embed],
+              components
+            }).catch(err => {
+              console.warn(`[EventDayAnnounce] Failed to post 9-hr announcement for "${ev.title}":`, err.message);
+              return null;
+            });
+
+            if (sentMsg) {
+              updateEvent(ev.id, { message_id: sentMsg.id });
+            }
           }
         }
 
-        updateEvent(ev.id, { announcement_9hr_sent: 1 });
         console.log(`📢 [EventDayAnnounce] 9-hr @everyone posted for "${ev.title}"`);
       }
     }

@@ -123,10 +123,16 @@ function formatBrowserLocalTime(ts) {
   const d = new Date(ts);
   if (isNaN(d.getTime())) return 'TBD';
 
-  const localTimeStr = d.toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short'
-  });
+  const day = String(d.getDate()).padStart(2, '0');
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const month = monthNames[d.getMonth()];
+  const year = d.getFullYear();
+  let timeStr = '';
+  try {
+    timeStr = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  } catch (_) {
+    timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
 
   let tzName = '';
   try {
@@ -135,7 +141,7 @@ function formatBrowserLocalTime(ts) {
     if (tzPart) tzName = tzPart.value;
   } catch (e) {}
 
-  return tzName ? `${localTimeStr} (${tzName})` : localTimeStr;
+  return `${day} ${month} ${year}, ${timeStr}${tzName ? ' (' + tzName + ')' : ''}`;
 }
 
 function renderEventsList() {
