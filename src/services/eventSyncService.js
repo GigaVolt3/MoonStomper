@@ -1215,17 +1215,23 @@ export async function generateInitialTournamentMatches(client, eventId, options 
 }
 
 /**
- * Declares a match winner and automatically generates Round N+1 or sets Championship Podium Standings.
+/**
+ * Declares a match winner and automatically generates Round N+1 based on
+ * per-player loss counts and the event's max_lives setting.
+ *
+ * max_lives = 1  →  Single Elimination (knocked out on 1st loss)
+ * max_lives = 2  →  Double Elimination (knocked out on 2nd loss)
+ * max_lives = 3  →  Triple Elimination (knocked out on 3rd loss)
  */
 export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerId, declaredByUserId) {
   updateMatchWinner(matchId, winnerId, declaredByUserId);
 
-  const matches = getTournamentMatches(eventId);
-  const currentMatch = matches.find(m => m.id === matchId);
+  const allMatches = getTournamentMatches(eventId);
+  const currentMatch = allMatches.find(m => m.id === matchId);
   if (!currentMatch) return { success: false, error: 'Match not found' };
 
   const currentRound = currentMatch.round || 1;
-  const roundMatches = matches.filter(m => (m.round || 1) === currentRound);
+  const roundMatches = allMatches.filter(m => (m.round || 1) === currentRound);
   const allRoundCompleted = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
   if (!allRoundCompleted) {
@@ -1233,139 +1239,233 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     return { success: true };
   }
 
-  // Round is complete! Filter main winners bracket matches
-  const mainMatches = roundMatches.filter(m => !m.is_consolation);
-  const winnersBracketWinners = mainMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
+  const event = getEvent(eventId);
+  const maxLives = event && event.max_lives ? parseInt(event.max_lives, 10) : 1;
+  const BYE = 'BYE§BYE§BYE (Auto-Advance)';
 
-  // 1. Championship Final Complete (When main winners bracket has only 1 match)
-  if (mainMatches.length === 1) {
-    const finalMatch = mainMatches[0];
-    const champion = finalMatch.winner_id || winnersBracketWinners[0];
-
-    if (champion) {
-      const runnersUp = (finalMatch.player_ids || []).filter(p => p !== champion && !String(p).includes('BYE'));
-      const runnerUp = runnersUp[0] || 'Runner-Up';
-
-      // Check for 3rd Place Consolation match winner
-      const consolationMatch = matches.find(m => m.is_consolation && m.status === 'completed');
-      let thirdPlace = 'N/A';
-      if (consolationMatch && consolationMatch.winner_id) {
-        thirdPlace = consolationMatch.winner_id;
-      } else {
-        const prevRoundMatches = matches.filter(m => (m.round || 1) === currentRound - 1 && !m.is_consolation);
-        if (prevRoundMatches.length > 0) {
-          const prevLosers = prevRoundMatches
-            .flatMap(m => m.player_ids || [])
-            .filter(p => p !== champion && p !== runnerUp && !String(p).includes('BYE'));
-          if (prevLosers.length > 0) thirdPlace = prevLosers[0];
+  // ── Compute loss counts for every real player across ALL completed matches ──
+  function computeLossCounts(matches) {
+    const lossCounts = {};
+    for (const m of matches) {
+      if (m.status !== 'completed') continue;
+      for (const p of (m.player_ids || [])) {
+        if (!p || String(p).includes('BYE')) continue;
+        if (p !== m.winner_id) {
+          lossCounts[p] = (lossCounts[p] || 0) + 1;
         }
       }
-
-      const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
-      updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
     }
+    return lossCounts;
+  }
+
+  // Collect all real players who have ever been in a match
+  const allPlayerSet = new Set();
+  for (const m of allMatches) {
+    for (const p of (m.player_ids || [])) {
+      if (p && !String(p).includes('BYE')) allPlayerSet.add(p);
+    }
+  }
+
+  const lossCounts = computeLossCounts(allMatches);
+
+  // Players still in the tournament (loss count < max_lives)
+  const activePlayers = [...allPlayerSet].filter(p => (lossCounts[p] || 0) < maxLives);
+
+  const maxMatchNum = Math.max(...allMatches.map(m => m.match_number), 0);
+  let matchNum = maxMatchNum + 1;
+  const nextRound = currentRound + 1;
+
+  function spawnMatch(p1, p2, isLosersBracket = false) {
+    if (!p2) {
+      // BYE: auto-advance lone player
+      createTournamentMatch({
+        id: `match_${eventId}_${nextRound}_${matchNum}`,
+        event_id: eventId,
+        match_number: matchNum,
+        round: nextRound,
+        is_consolation: isLosersBracket ? 1 : 0,
+        player_ids: [p1, BYE],
+        winner_id: p1,
+        status: 'completed',
+        declared_by: 'System (BYE)'
+      });
+    } else {
+      createTournamentMatch({
+        id: `match_${eventId}_${nextRound}_${matchNum}`,
+        event_id: eventId,
+        match_number: matchNum,
+        round: nextRound,
+        is_consolation: isLosersBracket ? 1 : 0,
+        player_ids: [p1, p2],
+        status: 'pending'
+      });
+    }
+    matchNum++;
+  }
+
+  // ── 1. No active players left → edge case, last winner is champion ──
+  if (activePlayers.length === 0) {
+    const champion = winnerId;
+    const podium = { '1st': champion, '2nd': 'N/A', '3rd': 'N/A' };
+    updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
     syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     return { success: true };
   }
 
-  // 2. Multi-Match Round Advancement (When 2+ matches exist in the main winners bracket)
-  if (mainMatches.length > 1 && winnersBracketWinners.length > 1) {
-    const nextRound = currentRound + 1;
-    const shuffledWinners = [...winnersBracketWinners].sort(() => 0.5 - Math.random());
-    const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
-    let matchNum = maxMatchNum + 1;
+  // ── 2. Exactly 1 active player → Tournament over, they're the champion ──
+  if (activePlayers.length === 1) {
+    const champion = activePlayers[0];
+    // Runner-up: the opponent in the last final match
+    const lastFinal = allMatches
+      .filter(m => m.status === 'completed' && (m.player_ids || []).includes(champion))
+      .sort((a, b) => (b.round || 0) - (a.round || 0))[0];
+    const runnerUp = lastFinal
+      ? (lastFinal.player_ids || []).find(p => p !== champion && !String(p).includes('BYE')) || 'N/A'
+      : 'N/A';
+    // 3rd place: most-recent eliminated player who isn't champion or runner-up
+    const eliminated = [...allPlayerSet]
+      .filter(p => p !== champion && p !== runnerUp && (lossCounts[p] || 0) >= maxLives);
+    const thirdPlace = eliminated[eliminated.length - 1] || 'N/A';
 
-    // 1. Main Winners Bracket Matches
-    for (let i = 0; i < shuffledWinners.length; i += 2) {
-      const p1 = shuffledWinners[i];
-      const p2 = shuffledWinners[i + 1] || null;
-
-      if (!p2) {
-        createTournamentMatch({
-          id: `match_${eventId}_${nextRound}_${matchNum}`,
-          event_id: eventId,
-          match_number: matchNum,
-          round: nextRound,
-          player_ids: [p1, 'BYE§BYE§BYE (Auto-Advance)'],
-          winner_id: p1,
-          status: 'completed',
-          declared_by: 'System (BYE)'
-        });
-      } else {
-        createTournamentMatch({
-          id: `match_${eventId}_${nextRound}_${matchNum}`,
-          event_id: eventId,
-          match_number: matchNum,
-          round: nextRound,
-          player_ids: [p1, p2],
-          status: 'pending'
-        });
-      }
-      matchNum++;
-    }
-
-    // 2. Consolation / 2nd Life 3rd Place Match when exactly 2 winners advance to the Championship Final
-    if (winnersBracketWinners.length === 2) {
-      const roundLosers = mainMatches
-        .filter(m => m.status === 'completed')
-        .flatMap(m => (m.player_ids || []).filter(p => p !== m.winner_id && !String(p).includes('BYE')));
-      
-      if (roundLosers.length >= 2) {
-        createTournamentMatch({
-          id: `match_${eventId}_${nextRound}_${matchNum}`,
-          event_id: eventId,
-          match_number: matchNum,
-          round: nextRound,
-          is_consolation: true,
-          player_ids: [roundLosers[0], roundLosers[1]],
-          status: 'pending'
-        });
-        matchNum++;
-      }
-    }
-
+    const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
+    updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
     syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
   }
 
+  // ── 3. Exactly 2 active players → Grand Final ──
+  if (activePlayers.length === 2) {
+    const [p1, p2] = activePlayers.sort(() => 0.5 - Math.random());
+    spawnMatch(p1, p2, false);
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
+  }
+
+  // ── 4. 3+ active players → Route by loss count (WB / LB) ──
+  // Group active players by how many losses they have
+  const byLoss = {};
+  for (const p of activePlayers) {
+    const lc = lossCounts[p] || 0;
+    if (!byLoss[lc]) byLoss[lc] = [];
+    byLoss[lc].push(p);
+  }
+  // Shuffle each bucket
+  for (const lc of Object.keys(byLoss)) {
+    byLoss[lc] = byLoss[lc].sort(() => 0.5 - Math.random());
+  }
+
+  const wbPlayers = byLoss[0] || [];              // 0 losses → Winners Bracket
+  const lbBuckets = Object.entries(byLoss)        // 1+ losses → Losers Bracket
+    .filter(([k]) => parseInt(k) > 0)
+    .sort(([a], [b]) => parseInt(a) - parseInt(b));
+  const lbPlayers = lbBuckets.flatMap(([, v]) => v).sort(() => 0.5 - Math.random());
+
+  // Winners Bracket matches (0-loss players vs 0-loss players)
+  for (let i = 0; i < wbPlayers.length; i += 2) {
+    spawnMatch(wbPlayers[i], wbPlayers[i + 1] || null, false);
+  }
+
+  // Losers Bracket matches (1+ loss players vs 1+ loss players)
+  for (let i = 0; i < lbPlayers.length; i += 2) {
+    spawnMatch(lbPlayers[i], lbPlayers[i + 1] || null, true);
+  }
+
+  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   return { success: true };
 }
 
 /**
  * Cancel a tournament match (No Contest — both players unavailable).
- * Cancelled matches are skipped during round advancement; both players are eliminated.
+ * Cancelled players each receive one loss. If that pushes them to max_lives, they are eliminated.
  */
 export async function cancelTournamentMatchById(client, eventId, matchId, declaredBy) {
   cancelTournamentMatch(matchId, declaredBy);
 
-  const matches = getTournamentMatches(eventId);
-  const currentMatch = matches.find(m => m.id === matchId);
+  const allMatches = getTournamentMatches(eventId);
+  const currentMatch = allMatches.find(m => m.id === matchId);
   if (!currentMatch) return { success: false, error: 'Match not found' };
 
   const currentRound = currentMatch.round || 1;
-  const roundMatches = matches.filter(m => (m.round || 1) === currentRound);
+  const roundMatches = allMatches.filter(m => (m.round || 1) === currentRound);
   const allRoundDone = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
-  if (allRoundDone) {
-    const roundWinners = roundMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
-    if (roundWinners.length > 1) {
-      const nextRound = currentRound + 1;
-      const shuffled = [...roundWinners].sort(() => 0.5 - Math.random());
-      const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
-      let matchNum = maxMatchNum + 1;
-      for (let i = 0; i < shuffled.length; i += 2) {
-        const p1 = shuffled[i];
-        const p2 = shuffled[i + 1] || null;
-        if (!p2) {
-          createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, player_ids: [p1, 'BYE (Auto-Advance)'], winner_id: p1, status: 'completed', declared_by: 'System (BYE)' });
-        } else {
-          createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, player_ids: [p1, p2], status: 'pending' });
+  if (!allRoundDone) {
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
+  }
+
+  const event = getEvent(eventId);
+  const maxLives = event && event.max_lives ? parseInt(event.max_lives, 10) : 1;
+  const BYE = 'BYE§BYE§BYE (Auto-Advance)';
+
+  function computeLossCounts(matches) {
+    const lossCounts = {};
+    for (const m of matches) {
+      if (m.status === 'completed') {
+        for (const p of (m.player_ids || [])) {
+          if (!p || String(p).includes('BYE')) continue;
+          if (p !== m.winner_id) lossCounts[p] = (lossCounts[p] || 0) + 1;
         }
-        matchNum++;
+      } else if (m.status === 'cancelled') {
+        // Both players in a cancelled match receive a loss
+        for (const p of (m.player_ids || [])) {
+          if (!p || String(p).includes('BYE')) continue;
+          lossCounts[p] = (lossCounts[p] || 0) + 1;
+        }
       }
-    } else if (roundWinners.length === 1) {
-      const champion = roundWinners[0];
+    }
+    return lossCounts;
+  }
+
+  const allPlayerSet = new Set();
+  for (const m of allMatches) {
+    for (const p of (m.player_ids || [])) {
+      if (p && !String(p).includes('BYE')) allPlayerSet.add(p);
+    }
+  }
+
+  const lossCounts = computeLossCounts(allMatches);
+  const activePlayers = [...allPlayerSet].filter(p => (lossCounts[p] || 0) < maxLives);
+
+  const maxMatchNum = Math.max(...allMatches.map(m => m.match_number), 0);
+  let matchNum = maxMatchNum + 1;
+  const nextRound = currentRound + 1;
+
+  if (activePlayers.length <= 1) {
+    const champion = activePlayers[0] || null;
+    if (champion) {
       const podium = { '1st': champion, '2nd': 'N/A (No Contest)', '3rd': 'N/A' };
       updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
+    }
+  } else if (activePlayers.length === 2) {
+    const [p1, p2] = activePlayers.sort(() => 0.5 - Math.random());
+    createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, player_ids: [p1, p2], status: 'pending' });
+  } else {
+    const byLoss = {};
+    for (const p of activePlayers) {
+      const lc = lossCounts[p] || 0;
+      if (!byLoss[lc]) byLoss[lc] = [];
+      byLoss[lc].push(p);
+    }
+    const wbPlayers = (byLoss[0] || []).sort(() => 0.5 - Math.random());
+    const lbPlayers = Object.entries(byLoss).filter(([k]) => parseInt(k) > 0).flatMap(([, v]) => v).sort(() => 0.5 - Math.random());
+    for (let i = 0; i < wbPlayers.length; i += 2) {
+      const p2 = wbPlayers[i + 1] || null;
+      if (!p2) {
+        createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, player_ids: [wbPlayers[i], BYE], winner_id: wbPlayers[i], status: 'completed', declared_by: 'System (BYE)' });
+      } else {
+        createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, player_ids: [wbPlayers[i], p2], status: 'pending' });
+      }
+      matchNum++;
+    }
+    for (let i = 0; i < lbPlayers.length; i += 2) {
+      const p2 = lbPlayers[i + 1] || null;
+      if (!p2) {
+        createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, is_consolation: 1, player_ids: [lbPlayers[i], BYE], winner_id: lbPlayers[i], status: 'completed', declared_by: 'System (BYE)' });
+      } else {
+        createTournamentMatch({ id: `match_${eventId}_${nextRound}_${matchNum}`, event_id: eventId, match_number: matchNum, round: nextRound, is_consolation: 1, player_ids: [lbPlayers[i], p2], status: 'pending' });
+      }
+      matchNum++;
     }
   }
 

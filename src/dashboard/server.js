@@ -4760,6 +4760,7 @@ a:hover{background:#2ea043}
         reward: req.body.reward || null,
         winner_count: parseInt(req.body.winner_count || 1, 10),
         tournament_format: req.body.tournament_format || '1v1',
+        max_lives: parseInt(req.body.max_lives || 1, 10),
         leader_id: req.user.userId,
         status: 'published'
       };
@@ -4823,6 +4824,7 @@ a:hover{background:#2ea043}
       if (req.body.reward !== undefined) updates.reward = req.body.reward;
       if (req.body.winner_count !== undefined) updates.winner_count = parseInt(req.body.winner_count, 10);
       if (req.body.tournament_format !== undefined) updates.tournament_format = req.body.tournament_format;
+      if (req.body.max_lives !== undefined) updates.max_lives = parseInt(req.body.max_lives, 10) || 1;
 
       if (req.body.start_time !== undefined) {
         const st = parseEventTime(req.body.start_time);

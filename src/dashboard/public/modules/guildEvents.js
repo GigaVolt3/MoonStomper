@@ -919,6 +919,7 @@ async function openEventEditorModal(guildId, eventId) {
         reward: evtTypeSel.value === 'giveaway' ? modal.querySelector('#evt-giveaway-reward').value.trim() : (evtTypeSel.value === 'tournament' ? modal.querySelector('#evt-tournament-reward').value.trim() : null),
         winner_count: evtTypeSel.value === 'giveaway' ? (parseInt(modal.querySelector('#evt-giveaway-winners').value, 10) || 1) : 1,
         tournament_format: evtTypeSel.value === 'tournament' ? modal.querySelector('#evt-tournament-format').value : '1v1',
+        max_lives: evtTypeSel.value === 'tournament' ? (parseInt(modal.querySelector('#evt-tournament-lives')?.value, 10) || 1) : 1,
         start_time: startTimeISO,
         end_time: endTimeISO,
         channel_id: modal.querySelector('#evt-channel').value,

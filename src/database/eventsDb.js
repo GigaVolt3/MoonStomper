@@ -7,9 +7,9 @@ export function createEvent(eventData) {
         id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
         banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
         auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config,
-        event_type, reward, winner_count, tournament_format, winners_json, series_id
+        event_type, reward, winner_count, tournament_format, winners_json, series_id, max_lives
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       eventData.id,
@@ -45,7 +45,8 @@ export function createEvent(eventData) {
       eventData.winner_count || 1,
       eventData.tournament_format || '1v1',
       typeof eventData.winners_json === 'object' ? JSON.stringify(eventData.winners_json) : (eventData.winners_json || '[]'),
-      eventData.series_id || eventData.id
+      eventData.series_id || eventData.id,
+      eventData.max_lives !== undefined ? parseInt(eventData.max_lives, 10) : 1
     );
   };
 
@@ -61,7 +62,8 @@ export function createEvent(eventData) {
         { name: 'tournament_format', type: "TEXT DEFAULT '1v1'" },
         { name: 'winners_json', type: "TEXT DEFAULT '[]'" },
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
-        { name: 'series_id', type: "TEXT" }
+        { name: 'series_id', type: "TEXT" },
+        { name: 'max_lives', type: "INTEGER DEFAULT 1" }
       ];
       for (const c of colsToEnsure) {
         try { db.exec(`ALTER TABLE events ADD COLUMN ${c.name} ${c.type}`); } catch (_) {}
