@@ -21,6 +21,32 @@ function getParticipantDisplayName(p) {
 }
 
 /**
+ * Formats compound player keys ("userId§discordName§ign") or raw IDs into clean Discord mentions.
+ */
+function formatPlayerKey(pKey, useMention = true) {
+  if (!pKey) return 'N/A';
+  if (String(pKey).includes('BYE')) return 'BYE (Auto-Advance)';
+  
+  if (String(pKey).includes('§')) {
+    const parts = String(pKey).split('§');
+    const userId = parts[0];
+    const discordName = parts[1] || '';
+    const ign = parts[2] || discordName;
+
+    if (userId && /^\d{17,20}$/.test(userId)) {
+      return useMention ? `<@${userId}>` : `${ign} (@${discordName})`;
+    }
+    return ign || discordName || userId;
+  }
+
+  if (/^\d{17,20}$/.test(String(pKey))) {
+    return useMention ? `<@${pKey}>` : `<@${pKey}>`;
+  }
+
+  return String(pKey);
+}
+
+/**
  * Formats a timestamp to UTC format with Day first (DD Mon YYYY HH:MM UTC)
  */
 function formatUtcTime(timestamp) {
@@ -87,7 +113,7 @@ export async function buildEventEmbed(eventId, guild = null) {
     const accepted = participants.filter(p => p.status === 'accepted');
     embed.addFields({
       name: `🎟️ Registered Entries (${accepted.length})`,
-      value: accepted.length > 0 ? accepted.map(p => `• ${p.username}`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No entries yet. Click Enter Giveaway below!*',
+      value: accepted.length > 0 ? accepted.map(p => `• <@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No entries yet. Click Enter Giveaway below!*',
       inline: false
     });
 
@@ -129,18 +155,51 @@ export async function buildEventEmbed(eventId, guild = null) {
 
     const accepted = participants.filter(p => p.status === 'accepted');
     embed.addFields({
-      name: `👥 Registered Players/Teams (${accepted.length})`,
-      value: accepted.length > 0 ? accepted.map(p => `⚔️ ${p.username}`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No players registered yet. Click Register below!*',
+      name: `👥 Registered Players (${accepted.length})`,
+      value: accepted.length > 0 ? accepted.map(p => `⚔️ <@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No players registered yet. Click Register below!*',
       inline: false
     });
 
     if (matches.length > 0) {
+      // Group by round
+      const roundMap = {};
+      matches.forEach(m => {
+        const r = m.round || 1;
+        if (!roundMap[r]) roundMap[r] = [];
+        roundMap[r].push(m);
+      });
+      const rounds = Object.keys(roundMap).map(Number).sort((a, b) => a - b);
+      const maxRound = rounds[rounds.length - 1];
+
       let matchText = '';
-      for (const m of matches) {
-        const vsStr = m.player_ids.join(' vs ');
-        const winnerStr = m.winner_id ? ` 🏆 **Winner: ${m.winner_id}**` : ' *(In progress)*';
-        matchText += `**Match #${m.match_number}:** ${vsStr}${winnerStr}\n`;
+      if (matches.length <= 8) {
+        // Full match listing for smaller brackets
+        for (const m of matches) {
+          const pStr = (m.player_ids || []).map(p => formatPlayerKey(p)).join(' vs ');
+          const winnerStr = m.winner_id ? ` 🏆 **Winner:** ${formatPlayerKey(m.winner_id)}` : ' *(In progress)*';
+          matchText += `**Match #${m.match_number}:** ${pStr}${winnerStr}\n`;
+        }
+      } else {
+        // Summarized view for large brackets (up to 100+ players) to stay cleanly under Discord's 1024 character limit
+        const activeRound = rounds.find(r => roundMap[r].some(m => m.status === 'pending')) || maxRound;
+        const activeMatches = roundMap[activeRound];
+        const pendingCount = activeMatches.filter(m => m.status === 'pending').length;
+        const doneCount = activeMatches.filter(m => m.status === 'completed' || m.status === 'cancelled').length;
+
+        matchText += `📊 **Round ${activeRound} Status:** ${doneCount}/${activeMatches.length} completed (${pendingCount} pending)\n\n`;
+        const previewMs = activeMatches.slice(0, 5);
+        for (const m of previewMs) {
+          const pStr = (m.player_ids || []).map(p => formatPlayerKey(p)).join(' vs ');
+          const winnerStr = m.winner_id ? ` 🏆 ${formatPlayerKey(m.winner_id)}` : ' *(Pending)*';
+          matchText += `• **Match #${m.match_number}:** ${pStr}${winnerStr}\n`;
+        }
+        if (activeMatches.length > 5) {
+          matchText += `*...and ${activeMatches.length - 5} more matches in Round ${activeRound}.*\n`;
+        }
+        const dashboardUrl = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
+        matchText += `\n📋 **[View Full Interactive Bracket Tree on Dashboard](${dashboardUrl}/tournament/${eventId})**`;
       }
+
       embed.addFields({
         name: '⚔️ Match Bracket',
         value: matchText.slice(0, 1024) || '*No matches generated yet.*',
@@ -148,13 +207,20 @@ export async function buildEventEmbed(eventId, guild = null) {
       });
     }
 
-    if (event.podium && Object.keys(event.podium).length > 0) {
-      let podiumStr = '';
-      if (event.podium['1st']) podiumStr += `🥇 **1st Place:** **${event.podium['1st']}**\n`;
-      if (event.podium['2nd']) podiumStr += `🥈 **2nd Place:** **${event.podium['2nd']}**\n`;
-      if (event.podium['3rd']) podiumStr += `🥉 **3rd Place:** **${event.podium['3rd']}**\n`;
-      if (podiumStr) {
-        embed.addFields({ name: '🏆 Final Podium Standings', value: podiumStr, inline: false });
+    if (event.podium) {
+      let podiumData = {};
+      try {
+        podiumData = typeof event.podium === 'string' ? JSON.parse(event.podium) : event.podium;
+      } catch (_) {}
+
+      if (podiumData && Object.keys(podiumData).length > 0) {
+        let podiumStr = '';
+        if (podiumData['1st']) podiumStr += `🥇 **1st Place:** ${formatPlayerKey(podiumData['1st'])}\n`;
+        if (podiumData['2nd']) podiumStr += `🥈 **2nd Place:** ${formatPlayerKey(podiumData['2nd'])}\n`;
+        if (podiumData['3rd']) podiumStr += `🥉 **3rd Place:** ${formatPlayerKey(podiumData['3rd'])}\n`;
+        if (podiumStr) {
+          embed.addFields({ name: '🏆 Final Podium Standings', value: podiumStr, inline: false });
+        }
       }
     }
 
