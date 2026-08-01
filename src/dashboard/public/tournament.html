@@ -662,7 +662,12 @@
     }
 
     function getRoundLabel(rNum, maxRound, matchCount) {
-      if (rNum === maxRound && matchCount <= 2) return { text: '🏆 Championship Final', cls: 'final' };
+      if (maxRound === 1) {
+        if (matchCount === 1) return { text: '🏆 Championship Final', cls: 'final' };
+        if (matchCount === 2) return { text: '⚔️ Semi-Finals', cls: 'semi' };
+        return { text: `Round ${rNum}`, cls: 'regular' };
+      }
+      if (rNum === maxRound) return { text: '🏆 Championship Final', cls: 'final' };
       if (rNum === maxRound - 1 && matchCount <= 4) return { text: '⚔️ Semi-Finals', cls: 'semi' };
       if (rNum === maxRound - 2 && matchCount <= 8) return { text: '🔥 Quarter-Finals', cls: 'quarter' };
       return { text: `Round ${rNum}`, cls: 'regular' };
@@ -878,44 +883,18 @@
             const p2Center = matchCenterY[prevRoundNum]?.[p2Idx];
 
             let center;
-            if (p1Center !== undefined && p2Center !== undefined) {
-              center = (p1Center + p2Center) / 2;
-            } else if (p1Center !== undefined) {
-              center = p1Center;
-            } else {
-              center = mIdx * (CARD_HEIGHT + ROUND1_GAP * Math.pow(2, rIdx)) + CARD_HEIGHT / 2;
-            }
-
-            const top = center - CARD_HEIGHT / 2;
-            matchTopY[rNum].push(top);
-            matchCenterY[rNum].push(center);
-          });
-        }
-      });
-
-      // Calculate total container height
-      let maxOverallHeight = 0;
-      rounds.forEach(rNum => {
-        const tops = matchTopY[rNum];
-        if (tops.length > 0) {
-          const lastTop = tops[tops.length - 1];
-          const colMax = lastTop + CARD_HEIGHT + 40;
-          if (colMax > maxOverallHeight) maxOverallHeight = colMax;
-        }
-      });
-
       // Build HTML for round columns
       let html = '';
       rounds.forEach((rNum, rIdx) => {
         const ms = roundMap[rNum];
         const labelInfo = getRoundLabel(rNum, maxRound, ms.length);
+        const isRound1 = rIdx === 0;
 
         html += `<div class="bracket-round">`;
         html += `<div class="round-label ${labelInfo.cls}">${labelInfo.text}</div>`;
-        html += `<div class="bracket-matches-col" style="height:${maxOverallHeight}px;">`;
+        html += `<div class="bracket-matches-col" id="round-col-${rNum}" style="${isRound1 ? 'display:flex; flex-direction:column; gap:36px;' : 'position:relative; width:100%;'}">`;
 
         ms.forEach((m, mIdx) => {
-          const top = matchTopY[rNum][mIdx];
           const isDone = m.status === 'completed';
           const isCancelled = m.status === 'cancelled';
           const isBye = m.players ? m.players.some(p => p.isBye) : (m.player_ids || []).some(p => String(p).includes('BYE'));
@@ -927,8 +906,10 @@
           let cardExtraCls = isDone ? 'completed' : '';
           if (isFinalRound && m.winner && isDone) cardExtraCls += ' final-winner';
 
+          const cardStyle = isRound1 ? 'position:relative;' : 'position:absolute; left:0; width:100%;';
+
           html += `
-            <div class="match-card ${cardExtraCls}" id="match-card-${rNum}-${mIdx}" style="position:absolute; top:${top}px; left:0;">
+            <div class="match-card ${cardExtraCls}" id="match-card-${rNum}-${mIdx}" style="${cardStyle}">
               <div class="match-card-header">
                 <span class="match-num-badge">Match #${m.match_number || (mIdx + 1)}</span>
                 <span class="status-badge ${statusCls}">${statusText}</span>
@@ -992,75 +973,22 @@
 
       container.innerHTML = html;
 
-      // Render SVG connector tree paths
-      if (svgLayer) {
-        const HEADER_OFFSET = 42; 
-        let svgHtml = '';
+      // Post-DOM Layout Pass: Measure real heights and align Round 2+
+      requestAnimationFrame(() => {
+        const matchCenterY = {};
+        const firstRoundNum = rounds[0];
+        matchCenterY[firstRoundNum] = [];
 
-        rounds.forEach((rNum, rIdx) => {
-          if (rIdx >= rounds.length - 1) return;
-
-          const nextRoundNum = rounds[rIdx + 1];
-          const currentMs = roundMap[rNum];
-          const nextMs = roundMap[nextRoundNum];
-
-          const parentColLeft = rIdx * (CARD_WIDTH + HORIZONTAL_GAP) + 32; 
-          const parentRightX = parentColLeft + CARD_WIDTH;
-          const nextColLeft = (rIdx + 1) * (CARD_WIDTH + HORIZONTAL_GAP) + 32;
-          const midX = (parentRightX + nextColLeft) / 2;
-
-          nextMs.forEach((destMatch, destIdx) => {
-            const p1Idx = destIdx * 2;
-            const p2Idx = destIdx * 2 + 1;
-            const destY = matchCenterY[nextRoundNum][destIdx] + HEADER_OFFSET;
-
-            let strokeColorP1 = 'rgba(255,255,255,0.18)';
-            let strokeColorP2 = 'rgba(255,255,255,0.18)';
-            let destStrokeColor = 'rgba(255,255,255,0.18)';
-            let strokeWidthP1 = '2';
-            let strokeWidthP2 = '2';
-
-            let yMin = destY;
-            let yMax = destY;
-
-            if (currentMs[p1Idx]) {
-              const p1Y = matchCenterY[rNum][p1Idx] + HEADER_OFFSET;
-              const p1Match = currentMs[p1Idx];
-              yMin = Math.min(yMin, p1Y);
-              yMax = Math.max(yMax, p1Y);
-
-              if (p1Match.winner && p1Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p1Match.winner.key)) {
-                strokeColorP1 = '#2ecc71';
-                strokeWidthP1 = '3';
-                destStrokeColor = '#2ecc71';
-              }
-
-              svgHtml += `<path d="M ${parentRightX} ${p1Y} H ${midX}" fill="none" stroke="${strokeColorP1}" stroke-width="${strokeWidthP1}" stroke-linecap="round"/>`;
-            }
-
-            if (currentMs[p2Idx]) {
-              const p2Y = matchCenterY[rNum][p2Idx] + HEADER_OFFSET;
-              const p2Match = currentMs[p2Idx];
-              yMin = Math.min(yMin, p2Y);
-              yMax = Math.max(yMax, p2Y);
-
-              if (p2Match.winner && p2Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p2Match.winner.key)) {
-                strokeColorP2 = '#2ecc71';
-                strokeWidthP2 = '3';
-                destStrokeColor = '#2ecc71';
-              }
-
-              svgHtml += `<path d="M ${parentRightX} ${p2Y} H ${midX}" fill="none" stroke="${strokeColorP2}" stroke-width="${strokeWidthP2}" stroke-linecap="round"/>`;
-            }
-
-            if (currentMs[p1Idx] && currentMs[p2Idx]) {
-              const joinerColor = (strokeColorP1 === '#2ecc71' || strokeColorP2 === '#2ecc71') ? '#2ecc71' : 'rgba(255,255,255,0.18)';
-              svgHtml += `<path d="M ${midX} ${yMin} V ${yMax}" fill="none" stroke="${joinerColor}" stroke-width="2" stroke-linecap="round"/>`;
-            }
-
-            svgHtml += `<path d="M ${midX} ${destY} H ${nextColLeft}" fill="none" stroke="${destStrokeColor}" stroke-width="${destStrokeColor === '#2ecc71' ? '3' : '2'}" stroke-linecap="round"/>`;
+        const round1Col = document.getElementById(`round-col-${firstRoundNum}`);
+        if (round1Col) {
+          const cards = round1Col.querySelectorAll('.match-card');
+          cards.forEach((card) => {
+            matchCenterY[firstRoundNum].push(card.offsetTop + card.offsetHeight / 2);
           });
-        });
+        }
+
+        // Position Round 2+
+        rounds.forEach((rNum, rIdx) => {
 
         const totalWidth = rounds.length * CARD_WIDTH + (rounds.length - 1) * HORIZONTAL_GAP + 64;
         svgLayer.setAttribute('width', totalWidth);
