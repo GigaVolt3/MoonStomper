@@ -430,7 +430,7 @@ async function openEventEditorModal(guildId, eventId) {
 
   const channelOptionsHtml = cachedChannelsAndRoles.channels.map(c => `<option value="${c.id}" ${event.channel_id === c.id ? 'selected' : ''}>#${escapeHtml(c.name)}</option>`).join('');
   const roleOptionsHtml = cachedChannelsAndRoles.roles.map(r => `<option value="${r.id}" ${event.auto_role_id === r.id ? 'selected' : ''}>@${escapeHtml(r.name)}</option>`).join('');
-  const templateOptionsHtml = guildTemplates.map(t => `<option value="${t.id}">${escapeHtml(t.name)} (${Array.isArray(t.roles) ? t.roles.length : 0} roles)</option>`).join('');
+  const templateOptionsHtml = guildTemplates.map(t => `<option value="${t.id}" ${event.template_id === t.id ? 'selected' : ''}>${escapeHtml(t.name)} (${Array.isArray(t.roles) ? t.roles.length : 0} roles)</option>`).join('');
 
   const browserTzStr = getBrowserTimezoneInfo();
 
@@ -915,6 +915,7 @@ async function openEventEditorModal(guildId, eventId) {
       const payload = {
         title: modal.querySelector('#evt-title').value.trim(),
         description: modal.querySelector('#evt-desc').value.trim(),
+        template_id: modal.querySelector('#evt-template')?.value || null,
         event_type: evtTypeSel.value,
         reward: evtTypeSel.value === 'giveaway' ? modal.querySelector('#evt-giveaway-reward').value.trim() : (evtTypeSel.value === 'tournament' ? modal.querySelector('#evt-tournament-reward').value.trim() : null),
         winner_count: evtTypeSel.value === 'giveaway' ? (parseInt(modal.querySelector('#evt-giveaway-winners').value, 10) || 1) : 1,

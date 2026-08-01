@@ -4816,6 +4816,7 @@ a:hover{background:#2ea043}
       if (req.body.channel_config !== undefined) updates.channel_config = req.body.channel_config;
       if (req.body.auto_role_id !== undefined) updates.auto_role_id = req.body.auto_role_id;
       if (req.body.auto_channel_type !== undefined) updates.auto_channel_type = req.body.auto_channel_type;
+      if (req.body.template_id !== undefined) updates.template_id = req.body.template_id || null;
       if (req.body.status !== undefined) updates.status = req.body.status;
       if (req.body.recurrence_type !== undefined) updates.recurrence_type = req.body.recurrence_type;
       if (req.body.recurrence_days !== undefined) updates.recurrence_days = req.body.recurrence_days;
