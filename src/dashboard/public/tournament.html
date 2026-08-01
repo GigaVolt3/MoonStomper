@@ -663,13 +663,13 @@
 
     function getRoundLabel(rNum, maxRound, matchCount) {
       if (maxRound === 1) {
-        if (matchCount === 1) return { text: '🏆 Championship Final', cls: 'final' };
-        if (matchCount === 2) return { text: '⚔️ Semi-Finals', cls: 'semi' };
+        if (matchCount === 1) return { text: `Round ${rNum} • 🏆 Championship Final`, cls: 'final' };
+        if (matchCount === 2) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
         return { text: `Round ${rNum}`, cls: 'regular' };
       }
-      if (rNum === maxRound) return { text: '🏆 Championship Final', cls: 'final' };
-      if (rNum === maxRound - 1 && matchCount <= 4) return { text: '⚔️ Semi-Finals', cls: 'semi' };
-      if (rNum === maxRound - 2 && matchCount <= 8) return { text: '🔥 Quarter-Finals', cls: 'quarter' };
+      if (rNum === maxRound) return { text: `Round ${rNum} • 🏆 Championship Final`, cls: 'final' };
+      if (rNum === maxRound - 1 && matchCount <= 4) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
+      if (rNum === maxRound - 2 && matchCount <= 8) return { text: `Round ${rNum} • 🔥 Quarter-Finals`, cls: 'quarter' };
       return { text: `Round ${rNum}`, cls: 'regular' };
     }
 
@@ -1121,31 +1121,31 @@
 
     document.getElementById('btn-restart-matches-web').addEventListener('click', async () => {
       const availableRounds = _availableRoundsList || [1];
-      let optionsText = 'Select what u want to restart:\n\n';
-      optionsText += '1: Whole Tournament (Wipe All Matches & Return to Blank Phase)\n';
+      let optionsText = 'Select which round to reset:\n\n';
+      optionsText += '0: Whole Tournament (Wipe All Matches & Return to Blank Phase)\n';
       availableRounds.forEach(r => {
-        optionsText += `${r + 1}: Round ${r}\n`;
+        optionsText += `${r}: Round ${r}\n`;
       });
 
-      const input = prompt(optionsText, '1');
-      if (!input) return;
+      const input = prompt(optionsText, '0');
+      if (input === null || input.trim() === '') return;
 
       let targetRound = 'all';
       const val = input.trim();
-      if (val === '1') {
+      if (val === '0' || val.toLowerCase() === 'all') {
         targetRound = 'all';
       } else {
-        const selectedIdx = parseInt(val, 10) - 2;
-        if (selectedIdx >= 0 && selectedIdx < availableRounds.length) {
-          targetRound = availableRounds[selectedIdx];
+        const num = parseInt(val, 10);
+        if (!isNaN(num) && availableRounds.includes(num)) {
+          targetRound = num;
         } else {
-          return alert('Invalid option selected.');
+          return alert('Invalid option selected. Please choose 0 for Whole Tournament or a valid round number.');
         }
       }
 
       const confirmMsg = targetRound === 'all'
-        ? 'Are u sure u want to reset the Whole Tournament? This will wipe all matches and return to the pre-generation phase.'
-        : `Are u sure u want to restart Round ${targetRound}? This will reset match progress from Round ${targetRound} onwards.`;
+        ? 'Are you sure you want to reset the Whole Tournament? This will wipe all matches and return to the blank pre-generation phase.'
+        : `Are you sure you want to restart Round ${targetRound}? This will reset match progress from Round ${targetRound} onwards.`;
       if (!confirm(confirmMsg)) return;
 
       const res = await apiFetch(`/api/tournament/${eventId}/restart`, {

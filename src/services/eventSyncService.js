@@ -1226,27 +1226,32 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
 
   const currentRound = currentMatch.round || 1;
   const roundMatches = matches.filter(m => (m.round || 1) === currentRound);
-  // A round is done when every match is either completed OR cancelled
   const allRoundCompleted = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
   if (allRoundCompleted) {
-    // Only include actual winners (skip cancelled matches — both players are eliminated)
-    const roundWinners = roundMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
+    const mainMatches = roundMatches.filter(m => !m.is_consolation);
+    const roundWinners = mainMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
 
     if (roundWinners.length === 1) {
       // Championship Final Complete!
       const champion = roundWinners[0];
-      const finalMatch = roundMatches[0];
-      const runnersUp = finalMatch.player_ids.filter(p => p !== champion && !p.includes('BYE'));
+      const finalMatch = mainMatches[0] || roundMatches[0];
+      const runnersUp = (finalMatch.player_ids || []).filter(p => p !== champion && !String(p).includes('BYE'));
       const runnerUp = runnersUp[0] || 'Runner-Up';
 
+      // Check for 3rd Place Consolation match winner
+      const consolationMatch = matches.find(m => m.is_consolation && m.status === 'completed');
       let thirdPlace = 'N/A';
-      const prevRoundMatches = matches.filter(m => (m.round || 1) === currentRound - 1);
-      if (prevRoundMatches.length > 0) {
-        const prevLosers = prevRoundMatches
-          .flatMap(m => m.player_ids)
-          .filter(p => p !== champion && p !== runnerUp && !p.includes('BYE'));
-        if (prevLosers.length > 0) thirdPlace = prevLosers[0];
+      if (consolationMatch && consolationMatch.winner_id) {
+        thirdPlace = consolationMatch.winner_id;
+      } else {
+        const prevRoundMatches = matches.filter(m => (m.round || 1) === currentRound - 1 && !m.is_consolation);
+        if (prevRoundMatches.length > 0) {
+          const prevLosers = prevRoundMatches
+            .flatMap(m => m.player_ids || [])
+            .filter(p => p !== champion && p !== runnerUp && !String(p).includes('BYE'));
+          if (prevLosers.length > 0) thirdPlace = prevLosers[0];
+        }
       }
 
       const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
@@ -1255,13 +1260,14 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     } else if (roundWinners.length > 1) {
       // Auto-Generate Next Round Matches with Advancing Winners
       const nextRound = currentRound + 1;
-      const shuffled = [...roundWinners].sort(() => 0.5 - Math.random());
+      const shuffledWinners = [...roundWinners].sort(() => 0.5 - Math.random());
       const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
       let matchNum = maxMatchNum + 1;
 
-      for (let i = 0; i < shuffled.length; i += 2) {
-        const p1 = shuffled[i];
-        const p2 = shuffled[i + 1] || null;
+      // 1. Main Winners Bracket Matches
+      for (let i = 0; i < shuffledWinners.length; i += 2) {
+        const p1 = shuffledWinners[i];
+        const p2 = shuffledWinners[i + 1] || null;
 
         if (!p2) {
           createTournamentMatch({
@@ -1269,7 +1275,7 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
             event_id: eventId,
             match_number: matchNum,
             round: nextRound,
-            player_ids: [p1, 'BYE (Auto-Advance)'],
+            player_ids: [p1, 'BYE§BYE§BYE (Auto-Advance)'],
             winner_id: p1,
             status: 'completed',
             declared_by: 'System (BYE)'
@@ -1286,6 +1292,27 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
         }
         matchNum++;
       }
+
+      // 2. Consolation / 2nd Life 3rd Place Match when 2 winners advance to Championship Final
+      if (roundWinners.length === 2) {
+        const roundLosers = mainMatches
+          .filter(m => m.status === 'completed')
+          .flatMap(m => (m.player_ids || []).filter(p => p !== m.winner_id && !String(p).includes('BYE')));
+        
+        if (roundLosers.length >= 2) {
+          createTournamentMatch({
+            id: `match_${eventId}_${nextRound}_${matchNum}`,
+            event_id: eventId,
+            match_number: matchNum,
+            round: nextRound,
+            is_consolation: true,
+            player_ids: [roundLosers[0], roundLosers[1]],
+            status: 'pending'
+          });
+          matchNum++;
+        }
+      }
+
       syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     }
   } else {
