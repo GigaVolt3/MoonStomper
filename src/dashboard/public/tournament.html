@@ -1207,6 +1207,11 @@
         html += `<div class="bracket-matches-col" id="round-col-${rNum}" style="${isRound1 ? 'display:flex; flex-direction:column; gap:36px;' : 'position:relative; width:100%;'}">`;
 
         ms.forEach((m, mIdx) => {
+          const isDone = m.status === 'completed';
+          const isCancelled = m.status === 'cancelled';
+          const isBye = m.players ? m.players.some(p => p.isBye) : (m.player_ids || []).some(p => String(p).includes('BYE'));
+          const isFinalRound = rNum === maxRound;
+
           let isCooldown = m.cooldown_until && m.cooldown_until > Date.now();
           let statusText = isCancelled ? 'No Contest' : (isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress'));
           let statusCls  = isCancelled ? 'progress' : (isDone ? 'done' : (isBye ? 'bye' : 'progress'));
