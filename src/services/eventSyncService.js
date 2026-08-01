@@ -1337,10 +1337,17 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     const runnerUp = lastFinal
       ? (lastFinal.player_ids || []).find(p => p !== champion && !String(p).includes('BYE')) || 'N/A'
       : 'N/A';
-    // 3rd place: most-recent eliminated player who isn't champion or runner-up
+    // 3rd place: player who suffered their final elimination loss in the most recent match
     const eliminated = [...allPlayerSet]
       .filter(p => p !== champion && p !== runnerUp && (lossCounts[p] || 0) >= maxLives);
-    const thirdPlace = eliminated[eliminated.length - 1] || 'N/A';
+    const eliminatedWithFinalLossMatch = eliminated.map(p => {
+      const finalLossMatch = allMatches
+        .filter(m => m.status === 'completed' && (m.player_ids || []).includes(p) && m.winner_id !== p)
+        .sort((a, b) => (b.match_number || b.round || 0) - (a.match_number || a.round || 0))[0];
+      return { player: p, matchNum: finalLossMatch ? (finalLossMatch.match_number || finalLossMatch.round || 0) : 0 };
+    });
+    eliminatedWithFinalLossMatch.sort((a, b) => b.matchNum - a.matchNum);
+    const thirdPlace = eliminatedWithFinalLossMatch[0] ? eliminatedWithFinalLossMatch[0].player : 'N/A';
 
     const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
     updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });

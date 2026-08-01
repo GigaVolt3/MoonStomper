@@ -586,6 +586,173 @@
     .match-spacer {
       flex-shrink: 0;
     }
+
+    /* ── Scoreboard & Modal Styles ── */
+    .table-responsive {
+      width: 100%;
+      overflow-x: auto;
+      border-radius: 10px;
+      border: 1px solid var(--border-color, rgba(255,255,255,0.12));
+      background: rgba(18, 24, 36, 0.6);
+    }
+    .scoreboard-table, .history-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+      text-align: left;
+    }
+    .scoreboard-table th, .history-table th {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-muted);
+      font-weight: 700;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color, rgba(255,255,255,0.12));
+      text-transform: uppercase;
+      font-size: 0.75rem;
+      letter-spacing: 0.5px;
+    }
+    .scoreboard-table td, .history-table td {
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      vertical-align: middle;
+    }
+    .scoreboard-table tr:last-child td, .history-table tr:last-child td {
+      border-bottom: none;
+    }
+    .scoreboard-table tr:hover, .history-table tr:hover {
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .rank-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 0.95rem;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+    }
+    .rank-badge.rank-1 { background: rgba(241, 196, 15, 0.2); color: #f1c40f; border: 1px solid rgba(241, 196, 15, 0.4); }
+    .rank-badge.rank-2 { background: rgba(189, 195, 199, 0.2); color: #bdc3c7; border: 1px solid rgba(189, 195, 199, 0.4); }
+    .rank-badge.rank-3 { background: rgba(230, 126, 34, 0.2); color: #e67e22; border: 1px solid rgba(230, 126, 34, 0.4); }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .status-pill.champ { background: rgba(241, 196, 15, 0.18); color: #f39c12; border: 1px solid rgba(241, 196, 15, 0.35); }
+    .status-pill.runner { background: rgba(189, 195, 199, 0.18); color: #ecf0f1; border: 1px solid rgba(189, 195, 199, 0.35); }
+    .status-pill.third { background: rgba(230, 126, 34, 0.18); color: #e67e22; border: 1px solid rgba(230, 126, 34, 0.35); }
+    .status-pill.elim { background: rgba(231, 76, 60, 0.15); color: #e74c3c; border: 1px solid rgba(231, 76, 60, 0.3); }
+    .status-pill.active { background: rgba(46, 204, 113, 0.15); color: #2ecc71; border: 1px solid rgba(46, 204, 113, 0.3); }
+
+    .btn-history {
+      background: rgba(52, 152, 219, 0.15);
+      color: #3498db;
+      border: 1px solid rgba(52, 152, 219, 0.35);
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    .btn-history:hover {
+      background: rgba(52, 152, 219, 0.3);
+      border-color: #3498db;
+      transform: translateY(-1px);
+    }
+
+    /* Modal Overlay & Card */
+    .modal-overlay {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(6px);
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-card {
+      background: #141c28;
+      border: 1px solid var(--border-color, rgba(255,255,255,0.12));
+      border-radius: 14px;
+      width: 100%;
+      max-width: 680px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      animation: modalFadeIn 0.25s ease-out;
+      overflow: hidden;
+    }
+    @keyframes modalFadeIn {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .modal-header {
+      padding: 18px 22px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(255,255,255,0.02);
+    }
+    .modal-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #fff;
+    }
+    .modal-close {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 1.6rem;
+      cursor: pointer;
+      line-height: 1;
+      padding: 0;
+    }
+    .modal-close:hover { color: #fff; }
+    .modal-body {
+      padding: 20px 22px;
+      overflow-y: auto;
+    }
+    .player-summary-bar {
+      display: flex;
+      gap: 16px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 12px 16px;
+      flex-wrap: wrap;
+    }
+    .summary-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .summary-item .lbl {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+    .summary-item .val {
+      font-size: 1rem;
+      font-weight: 800;
+    }
   </style>
 </head>
 <body>
@@ -633,6 +800,32 @@
       </div>
     </section>
 
+    <section class="section" id="scoreboard-section">
+      <div class="section-header">
+        <div class="section-title">📊 Tournament Scoreboard &amp; Player Standings</div>
+        <span class="pan-hint" style="color:var(--text-muted); font-size:0.85rem;">Ranked by Round Reached, Wins, &amp; Match History</span>
+      </div>
+      <div class="table-responsive">
+        <table class="scoreboard-table" id="scoreboard-table">
+          <thead>
+            <tr>
+              <th style="width:70px;">Rank</th>
+              <th>Competitor</th>
+              <th>Status</th>
+              <th style="text-align:center;">Wins (W)</th>
+              <th style="text-align:center;">Losses (L)</th>
+              <th style="text-align:center;">Win Rate</th>
+              <th>Furthest Round</th>
+              <th style="text-align:right;">Battle History</th>
+            </tr>
+          </thead>
+          <tbody id="scoreboard-tbody">
+            <tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:20px;">No player data available.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="section">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
         <div class="section-title" style="margin-bottom:0;">⚖️ Assigned Tournament Judges</div>
@@ -653,6 +846,33 @@
     <footer>
       Powered by <strong>MoonStomper</strong> • Guild Tournament Platform
     </footer>
+  </div>
+
+  <!-- Player Battle History Modal -->
+  <div class="modal-overlay" id="history-modal" onclick="if(event.target===this) closePlayerHistory();" style="display:none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-player-name">📜 Player Battle History</div>
+        <button type="button" class="modal-close" onclick="closePlayerHistory();">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="player-summary-bar" id="modal-player-summary"></div>
+        <div class="table-responsive" style="margin-top:16px;">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Match #</th>
+                <th>Round</th>
+                <th>Opponent</th>
+                <th style="text-align:center;">Outcome</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="modal-history-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1497,6 +1717,7 @@
           renderBracket(data.matches);
           renderJudges(data.judges);
           renderPlayers(data.participants);
+          renderScoreboard(data.matches, data.participants, data.event?.podium || {});
           _isFirstLoad = false;
         }
 
@@ -1560,6 +1781,215 @@
              Offline
            </span>`;
       }
+    }
+
+    // ── Scoreboard Engine & Battle History Modal ───────────────
+    let _cachedScoreboardData = {};
+
+    function renderScoreboard(matches = [], participants = [], podium = {}) {
+      const tbody = document.getElementById('scoreboard-tbody');
+      if (!tbody) return;
+
+      if (!participants || participants.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color:var(--text-muted); padding:20px;">No registered competitors found.</td></tr>`;
+        return;
+      }
+
+      // Map participants to player objects
+      const playerMap = {};
+      for (const p of participants) {
+        const rawKey = p.raw_key || p.game_username || p.discord_tag || p;
+        const label = p.label || p.game_username || p.discord_tag || String(p);
+        playerMap[rawKey] = {
+          rawKey,
+          label,
+          wins: 0,
+          losses: 0,
+          totalMatches: 0,
+          furthestRound: 0,
+          lastLossMatchNum: 0,
+          opponents: []
+        };
+      }
+
+      // Process matches to compute wins, losses, rounds, battle log
+      for (const m of matches) {
+        const p1Key = m.players?.[0]?.rawKey || m.player_ids?.[0];
+        const p2Key = m.players?.[1]?.rawKey || m.player_ids?.[1];
+
+        // Process p1
+        if (p1Key && !String(p1Key).includes('BYE')) {
+          if (!playerMap[p1Key]) {
+            playerMap[p1Key] = { rawKey: p1Key, label: m.players?.[0]?.label || p1Key, wins: 0, losses: 0, totalMatches: 0, furthestRound: 0, lastLossMatchNum: 0, opponents: [] };
+          }
+          const obj = playerMap[p1Key];
+          obj.furthestRound = Math.max(obj.furthestRound, m.round || 1);
+          if (m.status === 'completed' && m.winner_id) {
+            obj.totalMatches++;
+            const isWin = (m.winner_id === p1Key);
+            if (isWin) obj.wins++;
+            else {
+              obj.losses++;
+              obj.lastLossMatchNum = Math.max(obj.lastLossMatchNum, m.match_number || 0);
+            }
+            if (p2Key) {
+              const oppLabel = String(p2Key).includes('BYE') ? 'BYE (Auto-Advance)' : (m.players?.[1]?.label || playerMap[p2Key]?.label || p2Key);
+              obj.opponents.push({
+                matchNum: m.match_number,
+                round: m.round || 1,
+                opponentLabel: oppLabel,
+                isWin,
+                status: m.status
+              });
+            }
+          }
+        }
+
+        // Process p2
+        if (p2Key && !String(p2Key).includes('BYE')) {
+          if (!playerMap[p2Key]) {
+            playerMap[p2Key] = { rawKey: p2Key, label: m.players?.[1]?.label || p2Key, wins: 0, losses: 0, totalMatches: 0, furthestRound: 0, lastLossMatchNum: 0, opponents: [] };
+          }
+          const obj = playerMap[p2Key];
+          obj.furthestRound = Math.max(obj.furthestRound, m.round || 1);
+          if (m.status === 'completed' && m.winner_id) {
+            obj.totalMatches++;
+            const isWin = (m.winner_id === p2Key);
+            if (isWin) obj.wins++;
+            else {
+              obj.losses++;
+              obj.lastLossMatchNum = Math.max(obj.lastLossMatchNum, m.match_number || 0);
+            }
+            if (p1Key) {
+              const oppLabel = String(p1Key).includes('BYE') ? 'BYE (Auto-Advance)' : (m.players?.[0]?.label || playerMap[p1Key]?.label || p1Key);
+              obj.opponents.push({
+                matchNum: m.match_number,
+                round: m.round || 1,
+                opponentLabel: oppLabel,
+                isWin,
+                status: m.status
+              });
+            }
+          }
+        }
+      }
+
+      _cachedScoreboardData = playerMap;
+
+      const playersList = Object.values(playerMap);
+      const p1st = podium['1st'];
+      const p2nd = podium['2nd'];
+      const p3rd = podium['3rd'];
+
+      playersList.sort((a, b) => {
+        if (p1st && a.label === p1st) return -1;
+        if (p1st && b.label === p1st) return 1;
+        if (p2nd && a.label === p2nd) return -1;
+        if (p2nd && b.label === p2nd) return 1;
+        if (p3rd && a.label === p3rd) return -1;
+        if (p3rd && b.label === p3rd) return 1;
+
+        if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
+        if (b.lastLossMatchNum !== a.lastLossMatchNum) return b.lastLossMatchNum - a.lastLossMatchNum;
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        return a.losses - b.losses;
+      });
+
+      let html = '';
+      playersList.forEach((p, idx) => {
+        const rank = idx + 1;
+        let rankBadgeCls = '';
+        let rankIcon = `#${rank}`;
+        if (rank === 1) { rankBadgeCls = 'rank-1'; rankIcon = '🥇'; }
+        else if (rank === 2) { rankBadgeCls = 'rank-2'; rankIcon = '🥈'; }
+        else if (rank === 3) { rankBadgeCls = 'rank-3'; rankIcon = '🥉'; }
+
+        let statusHtml = `<span class="status-pill active">⚔️ Active</span>`;
+        if (p1st && p.label === p1st) {
+          statusHtml = `<span class="status-pill champ">🥇 Champion</span>`;
+        } else if (p2nd && p.label === p2nd) {
+          statusHtml = `<span class="status-pill runner">🥈 Runner-Up</span>`;
+        } else if (p3rd && p.label === p3rd) {
+          statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
+        } else if (p.losses >= 2) {
+          statusHtml = `<span class="status-pill elim">❌ Eliminated</span>`;
+        }
+
+        const winRate = p.totalMatches > 0 ? Math.round((p.wins / p.totalMatches) * 100) : 0;
+        const roundText = p.furthestRound > 0 ? `Round ${p.furthestRound}` : 'Registered';
+
+        html += `
+          <tr>
+            <td><div class="rank-badge ${rankBadgeCls}">${rankIcon}</div></td>
+            <td><strong style="color:#fff;">${esc(p.label)}</strong></td>
+            <td>${statusHtml}</td>
+            <td style="text-align:center;"><strong style="color:#2ecc71;">${p.wins}</strong></td>
+            <td style="text-align:center;"><strong style="color:#e74c3c;">${p.losses}</strong></td>
+            <td style="text-align:center;">${winRate}%</td>
+            <td><span style="color:var(--text-muted); font-size:0.85rem;">${roundText}</span></td>
+            <td style="text-align:right;">
+              <button type="button" class="btn-history" onclick="openPlayerHistory('${esc(p.rawKey)}')">📜 History</button>
+            </td>
+          </tr>
+        `;
+      });
+
+      tbody.innerHTML = html;
+    }
+
+    function openPlayerHistory(rawKey) {
+      const p = _cachedScoreboardData[rawKey];
+      if (!p) return;
+
+      document.getElementById('modal-player-name').innerHTML = `📜 Battle History: <strong>${esc(p.label)}</strong>`;
+
+      const winRate = p.totalMatches > 0 ? Math.round((p.wins / p.totalMatches) * 100) : 0;
+      document.getElementById('modal-player-summary').innerHTML = `
+        <div class="summary-item">
+          <span class="lbl">Record (W-L)</span>
+          <span class="val" style="color:#2ecc71;">${p.wins} W <span style="color:var(--text-muted);">/</span> <span style="color:#e74c3c;">${p.losses} L</span></span>
+        </div>
+        <div class="summary-item">
+          <span class="lbl">Win Rate</span>
+          <span class="val">${winRate}%</span>
+        </div>
+        <div class="summary-item">
+          <span class="lbl">Total Battles</span>
+          <span class="val">${p.totalMatches}</span>
+        </div>
+        <div class="summary-item">
+          <span class="lbl">Furthest Round</span>
+          <span class="val" style="color:var(--accent-gold);">Round ${p.furthestRound || 1}</span>
+        </div>
+      `;
+
+      const tbody = document.getElementById('modal-history-tbody');
+      if (!p.opponents || p.opponents.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:16px;">No battles recorded yet.</td></tr>`;
+      } else {
+        let html = '';
+        p.opponents.forEach(m => {
+          const outcomeBadge = m.isWin
+            ? `<span style="color:#2ecc71; font-weight:bold;">🏆 WIN</span>`
+            : `<span style="color:#e74c3c; font-weight:bold;">❌ LOSS</span>`;
+          html += `
+            <tr>
+              <td><strong>Match #${m.matchNum || '?'}</strong></td>
+              <td>Round ${m.round}</td>
+              <td><strong>${esc(m.opponentLabel)}</strong></td>
+              <td style="text-align:center;">${outcomeBadge}</td>
+              <td><span style="color:var(--text-muted); font-size:0.8rem;">${esc(m.status)}</span></td>
+            </tr>
+          `;
+        });
+        tbody.innerHTML = html;
+      }
+
+      document.getElementById('history-modal').style.display = 'flex';
+    }
+
+    function closePlayerHistory() {
+      document.getElementById('history-modal').style.display = 'none';
     }
 
     // Pause polling when tab is hidden, resume when visible
