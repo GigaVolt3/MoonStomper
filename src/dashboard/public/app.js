@@ -476,7 +476,10 @@ registerShortcut('Ctrl+k', 'Command palette', function() { showCommandPalette();
     try {
       const res = await fetch('/api/version');
       if (!res.ok) return;
-      const { version } = await res.json();
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) return;
+      const { version } = await res.json().catch(() => ({}));
+      if (!version) return;
       if (knownVersion === null) {
         knownVersion = version;
       } else if (version !== knownVersion) {

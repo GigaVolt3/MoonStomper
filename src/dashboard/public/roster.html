@@ -249,6 +249,8 @@
   try {
     const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/roster`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('application/json')) throw new Error('Invalid content type');
     data = await res.json();
   } catch (err) {
     root.innerHTML = `<div class="state-card"><div class="icon">⚠️</div><h2>Could Not Load Roster</h2><p>The event may no longer exist, or there was a server error.</p></div>`;
