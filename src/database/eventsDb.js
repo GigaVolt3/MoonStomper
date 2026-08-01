@@ -100,9 +100,36 @@ export function updateEvent(eventId, updates) {
   const setClauses = validKeys.join(', ');
   const values = Object.values(updates);
   values.push(eventId);
-  
-  const stmt = db.prepare(`UPDATE events SET ${setClauses} WHERE id = ?`);
-  stmt.run(...values);
+
+  const runUpdate = () => {
+    const stmt = db.prepare(`UPDATE events SET ${setClauses} WHERE id = ?`);
+    stmt.run(...values);
+  };
+
+  try {
+    runUpdate();
+  } catch (err) {
+    if (err.message && (err.message.includes('has no column') || err.message.includes('no such column'))) {
+      console.warn('⚠️ [eventsDb] Missing columns in events table during update, applying schema reconciliation...');
+      const colsToEnsure = [
+        { name: 'event_type', type: "TEXT DEFAULT 'standard'" },
+        { name: 'reward', type: 'TEXT' },
+        { name: 'winner_count', type: 'INTEGER DEFAULT 1' },
+        { name: 'tournament_format', type: "TEXT DEFAULT '1v1'" },
+        { name: 'winners_json', type: "TEXT DEFAULT '[]'" },
+        { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
+        { name: 'series_id', type: 'TEXT' },
+        { name: 'max_lives', type: 'INTEGER DEFAULT 1' },
+        { name: 'updated_at', type: 'INTEGER' }
+      ];
+      for (const c of colsToEnsure) {
+        try { db.exec(`ALTER TABLE events ADD COLUMN ${c.name} ${c.type}`); } catch (_) {}
+      }
+      runUpdate();
+    } else {
+      throw err;
+    }
+  }
   triggerAsyncTursoSync();
 }
 
