@@ -515,8 +515,11 @@ a:hover{background:#2ea043}
     res.json({ success: true, testId });
   });
 
-  // Block test/demo users from write operations on all API routes
+  // Block test/demo users from write operations on all API routes + enforce anti-cache headers
   app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) {
       const token = req.cookies.jwt_token;
       if (token) {
@@ -5556,9 +5559,19 @@ a:hover{background:#2ea043}
 
 
   app.use((req, res, next) => {
-
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
     sendIndexHtml(res);
+  });
+
+  // Catch-all 404 for unhandled API and auth requests — MUST return JSON, never HTML!
+  app.use('/api', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}`, status: 404 });
+  });
+
+  app.use('/auth', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.status(404).json({ error: `Auth endpoint not found: ${req.method} ${req.originalUrl}`, status: 404 });
   });
 
 

@@ -252,6 +252,23 @@ async function api(url, opts = {}) {
       const mergedHeaders = { ...defaultHeaders, ...(opts.headers || {}) };
       const r = await fetch(url, { signal: controller.signal, ...opts, headers: mergedHeaders });
       clearTimeout(timer);
+
+      // Guard against HTML payloads returned instead of JSON (stale cache / missing route / auth redirect)
+      const contentType = (r.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html')) {
+        console.warn(`[API Cache Mismatch]: Expected JSON from ${url}, but received HTML payload.`);
+        const autoReloadKey = 'auto_reloaded_for_stale_cache';
+        if (!sessionStorage.getItem(autoReloadKey)) {
+          sessionStorage.setItem(autoReloadKey, 'true');
+          console.warn('[API Cache Mismatch]: Refreshing page to resolve stale cache mismatch...');
+          window.location.reload();
+          return null;
+        }
+        toast('Server returned HTML instead of JSON. Please try refreshing.', 'error');
+        return null;
+      }
+      sessionStorage.removeItem('auto_reloaded_for_stale_cache');
+
       if (r.status === 401) { window.location.href = '/auth/login'; return null; }
       if (r.status === 403) {
         const errData = await r.json().catch(() => ({}));
@@ -267,12 +284,15 @@ async function api(url, opts = {}) {
         toast(data.error || `Error ${r.status}`, 'error');
         return null;
       }
-      const result = await r.clone().json().catch(async (err) => {
-        const text = await r.text();
+
+      let result;
+      try {
+        result = await r.json();
+      } catch (err) {
         console.error(`[API Parse Error for ${url}]:`, err.message);
-        console.error(`[Raw Response for ${url}]:`, text.substring(0, 200));
-        throw err;
-      });
+        toast(`Invalid JSON response from server (${url})`, 'error');
+        return null;
+      }
       return result;
     } catch (e) {
       clearTimeout(timer);
