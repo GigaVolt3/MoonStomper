@@ -1075,6 +1075,7 @@ export function initializeMemorySchemas() {
     { table: "events", col: "podium_json", sql: "ALTER TABLE events ADD COLUMN podium_json TEXT DEFAULT '{}'" },
     { table: "events", col: "series_id", sql: "ALTER TABLE events ADD COLUMN series_id TEXT" },
     { table: "events", col: "updated_at", sql: "ALTER TABLE events ADD COLUMN updated_at INTEGER DEFAULT 0" },
+    { table: "events", col: "max_lives", sql: "ALTER TABLE events ADD COLUMN max_lives INTEGER DEFAULT 1" },
     { table: "tournament_matches", col: "updated_at", sql: "ALTER TABLE tournament_matches ADD COLUMN updated_at INTEGER DEFAULT 0" },
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
