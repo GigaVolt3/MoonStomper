@@ -995,10 +995,12 @@
     }
 
     function getRoundLabel(rNum, maxRound, matchCount, roundMatches) {
-      const hasPlacement = roundMatches && roundMatches.some(m => m.is_placement_match === 1);
-      const hasGrandFinal = roundMatches && roundMatches.some(m => !m.is_consolation && !m.is_placement_match);
-      const allLosers = roundMatches && roundMatches.every(m => m.is_consolation === 1);
-      const isReset = rNum === maxRound && matchCount === 1 && roundMatches && roundMatches.some(m => !m.is_consolation && !m.is_placement_match);
+      const isPlacement = m => m.isPlacement || m.is_placement_match === 1;
+      const isConsolation = m => m.isConsolation || m.is_consolation === 1;
+      const hasPlacement = roundMatches && roundMatches.some(m => isPlacement(m));
+      const hasGrandFinal = roundMatches && roundMatches.some(m => !isConsolation(m) && !isPlacement(m));
+      const allLosers = roundMatches && roundMatches.every(m => isConsolation(m));
+      const isReset = rNum === maxRound && matchCount === 1 && roundMatches && roundMatches.some(m => !isConsolation(m) && !isPlacement(m));
 
       if (hasPlacement && hasGrandFinal) {
         return { text: `Round ${rNum} • 🏆 Grand Final &amp; 🥉 Placement`, cls: 'final' };
@@ -1023,12 +1025,15 @@
     }
 
     function getMatchTypeTag(m, rNum, maxRound) {
-      if (m.is_placement_match === 1) return { tag: '🥉 3rd-Place', color: '#f1c40f' };
-      if (m.is_consolation === 1) {
+      const isPlacement = m.isPlacement || m.is_placement_match === 1;
+      const isConsolation = m.isConsolation || m.is_consolation === 1;
+      const playerIds = m.player_ids || (m.players || []).map(p => p.key);
+      if (isPlacement) return { tag: '🥉 3rd-Place', color: '#f1c40f' };
+      if (isConsolation) {
         if (rNum === maxRound - 1 || rNum === maxRound) return { tag: '💀 Losers Final', color: '#e74c3c' };
         return { tag: '💀 Losers Bracket', color: '#e74c3c' };
       }
-      const isBye = (m.player_ids || []).some(p => String(p).includes('BYE'));
+      const isBye = (playerIds || []).some(p => String(p).includes('BYE'));
       if (isBye) return { tag: '⏭️ BYE Round', color: '#7f8c8d' };
       if (rNum === maxRound) return { tag: '🔁 Bracket Reset', color: '#e74c3c' };
       if (rNum === maxRound - 1) return { tag: '🏆 Grand Final', color: '#f1c40f' };
@@ -1239,6 +1244,326 @@
       _cooldownTickerInterval = setInterval(updateTimers, 1000);
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // PROGRESSION-GRAPH BRACKET RENDERER
+    // The graph is derived from ACTUAL match statistics & player progression,
+    // NOT from round numbers / array positions / labels.
+    // ═══════════════════════════════════════════════════════════════════════
+
+    // Normalize a raw match into a stable internal node.
+    function normalizeMatch(m, idx) {
+      const playerIds = (m.player_ids || []).map(k => String(k));
+      const players = (m.players || playerIds.map(k => ({ key: k, label: k, isBye: String(k).includes('BYE') })));
+      const winnerKey = m.winner ? m.winner.key : (m.winner_id ? String(m.winner_id) : null);
+      const isBye = playerIds.some(k => String(k).includes('BYE'));
+      const isPlacement = m.isPlacement || m.is_placement_match === 1;
+      const isConsolation = m.isConsolation || m.is_consolation === 1;
+      const isCompleted = m.status === 'completed';
+      const isCancelled = m.status === 'cancelled';
+
+      return {
+        id: String(m.id || `m${idx}`),
+        matchNumber: m.match_number || (idx + 1),
+        round: m.round || 1,
+        status: m.status || 'pending',
+        created_at: m.created_at || 0,
+        updated_at: m.updated_at || 0,
+        isCompleted,
+        isCancelled,
+        isBye,
+        isPlacement,
+        isConsolation,
+        cooldownUntil: m.cooldown_until || 0,
+        playerIds,
+        players,
+        winnerKey,
+        // life/loss state is derived later from history
+        lossesBefore: {},
+        lossesAfter: {},
+        eliminated: {},
+        survived: {},
+        entryType: {} // 'competitive' | 'bye' | 'rest' | 'protected_wait'
+      };
+    }
+
+    // Deterministic sort: timestamp → round → match number → id
+    function sortMatchesDeterministic(matches) {
+      return matches.slice().sort((a, b) => {
+        const ta = a.created_at || a.updated_at || 0;
+        const tb = b.created_at || b.updated_at || 0;
+        if (ta !== tb) return ta - tb;
+        if ((a.round || 1) !== (b.round || 1)) return (a.round || 1) - (b.round || 1);
+        if ((a.match_number || 0) !== (b.match_number || 0)) return (a.match_number || 0) - (b.match_number || 0);
+        return String(a.id).localeCompare(String(b.id));
+      });
+    }
+
+    // Reconstruct each competitor's chronological match history and derive
+    // progression edges. Returns { nodes, edges, histories, errors }.
+    function buildProgressionGraph(rawMatches) {
+      const sorted = sortMatchesDeterministic(rawMatches);
+      const nodes = sorted.map((m, i) => normalizeMatch(m, i));
+      const byId = {};
+      nodes.forEach(n => { byId[n.id] = n; });
+
+      // Track per-entity loss count & last competitive match chronologically.
+      const entityState = {}; // key -> { losses, lastMatchId, lastMatchRound, lastMatchNumber, lastResult }
+      const histories = {};   // key -> array of { matchId, matchNumber, round, result, isBye, isPlacement }
+      const edges = [];       // { fromMatchId, toMatchId, entityId, result }
+      const errors = [];
+
+      function entityKey(k) {
+        return String(k);
+      }
+
+      function isByeKey(k) {
+        return String(k).includes('BYE');
+      }
+
+      // Single chronological pass: for each competitor in each match, derive the
+      // progression edge from that competitor's most recent PRIOR appearance.
+      // entityState[key].lastMatchId always points at the previously processed
+      // match for that entity, so edges can never point forward in time.
+      nodes.forEach(n => {
+        const realPlayers = n.playerIds.filter(k => !isByeKey(k));
+        realPlayers.forEach(k => {
+          const key = entityKey(k);
+          if (!entityState[key]) entityState[key] = { losses: 0, lastMatchId: null, lastMatchRound: 0, lastMatchNumber: 0, lastResult: null };
+          if (!histories[key]) histories[key] = [];
+
+          const st = entityState[key];
+          n.lossesBefore[key] = st.losses;
+
+          let result = null;
+          if (n.isCompleted) {
+            result = (n.winnerKey && entityKey(n.winnerKey) === key) ? 'winner' : 'loser';
+          } else if (n.isCancelled) {
+            result = 'no_contest';
+          }
+
+          // BYE matches award no loss; cancelled matches award a loss.
+          if (n.isBye) {
+            // no loss, no win
+          } else if (n.isCancelled) {
+            st.losses += 1;
+          } else if (n.isCompleted && result === 'loser') {
+            st.losses += 1;
+          }
+
+          n.lossesAfter[key] = st.losses;
+          n.eliminated[key] = false; // elimination is inferred from history continuity
+          n.survived[key] = !n.isCancelled && !(n.isCompleted && result === 'loser');
+          n.entryType[key] = n.isBye ? 'bye' : 'competitive';
+
+          // Derive the incoming edge from the most recent PRIOR match this entity
+          // participated in (BYE matches count as real stored appearances, so a
+          // structural BYE winner flows directly into their next live match).
+          if (st.lastMatchId) {
+            edges.push({
+              fromMatchId: st.lastMatchId,
+              toMatchId: n.id,
+              entityId: key,
+              result: st.lastResult
+            });
+          }
+          // A player with no prior appearance is an initial entry (Round 1) —
+          // not an error, just no incoming edge.
+
+          histories[key].push({
+            matchId: n.id,
+            matchNumber: n.matchNumber,
+            round: n.round,
+            result,
+            isBye: n.isBye,
+            isPlacement: n.isPlacement
+          });
+
+          // Update the most recent prior appearance for the next match.
+          st.lastMatchId = n.id;
+          st.lastMatchRound = n.round;
+          st.lastMatchNumber = n.matchNumber;
+          st.lastResult = result;
+        });
+      });
+
+      // Validate edges: no self-loops, no backward-in-time, no duplicate, entity must be in both.
+      const seen = new Set();
+      const validEdges = [];
+      edges.forEach(e => {
+        if (e.fromMatchId === e.toMatchId) {
+          errors.push(`[BracketGraph] Invalid progression: Match ${e.fromMatchId} → itself (Player ${e.entityId})`);
+          return;
+        }
+        const from = byId[e.fromMatchId];
+        const to = byId[e.toMatchId];
+        if (!from || !to) {
+          errors.push(`[BracketGraph] Suspicious edge: ${e.fromMatchId} → ${e.toMatchId} (Player ${e.entityId}) — missing node`);
+          return;
+        }
+        if (!from.playerIds.some(p => entityKey(p) === e.entityId)) {
+          errors.push(`[BracketGraph] Suspicious edge: Match ${e.fromMatchId} → Match ${e.toMatchId} (Player ${e.entityId}) — Match ${e.fromMatchId} does not contain ${e.entityId}.`);
+          return;
+        }
+        if (!to.playerIds.some(p => entityKey(p) === e.entityId)) {
+          errors.push(`[BracketGraph] Suspicious edge: Match ${e.fromMatchId} → Match ${e.toMatchId} (Player ${e.entityId}) — Match ${e.toMatchId} does not contain ${e.entityId}.`);
+          return;
+        }
+        // Backward in time check: from must be chronologically before to.
+        const fromTs = from.created_at || from.updated_at || 0;
+        const toTs = to.created_at || to.updated_at || 0;
+        if (fromTs && toTs && fromTs > toTs) {
+          errors.push(`[BracketGraph] Edge points backward in time: Match ${e.fromMatchId} → Match ${e.toMatchId} (Player ${e.entityId})`);
+          return;
+        }
+        const dedupeKey = `${e.fromMatchId}|${e.toMatchId}|${e.entityId}`;
+        if (seen.has(dedupeKey)) {
+          errors.push(`[BracketGraph] Duplicate progression edge: Match ${e.fromMatchId} → Match ${e.toMatchId} (Player ${e.entityId})`);
+          return;
+        }
+        seen.add(dedupeKey);
+        validEdges.push(e);
+      });
+
+      return { nodes, edges: validEdges, histories, errors, byId };
+    }
+
+    // Assign graph depth (column) from dependencies.
+    function assignGraphDepth(nodes, edges) {
+      const byId = {};
+      nodes.forEach(n => { byId[n.id] = n; });
+      const depth = {};
+      const children = {}; // fromId -> [toId]
+      edges.forEach(e => {
+        if (!children[e.fromMatchId]) children[e.fromMatchId] = [];
+        children[e.fromMatchId].push(e.toMatchId);
+      });
+
+      // Topological-ish: depth(match) = max(depth(parents)) + 1
+      // Iterate until stable (handles cycles from bracket resets gracefully).
+      nodes.forEach(n => { depth[n.id] = 0; });
+      let changed = true;
+      let guard = 0;
+      while (changed && guard < nodes.length + 5) {
+        changed = false;
+        guard++;
+        edges.forEach(e => {
+          const d = depth[e.fromMatchId] + 1;
+          if (d > depth[e.toMatchId]) {
+            depth[e.toMatchId] = d;
+            changed = true;
+          }
+        });
+      }
+
+      // Group nodes by depth.
+      const columns = {};
+      nodes.forEach(n => {
+        const d = depth[n.id] || 0;
+        if (!columns[d]) columns[d] = [];
+        columns[d].push(n);
+      });
+      // Sort each column deterministically by round then match number.
+      Object.keys(columns).forEach(d => {
+        columns[d].sort((a, b) => (a.round - b.round) || (a.matchNumber - b.matchNumber) || String(a.id).localeCompare(String(b.id)));
+      });
+      return { depth, columns };
+    }
+
+    // ── Card HTML builder (preserves existing UI) ─────────────────────────
+    function buildMatchCardHtml(n, maxRound, graphDepth) {
+      const m = n;
+      const isDone = m.isCompleted;
+      const isCancelled = m.isCancelled;
+      const isBye = m.isBye;
+      const isFinalRound = m.round === maxRound;
+
+      let isCooldown = m.cooldownUntil && m.cooldownUntil > Date.now();
+      let statusText = isCancelled ? 'No Contest' : (isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress'));
+      let statusCls  = isCancelled ? 'progress' : (isDone ? 'done' : (isBye ? 'bye' : 'progress'));
+
+      if (isCooldown && !isDone && !isCancelled && !isBye) {
+        const remMs = m.cooldownUntil - Date.now();
+        const remMin = Math.floor(remMs / 60000);
+        const remSec = Math.floor((remMs % 60000) / 1000);
+        statusText = `⏱️ Break (${remMin}:${String(remSec).padStart(2,'0')})`;
+        statusCls = 'progress';
+      }
+
+      let cardExtraCls = isDone ? 'completed' : '';
+      if (isFinalRound && m.winnerKey && isDone) cardExtraCls += ' final-winner';
+
+      const cdAttr = (isCooldown && !isDone && !isCancelled && !isBye) ? `data-cooldown-until="${m.cooldownUntil}"` : '';
+      const isPlacement = m.isPlacement;
+      const typeTag = getMatchTypeTag(m, m.round, maxRound);
+      const matchTitleText = isPlacement ? '🥉 3rd-Place Match' : `Match #${m.matchNumber}`;
+      const badgeStyle = isPlacement ? 'background:rgba(241,196,15,0.2); color:#f1c40f; border:1px solid rgba(241,196,15,0.4);' : '';
+      const typeTagHtml = `<span style="font-size:0.7rem; color:${typeTag.color}; background:${typeTag.color}18; border:1px solid ${typeTag.color}40; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
+
+      let html = `
+        <div class="match-card ${cardExtraCls}" data-match-id="${esc(m.id)}" data-graph-depth="${graphDepth}" style="position:absolute; left:0; width:100%;">
+          <div class="match-card-header">
+            <div style="display:flex; flex-direction:column; gap:2px;">
+              <span class="match-num-badge" style="${badgeStyle}">${matchTitleText}</span>
+              ${typeTagHtml}
+            </div>
+            <span class="status-badge ${statusCls}" ${cdAttr}>${statusText}</span>
+          </div>
+          <div class="match-players">
+      `;
+
+      const players = m.players;
+      players.forEach((p, pidx) => {
+        const isWinner  = m.winnerKey && p.key === m.winnerKey;
+        const isByeSlot = p.isBye;
+        const isLoser   = (isDone || isCancelled) && m.winnerKey && !isWinner && !isByeSlot;
+
+        let slotCls = '';
+        let tagHtml = '';
+
+        if (isCancelled)   { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ No Contest</span>`; }
+        else if (isWinner) { slotCls = 'winner-slot'; tagHtml = `<span class="player-tag tag-winner">🏆 Winner</span>`; }
+        else if (isByeSlot){ slotCls = 'bye-slot';    tagHtml = `<span class="player-tag tag-bye">BYE</span>`; }
+        else if (isLoser)  { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ Out</span>`; }
+
+        if (pidx > 0 && !isByeSlot) {
+          html += `<div class="vs-divider">— VS —</div>`;
+        }
+        html += `
+          <div class="player-slot ${slotCls}" data-entity-key="${esc(p.key)}">
+            <span class="player-name">${esc(p.label)}</span>
+            ${tagHtml}
+          </div>
+        `;
+      });
+      html += `</div>`;
+
+      // Admin / Manager Controls
+      const realPlayers = players.filter(p => !p.isBye);
+      if (canManageTournament && realPlayers.length > 0) {
+        if (!isDone && m.status !== 'cancelled' && !isBye) {
+          const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
+          html += `
+            <div class="declare-winner-row" style="flex-wrap:wrap; gap:4px;">
+              <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
+              <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
+              ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(241,196,15,0.15); color:#f39c12; border:1px solid rgba(241,196,15,0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">⏩ Skip Cooldown</button>` : ''}
+              <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(231,76,60,0.15); color:#e74c3c; border:1px solid rgba(231,76,60,0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
+            </div>
+          `;
+        } else if ((isDone || m.status === 'cancelled') && !isBye) {
+          html += `
+            <div class="declare-winner-row" style="background:rgba(0,0,0,0.35); border-top:1px dashed var(--border-color); justify-content:center;">
+              <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(52, 152, 219, 0.2); color:#5dade2; border:1px solid rgba(52, 152, 219, 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">🔄 Re-open Match</button>
+            </div>
+          `;
+        }
+      }
+
+      html += `</div>`; // .match-card
+      return html;
+    }
+
+    // ── Main renderer ─────────────────────────────────────────────────────
     function renderBracket(matches) {
       const container = document.getElementById('matches-bracket');
       const controlsBar = document.getElementById('bracket-controls-bar');
@@ -1254,297 +1579,242 @@
       if (controlsBar) controlsBar.style.display = 'flex';
       initPanZoomListeners();
 
-      // Group by round
-      const roundMap = {};
-      matches.forEach(m => {
-        const r = m.round || 1;
-        if (!roundMap[r]) roundMap[r] = [];
-        roundMap[r].push(m);
-      });
+      // 1) Build progression graph from actual match statistics.
+      const { nodes, edges, histories, errors, byId } = buildProgressionGraph(matches);
 
-      const rounds = Object.keys(roundMap).map(Number).sort((a, b) => a - b);
-      const maxRound = rounds[rounds.length - 1];
+      // 2) Assign graph depth (columns) from dependencies.
+      const { depth, columns } = assignGraphDepth(nodes, edges);
+
+      const maxRound = Math.max(...nodes.map(n => n.round || 1));
       const CARD_WIDTH = 270;
       const HORIZONTAL_GAP = 90;
+      const HEADER_OFFSET = 42;
+      const MIN_VERTICAL_GAP = 36;
 
-      // Build HTML for round columns
+      const depthKeys = Object.keys(columns).map(Number).sort((a, b) => a - b);
+
+      // 3) Build HTML: one column per graph depth.
       let html = '';
-      rounds.forEach((rNum, rIdx) => {
-        const ms = roundMap[rNum];
-        const labelInfo = getRoundLabel(rNum, maxRound, ms.length, ms);
-        const isRound1 = rIdx === 0;
-
+      depthKeys.forEach((d, dIdx) => {
+        const colNodes = columns[d];
+        const labelInfo = getRoundLabel(colNodes[0].round, maxRound, colNodes.length, colNodes);
         html += `<div class="bracket-round">`;
         html += `<div class="round-label ${labelInfo.cls}">${labelInfo.text}</div>`;
-        html += `<div class="bracket-matches-col" id="round-col-${rNum}" style="${isRound1 ? 'display:flex; flex-direction:column; gap:36px;' : 'position:relative; width:100%;'}">`;
-
-        ms.forEach((m, mIdx) => {
-          const isDone = m.status === 'completed';
-          const isCancelled = m.status === 'cancelled';
-          const isBye = m.players ? m.players.some(p => p.isBye) : (m.player_ids || []).some(p => String(p).includes('BYE'));
-          const isFinalRound = rNum === maxRound;
-
-          let isCooldown = m.cooldown_until && m.cooldown_until > Date.now();
-          let statusText = isCancelled ? 'No Contest' : (isDone ? 'Completed' : (isBye ? 'Auto-Advance' : 'In Progress'));
-          let statusCls  = isCancelled ? 'progress' : (isDone ? 'done' : (isBye ? 'bye' : 'progress'));
-
-          if (isCooldown && !isDone && !isCancelled && !isBye) {
-            const remMs = m.cooldown_until - Date.now();
-            const remMin = Math.floor(remMs / 60000);
-            const remSec = Math.floor((remMs % 60000) / 1000);
-            statusText = `⏱️ Break (${remMin}:${String(remSec).padStart(2,'0')})`;
-            statusCls = 'progress';
-          }
-
-          let cardExtraCls = isDone ? 'completed' : '';
-          if (isFinalRound && m.winner && isDone) cardExtraCls += ' final-winner';
-
-          const cardStyle = isRound1 ? 'position:relative;' : 'position:absolute; left:0; width:100%;';
-
-          const cdAttr = (isCooldown && !isDone && !isCancelled && !isBye) ? `data-cooldown-until="${m.cooldown_until}"` : '';
-          const isPlacement = m.is_placement_match === 1;
-          const typeTag = getMatchTypeTag(m, rNum, maxRound);
-          const matchTitleText = isPlacement ? '🥉 3rd-Place Match' : `Match #${m.match_number || (mIdx + 1)}`;
-          const badgeStyle = isPlacement ? 'background:rgba(241,196,15,0.2); color:#f1c40f; border:1px solid rgba(241,196,15,0.4);' : '';
-          const typeTagHtml = `<span style="font-size:0.7rem; color:${typeTag.color}; background:${typeTag.color}18; border:1px solid ${typeTag.color}40; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
-
-          html += `
-            <div class="match-card ${cardExtraCls}" id="match-card-${rNum}-${mIdx}" style="${cardStyle}">
-              <div class="match-card-header">
-                <div style="display:flex; flex-direction:column; gap:2px;">
-                  <span class="match-num-badge" style="${badgeStyle}">${matchTitleText}</span>
-                  ${typeTagHtml}
-                </div>
-                <span class="status-badge ${statusCls}" ${cdAttr}>${statusText}</span>
-              </div>
-              <div class="match-players">
-          `;
-
-          const players = m.players || (m.player_ids || []).map(k => ({ key: k, label: k, isBye: String(k).includes('BYE') }));
-          players.forEach((p, pidx) => {
-            const isWinner  = m.winner && m.winner.key && p.key === m.winner.key;
-            const isByeSlot = p.isBye;
-            const isLoser   = (isDone || isCancelled) && m.winner && !isWinner && !isByeSlot;
-
-            let slotCls = '';
-            let tagHtml = '';
-
-            if (isCancelled)   { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ No Contest</span>`; }
-            else if (isWinner) { slotCls = 'winner-slot'; tagHtml = `<span class="player-tag tag-winner">🏆 Winner</span>`; }
-            else if (isByeSlot){ slotCls = 'bye-slot';    tagHtml = `<span class="player-tag tag-bye">BYE</span>`; }
-            else if (isLoser)  { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ Out</span>`; }
-
-            if (pidx > 0 && !isByeSlot) {
-              html += `<div class="vs-divider">— VS —</div>`;
-            }
-            html += `
-              <div class="player-slot ${slotCls}">
-                <span class="player-name">${esc(p.label)}</span>
-                ${tagHtml}
-              </div>
-            `;
-          });
-          html += `</div>`; 
-
-          // Admin / Manager Controls
-          const realPlayers = players.filter(p => !p.isBye);
-          if (canManageTournament && realPlayers.length > 0) {
-            if (!isDone && m.status !== 'cancelled' && !isBye) {
-              const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
-              html += `
-                <div class="declare-winner-row" style="flex-wrap:wrap; gap:4px;">
-                  <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
-                  <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
-                  ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(241,196,15,0.15); color:#f39c12; border:1px solid rgba(241,196,15,0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">⏩ Skip Cooldown</button>` : ''}
-                  <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(231,76,60,0.15); color:#e74c3c; border:1px solid rgba(231,76,60,0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
-                </div>
-              `;
-            } else if ((isDone || m.status === 'cancelled') && !isBye) {
-              html += `
-                <div class="declare-winner-row" style="background:rgba(0,0,0,0.35); border-top:1px dashed var(--border-color); justify-content:center;">
-                  <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(52, 152, 219, 0.2); color:#5dade2; border:1px solid rgba(52, 152, 219, 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">🔄 Re-open Match</button>
-                </div>
-              `;
-            }
-          }
-
-          html += `</div>`; // .match-card
+        html += `<div class="bracket-matches-col" id="graph-col-${d}" style="position:relative; width:100%;">`;
+        colNodes.forEach(n => {
+          html += buildMatchCardHtml(n, maxRound, d);
         });
-
-        html += `</div>`; // .bracket-matches-col
-        html += `</div>`; // .bracket-round
+        html += `</div>`;
+        html += `</div>`;
       });
 
       container.innerHTML = html;
       startLiveCooldownTicking();
 
-      // Post-DOM Layout Pass: Measure real heights and align Round 2+
+      // 4) Post-DOM layout: measure real heights, position cards, draw connectors.
       requestAnimationFrame(() => {
-        const matchCenterY = {};
-        const firstRoundNum = rounds[0];
-        matchCenterY[firstRoundNum] = [];
+        const cardEls = {};
+        const cardHeight = {};
 
-        const round1Col = document.getElementById(`round-col-${firstRoundNum}`);
-        if (round1Col) {
-          const cards = round1Col.querySelectorAll('.match-card');
-          cards.forEach((card) => {
-            matchCenterY[firstRoundNum].push(card.offsetTop + card.offsetHeight / 2);
-          });
-        }
-
-        // Position Round 2+ with strict collision detection & zero overlap
-        rounds.forEach((rNum, rIdx) => {
-          if (rIdx === 0) return;
-          const prevRoundNum = rounds[rIdx - 1];
-          const colEl = document.getElementById(`round-col-${rNum}`);
+        depthKeys.forEach(d => {
+          const colEl = document.getElementById(`graph-col-${d}`);
           if (!colEl) return;
           const cards = colEl.querySelectorAll('.match-card');
-          matchCenterY[rNum] = [];
-
-          let prevCardBottom = 0;
-          const MIN_VERTICAL_GAP = 36; // px
-
-          cards.forEach((card, mIdx) => {
-            const p1Center = matchCenterY[prevRoundNum]?.[mIdx * 2];
-            const p2Center = matchCenterY[prevRoundNum]?.[mIdx * 2 + 1];
-
-            let desiredCenter;
-            if (p1Center !== undefined && p2Center !== undefined) {
-              desiredCenter = (p1Center + p2Center) / 2;
-            } else if (p1Center !== undefined) {
-              desiredCenter = p1Center;
-            } else {
-              desiredCenter = prevCardBottom + card.offsetHeight / 2 + MIN_VERTICAL_GAP;
-            }
-
-            let top = desiredCenter - card.offsetHeight / 2;
-
-            // Strict Overlap Prevention: Ensure card top is at least prevCardBottom + MIN_VERTICAL_GAP
-            if (mIdx > 0 && top < prevCardBottom + MIN_VERTICAL_GAP) {
-              top = prevCardBottom + MIN_VERTICAL_GAP;
-            }
-
-            top = Math.max(0, top);
-            card.style.position = 'absolute';
-            card.style.top = top + 'px';
-            card.style.left = '0';
-            card.style.width = '100%';
-
-            const actualCenter = top + card.offsetHeight / 2;
-            matchCenterY[rNum].push(actualCenter);
-            prevCardBottom = top + card.offsetHeight;
+          cards.forEach(card => {
+            const mid = card.dataset.matchId;
+            cardEls[mid] = card;
+            cardHeight[mid] = card.offsetHeight;
           });
         });
 
-        // Compute total heights for columns
-        let maxOverallHeight = 0;
-        rounds.forEach(rNum => {
-          const colEl = document.getElementById(`round-col-${rNum}`);
-          if (colEl) {
-            const cards = colEl.querySelectorAll('.match-card');
-            let colMax = 0;
-            cards.forEach(c => {
-              const bottom = c.offsetTop + c.offsetHeight + 40;
-              if (bottom > colMax) colMax = bottom;
-            });
-            colEl.style.height = colMax + 'px';
-            if (colMax > maxOverallHeight) maxOverallHeight = colMax;
-          }
+        // Assign Y positions with collision resolution, depth by depth.
+        // desiredY(node) = average of parent centers (or parent center for
+        // single parent) so children sit between their real progression parents.
+        const desiredCenter = {};
+        nodes.forEach(n => { desiredCenter[n.id] = null; });
+        const assignedY = {}; // nodeId -> top
+        const assignedCenter = {}; // nodeId -> center
+
+        depthKeys.forEach(d => {
+          const colNodes = columns[d];
+          // First pass: compute desired centers (parents already assigned from earlier depths).
+          colNodes.forEach(n => {
+            const parents = edges.filter(e => e.toMatchId === n.id);
+            if (parents.length === 0) {
+              desiredCenter[n.id] = null;
+            } else {
+              const parentCenters = parents
+                .map(e => assignedCenter[e.fromMatchId])
+                .filter(v => v !== undefined && v !== null);
+              if (parentCenters.length > 0) {
+                desiredCenter[n.id] = parentCenters.reduce((a, b) => a + b, 0) / parentCenters.length;
+              }
+            }
+          });
+
+          // Sort nodes in this column by desired center (stable) for flow.
+          const ordered = colNodes.slice().sort((a, b) => {
+            const ca = desiredCenter[a.id] ?? 0;
+            const cb = desiredCenter[b.id] ?? 0;
+            return ca - cb;
+          });
+
+          let prevBottom = 0;
+          ordered.forEach(n => {
+            const h = cardHeight[n.id] || 100;
+            let top;
+            if (desiredCenter[n.id] !== null && desiredCenter[n.id] !== undefined) {
+              top = desiredCenter[n.id] - h / 2;
+            } else {
+              // No parents: place below previous in this column.
+              top = prevBottom + MIN_VERTICAL_GAP;
+            }
+            // Collision resolution: never overlap previous card.
+            if (top < prevBottom + MIN_VERTICAL_GAP) {
+              top = prevBottom + MIN_VERTICAL_GAP;
+            }
+            top = Math.max(0, top);
+            assignedY[n.id] = top;
+            assignedCenter[n.id] = top + h / 2;
+            prevBottom = top + h;
+          });
         });
 
-        // Render SVG Connectors
+        // Apply positions to DOM.
+        nodes.forEach(n => {
+          const card = cardEls[n.id];
+          if (!card) return;
+          const top = assignedY[n.id] ?? 0;
+          card.style.top = top + 'px';
+        });
+
+        // Compute column heights & overall canvas size.
+        let maxOverallHeight = 0;
+        depthKeys.forEach(d => {
+          const colEl = document.getElementById(`graph-col-${d}`);
+          if (!colEl) return;
+          let colMax = 0;
+          columns[d].forEach(n => {
+            const bottom = (assignedY[n.id] || 0) + (cardHeight[n.id] || 0) + 40;
+            if (bottom > colMax) colMax = bottom;
+          });
+          colEl.style.height = colMax + 'px';
+          if (colMax > maxOverallHeight) maxOverallHeight = colMax;
+        });
+
+        // Compute column X positions (used by both connectors & highlight).
+        const colLeft = {};
+        depthKeys.forEach((d, dIdx) => {
+          colLeft[d] = dIdx * (CARD_WIDTH + HORIZONTAL_GAP) + 32;
+        });
+
+        // 5) Draw SVG connectors from progression edges.
         if (svgLayer) {
-          const HEADER_OFFSET = 42; 
           let svgHtml = '';
 
-          rounds.forEach((rNum, rIdx) => {
-            if (rIdx >= rounds.length - 1) return;
+          edges.forEach(e => {
+            const from = byId[e.fromMatchId];
+            const to = byId[e.toMatchId];
+            if (!from || !to) return;
+            const fromDepth = depth[from.id] ?? 0;
+            const toDepth = depth[to.id] ?? 0;
+            if (toDepth <= fromDepth) return; // safety: no backward connectors
 
-            const nextRoundNum = rounds[rIdx + 1];
-            const currentMs = roundMap[rNum];
-            const nextMs = roundMap[nextRoundNum];
+            const fromCard = cardEls[from.id];
+            const toCard = cardEls[to.id];
+            if (!fromCard || !toCard) return;
 
-            const parentColLeft = rIdx * (CARD_WIDTH + HORIZONTAL_GAP) + 32; 
-            const parentRightX = parentColLeft + CARD_WIDTH;
-            const nextColLeft = (rIdx + 1) * (CARD_WIDTH + HORIZONTAL_GAP) + 32;
-            const midX = (parentRightX + nextColLeft) / 2;
+            const fromY = assignedCenter[from.id];
+            const toY = assignedCenter[to.id];
+            if (fromY === undefined || toY === undefined) return;
 
-            nextMs.forEach((destMatch, destIdx) => {
-              let p1Idx = destIdx * 2;
-              let p2Idx = destIdx * 2 + 1;
+            const fromX = colLeft[fromDepth] + CARD_WIDTH;
+            const toX = colLeft[toDepth];
+            const midX = (fromX + toX) / 2;
 
-              let p1Y = (matchCenterY[rNum]?.[p1Idx] !== undefined) ? matchCenterY[rNum][p1Idx] + HEADER_OFFSET : null;
-              let p2Y = (matchCenterY[rNum]?.[p2Idx] !== undefined) ? matchCenterY[rNum][p2Idx] + HEADER_OFFSET : null;
+            // Color: green if the entity was the winner of the source match.
+            const isWinnerEdge = e.result === 'winner';
+            const stroke = isWinnerEdge ? '#2ecc71' : 'rgba(255,255,255,0.18)';
+            const width = isWinnerEdge ? '3' : '2';
 
-              // Smart lookup for consolation / loser matches if direct index doesn't match
-              if (destMatch.players && (p1Y === null || p2Y === null)) {
-                const p1Key = destMatch.players[0]?.key;
-                const p2Key = destMatch.players[1]?.key;
-                currentMs.forEach((cm, cIdx) => {
-                  if (p1Key && cm.players && cm.players.some(p => p.key === p1Key)) {
-                    p1Idx = cIdx;
-                    p1Y = (matchCenterY[rNum]?.[cIdx] || 0) + HEADER_OFFSET;
-                  }
-                  if (p2Key && cm.players && cm.players.some(p => p.key === p2Key)) {
-                    p2Idx = cIdx;
-                    p2Y = (matchCenterY[rNum]?.[cIdx] || 0) + HEADER_OFFSET;
-                  }
-                });
-              }
-
-              const destY = (matchCenterY[nextRoundNum]?.[destIdx] || 0) + HEADER_OFFSET;
-
-              let strokeColorP1 = 'rgba(255,255,255,0.18)';
-              let strokeColorP2 = 'rgba(255,255,255,0.18)';
-              let destStrokeColor = 'rgba(255,255,255,0.18)';
-              let strokeWidthP1 = '2';
-              let strokeWidthP2 = '2';
-
-              let yMin = destY;
-              let yMax = destY;
-
-              if (p1Y !== null) {
-                const p1Match = currentMs[p1Idx];
-                yMin = Math.min(yMin, p1Y);
-                yMax = Math.max(yMax, p1Y);
-
-                if (p1Match && p1Match.winner && p1Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p1Match.winner.key)) {
-                  strokeColorP1 = '#2ecc71';
-                  strokeWidthP1 = '3';
-                  destStrokeColor = '#2ecc71';
-                }
-
-                svgHtml += `<path d="M ${parentRightX} ${p1Y} H ${midX}" fill="none" stroke="${strokeColorP1}" stroke-width="${strokeWidthP1}" stroke-linecap="round"/>`;
-              }
-
-              if (p2Y !== null) {
-                const p2Match = currentMs[p2Idx];
-                yMin = Math.min(yMin, p2Y);
-                yMax = Math.max(yMax, p2Y);
-
-                if (p2Match && p2Match.winner && p2Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p2Match.winner.key)) {
-                  strokeColorP2 = '#2ecc71';
-                  strokeWidthP2 = '3';
-                  destStrokeColor = '#2ecc71';
-                }
-
-                svgHtml += `<path d="M ${parentRightX} ${p2Y} H ${midX}" fill="none" stroke="${strokeColorP2}" stroke-width="${strokeWidthP2}" stroke-linecap="round"/>`;
-              }
-
-              if (p1Y !== null && p2Y !== null) {
-                const joinerColor = (strokeColorP1 === '#2ecc71' || strokeColorP2 === '#2ecc71') ? '#2ecc71' : 'rgba(255,255,255,0.18)';
-                svgHtml += `<path d="M ${midX} ${yMin} V ${yMax}" fill="none" stroke="${joinerColor}" stroke-width="2" stroke-linecap="round"/>`;
-              }
-
-              svgHtml += `<path d="M ${midX} ${destY} H ${nextColLeft}" fill="none" stroke="${destStrokeColor}" stroke-width="${destStrokeColor === '#2ecc71' ? '3' : '2'}" stroke-linecap="round"/>`;
-            });
+            // Orthogonal connector: from right-center → midX → to left-center.
+            svgHtml += `<path d="M ${fromX} ${fromY} H ${midX} V ${toY} H ${toX}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" data-edge-from="${esc(from.id)}" data-edge-to="${esc(to.id)}" data-edge-entity="${esc(e.entityId)}"/>`;
           });
 
-          const totalWidth = rounds.length * CARD_WIDTH + (rounds.length - 1) * HORIZONTAL_GAP + 64;
+          const totalWidth = depthKeys.length * CARD_WIDTH + (depthKeys.length - 1) * HORIZONTAL_GAP + 64;
           svgLayer.setAttribute('width', totalWidth);
           svgLayer.setAttribute('height', maxOverallHeight + HEADER_OFFSET);
           svgLayer.innerHTML = svgHtml;
         }
+
+        // 6) Player-specific progression highlight (hover/click).
+        setupProgressionHighlight(edges, byId, depth, cardEls, assignedCenter, colLeft, CARD_WIDTH, HORIZONTAL_GAP);
+      });
+
+      // Log any graph integrity errors to console for debugging.
+      if (errors && errors.length > 0) {
+        console.warn('[BracketGraph] Integrity validation found issues:');
+        errors.forEach(e => console.warn(e));
+      }
+    }
+
+    // ── Player-specific progression highlight ─────────────────────────────
+    function setupProgressionHighlight(edges, byId, depth, cardEls, assignedCenter, colLeft, CARD_WIDTH, HORIZONTAL_GAP) {
+      const svgLayer = document.getElementById('bracket-svg-layer');
+      const allPaths = svgLayer ? svgLayer.querySelectorAll('path[data-edge-from]') : [];
+      const allCards = document.querySelectorAll('.match-card');
+
+      // Build entity → ordered match path (chronological).
+      const entityPath = {}; // entityKey -> [matchId...]
+      edges.forEach(e => {
+        if (!entityPath[e.entityId]) entityPath[e.entityId] = [];
+        if (!entityPath[e.entityId].includes(e.fromMatchId)) entityPath[e.entityId].push(e.fromMatchId);
+        if (!entityPath[e.entityId].includes(e.toMatchId)) entityPath[e.entityId].push(e.toMatchId);
+      });
+      // Sort each path chronologically by match number.
+      Object.keys(entityPath).forEach(k => {
+        entityPath[k].sort((a, b) => (byId[a]?.matchNumber || 0) - (byId[b]?.matchNumber || 0));
+      });
+
+      function highlightEntity(entityKey) {
+        const path = entityPath[entityKey] || [];
+        const pathSet = new Set(path);
+
+        // Dim all connectors, then brighten those on the path.
+        allPaths.forEach(p => {
+          const onPath = pathSet.has(p.dataset.edgeFrom) && pathSet.has(p.dataset.edgeTo) && p.dataset.edgeEntity === entityKey;
+          p.style.opacity = onPath ? '1' : '0.12';
+          p.style.stroke = onPath ? '#f1c40f' : p.style.stroke;
+          p.style.strokeWidth = onPath ? '4' : p.style.strokeWidth;
+        });
+
+        // Dim all cards, brighten those on the path.
+        allCards.forEach(c => {
+          const mid = c.dataset.matchId;
+          const onPath = pathSet.has(mid);
+          c.style.opacity = onPath ? '1' : '0.25';
+          c.style.boxShadow = onPath ? '0 0 0 2px #f1c40f, 0 8px 24px rgba(0,0,0,0.5)' : '';
+        });
+      }
+
+      function clearHighlight() {
+        allPaths.forEach(p => {
+          p.style.opacity = '';
+          p.style.stroke = '';
+          p.style.strokeWidth = '';
+        });
+        allCards.forEach(c => {
+          c.style.opacity = '';
+          c.style.boxShadow = '';
+        });
+      }
+
+      // Attach listeners to player slots.
+      document.querySelectorAll('.player-slot[data-entity-key]').forEach(slot => {
+        const key = slot.dataset.entityKey;
+        if (!entityPath[key]) return;
+        slot.addEventListener('mouseenter', () => highlightEntity(key));
+        slot.addEventListener('mouseleave', clearHighlight);
       });
     }
 
