@@ -957,7 +957,7 @@
           });
         }
 
-        // Position Round 2+
+        // Position Round 2+ with strict collision detection & zero overlap
         rounds.forEach((rNum, rIdx) => {
           if (rIdx === 0) return;
           const prevRoundNum = rounds[rIdx - 1];
@@ -966,22 +966,38 @@
           const cards = colEl.querySelectorAll('.match-card');
           matchCenterY[rNum] = [];
 
+          let prevCardBottom = 0;
+          const MIN_VERTICAL_GAP = 36; // px
+
           cards.forEach((card, mIdx) => {
             const p1Center = matchCenterY[prevRoundNum]?.[mIdx * 2];
             const p2Center = matchCenterY[prevRoundNum]?.[mIdx * 2 + 1];
 
-            let center;
+            let desiredCenter;
             if (p1Center !== undefined && p2Center !== undefined) {
-              center = (p1Center + p2Center) / 2;
+              desiredCenter = (p1Center + p2Center) / 2;
             } else if (p1Center !== undefined) {
-              center = p1Center;
+              desiredCenter = p1Center;
             } else {
-              center = mIdx * 180 + 90;
+              desiredCenter = prevCardBottom + card.offsetHeight / 2 + MIN_VERTICAL_GAP;
             }
 
-            const top = Math.max(0, center - card.offsetHeight / 2);
+            let top = desiredCenter - card.offsetHeight / 2;
+
+            // Strict Overlap Prevention: Ensure card top is at least prevCardBottom + MIN_VERTICAL_GAP
+            if (mIdx > 0 && top < prevCardBottom + MIN_VERTICAL_GAP) {
+              top = prevCardBottom + MIN_VERTICAL_GAP;
+            }
+
+            top = Math.max(0, top);
+            card.style.position = 'absolute';
             card.style.top = top + 'px';
-            matchCenterY[rNum].push(center);
+            card.style.left = '0';
+            card.style.width = '100%';
+
+            const actualCenter = top + card.offsetHeight / 2;
+            matchCenterY[rNum].push(actualCenter);
+            prevCardBottom = top + card.offsetHeight;
           });
         });
 
@@ -1019,8 +1035,28 @@
             const midX = (parentRightX + nextColLeft) / 2;
 
             nextMs.forEach((destMatch, destIdx) => {
-              const p1Idx = destIdx * 2;
-              const p2Idx = destIdx * 2 + 1;
+              let p1Idx = destIdx * 2;
+              let p2Idx = destIdx * 2 + 1;
+
+              let p1Y = (matchCenterY[rNum]?.[p1Idx] !== undefined) ? matchCenterY[rNum][p1Idx] + HEADER_OFFSET : null;
+              let p2Y = (matchCenterY[rNum]?.[p2Idx] !== undefined) ? matchCenterY[rNum][p2Idx] + HEADER_OFFSET : null;
+
+              // Smart lookup for consolation / loser matches if direct index doesn't match
+              if (destMatch.players && (p1Y === null || p2Y === null)) {
+                const p1Key = destMatch.players[0]?.key;
+                const p2Key = destMatch.players[1]?.key;
+                currentMs.forEach((cm, cIdx) => {
+                  if (p1Key && cm.players && cm.players.some(p => p.key === p1Key)) {
+                    p1Idx = cIdx;
+                    p1Y = (matchCenterY[rNum]?.[cIdx] || 0) + HEADER_OFFSET;
+                  }
+                  if (p2Key && cm.players && cm.players.some(p => p.key === p2Key)) {
+                    p2Idx = cIdx;
+                    p2Y = (matchCenterY[rNum]?.[cIdx] || 0) + HEADER_OFFSET;
+                  }
+                });
+              }
+
               const destY = (matchCenterY[nextRoundNum]?.[destIdx] || 0) + HEADER_OFFSET;
 
               let strokeColorP1 = 'rgba(255,255,255,0.18)';
@@ -1032,13 +1068,12 @@
               let yMin = destY;
               let yMax = destY;
 
-              if (currentMs[p1Idx]) {
-                const p1Y = (matchCenterY[rNum]?.[p1Idx] || 0) + HEADER_OFFSET;
+              if (p1Y !== null) {
                 const p1Match = currentMs[p1Idx];
                 yMin = Math.min(yMin, p1Y);
                 yMax = Math.max(yMax, p1Y);
 
-                if (p1Match.winner && p1Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p1Match.winner.key)) {
+                if (p1Match && p1Match.winner && p1Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p1Match.winner.key)) {
                   strokeColorP1 = '#2ecc71';
                   strokeWidthP1 = '3';
                   destStrokeColor = '#2ecc71';
@@ -1047,13 +1082,12 @@
                 svgHtml += `<path d="M ${parentRightX} ${p1Y} H ${midX}" fill="none" stroke="${strokeColorP1}" stroke-width="${strokeWidthP1}" stroke-linecap="round"/>`;
               }
 
-              if (currentMs[p2Idx]) {
-                const p2Y = (matchCenterY[rNum]?.[p2Idx] || 0) + HEADER_OFFSET;
+              if (p2Y !== null) {
                 const p2Match = currentMs[p2Idx];
                 yMin = Math.min(yMin, p2Y);
                 yMax = Math.max(yMax, p2Y);
 
-                if (p2Match.winner && p2Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p2Match.winner.key)) {
+                if (p2Match && p2Match.winner && p2Match.winner.key && destMatch.players && destMatch.players.some(p => p.key === p2Match.winner.key)) {
                   strokeColorP2 = '#2ecc71';
                   strokeWidthP2 = '3';
                   destStrokeColor = '#2ecc71';
@@ -1062,7 +1096,7 @@
                 svgHtml += `<path d="M ${parentRightX} ${p2Y} H ${midX}" fill="none" stroke="${strokeColorP2}" stroke-width="${strokeWidthP2}" stroke-linecap="round"/>`;
               }
 
-              if (currentMs[p1Idx] && currentMs[p2Idx]) {
+              if (p1Y !== null && p2Y !== null) {
                 const joinerColor = (strokeColorP1 === '#2ecc71' || strokeColorP2 === '#2ecc71') ? '#2ecc71' : 'rgba(255,255,255,0.18)';
                 svgHtml += `<path d="M ${midX} ${yMin} V ${yMax}" fill="none" stroke="${joinerColor}" stroke-width="2" stroke-linecap="round"/>`;
               }
