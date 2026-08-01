@@ -441,7 +441,10 @@ document.addEventListener('keydown', function(e) {
 // ── Global Website Cache Version Auto-Buster ────────────────────────────────
 async function checkGlobalWebCacheVersion() {
   try {
-    const res = await fetch('/api/system/version', { headers: { 'Accept': 'application/json' } });
+    const res = await fetch(`/api/system/version?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
+    });
     if (!res.ok) return;
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return;

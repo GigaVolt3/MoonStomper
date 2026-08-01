@@ -60,13 +60,26 @@ function toast(msg, type) {
 }
 
 async function api(method, url, body) {
+  const isGet = method.toUpperCase() === 'GET';
+  let targetUrl = url;
+  if (isGet) {
+    const sep = targetUrl.includes('?') ? '&' : '?';
+    targetUrl += `${sep}_t=${Date.now()}`;
+  }
   const opts = {
     method: method,
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json' }
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      'Pragma': 'no-cache'
+    }
   };
   if (body) opts.body = JSON.stringify(body);
-  const r = await fetch(url, opts);
+  const r = await fetch(targetUrl, opts);
+  const contentType = (r.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('text/html')) throw new Error('Server is restarting or unavailable');
   const data = await r.json().catch(function() { return {}; });
   if (!r.ok || data.error) throw new Error(data.error || r.status);
   return data;

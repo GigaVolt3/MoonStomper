@@ -474,7 +474,10 @@ registerShortcut('Ctrl+k', 'Command palette', function() { showCommandPalette();
 
   async function checkVersion() {
     try {
-      const res = await fetch('/api/version');
+      const res = await fetch(`/api/version?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
+      });
       if (!res.ok) return;
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (!contentType.includes('application/json')) return;
