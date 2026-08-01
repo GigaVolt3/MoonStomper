@@ -351,7 +351,31 @@ async function refreshWizardAfterModal(interaction, eventId) {
 export async function handleEventButton(interaction) {
   const customId = interaction.customId;
 
-  if (customId.startsWith('event_publish_')) {
+  if (customId.startsWith('event_healer_')) {
+    const parts = customId.split('_');
+    const isHealer = parseInt(parts[2], 10);
+    const eventId = parts.slice(3).join('_');
+
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+
+    upsertParticipant({
+      event_id: eventId,
+      user_id: interaction.user.id,
+      username: interaction.user.displayName || interaction.user.username,
+      status: 'accepted',
+      is_healer: isHealer,
+      role_confirmed: 1,
+      checked_in: 1
+    });
+
+    await syncEventDiscordEmbed(interaction.client, eventId);
+    const roleTitle = isHealer ? '🧙 **Healer**' : '⚔️ **Non-Healer (DPS/Tank)**';
+    return interaction.update({
+      content: `✅ **Role Confirmed!** You are playing as **${roleTitle}** for **${event.title}**.`,
+      components: []
+    }).catch(() => null);
+  } else if (customId.startsWith('event_publish_')) {
     const eventId = customId.slice('event_publish_'.length);
     const event = getEvent(eventId);
     if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
@@ -715,6 +739,26 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
   }
 
   await syncEventDiscordEmbed(interaction.client, eventId);
+
+  // If 3v3 tournament format, present Healer role selection prompt
+  if (event.tournament_format === '3v3' && finalStatus === 'accepted') {
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`event_healer_1_${eventId}`)
+        .setLabel('🧙 Healer')
+        .setStyle(ButtonStyle.Primary),
+      new ButtonBuilder()
+        .setCustomId(`event_healer_0_${eventId}`)
+        .setLabel('⚔️ Non-Healer (DPS/Tank)')
+        .setStyle(ButtonStyle.Secondary)
+    );
+
+    const healerMsg = `✅ **Registered for ${event.title}!**\n\n🧙 **3v3 Role Confirmation:** Are you participating as a **Healer** in this tournament?`;
+    if (interaction.deferred || interaction.replied) {
+      return interaction.editReply({ content: healerMsg, components: [row] }).catch(() => null);
+    }
+    return interaction.reply({ content: healerMsg, components: [row], flags: MessageFlags.Ephemeral }).catch(() => null);
+  }
 
   let msg = '✅ Registration updated!';
   if (finalStatus === 'waitlist') msg = '⏳ **Event capacity reached.** You have been added to the **Waitlist**!';

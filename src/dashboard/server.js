@@ -5308,6 +5308,9 @@ a:hover{background:#2ea043}
 
       const isOwner = Boolean(userId && (String(userId) === String(OWNER_ID) || String(userId) === String(process.env.BOT_OWNER_ID || '533451328014385182') || (req.user && req.user.role === 'owner')));
 
+      const { getRoleAuditLogs } = await import('../database/eventsDb.js');
+      const auditLogs = getRoleAuditLogs(req.params.eventId);
+
       res.json({
         canManage,
         isOwner,
@@ -5328,11 +5331,129 @@ a:hover{background:#2ea043}
         },
         participants: enrichedParticipants,
         judges: enrichedJudges,
-        matches: enrichedMatches
+        matches: enrichedMatches,
+        audit_logs: auditLogs
       });
     } catch (err) {
       console.error('Error fetching tournament API:', err);
       res.status(500).json({ error: 'Failed to fetch tournament' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/3v3/confirm-roles', optionalAuth, async (req, res) => {
+    try {
+      const { getEvent, getTournamentJudges, getParticipants, upsertParticipant, logRoleChange, getRoleAuditLogs } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized to manage roles.' });
+      }
+
+      const updates = req.body?.participants || [];
+      const changedBy = req.user ? (req.user.username || req.user.id) : 'Host/Admin';
+      const existing = getParticipants(req.params.eventId);
+
+      for (const p of updates) {
+        if (!p.user_id) continue;
+        const currentP = existing.find(x => x.user_id === p.user_id);
+        const origHealer = currentP ? (currentP.is_healer || 0) : 0;
+        const newHealer = p.is_healer ? 1 : 0;
+
+        if (origHealer !== newHealer) {
+          logRoleChange(req.params.eventId, p.user_id, origHealer ? 'Healer' : 'Non-Healer', newHealer ? 'Healer' : 'Non-Healer', changedBy);
+        }
+
+        upsertParticipant({
+          event_id: req.params.eventId,
+          user_id: p.user_id,
+          username: p.username || (currentP ? currentP.username : 'User'),
+          status: p.status || (currentP ? currentP.status : 'accepted'),
+          is_healer: newHealer,
+          role_confirmed: 1,
+          checked_in: p.checked_in !== undefined ? (p.checked_in ? 1 : 0) : 1
+        });
+      }
+
+      res.json({ success: true, audit_logs: getRoleAuditLogs(req.params.eventId) });
+    } catch (err) {
+      console.error('Error confirming 3v3 roles:', err);
+      res.status(500).json({ error: 'Failed to confirm 3v3 roles' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/3v3/generate-teams', optionalAuth, async (req, res) => {
+    try {
+      const { getEvent, getTournamentJudges, getParticipants, clearTournamentMatches, createTournamentMatch } = await import('../database/eventsDb.js');
+      const event = getEvent(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized to generate 3v3 teams.' });
+      }
+
+      const { generateBalanced3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const participants = getParticipants(req.params.eventId);
+      const teamResult = generateBalanced3v3Teams(participants);
+
+      const force = Boolean(req.body?.force);
+
+      if (teamResult.hasImbalance && !force) {
+        return res.json({
+          success: true,
+          preview_only: true,
+          imbalance_warning: teamResult.imbalanceMessage,
+          preview: teamResult
+        });
+      }
+
+      // Lock teams and initialize Round 1 matches
+      clearTournamentMatches(req.params.eventId);
+      const BYE = 'BYE§BYE§BYE (Auto-Advance)';
+      let matchNum = 1;
+      const teamEntities = teamResult.teams.map(t => t.compound_id);
+
+      for (let i = 0; i < teamEntities.length; i += 2) {
+        const t1 = teamEntities[i];
+        const t2 = teamEntities[i + 1] || null;
+        if (!t2) {
+          createTournamentMatch({
+            id: `match_${req.params.eventId}_1_${matchNum}`,
+            event_id: req.params.eventId,
+            match_number: matchNum,
+            round: 1,
+            player_ids: [t1, BYE],
+            winner_id: t1,
+            status: 'completed',
+            declared_by: 'System (BYE)'
+          });
+        } else {
+          createTournamentMatch({
+            id: `match_${req.params.eventId}_1_${matchNum}`,
+            event_id: req.params.eventId,
+            match_number: matchNum,
+            round: 1,
+            player_ids: [t1, t2],
+            status: 'pending'
+          });
+        }
+        matchNum++;
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({
+        success: true,
+        preview_only: false,
+        teams: teamResult.teams,
+        unassigned: teamResult.unassigned
+      });
+    } catch (err) {
+      console.error('Error generating 3v3 teams:', err);
+      res.status(500).json({ error: 'Failed to generate 3v3 teams' });
     }
   });
 

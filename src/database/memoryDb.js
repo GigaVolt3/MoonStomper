@@ -941,6 +941,9 @@ export function initializeMemorySchemas() {
       approval_status TEXT DEFAULT 'approved',
       check_in_time INTEGER,
       team_id TEXT,
+      is_healer INTEGER DEFAULT 0,
+      role_confirmed INTEGER DEFAULT 0,
+      checked_in INTEGER DEFAULT 1,
       FOREIGN KEY (event_id) REFERENCES events(id)
     );
 
@@ -1119,20 +1122,36 @@ export function initializeMemorySchemas() {
     { table: "event_participants", col: "approval_status", sql: "ALTER TABLE event_participants ADD COLUMN approval_status TEXT DEFAULT 'approved'" },
     { table: "event_participants", col: "check_in_time", sql: "ALTER TABLE event_participants ADD COLUMN check_in_time INTEGER" },
     { table: "event_participants", col: "team_id", sql: "ALTER TABLE event_participants ADD COLUMN team_id TEXT" },
+    { table: "event_participants", col: "is_healer", sql: "ALTER TABLE event_participants ADD COLUMN is_healer INTEGER DEFAULT 0" },
+    { table: "event_participants", col: "role_confirmed", sql: "ALTER TABLE event_participants ADD COLUMN role_confirmed INTEGER DEFAULT 0" },
+    { table: "event_participants", col: "checked_in", sql: "ALTER TABLE event_participants ADD COLUMN checked_in INTEGER DEFAULT 1" },
     { table: "discord_users", col: "ign", sql: "ALTER TABLE discord_users ADD COLUMN ign TEXT DEFAULT ''" },
     { table: "discord_users", col: "avatar_url", sql: "ALTER TABLE discord_users ADD COLUMN avatar_url TEXT DEFAULT ''" },
   ];
 
-  for (const stmt of statements) {
-    try {
-      localDb.exec(stmt);
-    } catch (e) {
-      // Only log non-trivial errors (duplicate table/index is expected on re-runs)
-      if (!e.message.includes('already exists')) {
-        console.warn(`[MemoryDb] Schema statement warning: ${e.message}`);
-      }
+  try {
+    const auditSql = `
+      CREATE TABLE IF NOT EXISTS event_role_audit_logs (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        original_role TEXT NOT NULL,
+        final_role TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
+        changed_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_role_audit_event ON event_role_audit_logs(event_id);
+    `;
+    localDb.exec(auditSql);
+    rawDb.exec(auditSql);
+
+    // Direct schema migration on rawDb & localDb for 3v3 healer columns
+    for (const colName of ['is_healer', 'role_confirmed', 'checked_in']) {
+      const defVal = colName === 'checked_in' ? 1 : 0;
+      try { localDb.exec(`ALTER TABLE event_participants ADD COLUMN ${colName} INTEGER DEFAULT ${defVal}`); } catch (_) {}
+      try { rawDb.exec(`ALTER TABLE event_participants ADD COLUMN ${colName} INTEGER DEFAULT ${defVal}`); } catch (_) {}
     }
-  }
+  } catch (_) {}
 
   // Close local-only connection — the embedded replica (db) takes over from here
   try { localDb.close(); } catch (_) {}

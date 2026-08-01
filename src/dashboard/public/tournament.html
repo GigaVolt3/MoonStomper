@@ -781,6 +781,8 @@
       <div style="text-align:center; padding:40px; color:var(--text-muted);">Loading tournament details...</div>
     </header>
 
+    <div id="panel-3v3-roles-container" style="display:none;"></div>
+
     <section class="section" id="podium-container" style="display:none;">
       <div class="section-title">🏆 Final Podium Standings</div>
       <div class="podium-grid" id="podium-grid"></div>
@@ -1439,6 +1441,194 @@
     }
 
     // ── Players ───────────────────────────────────────────────
+    function render3v3RolePanel(data) {
+      const container = document.getElementById('panel-3v3-roles-container');
+      if (!container) return;
+
+      if (!data.event || data.event.tournament_format !== '3v3') {
+        container.style.display = 'none';
+        return;
+      }
+
+      container.style.display = 'block';
+      const participants = data.participants || [];
+      const accepted = participants.filter(p => p.status === 'accepted' || p.approval_status === 'approved');
+
+      const healerCount = accepted.filter(p => p.is_healer === 1).length;
+      const nonHealerCount = accepted.length - healerCount;
+      const idealTeams = Math.floor(accepted.length / 3);
+
+      const canManage = Boolean(data.canManage);
+
+      container.innerHTML = `
+        <div style="background:var(--card-bg, #1e222d); border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:20px; margin-bottom:24px; box-shadow:0 8px 24px rgba(0,0,0,0.3);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+            <h3 style="margin:0; font-size:1.1rem; color:var(--text-bright, #fff); display:flex; align-items:center; gap:8px;">
+              <span>🧙</span> 3v3 Role Confirmation & Matchmaking Control
+            </h3>
+            <div style="display:flex; gap:12px; font-size:0.85rem; font-weight:600;">
+              <span style="background:rgba(155, 89, 182, 0.2); color:#a569bd; padding:4px 12px; border-radius:16px; border:1px solid rgba(155, 89, 182, 0.4);">
+                🧙 Healers: <span id="cnt-3v3-healers">${healerCount}</span>
+              </span>
+              <span style="background:rgba(52, 152, 219, 0.2); color:#5dade2; padding:4px 12px; border-radius:16px; border:1px solid rgba(52, 152, 219, 0.4);">
+                ⚔️ Non-Healers: <span id="cnt-3v3-nonhealers">${nonHealerCount}</span>
+              </span>
+              <span style="background:rgba(46, 204, 113, 0.2); color:#2ecc71; padding:4px 12px; border-radius:16px; border:1px solid rgba(46, 204, 113, 0.4);">
+                👥 Checked In: ${accepted.length} (Ideal ${idealTeams} Teams)
+              </span>
+            </div>
+          </div>
+
+          <div style="overflow-x:auto; margin-bottom:16px;">
+            <table style="width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;">
+              <thead>
+                <tr style="border-bottom:2px solid rgba(255,255,255,0.1); color:var(--text-muted, #a0a0a0);">
+                  <th style="padding:10px 8px;">Check-In</th>
+                  <th style="padding:10px 8px;">Competitor</th>
+                  <th style="padding:10px 8px;">Healer Status</th>
+                  <th style="padding:10px 8px;">Role Status</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-3v3-roles">
+                ${accepted.map(p => `
+                  <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+                    <td style="padding:10px 8px;">
+                      <input type="checkbox" class="chk-3v3-checkin" data-user-id="${esc(p.user_id)}" ${p.checked_in !== 0 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
+                    </td>
+                    <td style="padding:10px 8px; font-weight:600; color:var(--text-bright, #fff);">
+                      ${esc(p.display || p.username)}
+                    </td>
+                    <td style="padding:10px 8px;">
+                      <label style="cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+                        <input type="checkbox" class="chk-3v3-healer" data-user-id="${esc(p.user_id)}" ${p.is_healer === 1 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
+                        <span>${p.is_healer === 1 ? '🧙 Yes (Healer)' : '⚔️ No (DPS/Tank)'}</span>
+                      </label>
+                    </td>
+                    <td style="padding:10px 8px;">
+                      ${p.role_confirmed ? '<span style="color:#2ecc71; font-weight:600;">✓ Confirmed</span>' : '<span style="color:#f39c12;">⏳ Pending</span>'}
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          ${canManage ? `
+            <div style="display:flex; gap:12px; flex-wrap:wrap; justify-content:flex-end;">
+              <button id="btn-3v3-save-roles" class="btn btn-secondary" style="padding:8px 16px; font-weight:600;">
+                💾 Confirm Roles
+              </button>
+              <button id="btn-3v3-generate-teams" class="btn btn-primary" style="padding:8px 18px; font-weight:700; background:linear-gradient(135deg, #8e44ad, #3498db);">
+                ⚡ Generate 3v3 Teams & Matches
+              </button>
+            </div>
+          ` : ''}
+
+          ${(data.audit_logs && data.audit_logs.length > 0) ? `
+            <details style="margin-top:16px; font-size:0.8rem; color:var(--text-muted);">
+              <summary style="cursor:pointer; font-weight:600; padding:4px 0;">📜 Role Change Audit Logs (${data.audit_logs.length})</summary>
+              <div style="margin-top:8px; max-height:120px; overflow-y:auto; background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:6px;">
+                ${data.audit_logs.map(log => `
+                  <div>• [${new Date(log.changed_at).toLocaleTimeString()}] <b>${esc(log.changed_by)}</b> changed <code>${esc(log.user_id)}</code>: ${esc(log.original_role)} → ${esc(log.final_role)}</div>
+                `).join('')}
+              </div>
+            </details>
+          ` : ''}
+        </div>
+      `;
+
+      // Bind Listeners
+      if (canManage) {
+        document.getElementById('btn-3v3-save-roles')?.addEventListener('click', async () => {
+          const updates = [];
+          document.querySelectorAll('#tbody-3v3-roles tr').forEach(row => {
+            const chkIn = row.querySelector('.chk-3v3-checkin');
+            const chkH = row.querySelector('.chk-3v3-healer');
+            if (chkIn && chkH) {
+              updates.push({
+                user_id: chkIn.dataset.userId,
+                checked_in: chkIn.checked ? 1 : 0,
+                is_healer: chkH.checked ? 1 : 0
+              });
+            }
+          });
+
+          const res = await apiFetch(`/api/tournament/${eventId}/3v3/confirm-roles`, {
+            method: 'POST',
+            body: JSON.stringify({ participants: updates })
+          });
+          const resData = await parseJsonResponse(res);
+          if (res.ok && resData.success) {
+            showToast('✅ 3v3 Roles & Check-in status saved!');
+            _lastMatchHash = '';
+            loadTournamentData();
+          } else {
+            alert('❌ ' + (resData.error || 'Failed to save roles'));
+          }
+        });
+
+        document.getElementById('btn-3v3-generate-teams')?.addEventListener('click', async () => {
+          await trigger3v3TeamGeneration(false);
+        });
+      }
+    }
+
+    async function trigger3v3TeamGeneration(force = false) {
+      const res = await apiFetch(`/api/tournament/${eventId}/3v3/generate-teams`, {
+        method: 'POST',
+        body: JSON.stringify({ force })
+      });
+      const data = await parseJsonResponse(res);
+      if (!res.ok) return alert('❌ ' + (data.error || 'Failed to generate 3v3 teams'));
+
+      if (data.preview_only && data.imbalance_warning) {
+        show3v3ImbalanceModal(data.imbalance_warning);
+      } else if (data.success) {
+        showToast('⚡ 3v3 Teams & Round 1 Matches generated!');
+        _lastMatchHash = '';
+        loadTournamentData();
+      }
+    }
+
+    function show3v3ImbalanceModal(warningText) {
+      let modal = document.getElementById('modal-3v3-imbalance');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'modal-3v3-imbalance';
+        modal.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.8); display:flex; align-items:center; justify-content:center; z-index:9999; padding:20px;';
+        document.body.appendChild(modal);
+      }
+
+      modal.innerHTML = `
+        <div style="background:#1e222d; border:1px solid #e74c3c; border-radius:12px; padding:24px; max-width:500px; width:100%; box-shadow:0 12px 36px rgba(0,0,0,0.6); color:#fff;">
+          <h3 style="margin-top:0; color:#e74c3c; display:flex; align-items:center; gap:8px;">
+            <span>⚠️</span> HEALER IMBALANCE DETECTED
+          </h3>
+          <div style="background:rgba(231, 76, 60, 0.1); border-left:4px solid #e74c3c; padding:12px 16px; border-radius:6px; margin:16px 0; font-size:0.9rem; white-space:pre-line;">
+            ${esc(warningText)}
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
+            <button id="btn-imbalance-back" class="btn btn-secondary" style="padding:8px 16px;">
+              ⬅️ Back to Role Audit
+            </button>
+            <button id="btn-imbalance-continue" class="btn btn-danger" style="padding:8px 18px; font-weight:700; background:#e74c3c;">
+              ⚡ Continue & Generate Teams Anyway
+            </button>
+          </div>
+        </div>
+      `;
+      modal.style.display = 'flex';
+
+      document.getElementById('btn-imbalance-back').onclick = () => {
+        modal.style.display = 'none';
+      };
+
+      document.getElementById('btn-imbalance-continue').onclick = async () => {
+        modal.style.display = 'none';
+        await trigger3v3TeamGeneration(true);
+      };
+    }
+
     function renderPlayers(players) {
       const el = document.getElementById('players-grid');
       const countEl = document.getElementById('player-count');
@@ -1780,6 +1970,7 @@
             showToast('✨ Live tournament update received');
           }
           renderHeader(data.event);
+          render3v3RolePanel(data);
           renderPodium(data.event.podium);
           renderBracket(data.matches);
           renderJudges(data.judges);
@@ -1924,12 +2115,21 @@
         return null;
       }
 
+      function isByeEntry(x) {
+        if (!x) return false;
+        const str = typeof x === 'object' ? (x.key || x.label || x.username || x.ign || x.rawKey || '') : String(x);
+        return String(str).toUpperCase().includes('BYE');
+      }
+
       for (const p of (participants || [])) {
+        if (isByeEntry(p)) continue;
         const parts = parseKeyParts(p);
         const key = parts.userId || parts.username || parts.rawStr || getCleanDisplay(p);
-        if (!key || key === '[object Object]') continue;
+        if (!key || key === '[object Object]' || isByeEntry(key)) continue;
 
         const label = getCleanDisplay(p);
+        if (isByeEntry(label)) continue;
+
         const existing = findExistingPlayer(key, label);
         if (!existing) {
           playerMap[key] = {
@@ -1951,13 +2151,14 @@
       }
 
       function getOrCreatePlayer(pKey, pLabel) {
-        if (!pKey || String(pKey).includes('BYE')) return null;
+        if (!pKey || isByeEntry(pKey) || isByeEntry(pLabel)) return null;
         const existing = findExistingPlayer(pKey, pLabel);
         if (existing) return existing;
 
         const parts = parseKeyParts(pKey);
         const key = parts.userId || parts.username || parts.rawStr || String(pKey);
         const label = getCleanDisplay(pLabel || pKey);
+        if (isByeEntry(key) || isByeEntry(label)) return null;
 
         playerMap[key] = {
           rawKey: key,
@@ -2050,7 +2251,7 @@
 
       _cachedScoreboardData = playerMap;
 
-      const playersList = Object.values(playerMap);
+      const playersList = Object.values(playerMap).filter(p => p && !isByeEntry(p.rawKey) && !isByeEntry(p.label));
       const p1st = podium['1st'];
       const p2nd = podium['2nd'];
 

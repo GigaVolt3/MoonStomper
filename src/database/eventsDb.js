@@ -189,34 +189,101 @@ export function deleteEvent(eventId) {
 }
 
 export function upsertParticipant(participantData) {
-  const stmt = db.prepare(`
-    INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET 
-      status = excluded.status,
-      role_selected = excluded.role_selected,
-      timestamp = excluded.timestamp,
-      username = excluded.username,
-      approval_status = excluded.approval_status,
-      check_in_time = COALESCE(excluded.check_in_time, event_participants.check_in_time),
-      team_id = excluded.team_id
-  `);
-  stmt.run(
-    `${participantData.event_id}_${participantData.user_id}`,
-    participantData.event_id,
-    participantData.user_id,
-    participantData.username,
-    participantData.status,
-    participantData.role_selected || null,
-    Date.now(),
-    participantData.approval_status || 'approved',
-    participantData.check_in_time || null,
-    participantData.team_id || null
-  );
+  const isHealerVal = participantData.is_healer !== undefined ? (participantData.is_healer ? 1 : 0) : null;
+  const roleConfirmedVal = participantData.role_confirmed !== undefined ? (participantData.role_confirmed ? 1 : 0) : null;
+  const checkedInVal = participantData.checked_in !== undefined ? (participantData.checked_in ? 1 : 0) : null;
+
+  const doUpsert = () => {
+    const stmt = db.prepare(`
+      INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id, is_healer, role_confirmed, checked_in)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 1))
+      ON CONFLICT(id) DO UPDATE SET 
+        status = excluded.status,
+        role_selected = excluded.role_selected,
+        timestamp = excluded.timestamp,
+        username = excluded.username,
+        approval_status = excluded.approval_status,
+        check_in_time = COALESCE(excluded.check_in_time, event_participants.check_in_time),
+        team_id = excluded.team_id,
+        is_healer = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.is_healer END,
+        role_confirmed = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.role_confirmed END,
+        checked_in = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.checked_in END
+    `);
+    stmt.run(
+      `${participantData.event_id}_${participantData.user_id}`,
+      participantData.event_id,
+      participantData.user_id,
+      participantData.username,
+      participantData.status,
+      participantData.role_selected || null,
+      Date.now(),
+      participantData.approval_status || 'approved',
+      participantData.check_in_time || null,
+      participantData.team_id || null,
+      isHealerVal,
+      roleConfirmedVal,
+      checkedInVal,
+      isHealerVal, isHealerVal,
+      roleConfirmedVal, roleConfirmedVal,
+      checkedInVal, checkedInVal
+    );
+  };
+
+  try {
+    doUpsert();
+  } catch (err) {
+    if (err.message && (err.message.includes('has no column') || err.message.includes('no column named'))) {
+      try { db.exec("ALTER TABLE event_participants ADD COLUMN is_healer INTEGER DEFAULT 0;"); } catch (_) {}
+      try { db.exec("ALTER TABLE event_participants ADD COLUMN role_confirmed INTEGER DEFAULT 0;"); } catch (_) {}
+      try { db.exec("ALTER TABLE event_participants ADD COLUMN checked_in INTEGER DEFAULT 1;"); } catch (_) {}
+      doUpsert();
+    } else {
+      throw err;
+    }
+  }
 
   // Keep discord_users cache in sync & push to Turso
   upsertDiscordUser(participantData.user_id, participantData.username, participantData.ign || '');
   triggerAsyncTursoSync();
+}
+
+const ensureRoleAuditTable = () => {
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS event_role_audit_logs (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        original_role TEXT NOT NULL,
+        final_role TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
+        changed_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_role_audit_event ON event_role_audit_logs(event_id);
+    `);
+  } catch (_) {}
+};
+
+export function logRoleChange(eventId, userId, originalRole, finalRole, changedBy) {
+  try {
+    ensureRoleAuditTable();
+    const id = `audit_${eventId}_${userId}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    db.prepare(`
+      INSERT INTO event_role_audit_logs (id, event_id, user_id, original_role, final_role, changed_by, changed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, eventId, userId, String(originalRole), String(finalRole), changedBy, Date.now());
+  } catch (err) {
+    console.error('❌ Failed to log role change audit:', err);
+  }
+}
+
+export function getRoleAuditLogs(eventId) {
+  try {
+    ensureRoleAuditTable();
+    return db.prepare(`SELECT * FROM event_role_audit_logs WHERE event_id = ? ORDER BY changed_at DESC`).all(eventId);
+  } catch (_) {
+    return [];
+  }
 }
 
 export function getParticipants(eventId) {
