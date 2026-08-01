@@ -5297,6 +5297,9 @@ a:hover{background:#2ea043}
       // Clean judge labels
       const enrichedJudges = (judges || []).map(jId => parsePlayerKey(jId).label);
 
+      // Clean leader display
+      const leaderDisplay = parsePlayerKey(event.leader_id).label;
+
       const isOwner = Boolean(userId && (String(userId) === String(OWNER_ID) || String(userId) === String(process.env.BOT_OWNER_ID || '533451328014385182') || (req.user && req.user.role === 'owner')));
 
       res.json({
