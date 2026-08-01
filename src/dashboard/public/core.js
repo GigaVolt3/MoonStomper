@@ -286,11 +286,16 @@ async function api(url, opts = {}) {
       }
 
       let result;
+      const text = await r.text();
       try {
-        result = await r.json();
+        result = JSON.parse(text);
       } catch (err) {
-        console.error(`[API Parse Error for ${url}]:`, err.message);
-        toast(`Invalid JSON response from server (${url})`, 'error');
+        if (r.status >= 500) {
+          toast('Server is restarting or temporarily unavailable. Retrying...', 'warning');
+        } else {
+          console.error(`[API Parse Error for ${url}]:`, err.message);
+          toast(`Server returned an unexpected response (${r.status})`, 'error');
+        }
         return null;
       }
       return result;
