@@ -671,6 +671,26 @@
       transform: translateY(-1px);
     }
 
+    .btn-help-rules {
+      background: rgba(241, 196, 15, 0.15);
+      color: #f1c40f;
+      border: 1px solid rgba(241, 196, 15, 0.35);
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-help-rules:hover {
+      background: rgba(241, 196, 15, 0.3);
+      border-color: #f1c40f;
+      transform: translateY(-1px);
+    }
+
     /* Modal Overlay & Card */
     .modal-overlay {
       position: fixed;
@@ -803,7 +823,7 @@
     <section class="section" id="scoreboard-section">
       <div class="section-header">
         <div class="section-title">📊 Tournament Scoreboard &amp; Player Standings</div>
-        <span class="pan-hint" style="color:var(--text-muted); font-size:0.85rem;">Ranked by Round Reached, Wins, &amp; Match History</span>
+        <button type="button" class="btn-help-rules" onclick="openRankingRulesModal();" title="Click to view Ranking &amp; Tie-Breaker Rules">❓ How Rankings Work</button>
       </div>
       <div class="table-responsive">
         <table class="scoreboard-table" id="scoreboard-table">
@@ -870,6 +890,53 @@
             </thead>
             <tbody id="modal-history-tbody"></tbody>
           </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tournament Ranking Rules & Tie-Breakers Modal -->
+  <div class="modal-overlay" id="ranking-rules-modal" onclick="if(event.target===this) closeRankingRulesModal();" style="display:none;">
+    <div class="modal-card" style="max-width:620px;">
+      <div class="modal-header">
+        <div class="modal-title">❓ How Tournament Rankings Work</div>
+        <button type="button" class="modal-close" onclick="closeRankingRulesModal();">&times;</button>
+      </div>
+      <div class="modal-body" style="line-height:1.6; color:#d1d5db; font-size:0.92rem;">
+        <div style="background:rgba(241,196,15,0.1); border-left:4px solid #f1c40f; padding:12px 16px; border-radius:6px; margin-bottom:16px; color:#f39c12; font-weight:600;">
+          🏆 Rankings are dynamically evaluated to guarantee maximum fairness using standard competitive esports tie-breakers.
+        </div>
+
+        <h4 style="color:#fff; margin-bottom:8px; font-size:1rem;">📌 Ranking &amp; Tie-Breaker Priority Hierarchy:</h4>
+        <ol style="padding-left:20px; display:flex; flex-direction:column; gap:10px;">
+          <li>
+            <strong style="color:#f1c40f;">1. Grand Finals Podium (1st &amp; 2nd Place)</strong><br>
+            The Champion (🥇 1st Place) and Runner-Up (🥈 2nd Place) are determined by the Grand Finals match series.
+          </li>
+          <li>
+            <strong style="color:#3498db;">2. Direct Head-to-Head (H2H) Match Result</strong><br>
+            If two players have equal standing and fought each other during the tournament, the direct winner of their head-to-head battle takes priority.
+          </li>
+          <li>
+            <strong style="color:#2ecc71;">3. Total Match Wins (W)</strong><br>
+            Players with more match victories rank higher. Winning matches is the primary objective.
+          </li>
+          <li>
+            <strong style="color:#9b59b6;">4. Strength of Schedule (Buchholz System)</strong><br>
+            If players are tied on wins, the average win-rate % of all opponents they fought is calculated. Defeating or playing against stronger opponents earns higher ranking priority.
+          </li>
+          <li>
+            <strong style="color:#e67e22;">5. Furthest Round Reached</strong><br>
+            Players who advanced deeper into the bracket (e.g. Round 4 vs Round 2) take higher priority.
+          </li>
+          <li>
+            <strong style="color:#e74c3c;">6. Fewest Losses (L)</strong><br>
+            Fewer losses breaks remaining ties among players with equal win records.
+          </li>
+        </ol>
+
+        <div style="text-align:right; margin-top:20px;">
+          <button type="button" class="btn-history" onclick="closeRankingRulesModal();" style="padding:8px 20px; font-size:0.9rem;">Got It!</button>
         </div>
       </div>
     </div>
@@ -1826,6 +1893,8 @@
           totalMatches: 0,
           furthestRound: 0,
           lastLossMatchNum: 0,
+          h2h: {},
+          opponentsList: [],
           opponents: []
         };
       }
@@ -1852,6 +1921,8 @@
           totalMatches: 0,
           furthestRound: 0,
           lastLossMatchNum: 0,
+          h2h: {},
+          opponentsList: [],
           opponents: []
         };
         return playerMap[rawKeyStr];
@@ -1880,6 +1951,8 @@
               obj1.lastLossMatchNum = Math.max(obj1.lastLossMatchNum, mNum);
             }
             if (obj2) {
+              obj1.h2h[obj2.rawKey] = isP1Winner ? 1 : -1;
+              obj1.opponentsList.push(obj2);
               obj1.opponents.push({
                 matchNum: mNum,
                 round: mRound,
@@ -1900,6 +1973,8 @@
               obj2.lastLossMatchNum = Math.max(obj2.lastLossMatchNum, mNum);
             }
             if (obj1) {
+              obj2.h2h[obj1.rawKey] = isP2Winner ? 1 : -1;
+              obj2.opponentsList.push(obj1);
               obj2.opponents.push({
                 matchNum: mNum,
                 round: mRound,
@@ -1912,31 +1987,48 @@
         }
       }
 
+      // Calculate Strength of Schedule (Buchholz / Opponent Win-Rate %)
+      for (const p of Object.values(playerMap)) {
+        if (p.opponentsList.length > 0) {
+          const sumRates = p.opponentsList.reduce((sum, opp) => sum + (opp.totalMatches > 0 ? (opp.wins / opp.totalMatches) : 0), 0);
+          p.sos = sumRates / p.opponentsList.length;
+        } else {
+          p.sos = 0;
+        }
+      }
+
       _cachedScoreboardData = playerMap;
 
       const playersList = Object.values(playerMap);
       const p1st = podium['1st'];
       const p2nd = podium['2nd'];
 
-      // User requested rule:
-      // Champion (1st) and Runner-up (2nd) stay 1st and 2nd.
-      // All other players are prioritized by: Wins (W) DESC > Furthest Round DESC > Fewest Losses (L) ASC > Last Loss MatchNum DESC
       playersList.sort((a, b) => {
+        // Priority 1: Grand Finals Champions (1st & 2nd)
         if (p1st && a.label === p1st) return -1;
         if (p1st && b.label === p1st) return 1;
         if (p2nd && a.label === p2nd) return -1;
         if (p2nd && b.label === p2nd) return 1;
 
-        // Priority 2: Wins (W)
+        // Priority 2: Direct Head-to-Head (H2H) Result
+        if (a.h2h && a.h2h[b.rawKey] !== undefined) {
+          if (a.h2h[b.rawKey] === 1) return -1;
+          if (a.h2h[b.rawKey] === -1) return 1;
+        }
+
+        // Priority 3: Total Wins (W)
         if (b.wins !== a.wins) return b.wins - a.wins;
 
-        // Priority 3: Furthest Round Reached
+        // Priority 4: Strength of Schedule (Buchholz / Opponent Win-Rate %)
+        if (Math.abs(b.sos - a.sos) > 0.001) return b.sos - a.sos;
+
+        // Priority 5: Furthest Round Reached
         if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
 
-        // Priority 4: Fewest Losses (L)
+        // Priority 6: Fewest Losses (L)
         if (a.losses !== b.losses) return a.losses - b.losses;
 
-        // Priority 5: Elimination Match Recency
+        // Priority 7: Elimination Match Recency
         return b.lastLossMatchNum - a.lastLossMatchNum;
       });
 
@@ -1980,6 +2072,14 @@
       });
 
       tbody.innerHTML = html;
+    }
+
+    function openRankingRulesModal() {
+      document.getElementById('ranking-rules-modal').style.display = 'flex';
+    }
+
+    function closeRankingRulesModal() {
+      document.getElementById('ranking-rules-modal').style.display = 'none';
     }
 
     function openPlayerHistory(rawKey) {

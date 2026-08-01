@@ -1337,7 +1337,7 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     const runnerUp = lastFinal
       ? (lastFinal.player_ids || []).find(p => p !== champion && !String(p).includes('BYE')) || 'N/A'
       : 'N/A';
-    // 3rd place: eliminated player with most wins, then most recent final loss match
+    // 3rd place: eliminated player with H2H victory, most wins, then most recent final loss match
     const eliminated = [...allPlayerSet]
       .filter(p => p !== champion && p !== runnerUp && (lossCounts[p] || 0) >= maxLives);
     const eliminatedStats = eliminated.map(p => {
@@ -1346,13 +1346,28 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
       const finalLossMatch = pMatches
         .filter(m => m.winner_id !== p)
         .sort((a, b) => (b.match_number || b.round || 0) - (a.match_number || a.round || 0))[0];
+
+      const h2h = {};
+      for (const m of pMatches) {
+        const opp = (m.player_ids || []).find(id => id !== p && !String(id).includes('BYE'));
+        if (opp) h2h[opp] = (m.winner_id === p) ? 1 : -1;
+      }
+
       return {
         player: p,
         wins,
+        h2h,
         matchNum: finalLossMatch ? (finalLossMatch.match_number || finalLossMatch.round || 0) : 0
       };
     });
-    eliminatedStats.sort((a, b) => (b.wins - a.wins) || (b.matchNum - a.matchNum));
+
+    eliminatedStats.sort((a, b) => {
+      if (a.h2h[b.player] === 1) return -1;
+      if (a.h2h[b.player] === -1) return 1;
+      if (b.wins !== a.wins) return b.wins - a.wins;
+      return b.matchNum - a.matchNum;
+    });
+
     const thirdPlace = eliminatedStats[0] ? eliminatedStats[0].player : 'N/A';
 
     const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
