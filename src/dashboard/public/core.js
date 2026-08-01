@@ -438,8 +438,26 @@ document.addEventListener('keydown', function(e) {
       s.fn();
       return;
     }
-  }
 });
+
+// ── Global Website Cache Version Auto-Buster ────────────────────────────────
+async function checkGlobalWebCacheVersion() {
+  try {
+    const data = await api('/api/system/version');
+    if (data && data.version) {
+      const localVer = localStorage.getItem('app_cache_version');
+      if (localVer && String(localVer) !== String(data.version)) {
+        localStorage.setItem('app_cache_version', String(data.version));
+        console.log(`🚀 New website version detected (${data.version})! Hard-reloading fresh site code...`);
+        location.reload(true);
+        return;
+      }
+      localStorage.setItem('app_cache_version', String(data.version));
+    }
+  } catch (_) {}
+}
+checkGlobalWebCacheVersion();
+setInterval(checkGlobalWebCacheVersion, 45000);
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, badge, syncHUD, initIcons, EmptyState, ErrorState, registerShortcut, showCommandPalette, closeCommandPalette };

@@ -583,6 +583,7 @@ async function renderOwnerControls() {
       <div class="card">
         <div class="card-title mb-2"><i data-lucide="settings"></i> System Actions</div>
         <div style="display:flex;flex-direction:column;gap:.5rem">
+          <button class="btn btn-secondary" onclick="bumpWebCacheVersion()" style="border: 1px solid var(--purple, #9b59b6); color: var(--purple, #9b59b6)"><i data-lucide="zap" style="width:14px;height:14px"></i> 🚀 Bump Web Version (Clear All Page Caches)</button>
           <button class="btn btn-secondary" onclick="botControl('update-bot')" style="border: 1px solid var(--accent); color: var(--accent)"><i data-lucide="download" style="width:14px;height:14px"></i> Force Sync & Update</button>
           <button class="btn btn-secondary" onclick="botControl('npm-audit-fix')" style="border: 1px solid var(--error); color: var(--error)"><i data-lucide="shield-alert" style="width:14px;height:14px"></i> Audit & Fix Dependencies</button>
           <button class="btn btn-secondary" onclick="botControl('reload-commands')"><i data-lucide="refresh-cw" style="width:14px;height:14px"></i> Reload Commands</button>
@@ -655,6 +656,17 @@ window.botControl = async function(action, body = {}) {
 window.confirmRestart = async function() {
   if (!(await showConfirmDialog('Are you sure you want to restart the bot process? It will be offline for ~5 seconds.'))) return;
   botControl('restart');
+};
+
+window.bumpWebCacheVersion = async function() {
+  if (!(await showConfirmDialog('Are you sure you want to bump the Website Cache Version? All connected user browser tabs across the ENTIRE website will automatically hard-reload fresh code & clear stale browser caches.'))) return;
+  const result = await api('/api/system/bump-cache-version', { method: 'POST' });
+  if (result?.success) {
+    toast(result.message || '🚀 Web cache version bumped! Re-loading website...', 'success');
+    setTimeout(() => location.reload(true), 1200);
+  } else {
+    toast('❌ ' + (result?.error || 'Failed to bump web cache version'), 'error');
+  }
 };
 
 // ── Guild Command Logs ────────────────────────────────────────────────────────
