@@ -435,6 +435,32 @@
     .tag-elim   { background: rgba(231,76,60,0.2);  color: #e74c3c; }
     .tag-bye    { background: rgba(93,173,226,0.2); color: #5dade2; }
 
+    /* Life hearts inside match nodes: plain white text glyphs (never emoji).
+       A filled heart = a life still remaining; a struck-through heart = a
+       life already lost. */
+    .lives-hearts {
+      display: inline-flex;
+      align-items: center;
+      gap: 1px;
+      margin: 0 8px 0 4px;
+      font-size: 0.82rem;
+      letter-spacing: 1px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .life-heart {
+      color: #ffffff;
+      text-shadow: 0 0 5px rgba(255, 255, 255, 0.5);
+    }
+
+    .life-heart.heart-broken {
+      color: rgba(255, 255, 255, 0.32);
+      text-shadow: none;
+      text-decoration: line-through;
+      text-decoration-thickness: 1.5px;
+    }
+
     /* VS divider */
     .vs-divider {
       text-align: center;
@@ -951,7 +977,7 @@
           <li><strong style="color:#e67e22;">• Solo Leader Protection (<code>PROTECTED_WAIT</code>):</strong> An undefeated solo leader pauses in the Grand Final slot while lower loss-buckets catch up — no free BYEs, no stat inflation.</li>
           <li><strong style="color:#9b59b6;">• Global Rematch Avoidance:</strong> A backtracking set-partition solver evaluates all possible pairings to guarantee <strong>0 repeat matches</strong> whenever mathematically possible.</li>
           <li><strong style="color:#a569bd;">• 3v3 Role-Aware Composition:</strong> Team generation optimises for 1H + 2N healer-balanced teams. Matchmaking prioritises <code>HNN vs HNN</code> and <code>NNN vs NNN</code> like-vs-like pairings.</li>
-          <li><strong style="color:#e74c3c;">• Universal Life Persistence:</strong> Competitors remain active until <code>losses &gt;= maxLives</code> — the life counter carries across all rounds, including Grand Final and Bracket Reset.</li>
+          <li><strong style="color:#e74c3c;">• Universal Life Persistence:</strong> Competitors remain active until <code>losses &gt;= maxLives</code> — the life counter carries across all rounds, including every game of the Grand Final series. Each player's lives are shown as white hearts in every match node; a struck-through heart means a life was lost.</li>
         </ul>
 
         <!-- Section 2: Round Types -->
@@ -974,16 +1000,16 @@
             Named milestone rounds approaching the Grand Final based on remaining field size.
           </div>
           <div style="background:rgba(241,196,15,0.12); border:1px solid rgba(241,196,15,0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:#f1c40f; font-weight:700; margin-bottom:4px;">🏆 Grand Final</div>
-            Undefeated champion vs. Losers finalist. Winner wins unless the Losers player wins first — then a Bracket Reset is triggered.
+            <div style="color:#f1c40f; font-weight:700; margin-bottom:4px;">🏆 Grand Final (Series)</div>
+            The same two finalists keep playing consecutive Grand Final games until one competitor reaches 0 lives. Each replay is another Grand Final game — never a separate "Bracket Reset" round.
           </div>
-          <div style="background:rgba(231,76,60,0.12); border:1px solid rgba(231,76,60,0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:#e74c3c; font-weight:700; margin-bottom:4px;">🔁 Bracket Reset</div>
-            Triggered only if the Losers finalist wins Grand Final Game 1. Both players restart with equal footing. A mandatory rest break precedes this match.
+          <div style="background:rgba(46,204,113,0.12); border:1px solid rgba(46,204,113,0.3); border-radius:8px; padding:10px 12px;">
+            <div style="color:#2ecc71; font-weight:700; margin-bottom:4px;">❤️ Life Hearts</div>
+            Every match node shows one white text heart per tournament life (<code>max_lives</code>). When a player loses, their heart becomes a broken (struck-through) white heart. Hearts are plain text glyphs — never colored emoji.
           </div>
           <div style="background:rgba(241,196,15,0.18); border:1px solid rgba(241,196,15,0.4); border-radius:8px; padding:10px 12px; grid-column:1/-1;">
-            <div style="color:#f1c40f; font-weight:700; margin-bottom:4px;">🥉 3rd-Place Match (Placement Round)</div>
-            A dedicated post-championship match between the two highest-ranked eliminated competitors. Determines locked #3 and #4 placements. <strong>Does NOT consume tournament lives</strong> — result only affects final rank.
+            <div style="color:#f1c40f; font-weight:700; margin-bottom:4px;">🏅 Placement Resolution (Deadlock Only)</div>
+            Created <strong>only</strong> when the final standings contain a deadlock that the tiebreaker chain cannot settle (same furthest round, same wins, no decisive head-to-head). One placement match per tied position. Placement matches do <strong>NOT</strong> consume tournament lives and can <strong>never</strong> generate another match.
           </div>
         </div>
 
@@ -992,14 +1018,14 @@
         <ul style="padding-left:18px; display:flex; flex-direction:column; gap:8px; margin-bottom:20px; font-size:0.88rem;">
           <li><strong style="color:#3498db;">• Back-to-Back Cooldown (5 min):</strong> If a competitor just played in the previous round and has no free recovery round, a mandatory 5-minute rest is applied before their next match. Other ready matches in that round continue normally.</li>
           <li><strong style="color:#e67e22;">• Pre-Grand Final Break (10 min):</strong> A 10-minute preparation break is automatically applied before the Grand Final so both finalists enter fully rested.</li>
-          <li><strong style="color:#9b59b6;">• Bracket Reset Break (5 min):</strong> A 5-minute cooldown precedes the Reset match to maintain equal conditions.</li>
+          <li><strong style="color:#9b59b6;">• Inter-Game Final Break (5 min):</strong> A 5-minute cooldown precedes each subsequent Grand Final game to maintain equal conditions.</li>
           <li><strong style="color:#2ecc71;">• Host Override:</strong> Hosts and judges can skip any active cooldown early via the <strong>[ ⏩ Skip Cooldown ]</strong> button shown on the match card during a break.</li>
         </ul>
 
         <!-- Section 4: Ranking Hierarchy -->
         <h4 style="color:#fff; margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">📊 Ranking &amp; Tie-Breaker Priority (Highest → Lowest)</h4>
         <ol style="padding-left:20px; display:flex; flex-direction:column; gap:9px; font-size:0.88rem; margin-bottom:24px;">
-          <li><strong style="color:#f1c40f;">Locked Final Placement</strong> — Placements written by the Placement Phase (Bronze Match) or Grand Finals podium are absolute and override all tiebreakers.</li>
+          <li><strong style="color:#f1c40f;">Locked Final Placement</strong> — Placements written by the Placement Phase (deadlock resolution) or the Grand Finals podium are absolute and override all tiebreakers.</li>
           <li><strong style="color:#f1c40f;">Grand Finals Podium (1st &amp; 2nd)</strong> — 🥇 Champion and 🥈 Runner-Up determined exclusively by the Grand Finals series.</li>
           <li><strong style="color:#3498db;">Direct Head-to-Head (H2H)</strong> — If two tied competitors faced each other directly, their match result settles the tie.</li>
           <li><strong style="color:#2ecc71;">Furthest Round Reached</strong> — The competitor who advanced deeper into the bracket ranks higher. <em>Takes strict precedence over win rate and SOS.</em></li>
@@ -1026,35 +1052,69 @@
       return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
     }
 
-    // Detected from the real match graph: which matches are the Grand Final,
-    // which are Bracket Reset rematches, and which round the final is in.
-    // Computed on every render so labels never depend on fragile round math.
-    let _bracketMeta = { resetMatchIds: new Set(), finalMatchIds: new Set(), finalRound: 1 };
+    // Detected from the real match graph: which matches form the Grand Final
+    // series (same finalists replaying until someone runs out of lives) and
+    // which round the final series starts in. There are no "Bracket Reset"
+    // nodes — every rematch between the finalists is just another Grand Final
+    // game. Computed on every render so labels never depend on fragile round math.
+    let _bracketMeta = { finalMatchIds: new Set(), finalGames: [], finalStartRound: 1 };
+    let _maxLives = 1; // hearts per player are derived from the event's life count
 
     function detectFinalAndReset(nodes, edges, byId, depth) {
-      const resetMatchIds = new Set();
-      // A Bracket Reset is a rematch: every player of this match flowed in from
-      // the SAME single match one round earlier (the Grand Final itself).
-      nodes.forEach(n => {
-        if (n.isPlacement || n.isBye) return;
-        const incoming = edges.filter(e => e.toMatchId === n.id);
-        if (incoming.length < 2) return;
-        const fromIds = new Set(incoming.map(e => e.fromMatchId));
-        if (fromIds.size !== 1) return;
-        const from = byId[incoming[0].fromMatchId];
-        if (from && (from.round || 1) === (n.round || 1) - 1) resetMatchIds.add(n.id);
-      });
+      const finalMatchIds = new Set();
+      let finalGames = [];
 
-      // Grand Final = the deepest competitive (non-placement, non-reset) match.
+      // The Grand Final series = the deepest chain of consecutive-round
+      // competitive matches where every later match's players are a subset of
+      // the previous round's match (same pair replaying, or a trio FFA that
+      // shrinks to a pair once someone is eliminated).
       const competitive = nodes
-        .filter(n => !n.isPlacement && !n.isBye && !resetMatchIds.has(n.id))
+        .filter(n => !n.isPlacement && !n.isBye && !n.isConsolation)
         .sort((a, b) => (depth[b.id] || 0) - (depth[a.id] || 0) || (b.round || 1) - (a.round || 1) || String(a.id).localeCompare(String(b.id)));
-      const finalMatch = competitive[0] || null;
+
+      const seen = new Set();
+      const chains = [];
+      for (const start of competitive) {
+        if (seen.has(start.id)) continue;
+        const chain = [start];
+        seen.add(start.id);
+        let cur = start;
+        for (;;) {
+          const prevRound = (cur.round || 1) - 1;
+          if (prevRound < 1) break;
+          const curPlayers = cur.playerIds.filter(k => !String(k).includes('BYE'));
+          const flowIns = competitive.filter(n =>
+            !seen.has(n.id) && (n.round || 1) === prevRound &&
+            curPlayers.every(k => n.playerIds.includes(k))
+          );
+          if (flowIns.length !== 1) break;
+          const prev = flowIns[0];
+          chain.unshift(prev);
+          seen.add(prev.id);
+          cur = prev;
+        }
+        chains.push(chain);
+      }
+
+      // The final series is the chain whose matches sit at the greatest depth.
+      let bestChain = null;
+      let bestDepth = -1;
+      for (const chain of chains) {
+        const maxDepth = Math.max(...chain.map(n => depth[n.id] || 0));
+        if (maxDepth > bestDepth) {
+          bestDepth = maxDepth;
+          bestChain = chain;
+        }
+      }
+      if (bestChain && bestChain.length > 0) {
+        finalGames = bestChain.sort((a, b) => (a.round || 1) - (b.round || 1));
+        finalGames.forEach(n => finalMatchIds.add(n.id));
+      }
 
       return {
-        resetMatchIds,
-        finalMatchIds: finalMatch ? new Set([finalMatch.id]) : new Set(),
-        finalRound: finalMatch ? (finalMatch.round || 1) : Math.max(...nodes.map(n => n.round || 1), 1)
+        finalMatchIds,
+        finalGames,
+        finalStartRound: finalGames.length > 0 ? (finalGames[0].round || 1) : Math.max(...nodes.map(n => n.round || 1), 1)
       };
     }
 
@@ -1062,19 +1122,24 @@
       const isPlacement = m => m.isPlacement || m.is_placement_match === 1;
       const isConsolation = m => m.isConsolation || m.is_consolation === 1;
       const hasPlacement = roundMatches && roundMatches.some(m => isPlacement(m));
-      const hasGrandFinal = roundMatches && roundMatches.some(m => !isConsolation(m) && !isPlacement(m));
       const allLosers = roundMatches && roundMatches.every(m => isConsolation(m));
       const realInCol = (roundMatches || []).filter(m => !isPlacement(m));
-      const isReset = realInCol.length > 0 && realInCol.every(m => _bracketMeta.resetMatchIds.has(m.id));
+      const finalInCol = realInCol.filter(m => _bracketMeta.finalMatchIds.has(m.id));
 
-      if (hasPlacement && hasGrandFinal) {
-        if (isReset) return { text: `Round ${rNum} • 🔁 Bracket Reset &amp; 🥉 Placement`, cls: 'final' };
-        return { text: `Round ${rNum} • 🏆 Grand Final &amp; 🥉 Placement`, cls: 'final' };
+      const gameLabel = (match) => {
+        const gameNum = _bracketMeta.finalGames.findIndex(f => f.id === match.id) + 1;
+        return gameNum > 1 ? ` • Game ${gameNum}` : '';
+      };
+
+      if (hasPlacement && finalInCol.length > 0) {
+        return { text: `Round ${rNum} • 🏆 Grand Final${gameLabel(finalInCol[0])} &amp; 🏅 Placement`, cls: 'final' };
       }
-      if (hasPlacement && !hasGrandFinal) {
-        return { text: `Round ${rNum} • 🥉 Placement Round (3rd Place Decider)`, cls: 'placement' };
+      if (hasPlacement && !finalInCol.length) {
+        return { text: `Round ${rNum} • 🏅 Placement Resolution (Deadlock)`, cls: 'placement' };
       }
-      if (isReset) return { text: `Round ${rNum} • 🔁 Bracket Reset`, cls: 'final' };
+      if (finalInCol.length > 0) {
+        return { text: `Round ${rNum} • 🏆 Grand Final${gameLabel(finalInCol[0])}`, cls: 'final' };
+      }
 
       if (maxRound === 1) {
         if (matchCount === 1) return { text: `Round ${rNum} • 🏆 Championship Final`, cls: 'final' };
@@ -1082,16 +1147,12 @@
         return { text: `Round ${rNum}`, cls: 'regular' };
       }
 
-      if (roundMatches && roundMatches.some(m => _bracketMeta.finalMatchIds.has(m.id))) {
-        return { text: `Round ${rNum} • 🏆 Grand Final`, cls: 'final' };
-      }
-
-      const finalRound = _bracketMeta.finalRound || maxRound;
-      if (rNum === finalRound - 1) {
+      const finalStartRound = _bracketMeta.finalStartRound || maxRound;
+      if (rNum === finalStartRound - 1) {
         if (matchCount === 1) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
         if (matchCount <= 4) return { text: `Round ${rNum} • ⚔️ Semi-Finals`, cls: 'semi' };
       }
-      if (rNum === finalRound - 2 && matchCount <= 8) return { text: `Round ${rNum} • 🔥 Quarter-Finals`, cls: 'quarter' };
+      if (rNum === finalStartRound - 2 && matchCount <= 8) return { text: `Round ${rNum} • 🔥 Quarter-Finals`, cls: 'quarter' };
       if (allLosers) return { text: `Round ${rNum} • 💀 Losers Bracket`, cls: 'regular' };
       return { text: `Round ${rNum}`, cls: 'regular' };
     }
@@ -1100,17 +1161,20 @@
       const isPlacement = m.isPlacement || m.is_placement_match === 1;
       const isConsolation = m.isConsolation || m.is_consolation === 1;
       const playerIds = m.player_ids || (m.players || []).map(p => p.key);
-      if (isPlacement) return { tag: '🥉 3rd-Place', color: '#f1c40f' };
+      if (isPlacement) return { tag: '🏅 Placement', color: '#f1c40f' };
       if (isConsolation) {
-        if (rNum === _bracketMeta.finalRound || rNum === _bracketMeta.finalRound - 1) return { tag: '💀 Losers Final', color: '#e74c3c' };
+        if (rNum === _bracketMeta.finalStartRound - 1) return { tag: '💀 Losers Final', color: '#e74c3c' };
         return { tag: '💀 Losers Bracket', color: '#e74c3c' };
       }
       const isBye = (playerIds || []).some(p => String(p).includes('BYE'));
       if (isBye) return { tag: '⏭️ BYE Round', color: '#7f8c8d' };
-      if (_bracketMeta.resetMatchIds.has(m.id)) return { tag: '🔁 Bracket Reset', color: '#e74c3c' };
-      if (_bracketMeta.finalMatchIds.has(m.id)) return { tag: '🏆 Grand Final', color: '#f1c40f' };
-      if (rNum === _bracketMeta.finalRound - 1) return { tag: '⚔️ Semi-Finals', color: '#3498db' };
-      if (rNum === _bracketMeta.finalRound - 2) return { tag: '🔥 Quarter-Finals', color: '#3498db' };
+      if (_bracketMeta.finalMatchIds.has(m.id)) {
+        const gameNum = _bracketMeta.finalGames.findIndex(f => f.id === m.id) + 1;
+        const gLabel = gameNum > 1 ? ` • Game ${gameNum}` : '';
+        return { tag: `🏆 Grand Final${gLabel}`, color: '#f1c40f' };
+      }
+      if (rNum === _bracketMeta.finalStartRound - 1) return { tag: '⚔️ Semi-Finals', color: '#3498db' };
+      if (rNum === _bracketMeta.finalStartRound - 2) return { tag: '🔥 Quarter-Finals', color: '#3498db' };
       return { tag: '🏹 Winners Bracket', color: '#3498db' };
     }
 
@@ -1415,11 +1479,12 @@
           }
 
           // BYE matches award no loss; cancelled matches award a loss.
+          // Placement (deadlock resolution) matches never consume lives.
           if (n.isBye) {
             // no loss, no win
-          } else if (n.isCancelled) {
+          } else if (n.isCancelled && !n.isPlacement) {
             st.losses += 1;
-          } else if (n.isCompleted && result === 'loser') {
+          } else if (n.isCompleted && result === 'loser' && !n.isPlacement) {
             st.losses += 1;
           }
 
@@ -1550,6 +1615,30 @@
       return { depth, columns };
     }
 
+    // Reads the resolved position from a placement match id ("..._place3" → 3).
+    function getPlacementPosition(m) {
+      const mm = String(m.id || '').match(/_place(\d+)$/);
+      return mm ? parseInt(mm[1], 10) : 3;
+    }
+
+    // White-text life hearts shown inside every match node: one heart per
+    // tournament life (from the event's max_lives). A lost life turns the
+    // heart into a broken (struck-through, dimmed) heart. Placement matches
+    // never consume lives, so they never break a heart.
+    function buildLivesHtml(p, n) {
+      if (!_maxLives || _maxLives < 1) return '';
+      const losses = (n.isCompleted || n.isCancelled)
+        ? (n.lossesAfter[p.key] ?? (n.lossesBefore[p.key] ?? 0))
+        : (n.lossesBefore[p.key] ?? 0);
+      const used = Math.max(0, Math.min(Math.round(losses || 0), _maxLives));
+      const left = _maxLives - used;
+      let html = `<span class="lives-hearts" title="${left} life${left === 1 ? '' : 's'} remaining">`;
+      for (let i = 0; i < left; i++) html += `<span class="life-heart">♥</span>`;
+      for (let i = 0; i < used; i++) html += `<span class="life-heart heart-broken">♥</span>`;
+      html += `</span>`;
+      return html;
+    }
+
     // ── Card HTML builder (preserves existing UI) ─────────────────────────
     function buildMatchCardHtml(n, maxRound, graphDepth) {
       const m = n;
@@ -1576,8 +1665,9 @@
       const cdAttr = (isCooldown && !isDone && !isCancelled && !isBye) ? `data-cooldown-until="${m.cooldownUntil}"` : '';
       const isPlacement = m.isPlacement;
       if (isPlacement) cardExtraCls += ' placement-card';
+      const placePos = isPlacement ? getPlacementPosition(m) : null;
       const typeTag = getMatchTypeTag(m, m.round, maxRound);
-      const matchTitleText = isPlacement ? '🥉 3rd-Place Match' : `Match #${m.matchNumber}`;
+      const matchTitleText = isPlacement ? `🏅 #${placePos} Decider` : `Match #${m.matchNumber}`;
       const badgeStyle = isPlacement ? 'background:rgba(241,196,15,0.2); color:#f1c40f; border:1px solid rgba(241,196,15,0.4);' : '';
       const typeTagHtml = `<span style="font-size:0.7rem; color:${typeTag.color}; background:${typeTag.color}18; border:1px solid ${typeTag.color}40; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
 
@@ -1607,12 +1697,15 @@
         else if (isByeSlot){ slotCls = 'bye-slot';    tagHtml = `<span class="player-tag tag-bye">BYE</span>`; }
         else if (isLoser)  { slotCls = 'loser-slot';  tagHtml = `<span class="player-tag tag-elim">❌ Out</span>`; }
 
+        const heartsHtml = isByeSlot ? '' : buildLivesHtml(p, m);
+
         if (pidx > 0 && !isByeSlot) {
           html += `<div class="vs-divider">— VS —</div>`;
         }
         html += `
           <div class="player-slot ${slotCls}" data-entity-key="${esc(p.key)}">
             <span class="player-name">${esc(p.label)}</span>
+            ${heartsHtml}
             ${tagHtml}
           </div>
         `;
@@ -1620,7 +1713,7 @@
       html += `</div>`;
 
       if (isPlacement) {
-        html += `<div class="placement-banner">🥉 3rd-Place Decider • Determines 3rd &amp; 4th Rank</div>`;
+        html += `<div class="placement-banner">🏅 Standings deadlock for #${placePos} — Winner takes #${placePos}, loser takes #${placePos + 1} · no lives consumed, no further matches</div>`;
       }
 
       // Admin / Manager Controls
@@ -2548,6 +2641,7 @@
         _lastMatchHash = newHash;
 
         canManageTournament = Boolean(data.canManage);
+        _maxLives = parseInt(data.event?.max_lives, 10) || 1;
         const genBtn = document.getElementById('btn-generate-matches-web');
         if (genBtn) genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
 
@@ -2916,7 +3010,7 @@
           statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
         } else if (p.finalPlacement === 4) {
           statusHtml = `<span class="status-pill elim">#4 Place</span>`;
-        } else if (p.losses >= 2) {
+        } else if (p.losses >= (_maxLives || 2)) {
           statusHtml = `<span class="status-pill elim">❌ Eliminated</span>`;
         }
 

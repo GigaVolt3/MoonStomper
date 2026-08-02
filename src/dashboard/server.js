@@ -5322,6 +5322,7 @@ a:hover{background:#2ea043}
           event_type: event.event_type,
           tournament_format: event.tournament_format || '1v1',
           placement_mode: event.placement_mode || 'podium_only',
+          max_lives: event.max_lives ? parseInt(event.max_lives, 10) : 1,
           reward: event.reward,
           status: event.status,
           start_time: event.start_time || event.timestamp,

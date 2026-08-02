@@ -1,6 +1,6 @@
 import _discordPkg from 'discord.js';
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
-import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, resetMatchWinner } from '../database/eventsDb.js';
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, resetMatchWinner, updateParticipantPlacement } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
@@ -1232,16 +1232,12 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   const currentMatch = allMatches.find(m => m.id === matchId);
   if (!currentMatch) return { success: false, error: 'Match not found' };
 
-  if (currentMatch.is_placement_match === 1 || currentMatch.is_consolation === 1) {
-    const loserId = (currentMatch.player_ids || []).find(p => p !== winnerId && !String(p).includes('BYE'));
-    const event = getEvent(eventId);
-    const currentPodiumStr = event?.podium_json || '{}';
-    let currentPodium = {};
-    try { currentPodium = JSON.parse(currentPodiumStr); } catch (_) {}
-    currentPodium['3rd'] = winnerId;
-    updateEvent(eventId, { podium_json: JSON.stringify(currentPodium) });
-    if (winnerId) updateParticipantPlacement(eventId, winnerId, 3);
-    if (loserId) updateParticipantPlacement(eventId, loserId, 4);
+  if (currentMatch.is_placement_match === 1) {
+    // Placement (deadlock resolution) matches do NOT consume tournament lives
+    // and can never generate another match — resolve and stop here.
+    resolvePlacementMatch(eventId, currentMatch, winnerId);
+    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+    return { success: true, placement: true };
   }
 
   const currentRound = currentMatch.round || 1;
@@ -1281,6 +1277,14 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
   const currentMatch = allMatches.find(m => m.id === matchId);
   if (!currentMatch) return { success: false, error: 'Match not found' };
 
+  if (currentMatch.is_placement_match === 1) {
+    // Cancelled placement match: resolve the deadlock deterministically via
+    // the tiebreaker chain. Never generates further matches.
+    resolvePlacementMatch(eventId, currentMatch, null);
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true, placement: true };
+  }
+
   const currentRound = currentMatch.round || 1;
   const roundMatches = allMatches.filter(m => (m.round || 1) === currentRound);
   const allRoundDone = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
@@ -1304,6 +1308,127 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
 }
 
 /**
+ * Extracts the plain user ID from a compound player key "userId§discordName§IGN".
+ */
+function extractUserIdFromKey(key) {
+  const str = String(key || '');
+  const idx = str.indexOf('§');
+  return idx > 0 ? str.slice(0, idx) : str;
+}
+
+/**
+ * Reads the resolved position from a placement match id ("..._place3" → 3).
+ */
+function parsePlacementPosition(matchId) {
+  const m = String(matchId || '').match(/_place(\d+)$/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+function placementKey(pos) {
+  if (pos === 1) return '1st';
+  if (pos === 2) return '2nd';
+  if (pos === 3) return '3rd';
+  return `${pos}th`;
+}
+
+function writeParticipantPlacement(eventId, playerKey, position) {
+  const userId = extractUserIdFromKey(playerKey);
+  if (userId) updateParticipantPlacement(eventId, userId, position);
+}
+
+/**
+ * Ranks eliminated competitors deterministically for final standings.
+ * Placement matches are ignored entirely — they resolve deadlocks and never
+ * influence bracket-derived ranking.
+ */
+function computeEliminatedRanking(allMatches, eliminatedPlayers, stats) {
+  return eliminatedPlayers.map(p => {
+    const pMatches = allMatches.filter(m => m.status === 'completed' && m.is_placement_match !== 1 && (m.player_ids || []).includes(p));
+    const finalLossMatch = pMatches
+      .filter(m => m.winner_id !== p)
+      .sort((a, b) => (b.round || b.match_number || 0) - (a.round || a.match_number || 0))[0];
+    const furthestRound = Math.max(...pMatches.map(m => m.round || 1), 0);
+    const h2h = {};
+    for (const m of pMatches) {
+      const opp = (m.player_ids || []).find(id => id !== p && !String(id).includes('BYE'));
+      if (opp) h2h[opp] = (m.winner_id === p) ? 1 : -1;
+    }
+    return {
+      player: p,
+      wins: stats[p] ? stats[p].wins : 0,
+      furthestRound,
+      h2h,
+      matchNum: finalLossMatch ? (finalLossMatch.match_number || 0) : 0
+    };
+  }).sort((a, b) => {
+    if (a.h2h[b.player] === 1) return -1;
+    if (a.h2h[b.player] === -1) return 1;
+    if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    return b.matchNum - a.matchNum;
+  });
+}
+
+/**
+ * Finalizes a placement (deadlock-resolution) match.
+ * Placement matches do NOT consume tournament lives and can NEVER generate
+ * another match. Once the last pending placement match is resolved, the event
+ * is locked as completed.
+ * @param {string|null} winnerId - null when the match was cancelled (no-contest):
+ *   the deadlock is then resolved deterministically via the tiebreaker chain.
+ */
+function resolvePlacementMatch(eventId, match, winnerId) {
+  const allMatches = getTournamentMatches(eventId);
+  const players = (match.player_ids || []).filter(p => p && !String(p).includes('BYE'));
+  const pos = parsePlacementPosition(match.id) || 3;
+
+  let winner = winnerId;
+  let loser = players.find(p => p !== winnerId);
+  if (!winner || !players.includes(String(winner))) {
+    const stats = {};
+    for (const m of allMatches) {
+      if (m.is_placement_match === 1) continue;
+      if (m.status !== 'completed' && m.status !== 'cancelled') continue;
+      const isByeMatch = (m.player_ids || []).some(p => String(p).includes('BYE'));
+      const pPlayers = (m.player_ids || []).filter(p => p && !String(p).includes('BYE'));
+      for (const p of pPlayers) {
+        if (!stats[p]) stats[p] = { losses: 0, wins: 0 };
+        if (isByeMatch) continue;
+        if (m.status === 'completed') {
+          if (p === m.winner_id) stats[p].wins += 1;
+          else stats[p].losses += 1;
+        } else if (m.status === 'cancelled') {
+          stats[p].losses += 1;
+        }
+      }
+    }
+    const ranked = computeEliminatedRanking(allMatches, players, stats);
+    winner = ranked[0] ? ranked[0].player : players[0];
+    loser = ranked[1] ? ranked[1].player : players[1];
+  }
+
+  const event = getEvent(eventId);
+  let podium = {};
+  try { podium = JSON.parse(event?.podium_json || '{}'); } catch (_) {}
+  podium[placementKey(pos)] = winner;
+  if (loser) podium[placementKey(pos + 1)] = loser;
+  updateEvent(eventId, { podium_json: JSON.stringify(podium) });
+  writeParticipantPlacement(eventId, winner, pos);
+  if (loser) writeParticipantPlacement(eventId, loser, pos + 1);
+
+  const pendingPlacement = allMatches.some(m => m.is_placement_match === 1 && m.status === 'pending' && m.id !== match.id);
+  if (!pendingPlacement) {
+    const eventNow = getEvent(eventId);
+    let podiumNow = {};
+    try { podiumNow = JSON.parse(eventNow?.podium_json || '{}'); } catch (_) {}
+    if (podiumNow['1st']) {
+      updateEvent(eventId, { status: 'completed' });
+      console.log(`[Tournament] Placement phase resolved. Event ${eventId} locked as completed.`);
+    }
+  }
+}
+
+/**
  * Core helper for advancing tournament rounds smartly.
  */
 export function advanceTournamentRoundCore(eventId, currentRound, winnerId = null) {
@@ -1316,6 +1441,10 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
   const allPlayerSet = new Set();
 
   for (const m of allMatches) {
+    // Placement matches resolve standings deadlocks ONLY — they never consume
+    // tournament lives and must never influence elimination.
+    if (m.is_placement_match === 1) continue;
+
     const players = (m.player_ids || []).filter(p => p && !String(p).includes('BYE'));
     for (const p of players) allPlayerSet.add(p);
 
@@ -1362,40 +1491,61 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
   if (activePlayers.length === 1) {
     const champion = activePlayers[0];
     const lastFinal = allMatches
-      .filter(m => m.status === 'completed' && (m.player_ids || []).includes(champion))
+      .filter(m => m.status === 'completed' && m.is_placement_match !== 1 && (m.player_ids || []).includes(champion))
       .sort((a, b) => (b.round || 0) - (a.round || 0))[0];
     const runnerUp = lastFinal
       ? (lastFinal.player_ids || []).find(p => p !== champion && !String(p).includes('BYE')) || 'N/A'
       : 'N/A';
 
     const eliminated = [...allPlayerSet].filter(p => p !== champion && p !== runnerUp && stats[p].losses >= maxLives);
-    const eliminatedStats = eliminated.map(p => {
-      const pMatches = allMatches.filter(m => m.status === 'completed' && (m.player_ids || []).includes(p));
-      const finalLossMatch = pMatches
-        .filter(m => m.winner_id !== p)
-        .sort((a, b) => (b.round || b.match_number || 0) - (a.round || a.match_number || 0))[0];
-      const furthestRound = Math.max(...pMatches.map(m => m.round || 1), 0);
-      const h2h = {};
-      for (const m of pMatches) {
-        const opp = (m.player_ids || []).find(id => id !== p && !String(id).includes('BYE'));
-        if (opp) h2h[opp] = (m.winner_id === p) ? 1 : -1;
-      }
-      return {
-        player: p,
-        wins: stats[p].wins,
-        furthestRound,
-        h2h,
-        matchNum: finalLossMatch ? (finalLossMatch.match_number || 0) : 0
-      };
-    });
+    const eliminatedStats = computeEliminatedRanking(allMatches, eliminated, stats);
 
-    eliminatedStats.sort((a, b) => {
-      if (a.h2h[b.player] === 1) return -1;
-      if (a.h2h[b.player] === -1) return 1;
-      if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
-      if (b.wins !== a.wins) return b.wins - a.wins;
-      return b.matchNum - a.matchNum;
+    // Placement Phase — created ONLY when the final standings contain a
+    // deadlock that the tiebreaker chain cannot settle (same furthest round,
+    // same wins, no decisive head-to-head). One placement match per tied
+    // position. Placement matches never consume lives and never cascade.
+    const placementPairs = [];
+    const resolvedPairs = new Set();
+    allMatches.filter(m => m.is_placement_match === 1 && m.status === 'completed').forEach(m => {
+      const pair = (m.player_ids || []).filter(p => p && !String(p).includes('BYE')).sort();
+      resolvedPairs.add(pair.join('§'));
     });
+    for (let i = 0; i < eliminatedStats.length - 1; i++) {
+      const a = eliminatedStats[i];
+      const b = eliminatedStats[i + 1];
+      if (a.furthestRound !== b.furthestRound || a.wins !== b.wins) continue;
+      if (a.h2h[b.player] !== undefined) continue;
+      const pairKey = [a.player, b.player].sort().join('§');
+      if (resolvedPairs.has(pairKey)) continue;
+      placementPairs.push({ playerA: a.player, playerB: b.player, position: i + 3 });
+    }
+
+    const placementMode = event?.placement_mode || 'podium_only';
+    if (placementPairs.length > 0 && placementMode !== 'none') {
+      const hasPendingPlacement = allMatches.some(m => m.is_placement_match === 1 && m.status === 'pending');
+      if (!hasPendingPlacement) {
+        const maxMatchNum = Math.max(...allMatches.map(m => m.match_number), 0);
+        let matchNum = maxMatchNum + 1;
+        const placementRound = currentRound + 1;
+        for (const pair of placementPairs) {
+          createTournamentMatch({
+            id: `match_${eventId}_${placementRound}_${matchNum}_place${pair.position}`,
+            event_id: eventId,
+            match_number: matchNum,
+            round: placementRound,
+            is_placement_match: 1,
+            player_ids: [pair.playerA, pair.playerB],
+            status: 'pending'
+          });
+          matchNum++;
+        }
+        console.log(`[Tournament] Placement phase started for event ${eventId}: ${placementPairs.length} deadlock match(es) generated.`);
+      }
+      // Lock 1st & 2nd now; tied positions lock as each deadlock match resolves.
+      const podium = { '1st': champion, '2nd': runnerUp };
+      updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]) });
+      return { completed: false, placement: true, nextRound: currentRound + 1 };
+    }
 
     const thirdPlace = eliminatedStats[0] ? eliminatedStats[0].player : 'N/A';
     const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
@@ -1443,7 +1593,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     (m.player_ids || []).forEach(p => { if (p && !String(p).includes('BYE')) recentPlayers.add(p); });
   });
 
-  function spawnMatchGroup(groupPlayers, isLosersBracket = false, isGrandFinals = false, isReset = false) {
+  function spawnMatchGroup(groupPlayers, isLosersBracket = false, isGrandFinals = false, isReset = false, isPlacement = false) {
     const realPlayers = groupPlayers.filter(p => p && !String(p).includes('BYE'));
     if (realPlayers.length === 1) {
       createTournamentMatch({
@@ -1452,6 +1602,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
         match_number: matchNum,
         round: nextRound,
         is_consolation: isLosersBracket ? 1 : 0,
+        is_placement_match: isPlacement ? 1 : 0,
         player_ids: [realPlayers[0], BYE],
         winner_id: realPlayers[0],
         status: 'completed',
@@ -1475,6 +1626,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
         match_number: matchNum,
         round: nextRound,
         is_consolation: isLosersBracket ? 1 : 0,
+        is_placement_match: isPlacement ? 1 : 0,
         player_ids: groupPlayers,
         status: 'pending',
         cooldown_until: cooldownUntil
@@ -1587,44 +1739,14 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     return bestPairing || [];
   }
 
-  // Universal Life Persistence & Placement Phase (Dedicated Bronze Match)
+  // Universal Life Persistence: the same finalists keep playing consecutive
+  // Grand Final games until one competitor reaches 0 lives. No placement or
+  // reset nodes are ever generated between final games — placement (deadlock
+  // resolution) matches are only created after the champion is decided.
   if (activePlayers.length <= groupSize) {
     console.log(`[Tournament] Finals reached. Transitioning active players [${activePlayers.join(', ')}] to GRAND_FINAL.`);
     const sortedActive = activePlayers.sort(() => 0.5 - Math.random());
     spawnMatchGroup(sortedActive, false, true, false, false);
-
-    // Dedicated Bronze Placement Match (Placement Phase):
-    const placementMode = event?.placement_mode || 'podium_only';
-    if (placementMode !== 'none') {
-      const hasPlacementMatch = allMatches.some(m => m.is_placement_match === 1 || (m.is_consolation === 1 && m.round === nextRound));
-      if (!hasPlacementMatch) {
-        const eliminated = [...allPlayerSet].filter(p => stats[p].losses >= maxLives);
-        const cohortBStats = eliminated.map(p => {
-          const pMatches = allMatches.filter(m => m.status === 'completed' && (m.player_ids || []).includes(p));
-          const finalLossMatch = pMatches
-            .filter(m => m.winner_id !== p)
-            .sort((a, b) => (b.round || b.match_number || 0) - (a.round || a.match_number || 0))[0];
-          const furthestRound = Math.max(...pMatches.map(m => m.round || 1), 0);
-          return {
-            player: p,
-            wins: stats[p].wins,
-            furthestRound,
-            matchNum: finalLossMatch ? (finalLossMatch.match_number || 0) : 0
-          };
-        });
-
-        cohortBStats.sort((a, b) => {
-          if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
-          if (b.wins !== a.wins) return b.wins - a.wins;
-          return b.matchNum - a.matchNum;
-        });
-
-        const bronzeCandidates = cohortBStats.slice(0, 2).map(x => x.player);
-        if (bronzeCandidates.length >= 2 && !bronzeCandidates.some(p => activePlayers.includes(p))) {
-          spawnMatchGroup(bronzeCandidates, true, false, false, true); // isPlacementMatch = true
-        }
-      }
-    }
 
     return { completed: false, nextRound };
   }
@@ -1787,7 +1909,11 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
 
   // Clear all subsequent rounds so bracket tree stays consistent
   clearTournamentMatchesFromRound(eventId, currentRound + 1);
-  updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
+  // Placement matches only resolve tied positions — reopening one must not
+  // wipe the already-locked 1st/2nd podium.
+  if (currentMatch.is_placement_match !== 1) {
+    updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
+  }
 
   if (newWinnerId) {
     // Re-select winner
