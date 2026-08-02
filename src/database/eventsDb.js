@@ -65,7 +65,8 @@ export function createEvent(eventData) {
         { name: 'winners_json', type: "TEXT DEFAULT '[]'" },
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
         { name: 'series_id', type: "TEXT" },
-        { name: 'max_lives', type: "INTEGER DEFAULT 1" }
+        { name: 'max_lives', type: "INTEGER DEFAULT 1" },
+        { name: 'event_started_sent', type: "INTEGER DEFAULT 0" }
       ];
       for (const c of colsToEnsure) {
         try { db.exec(`ALTER TABLE events ADD COLUMN ${c.name} ${c.type}`); } catch (_) {}
@@ -122,6 +123,7 @@ export function updateEvent(eventId, updates) {
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
         { name: 'series_id', type: 'TEXT' },
         { name: 'max_lives', type: 'INTEGER DEFAULT 1' },
+        { name: 'event_started_sent', type: 'INTEGER DEFAULT 0' },
         { name: 'updated_at', type: 'INTEGER' }
       ];
       for (const c of colsToEnsure) {
@@ -295,13 +297,17 @@ export function getParticipants(eventId) {
 }
 
 export function getRecentParticipantsForEvent(eventId, days = 14) {
+  const event = getEvent(eventId);
+  const seriesId = event?.series_id || eventId;
   const cutoff = Date.now() - (days * 86400000);
   const stmt = db.prepare(`
-    SELECT DISTINCT user_id, username 
-    FROM event_participants 
-    WHERE event_id = ? AND timestamp >= ?
+    SELECT DISTINCT p.user_id, p.username 
+    FROM event_participants p
+    JOIN events e ON p.event_id = e.id
+    WHERE (p.event_id = ? OR e.series_id = ? OR e.id = ?) 
+      AND p.timestamp >= ?
   `);
-  return stmt.all(eventId, cutoff);
+  return stmt.all(eventId, seriesId, seriesId, cutoff);
 }
 
 export function removeParticipant(eventId, userId) {

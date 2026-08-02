@@ -4722,8 +4722,7 @@ a:hover{background:#2ea043}
       const parseEventTime = (val) => {
         if (!val) return null;
         if (typeof val === 'number') return val;
-        let str = String(val).trim();
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(str)) str += 'Z';
+        const str = String(val).trim();
         const parsed = new Date(str).getTime();
         return isNaN(parsed) ? null : parsed;
       };
@@ -4797,8 +4796,7 @@ a:hover{background:#2ea043}
       const parseEventTime = (val) => {
         if (!val) return null;
         if (typeof val === 'number') return val;
-        let str = String(val).trim();
-        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(str)) str += 'Z';
+        const str = String(val).trim();
         const parsed = new Date(str).getTime();
         return isNaN(parsed) ? null : parsed;
       };
@@ -4845,11 +4843,6 @@ a:hover{background:#2ea043}
 
       const botClient = getClientInstance() || clientInstance;
       syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
-
-      const updatedEv = getEvent(req.params.eventId);
-      if (updatedEv && updatedEv.recurrence_type && updatedEv.recurrence_type !== 'none') {
-        sendRecurringEventNotifications(botClient, updatedEv).catch(() => null);
-      }
 
       res.json({ success: true });
     } catch (e) {

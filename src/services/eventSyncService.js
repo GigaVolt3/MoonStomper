@@ -550,6 +550,9 @@ export async function syncEventDiscordEmbed(client, eventId) {
       const { REST, Routes } = await import('discord.js');
       const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
       const payload = { embeds: [embed.toJSON()], components: components.map(c => c.toJSON()) };
+      if (event.ping_everyone && !event.message_id) {
+        payload.content = '@everyone';
+      }
 
       if (event.message_id) {
         const edited = await rest.patch(Routes.channelMessage(event.channel_id, event.message_id), { body: payload }).catch(() => null);
@@ -655,22 +658,35 @@ export async function sendRecurringEventNotifications(client, event) {
   const dashboardUrl = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
   const rosterUrl = `${dashboardUrl}/roster/${event.id}`;
 
-  // 1. Send @everyone ping in event announcement channel
+  // 1. Send full registration embed & components in event channel for newly scheduled session
   if (event.channel_id) {
     try {
       const channel = await clientInstance.channels.fetch(event.channel_id).catch(() => null);
       if (channel && channel.isTextBased()) {
-        const pingMention = event.ping_everyone ? '@everyone ' : '';
-        await channel.send({
-          content: `${pingMention}📢 **New Event Session Scheduled!**\n**${event.title}** is active again!\n\n📋 **Check Roster & Sign Up:**\n${rosterUrl}`
-        }).catch(err => console.warn('[RecurringEvent] Could not send channel ping:', err.message));
+        let guild = null;
+        if (clientInstance.guilds && event.guild_id) {
+          guild = clientInstance.guilds.cache.get(event.guild_id) || null;
+        }
+
+        const embed = await buildEventEmbed(event.id, guild);
+        const components = await buildEventComponents(event.id, guild);
+
+        const sentMsg = await channel.send({
+          content: `📢 **New Event Session Scheduled!**\n**${event.title}** is active again! Check roster & sign up below or online at: ${rosterUrl}`,
+          embeds: [embed],
+          components
+        }).catch(err => console.warn('[RecurringEvent] Could not send channel embed:', err.message));
+
+        if (sentMsg) {
+          updateEvent(event.id, { message_id: sentMsg.id });
+        }
       }
     } catch (e) {
       console.warn('[RecurringEvent] Channel notification error:', e.message);
     }
   }
 
-  // 2. DM participants from up to the last 2 weeks (14 days)
+  // 2. Send rich DM invitations to participants from recent sessions (last 14 days)
   try {
     const { getRecentParticipantsForEvent } = await import('../database/eventsDb.js');
     const pastUsers = getRecentParticipantsForEvent(event.id, 14);
@@ -679,8 +695,21 @@ export async function sendRecurringEventNotifications(client, event) {
       try {
         const discordUser = await clientInstance.users.fetch(u.user_id).catch(() => null);
         if (discordUser) {
+          const actionRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setLabel('📋 View Roster & Register')
+              .setStyle(ButtonStyle.Link)
+              .setURL(rosterUrl)
+          );
+
           await discordUser.send({
-            content: `📢 **Event Re-engagement Invitation!**\nHello **${u.username}**! You previously signed up for **${event.title}** in the last 2 weeks.\n\nA new session has been scheduled!\nWould you like to join again?\n\n👉 **Register Now on the Dashboard:**\n${rosterUrl}`
+            embeds: [new EmbedBuilder()
+              .setTitle(`📢 New Session Scheduled: ${event.title}`)
+              .setDescription(`Hello **${u.username}**!\n\nA new session for **${event.title}** has been scheduled!\n\nWould you like to sign up for this new session?\nClick below to view the roster and register your role!`)
+              .setColor(event.embed_color || '#5865F2')
+              .setFooter({ text: `Event ID: ${event.id}` })
+            ],
+            components: [actionRow]
           }).catch(() => null);
         }
       } catch (_) {}
@@ -707,14 +736,15 @@ export async function processRecurringEvents(client) {
       if (ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'deleted') continue;
 
       const startTime = ev.start_time || ev.timestamp;
-      // If event start time has passed by more than 1 hour, spawn next session instance
-      if (startTime && (now - startTime > 3600000)) {
+      const endTime = ev.end_time && ev.end_time > startTime ? ev.end_time : (startTime ? startTime + 7200000 : null);
+      // Only spawn next session instance AFTER current session end time has passed
+      if (startTime && endTime && now >= endTime) {
         let intervalMs = 7 * 86400000;
         if (ev.recurrence_type === 'weekly') intervalMs = 7 * 86400000;
         else if (ev.recurrence_type === 'biweekly') intervalMs = 14 * 86400000;
         else if (ev.recurrence_type === 'monthly') intervalMs = 30 * 86400000;
 
-        const durationMs = ev.end_time && ev.end_time > startTime ? (ev.end_time - startTime) : 7200000;
+        const durationMs = endTime - startTime;
 
         let nextStartMs = startTime + intervalMs;
         while (nextStartMs <= now) {
@@ -788,7 +818,8 @@ export async function processRecurringEvents(client) {
           end_time: nextEndMs,
           status: 'published',
           dm_15min_sent: 0,
-          announcement_9hr_sent: 0
+          announcement_9hr_sent: 0,
+          event_started_sent: 0
         };
         await sendRecurringEventNotifications(clientInstance, newEv);
       }
@@ -918,6 +949,74 @@ async function sendEventDayAnnouncements(client) {
     }
   } catch (err) {
     console.warn('[EventDayAnnounce] Error:', err.message);
+  }
+}
+
+/**
+ * Posts an announcement (with @everyone ping if enabled) when event start_time arrives.
+ */
+async function sendEventStartAnnouncements(client) {
+  try {
+    const { getEvents, updateEvent } = await import('../database/eventsDb.js');
+    const allEvents = getEvents();
+    const now = Date.now();
+
+    for (const ev of allEvents) {
+      if (ev.status !== 'published') continue;
+      if (ev.event_started_sent) continue;
+
+      const startTime = ev.start_time || ev.timestamp;
+      if (!startTime) continue;
+      const timeSinceStart = now - startTime;
+
+      // Event start time has arrived (within 2 hours window)
+      if (timeSinceStart >= 0 && timeSinceStart < 7200000) {
+        // Mark sent immediately to avoid race conditions across concurrent ticks
+        updateEvent(ev.id, { event_started_sent: 1 });
+
+        let channelId = ev.channel_id;
+        try {
+          if (ev.channel_config) {
+            const cfg = typeof ev.channel_config === 'string' ? JSON.parse(ev.channel_config) : ev.channel_config;
+            if (cfg.text && cfg.text.mode === 'dedicated' && cfg.text.channelId) {
+              channelId = cfg.text.channelId;
+            }
+          }
+        } catch (_) {}
+
+        const clientInstance = client || getClientInstance();
+        if (clientInstance && !clientInstance.isDummy && channelId) {
+          const channel = await clientInstance.channels.fetch(channelId).catch(() => null);
+          if (channel) {
+            let guild = null;
+            if (clientInstance.guilds && ev.guild_id) {
+              guild = clientInstance.guilds.cache.get(ev.guild_id) || null;
+            }
+
+            const embed = await buildEventEmbed(ev.id, guild);
+            const components = await buildEventComponents(ev.id, guild);
+            const pingMention = ev.ping_everyone ? '@everyone ' : '';
+
+            const sentMsg = await channel.send({
+              content: `${pingMention}🚀 **${ev.title}** has started!`,
+              embeds: [embed],
+              components
+            }).catch(err => {
+              console.warn(`[EventStartAnnounce] Failed to post start announcement for "${ev.title}":`, err.message);
+              return null;
+            });
+
+            if (sentMsg) {
+              updateEvent(ev.id, { message_id: sentMsg.id });
+            }
+          }
+        }
+
+        console.log(`🚀 [EventStartAnnounce] Event start announcement posted for "${ev.title}"`);
+      }
+    }
+  } catch (err) {
+    console.warn('[EventStartAnnounce] Error:', err.message);
   }
 }
 
@@ -1066,6 +1165,9 @@ export async function runEventSchedulerTick(client) {
 
     // 9-hour @everyone event day announcement
     await sendEventDayAnnouncements(client);
+
+    // Event start announcement (@everyone when event starts)
+    await sendEventStartAnnouncements(client);
 
     // Create temp channels at event start
     await createEventChannels(client);
