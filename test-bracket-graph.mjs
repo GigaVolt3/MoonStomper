@@ -190,7 +190,7 @@ console.log('\n=== bronze placement match separates from championship ===');
   check('bronze node flagged isPlacement', nodes.find(n=>n.id==='m4').isPlacement === true);
   check('bronze does NOT feed into grand final: no edge m4->m3', !edges.some(e=>e.fromMatchId==='m4'&&e.toMatchId==='m3'), edgesSummary(edges));
   check('bronze edges come from eliminated players only (B loser M1, D loser M2)', edges.some(e=>e.fromMatchId==='m1'&&e.toMatchId==='m4'&&e.entityId===P('B')&&e.result==='loser') && edges.some(e=>e.fromMatchId==='m2'&&e.toMatchId==='m4'&&e.entityId===P('D')&&e.result==='loser'), edgesSummary(edges));
-  check('depth(4) = depth(3)+1 (bronze gets its own trailing column, not parallel with final)', depth['m4'] === depth['m3'] + 1, JSON.stringify(depth));
+  check('placement node keeps topological depth (not forced after grand final)', depth['m4'] === 1, JSON.stringify(depth));
 }
 
 // ── 7. Team entity (3v3) ────────────────────────────────────────────────

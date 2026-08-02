@@ -302,7 +302,7 @@
     .round-label.semi     { background: rgba(231,76,60,0.15);  color: #ff6b6b;              border: 1px solid rgba(231,76,60,0.35); }
     .round-label.quarter  { background: rgba(52,152,219,0.15); color: #5dade2;              border: 1px solid rgba(52,152,219,0.35); }
     .round-label.regular  { background: rgba(255,255,255,0.07); color: var(--text-muted);   border: 1px solid var(--border-color); }
-    .round-label.placement{ background: rgba(241,196,15,0.12); color: var(--accent-gold);   border: 1px solid rgba(241,196,15,0.5); }
+    .round-label.placement{ background: rgba(52, 152, 219, 0.12); color: #5dade2;   border: 1px solid rgba(52, 152, 219, 0.4); }
 
     .bracket-matches-col {
       position: relative;
@@ -325,24 +325,24 @@
     }
 
     .match-card.placement-card {
-      border-color: rgba(241,196,15,0.5);
-      background: linear-gradient(135deg, rgba(241,196,15,0.10), var(--bg-card) 55%);
-      box-shadow: 0 4px 14px rgba(0,0,0,0.35), 0 0 16px rgba(241,196,15,0.10);
+      border-color: rgba(52, 152, 219, 0.45);
+      background: linear-gradient(135deg, rgba(52, 152, 219, 0.08), var(--bg-card) 55%);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.35), 0 0 16px rgba(52, 152, 219, 0.08);
     }
 
     .match-card.placement-card .match-card-header {
-      background: rgba(241,196,15,0.08);
-      border-bottom-color: rgba(241,196,15,0.25);
+      background: rgba(52, 152, 219, 0.08);
+      border-bottom-color: rgba(52, 152, 219, 0.25);
     }
 
     .placement-banner {
       padding: 6px 12px;
       font-size: 0.72rem;
       font-weight: 700;
-      color: #f1c40f;
+      color: #5dade2;
       text-align: center;
-      background: rgba(241,196,15,0.08);
-      border-top: 1px solid rgba(241,196,15,0.2);
+      background: rgba(52, 152, 219, 0.08);
+      border-top: 1px solid rgba(52, 152, 219, 0.2);
     }
 
     .match-card-header {
@@ -1008,7 +1008,7 @@
             Every match node shows one white text heart per tournament life (<code>max_lives</code>). When a player loses, their heart becomes a broken (struck-through) white heart. Hearts are plain text glyphs — never colored emoji.
           </div>
           <div style="background:rgba(241,196,15,0.18); border:1px solid rgba(241,196,15,0.4); border-radius:8px; padding:10px 12px; grid-column:1/-1;">
-            <div style="color:#f1c40f; font-weight:700; margin-bottom:4px;">🏅 Placement Resolution (Deadlock Only)</div>
+            <div style="color:#5dade2; font-weight:700; margin-bottom:4px;">🏅 Placement Resolution (Deadlock Only)</div>
             Created <strong>only</strong> when the final standings contain a deadlock that the tiebreaker chain cannot settle (same furthest round, same wins, no decisive head-to-head). One placement match per tied position. Placement matches do <strong>NOT</strong> consume tournament lives and can <strong>never</strong> generate another match.
           </div>
         </div>
@@ -1132,10 +1132,10 @@
       };
 
       if (hasPlacement && finalInCol.length > 0) {
-        return { text: `Round ${rNum} • 🏆 Grand Final${gameLabel(finalInCol[0])} &amp; 🏅 Placement`, cls: 'final' };
+        return { text: `Round ${rNum} • 🏆 Grand Final${gameLabel(finalInCol[0])}`, cls: 'final' };
       }
-      if (hasPlacement && !finalInCol.length) {
-        return { text: `Round ${rNum} • 🏅 Placement Resolution (Deadlock)`, cls: 'placement' };
+      if (hasPlacement && !realInCol.length) {
+        return { text: `Round ${rNum} • 🏅 Placement Deciders`, cls: 'placement' };
       }
       if (finalInCol.length > 0) {
         return { text: `Round ${rNum} • 🏆 Grand Final${gameLabel(finalInCol[0])}`, cls: 'final' };
@@ -1161,7 +1161,7 @@
       const isPlacement = m.isPlacement || m.is_placement_match === 1;
       const isConsolation = m.isConsolation || m.is_consolation === 1;
       const playerIds = m.player_ids || (m.players || []).map(p => p.key);
-      if (isPlacement) return { tag: '🏅 Placement', color: '#f1c40f' };
+      if (isPlacement) return { tag: '🏅 Placement Decider', color: '#5dade2' };
       if (isConsolation) {
         if (rNum === _bracketMeta.finalStartRound - 1) return { tag: '💀 Losers Final', color: '#e74c3c' };
         return { tag: '💀 Losers Bracket', color: '#e74c3c' };
@@ -1593,13 +1593,7 @@
         });
       }
 
-      // Push placement (deadlock-resolution) matches into a dedicated TRAILING column
-      // that sits beyond ALL other columns (Grand Final games included) so the
-      // placement round is always visually distinct.
-      const deepest = Math.max(...nodes.map(n => depth[n.id] || 0));
-      nodes.forEach(n => {
-        if (n.isPlacement) depth[n.id] = deepest + 1;
-      });
+
 
       // Group nodes by depth.
       const columns = {};
@@ -1668,7 +1662,7 @@
       const placePos = isPlacement ? getPlacementPosition(m) : null;
       const typeTag = getMatchTypeTag(m, m.round, maxRound);
       const matchTitleText = isPlacement ? `🏅 #${placePos} Decider` : `Match #${m.matchNumber}`;
-      const badgeStyle = isPlacement ? 'background:rgba(241,196,15,0.2); color:#f1c40f; border:1px solid rgba(241,196,15,0.4);' : '';
+      const badgeStyle = isPlacement ? 'background:rgba(52,152,219,0.18); color:#5dade2; border:1px solid rgba(52,152,219,0.4);' : '';
       const typeTagHtml = `<span style="font-size:0.7rem; color:${typeTag.color}; background:${typeTag.color}18; border:1px solid ${typeTag.color}40; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
 
       let html = `
@@ -1863,26 +1857,30 @@
             }
           });
 
-          // Sort nodes in this column by desired center (stable) for flow.
+          // Sort nodes in this column: non-placement first by desired center, placement nodes at the bottom.
           const ordered = colNodes.slice().sort((a, b) => {
+            if (a.isPlacement && !b.isPlacement) return 1;
+            if (!a.isPlacement && b.isPlacement) return -1;
             const ca = desiredCenter[a.id] ?? 0;
             const cb = desiredCenter[b.id] ?? 0;
             return ca - cb;
           });
 
           let prevBottom = 0;
-          ordered.forEach(n => {
+          ordered.forEach((n, idx) => {
             const h = cardHeight[n.id] || 100;
+            let gap = MIN_VERTICAL_GAP;
+            if (n.isPlacement && idx > 0 && !ordered[idx - 1].isPlacement) {
+              gap = MIN_VERTICAL_GAP + 32;
+            }
             let top;
             if (desiredCenter[n.id] !== null && desiredCenter[n.id] !== undefined) {
               top = desiredCenter[n.id] - h / 2;
             } else {
-              // No parents: place below previous in this column.
-              top = prevBottom + MIN_VERTICAL_GAP;
+              top = prevBottom + gap;
             }
-            // Collision resolution: never overlap previous card.
-            if (top < prevBottom + MIN_VERTICAL_GAP) {
-              top = prevBottom + MIN_VERTICAL_GAP;
+            if (top < prevBottom + gap) {
+              top = prevBottom + gap;
             }
             top = Math.max(0, top);
             assignedY[n.id] = top;
