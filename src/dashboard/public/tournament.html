@@ -1593,9 +1593,9 @@
         });
       }
 
-      // Push placement (3rd-place) matches into a dedicated TRAILING column
-      // that sits beyond ALL other columns (Grand Final / Bracket Reset
-      // included) so the placement round is always visually distinct.
+      // Push placement (deadlock-resolution) matches into a dedicated TRAILING column
+      // that sits beyond ALL other columns (Grand Final games included) so the
+      // placement round is always visually distinct.
       const deepest = Math.max(...nodes.map(n => depth[n.id] || 0));
       nodes.forEach(n => {
         if (n.isPlacement) depth[n.id] = deepest + 1;
@@ -1792,7 +1792,7 @@
       // 2) Assign graph depth (columns) from dependencies.
       const { depth, columns } = assignGraphDepth(nodes, edges);
 
-      // Detect the real Grand Final / Bracket Reset / Placement matches so
+      // Detect the real Grand Final series / Placement matches so
       // round labels and match tags are accurate for every format.
       _bracketMeta = detectFinalAndReset(nodes, edges, byId, depth);
 
