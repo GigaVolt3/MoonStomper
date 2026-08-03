@@ -698,6 +698,23 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
   let approvalStatus = event.require_approval ? 'pending' : 'approved';
 
   if (statusChoice === 'accepted') {
+    // Late-registration guard: once the tournament bracket is generated, no new
+    // competitors can join — they would never receive a match. Hosts can
+    // "Restart"/regenerate the bracket to include additional players instead.
+    if (event.event_type === 'tournament' && !(existing && existing.status === 'accepted')) {
+      const existingMatches = getTournamentMatches(eventId);
+      const bracketStarted = existingMatches.some(m =>
+        !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE'))
+      );
+      if (bracketStarted) {
+        const msg = '❌ **Tournament has already started!** The bracket is generated — new competitors can no longer join. Ask the host to **Restart** the bracket if you must be added.';
+        if (interaction.deferred || interaction.replied) {
+          return interaction.editReply({ content: msg }).catch(() => null);
+        }
+        return interaction.reply({ content: msg, flags: MessageFlags.Ephemeral }).catch(() => null);
+      }
+    }
+
     const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
     if (event.max_participants > 0 && acceptedCount >= event.max_participants && (!existing || existing.status !== 'accepted')) {
       if (event.allow_waitlist) {

@@ -5272,7 +5272,8 @@ a:hover{background:#2ea043}
           ign,
           display,
           status: p.status,
-          check_in_time: p.check_in_time
+          check_in_time: p.check_in_time,
+          final_placement: p.final_placement || 0
         };
       });
 

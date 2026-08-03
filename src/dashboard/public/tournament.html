@@ -2835,6 +2835,7 @@
             label,
             parts,
             finalPlacement: p.final_placement || 0,
+            participantStatus: p.status,
             wins: 0,
             losses: 0,
             totalMatches: 0,
@@ -2846,6 +2847,7 @@
           };
         } else {
           if (p.final_placement) existing.finalPlacement = p.final_placement;
+          if (p.status) existing.participantStatus = p.status;
           if (label.length > existing.label.length) existing.label = label;
         }
       }
@@ -2877,6 +2879,10 @@
       }
 
       for (const m of (matches || [])) {
+        // Placement (deadlock-resolution) matches never influence bracket-derived
+        // ranking — they only decide the position between the 2 tied players.
+        if (m.isPlacement || m.is_placement_match === 1) continue;
+
         const obj1 = getOrCreatePlayer(m.players?.[0] || m.player_ids?.[0], m.players?.[0]?.label);
         const obj2 = getOrCreatePlayer(m.players?.[1] || m.player_ids?.[1], m.players?.[1]?.label);
 
@@ -2956,6 +2962,13 @@
       const p2nd = podium['2nd'];
       const p3rd = podium['3rd'];
 
+      // Bracket has started once any real (non-BY, non-placement) match exists.
+      // Accepted competitors with zero matches at that point joined too late and are out.
+      const bracketStarted = (matches || []).some(m =>
+        !(m.isPlacement || m.is_placement_match === 1) &&
+        (m.player_ids || []).some(x => !String(x).toUpperCase().includes('BYE'))
+      );
+
       function isPodiumMatch(pLabel, podName) {
         if (!podName || !pLabel) return false;
         const a = pLabel.toLowerCase();
@@ -2964,11 +2977,11 @@
       }
 
       playersList.sort((a, b) => {
+        // Placement-resolved positions are honored between the two tied players,
+        // but a placed player never leapfrogs an unplaced one on bracket stats.
         if (a.finalPlacement && b.finalPlacement && a.finalPlacement !== b.finalPlacement) {
           return a.finalPlacement - b.finalPlacement;
         }
-        if (a.finalPlacement && !b.finalPlacement) return -1;
-        if (!a.finalPlacement && b.finalPlacement) return 1;
 
         if (p1st && isPodiumMatch(a.label, p1st)) return -1;
         if (p1st && isPodiumMatch(b.label, p1st)) return 1;
@@ -3008,6 +3021,18 @@
           statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
         } else if (p.finalPlacement === 4) {
           statusHtml = `<span class="status-pill elim">#4 Place</span>`;
+        } else if (p.participantStatus === 'absent') {
+          statusHtml = `<span class="status-pill elim">❌ Left Tournament</span>`;
+        } else if (p.participantStatus === 'waitlist') {
+          statusHtml = `<span class="status-pill">⏳ Waitlist</span>`;
+        } else if (p.participantStatus === 'tentative') {
+          statusHtml = `<span class="status-pill">❔ Tentative</span>`;
+        } else if (p.participantStatus === 'late') {
+          statusHtml = `<span class="status-pill">⏰ Late</span>`;
+        } else if (p.participantStatus && p.participantStatus !== 'accepted') {
+          statusHtml = `<span class="status-pill">ℹ️ ${esc(p.participantStatus)}</span>`;
+        } else if (bracketStarted && p.totalMatches === 0) {
+          statusHtml = `<span class="status-pill elim">❌ Eliminated</span>`;
         } else if (p.losses >= (_maxLives || 2)) {
           statusHtml = `<span class="status-pill elim">❌ Eliminated</span>`;
         }
