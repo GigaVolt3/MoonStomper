@@ -2992,6 +2992,24 @@
       const p2nd = podium['2nd'];
       const p3rd = podium['3rd'];
 
+      // Only placements still confirmed in the event podium are honored. A
+      // participant row can carry a stale final_placement from a cleared
+      // placement phase (e.g. after a bracket restart), so deadlock-decider
+      // values that no longer exist in the podium are ignored — they must
+      // never override bracket-derived ranking.
+      const podiumPositions = {};
+      for (const [pKey, pName] of Object.entries(podium || {})) {
+        const pos = parseInt(pKey, 10);
+        if (pos > 0 && pName) podiumPositions[pos] = String(pName);
+      }
+      function lockedPlacementOf(p) {
+        const fp = p.finalPlacement || 0;
+        if (!fp) return 0;
+        const podName = podiumPositions[fp];
+        if (!podName) return 0;
+        return isPodiumMatch(p.label, podName) ? fp : 0;
+      }
+
       // Bracket has started once any real (non-BY, non-placement) match exists.
       // Accepted competitors with zero matches at that point joined too late and are out.
       const bracketStarted = (matches || []).some(m =>
@@ -3007,10 +3025,12 @@
       }
 
       mainPlayers.sort((a, b) => {
+        const pa = lockedPlacementOf(a);
+        const pb = lockedPlacementOf(b);
         // Placement-resolved positions are honored between the two tied players,
         // but a placed player never leapfrogs an unplaced one on bracket stats.
-        if (a.finalPlacement && b.finalPlacement && a.finalPlacement !== b.finalPlacement) {
-          return a.finalPlacement - b.finalPlacement;
+        if (pa && pb && pa !== pb) {
+          return pa - pb;
         }
 
         if (p1st && isPodiumMatch(a.label, p1st)) return -1;
@@ -3035,7 +3055,8 @@
 
       let html = '';
       mainPlayers.forEach((p, idx) => {
-        const rank = p.finalPlacement || (idx + 1);
+        const lfp = lockedPlacementOf(p);
+        const rank = lfp || (idx + 1);
         let rankBadgeCls = '';
         let rankIcon = `#${rank}`;
         if (rank === 1) { rankBadgeCls = 'rank-1'; rankIcon = '🥇'; }
@@ -3043,13 +3064,13 @@
         else if (rank === 3) { rankBadgeCls = 'rank-3'; rankIcon = '🥉'; }
 
         let statusHtml = `<span class="status-pill active">⚔️ Active</span>`;
-        if (p.finalPlacement === 1 || (p1st && isPodiumMatch(p.label, p1st))) {
+        if (lfp === 1 || (p1st && isPodiumMatch(p.label, p1st))) {
           statusHtml = `<span class="status-pill champ">🥇 Champion</span>`;
-        } else if (p.finalPlacement === 2 || (p2nd && isPodiumMatch(p.label, p2nd))) {
+        } else if (lfp === 2 || (p2nd && isPodiumMatch(p.label, p2nd))) {
           statusHtml = `<span class="status-pill runner">🥈 Runner-Up</span>`;
-        } else if (p.finalPlacement === 3 || (p3rd && isPodiumMatch(p.label, p3rd))) {
+        } else if (lfp === 3 || (p3rd && isPodiumMatch(p.label, p3rd))) {
           statusHtml = `<span class="status-pill third">🥉 3rd Place</span>`;
-        } else if (p.finalPlacement === 4) {
+        } else if (lfp === 4) {
           statusHtml = `<span class="status-pill elim">#4 Place</span>`;
         } else if (p.participantStatus === 'absent') {
           statusHtml = `<span class="status-pill elim">❌ Left Tournament</span>`;

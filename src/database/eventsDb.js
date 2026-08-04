@@ -632,6 +632,9 @@ export function clearPlacementMatches(eventId) {
   try {
     const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ? AND is_placement_match = 1`);
     stmt.run(eventId);
+    try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch (_) {}
+    const resetStmt = db.prepare(`UPDATE event_participants SET final_placement = 0 WHERE event_id = ?`);
+    resetStmt.run(eventId);
     triggerAsyncTursoSync();
   } catch (err) {
     console.error('❌ Failed to clear placement matches:', err);
@@ -705,6 +708,9 @@ export function resetMatchWinner(matchId) {
 export function clearTournamentMatches(eventId) {
   const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`);
   stmt.run(eventId);
+  try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch (_) {}
+  const resetStmt = db.prepare(`UPDATE event_participants SET final_placement = 0 WHERE event_id = ?`);
+  resetStmt.run(eventId);
   triggerAsyncTursoSync();
 }
 
