@@ -1,6 +1,6 @@
 import _discordPkg from 'discord.js';
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
-import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, resetMatchWinner, updateParticipantPlacement } from '../database/eventsDb.js';
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, getFormResponsesForUser, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, clearPlacementMatches, resetMatchWinner, updateParticipantPlacement, updateParticipantStatus } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
@@ -161,9 +161,15 @@ export async function buildEventEmbed(eventId, guild = null) {
     });
 
     if (matches.length > 0) {
+      // Placement (deadlock-resolution) deciders are NOT bracket rounds — they
+      // only settle a tied position between 2 players. They must never inflate
+      // the reported round / active-round status, so they are separated here.
+      const placementMatches = matches.filter(m => m.is_placement_match === 1);
+      const bracketMatches = matches.filter(m => m.is_placement_match !== 1);
+
       // Group by round
       const roundMap = {};
-      matches.forEach(m => {
+      bracketMatches.forEach(m => {
         const r = m.round || 1;
         if (!roundMap[r]) roundMap[r] = [];
         roundMap[r].push(m);
@@ -172,9 +178,9 @@ export async function buildEventEmbed(eventId, guild = null) {
       const maxRound = rounds[rounds.length - 1];
 
       let matchText = '';
-      if (matches.length <= 8) {
+      if (bracketMatches.length <= 8) {
         // Full match listing for smaller brackets
-        for (const m of matches) {
+        for (const m of bracketMatches) {
           const pStr = (m.player_ids || []).map(p => formatPlayerKey(p)).join(' vs ');
           const winnerStr = m.winner_id ? ` 🏆 **Winner:** ${formatPlayerKey(m.winner_id)}` : ' *(In progress)*';
           matchText += `**Match #${m.match_number}:** ${pStr}${winnerStr}\n`;
@@ -198,6 +204,15 @@ export async function buildEventEmbed(eventId, guild = null) {
         }
         const dashboardUrl = process.env.DASHBOARD_URL || 'https://moonstomper.wisp.uno';
         matchText += `\n📋 **[View Full Interactive Bracket Tree on Dashboard](${dashboardUrl}/tournament/${eventId})**`;
+      }
+
+      if (placementMatches.length > 0) {
+        matchText += `\n🎖️ **Standings Deciders** *(no lives consumed — tied position only)*:\n`;
+        for (const m of placementMatches) {
+          const pStr = (m.player_ids || []).map(p => formatPlayerKey(p)).join(' vs ');
+          const winnerStr = m.winner_id ? ` 🏆 **Winner:** ${formatPlayerKey(m.winner_id)}` : ' *(In progress)*';
+          matchText += `• **Match #${m.match_number}:** ${pStr}${winnerStr}\n`;
+        }
       }
 
       embed.addFields({
@@ -1224,6 +1239,17 @@ export async function generateInitialTournamentMatches(client, eventId, options 
   const accepted = participants.filter(p => p.status === 'accepted');
   if (accepted.length < 2) return { success: false, error: 'At least 2 registered competitors required.' };
 
+  // Auto-transition: 'tentative' competitors who never confirmed before the
+  // bracket locks are treated as declined — they never enter the bracket and
+  // are listed under "Unavailable" with a Declined status instead.
+  const tentativePlayers = participants.filter(p => p.status === 'tentative');
+  for (const p of tentativePlayers) {
+    updateParticipantStatus(eventId, p.user_id, 'absent');
+  }
+  if (tentativePlayers.length > 0) {
+    console.log(`[Tournament] ${tentativePlayers.length} tentative competitor(s) auto-marked as absent (bracket locked).`);
+  }
+
   // Build compound player key: "userId§discordName§IGN"
   // IGN comes from profile game_username, fallback to stored username
   const { getProfile } = await import('../database/db.js');
@@ -1628,7 +1654,12 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
       if (!hasPendingPlacement) {
         const maxMatchNum = Math.max(...allMatches.map(m => m.match_number), 0);
         let matchNum = maxMatchNum + 1;
-        const placementRound = currentRound + 1;
+        // Placement matches are NOT a bracket round. They exist solely to break a
+        // standings deadlock between two tied players, so they are assigned an
+        // out-of-band round (0) that can never be mistaken for "the round after
+        // the final" — any round-based ranking/display logic ignores them via
+        // is_placement_match, and per-round dedup checks never collide with them.
+        const placementRound = 0;
         for (const pair of placementPairs) {
           createTournamentMatch({
             id: `match_${eventId}_${placementRound}_${matchNum}_place${pair.position}`,
@@ -1967,8 +1998,11 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
     return { success: false, error: 'Invalid round number' };
   }
 
-  // Clear matches from targetRoundNum onwards
+  // Clear matches from targetRoundNum onwards (placement deciders live outside
+  // the bracket rounds, so they must be cleared explicitly — their deadlock
+  // decisions are stale once the bracket changes).
   clearTournamentMatchesFromRound(eventId, targetRoundNum);
+  clearPlacementMatches(eventId);
   updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
 
   const matches = getTournamentMatches(eventId);
@@ -2009,13 +2043,25 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
 
   const currentRound = currentMatch.round || 1;
 
-  // Clear all subsequent rounds so bracket tree stays consistent
-  clearTournamentMatchesFromRound(eventId, currentRound + 1);
-  // Placement matches only resolve tied positions — reopening one must not
-  // wipe the already-locked 1st/2nd podium.
-  if (currentMatch.is_placement_match !== 1) {
-    updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
+  // Placement (deadlock-resolution) deciders live outside the bracket rounds
+  // (round 0). Reopening one must never touch the bracket tree or the locked
+  // 1st/2nd podium — it only re-resolves the tied position.
+  if (currentMatch.is_placement_match === 1) {
+    if (newWinnerId) {
+      return await setAndAdvanceMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId);
+    }
+    resetMatchWinner(matchId);
+    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    return { success: true };
   }
+
+  // Clear all subsequent rounds so bracket tree stays consistent. Placement
+  // deciders depend on the bracket standings, so they are cleared together
+  // with the affected rounds — they get regenerated (or not) by the next
+  // round advancement.
+  clearTournamentMatchesFromRound(eventId, currentRound + 1);
+  clearPlacementMatches(eventId);
+  updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
 
   if (newWinnerId) {
     // Re-select winner

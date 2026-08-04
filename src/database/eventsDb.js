@@ -628,6 +628,16 @@ export function createTournamentMatch(matchData) {
   triggerAsyncTursoSync();
 }
 
+export function clearPlacementMatches(eventId) {
+  try {
+    const stmt = db.prepare(`DELETE FROM tournament_matches WHERE event_id = ? AND is_placement_match = 1`);
+    stmt.run(eventId);
+    triggerAsyncTursoSync();
+  } catch (err) {
+    console.error('❌ Failed to clear placement matches:', err);
+  }
+}
+
 export function updateParticipantPlacement(eventId, userId, placementRank) {
   try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch (_) {}
   try {
@@ -636,6 +646,16 @@ export function updateParticipantPlacement(eventId, userId, placementRank) {
     triggerAsyncTursoSync();
   } catch (err) {
     console.error('❌ Failed to update participant placement:', err);
+  }
+}
+
+export function updateParticipantStatus(eventId, userId, status) {
+  try {
+    const stmt = db.prepare(`UPDATE event_participants SET status = ? WHERE event_id = ? AND user_id = ?`);
+    stmt.run(status, eventId, userId);
+    triggerAsyncTursoSync();
+  } catch (err) {
+    console.error('❌ Failed to update participant status:', err);
   }
 }
 

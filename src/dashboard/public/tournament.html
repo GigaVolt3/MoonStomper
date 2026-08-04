@@ -904,6 +904,20 @@
           </tbody>
         </table>
       </div>
+      <div id="unavailable-section" style="display:none; margin-top:16px;">
+        <div class="section-title" style="font-size:0.95rem;">🚫 Unavailable / Not Competing</div>
+        <div class="table-responsive">
+          <table class="scoreboard-table">
+            <thead>
+              <tr>
+                <th>Competitor</th>
+                <th style="width:220px;">Status</th>
+              </tr>
+            </thead>
+            <tbody id="scoreboard-unavailable-tbody"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <section class="section">
@@ -1135,7 +1149,9 @@
         return { text: `Round ${rNum} • 🏆 Grand Final${gameLabel(finalInCol[0])}`, cls: 'final' };
       }
       if (hasPlacement && !realInCol.length) {
-        return { text: `Round ${rNum} • 🏅 Placement Deciders`, cls: 'placement' };
+        // Placement deciders are not a bracket round — the column is labeled
+        // without a round number so it never reads like "Round 9" after the final.
+        return { text: '🏅 Placement Deciders', cls: 'placement' };
       }
       if (finalInCol.length > 0) {
         return { text: `Round ${rNum} • 🏆 Grand Final${gameLabel(finalInCol[0])}`, cls: 'final' };
@@ -1802,7 +1818,10 @@
       let html = '';
       depthKeys.forEach((d, dIdx) => {
         const colNodes = columns[d];
-        const labelInfo = getRoundLabel(colNodes[0].round, maxRound, colNodes.length, colNodes);
+        // Placement deciders carry no bracket round (0); label the column from
+        // the first real match when both share a column.
+        const labelNode = colNodes.find(n => !n.isPlacement) || colNodes[0];
+        const labelInfo = getRoundLabel(labelNode.round, maxRound, colNodes.length, colNodes);
         html += `<div class="bracket-round">`;
         html += `<div class="round-label ${labelInfo.cls}">${labelInfo.text}</div>`;
         html += `<div class="bracket-matches-col" id="graph-col-${d}" style="position:relative; width:100%;">`;
@@ -2655,9 +2674,14 @@
         const bumpCacheBtn = document.getElementById('btn-owner-bump-cache');
         if (bumpCacheBtn) bumpCacheBtn.style.display = (data.isOwner || canManageTournament) ? 'inline-block' : 'none';
 
-        // Keep track of available rounds for restart options
+        // Keep track of available rounds for restart options (placement
+        // deciders are not a round and never appear in the restart list)
         if (data.matches && data.matches.length > 0) {
-          _availableRoundsList = [...new Set(data.matches.map(m => m.round || 1))].sort((a,b) => a - b);
+          _availableRoundsList = [...new Set(
+            data.matches
+              .filter(m => !(m.isPlacement || m.is_placement_match === 1))
+              .map(m => m.round || 1)
+          )].sort((a,b) => a - b);
         } else {
           _availableRoundsList = [1];
         }
@@ -2836,6 +2860,7 @@
             parts,
             finalPlacement: p.final_placement || 0,
             participantStatus: p.status,
+            approvalStatus: p.approval_status,
             wins: 0,
             losses: 0,
             totalMatches: 0,
@@ -2848,6 +2873,7 @@
         } else {
           if (p.final_placement) existing.finalPlacement = p.final_placement;
           if (p.status) existing.participantStatus = p.status;
+          if (p.approval_status) existing.approvalStatus = p.approval_status;
           if (label.length > existing.label.length) existing.label = label;
         }
       }
@@ -2958,6 +2984,10 @@
       _cachedScoreboardData = playerMap;
 
       const playersList = Object.values(playerMap).filter(p => p && !isByeEntry(p.rawKey) && !isByeEntry(p.label));
+      // Main standings table: only confirmed competitors (accepted, or match-only players).
+      const mainPlayers = playersList.filter(p => !p.participantStatus || p.participantStatus === 'accepted');
+      // Secondary table: everyone who is not competing (declined/left, tentative, late, waitlist...).
+      const unavailablePlayers = playersList.filter(p => p.participantStatus && p.participantStatus !== 'accepted');
       const p1st = podium['1st'];
       const p2nd = podium['2nd'];
       const p3rd = podium['3rd'];
@@ -2976,7 +3006,7 @@
         return a === b || a.includes(b) || b.includes(a);
       }
 
-      playersList.sort((a, b) => {
+      mainPlayers.sort((a, b) => {
         // Placement-resolved positions are honored between the two tied players,
         // but a placed player never leapfrogs an unplaced one on bracket stats.
         if (a.finalPlacement && b.finalPlacement && a.finalPlacement !== b.finalPlacement) {
@@ -3004,7 +3034,7 @@
       });
 
       let html = '';
-      playersList.forEach((p, idx) => {
+      mainPlayers.forEach((p, idx) => {
         const rank = p.finalPlacement || (idx + 1);
         let rankBadgeCls = '';
         let rankIcon = `#${rank}`;
@@ -3057,6 +3087,33 @@
       });
 
       tbody.innerHTML = html;
+
+      // ── Unavailable / Non-Competitor table ─────────────────────────────
+      const unavailableSection = document.getElementById('unavailable-section');
+      const unavailableTbody = document.getElementById('scoreboard-unavailable-tbody');
+      if (unavailableSection && unavailableTbody) {
+        if (unavailablePlayers.length === 0) {
+          unavailableSection.style.display = 'none';
+        } else {
+          let uhtml = '';
+          unavailablePlayers.forEach(p => {
+            let uStatus = `<span class="status-pill">ℹ️ ${esc(p.participantStatus)}</span>`;
+            if (p.participantStatus === 'absent') uStatus = `<span class="status-pill elim">❌ Declined</span>`;
+            else if (p.participantStatus === 'tentative') uStatus = `<span class="status-pill">❔ Tentative</span>`;
+            else if (p.participantStatus === 'late') uStatus = `<span class="status-pill">⏰ Late</span>`;
+            else if (p.participantStatus === 'waitlist') uStatus = `<span class="status-pill">⏳ Waitlist</span>`;
+            else if ((p.approvalStatus || 'approved') === 'pending') uStatus = `<span class="status-pill">⏳ Pending Approval</span>`;
+            uhtml += `
+              <tr>
+                <td><strong style="color:#fff;">${esc(p.label)}</strong></td>
+                <td>${uStatus}</td>
+              </tr>
+            `;
+          });
+          unavailableTbody.innerHTML = uhtml;
+          unavailableSection.style.display = '';
+        }
+      }
     }
 
     function openRankingRulesModal() {
