@@ -14,6 +14,7 @@ import { execFile } from 'child_process';
 import pm2 from 'pm2';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { probeMediaMetadata } from '../utils/mediaMetadata.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 
 // Provide a safe JSON serialization for BigInts returned by SQLite
@@ -3893,6 +3894,57 @@ a:hover{background:#2ea043}
   const MEDIA_DIR = path.join(__dirname, 'public', 'uploads');
   if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
+  // ── Embedded media (synced to Turso) ─────────────────────────────────────
+  // Files up to MOONSTOMPER_MEDIA_EMBED_MB (default 3 MB) are base64-embedded
+  // into the wiki_media row so the bytes live in the cloud DB and are visible
+  // from every machine + the host bot. Larger files fall back to the legacy
+  // local-disk path (they are too big to live in a DB row).
+  const EMBED_ENABLED = process.env.MOONSTOMPER_MEDIA_EMBED !== 'false';
+  // Hard ceiling of 10 MB: a larger base64 row would exceed Turso HTTP limits
+  // and bloat-replicate to the host bot's embedded replica.
+  const _embedMb = parseFloat(process.env.MOONSTOMPER_MEDIA_EMBED_MB || '3') || 0;
+  const EMBED_LIMIT_BYTES = Math.min(_embedMb * 1024 * 1024, 10 * 1024 * 1024);
+  if (_embedMb > 10) {
+    console.warn(`[Media] MOONSTOMPER_MEDIA_EMBED_MB=${_embedMb} exceeds the 10 MB safety ceiling; clamping to 10 MB.`);
+  }
+  const shouldEmbedMedia = (size) => EMBED_ENABLED && EMBED_LIMIT_BYTES > 0 && size > 0 && size <= EMBED_LIMIT_BYTES;
+
+  // One-time (per process) schema reconciliation for new columns. Runs against
+  // Turso in standalone mode, the local replica otherwise, so an upload never
+  // dies on a missing column before the bot's migration runs.
+  const _schemaCheckedTables = new Set();
+  async function ensureTableColumns(table, desired) {
+    if (_schemaCheckedTables.has(table)) return;
+    try {
+      const cols = await memoryAll(`PRAGMA table_info(${table})`, [], { cacheable: false });
+      const existing = new Set((cols || []).map(c => c.name));
+      for (const [name, type] of Object.entries(desired)) {
+        if (!existing.has(name)) {
+          try { await memoryRun(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`); } catch (_) { /* already exists */ }
+        }
+      }
+      _schemaCheckedTables.add(table);
+    } catch (e) {
+      if (!String(e.message || e).includes('no such table')) {
+        console.error(`[Media] Schema check failed for ${table}:`, e.message);
+      }
+    }
+  }
+  const WIKI_MEDIA_COLUMNS = {
+    storage: "TEXT DEFAULT 'disk'",
+    data: 'TEXT',
+    width: 'INTEGER',
+    height: 'INTEGER',
+    duration_ms: 'INTEGER'
+  };
+  const STICKER_COLUMNS = {
+    storage: "TEXT DEFAULT 'disk'",
+    data: 'TEXT',
+    mime_type: "TEXT DEFAULT 'image/png'",
+    size_bytes: 'INTEGER DEFAULT 0'
+  };
+  const ensureWikiMediaSchema = () => ensureTableColumns('wiki_media', WIKI_MEDIA_COLUMNS);
+
   const uploadStorage = multer.diskStorage({
     destination: function (req, file, cb) {
       cb(null, MEDIA_DIR);
@@ -3921,7 +3973,44 @@ a:hover{background:#2ea043}
     uploadMiddleware(req, res, async function (err) {
       if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Upload failed' });
       else if (err) return res.status(400).json({ error: 'Upload failed' });
-      
+
+      // Shared persistence: embeds the file bytes into the wiki_media row
+      // (base64) when small enough so media is fully synced across every
+      // machine and the host bot; otherwise keeps the legacy local-disk file.
+      const persistMedia = async ({ id, filename, url, mimeType, buffer, size, diskPath }) => {
+        await ensureWikiMediaSchema();
+        const embed = shouldEmbedMedia(size) && !!buffer;
+        const meta = embed ? await probeMediaMetadata(buffer, mimeType, filename) : {};
+        let retries = 3;
+        while (retries > 0) {
+          try {
+            await memoryRun(`
+              INSERT INTO wiki_media (id, filename, url, mime_type, size_bytes, uploaded_by, alt_text, storage, data, width, height, duration_ms, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)
+            `, [
+              id, filename, url, mimeType, size, req.user?.userId || 'unknown',
+              embed ? 'embedded' : 'disk',
+              embed ? buffer.toString('base64') : null,
+              meta.width ?? null, meta.height ?? null, meta.duration_ms ?? null,
+              Date.now()
+            ]);
+            break;
+          } catch (dbErr) {
+            const isLock = dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied');
+            if (isLock && retries > 1) {
+              retries--;
+              await new Promise(r => setTimeout(r, 1000));
+            } else {
+              if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+              throw dbErr;
+            }
+          }
+        }
+        // Embedded bytes live in Turso — the temp disk file is not needed.
+        if (embed && diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+        return embed ? `/api/wiki/media/${id}/file` : url;
+      };
+
       // Fallback for legacy JSON base64 uploads to not break existing un-refreshed clients during deploy
       if (!req.file && req.body && req.body.data) {
         try {
@@ -3930,36 +4019,13 @@ a:hover{background:#2ea043}
           const allowedExts = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.mp4', '.webm', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.mp3', '.wav', '.zip', '.rar', '.heic', '.heif', '.bmp', '.tiff', '.tif', '.ico', '.avif'];
           if (!allowedExts.includes(ext)) return res.status(400).json({ error: 'File type not allowed: ' + ext });
           const id = crypto.randomBytes(8).toString('hex');
-          const safeFilename = id + ext;
-          const filePath = path.join(MEDIA_DIR, safeFilename);
-          const base64Data = data.replace(/^data:[^;]+;base64,/, '');
-          fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
-          const stat = fs.statSync(filePath);
-          const url = '/uploads/' + safeFilename;
-          
-          let retries = 3;
-          while (retries > 0) {
-            try {
-              await memoryRun(`
-                INSERT INTO wiki_media (id, filename, url, mime_type, size_bytes, uploaded_by, alt_text, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, '', ?)
-              `, [id, filename, url, mimeType || 'image/png', stat.size, req.user?.userId || 'unknown', Date.now()]);
-              break;
-            } catch (dbErr) {
-              if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
-                retries--;
-                if (retries === 0) {
-                  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-                  throw dbErr;
-                }
-                await new Promise(r => setTimeout(r, 1000));
-              } else {
-                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-                throw dbErr;
-              }
-            }
-          }
-          return res.json({ success: true, url, id, filename, size: stat.size });
+          const buffer = Buffer.from(data.replace(/^data:[^;]+;base64,/, ''), 'base64');
+          const url = '/uploads/' + id + ext;
+          const diskPath = path.join(MEDIA_DIR, id + ext);
+          // Only touch the disk for files too large to embed in the DB row.
+          if (!shouldEmbedMedia(buffer.length)) fs.writeFileSync(diskPath, buffer);
+          const finalUrl = await persistMedia({ id, filename, url, mimeType: mimeType || 'image/png', buffer, size: buffer.length, diskPath });
+          return res.json({ success: true, url: finalUrl, id, filename, size: buffer.length });
         } catch(e) { return res.status(500).json({ error: 'Operation failed' }); }
       }
 
@@ -3971,29 +4037,16 @@ a:hover{background:#2ea043}
       const url = '/uploads/' + file.filename;
       const mimeType = file.mimetype;
 
-      let retries = 3;
-      while (retries > 0) {
-        try {
-          await memoryRun(`
-            INSERT INTO wiki_media (id, filename, url, mime_type, size_bytes, uploaded_by, alt_text, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, '', ?)
-          `, [id, filename, url, mimeType || 'application/octet-stream', file.size, req.user?.userId || 'unknown', Date.now()]);
-          break;
-        } catch (dbErr) {
-          if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
-            retries--;
-            if (retries === 0) {
-              if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
-              return res.status(500).json({ error: 'Operation failed' });
-            }
-            await new Promise(r => setTimeout(r, 1000));
-          } else {
-            if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
-            return res.status(500).json({ error: 'Operation failed' });
-          }
-        }
+      try {
+        // Only read the file into memory when it will be embedded in the DB
+        // row; disk-backed files are already on disk and never need the buffer.
+        const buffer = shouldEmbedMedia(file.size) ? fs.readFileSync(file.path) : null;
+        const finalUrl = await persistMedia({ id, filename, url, mimeType: mimeType || 'application/octet-stream', buffer, size: file.size, diskPath: file.path });
+        res.json({ success: true, url: finalUrl, id, filename, size: file.size });
+      } catch (e) {
+        if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+        res.status(500).json({ error: 'Operation failed' });
       }
-      res.json({ success: true, url, id, filename, size: file.size });
     });
   });
 
@@ -4007,18 +4060,46 @@ a:hover{background:#2ea043}
       if (search) { sql += ' WHERE filename LIKE ? OR alt_text LIKE ?'; params.push('%' + search + '%', '%' + search + '%'); }
       sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
       params.push(limit, page * limit);
-      const rows = await memoryAll(sql, params);
+      // Uncached: keeps multi-MB base64 payloads out of the read cache and lets
+      // this route work even before the new columns exist on the cloud DB.
+      const rows = await memoryAll(sql, params, { cacheable: false });
+      const items = rows.map(({ data, ...rest }) => rest); // never ship file bytes in listings
       const total = (await memoryGet('SELECT COUNT(*) as count FROM wiki_media')).count;
-      res.json({ items: rows, total, page, limit });
+      res.json({ items, total, page, limit });
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  // Serve embedded (Turso-stored) and legacy disk-backed media files. Public:
+  // wiki pages reference these URLs and are viewable by everyone. IDs are
+  // random hashes so responses are immutable — safe to cache hard.
+  app.get('/api/wiki/media/:id/file', async (req, res) => {
+    try {
+      const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id], { cacheable: false });
+      if (!media) return res.status(404).json({ error: 'Not found' });
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (media.storage === 'embedded' && media.data) {
+        const safeName = String(media.filename || 'file').replace(/["\\\r\n]/g, '');
+        res.setHeader('Content-Type', media.mime_type || 'application/octet-stream');
+        res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+        return res.send(Buffer.from(media.data, 'base64'));
+      }
+      const filePath = path.join(__dirname, 'public', media.url);
+      if (fs.existsSync(filePath)) return res.sendFile(filePath);
+      res.status(404).json({ error: 'File missing' });
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
   });
 
   app.delete('/api/wiki/media/:id', requireAuth, async (req, res) => {
     try {
-      const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id]);
+      const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id], { cacheable: false });
       if (!media) return res.status(404).json({ error: 'Not found' });
-      const filePath = path.join(__dirname, 'public', media.url);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      // Embedded bytes live in the DB row — the row delete removes them.
+      if (media.storage !== 'embedded') {
+        const filePath = path.join(__dirname, 'public', media.url);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
       
       let retries = 3;
       while (retries > 0) {
@@ -4796,8 +4877,10 @@ a:hover{background:#2ea043}
   // ── Custom Sticker Management APIs ────────────────────────────────────────
   app.get('/api/stickers', requireAuth, async (req, res) => {
     try {
-      const stickers = await memoryAll('SELECT * FROM custom_stickers ORDER BY created_at DESC');
-      res.json(stickers);
+      // Uncached: keeps base64 payloads out of the read cache; also works before
+      // the new columns exist on the cloud DB.
+      const stickers = await memoryAll('SELECT * FROM custom_stickers ORDER BY created_at DESC', [], { cacheable: false });
+      res.json(stickers.map(({ data, ...rest }) => rest));
     } catch (e) {
       res.status(500).json({ error: 'Failed to fetch stickers' });
     }
@@ -4806,7 +4889,6 @@ a:hover{background:#2ea043}
   app.post('/api/stickers/upload', requireAuth, (req, res) => {
     uploadMiddleware(req, res, async function (err) {
       try {
-        const { db } = await import('../database/memoryDb.js');
         const userRole = req.user.role;
         const guildId = req.body.guild_id || 'global';
         const name = req.body.name || 'Sticker';
@@ -4824,26 +4906,68 @@ a:hover{background:#2ea043}
           }
         }
 
-        let imageUrl = '';
+        // Resolve the sticker image to a buffer — multer temp file (read only
+        // when embedding) or a legacy JSON base64 payload.
+        let buffer = null;
+        let diskPath = null;
+        let mimeType = 'image/png';
         if (req.file) {
-          imageUrl = `/uploads/${req.file.filename}`;
+          buffer = shouldEmbedMedia(req.file.size) ? fs.readFileSync(req.file.path) : null;
+          diskPath = req.file.path;
+          mimeType = req.file.mimetype || 'image/png';
         } else if (req.body && req.body.data) {
-          const { filename, data } = req.body;
-          const ext = path.extname(filename || 'sticker.png').toLowerCase() || '.png';
-          const safeFilename = `sticker_${crypto.randomBytes(8).toString('hex')}${ext}`;
-          const STICKERS_DIR = path.join(__dirname, 'public', 'uploads');
-          if (!fs.existsSync(STICKERS_DIR)) fs.mkdirSync(STICKERS_DIR, { recursive: true });
-          const filePath = path.join(STICKERS_DIR, safeFilename);
-          const buffer = Buffer.from(data.replace(/^data:image\/\w+;base64,/, ''), 'base64');
-          fs.writeFileSync(filePath, buffer);
-          imageUrl = `/uploads/${safeFilename}`;
+          buffer = Buffer.from(req.body.data.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+          if (!buffer.length) return res.status(400).json({ error: 'No image data provided' });
+          const ext = (req.body.filename || 'sticker.png').split('.').pop().toLowerCase();
+          const extMime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ico: 'image/x-icon' }[ext];
+          mimeType = req.body.mimeType || extMime || 'image/png';
         } else {
           return res.status(400).json({ error: 'No image file provided' });
         }
 
+        const embed = shouldEmbedMedia(buffer ? buffer.length : 0) && !!buffer;
         const stickerId = crypto.randomUUID();
-        await memoryRun('INSERT INTO custom_stickers (id, guild_id, uploaded_by, name, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-          [stickerId, guildId, req.user.userId, name, imageUrl, Date.now()]);
+        let imageUrl = '';
+
+        // Oversized files from the base64 branch still need a disk home.
+        if (!embed && buffer && !req.file) {
+          const ext = path.extname(req.body.filename || 'sticker.png').toLowerCase() || '.png';
+          diskPath = path.join(MEDIA_DIR, `sticker_${crypto.randomBytes(8).toString('hex')}${ext}`);
+          fs.writeFileSync(diskPath, buffer);
+        }
+        imageUrl = embed
+          ? `/api/stickers/${stickerId}/file`
+          : `/uploads/${req.file ? req.file.filename : path.basename(diskPath)}`;
+
+        await ensureTableColumns('custom_stickers', STICKER_COLUMNS);
+        let retries = 3;
+        while (true) {
+          try {
+            await memoryRun(
+              'INSERT INTO custom_stickers (id, guild_id, uploaded_by, name, image_url, storage, data, mime_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [
+                stickerId, guildId, req.user.userId, name, imageUrl,
+                embed ? 'embedded' : 'disk',
+                embed ? buffer.toString('base64') : null,
+                mimeType,
+                buffer ? buffer.length : (req.file ? req.file.size : 0),
+                Date.now()
+              ]
+            );
+            break;
+          } catch (dbErr) {
+            const isLock = dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied');
+            if (isLock && retries > 1) {
+              retries--;
+              await new Promise(r => setTimeout(r, 1000));
+            } else {
+              if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+              throw dbErr;
+            }
+          }
+        }
+        // Embedded bytes live in the row — the temp disk file is not needed.
+        if (embed && diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
 
         res.json({ success: true, sticker: { id: stickerId, guild_id: guildId, name, image_url: imageUrl } });
       } catch (uploadErr) {
@@ -4853,9 +4977,30 @@ a:hover{background:#2ea043}
     });
   });
 
+  // Serve embedded (Turso-stored) and legacy disk-backed sticker files. Public:
+  // sticker icons appear on public rosters/signups; the bot reads its replica.
+  app.get('/api/stickers/:stickerId/file', async (req, res) => {
+    try {
+      const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId], { cacheable: false });
+      if (!sticker) return res.status(404).json({ error: 'Not found' });
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (sticker.storage === 'embedded' && sticker.data) {
+        const safeName = String(sticker.name || 'sticker').replace(/["\\\r\n]/g, '');
+        res.setHeader('Content-Type', sticker.mime_type || 'image/png');
+        res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+        return res.send(Buffer.from(sticker.data, 'base64'));
+      }
+      const filePath = path.join(__dirname, 'public', sticker.image_url);
+      if (fs.existsSync(filePath)) return res.sendFile(filePath);
+      res.status(404).json({ error: 'File missing' });
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
   app.delete('/api/stickers/:stickerId', requireAuth, async (req, res) => {
     try {
-      const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId]);
+      const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId], { cacheable: false });
       if (!sticker) return res.status(404).json({ error: 'Sticker not found' });
 
       const isOwner = req.user.role === 'owner';
@@ -4863,6 +5008,12 @@ a:hover{background:#2ea043}
 
       if (!isOwner && !isUploader) {
         return res.status(403).json({ error: 'Permission denied: Only the uploader or the Bot Owner can delete this sticker.' });
+      }
+
+      // Embedded bytes live in the DB row — the row delete removes them.
+      if (sticker.storage !== 'embedded') {
+        const filePath = path.join(__dirname, 'public', sticker.image_url);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
       }
 
       await memoryRun('DELETE FROM custom_stickers WHERE id = ?', [req.params.stickerId]);

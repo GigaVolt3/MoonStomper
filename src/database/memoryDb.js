@@ -975,6 +975,11 @@ export function initializeMemorySchemas() {
       size_bytes INTEGER NOT NULL,
       uploaded_by TEXT NOT NULL,
       alt_text TEXT DEFAULT '',
+      storage TEXT DEFAULT 'disk',
+      data TEXT,
+      width INTEGER,
+      height INTEGER,
+      duration_ms INTEGER,
       created_at INTEGER NOT NULL
     );
 
@@ -1091,6 +1096,10 @@ export function initializeMemorySchemas() {
       uploaded_by TEXT NOT NULL,
       name TEXT NOT NULL,
       image_url TEXT NOT NULL,
+      storage TEXT DEFAULT 'disk',
+      data TEXT,
+      mime_type TEXT DEFAULT 'image/png',
+      size_bytes INTEGER DEFAULT 0,
       created_at INTEGER NOT NULL
     );
 
@@ -1252,6 +1261,10 @@ export function initializeMemorySchemas() {
     { table: "event_participants", col: "final_placement", sql: "ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0" },
     { table: "discord_users", col: "ign", sql: "ALTER TABLE discord_users ADD COLUMN ign TEXT DEFAULT ''" },
     { table: "discord_users", col: "avatar_url", sql: "ALTER TABLE discord_users ADD COLUMN avatar_url TEXT DEFAULT ''" },
+    { table: "custom_stickers", col: "storage", sql: "ALTER TABLE custom_stickers ADD COLUMN storage TEXT DEFAULT 'disk'" },
+    { table: "custom_stickers", col: "data", sql: "ALTER TABLE custom_stickers ADD COLUMN data TEXT" },
+    { table: "custom_stickers", col: "mime_type", sql: "ALTER TABLE custom_stickers ADD COLUMN mime_type TEXT DEFAULT 'image/png'" },
+    { table: "custom_stickers", col: "size_bytes", sql: "ALTER TABLE custom_stickers ADD COLUMN size_bytes INTEGER DEFAULT 0" },
   ];
 
   try {

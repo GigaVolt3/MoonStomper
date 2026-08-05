@@ -41,7 +41,7 @@ registry.register('video', {
   defaults: { url: '', caption: '' },
   render(d) {
     if (!d.url) return '<p class="wiki-muted">No video URL set.</p>';
-    var isHtml5 = d.url.endsWith('.mp4') || d.url.endsWith('.webm') || d.url.startsWith('/uploads/');
+    var isHtml5 = d.url.endsWith('.mp4') || d.url.endsWith('.webm') || d.url.startsWith('/uploads/') || d.url.startsWith('/api/wiki/media/');
     var mediaHtml = isHtml5 
       ? '<video src="' + wikiEscape(d.url) + '" controls style="max-width:100%;height:auto;border-radius:6px;"></video>'
       : '<div class="wiki-video-wrap"><iframe src="' + wikiEscape(d.url) + '" frameborder="0" allowfullscreen></iframe></div>';

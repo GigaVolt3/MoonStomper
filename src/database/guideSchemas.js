@@ -235,7 +235,7 @@ export function initializeGuideSchemas(db) {
     wiki_comments: ['id', 'page_id', 'user_id', 'username', 'content', 'parent_id', 'type', 'created_at'],
     wiki_page_locks: ['page_id', 'locked_by', 'locked_at', 'reason'],
     wiki_user_roles: ['user_id', 'wiki_role', 'granted_by', 'granted_at'],
-    wiki_media: ['id', 'filename', 'url', 'mime_type', 'size_bytes', 'uploaded_by', 'alt_text', 'created_at'],
+    wiki_media: ['id', 'filename', 'url', 'mime_type', 'size_bytes', 'uploaded_by', 'alt_text', 'storage', 'data', 'width', 'height', 'duration_ms', 'created_at'],
     wiki_page_relations: ['id', 'from_page_id', 'to_page_id', 'relation_type', 'metadata', 'created_at'],
     wiki_templates: ['id', 'name', 'layout', 'created_by', 'created_at'],
     wiki_page_reactions: ['id', 'page_id', 'user_id', 'reaction', 'created_at']
@@ -256,6 +256,7 @@ export function initializeGuideSchemas(db) {
     new_tags: 'TEXT', new_game_version: 'TEXT', new_summary: 'TEXT',
     mime_type: "TEXT DEFAULT 'image/png'", size_bytes: 'INTEGER DEFAULT 0',
     uploaded_by: "TEXT DEFAULT 'unknown'", alt_text: "TEXT DEFAULT ''",
+    storage: "TEXT DEFAULT 'disk'", data: 'TEXT', width: 'INTEGER', height: 'INTEGER', duration_ms: 'INTEGER',
     from_page_id: 'TEXT', to_page_id: 'TEXT', relation_type: 'TEXT',
     layout: 'TEXT', reaction: 'TEXT'
   };
