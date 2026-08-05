@@ -1,9 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder } = _discordPkg;
-import { createEvent, getEvent, upsertParticipant } from '../database/eventsDb.js';
-import { getProfile } from '../database/db.js';
-import { buildEventEmbed, buildEventComponents, syncEventDiscordEmbed } from '../services/eventSyncService.js';
-import { showIgnModalForEvent } from '../interactions/eventsInteraction.js';
+import { createEvent } from '../database/eventsDb.js';
 import crypto from 'crypto';
 
 /**

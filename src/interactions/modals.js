@@ -1,4 +1,4 @@
-import { getProfile, saveProfile, getGuildConfig, buildVacationHistoryEntry } from '../database/db.js';
+import { getProfile, saveProfile } from '../database/db.js';
 import { updateOriginalProfileMessage } from './selects.js';
 
 /**

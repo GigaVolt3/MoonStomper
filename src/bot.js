@@ -22,14 +22,14 @@ import * as giveawayCmd from './commands/giveaway.js';
 import * as tournamentCmd from './commands/tournament.js';
 
 import { startHourlyLogger } from './utils/hourlyLogger.js';
-import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline, syncMemberProfileInAllGuilds } from './utils/activeMemberSync.js';
+import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline } from './utils/activeMemberSync.js';
 import { startBotDreamsScheduler, stopBotDreamsScheduler } from './utils/botDreams.js';
 import { startBackgroundThinkingScheduler, stopBackgroundThinkingScheduler } from './utils/backgroundThinking.js';
 import { scheduleAFKMaintenance, stopAFKMaintenance } from './utils/maintenance.js';
 import { stopLockCleanup } from './game/gameStateLock.js';
 import { stopRaidCleanup } from './game/raid/raidEngine.js';
-import { getGuildApproval, saveGuildApproval, syncPlayerProfilesAndPaths, stopWelcomeDmCacheCleanup } from './database/db.js';
-import { closeDb as closeMemoryDb, initMemoryDb, db as memoryDb } from './database/memoryDb.js';
+import { getGuildApproval, saveGuildApproval, stopWelcomeDmCacheCleanup } from './database/db.js';
+import { closeDb as closeMemoryDb, initMemoryDb } from './database/memoryDb.js';
 import { setClient } from './utils/clientInstance.js';
 
 import { startEventScheduler } from './services/eventSyncService.js';

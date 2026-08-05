@@ -1,4 +1,4 @@
-import { createItem, getItem, deleteItem, updatePlayer, updatePlayerGold, getPlayer, getPlayerItems } from '../database/db.js';
+import { getItem, deleteItem, updatePlayer, updatePlayerGold, getPlayer } from '../database/db.js';
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
 

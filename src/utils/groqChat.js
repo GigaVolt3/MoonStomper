@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getUserMemory, saveUserMemory, getUserMemoryList, getUserMemoryObjects, getServerMemoryObjects, saveUserMemoryList, getUserMemoryFormatted, applyMemoryUpdates, getServerMemoryFormatted, getServerMemoryList, cleanFact, getActiveKeys, incrementKeyUsage, incrementRequestsServed, disableKeyAutomatically, getModelPerformanceScores, updateModelScore, getLastAssistantMessage, recordMemoryUsage, recordServerMemoryUsage, incrementKeyTokens, applyPersonalityPatch, formatPersonalityForPrompt, getRecentHistory, getChannelSummary, parseFactLine, getImageDescription, saveImageDescription, incrementDailyModelUsage, getDailyModelUsage } from '../database/memoryDb.js';
-import { getProfile, hasProfile, getGuildConfig } from '../database/db.js';
+import { getUserMemoryObjects, getServerMemoryObjects, saveUserMemoryList, getUserMemoryFormatted, applyMemoryUpdates, cleanFact, updateModelScore, getLastAssistantMessage, recordMemoryUsage, recordServerMemoryUsage, applyPersonalityPatch, formatPersonalityForPrompt, getChannelSummary, parseFactLine } from '../database/memoryDb.js';
+import { getProfile, hasProfile } from '../database/db.js';
 
 import {
   PRIMARY_MODEL, FALLBACK_MODEL, TEXT_MODEL_CHAIN, VISION_MODEL, AUDIO_MODEL, AUDIO_FALLBACK, MEMORY_MODEL,
@@ -36,7 +36,7 @@ import {
 
 import {
   isPipelineEnabled, buildContextBlock, recallMemoryModel, buildPipelineSystemPrompt,
-  invalidateUserMemoryCache, getPipelineStats
+  invalidateUserMemoryCache
 } from './modelPipeline.js';
 
 let getPlayer = null;

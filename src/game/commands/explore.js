@@ -1,10 +1,8 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder  } = _discordPkg;
-import { getPlayer, getPlayerSkills, updatePlayer, createItem, getPlayerItems } from '../database/db.js';
+import { getPlayer, getPlayerSkills, updatePlayer, createItem } from '../database/db.js';
 import { performExploration } from '../exploration/exploration.js';
 import { generateLoot, buildLootEmbed, getLootButtons } from '../inventory/loot.js';
-import { generateEnemy, runCombat, calculatePlayerStats } from '../combat/combat.js';
-import { getLevelCap } from './adventure.js';
 import { isActionLocked, acquireActionLock, releaseActionLock } from '../gameStateLock.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
