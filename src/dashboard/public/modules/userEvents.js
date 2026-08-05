@@ -239,7 +239,7 @@ function renderEventsList() {
       const slotText = r.max_slots > 0 ? `${r.current_slots}/${r.max_slots}` : `${r.current_slots}`;
       const isMyRole = myReg?.role_selected === r.name;
       const isRoleFull = r.is_full;
-      const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+      const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escHtml(r.emoji)}" alt="Role Icon" style="width:16px; height:16px; border-radius:4px; object-fit:cover; display:inline-block; vertical-align:middle;" />`
         : (r.emoji || '🎭');
 
@@ -385,7 +385,7 @@ async function openRegistrationModal(ev) {
   const rolesHtml = roles.length > 0 ? roles.map((r, idx) => {
     const isSelected = myReg?.role_selected === r.name || (idx === 0 && !myReg);
     const isFull = r.is_full;
-    const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+    const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
       ? `<img src="${escHtml(r.emoji)}" alt="Role Icon" style="width:22px; height:22px; border-radius:4px; object-fit:cover; display:inline-block; vertical-align:middle;" />`
       : `<span style="font-size:1.2rem;">${escHtml(r.emoji || '🎭')}</span>`;
 
@@ -594,7 +594,7 @@ export async function openPublicRosterModal(ev) {
     html += `<h4 style="font-size:1rem; font-weight:700; margin-bottom:10px;">🎭 Signed-Up Classes & Roles</h4>`;
     eventRoles.forEach(r => {
       const roleParticipants = accepted.filter(p => p.role_selected === r.name);
-      const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+      const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escHtml(r.emoji)}" alt="Icon" style="width:18px; height:18px; border-radius:4px; object-fit:cover; display:inline-block; vertical-align:middle;" />`
         : (r.emoji || '🎭');
 

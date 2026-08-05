@@ -14,6 +14,7 @@ import { execFile } from 'child_process';
 import pm2 from 'pm2';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { probeMediaMetadata } from '../utils/mediaMetadata.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 
 // Provide a safe JSON serialization for BigInts returned by SQLite
@@ -32,8 +33,8 @@ import { botBridge } from '../services/botBridge.js';
 import { eventBus, Events } from '../services/eventBus.js';
 
 // Import databases
-import { db as memoryDb, addContributedKey, deleteKey, updateKeyStatus } from '../database/memoryDb.js';
-import { getDbMode, setDbMode, syncDatabases, isStandaloneTursoMode, getMemoryClient, getGameClient, invalidateTursoCache } from '../database/turso.js';
+import { db as memoryDb } from '../database/memoryDb.js';
+import { getDbMode, setDbMode, syncDatabases, isStandaloneTursoMode, getMemoryClient, getGameClient, invalidateTursoCache, memoryGet, memoryAll, memoryRun, memoryBatch, gameGet } from '../database/turso.js';
 import { logger } from '../utils/logger.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 
@@ -43,6 +44,16 @@ try {
   gameDb = gameDbModule.db;
 } catch (err) {
   logger.log('ℹ️ [Game Plugin] Game database module missing. Game endpoints will be disabled.');
+}
+
+// Mode-aware event database loaders: in standalone Turso mode the web process
+// uses the async HTTP-backed variants (web never holds a replica); otherwise it
+// uses the same synchronous module the bot uses.
+function loadEventsDb() {
+  return isStandaloneTursoMode() ? import('../database/eventsDbHttp.js') : import('../database/eventsDb.js');
+}
+function loadEventRolesDb() {
+  return isStandaloneTursoMode() ? import('../database/eventRolesDbHttp.js') : import('../database/eventRolesDb.js');
 }
 import { isBotActive, getBotState } from '../utils/syncManager.js';
 import { clearDbCaches } from '../database/db.js';
@@ -153,15 +164,13 @@ setInterval(() => {
  * Determines a user's dashboard role from their Discord OAuth2 guilds list.
  * Returns: { role: 'owner'|'server_admin'|'user', managedGuilds: string[] }
  */
-function computeUserRole(userId, guildsData) {
+async function computeUserRole(userId, guildsData) {
   if (userId === OWNER_ID) {
     return { role: 'owner', managedGuilds: [] };
   }
 
-  const approvedGuilds = memoryDb
-    .prepare("SELECT guild_id FROM guild_approval WHERE status = 'approved'")
-    .all()
-    .map(r => r.guild_id);
+  const approvedRows = await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'");
+  const approvedGuilds = (approvedRows || []).map(r => r.guild_id);
 
   const managedGuilds = [];
   for (const guild of guildsData) {
@@ -193,7 +202,8 @@ export function startDashboardServer(clientInstanceParam) {
     JWT_SECRET,
     memoryDb,
     discordAuthCache,
-    getClientInstance: () => clientInstance
+    getClientInstance: () => clientInstance,
+    tursoHelpers: { memoryGet }
   });
   const app = express();
   
@@ -292,19 +302,19 @@ export function startDashboardServer(clientInstanceParam) {
   });
 
   // Periodically send real-time telemetry
-  setInterval(() => {
+  setInterval(async () => {
     if (wss.clients.size === 0) return;
 
     let memDbLatency = 0;
     let gameDbLatency = 0;
     try {
       let t0 = performance.now();
-      memoryDb.prepare('SELECT 1').get();
+      await memoryGet('SELECT 1');
       memDbLatency = Math.round((performance.now() - t0) * 100) / 100;
 
       if (gameDb) {
         let t1 = performance.now();
-        gameDb.prepare('SELECT 1').get();
+        await gameGet('SELECT 1');
         gameDbLatency = Math.round((performance.now() - t1) * 100) / 100;
       }
     } catch (e) {}
@@ -395,7 +405,7 @@ export function startDashboardServer(clientInstanceParam) {
       });
       const guildsData = await guildsResp.json();
 
-      const { role, managedGuilds } = computeUserRole(userData.id, guildsData);
+      const { role, managedGuilds } = await computeUserRole(userData.id, guildsData);
 
       const approvedGuildIds = memoryDb
         .prepare("SELECT guild_id FROM guild_approval WHERE status = 'approved'")
@@ -452,18 +462,18 @@ a:hover{background:#2ea043}
     }
   });
 
-  function getUserFeatures(role, sharedGuilds, managedGuilds) {
-    if (role === 'owner') return { game: !!gameDb, ai: true, nameplate: true };
+  async function getUserFeatures(role, sharedGuilds, managedGuilds) {
+    if (role === 'owner') return { game: !!gameDb || isStandaloneTursoMode(), ai: true, nameplate: true };
     let game = false, ai = false, nameplate = false;
     // Combine shared + managed guilds so server_admins also unlock features
     // from the servers they manage (even if they're not a regular member).
     const allGuilds = [...new Set([...(sharedGuilds || []), ...(managedGuilds || [])])];
     for (const gid of allGuilds) {
-      const approval = memoryDb.prepare('SELECT modules FROM guild_approval WHERE guild_id = ?').get(gid);
+      const approval = await memoryGet('SELECT modules FROM guild_approval WHERE guild_id = ?', [gid]);
       if (approval) {
         try {
           const mods = JSON.parse(approval.modules || '{}');
-          if (mods.game && !!gameDb) game = true;
+          if (mods.game && (!!gameDb || isStandaloneTursoMode())) game = true;
           if (mods.ai) ai = true;
           if (mods.nameplate) nameplate = true;
         } catch (e) {}
@@ -477,7 +487,7 @@ a:hover{background:#2ea043}
     if (!token) return res.json({ loggedIn: false });
     try {
       const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-      const features = decoded.isTestUser ? { game: true, ai: true, nameplate: true } : getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
+      const features = decoded.isTestUser ? { game: true, ai: true, nameplate: true } : await getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
       
       const { getProfile } = await import('../database/db.js');
       const profile = getProfile(decoded.userId);
@@ -553,12 +563,12 @@ a:hover{background:#2ea043}
   });
 
   // ── Health Check (unauthenticated, for orchestrators) ────────────────────
-  app.get('/health', (req, res) => {
+  app.get('/health', async (req, res) => {
     try {
       let memDbOk = false;
       let gameDbOk = false;
-      try { memoryDb.prepare('SELECT 1').get(); memDbOk = true; } catch (e) {}
-      try { if (gameDb) { gameDb.prepare('SELECT 1').get(); gameDbOk = true; } } catch (e) {}
+      try { await memoryGet('SELECT 1'); memDbOk = true; } catch (e) {}
+      try { if (gameDb) { await gameGet('SELECT 1'); gameDbOk = true; } } catch (e) {}
       const botActive = clientInstance?.ws?.readyStatus === 1;
       res.json({
         status: memDbOk ? 'ok' : 'degraded',
@@ -621,7 +631,7 @@ a:hover{background:#2ea043}
         });
         row = resProfile.rows[0];
       } else {
-        row = memoryDb.prepare('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?').get(userId);
+        row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
       }
       if (!row) return res.json({ exists: false, profile: null });
       try {
@@ -634,16 +644,20 @@ a:hover{background:#2ea043}
     }
   });
 
-  const requireGameFeature = (req, res, next) => {
-    const features = getUserFeatures(req.user.role, req.user.sharedGuilds, req.user.managedGuilds);
-    if (!features.game) return res.status(403).json({ error: 'Wuxia RPG is not enabled in any of your shared or managed servers.' });
-    next();
+  const requireGameFeature = async (req, res, next) => {
+    try {
+      const features = await getUserFeatures(req.user.role, req.user.sharedGuilds, req.user.managedGuilds);
+      if (!features.game) return res.status(403).json({ error: 'Wuxia RPG is not enabled in any of your shared or managed servers.' });
+      next();
+    } catch (e) { return res.status(500).json({ error: 'Failed to check game feature access' }); }
   };
 
-  const requireAiFeature = (req, res, next) => {
-    const features = getUserFeatures(req.user.role, req.user.sharedGuilds, req.user.managedGuilds);
-    if (!features.ai) return res.status(403).json({ error: 'AI Chat is not enabled in any of your shared or managed servers.' });
-    next();
+  const requireAiFeature = async (req, res, next) => {
+    try {
+      const features = await getUserFeatures(req.user.role, req.user.sharedGuilds, req.user.managedGuilds);
+      if (!features.ai) return res.status(403).json({ error: 'AI Chat is not enabled in any of your shared or managed servers.' });
+      next();
+    } catch (e) { return res.status(500).json({ error: 'Failed to check AI feature access' }); }
   };
 
   app.use(['/api/user/game', '/api/user/story'], requireAuth, requireGameFeature, gameLimiter, (req, res, next) => {
@@ -1651,7 +1665,7 @@ a:hover{background:#2ea043}
 
 
   // GET Command Logs (Audit history) filtered by Guild for Server Admins
-  app.get('/api/guild/:guildId/commands', requireGuildAccess, (req, res) => {
+  app.get('/api/guild/:guildId/commands', requireGuildAccess, async (req, res) => {
     try {
       const { guildId } = req.params;
       const limit = parseInt(req.query.limit) || 100;
@@ -1674,7 +1688,7 @@ a:hover{background:#2ea043}
       queryStr += ` ORDER BY timestamp DESC LIMIT ? OFFSET ?`;
       args.push(limit, offset);
 
-      const history = memoryDb.prepare(queryStr).all(...args);
+      const history = await memoryAll(queryStr, args);
       res.json({ success: true, history });
     } catch (e) {
       console.error('❌ Get Guild Command Logs Error:', e);
@@ -1737,23 +1751,21 @@ a:hover{background:#2ea043}
       }
 
       // Check if user is an active Groq API contributor
-      const contributorKeys = memoryDb.prepare(
-        "SELECT COUNT(*) as count FROM contributed_keys WHERE owner_id = ? AND status = 'ACTIVE'"
-      ).get(userId);
+      const contributorKeys = await memoryGet("SELECT COUNT(*) as count FROM contributed_keys WHERE owner_id = ? AND status = 'ACTIVE'", [userId]);
       const isContributor = (userId === OWNER_ID) || (contributorKeys && contributorKeys.count > 0);
 
       // Only allow contributors to select custom models
       const requestedModel = (isContributor && model) ? model : null;
 
       const channelId = await resolveUserChatChannel(userId);
-      const stmt = memoryDb.prepare(`
+      const historyRows = await memoryAll(`
         SELECT role, content 
         FROM chat_history 
         WHERE channel_id = ? 
         ORDER BY timestamp DESC 
         LIMIT 10
-      `);
-      const history = stmt.all(channelId).reverse().map(msg => ({
+      `, [channelId]);
+      const history = historyRows.reverse().map(msg => ({
         role: msg.role,
         content: msg.content
       }));
@@ -1786,13 +1798,15 @@ a:hover{background:#2ea043}
       console.log(`[Web Chat Stream] Generation completely finished in ${timeTaken} seconds.`);
 
       // Post-stream database writes
-      const insertStmt = memoryDb.prepare(`
+      const now = Date.now();
+      await memoryRun(`
         INSERT INTO chat_history (channel_id, user_id, username, role, content, timestamp, model_used, category)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      const now = Date.now();
-      insertStmt.run(channelId, userId, username, 'user', message, now - 1000, response.modelUsed || 'groq', response.category || 'general');
-      insertStmt.run(channelId, userId, 'MoonStomper', 'assistant', response.text, now, response.modelUsed || 'groq', response.category || 'general');
+      `, [channelId, userId, username, 'user', message, now - 1000, response.modelUsed || 'groq', response.category || 'general']);
+      await memoryRun(`
+        INSERT INTO chat_history (channel_id, user_id, username, role, content, timestamp, model_used, category)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `, [channelId, userId, 'MoonStomper', 'assistant', response.text, now, response.modelUsed || 'groq', response.category || 'general']);
 
       if (clientInstance) {
         const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
@@ -1819,18 +1833,15 @@ a:hover{background:#2ea043}
     try {
       const { userId } = req.user;
       const channelId = await resolveUserChatChannel(userId);
-      const stmt = memoryDb.prepare(`
+      const history = await memoryAll(`
         SELECT role, content, timestamp, model_used 
         FROM chat_history 
         WHERE channel_id = ? 
         ORDER BY timestamp ASC
-      `);
-      const history = stmt.all(channelId);
+      `, [channelId]);
 
       // Check if user is an active Groq API contributor
-      const contributorKeys = memoryDb.prepare(
-        "SELECT COUNT(*) as count FROM contributed_keys WHERE owner_id = ? AND status = 'ACTIVE'"
-      ).get(userId);
+      const contributorKeys = await memoryGet("SELECT COUNT(*) as count FROM contributed_keys WHERE owner_id = ? AND status = 'ACTIVE'", [userId]);
       const isContributor = (userId === OWNER_ID) || (contributorKeys && contributorKeys.count > 0);
 
       // Get list of supported models from groqChat.js (fail-safe)
@@ -1866,17 +1877,17 @@ a:hover{background:#2ea043}
     try {
       const { userId } = req.user;
       const channelId = await resolveUserChatChannel(userId);
-      memoryDb.prepare('DELETE FROM chat_history WHERE channel_id = ?').run(channelId);
+      await memoryRun('DELETE FROM chat_history WHERE channel_id = ?', [channelId]);
       res.json({ success: true, message: 'Chat history cleared' });
     } catch (e) {
       res.status(500).json({ error: 'Failed to clear chat history' });
     }
   });
 
-  app.get('/api/user/memory', requireAuth, (req, res) => {
+  app.get('/api/user/memory', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
-      const row = memoryDb.prepare('SELECT facts, updated_at FROM user_memories WHERE user_id = ?').get(userId);
+      const row = await memoryGet('SELECT facts, updated_at FROM user_memories WHERE user_id = ?', [userId]);
       if (!row) return res.json({ memories: [], updatedAt: null });
       let memories = [];
       try { memories = JSON.parse(row.facts); } catch (e) {}
@@ -1886,12 +1897,10 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/user/keys', requireAuth, (req, res) => {
+  app.get('/api/user/keys', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
-      const keys = memoryDb.prepare(
-        'SELECT key_id, provider, status, requests_helped, tokens_contributed, added_at FROM contributed_keys WHERE owner_id = ?'
-      ).all(userId);
+      const keys = await memoryAll('SELECT key_id, provider, status, requests_helped, tokens_contributed, added_at FROM contributed_keys WHERE owner_id = ?', [userId]);
 
       // If this is the bot owner, also append the default env key if configured
       if (userId === OWNER_ID && process.env.GROQ_API_KEY && process.env.GROQ_API_KEY !== 'YOUR_GROQ_API_KEY_HERE') {
@@ -1931,7 +1940,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/user/keys/toggle', requireAuth, (req, res) => {
+  app.post('/api/user/keys/toggle', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
       const { keyId, status } = req.body;
@@ -1944,8 +1953,9 @@ a:hover{background:#2ea043}
         return res.status(400).json({ error: 'Invalid status value. Must be ACTIVE or DISABLED.' });
       }
 
-      const updated = updateKeyStatus(keyId, userId, status);
-      if (updated) {
+      const result = await memoryRun('UPDATE contributed_keys SET status = ? WHERE key_id = ? AND owner_id = ?', [status, keyId, userId]);
+      if (result.changes > 0) {
+        invalidateTursoCache('contributed_keys');
         res.json({ success: true });
       } else {
         res.status(400).json({ error: 'Failed to update key status. You might not be the owner.' });
@@ -1955,7 +1965,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.delete('/api/user/keys/:keyId', requireAuth, (req, res) => {
+  app.delete('/api/user/keys/:keyId', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
       const { keyId } = req.params;
@@ -1964,8 +1974,9 @@ a:hover{background:#2ea043}
         return res.status(400).json({ error: 'Missing keyId.' });
       }
 
-      const deleted = deleteKey(keyId, userId);
-      if (deleted) {
+      const result = await memoryRun('DELETE FROM contributed_keys WHERE key_id = ? AND owner_id = ?', [keyId, userId]);
+      if (result.changes > 0) {
+        invalidateTursoCache('contributed_keys');
         res.json({ success: true });
       } else {
         res.status(400).json({ error: 'Failed to delete key. You might not be the owner.' });
@@ -1975,18 +1986,12 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/user/commands', requireAuth, (req, res) => {
+  app.get('/api/user/commands', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
-      const history = memoryDb.prepare(
-        'SELECT command_name, execution_time, success, error_message, timestamp FROM command_history WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50'
-      ).all(userId);
-      const totals = memoryDb.prepare(
-        'SELECT COUNT(*) as total, SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successes FROM command_history WHERE user_id = ?'
-      ).get(userId);
-      const topCommands = memoryDb.prepare(
-        'SELECT command_name, COUNT(*) as count FROM command_history WHERE user_id = ? GROUP BY command_name ORDER BY count DESC LIMIT 5'
-      ).all(userId);
+      const history = await memoryAll('SELECT command_name, execution_time, success, error_message, timestamp FROM command_history WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50', [userId]);
+      const totals = await memoryGet('SELECT COUNT(*) as total, SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successes FROM command_history WHERE user_id = ?', [userId]);
+      const topCommands = await memoryAll('SELECT command_name, COUNT(*) as count FROM command_history WHERE user_id = ? GROUP BY command_name ORDER BY count DESC LIMIT 5', [userId]);
       res.json({ history, totals, topCommands });
     } catch (e) {
       res.status(500).json({ error: 'Failed to load command history' });
@@ -2004,7 +2009,7 @@ a:hover{background:#2ea043}
 
       // 1. Resolve from local database profiles
       const placeholders = ids.map(() => '?').join(',');
-      const rows = memoryDb.prepare(`SELECT user_id, username FROM profiles WHERE user_id IN (${placeholders})`).all(...ids);
+      const rows = await memoryAll(`SELECT user_id, username FROM profiles WHERE user_id IN (${placeholders})`, ids);
       for (const row of rows) {
         mapping[row.user_id] = row.username;
       }
@@ -2050,15 +2055,15 @@ a:hover{background:#2ea043}
 
   // ── Server Admin Tier (scoped to managed guilds) ─────────────────────────
 
-  app.get('/api/my-guilds', requireServerAdmin, (req, res) => {
+  app.get('/api/my-guilds', requireServerAdmin, async (req, res) => {
     try {
       const { role, managedGuilds } = req.user;
       const guildIds = role === 'owner'
-        ? memoryDb.prepare("SELECT guild_id FROM guild_approval WHERE status = 'approved'").all().map(r => r.guild_id)
+        ? (await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'")).map(r => r.guild_id)
         : managedGuilds;
 
-      const list = guildIds.map(guildId => {
-        const appRow = memoryDb.prepare('SELECT * FROM guild_approval WHERE guild_id = ?').get(guildId);
+      const list = await Promise.all(guildIds.map(async guildId => {
+        const appRow = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]);
         const guild = clientInstance?.guilds?.cache?.get(guildId);
         return {
           id: guildId,
@@ -2070,7 +2075,7 @@ a:hover{background:#2ea043}
           joinedAt: guild?.joinedAt || null,
           ownerId: guild?.ownerId || null
         };
-      });
+      }));
 
       res.json(list);
     } catch (e) {
@@ -2078,7 +2083,7 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/guild/:guildId/overview', requireGuildAccess, (req, res) => {
+  app.get('/api/guild/:guildId/overview', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
     try {
       const cacheKey = `overview_${guildId}`;
@@ -2086,20 +2091,16 @@ a:hover{background:#2ea043}
       if (cached) return res.json(cached);
 
       const guild = clientInstance?.guilds?.cache?.get(guildId);
-      const appRow = memoryDb.prepare('SELECT * FROM guild_approval WHERE guild_id = ?').get(guildId) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
+      const appRow = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
 
-      const guildConfig = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
+      const guildConfig = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
       let config = {};
       try { config = guildConfig ? JSON.parse(guildConfig.config_data) : {}; } catch (e) {}
 
       const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      const cmdStats = memoryDb.prepare(
-        'SELECT COUNT(*) as total, SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successes FROM command_history WHERE guild_id = ? AND timestamp >= ?'
-      ).get(guildId, sevenDaysAgo);
+      const cmdStats = await memoryGet('SELECT COUNT(*) as total, SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successes FROM command_history WHERE guild_id = ? AND timestamp >= ?', [guildId, sevenDaysAgo]);
 
-      const vacationRows = memoryDb.prepare(
-        "SELECT user_id FROM profiles WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1"
-      ).all();
+      const vacationRows = await memoryAll("SELECT user_id FROM profiles WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1");
       const vacationCount = guild ? vacationRows.filter(r => guild.members.cache.has(r.user_id)).length : vacationRows.length;
       const memberCount = guild?.memberCount || 0;
 
@@ -2134,12 +2135,12 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/guild/:guildId/settings', requireGuildAccess, (req, res) => {
+  app.get('/api/guild/:guildId/settings', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
     try {
       const guild = clientInstance?.guilds?.cache?.get(guildId);
-      const approval = memoryDb.prepare('SELECT * FROM guild_approval WHERE guild_id = ?').get(guildId) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
-      const confRow = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
+      const approval = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
+      const confRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
       let config = {};
       try { config = confRow ? JSON.parse(confRow.config_data) : {}; } catch (e) {}
       res.json({
@@ -2162,27 +2163,25 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/guild/:guildId/settings', requireGuildAccess, (req, res) => {
+  app.post('/api/guild/:guildId/settings', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
     const { modules, config, status } = req.body;
     try {
       const guild = clientInstance?.guilds?.cache?.get(guildId);
       
       if (status && req.user.role === 'owner') {
-        const current = memoryDb.prepare('SELECT status, modules FROM guild_approval WHERE guild_id = ?').get(guildId);
+        const current = await memoryGet('SELECT status, modules FROM guild_approval WHERE guild_id = ?', [guildId]);
         if (current) {
-          memoryDb.prepare('UPDATE guild_approval SET status = ?, updated_at = ? WHERE guild_id = ?')
-            .run(status, Date.now(), guildId);
+          await memoryRun('UPDATE guild_approval SET status = ?, updated_at = ? WHERE guild_id = ?', [status, Date.now(), guildId]);
         } else {
-          memoryDb.prepare('INSERT INTO guild_approval (guild_id, guild_name, status, modules, updated_at) VALUES (?, ?, ?, ?, ?)')
-            .run(guildId, guild?.name || 'Unknown', status, '{}', Date.now());
+          await memoryRun('INSERT INTO guild_approval (guild_id, guild_name, status, modules, updated_at) VALUES (?, ?, ?, ?, ?)', [guildId, guild?.name || 'Unknown', status, '{}', Date.now()]);
         }
       }
 
       if (modules) {
         let finalModules = { ...modules };
         if (req.user.role !== 'owner') {
-          const existingRow = memoryDb.prepare('SELECT modules FROM guild_approval WHERE guild_id = ?').get(guildId);
+          const existingRow = await memoryGet('SELECT modules FROM guild_approval WHERE guild_id = ?', [guildId]);
           let existingModules = {};
           if (existingRow) {
             try { existingModules = JSON.parse(existingRow.modules); } catch(e) {}
@@ -2194,27 +2193,25 @@ a:hover{background:#2ea043}
           };
         } else {
           // Bot Owner is saving modules: clear any pending requests for the modules they interacted with
-          const currentConfRow = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
+          const currentConfRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
           let currentConf = {};
           try { if (currentConfRow) currentConf = JSON.parse(currentConfRow.config_data); } catch (e) {}
           
           if (currentConf.module_requests && currentConf.module_requests.length > 0) {
             currentConf.module_requests = [];
-            memoryDb.prepare(`
+            await memoryRun(`
               INSERT INTO guild_config (guild_id, config_data, updated_at) VALUES (?, ?, ?)
               ON CONFLICT(guild_id) DO UPDATE SET config_data = excluded.config_data, updated_at = excluded.updated_at
-            `).run(guildId, JSON.stringify(currentConf), Date.now());
+            `, [guildId, JSON.stringify(currentConf), Date.now()]);
             clearDbCaches();
           }
         }
 
-        const current = memoryDb.prepare('SELECT modules FROM guild_approval WHERE guild_id = ?').get(guildId);
+        const current = await memoryGet('SELECT modules FROM guild_approval WHERE guild_id = ?', [guildId]);
         if (current) {
-          memoryDb.prepare('UPDATE guild_approval SET modules = ?, updated_at = ? WHERE guild_id = ?')
-            .run(JSON.stringify(finalModules), Date.now(), guildId);
+          await memoryRun('UPDATE guild_approval SET modules = ?, updated_at = ? WHERE guild_id = ?', [JSON.stringify(finalModules), Date.now(), guildId]);
         } else {
-          memoryDb.prepare('INSERT INTO guild_approval (guild_id, guild_name, status, modules, updated_at) VALUES (?, ?, ?, ?, ?)')
-            .run(guildId, guild?.name || 'Unknown', 'pending', JSON.stringify(finalModules), Date.now());
+          await memoryRun('INSERT INTO guild_approval (guild_id, guild_name, status, modules, updated_at) VALUES (?, ?, ?, ?, ?)', [guildId, guild?.name || 'Unknown', 'pending', JSON.stringify(finalModules), Date.now()]);
         }
       }
       if (config) {
@@ -2236,7 +2233,7 @@ a:hover{background:#2ea043}
       const guild = clientInstance?.guilds?.cache?.get(guildId);
       
       // Store the request in guild_config
-      const currentConfRow = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
+      const currentConfRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
       let currentConf = {};
       try { if (currentConfRow) currentConf = JSON.parse(currentConfRow.config_data); } catch (e) {}
       
@@ -2246,10 +2243,10 @@ a:hover{background:#2ea043}
       }
       currentConf.module_requests = moduleRequests;
       
-      memoryDb.prepare(`
+      await memoryRun(`
         INSERT INTO guild_config (guild_id, config_data, updated_at) VALUES (?, ?, ?)
         ON CONFLICT(guild_id) DO UPDATE SET config_data = excluded.config_data, updated_at = excluded.updated_at
-      `).run(guildId, JSON.stringify(currentConf), Date.now());
+      `, [guildId, JSON.stringify(currentConf), Date.now()]);
       clearDbCaches();
 
       const ownerUser = clientInstance ? await clientInstance.users.fetch(OWNER_ID).catch(() => null) : null;
@@ -2280,25 +2277,24 @@ a:hover{background:#2ea043}
 
     try {
       // Clear the request
-      const currentConfRow = memoryDb.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(guildId);
+      const currentConfRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
       let currentConf = {};
       try { if (currentConfRow) currentConf = JSON.parse(currentConfRow.config_data); } catch (e) {}
       
       if (currentConf.module_requests) {
         currentConf.module_requests = currentConf.module_requests.filter(k => k !== moduleKey);
-        memoryDb.prepare(`
+        await memoryRun(`
           INSERT INTO guild_config (guild_id, config_data, updated_at) VALUES (?, ?, ?)
           ON CONFLICT(guild_id) DO UPDATE SET config_data = excluded.config_data, updated_at = excluded.updated_at
-        `).run(guildId, JSON.stringify(currentConf), Date.now());
+        `, [guildId, JSON.stringify(currentConf), Date.now()]);
       }
 
       // Update approval if approved
-      const approval = memoryDb.prepare('SELECT * FROM guild_approval WHERE guild_id = ?').get(guildId);
+      const approval = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]);
       if (approval) {
         const modules = JSON.parse(approval.modules);
         modules[moduleKey] = approve;
-        memoryDb.prepare('UPDATE guild_approval SET modules = ?, updated_at = ? WHERE guild_id = ?')
-          .run(JSON.stringify(modules), Date.now(), guildId);
+        await memoryRun('UPDATE guild_approval SET modules = ?, updated_at = ? WHERE guild_id = ?', [JSON.stringify(modules), Date.now(), guildId]);
       }
       
       clearDbCaches();
@@ -2309,15 +2305,15 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/guild/:guildId/members', requireGuildAccess, (req, res) => {
+  app.get('/api/guild/:guildId/members', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
     try {
       const guild = clientInstance?.guilds?.cache?.get(guildId);
-      const vacRows = memoryDb.prepare(`
+      const vacRows = await memoryAll(`
         SELECT user_id, username, profile_data, updated_at FROM profiles
         WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1
            OR json_extract(profile_data, '$.leave_status.on_leave') = 1
-      `).all();
+      `);
 
       const members = vacRows
         .filter(row => !guild || guild.members.cache.has(row.user_id))
@@ -2342,27 +2338,25 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/guild/:guildId/analytics', requireGuildAccess, (req, res) => {
+  app.get('/api/guild/:guildId/analytics', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
     try {
-      const totals = memoryDb.prepare(`
+      const totals = await memoryGet(`
         SELECT COUNT(*) as total,
                SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successCount,
                SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as failCount
         FROM command_history WHERE guild_id = ?
-      `).get(guildId);
+      `, [guildId]);
 
       const todayStart = new Date().setHours(0, 0, 0, 0);
-      const todayTotal = memoryDb.prepare(
-        'SELECT COUNT(*) as cnt FROM command_history WHERE guild_id = ? AND timestamp >= ?'
-      ).get(guildId, todayStart);
+      const todayTotal = await memoryGet('SELECT COUNT(*) as cnt FROM command_history WHERE guild_id = ? AND timestamp >= ?', [guildId, todayStart]);
 
-      const mostUsed = memoryDb.prepare(`
+      const mostUsed = await memoryAll(`
         SELECT command_name, COUNT(*) as count, AVG(execution_time) as avgTime,
                SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as successRate
         FROM command_history WHERE guild_id = ?
         GROUP BY command_name ORDER BY count DESC LIMIT 10
-      `).all(guildId);
+      `, [guildId]);
 
       const last7Days = [];
       for (let i = 6; i >= 0; i--) {
@@ -2376,19 +2370,19 @@ a:hover{background:#2ea043}
         });
       }
 
-      const dailyActivity = last7Days.map(day => {
-        const row = memoryDb.prepare(`
+      const dailyActivity = await Promise.all(last7Days.map(async day => {
+        const row = await memoryGet(`
           SELECT COUNT(*) as total, SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as fails
           FROM command_history WHERE guild_id = ? AND timestamp >= ? AND timestamp < ?
-        `).get(guildId, day.timestampStart, day.timestampEnd);
+        `, [guildId, day.timestampStart, day.timestampEnd]);
         return { label: day.date, total: row?.total || 0, fails: row?.fails || 0 };
-      });
+      }));
 
-      const topUsers = memoryDb.prepare(`
+      const topUsers = await memoryAll(`
         SELECT username, user_id, COUNT(*) as count, MAX(timestamp) as lastUsed
         FROM command_history WHERE guild_id = ?
         GROUP BY user_id ORDER BY count DESC LIMIT 10
-      `).all(guildId);
+      `, [guildId]);
 
       res.json({
         total: totals?.total || 0,
@@ -2408,9 +2402,9 @@ a:hover{background:#2ea043}
   // ── Bot Owner Global APIs ────────────────────────────────────────────────
 
   // ── Bot Owner: Contributed Keys Management ─────────────────────────────
-  app.get('/api/owner/keys', requireOwner, (req, res) => {
+  app.get('/api/owner/keys', requireOwner, async (req, res) => {
     try {
-      const keys = memoryDb.prepare(`
+      const keys = await memoryAll(`
         SELECT key_id as id, owner_id, owner_username, provider, status,
                requests_helped, added_at as created_at,
                CASE WHEN LENGTH(api_key) > 8
@@ -2419,7 +2413,7 @@ a:hover{background:#2ea043}
                END as key_hint
         FROM contributed_keys
         ORDER BY added_at DESC
-      `).all();
+      `);
       res.json({ success: true, keys });
     } catch (e) {
       console.error('Error fetching contributed keys:', e);
@@ -2427,20 +2421,20 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.post('/api/owner/keys/:keyId/revoke', requireOwner, (req, res) => {
+  app.post('/api/owner/keys/:keyId/revoke', requireOwner, async (req, res) => {
     try {
       const { keyId } = req.params;
-      memoryDb.prepare("UPDATE contributed_keys SET status = 'REVOKED' WHERE key_id = ?").run(keyId);
+      await memoryRun("UPDATE contributed_keys SET status = 'REVOKED' WHERE key_id = ?", [keyId]);
       res.json({ success: true, message: 'Key revoked successfully.' });
     } catch (e) {
       res.status(500).json({ error: 'Failed to revoke key' });
     }
   });
 
-  app.post('/api/owner/keys/:keyId/restore', requireOwner, (req, res) => {
+  app.post('/api/owner/keys/:keyId/restore', requireOwner, async (req, res) => {
     try {
       const { keyId } = req.params;
-      memoryDb.prepare("UPDATE contributed_keys SET status = 'ACTIVE' WHERE key_id = ?").run(keyId);
+      await memoryRun("UPDATE contributed_keys SET status = 'ACTIVE' WHERE key_id = ?", [keyId]);
       res.json({ success: true, message: 'Key restored successfully.' });
     } catch (e) {
       res.status(500).json({ error: 'Failed to restore key' });
@@ -2449,11 +2443,16 @@ a:hover{background:#2ea043}
 
 
 
-  app.get('/api/bot/status', requireOwner, (req, res) => {
+  app.get('/api/bot/status', requireOwner, async (req, res) => {
     try {
       const totalGuilds = clientInstance?.guilds?.cache?.size || 0;
       const totalMembers = clientInstance?.guilds?.cache ? clientInstance.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0) : 0;
       const totalChannels = clientInstance?.channels?.cache?.size || 0;
+      let maintenanceMode = false;
+      try {
+        const mRow = await memoryGet("SELECT stat_value FROM system_stats WHERE stat_key = 'maintenance_mode'");
+        maintenanceMode = mRow ? mRow.stat_value === 'true' : false;
+      } catch (e) {}
       res.json({
         status: clientInstance ? 'online' : 'standalone',
         botUser: clientInstance?.user ? {
@@ -2471,12 +2470,7 @@ a:hover{background:#2ea043}
         state: getBotState(),
         dbMode: getDbMode(),
         standaloneTursoMode: isStandaloneTursoMode(),
-        maintenanceMode: (() => {
-          try {
-            const row = memoryDb.prepare("SELECT stat_value FROM system_stats WHERE stat_key = 'maintenance_mode'").get();
-            return row ? row.stat_value === 'true' : false;
-          } catch (e) { return false; }
-        })()
+        maintenanceMode
       });
     } catch (err) {
       console.error('[/api/bot/status] ERROR:', err);
@@ -2484,23 +2478,23 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/bot/analytics', requireOwner, (req, res) => {
+  app.get('/api/bot/analytics', requireOwner, async (req, res) => {
     try {
-      const totals = memoryDb.prepare(`
+      const totals = await memoryGet(`
         SELECT COUNT(*) as total,
                SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successCount,
                SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as failCount
         FROM command_history
-      `).get();
+      `);
 
       const todayStart = new Date().setHours(0, 0, 0, 0);
-      const todayTotal = memoryDb.prepare('SELECT COUNT(*) as cnt FROM command_history WHERE timestamp >= ?').get(todayStart);
+      const todayTotal = await memoryGet('SELECT COUNT(*) as cnt FROM command_history WHERE timestamp >= ?', [todayStart]);
 
-      const mostUsed = memoryDb.prepare(`
+      const mostUsed = await memoryAll(`
         SELECT command_name, COUNT(*) as count, AVG(execution_time) as avgTime,
                SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as successRate
         FROM command_history GROUP BY command_name ORDER BY count DESC LIMIT 10
-      `).all();
+      `);
 
       const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
       const last7Days = [];
@@ -2512,18 +2506,18 @@ a:hover{background:#2ea043}
         last7Days.push({ date: label, timestampStart: d.getTime(), timestampEnd: d.getTime() + 86400000 });
       }
 
-      const failuresHistory = last7Days.map(day => {
-        const row = memoryDb.prepare(`
+      const failuresHistory = await Promise.all(last7Days.map(async day => {
+        const row = await memoryGet(`
           SELECT SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as fails, COUNT(*) as total
           FROM command_history WHERE timestamp >= ? AND timestamp < ?
-        `).get(day.timestampStart, day.timestampEnd);
+        `, [day.timestampStart, day.timestampEnd]);
         return { label: day.date, fails: row?.fails || 0, total: row?.total || 0 };
-      });
+      }));
 
-      const topUsers = memoryDb.prepare(`
+      const topUsers = await memoryAll(`
         SELECT username, user_id, COUNT(*) as count, MAX(timestamp) as lastUsed
         FROM command_history GROUP BY user_id ORDER BY count DESC LIMIT 10
-      `).all();
+      `);
 
       res.json({
         total: totals?.total ? Number(totals.total) : 0,
@@ -2541,9 +2535,9 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/api/servers', requireOwner, (req, res) => {
+  app.get('/api/servers', requireOwner, async (req, res) => {
     try {
-      const approved = memoryDb.prepare('SELECT * FROM guild_approval').all();
+      const approved = await memoryAll('SELECT * FROM guild_approval');
       const list = approved.map(appRow => {
         const guild = clientInstance?.guilds?.cache?.get(appRow.guild_id);
         
@@ -2767,7 +2761,7 @@ a:hover{background:#2ea043}
       memorySize = fs.existsSync(memoryPath) ? fs.statSync(memoryPath).size : 0;
       gameSize = fs.existsSync(gamePath) ? fs.statSync(gamePath).size : 0;
     } catch (e) {}
-    const memoryTables = memoryDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
+    const memoryTables = (await memoryAll("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")).map(t => t.name);
     const gameTables = gameDb ? gameDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name) : [];
     res.json({ dbType: 'SQLite / Turso sync replica', connection: 'connected', memory: { size: memorySize, tables: memoryTables }, game: { size: gameSize, tables: gameTables } });
   });
@@ -2994,10 +2988,10 @@ a:hover{background:#2ea043}
       }
       if (action === 'maintenance') {
         const { enable } = req.body;
-        memoryDb.prepare(`
+        await memoryRun(`
           INSERT INTO system_stats (stat_key, stat_value) VALUES ('maintenance_mode', ?)
           ON CONFLICT(stat_key) DO UPDATE SET stat_value = excluded.stat_value
-        `).run(enable ? 'true' : 'false');
+        `, [enable ? 'true' : 'false']);
         eventBus.emit(Events.MAINTENANCE_TOGGLED, { enabled: enable });
         return res.json({ success: true, message: `Maintenance mode ${enable ? 'ENABLED' : 'DISABLED'}!` });
       }
@@ -3009,7 +3003,7 @@ a:hover{background:#2ea043}
       if (action === 'announcement') {
         const { messageText } = req.body;
         if (!messageText) return res.status(400).json({ error: 'Message content is empty' });
-        const approvedGuilds = memoryDb.prepare("SELECT guild_id FROM guild_approval WHERE status = 'approved'").all();
+        const approvedGuilds = await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'");
         const guildIds = approvedGuilds.map(g => g.guild_id);
         const result = await botBridge.sendAnnouncement(messageText, guildIds);
         return res.json({ success: true, message: `Announcement dispatched to ${result.count} servers!` });
@@ -3028,10 +3022,10 @@ a:hover{background:#2ea043}
       }
       if (action === 'toggle-standalone-turso') {
         const { enable } = req.body;
-        memoryDb.prepare(`
+        await memoryRun(`
           INSERT INTO system_stats (stat_key, stat_value) VALUES ('standalone_turso_mode', ?)
           ON CONFLICT(stat_key) DO UPDATE SET stat_value = excluded.stat_value
-        `).run(enable ? 'true' : 'false');
+        `, [enable ? 'true' : 'false']);
         if (enable) {
           setDbMode('turso');
         }
@@ -3087,15 +3081,13 @@ a:hover{background:#2ea043}
     });
   });
 
-  app.get('/api/system/stats', requireOwner, (req, res) => {
+  app.get('/api/system/stats', requireOwner, async (req, res) => {
     try {
-      const systemStats = memoryDb.prepare('SELECT stat_key, stat_value FROM system_stats').all();
+      const systemStats = await memoryAll('SELECT stat_key, stat_value FROM system_stats');
       const statsMap = {};
       for (const s of systemStats) statsMap[s.stat_key] = s.stat_value;
-      const modelPerf = memoryDb.prepare('SELECT * FROM model_performance ORDER BY score DESC LIMIT 20').all();
-      const contributedKeys = memoryDb.prepare(
-        'SELECT key_id, owner_username, provider, status, requests_helped, tokens_contributed, added_at FROM contributed_keys'
-      ).all();
+      const modelPerf = await memoryAll('SELECT * FROM model_performance ORDER BY score DESC LIMIT 20');
+      const contributedKeys = await memoryAll('SELECT key_id, owner_username, provider, status, requests_helped, tokens_contributed, added_at FROM contributed_keys');
       res.json({
         systemStats: statsMap,
         modelPerf,
@@ -3250,21 +3242,19 @@ a:hover{background:#2ea043}
 
   // ── Categories ─────────────────────────────────────────────────────────────
   
-  app.get('/api/wiki/categories', (req, res) => {
+  app.get('/api/wiki/categories', async (req, res) => {
     try {
-      const rows = memoryDb.prepare('SELECT * FROM wiki_categories ORDER BY sort_order, name').all();
+      const rows = await memoryAll('SELECT * FROM wiki_categories ORDER BY sort_order, name');
       res.json(rows);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/categories', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
+  app.post('/api/wiki/categories', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
     try {
       const { name, description, icon } = req.body;
       if (!name || !name.trim()) return res.status(400).json({error: 'Name is required'});
       const id = globalThis.crypto.randomUUID();
-      memoryDb.prepare(
-        'INSERT INTO wiki_categories (id, name, description, icon, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(id, name.trim(), description || '', icon || '', req.user.userId, Date.now());
+      await memoryRun('INSERT INTO wiki_categories (id, name, description, icon, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, name.trim(), description || '', icon || '', req.user.userId, Date.now()]);
       res.json({ success: true, id });
     } catch(e) {
       if (e.message?.includes('UNIQUE')) return res.status(409).json({error: 'Category already exists'});
@@ -3272,39 +3262,33 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.delete('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), (req, res) => {
+  app.delete('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), async (req, res) => {
     try {
-      memoryDb.prepare('DELETE FROM wiki_categories WHERE id = ?').run(req.params.id);
+      await memoryRun('DELETE FROM wiki_categories WHERE id = ?', [req.params.id]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.put('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
+  app.put('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
     try {
       const { name, description, icon, sort_order } = req.body;
-      memoryDb.prepare(
-        'UPDATE wiki_categories SET name = COALESCE(?, name), description = COALESCE(?, description), icon = COALESCE(?, icon), sort_order = COALESCE(?, sort_order) WHERE id = ?'
-      ).run(name || null, description !== undefined ? description : null, icon !== undefined ? icon : null, sort_order !== undefined ? sort_order : null, req.params.id);
+      await memoryRun('UPDATE wiki_categories SET name = COALESCE(?, name), description = COALESCE(?, description), icon = COALESCE(?, icon), sort_order = COALESCE(?, sort_order) WHERE id = ?', [name || null, description !== undefined ? description : null, icon !== undefined ? icon : null, sort_order !== undefined ? sort_order : null, req.params.id]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.put('/api/wiki/categories/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
+  app.put('/api/wiki/categories/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
     try {
       const { updates } = req.body;
       if (!Array.isArray(updates)) return res.status(400).json({ error: 'updates must be an array' });
-      const stmt = memoryDb.prepare('UPDATE wiki_categories SET sort_order = ? WHERE id = ?');
-      const transaction = memoryDb.transaction((list) => {
-        for (const item of list) stmt.run(item.sort_order, item.id);
-      });
-      transaction(updates);
+      await memoryBatch(updates.map(item => ({ sql: 'UPDATE wiki_categories SET sort_order = ? WHERE id = ?', args: [item.sort_order, item.id] })));
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Pages ──────────────────────────────────────────────────────────────────
 
-  app.get('/api/wiki/pages', (req, res) => {
+  app.get('/api/wiki/pages', async (req, res) => {
     try {
       const { category, tag, status } = req.query;
       let isModOrAdmin = false;
@@ -3315,7 +3299,7 @@ a:hover{background:#2ea043}
           currentUserId = d.userId;
           if (d.role === 'owner') isModOrAdmin = true;
           else {
-            const cr = memoryDb.prepare('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?').get(d.userId);
+            const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [d.userId]);
             if (cr && (cr.wiki_role === 'moderator' || cr.wiki_role === 'admin')) isModOrAdmin = true;
           }
         } catch(e) {}
@@ -3347,12 +3331,12 @@ a:hover{background:#2ea043}
       }
 
       sql += ' ORDER BY category, is_pinned DESC, sort_order, title';
-      const rows = memoryDb.prepare(sql).all(...params);
+      const rows = await memoryAll(sql, params);
       res.json(rows);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.get('/api/wiki/pages/:slug', (req, res) => {
+  app.get('/api/wiki/pages/:slug', async (req, res) => {
     try {
       let isModOrAdmin = false;
       let currentUserId = null;
@@ -3362,13 +3346,13 @@ a:hover{background:#2ea043}
           currentUserId = d.userId;
           if (d.role === 'owner') isModOrAdmin = true;
           else {
-            const cr = memoryDb.prepare('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?').get(d.userId);
+            const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [d.userId]);
             if (cr && (cr.wiki_role === 'moderator' || cr.wiki_role === 'admin')) isModOrAdmin = true;
           }
         } catch(e) {}
       }
 
-      const page = memoryDb.prepare('SELECT * FROM guide_pages WHERE slug = ?').get(req.params.slug);
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE slug = ?', [req.params.slug]);
       if (!page) return res.status(404).json({error: 'Not found'});
       if (page.status === 'draft' && !isModOrAdmin && page.created_by !== currentUserId) return res.status(403).json({error: 'This page is a draft and pending approval.'});
       
@@ -3378,10 +3362,10 @@ a:hover{background:#2ea043}
       }
       
       // Get contributor count
-      page.contributor_count = memoryDb.prepare('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors WHERE page_id = ?').get(page.id)?.count || 0;
+      page.contributor_count = (await memoryGet('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors WHERE page_id = ?', [page.id]))?.count || 0;
       
       // Get revision count
-      page.revision_count = memoryDb.prepare('SELECT COUNT(*) as count FROM guide_versions WHERE guide_id = ?').get(page.id)?.count || 0;
+      page.revision_count = (await memoryGet('SELECT COUNT(*) as count FROM guide_versions WHERE guide_id = ?', [page.id]))?.count || 0;
       
       res.json(page);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
@@ -3397,38 +3381,36 @@ a:hover{background:#2ea043}
       const now = Date.now();
       
       // Check if slug exists
-      const existing = memoryDb.prepare('SELECT id, title FROM guide_pages WHERE slug = ?').get(slug);
+      const existing = await memoryGet('SELECT id, title FROM guide_pages WHERE slug = ?', [slug]);
       if (existing) return res.status(409).json({error: 'A page with this title already exists', slug, existingTitle: existing.title});
       
       const blocksJson = content_blocks ? JSON.stringify(content_blocks) : null;
       
-      const maxSortRow = memoryDb.prepare('SELECT MAX(sort_order) as maxSort FROM guide_pages WHERE category = ?').get(category || 'General');
+      const maxSortRow = await memoryGet('SELECT MAX(sort_order) as maxSort FROM guide_pages WHERE category = ?', [category || 'General']);
       const newSortOrder = (maxSortRow?.maxSort || 0) + 10;
       
-      const createTransaction = memoryDb.transaction(() => {
-        memoryDb.prepare(`
+      const createStatements = [
+        { sql: `
           INSERT INTO guide_pages (id, slug, title, category, content, content_blocks, page_type, tags, game_version, summary, version, sort_order, status, created_by, created_by_name, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'draft', ?, ?, ?, ?)
-        `).run(id, slug, title.trim(), category || 'General', content || '', blocksJson, page_type || 'standard', tags || '', game_version || '', summary || '', newSortOrder, req.user.userId, req.user.username, now, now);
-        
+        `, args: [id, slug, title.trim(), category || 'General', content || '', blocksJson, page_type || 'standard', tags || '', game_version || '', summary || '', newSortOrder, req.user.userId, req.user.username, now, now] },
         // Create initial version
-        memoryDb.prepare(`
+        { sql: `
           INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, reason, created_at)
           VALUES (?, ?, 1, ?, ?, ?, ?, 'Page created', ?)
-        `).run(globalThis.crypto.randomUUID(), id, content || '', blocksJson, req.user.username, req.user.userId, now);
-        
+        `, args: [globalThis.crypto.randomUUID(), id, content || '', blocksJson, req.user.username, req.user.userId, now] },
         // Track contributor
-        memoryDb.prepare(`
+        { sql: `
           INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
           VALUES (?, ?, 1, 0, 0, ?)
           ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, last_edit_time = ?
-        `).run(req.user.userId, id, now, now);
-      });
+        `, args: [req.user.userId, id, now, now] }
+      ];
 
       let retries = 3;
       while (retries > 0) {
         try {
-          createTransaction();
+          await memoryBatch(createStatements);
           break;
         } catch (dbErr) {
           if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
@@ -3451,7 +3433,7 @@ a:hover{background:#2ea043}
 
   app.put('/api/wiki/pages/:id', requireAuth, requireWikiRole('trusted_editor'), async (req, res) => {
     try {
-      const page = memoryDb.prepare('SELECT * FROM guide_pages WHERE id = ?').get(req.params.id);
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [req.params.id]);
       if (!page) return res.status(404).json({error: 'Not found'});
       if (page.locked) return res.status(403).json({error: 'Page is locked'});
       
@@ -3462,31 +3444,27 @@ a:hover{background:#2ea043}
       const finalContent = content || page.content;
       const finalBlocks = content_blocks || page.content_blocks;
       
-      const updateTransaction = memoryDb.transaction(() => {
-        memoryDb.prepare(`
+      const updateStatements = [
+        { sql: `
           UPDATE guide_pages SET title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags), game_version = COALESCE(?, game_version), summary = COALESCE(?, summary), content = COALESCE(?, content), content_blocks = COALESCE(?, content_blocks), patch_version = COALESCE(?, patch_version), version = ?, updated_at = ? WHERE id = ?
-        `).run(
-          title || null, category || null, tags !== undefined ? tags : null, game_version !== undefined ? game_version : null,
+        `, args: [title || null, category || null, tags !== undefined ? tags : null, game_version !== undefined ? game_version : null,
           summary !== undefined ? summary : null, content !== undefined ? content : null, blocksJson,
-          patch_version !== undefined ? patch_version : null, newVersion, now, page.id
-        );
-        
-        memoryDb.prepare(`
+          patch_version !== undefined ? patch_version : null, newVersion, now, page.id] },
+        { sql: `
           INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, reason, game_version, created_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(globalThis.crypto.randomUUID(), page.id, newVersion, finalContent, finalBlocks ? JSON.stringify(finalBlocks) : null, req.user.username, req.user.userId, reason || 'Direct edit', game_version || '', now);
-        
-        memoryDb.prepare(`
+        `, args: [globalThis.crypto.randomUUID(), page.id, newVersion, finalContent, finalBlocks ? JSON.stringify(finalBlocks) : null, req.user.username, req.user.userId, reason || 'Direct edit', game_version || '', now] },
+        { sql: `
           INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
           VALUES (?, ?, 1, 0, 1, ?)
           ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, total_edits = total_edits + 1, last_edit_time = ?
-        `).run(req.user.userId, page.id, now, now);
-      });
+        `, args: [req.user.userId, page.id, now, now] }
+      ];
 
       let retries = 3;
       while (retries > 0) {
         try {
-          updateTransaction();
+          await memoryBatch(updateStatements);
           break;
         } catch (dbErr) {
           if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
@@ -3506,16 +3484,14 @@ a:hover{background:#2ea043}
 
   // ── Edit Requests ──────────────────────────────────────────────────────────
 
-  app.post('/api/wiki/pages/:id/edit-request', requireAuth, express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/edit-request', requireAuth, express.json(), async (req, res) => {
     try {
-      const page = memoryDb.prepare('SELECT * FROM guide_pages WHERE id = ?').get(req.params.id);
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [req.params.id]);
       if (!page) return res.status(404).json({error: 'Not found'});
       if (page.locked) return res.status(403).json({error: 'Page is locked'});
       
       // Anti-abuse: edit cooldown
-      const lastEdit = memoryDb.prepare(
-        'SELECT MAX(created_at) as last FROM guide_changes WHERE user_id = ? AND status = \'PENDING\''
-      ).get(req.user.userId);
+      const lastEdit = await memoryGet('SELECT MAX(created_at) as last FROM guide_changes WHERE user_id = ? AND status = \'PENDING\'', [req.user.userId]);
       if (lastEdit?.last && (Date.now() - lastEdit.last) < 30000) {
         return res.status(429).json({error: 'Please wait 30 seconds between edit requests.'});
       }
@@ -3523,94 +3499,89 @@ a:hover{background:#2ea043}
       const changeId = globalThis.crypto.randomUUID();
       const blocksJson = req.body.new_content_blocks ? JSON.stringify(req.body.new_content_blocks) : null;
       
-      memoryDb.prepare(`
+      await memoryRun(`
         INSERT INTO guide_changes (id, guide_id, user_id, username, old_content, new_content, new_content_blocks, new_title, new_category, new_tags, new_game_version, new_summary, change_reason, status, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
-      `).run(changeId, page.id, req.user.userId, req.user.username, page.content, req.body.new_content || '', blocksJson, req.body.new_title || null, req.body.new_category || null, req.body.new_tags !== undefined ? req.body.new_tags : null, req.body.new_game_version !== undefined ? req.body.new_game_version : null, req.body.new_summary !== undefined ? req.body.new_summary : null, req.body.reason || '', Date.now());
+      `, [changeId, page.id, req.user.userId, req.user.username, page.content, req.body.new_content || '', blocksJson, req.body.new_title || null, req.body.new_category || null, req.body.new_tags !== undefined ? req.body.new_tags : null, req.body.new_game_version !== undefined ? req.body.new_game_version : null, req.body.new_summary !== undefined ? req.body.new_summary : null, req.body.reason || '', Date.now()]);
       
       res.json({ success: true, message: 'Edit request submitted for review', change_id: changeId });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.get('/api/wiki/changes', requireAuth, (req, res) => {
+  app.get('/api/wiki/changes', requireAuth, async (req, res) => {
     try {
-      const rows = memoryDb.prepare(`
+      const rows = await memoryAll(`
         SELECT c.*, p.title as guide_title, p.slug as guide_slug, p.content_blocks as old_content_blocks 
         FROM guide_changes c 
         JOIN guide_pages p ON c.guide_id = p.id 
         WHERE c.status = 'PENDING'
         ORDER BY c.created_at DESC
-      `).all();
+      `);
       res.json(rows);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/changes/:id/approve', requireAuth, requireWikiRole('moderator'), (req, res) => {
+  app.post('/api/wiki/changes/:id/approve', requireAuth, requireWikiRole('moderator'), async (req, res) => {
     try {
-      const change = memoryDb.prepare('SELECT * FROM guide_changes WHERE id = ?').get(req.params.id);
+      const change = await memoryGet('SELECT * FROM guide_changes WHERE id = ?', [req.params.id]);
       if (!change) return res.status(404).json({error: 'Not found'});
       
-      const page = memoryDb.prepare('SELECT * FROM guide_pages WHERE id = ?').get(change.guide_id);
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [change.guide_id]);
       const newVersion = page.version + 1;
       const now = Date.now();
       
-      memoryDb.prepare('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?')
-        .run('APPROVED', req.user.username, now, change.id);
+      await memoryRun('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', ['APPROVED', req.user.username, now, change.id]);
       
       const blocksJson = change.new_content_blocks || null;
       
-      memoryDb.prepare(`UPDATE guide_pages SET 
+      await memoryRun(`UPDATE guide_pages SET 
         title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags),
         game_version = COALESCE(?, game_version), summary = COALESCE(?, summary),
         content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ?
-        WHERE id = ?`)
-        .run(
-          change.new_title || null, change.new_category || null,
+        WHERE id = ?`, [change.new_title || null, change.new_category || null,
           change.new_tags || null, change.new_game_version || null,
           change.new_summary || null,
-          change.new_content || page.content, blocksJson, newVersion, now, page.id
-        );
+          change.new_content || page.content, blocksJson, newVersion, now, page.id]);
       
-      memoryDb.prepare(`
+      await memoryRun(`
         INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(globalThis.crypto.randomUUID(), page.id, newVersion, change.new_content || page.content, blocksJson, change.username, change.user_id, req.user.username, change.change_reason, now);
+      `, [globalThis.crypto.randomUUID(), page.id, newVersion, change.new_content || page.content, blocksJson, change.username, change.user_id, req.user.username, change.change_reason, now]);
       
       // Track contributor
-      memoryDb.prepare(`
+      await memoryRun(`
         INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
         VALUES (?, ?, 1, 0, 1, ?)
         ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, total_edits = total_edits + 1, last_edit_time = ?
-      `).run(change.user_id, page.id, now, now);
+      `, [change.user_id, page.id, now, now]);
       
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/changes/:id/reject', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
+  app.post('/api/wiki/changes/:id/reject', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
       const now = Date.now();
-      memoryDb.prepare('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ?, moderator_notes = ? WHERE id = ?')
-        .run('REJECTED', req.user.username, now, req.body?.notes || '', req.params.id);
+      await memoryRun('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ?, moderator_notes = ? WHERE id = ?', ['REJECTED', req.user.username, now, req.body?.notes || '', req.params.id]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Versions / History ─────────────────────────────────────────────────────
 
-  app.get('/api/wiki/pages/:id/versions', (req, res) => {
+  app.get('/api/wiki/pages/:id/versions', async (req, res) => {
     try {
-      const versions = memoryDb.prepare(`
+      const versions = await memoryAll(`
         SELECT id, version, changed_by, approved_by, reason, game_version, created_at
         FROM guide_versions WHERE guide_id = ? ORDER BY version DESC
-      `).all(req.params.id);
+      `, [req.params.id]);
       res.json(versions);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.get('/api/wiki/versions/:id', (req, res) => {
+  app.get('/api/wiki/versions/:id', async (req, res) => {
     try {
-      const version = memoryDb.prepare('SELECT * FROM guide_versions WHERE id = ?').get(req.params.id);
+      const version = await memoryGet('SELECT * FROM guide_versions WHERE id = ?', [req.params.id]);
       if (!version) return res.status(404).json({error: 'Not found'});
       if (version.snapshot_blocks && typeof version.snapshot_blocks === 'string') {
         try { version.snapshot_blocks = JSON.parse(version.snapshot_blocks); } catch(e) {}
@@ -3619,26 +3590,25 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/rollback', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/rollback', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
       const { target_version } = req.body;
-      const page = memoryDb.prepare('SELECT * FROM guide_pages WHERE id = ?').get(req.params.id);
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [req.params.id]);
       if (!page) return res.status(404).json({error: 'Not found'});
       
-      const target = memoryDb.prepare('SELECT * FROM guide_versions WHERE guide_id = ? AND version = ?').get(page.id, target_version);
+      const target = await memoryGet('SELECT * FROM guide_versions WHERE guide_id = ? AND version = ?', [page.id, target_version]);
       if (!target) return res.status(404).json({error: 'Version not found'});
       
       const newVersion = page.version + 1;
       const now = Date.now();
       const blocksJson = target.snapshot_blocks || null;
       
-      memoryDb.prepare('UPDATE guide_pages SET content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ? WHERE id = ?')
-        .run(target.snapshot, blocksJson, newVersion, now, page.id);
+      await memoryRun('UPDATE guide_pages SET content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ? WHERE id = ?', [target.snapshot, blocksJson, newVersion, now, page.id]);
       
-      memoryDb.prepare(`
+      await memoryRun(`
         INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(globalThis.crypto.randomUUID(), page.id, newVersion, target.snapshot, blocksJson, req.user.username, req.user.userId, req.user.username, `Rollback to v${target_version}`, now);
+      `, [globalThis.crypto.randomUUID(), page.id, newVersion, target.snapshot, blocksJson, req.user.username, req.user.userId, req.user.username, `Rollback to v${target_version}`, now]);
       
       res.json({ success: true, version: newVersion });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
@@ -3646,81 +3616,71 @@ a:hover{background:#2ea043}
 
   // ── Comments ───────────────────────────────────────────────────────────────
 
-  app.get('/api/wiki/pages/:id/comments', (req, res) => {
+  app.get('/api/wiki/pages/:id/comments', async (req, res) => {
     try {
-      const comments = memoryDb.prepare(`
+      const comments = await memoryAll(`
         SELECT id, user_id, username, content, parent_id, type, created_at
         FROM wiki_comments WHERE page_id = ? ORDER BY created_at ASC
-      `).all(req.params.id);
+      `, [req.params.id]);
       res.json(comments);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/comments', requireAuth, express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/comments', requireAuth, express.json(), async (req, res) => {
     try {
       const { content, parent_id, type } = req.body;
       if (!content || !content.trim()) return res.status(400).json({error: 'Comment cannot be empty'});
       
       // Anti-spam
-      const recent = memoryDb.prepare(
-        'SELECT COUNT(*) as count FROM wiki_comments WHERE user_id = ? AND created_at > ?'
-      ).get(req.user.userId, Date.now() - 10000);
+      const recent = await memoryGet('SELECT COUNT(*) as count FROM wiki_comments WHERE user_id = ? AND created_at > ?', [req.user.userId, Date.now() - 10000]);
       if (recent?.count >= 5) return res.status(429).json({error: 'Too many comments. Please slow down.'});
       
       const id = globalThis.crypto.randomUUID();
-      memoryDb.prepare(
-        'INSERT INTO wiki_comments (id, page_id, user_id, username, content, parent_id, type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(id, req.params.id, req.user.userId, req.user.username, content.trim(), parent_id || null, type || 'comment', Date.now());
+      await memoryRun('INSERT INTO wiki_comments (id, page_id, user_id, username, content, parent_id, type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [id, req.params.id, req.user.userId, req.user.username, content.trim(), parent_id || null, type || 'comment', Date.now()]);
       res.json({ success: true, id });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.delete('/api/wiki/comments/:id', requireAuth, (req, res) => {
+  app.delete('/api/wiki/comments/:id', requireAuth, async (req, res) => {
     try {
-      const comment = memoryDb.prepare('SELECT * FROM wiki_comments WHERE id = ?').get(req.params.id);
+      const comment = await memoryGet('SELECT * FROM wiki_comments WHERE id = ?', [req.params.id]);
       if (!comment) return res.status(404).json({error: 'Not found'});
       if (comment.user_id !== req.user.userId && req.user.role !== 'owner') {
         return res.status(403).json({error: 'Not authorized'});
       }
-      memoryDb.prepare('DELETE FROM wiki_comments WHERE id = ?').run(req.params.id);
+      await memoryRun('DELETE FROM wiki_comments WHERE id = ?', [req.params.id]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Reactions ─────────────────────────────────────────────────────────────
 
-  app.get('/api/wiki/pages/:id/reactions', optionalAuth, (req, res) => {
+  app.get('/api/wiki/pages/:id/reactions', optionalAuth, async (req, res) => {
     try {
-      const counts = memoryDb.prepare(`
+      const counts = await memoryAll(`
         SELECT reaction, COUNT(*) as count FROM wiki_page_reactions
         WHERE page_id = ? GROUP BY reaction
-      `).all(req.params.id);
+      `, [req.params.id]);
       let userReactions = [];
       if (req.user) {
-        userReactions = memoryDb.prepare(
-          'SELECT reaction FROM wiki_page_reactions WHERE page_id = ? AND user_id = ?'
-        ).all(req.params.id, req.user.userId).map(r => r.reaction);
+        userReactions = (await memoryAll('SELECT reaction FROM wiki_page_reactions WHERE page_id = ? AND user_id = ?', [req.params.id, req.user.userId])).map(r => r.reaction);
       }
       res.json({ counts, userReactions });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/reactions', requireAuth, express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/reactions', requireAuth, express.json(), async (req, res) => {
     try {
       const { reaction } = req.body;
       const allowed = ['like', 'dislike', 'heart'];
       if (!allowed.includes(reaction)) return res.status(400).json({error: 'Invalid reaction'});
-      const existing = memoryDb.prepare(
-        'SELECT id FROM wiki_page_reactions WHERE page_id = ? AND user_id = ? AND reaction = ?'
-      ).get(req.params.id, req.user.userId, reaction);
+      const existing = await memoryGet('SELECT id FROM wiki_page_reactions WHERE page_id = ? AND user_id = ? AND reaction = ?', [req.params.id, req.user.userId, reaction]);
       if (existing) {
-        memoryDb.prepare('DELETE FROM wiki_page_reactions WHERE id = ?').run(existing.id);
+        await memoryRun('DELETE FROM wiki_page_reactions WHERE id = ?', [existing.id]);
         res.json({ success: true, action: 'removed' });
       } else {
         const id = globalThis.crypto.randomUUID();
-        memoryDb.prepare(
-          'INSERT INTO wiki_page_reactions (id, page_id, user_id, reaction, created_at) VALUES (?, ?, ?, ?, ?)'
-        ).run(id, req.params.id, req.user.userId, reaction, Date.now());
+        await memoryRun('INSERT INTO wiki_page_reactions (id, page_id, user_id, reaction, created_at) VALUES (?, ?, ?, ?, ?)', [id, req.params.id, req.user.userId, reaction, Date.now()]);
         res.json({ success: true, action: 'added' });
       }
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
@@ -3728,16 +3688,13 @@ a:hover{background:#2ea043}
 
   // ── Lock / Verify / Needs Update ──────────────────────────────────────────
 
-  app.post('/api/wiki/pages/:id/lock', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/lock', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
-      memoryDb.prepare('UPDATE guide_pages SET locked = ? WHERE id = ?')
-        .run(req.body.locked ? 1 : 0, req.params.id);
+      await memoryRun('UPDATE guide_pages SET locked = ? WHERE id = ?', [req.body.locked ? 1 : 0, req.params.id]);
       if (req.body.locked) {
-        memoryDb.prepare(
-          'INSERT OR REPLACE INTO wiki_page_locks (page_id, locked_by, locked_at, reason) VALUES (?, ?, ?, ?)'
-        ).run(req.params.id, req.user.userId, Date.now(), req.body.reason || '');
+        await memoryRun('INSERT OR REPLACE INTO wiki_page_locks (page_id, locked_by, locked_at, reason) VALUES (?, ?, ?, ?)', [req.params.id, req.user.userId, Date.now(), req.body.reason || '']);
       } else {
-        memoryDb.prepare('DELETE FROM wiki_page_locks WHERE page_id = ?').run(req.params.id);
+        await memoryRun('DELETE FROM wiki_page_locks WHERE page_id = ?', [req.params.id]);
       }
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
@@ -3746,7 +3703,7 @@ a:hover{background:#2ea043}
   // ── Wiki: Request Approval (sends bot DM to owner) ──────────────────
   app.post('/api/wiki/pages/:id/request-approval', requireAuth, express.json(), async (req, res) => {
     try {
-      const page = memoryDb.prepare('SELECT * FROM guide_pages WHERE id = ?').get(req.params.id);
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [req.params.id]);
       if (!page) return res.status(404).json({error: 'Page not found'});
       if (page.status !== 'draft') return res.status(400).json({error: 'Page is not a draft'});
       if (page.author_id !== req.user.userId) return res.status(403).json({error: 'Only the author can request approval'});
@@ -3771,70 +3728,59 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/status', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/status', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
       const { status } = req.body;
       if (status !== 'published' && status !== 'draft') {
         return res.status(400).json({error: 'Invalid status'});
       }
-      memoryDb.prepare('UPDATE guide_pages SET status = ? WHERE id = ?').run(status, req.params.id);
+      await memoryRun('UPDATE guide_pages SET status = ? WHERE id = ?', [status, req.params.id]);
       invalidateTursoCache('guide_pages');
       res.json({ success: true, status });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/pin', requireAuth, requireWikiRole('moderator'), express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/pin', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
     try {
-      memoryDb.prepare('UPDATE guide_pages SET is_pinned = ? WHERE id = ?').run(req.body.pinned ? 1 : 0, req.params.id);
+      await memoryRun('UPDATE guide_pages SET is_pinned = ? WHERE id = ?', [req.body.pinned ? 1 : 0, req.params.id]);
       invalidateTursoCache('guide_pages');
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/verify', requireAuth, requireWikiRole('trusted_editor'), (req, res) => {
+  app.post('/api/wiki/pages/:id/verify', requireAuth, requireWikiRole('trusted_editor'), async (req, res) => {
     try {
-      memoryDb.prepare(
-        'UPDATE guide_pages SET last_verified_at = ?, last_verified_by = ?, needs_update = 0 WHERE id = ?'
-      ).run(Date.now(), req.user.username, req.params.id);
+      await memoryRun('UPDATE guide_pages SET last_verified_at = ?, last_verified_by = ?, needs_update = 0 WHERE id = ?', [Date.now(), req.user.username, req.params.id]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.post('/api/wiki/pages/:id/needs-update', requireAuth, express.json(), (req, res) => {
+  app.post('/api/wiki/pages/:id/needs-update', requireAuth, express.json(), async (req, res) => {
     try {
-      memoryDb.prepare('UPDATE guide_pages SET needs_update = ? WHERE id = ?')
-        .run(req.body.needs_update ? 1 : 0, req.params.id);
+      await memoryRun('UPDATE guide_pages SET needs_update = ? WHERE id = ?', [req.body.needs_update ? 1 : 0, req.params.id]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.put('/api/wiki/pages/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
+  app.put('/api/wiki/pages/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
     try {
       const { updates } = req.body;
       if (!Array.isArray(updates)) return res.status(400).json({ error: 'updates must be an array' });
-      const stmtSort = memoryDb.prepare('UPDATE guide_pages SET sort_order = ? WHERE id = ?');
-      const stmtCat = memoryDb.prepare('UPDATE guide_pages SET sort_order = ?, category = ? WHERE id = ?');
-      const transaction = memoryDb.transaction((list) => {
-        for (const item of list) {
-          if (item.category !== undefined) {
-            stmtCat.run(item.sort_order, item.category, item.id);
-          } else {
-            stmtSort.run(item.sort_order, item.id);
-          }
-        }
-      });
-      transaction(updates);
+      await memoryBatch(updates.map(item => item.category !== undefined
+        ? { sql: 'UPDATE guide_pages SET sort_order = ?, category = ? WHERE id = ?', args: [item.sort_order, item.category, item.id] }
+        : { sql: 'UPDATE guide_pages SET sort_order = ? WHERE id = ?', args: [item.sort_order, item.id] }
+      ));
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   app.delete('/api/wiki/pages/:id', requireAuth, async (req, res) => {
     try {
-      const page = memoryDb.prepare('SELECT * FROM guide_pages WHERE id = ?').get(req.params.id);
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [req.params.id]);
       if (!page) return res.status(404).json({error: 'Page not found'});
 
       const isOwner = req.user.role === 'owner';
-      const customRole = memoryDb.prepare('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?').get(req.user.userId);
+      const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [req.user.userId]);
       const userWikiRole = customRole?.wiki_role || 'contributor';
       const isAdmin = isOwner || userWikiRole === 'admin';
       
@@ -3842,19 +3788,19 @@ a:hover{background:#2ea043}
          return res.status(403).json({error: 'Forbidden. You can only delete your own pages.'});
       }
       
-      const deleteTransaction = memoryDb.transaction(() => {
-        memoryDb.prepare('DELETE FROM guide_versions WHERE guide_id = ?').run(page.id);
-        memoryDb.prepare('DELETE FROM guide_contributors WHERE page_id = ?').run(page.id);
-        memoryDb.prepare('DELETE FROM guide_changes WHERE guide_id = ?').run(page.id);
-        memoryDb.prepare('DELETE FROM wiki_page_locks WHERE page_id = ?').run(page.id);
-        try { memoryDb.prepare('DELETE FROM wiki_page_relations WHERE from_page_id = ? OR to_page_id = ?').run(page.id, page.id); } catch(e) {}
-        memoryDb.prepare('DELETE FROM guide_pages WHERE id = ?').run(page.id);
-      });
+      const deleteStatements = [
+        { sql: 'DELETE FROM guide_versions WHERE guide_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM guide_contributors WHERE page_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM guide_changes WHERE guide_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM wiki_page_locks WHERE page_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM wiki_page_relations WHERE from_page_id = ? OR to_page_id = ?', args: [page.id, page.id] },
+        { sql: 'DELETE FROM guide_pages WHERE id = ?', args: [page.id] }
+      ];
 
       let retries = 3;
       while (retries > 0) {
         try {
-          deleteTransaction();
+          await memoryBatch(deleteStatements);
           break;
         } catch (dbErr) {
           if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
@@ -3874,35 +3820,35 @@ a:hover{background:#2ea043}
 
   // ── Admin / Stats ──────────────────────────────────────────────────────────
 
-  app.get('/api/wiki/admin/stats', requireAuth, requireWikiRole('moderator'), (req, res) => {
+  app.get('/api/wiki/admin/stats', requireAuth, requireWikiRole('moderator'), async (req, res) => {
     try {
-      const totalPages = memoryDb.prepare('SELECT COUNT(*) as count FROM guide_pages').get()?.count || 0;
-      const pendingEdits = memoryDb.prepare("SELECT COUNT(*) as count FROM guide_changes WHERE status = 'PENDING'").get()?.count || 0;
-      const outdatedPages = memoryDb.prepare('SELECT COUNT(*) as count FROM guide_pages WHERE needs_update = 1').get()?.count || 0;
-      const activeContributors = memoryDb.prepare('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors WHERE last_edit_time > ?').get(Date.now() - 30 * 24 * 60 * 60 * 1000)?.count || 0;
-      const totalContributors = memoryDb.prepare('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors').get()?.count || 0;
-      const totalEdits = memoryDb.prepare('SELECT COUNT(*) as count FROM guide_versions').get()?.count || 0;
-      const lockedPages = memoryDb.prepare('SELECT COUNT(*) as count FROM guide_pages WHERE locked = 1').get()?.count || 0;
-      const categories = memoryDb.prepare('SELECT COUNT(*) as count FROM wiki_categories').get()?.count || 0;
+      const totalPages = (await memoryGet('SELECT COUNT(*) as count FROM guide_pages'))?.count || 0;
+      const pendingEdits = (await memoryGet("SELECT COUNT(*) as count FROM guide_changes WHERE status = 'PENDING'"))?.count || 0;
+      const outdatedPages = (await memoryGet('SELECT COUNT(*) as count FROM guide_pages WHERE needs_update = 1'))?.count || 0;
+      const activeContributors = (await memoryGet('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors WHERE last_edit_time > ?', [Date.now() - 30 * 24 * 60 * 60 * 1000]))?.count || 0;
+      const totalContributors = (await memoryGet('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors'))?.count || 0;
+      const totalEdits = (await memoryGet('SELECT COUNT(*) as count FROM guide_versions'))?.count || 0;
+      const lockedPages = (await memoryGet('SELECT COUNT(*) as count FROM guide_pages WHERE locked = 1'))?.count || 0;
+      const categories = (await memoryGet('SELECT COUNT(*) as count FROM wiki_categories'))?.count || 0;
       
       res.json({
         totalPages, pendingEdits, outdatedPages, activeContributors, totalContributors,
         totalEdits, lockedPages, categories,
-        recentChanges: memoryDb.prepare(`
+        recentChanges: await memoryAll(`
           SELECT c.*, p.title as guide_title, p.slug as guide_slug
           FROM guide_changes c JOIN guide_pages p ON c.guide_id = p.id
           ORDER BY c.created_at DESC LIMIT 20
-        `).all(),
-        pageBreakdown: memoryDb.prepare('SELECT category, COUNT(*) as count FROM guide_pages GROUP BY category ORDER BY count DESC').all(),
+        `),
+        pageBreakdown: await memoryAll('SELECT category, COUNT(*) as count FROM guide_pages GROUP BY category ORDER BY count DESC'),
       });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── User Wiki Role Management ──────────────────────────────────────────────
 
-  app.get('/api/wiki/users/role', requireAuth, (req, res) => {
+  app.get('/api/wiki/users/role', requireAuth, async (req, res) => {
     try {
-      const customRole = memoryDb.prepare('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?').get(req.user.userId);
+      const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [req.user.userId]);
       res.json({
         role: req.user.role === 'owner' ? 'admin' : (customRole?.wiki_role || 'contributor'),
         isOwner: req.user.role === 'owner'
@@ -3910,21 +3856,19 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-  app.put('/api/wiki/users/:userId/role', requireAuth, requireWikiRole('admin'), express.json(), (req, res) => {
+  app.put('/api/wiki/users/:userId/role', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
     try {
       const { wiki_role } = req.body;
       if (!WIKI_ROLES.includes(wiki_role)) return res.status(400).json({error: 'Invalid role'});
       
-      memoryDb.prepare(
-        'INSERT OR REPLACE INTO wiki_user_roles (user_id, wiki_role, granted_by, granted_at) VALUES (?, ?, ?, ?)'
-      ).run(req.params.userId, wiki_role, req.user.userId, Date.now());
+      await memoryRun('INSERT OR REPLACE INTO wiki_user_roles (user_id, wiki_role, granted_by, granted_at) VALUES (?, ?, ?, ?)', [req.params.userId, wiki_role, req.user.userId, Date.now()]);
       res.json({ success: true });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
   // ── Advanced Search ────────────────────────────────────────────────────────
 
-  app.get('/api/wiki/search', (req, res) => {
+  app.get('/api/wiki/search', async (req, res) => {
     try {
       const { q, category, tag, page_type, patch, contributor, pve, beginner } = req.query;
       let sql = `SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, locked, needs_update, patch_version, created_by_name, created_at, updated_at FROM guide_pages WHERE 1=1`;
@@ -3940,7 +3884,7 @@ a:hover{background:#2ea043}
       if (beginner === '1') { sql += ' AND tags LIKE ?'; params.push('%Beginner%'); }
       
       sql += ' ORDER BY updated_at DESC LIMIT 50';
-      const rows = memoryDb.prepare(sql).all(...params);
+      const rows = await memoryAll(sql, params);
       res.json(rows);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
@@ -3949,6 +3893,57 @@ a:hover{background:#2ea043}
 
   const MEDIA_DIR = path.join(__dirname, 'public', 'uploads');
   if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
+  // ── Embedded media (synced to Turso) ─────────────────────────────────────
+  // Files up to MOONSTOMPER_MEDIA_EMBED_MB (default 3 MB) are base64-embedded
+  // into the wiki_media row so the bytes live in the cloud DB and are visible
+  // from every machine + the host bot. Larger files fall back to the legacy
+  // local-disk path (they are too big to live in a DB row).
+  const EMBED_ENABLED = process.env.MOONSTOMPER_MEDIA_EMBED !== 'false';
+  // Hard ceiling of 10 MB: a larger base64 row would exceed Turso HTTP limits
+  // and bloat-replicate to the host bot's embedded replica.
+  const _embedMb = parseFloat(process.env.MOONSTOMPER_MEDIA_EMBED_MB || '3') || 0;
+  const EMBED_LIMIT_BYTES = Math.min(_embedMb * 1024 * 1024, 10 * 1024 * 1024);
+  if (_embedMb > 10) {
+    console.warn(`[Media] MOONSTOMPER_MEDIA_EMBED_MB=${_embedMb} exceeds the 10 MB safety ceiling; clamping to 10 MB.`);
+  }
+  const shouldEmbedMedia = (size) => EMBED_ENABLED && EMBED_LIMIT_BYTES > 0 && size > 0 && size <= EMBED_LIMIT_BYTES;
+
+  // One-time (per process) schema reconciliation for new columns. Runs against
+  // Turso in standalone mode, the local replica otherwise, so an upload never
+  // dies on a missing column before the bot's migration runs.
+  const _schemaCheckedTables = new Set();
+  async function ensureTableColumns(table, desired) {
+    if (_schemaCheckedTables.has(table)) return;
+    try {
+      const cols = await memoryAll(`PRAGMA table_info(${table})`, [], { cacheable: false });
+      const existing = new Set((cols || []).map(c => c.name));
+      for (const [name, type] of Object.entries(desired)) {
+        if (!existing.has(name)) {
+          try { await memoryRun(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`); } catch (_) { /* already exists */ }
+        }
+      }
+      _schemaCheckedTables.add(table);
+    } catch (e) {
+      if (!String(e.message || e).includes('no such table')) {
+        console.error(`[Media] Schema check failed for ${table}:`, e.message);
+      }
+    }
+  }
+  const WIKI_MEDIA_COLUMNS = {
+    storage: "TEXT DEFAULT 'disk'",
+    data: 'TEXT',
+    width: 'INTEGER',
+    height: 'INTEGER',
+    duration_ms: 'INTEGER'
+  };
+  const STICKER_COLUMNS = {
+    storage: "TEXT DEFAULT 'disk'",
+    data: 'TEXT',
+    mime_type: "TEXT DEFAULT 'image/png'",
+    size_bytes: 'INTEGER DEFAULT 0'
+  };
+  const ensureWikiMediaSchema = () => ensureTableColumns('wiki_media', WIKI_MEDIA_COLUMNS);
 
   const uploadStorage = multer.diskStorage({
     destination: function (req, file, cb) {
@@ -3974,11 +3969,48 @@ a:hover{background:#2ea043}
     }
   }).single('file');
 
-  app.post('/api/wiki/media/upload', requireAuth, (req, res) => {
+  app.post('/api/wiki/media/upload', requireAuth, async (req, res) => {
     uploadMiddleware(req, res, async function (err) {
       if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Upload failed' });
       else if (err) return res.status(400).json({ error: 'Upload failed' });
-      
+
+      // Shared persistence: embeds the file bytes into the wiki_media row
+      // (base64) when small enough so media is fully synced across every
+      // machine and the host bot; otherwise keeps the legacy local-disk file.
+      const persistMedia = async ({ id, filename, url, mimeType, buffer, size, diskPath }) => {
+        await ensureWikiMediaSchema();
+        const embed = shouldEmbedMedia(size) && !!buffer;
+        const meta = embed ? await probeMediaMetadata(buffer, mimeType, filename) : {};
+        let retries = 3;
+        while (retries > 0) {
+          try {
+            await memoryRun(`
+              INSERT INTO wiki_media (id, filename, url, mime_type, size_bytes, uploaded_by, alt_text, storage, data, width, height, duration_ms, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)
+            `, [
+              id, filename, url, mimeType, size, req.user?.userId || 'unknown',
+              embed ? 'embedded' : 'disk',
+              embed ? buffer.toString('base64') : null,
+              meta.width ?? null, meta.height ?? null, meta.duration_ms ?? null,
+              Date.now()
+            ]);
+            break;
+          } catch (dbErr) {
+            const isLock = dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied');
+            if (isLock && retries > 1) {
+              retries--;
+              await new Promise(r => setTimeout(r, 1000));
+            } else {
+              if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+              throw dbErr;
+            }
+          }
+        }
+        // Embedded bytes live in Turso — the temp disk file is not needed.
+        if (embed && diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+        return embed ? `/api/wiki/media/${id}/file` : url;
+      };
+
       // Fallback for legacy JSON base64 uploads to not break existing un-refreshed clients during deploy
       if (!req.file && req.body && req.body.data) {
         try {
@@ -3987,36 +4019,13 @@ a:hover{background:#2ea043}
           const allowedExts = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.mp4', '.webm', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.mp3', '.wav', '.zip', '.rar', '.heic', '.heif', '.bmp', '.tiff', '.tif', '.ico', '.avif'];
           if (!allowedExts.includes(ext)) return res.status(400).json({ error: 'File type not allowed: ' + ext });
           const id = crypto.randomBytes(8).toString('hex');
-          const safeFilename = id + ext;
-          const filePath = path.join(MEDIA_DIR, safeFilename);
-          const base64Data = data.replace(/^data:[^;]+;base64,/, '');
-          fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
-          const stat = fs.statSync(filePath);
-          const url = '/uploads/' + safeFilename;
-          
-          let retries = 3;
-          while (retries > 0) {
-            try {
-              memoryDb.prepare(`
-                INSERT INTO wiki_media (id, filename, url, mime_type, size_bytes, uploaded_by, alt_text, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, '', ?)
-              `).run(id, filename, url, mimeType || 'image/png', stat.size, req.user?.userId || 'unknown', Date.now());
-              break;
-            } catch (dbErr) {
-              if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
-                retries--;
-                if (retries === 0) {
-                  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-                  throw dbErr;
-                }
-                await new Promise(r => setTimeout(r, 1000));
-              } else {
-                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-                throw dbErr;
-              }
-            }
-          }
-          return res.json({ success: true, url, id, filename, size: stat.size });
+          const buffer = Buffer.from(data.replace(/^data:[^;]+;base64,/, ''), 'base64');
+          const url = '/uploads/' + id + ext;
+          const diskPath = path.join(MEDIA_DIR, id + ext);
+          // Only touch the disk for files too large to embed in the DB row.
+          if (!shouldEmbedMedia(buffer.length)) fs.writeFileSync(diskPath, buffer);
+          const finalUrl = await persistMedia({ id, filename, url, mimeType: mimeType || 'image/png', buffer, size: buffer.length, diskPath });
+          return res.json({ success: true, url: finalUrl, id, filename, size: buffer.length });
         } catch(e) { return res.status(500).json({ error: 'Operation failed' }); }
       }
 
@@ -4028,33 +4037,20 @@ a:hover{background:#2ea043}
       const url = '/uploads/' + file.filename;
       const mimeType = file.mimetype;
 
-      let retries = 3;
-      while (retries > 0) {
-        try {
-          memoryDb.prepare(`
-            INSERT INTO wiki_media (id, filename, url, mime_type, size_bytes, uploaded_by, alt_text, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, '', ?)
-          `).run(id, filename, url, mimeType || 'application/octet-stream', file.size, req.user?.userId || 'unknown', Date.now());
-          break;
-        } catch (dbErr) {
-          if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
-            retries--;
-            if (retries === 0) {
-              if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
-              return res.status(500).json({ error: 'Operation failed' });
-            }
-            await new Promise(r => setTimeout(r, 1000));
-          } else {
-            if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
-            return res.status(500).json({ error: 'Operation failed' });
-          }
-        }
+      try {
+        // Only read the file into memory when it will be embedded in the DB
+        // row; disk-backed files are already on disk and never need the buffer.
+        const buffer = shouldEmbedMedia(file.size) ? fs.readFileSync(file.path) : null;
+        const finalUrl = await persistMedia({ id, filename, url, mimeType: mimeType || 'application/octet-stream', buffer, size: file.size, diskPath: file.path });
+        res.json({ success: true, url: finalUrl, id, filename, size: file.size });
+      } catch (e) {
+        if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+        res.status(500).json({ error: 'Operation failed' });
       }
-      res.json({ success: true, url, id, filename, size: file.size });
     });
   });
 
-  app.get('/api/wiki/media', requireAuth, (req, res) => {
+  app.get('/api/wiki/media', requireAuth, async (req, res) => {
     try {
       const search = req.query.search || '';
       const page = parseInt(req.query.page) || 0;
@@ -4064,23 +4060,51 @@ a:hover{background:#2ea043}
       if (search) { sql += ' WHERE filename LIKE ? OR alt_text LIKE ?'; params.push('%' + search + '%', '%' + search + '%'); }
       sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
       params.push(limit, page * limit);
-      const rows = memoryDb.prepare(sql).all(...params);
-      const total = memoryDb.prepare('SELECT COUNT(*) as count FROM wiki_media').get().count;
-      res.json({ items: rows, total, page, limit });
+      // Uncached: keeps multi-MB base64 payloads out of the read cache and lets
+      // this route work even before the new columns exist on the cloud DB.
+      const rows = await memoryAll(sql, params, { cacheable: false });
+      const items = rows.map(({ data, ...rest }) => rest); // never ship file bytes in listings
+      const total = (await memoryGet('SELECT COUNT(*) as count FROM wiki_media')).count;
+      res.json({ items, total, page, limit });
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  // Serve embedded (Turso-stored) and legacy disk-backed media files. Public:
+  // wiki pages reference these URLs and are viewable by everyone. IDs are
+  // random hashes so responses are immutable — safe to cache hard.
+  app.get('/api/wiki/media/:id/file', async (req, res) => {
+    try {
+      const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id], { cacheable: false });
+      if (!media) return res.status(404).json({ error: 'Not found' });
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (media.storage === 'embedded' && media.data) {
+        const safeName = String(media.filename || 'file').replace(/["\\\r\n]/g, '');
+        res.setHeader('Content-Type', media.mime_type || 'application/octet-stream');
+        res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+        return res.send(Buffer.from(media.data, 'base64'));
+      }
+      const filePath = path.join(__dirname, 'public', media.url);
+      if (fs.existsSync(filePath)) return res.sendFile(filePath);
+      res.status(404).json({ error: 'File missing' });
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
   });
 
   app.delete('/api/wiki/media/:id', requireAuth, async (req, res) => {
     try {
-      const media = memoryDb.prepare('SELECT * FROM wiki_media WHERE id = ?').get(req.params.id);
+      const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id], { cacheable: false });
       if (!media) return res.status(404).json({ error: 'Not found' });
-      const filePath = path.join(__dirname, 'public', media.url);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      // Embedded bytes live in the DB row — the row delete removes them.
+      if (media.storage !== 'embedded') {
+        const filePath = path.join(__dirname, 'public', media.url);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
       
       let retries = 3;
       while (retries > 0) {
         try {
-          memoryDb.prepare('DELETE FROM wiki_media WHERE id = ?').run(req.params.id);
+          await memoryRun('DELETE FROM wiki_media WHERE id = ?', [req.params.id]);
           break;
         } catch (dbErr) {
           if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
@@ -4097,65 +4121,65 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.get('/api/wiki/relations/:pageId', (req, res) => {
+  app.get('/api/wiki/relations/:pageId', async (req, res) => {
     try {
-      const relations = memoryDb.prepare(`
+      const relations = await memoryAll(`
         SELECT r.*, p1.title as from_title, p2.title as to_title
         FROM wiki_page_relations r
         LEFT JOIN guide_pages p1 ON r.from_page_id = p1.id
         LEFT JOIN guide_pages p2 ON r.to_page_id = p2.id
         WHERE r.from_page_id = ? OR r.to_page_id = ?
-      `).all(req.params.pageId, req.params.pageId);
+      `, [req.params.pageId, req.params.pageId]);
       res.json(relations);
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.post('/api/wiki/relations', requireAuth, (req, res) => {
+  app.post('/api/wiki/relations', requireAuth, async (req, res) => {
     try {
       const { from_page_id, to_page_id, relation_type, metadata } = req.body;
       if (!from_page_id || !to_page_id || !relation_type) {
         return res.status(400).json({ error: 'from_page_id, to_page_id, and relation_type required' });
       }
       const id = `rel_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-      memoryDb.prepare(`
+      await memoryRun(`
         INSERT INTO wiki_page_relations (id, from_page_id, to_page_id, relation_type, metadata, created_at)
         VALUES (?, ?, ?, ?, ?, ?)
-      `).run(id, from_page_id, to_page_id, relation_type, metadata || null, Date.now());
+      `, [id, from_page_id, to_page_id, relation_type, metadata || null, Date.now()]);
       res.json({ id, success: true });
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.delete('/api/wiki/relations/:id', requireAuth, (req, res) => {
+  app.delete('/api/wiki/relations/:id', requireAuth, async (req, res) => {
     try {
-      const result = memoryDb.prepare('DELETE FROM wiki_page_relations WHERE id = ?').run(req.params.id);
+      const result = await memoryRun('DELETE FROM wiki_page_relations WHERE id = ?', [req.params.id]);
       if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
       res.json({ success: true });
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.get('/api/wiki/templates', (req, res) => {
+  app.get('/api/wiki/templates', async (req, res) => {
     try {
-      const templates = memoryDb.prepare('SELECT * FROM wiki_templates ORDER BY name').all();
+      const templates = await memoryAll('SELECT * FROM wiki_templates ORDER BY name');
       res.json(templates);
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.post('/api/wiki/templates', requireAuth, requireWikiRole('admin'), (req, res) => {
+  app.post('/api/wiki/templates', requireAuth, requireWikiRole('admin'), async (req, res) => {
     try {
       const { name, layout } = req.body;
       if (!name || !layout) return res.status(400).json({ error: 'name and layout required' });
       const id = `tpl_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-      memoryDb.prepare(`
+      await memoryRun(`
         INSERT INTO wiki_templates (id, name, layout, created_by, created_at)
         VALUES (?, ?, ?, ?, ?)
-      `).run(id, name, layout, req.user.id, Date.now());
+      `, [id, name, layout, req.user.id, Date.now()]);
       res.json({ id, success: true });
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
   });
 
-  app.get('/api/wiki/templates/:name', (req, res) => {
+  app.get('/api/wiki/templates/:name', async (req, res) => {
     try {
-      const template = memoryDb.prepare('SELECT * FROM wiki_templates WHERE name = ?').get(req.params.name);
+      const template = await memoryGet('SELECT * FROM wiki_templates WHERE name = ?', [req.params.name]);
       if (!template) return res.status(404).json({ error: 'Not found' });
       res.json(template);
     } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
@@ -4169,16 +4193,16 @@ a:hover{background:#2ea043}
 
   // ── Legacy compatibility routes ───────────────────────────────────────────
 
-  app.get('/api/wiki/guides', (req, res) => {
-    const rows = memoryDb.prepare(`
+  app.get('/api/wiki/guides', async (req, res) => {
+    const rows = await memoryAll(`
       SELECT id, slug, title, category, metadata, version, updated_at
       FROM guide_pages ORDER BY sort_order, title
-    `).all();
+    `);
     res.json(rows);
   });
 
-  app.get('/api/wiki/guides/:slug', (req, res) => {
-    const guide = memoryDb.prepare('SELECT * FROM guide_pages WHERE slug = ?').get(req.params.slug);
+  app.get('/api/wiki/guides/:slug', async (req, res) => {
+    const guide = await memoryGet('SELECT * FROM guide_pages WHERE slug = ?', [req.params.slug]);
     if (!guide) return res.status(404).json({error: 'Not found'});
     res.json(guide);
   });
@@ -4213,28 +4237,28 @@ a:hover{background:#2ea043}
               const r = await mClient.execute({ sql: 'SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', args: [userId] });
               return r.rows[0] ? { exists: true, profile: JSON.parse(r.rows[0].profile_data), username: r.rows[0].username } : { exists: false };
             }
-            const row = memoryDb.prepare('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?').get(userId);
+            const row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
             return row ? { exists: true, profile: JSON.parse(row.profile_data), username: row.username } : { exists: false };
           } catch(e) { return { exists: false }; }
         })(),
         // Wiki pages count
         (async () => {
           try {
-            const count = memoryDb.prepare('SELECT COUNT(*) as cnt FROM guide_pages WHERE status = ?').get('published');
+            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_pages WHERE status = ?', ['published']);
             return { count: count?.cnt || 0 };
           } catch(e) { return { count: 0 }; }
         })(),
         // Wiki categories
         (async () => {
           try {
-            return memoryDb.prepare('SELECT * FROM wiki_categories ORDER BY sort_order, name').all();
+            return await memoryAll('SELECT * FROM wiki_categories ORDER BY sort_order, name');
           } catch(e) { return []; }
         })(),
         // Pending wiki edits (for mods)
         (async () => {
           if (role !== 'owner' && role !== 'server_admin') return { count: 0 };
           try {
-            const count = memoryDb.prepare('SELECT COUNT(*) as cnt FROM guide_changes WHERE status = ?').get('pending');
+            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_changes WHERE status = ?', ['pending']);
             return { count: count?.cnt || 0 };
           } catch(e) { return { count: 0 }; }
         })(),
@@ -4244,7 +4268,7 @@ a:hover{background:#2ea043}
           const allGuilds = [...new Set([...(sharedGuilds || []), ...(managedGuilds || [])])];
           if (allGuilds.length === 0) return null;
           try {
-            return memoryDb.prepare('SELECT guild_id, guild_name, member_count FROM guild_approval WHERE guild_id IN (' + allGuilds.map(() => '?').join(',') + ')').all(...allGuilds);
+            return await memoryAll('SELECT guild_id, guild_name, member_count FROM guild_approval WHERE guild_id IN (' + allGuilds.map(() => '?').join(',') + ')', allGuilds);
           } catch(e) { return null; }
         })()
       ]);
@@ -4324,13 +4348,13 @@ a:hover{background:#2ea043}
   // ── Public Event Roster (No auth required — linked from Discord "Check Roster" button) ──
   app.get('/api/events/:eventId/roster', async (req, res) => {
     try {
-      const { getEvent, getParticipants } = await import('../database/eventsDb.js');
-      const { getEventRoles } = await import('../database/eventRolesDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getParticipants } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
 
-      const participants = getParticipants(req.params.eventId);
-      const eventRoles = getEventRoles(req.params.eventId);
+      const participants = await getParticipants(req.params.eventId);
+      const eventRoles = await getEventRoles(req.params.eventId);
 
       // Only expose safe public fields — no form responses, no internal IDs
       const safeParticipants = participants.map(p => ({
@@ -4362,13 +4386,12 @@ a:hover{background:#2ea043}
   // ── Member Events & Registration (Accessible to all members) ─────────────
   app.get('/api/user-events', requireAuth, async (req, res) => {
     try {
-      const { getParticipants, getCustomFields, getFormResponsesForUser } = await import('../database/eventsDb.js');
-      const { getEventRoles } = await import('../database/eventRolesDb.js');
-      const { db } = await import('../database/memoryDb.js');
+      const { getParticipants, getCustomFields, getFormResponsesForUser } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
       const userId = req.user.userId;
 
       // Get all active & published/paused events from memory database across all servers
-      const rows = db.prepare("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted')) ORDER BY start_time ASC, timestamp ASC").all();
+      const rows = await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted')) ORDER BY start_time ASC, timestamp ASC");
 
       const botClient = getClientInstance() || clientInstance;
 
@@ -4383,7 +4406,7 @@ a:hover{background:#2ea043}
 
           if (!name) {
             try {
-              const approvalRow = db.prepare('SELECT guild_name FROM guild_approval WHERE guild_id = ?').get(ev.guild_id);
+              const approvalRow = await memoryGet('SELECT guild_name FROM guild_approval WHERE guild_id = ?', [ev.guild_id]);
               if (approvalRow && approvalRow.guild_name) {
                 name = approvalRow.guild_name;
               }
@@ -4392,7 +4415,7 @@ a:hover{background:#2ea043}
 
           if (!name) {
             try {
-              const confRow = db.prepare('SELECT config_data FROM guild_config WHERE guild_id = ?').get(ev.guild_id);
+              const confRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [ev.guild_id]);
               if (confRow && confRow.config_data) {
                 const parsed = JSON.parse(confRow.config_data);
                 if (parsed.guild_name) name = parsed.guild_name;
@@ -4407,12 +4430,12 @@ a:hover{background:#2ea043}
         }
       }
 
-      const events = rows.map(ev => {
-        const participants = getParticipants(ev.id);
-        const customFields = getCustomFields(ev.id);
-        const eventRoles = getEventRoles(ev.id);
+      const events = rows.map(async ev => {
+        const participants = await getParticipants(ev.id);
+        const customFields = await getCustomFields(ev.id);
+        const eventRoles = await getEventRoles(ev.id);
         const myParticipant = participants.find(p => String(p.user_id) === String(userId)) || null;
-        const myResponses = getFormResponsesForUser(ev.id, userId);
+        const myResponses = await getFormResponsesForUser(ev.id, userId);
 
         const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
         const waitlistCount = participants.filter(p => p.status === 'waitlist').length;
@@ -4447,7 +4470,7 @@ a:hover{background:#2ea043}
         };
       });
 
-      res.json(events);
+      res.json(await Promise.all(events));
     } catch (e) {
       console.error('❌ Error fetching user events:', e);
       res.status(500).json({ error: 'Failed to fetch user events' });
@@ -4458,8 +4481,8 @@ a:hover{background:#2ea043}
     try {
       const { eventId } = req.params;
       const userId = req.user.userId;
-      const { getEvent, getParticipants, upsertParticipant, saveFormResponse } = await import('../database/eventsDb.js');
-      const { getEventRoles } = await import('../database/eventRolesDb.js');
+      const { getEvent, getParticipants, upsertParticipant, saveFormResponse } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       
       const { getProfile } = await import('../database/db.js');
@@ -4477,20 +4500,20 @@ a:hover{background:#2ea043}
 
       const username = ign || req.user.username || req.user.tag || 'Member';
 
-      const event = getEvent(eventId);
+      const event = await getEvent(eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
 
       let finalStatus = status;
       let approvalStatus = event.require_approval ? 'pending' : 'approved';
 
       if (status === 'accepted') {
-        const participants = getParticipants(eventId);
+        const participants = await getParticipants(eventId);
         const acceptedCount = participants.filter(p => String(p.user_id) !== String(userId) && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
 
         let isFull = event.max_participants > 0 && acceptedCount >= event.max_participants;
 
         if (role_selected) {
-          const roles = getEventRoles(eventId);
+          const roles = await getEventRoles(eventId);
           const targetRole = roles.find(r => r.name === role_selected);
           if (targetRole && targetRole.max_slots > 0) {
             const roleCount = participants.filter(p => String(p.user_id) !== String(userId) && p.role_selected === role_selected && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
@@ -4509,7 +4532,7 @@ a:hover{background:#2ea043}
         }
       }
 
-      upsertParticipant({
+      await upsertParticipant({
         event_id: eventId,
         user_id: userId,
         username: username,
@@ -4520,7 +4543,7 @@ a:hover{background:#2ea043}
 
       if (form_responses && typeof form_responses === 'object') {
         for (const [fieldId, val] of Object.entries(form_responses)) {
-          saveFormResponse({
+          await saveFormResponse({
             event_id: eventId,
             user_id: userId,
             field_id: fieldId,
@@ -4545,21 +4568,21 @@ a:hover{background:#2ea043}
 
   app.post('/api/user-events/:eventId/cancel', requireAuth, async (req, res) => {
     try {
-      const { getEvent, removeParticipant, promoteFromWaitlist } = await import('../database/eventsDb.js');
+      const { getEvent, removeParticipant, promoteFromWaitlist } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId } = req.params;
       const userId = req.user.userId;
 
-      const event = getEvent(eventId);
+      const event = await getEvent(eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
 
-      removeParticipant(eventId, userId);
+      await removeParticipant(eventId, userId);
 
       if (event.auto_role_id) {
         handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, false);
       }
 
-      const promoted = promoteFromWaitlist(eventId);
+      const promoted = await promoteFromWaitlist(eventId);
       if (promoted && event.auto_role_id) {
         handleAutoRoleAssignment(event.guild_id, promoted.user_id, event.auto_role_id, true);
       }
@@ -4576,11 +4599,11 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
-      const { getEventsForGuild, getParticipants, getCustomFields } = await import('../database/eventsDb.js');
-      const events = getEventsForGuild(req.params.guildId);
-      const enriched = events.map(ev => {
-        const participants = getParticipants(ev.id);
-        const customFields = getCustomFields(ev.id);
+      const { getEventsForGuild, getParticipants, getCustomFields } = await loadEventsDb();
+      const events = await getEventsForGuild(req.params.guildId);
+      const enriched = events.map(async ev => {
+        const participants = await getParticipants(ev.id);
+        const customFields = await getCustomFields(ev.id);
         const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
         const waitlist = participants.filter(p => p.status === 'waitlist').length;
         const pending = participants.filter(p => (p.approval_status || 'approved') === 'pending').length;
@@ -4592,7 +4615,7 @@ a:hover{background:#2ea043}
           custom_fields_count: customFields.length
         };
       });
-      res.json(enriched);
+      res.json(await Promise.all(enriched));
     } catch (e) {
       res.status(500).json({ error: 'Failed to fetch events' });
     }
@@ -4600,15 +4623,15 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
     try {
-      const { getEvent, getParticipants, getCustomFields, getFormResponses, getTeams } = await import('../database/eventsDb.js');
-      const { getEventRoles } = await import('../database/eventRolesDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getParticipants, getCustomFields, getFormResponses, getTeams } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
-      const participants = getParticipants(req.params.eventId);
-      const customFields = getCustomFields(req.params.eventId);
-      const formResponses = getFormResponses(req.params.eventId);
-      const teams = getTeams(req.params.eventId);
-      const eventRoles = getEventRoles(req.params.eventId);
+      const participants = await getParticipants(req.params.eventId);
+      const customFields = await getCustomFields(req.params.eventId);
+      const formResponses = await getFormResponses(req.params.eventId);
+      const teams = await getTeams(req.params.eventId);
+      const eventRoles = await getEventRoles(req.params.eventId);
 
       res.json({ event, participants, customFields, formResponses, teams, eventRoles });
     } catch (e) {
@@ -4618,8 +4641,8 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/events/series/:seriesId/latest', requireGuildAccess, async (req, res) => {
     try {
-      const { getEventsForGuild } = await import('../database/eventsDb.js');
-      const events = getEventsForGuild(req.params.guildId);
+      const { getEventsForGuild } = await loadEventsDb();
+      const events = await getEventsForGuild(req.params.guildId);
       const seriesEvents = events.filter(e => e.series_id === req.params.seriesId || e.id === req.params.seriesId);
       if (seriesEvents.length === 0) return res.status(404).json({ error: 'Series not found' });
       
@@ -4634,26 +4657,26 @@ a:hover{background:#2ea043}
   // ── Guild Role Library CRUD ────────────────────────────────────────────────
   app.get('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
     try {
-      const { getGuildRoles } = await import('../database/eventRolesDb.js');
-      res.json(getGuildRoles(req.params.guildId));
+      const { getGuildRoles } = await loadEventRolesDb();
+      res.json(await getGuildRoles(req.params.guildId));
     } catch (e) { res.status(500).json({ error: 'Failed to fetch guild roles' }); }
   });
 
   app.post('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
     try {
       if (!req.body?.name || !req.body.name.trim()) return res.status(400).json({ error: 'Role name is required' });
-      const { saveGuildRole } = await import('../database/eventRolesDb.js');
+      const { saveGuildRole } = await loadEventRolesDb();
       const { randomUUID } = await import('crypto');
       const id = randomUUID();
-      saveGuildRole({ id, guild_id: req.params.guildId, name: req.body.name.trim(), emoji: req.body.emoji || null, color: req.body.color || null });
+      await saveGuildRole({ id, guild_id: req.params.guildId, name: req.body.name.trim(), emoji: req.body.emoji || null, color: req.body.color || null });
       res.json({ success: true, id });
     } catch (e) { res.status(500).json({ error: 'Failed to save guild role' }); }
   });
 
   app.delete('/api/guild/:guildId/event-guild-roles/:roleId', requireGuildAccess, async (req, res) => {
     try {
-      const { deleteGuildRole } = await import('../database/eventRolesDb.js');
-      deleteGuildRole(req.params.roleId);
+      const { deleteGuildRole } = await loadEventRolesDb();
+      await deleteGuildRole(req.params.roleId);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ error: 'Failed to delete guild role' }); }
   });
@@ -4661,16 +4684,16 @@ a:hover{background:#2ea043}
   // ── Per-Event Roles CRUD ───────────────────────────────────────────────────
   app.get('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
     try {
-      const { getEventRoles } = await import('../database/eventRolesDb.js');
-      res.json(getEventRoles(req.params.eventId));
+      const { getEventRoles } = await loadEventRolesDb();
+      res.json(await getEventRoles(req.params.eventId));
     } catch (e) { res.status(500).json({ error: 'Failed to fetch event roles' }); }
   });
 
   app.put('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
     try {
-      const { saveEventRolesBatch } = await import('../database/eventRolesDb.js');
+      const { saveEventRolesBatch } = await loadEventRolesDb();
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
-      saveEventRolesBatch(req.params.eventId, req.body.roles || []);
+      await saveEventRolesBatch(req.params.eventId, req.body.roles || []);
       const botClient = getClientInstance() || clientInstance;
       await syncEventDiscordEmbed(botClient, req.params.eventId);
       res.json({ success: true });
@@ -4682,18 +4705,18 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
     try {
-      const { getTournamentJudges } = await import('../database/eventsDb.js');
-      res.json(getTournamentJudges(req.params.eventId));
+      const { getTournamentJudges } = await loadEventsDb();
+      res.json(await getTournamentJudges(req.params.eventId));
     } catch (e) { res.status(500).json({ error: 'Failed to fetch judges' }); }
   });
 
   app.post('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
     try {
-      const { addTournamentJudge } = await import('../database/eventsDb.js');
+      const { addTournamentJudge } = await loadEventsDb();
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const userId = (req.body.userId || '').replace(/[^0-9]/g, '');
       if (!userId) return res.status(400).json({ error: 'Valid User ID required' });
-      addTournamentJudge(req.params.eventId, userId, req.user.userId);
+      await addTournamentJudge(req.params.eventId, userId, req.user.userId);
       const botClient = getClientInstance() || clientInstance;
       await syncEventDiscordEmbed(botClient, req.params.eventId);
       res.json({ success: true });
@@ -4702,9 +4725,9 @@ a:hover{background:#2ea043}
 
   app.delete('/api/guild/:guildId/events/:eventId/judges/:userId', requireGuildAccess, async (req, res) => {
     try {
-      const { removeTournamentJudge } = await import('../database/eventsDb.js');
+      const { removeTournamentJudge } = await loadEventsDb();
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
-      removeTournamentJudge(req.params.eventId, req.params.userId);
+      await removeTournamentJudge(req.params.eventId, req.params.userId);
       const botClient = getClientInstance() || clientInstance;
       await syncEventDiscordEmbed(botClient, req.params.eventId);
       res.json({ success: true });
@@ -4714,7 +4737,7 @@ a:hover{background:#2ea043}
 
   app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
-      const { createEvent, saveCustomFieldsBatch } = await import('../database/eventsDb.js');
+      const { createEvent, saveCustomFieldsBatch } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoChannelCreation } = await import('../services/eventSyncService.js');
       const { randomUUID } = await import('crypto');
       const eventId = randomUUID();
@@ -4764,10 +4787,10 @@ a:hover{background:#2ea043}
         status: 'published'
       };
 
-      createEvent(eventData);
+      await createEvent(eventData);
 
       if (Array.isArray(req.body.custom_fields) && req.body.custom_fields.length > 0) {
-        saveCustomFieldsBatch(eventId, req.body.custom_fields);
+        await saveCustomFieldsBatch(eventId, req.body.custom_fields);
       }
 
       if (eventData.channel_id) {
@@ -4790,7 +4813,7 @@ a:hover{background:#2ea043}
 
   app.put('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
     try {
-      const { updateEvent, saveCustomFieldsBatch, getEvent } = await import('../database/eventsDb.js');
+      const { updateEvent, saveCustomFieldsBatch, getEvent } = await loadEventsDb();
       const { syncEventDiscordEmbed, sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
 
       const parseEventTime = (val) => {
@@ -4835,10 +4858,10 @@ a:hover{background:#2ea043}
         if (et !== null) updates.end_time = et;
       }
 
-      updateEvent(req.params.eventId, updates);
+      await updateEvent(req.params.eventId, updates);
 
       if (Array.isArray(req.body.custom_fields)) {
-        saveCustomFieldsBatch(req.params.eventId, req.body.custom_fields);
+        await saveCustomFieldsBatch(req.params.eventId, req.body.custom_fields);
       }
 
       const botClient = getClientInstance() || clientInstance;
@@ -4854,9 +4877,10 @@ a:hover{background:#2ea043}
   // ── Custom Sticker Management APIs ────────────────────────────────────────
   app.get('/api/stickers', requireAuth, async (req, res) => {
     try {
-      const { db } = await import('../database/memoryDb.js');
-      const stickers = db.prepare('SELECT * FROM custom_stickers ORDER BY created_at DESC').all();
-      res.json(stickers);
+      // Uncached: keeps base64 payloads out of the read cache; also works before
+      // the new columns exist on the cloud DB.
+      const stickers = await memoryAll('SELECT * FROM custom_stickers ORDER BY created_at DESC', [], { cacheable: false });
+      res.json(stickers.map(({ data, ...rest }) => rest));
     } catch (e) {
       res.status(500).json({ error: 'Failed to fetch stickers' });
     }
@@ -4865,7 +4889,6 @@ a:hover{background:#2ea043}
   app.post('/api/stickers/upload', requireAuth, (req, res) => {
     uploadMiddleware(req, res, async function (err) {
       try {
-        const { db } = await import('../database/memoryDb.js');
         const userRole = req.user.role;
         const guildId = req.body.guild_id || 'global';
         const name = req.body.name || 'Sticker';
@@ -4877,32 +4900,74 @@ a:hover{background:#2ea043}
         }
 
         if (!isOwner) {
-          const countRow = db.prepare('SELECT COUNT(*) as count FROM custom_stickers WHERE guild_id = ?').get(guildId);
+          const countRow = await memoryGet('SELECT COUNT(*) as count FROM custom_stickers WHERE guild_id = ?', [guildId]);
           if (countRow && countRow.count >= 10) {
             return res.status(400).json({ error: 'Upload limit reached. Non-owner server admins can upload up to 10 custom stickers per server.' });
           }
         }
 
-        let imageUrl = '';
+        // Resolve the sticker image to a buffer — multer temp file (read only
+        // when embedding) or a legacy JSON base64 payload.
+        let buffer = null;
+        let diskPath = null;
+        let mimeType = 'image/png';
         if (req.file) {
-          imageUrl = `/uploads/${req.file.filename}`;
+          buffer = shouldEmbedMedia(req.file.size) ? fs.readFileSync(req.file.path) : null;
+          diskPath = req.file.path;
+          mimeType = req.file.mimetype || 'image/png';
         } else if (req.body && req.body.data) {
-          const { filename, data } = req.body;
-          const ext = path.extname(filename || 'sticker.png').toLowerCase() || '.png';
-          const safeFilename = `sticker_${crypto.randomBytes(8).toString('hex')}${ext}`;
-          const STICKERS_DIR = path.join(__dirname, 'public', 'uploads');
-          if (!fs.existsSync(STICKERS_DIR)) fs.mkdirSync(STICKERS_DIR, { recursive: true });
-          const filePath = path.join(STICKERS_DIR, safeFilename);
-          const buffer = Buffer.from(data.replace(/^data:image\/\w+;base64,/, ''), 'base64');
-          fs.writeFileSync(filePath, buffer);
-          imageUrl = `/uploads/${safeFilename}`;
+          buffer = Buffer.from(req.body.data.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+          if (!buffer.length) return res.status(400).json({ error: 'No image data provided' });
+          const ext = (req.body.filename || 'sticker.png').split('.').pop().toLowerCase();
+          const extMime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ico: 'image/x-icon' }[ext];
+          mimeType = req.body.mimeType || extMime || 'image/png';
         } else {
           return res.status(400).json({ error: 'No image file provided' });
         }
 
+        const embed = shouldEmbedMedia(buffer ? buffer.length : 0) && !!buffer;
         const stickerId = crypto.randomUUID();
-        db.prepare('INSERT INTO custom_stickers (id, guild_id, uploaded_by, name, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(stickerId, guildId, req.user.userId, name, imageUrl, Date.now());
+        let imageUrl = '';
+
+        // Oversized files from the base64 branch still need a disk home.
+        if (!embed && buffer && !req.file) {
+          const ext = path.extname(req.body.filename || 'sticker.png').toLowerCase() || '.png';
+          diskPath = path.join(MEDIA_DIR, `sticker_${crypto.randomBytes(8).toString('hex')}${ext}`);
+          fs.writeFileSync(diskPath, buffer);
+        }
+        imageUrl = embed
+          ? `/api/stickers/${stickerId}/file`
+          : `/uploads/${req.file ? req.file.filename : path.basename(diskPath)}`;
+
+        await ensureTableColumns('custom_stickers', STICKER_COLUMNS);
+        let retries = 3;
+        while (true) {
+          try {
+            await memoryRun(
+              'INSERT INTO custom_stickers (id, guild_id, uploaded_by, name, image_url, storage, data, mime_type, size_bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [
+                stickerId, guildId, req.user.userId, name, imageUrl,
+                embed ? 'embedded' : 'disk',
+                embed ? buffer.toString('base64') : null,
+                mimeType,
+                buffer ? buffer.length : (req.file ? req.file.size : 0),
+                Date.now()
+              ]
+            );
+            break;
+          } catch (dbErr) {
+            const isLock = dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied');
+            if (isLock && retries > 1) {
+              retries--;
+              await new Promise(r => setTimeout(r, 1000));
+            } else {
+              if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+              throw dbErr;
+            }
+          }
+        }
+        // Embedded bytes live in the row — the temp disk file is not needed.
+        if (embed && diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
 
         res.json({ success: true, sticker: { id: stickerId, guild_id: guildId, name, image_url: imageUrl } });
       } catch (uploadErr) {
@@ -4912,10 +4977,30 @@ a:hover{background:#2ea043}
     });
   });
 
+  // Serve embedded (Turso-stored) and legacy disk-backed sticker files. Public:
+  // sticker icons appear on public rosters/signups; the bot reads its replica.
+  app.get('/api/stickers/:stickerId/file', async (req, res) => {
+    try {
+      const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId], { cacheable: false });
+      if (!sticker) return res.status(404).json({ error: 'Not found' });
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (sticker.storage === 'embedded' && sticker.data) {
+        const safeName = String(sticker.name || 'sticker').replace(/["\\\r\n]/g, '');
+        res.setHeader('Content-Type', sticker.mime_type || 'image/png');
+        res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+        return res.send(Buffer.from(sticker.data, 'base64'));
+      }
+      const filePath = path.join(__dirname, 'public', sticker.image_url);
+      if (fs.existsSync(filePath)) return res.sendFile(filePath);
+      res.status(404).json({ error: 'File missing' });
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
   app.delete('/api/stickers/:stickerId', requireAuth, async (req, res) => {
     try {
-      const { db } = await import('../database/memoryDb.js');
-      const sticker = db.prepare('SELECT * FROM custom_stickers WHERE id = ?').get(req.params.stickerId);
+      const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId], { cacheable: false });
       if (!sticker) return res.status(404).json({ error: 'Sticker not found' });
 
       const isOwner = req.user.role === 'owner';
@@ -4925,7 +5010,13 @@ a:hover{background:#2ea043}
         return res.status(403).json({ error: 'Permission denied: Only the uploader or the Bot Owner can delete this sticker.' });
       }
 
-      db.prepare('DELETE FROM custom_stickers WHERE id = ?').run(req.params.stickerId);
+      // Embedded bytes live in the DB row — the row delete removes them.
+      if (sticker.storage !== 'embedded') {
+        const filePath = path.join(__dirname, 'public', sticker.image_url);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
+
+      await memoryRun('DELETE FROM custom_stickers WHERE id = ?', [req.params.stickerId]);
       res.json({ success: true });
     } catch (e) {
       res.status(500).json({ error: 'Failed to delete sticker' });
@@ -4934,8 +5025,8 @@ a:hover{background:#2ea043}
 
   app.delete('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
     try {
-      const { deleteEvent, updateEvent, getEvent } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { deleteEvent, updateEvent, getEvent } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (event && event.channel_id && event.message_id) {
         const botClient = getClientInstance() || clientInstance;
         if (botClient && !botClient.isDummy) {
@@ -4950,10 +5041,10 @@ a:hover{background:#2ea043}
       }
 
       if (req.query.permanent === 'true') {
-        deleteEvent(req.params.eventId);
+        await deleteEvent(req.params.eventId);
       } else {
         // Soft delete / archive to Event History as cancelled
-        updateEvent(req.params.eventId, { status: 'cancelled' });
+        await updateEvent(req.params.eventId, { status: 'cancelled' });
       }
       res.json({ success: true });
     } catch (e) {
@@ -4966,19 +5057,19 @@ a:hover{background:#2ea043}
       if (!req.body?.approval_status && !req.body?.status) {
         return res.status(400).json({ error: 'approval_status or status required' });
       }
-      const { getEvent, updateParticipantApproval, upsertParticipant } = await import('../database/eventsDb.js');
+      const { getEvent, updateParticipantApproval, upsertParticipant } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId, userId } = req.params;
 
-      const event = getEvent(eventId);
+      const event = await getEvent(eventId);
       if (!event) {
         return res.status(404).json({ error: 'Event not found' });
       }
 
       if (req.body.approval_status) {
-        updateParticipantApproval(eventId, userId, req.body.approval_status, req.body.check_in_time || null);
+        await updateParticipantApproval(eventId, userId, req.body.approval_status, req.body.check_in_time || null);
       } else if (req.body.status) {
-        upsertParticipant({
+        await upsertParticipant({
           event_id: eventId,
           user_id: userId,
           username: req.body.username || 'User',
@@ -5004,13 +5095,13 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/events/:eventId/export', requireGuildAccess, async (req, res) => {
     try {
-      const { getEvent, getParticipants, getCustomFields, getFormResponses } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getParticipants, getCustomFields, getFormResponses } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).send('Event not found');
 
-      const participants = getParticipants(req.params.eventId);
-      const customFields = getCustomFields(req.params.eventId);
-      const responses = getFormResponses(req.params.eventId);
+      const participants = await getParticipants(req.params.eventId);
+      const customFields = await getCustomFields(req.params.eventId);
+      const responses = await getFormResponses(req.params.eventId);
 
       const fieldMap = {};
       for (const r of responses) {
@@ -5067,8 +5158,8 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/event-templates', requireGuildAccess, async (req, res) => {
     try {
-      const { getTemplates } = await import('../database/eventsDb.js');
-      const templates = getTemplates(req.params.guildId);
+      const { getTemplates } = await loadEventsDb();
+      const templates = await getTemplates(req.params.guildId);
       res.json(templates);
     } catch (e) {
       res.status(500).json({ error: 'Failed to fetch templates' });
@@ -5077,7 +5168,7 @@ a:hover{background:#2ea043}
 
   app.post('/api/guild/:guildId/event-templates', requireGuildAccess, async (req, res) => {
     try {
-      const { saveTemplate } = await import('../database/eventsDb.js');
+      const { saveTemplate } = await loadEventsDb();
       const { randomUUID } = await import('crypto');
       const templateData = {
         id: req.body.id || randomUUID(),
@@ -5087,7 +5178,7 @@ a:hover{background:#2ea043}
         layout_config: req.body.layout_config || {},
         created_by: req.user.userId
       };
-      saveTemplate(templateData);
+      await saveTemplate(templateData);
       res.json({ success: true, id: templateData.id });
     } catch (e) {
       res.status(500).json({ error: 'Failed to save template' });
@@ -5096,10 +5187,10 @@ a:hover{background:#2ea043}
 
   app.put('/api/guild/:guildId/event-templates/:templateId', requireGuildAccess, async (req, res) => {
     try {
-      const { getTemplate, saveTemplate } = await import('../database/eventsDb.js');
-      const existing = getTemplate(req.params.templateId);
+      const { getTemplate, saveTemplate } = await loadEventsDb();
+      const existing = await getTemplate(req.params.templateId);
       if (!existing) return res.status(404).json({ error: 'Template not found' });
-      saveTemplate({
+      await saveTemplate({
         id: req.params.templateId,
         guild_id: req.params.guildId,
         name: req.body.name || existing.name,
@@ -5115,8 +5206,7 @@ a:hover{background:#2ea043}
 
   app.delete('/api/guild/:guildId/event-templates/:templateId', requireGuildAccess, async (req, res) => {
     try {
-      const { db } = await import('../database/memoryDb.js');
-      db.prepare(`DELETE FROM event_templates WHERE id = ? AND guild_id = ?`).run(req.params.templateId, req.params.guildId);
+      await memoryRun(`DELETE FROM event_templates WHERE id = ? AND guild_id = ?`, [req.params.templateId, req.params.guildId]);
       res.json({ success: true });
     } catch (e) {
       res.status(500).json({ error: 'Failed to delete template' });
@@ -5183,11 +5273,11 @@ a:hover{background:#2ea043}
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     try {
-      const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches, getDiscordUsersMap } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getParticipants, getTournamentJudges, getTournamentMatches, getDiscordUsersMap } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const matches = getTournamentMatches(req.params.eventId);
+      const matches = await getTournamentMatches(req.params.eventId);
 
       // Compute lightweight ETag based on event & match timestamps
       const maxMatchTs = matches.reduce((max, m) => Math.max(max, m.updated_at || m.created_at || 0), 0);
@@ -5198,8 +5288,8 @@ a:hover{background:#2ea043}
         return res.status(304).end();
       }
 
-      const participants = getParticipants(req.params.eventId);
-      const judges = getTournamentJudges(req.params.eventId);
+      const participants = await getParticipants(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
 
       const userId = req.user ? req.user.userId : null;
       const canManage = checkCanManageEvent(req.user, event, judges);
@@ -5218,7 +5308,7 @@ a:hover{background:#2ea043}
       ].filter(Boolean));
 
       // Single bulk DB query — replaces N getProfile() calls
-      const discordUsersMap = getDiscordUsersMap([...rawUserIds]);
+      const discordUsersMap = await getDiscordUsersMap([...rawUserIds]);
 
       // Helper: resolve a user ID to label from the cached Map
       function resolveUserId(uid) {
@@ -5303,8 +5393,8 @@ a:hover{background:#2ea043}
 
       const isOwner = Boolean(userId && (String(userId) === String(OWNER_ID) || String(userId) === String(process.env.BOT_OWNER_ID || '533451328014385182') || (req.user && req.user.role === 'owner')));
 
-      const { getRoleAuditLogs } = await import('../database/eventsDb.js');
-      const auditLogs = getRoleAuditLogs(req.params.eventId);
+      const { getRoleAuditLogs } = await loadEventsDb();
+      const auditLogs = await getRoleAuditLogs(req.params.eventId);
 
       res.json({
         canManage,
@@ -5339,18 +5429,18 @@ a:hover{background:#2ea043}
 
   app.post('/api/tournament/:eventId/3v3/confirm-roles', optionalAuth, async (req, res) => {
     try {
-      const { getEvent, getTournamentJudges, getParticipants, upsertParticipant, logRoleChange, getRoleAuditLogs } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges, getParticipants, upsertParticipant, logRoleChange, getRoleAuditLogs } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized to manage roles.' });
       }
 
       const updates = req.body?.participants || [];
       const changedBy = req.user ? (req.user.username || req.user.id) : 'Host/Admin';
-      const existing = getParticipants(req.params.eventId);
+      const existing = await getParticipants(req.params.eventId);
 
       for (const p of updates) {
         if (!p.user_id) continue;
@@ -5359,10 +5449,10 @@ a:hover{background:#2ea043}
         const newHealer = p.is_healer ? 1 : 0;
 
         if (origHealer !== newHealer) {
-          logRoleChange(req.params.eventId, p.user_id, origHealer ? 'Healer' : 'Non-Healer', newHealer ? 'Healer' : 'Non-Healer', changedBy);
+          await logRoleChange(req.params.eventId, p.user_id, origHealer ? 'Healer' : 'Non-Healer', newHealer ? 'Healer' : 'Non-Healer', changedBy);
         }
 
-        upsertParticipant({
+        await upsertParticipant({
           event_id: req.params.eventId,
           user_id: p.user_id,
           username: p.username || (currentP ? currentP.username : 'User'),
@@ -5373,7 +5463,7 @@ a:hover{background:#2ea043}
         });
       }
 
-      res.json({ success: true, audit_logs: getRoleAuditLogs(req.params.eventId) });
+      res.json({ success: true, audit_logs: await getRoleAuditLogs(req.params.eventId) });
     } catch (err) {
       console.error('Error confirming 3v3 roles:', err);
       res.status(500).json({ error: 'Failed to confirm 3v3 roles' });
@@ -5382,17 +5472,17 @@ a:hover{background:#2ea043}
 
   app.post('/api/tournament/:eventId/3v3/generate-teams', optionalAuth, async (req, res) => {
     try {
-      const { getEvent, getTournamentJudges, getParticipants, clearTournamentMatches, createTournamentMatch } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges, getParticipants, clearTournamentMatches, createTournamentMatch } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized to generate 3v3 teams.' });
       }
 
       const { generateBalanced3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
-      const participants = getParticipants(req.params.eventId);
+      const participants = await getParticipants(req.params.eventId);
       const teamResult = generateBalanced3v3Teams(participants);
 
       const force = Boolean(req.body?.force);
@@ -5407,7 +5497,7 @@ a:hover{background:#2ea043}
       }
 
       // Lock teams and initialize Round 1 matches
-      clearTournamentMatches(req.params.eventId);
+      await clearTournamentMatches(req.params.eventId);
       const BYE = 'BYE§BYE§BYE (Auto-Advance)';
       let matchNum = 1;
       const teamEntities = teamResult.teams.map(t => t.compound_id);
@@ -5416,7 +5506,7 @@ a:hover{background:#2ea043}
         const t1 = teamEntities[i];
         const t2 = teamEntities[i + 1] || null;
         if (!t2) {
-          createTournamentMatch({
+          await createTournamentMatch({
             id: `match_${req.params.eventId}_1_${matchNum}`,
             event_id: req.params.eventId,
             match_number: matchNum,
@@ -5427,7 +5517,7 @@ a:hover{background:#2ea043}
             declared_by: 'System (BYE)'
           });
         } else {
-          createTournamentMatch({
+          await createTournamentMatch({
             id: `match_${req.params.eventId}_1_${matchNum}`,
             event_id: req.params.eventId,
             match_number: matchNum,
@@ -5456,11 +5546,11 @@ a:hover{background:#2ea043}
 
   app.post('/api/tournament/:eventId/generate-matches', optionalAuth, async (req, res) => {
     try {
-      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can manage matches.' });
       }
@@ -5482,17 +5572,17 @@ a:hover{background:#2ea043}
       const { matchId, winnerId, skipCooldown } = req.body || {};
       if (!matchId || !winnerId) return res.status(400).json({ error: 'matchId and winnerId required' });
 
-      const { getEvent, getTournamentJudges, getTournamentMatches } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges, getTournamentMatches } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can declare match winners.' });
       }
 
       // Check for active match cooldown timer unless skipCooldown is set
-      const matches = getTournamentMatches(req.params.eventId);
+      const matches = await getTournamentMatches(req.params.eventId);
       const matchObj = matches.find(m => m.id === matchId);
       if (matchObj && matchObj.cooldown_until && matchObj.cooldown_until > Date.now() && !skipCooldown) {
         const remMs = matchObj.cooldown_until - Date.now();
@@ -5526,16 +5616,16 @@ a:hover{background:#2ea043}
       const { matchId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
 
-      const { getEvent, getTournamentJudges, updateMatchCooldown } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges, updateMatchCooldown } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can skip cooldowns.' });
       }
 
-      updateMatchCooldown(matchId, 0);
+      await updateMatchCooldown(matchId, 0);
 
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
@@ -5553,11 +5643,11 @@ a:hover{background:#2ea043}
       const { matchId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
 
-      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can cancel matches.' });
       }
@@ -5576,11 +5666,11 @@ a:hover{background:#2ea043}
 
   app.post('/api/tournament/:eventId/end', optionalAuth, async (req, res) => {
     try {
-      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can end the tournament.' });
       }
@@ -5599,11 +5689,11 @@ a:hover{background:#2ea043}
   app.post('/api/tournament/:eventId/restart', optionalAuth, async (req, res) => {
     try {
       const { targetRound = 'all' } = req.body || {};
-      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can restart tournament rounds.' });
       }
@@ -5624,11 +5714,11 @@ a:hover{background:#2ea043}
       const { matchId, newWinnerId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
 
-      const { getEvent, getTournamentJudges } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can re-open or change match winners.' });
       }
@@ -5651,17 +5741,17 @@ a:hover{background:#2ea043}
       const cleanUserId = String(targetUserId || '').replace(/[^0-9]/g, '');
       if (!cleanUserId) return res.status(400).json({ error: 'Valid User ID required' });
 
-      const { getEvent, getTournamentJudges, addTournamentJudge } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges, addTournamentJudge } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can assign judges.' });
       }
 
       const userId = req.user ? req.user.userId : null;
-      addTournamentJudge(req.params.eventId, cleanUserId, userId || 'Host/Admin');
+      await addTournamentJudge(req.params.eventId, cleanUserId, userId || 'Host/Admin');
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
       syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
@@ -5675,16 +5765,16 @@ a:hover{background:#2ea043}
   app.delete('/api/tournament/:eventId/judges/:judgeUserId', optionalAuth, async (req, res) => {
     try {
       const { judgeUserId } = req.params;
-      const { getEvent, getTournamentJudges, removeTournamentJudge } = await import('../database/eventsDb.js');
-      const event = getEvent(req.params.eventId);
+      const { getEvent, getTournamentJudges, removeTournamentJudge } = await loadEventsDb();
+      const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
-      const judges = getTournamentJudges(req.params.eventId);
+      const judges = await getTournamentJudges(req.params.eventId);
       if (!checkCanManageEvent(req.user, event, judges)) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can remove judges.' });
       }
 
-      removeTournamentJudge(req.params.eventId, judgeUserId);
+      await removeTournamentJudge(req.params.eventId, judgeUserId);
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
       syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
@@ -5747,7 +5837,6 @@ a:hover{background:#2ea043}
       const isOwner = userId && (req.user.role === 'owner' || String(userId) === String(process.env.OWNER_ID));
       if (!isOwner) return res.status(403).json({ error: '❌ Bot Owner access required' });
 
-      const { db } = await import('../database/memoryDb.js');
       const { getDbMode, getMonthlyWriteCount } = await import('../database/turso.js');
 
       const tables = ['events', 'event_participants', 'tournament_matches', 'tournament_judges', 'discord_users', 'profiles'];
@@ -5755,7 +5844,7 @@ a:hover{background:#2ea043}
 
       for (const t of tables) {
         try {
-          const row = db.prepare(`SELECT COUNT(*) as cnt FROM ${t}`).get();
+          const row = await memoryGet(`SELECT COUNT(*) as cnt FROM ${t}`);
           counts[t] = row ? row.cnt : 0;
         } catch (e) {
           counts[t] = `Error: ${e.message}`;

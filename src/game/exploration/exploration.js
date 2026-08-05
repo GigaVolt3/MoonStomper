@@ -1,6 +1,5 @@
-import { getPlayer, updatePlayer, addPlayerSkill, createItem } from '../database/db.js';
-import { generateEnemy, runCombat, calculatePlayerStats } from '../combat/combat.js';
-import { generateLoot } from '../inventory/loot.js';
+import { getPlayer, updatePlayer } from '../database/db.js';
+import { generateEnemy } from '../combat/combat.js';
 
 export const REGIONS = {
   'Qinghe': { name: 'Qinghe Forest', baseLevel: 1, staminaCost: 10 },

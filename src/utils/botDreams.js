@@ -7,7 +7,6 @@ import { waitForDb } from './dbLock.js';
 
 import { 
   callGroqAPIWithChain, 
-  PRIMARY_MODEL, 
   TEXT_MODEL_CHAIN,
   estimateTokens, 
   cleanResponse 

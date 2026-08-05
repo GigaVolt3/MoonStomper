@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
 import { 
   getStoryNode, 
@@ -129,7 +127,7 @@ async function callGroqAPI(messages, responseFormat = null, retries = 2) {
       const data = await response.json();
       return data.choices[0].message.content;
     } catch (e) {
-      clearTimeout(timeoutId);
+      // fetchWithTimeout manages its own request timeout; nothing to clear here.
       lastError = e;
       attempt++;
       if (attempt <= retries) {

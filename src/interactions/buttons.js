@@ -1,6 +1,6 @@
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, StringSelectMenuBuilder, UserSelectMenuBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle  } = _discordPkg;
-import { getProfile, saveProfile, getGuildConfig, hasProfile, buildVacationHistoryEntry, markDmSent, clearVacationStatus } from '../database/db.js';
+import { getProfile, saveProfile, getGuildConfig, hasProfile, markDmSent, clearVacationStatus } from '../database/db.js';
 import { getHelpEmbed } from '../commands/help.js';
 import { WEAPONS_LIST, INNER_WAYS_DB, SECTS_LIST } from '../utils/innerWays.js';
 import { parseVacationDuration, VACATION_DURATIONS } from '../utils/vacationScheduler.js';

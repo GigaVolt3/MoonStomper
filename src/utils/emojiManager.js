@@ -39,6 +39,7 @@ export function isImageEmoji(emoji) {
     emoji.startsWith('http://') ||
     emoji.startsWith('https://') ||
     emoji.startsWith('/uploads/') ||
+    emoji.startsWith('/api/stickers/') ||
     emoji.startsWith('data:image/')
   );
 }
@@ -84,6 +85,22 @@ async function resolveImageToBuffer(imageValue) {
     const filename = imageValue.slice('/uploads/'.length);
     const filePath = path.join(UPLOADS_DIR, filename);
     return fs.promises.readFile(filePath);
+  }
+
+  if (imageValue.startsWith('/api/stickers/')) {
+    // Embedded sticker — the bytes live in the custom_stickers row, which the
+    // bot reads from its own local replica (never a network call). If the row
+    // isn't embedded or is missing, throw so the caller gracefully omits the
+    // emoji rather than failing the whole message.
+    const match = imageValue.match(/^\/api\/stickers\/([^/]+)\/file$/);
+    const stickerId = match ? match[1] : null;
+    if (!stickerId) throw new Error('Invalid embedded sticker URL');
+    const { db } = await import('../database/memoryDb.js');
+    const row = db.prepare('SELECT storage, data FROM custom_stickers WHERE id = ?').get(stickerId);
+    if (!row || row.storage !== 'embedded' || !row.data) {
+      throw new Error('Embedded sticker data not found');
+    }
+    return Buffer.from(row.data, 'base64');
   }
 
   // Remote URL — use native fetch (Node 18+)

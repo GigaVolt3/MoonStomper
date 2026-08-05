@@ -33,7 +33,12 @@ function applyPragmas(rawDb) {
 
 let dbOptions = { timeout: 5000 };
 
-if (getDbMode() === 'turso' && process.env.TURSO_GAME_DATABASE_URL && process.env.TURSO_GAME_AUTH_TOKEN) {
+// Standalone web mode: the dashboard process is a pure HTTP consumer of Turso
+// and must NOT hold an embedded replica (two replicas syncing one primary is
+// the WalConflict source). Open a plain local file; game data flows over HTTP.
+if (process.env.IS_WEB === 'true' && process.env.MOONSTOMPER_STANDALONE_TURSO === 'true') {
+  console.log('[SQLite] Web process in Standalone Turso Mode — opening plain local game.db (no replica, no sync).');
+} else if (getDbMode() === 'turso' && process.env.TURSO_GAME_DATABASE_URL && process.env.TURSO_GAME_AUTH_TOKEN) {
   console.log('[Turso] Initializing game database with Embedded Replica.');
   dbOptions = {
     syncUrl: process.env.TURSO_GAME_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://'),
@@ -196,6 +201,12 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
     try {
       if (db) db.sync();
       else if (rawDb) rawDb.sync();
+      // Healthy sync — reset the WalConflict streak so transient conflicts
+      // don't accumulate across periods of normal operation.
+      if (walConflictStreak > 0) {
+        walConflictStreak = 0;
+        console.log('[GameDb] Sync healthy again — WalConflict streak reset.');
+      }
     } catch (e) {
       if (isTransientNetworkError(e)) {
         const now = Date.now();
@@ -203,7 +214,25 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
           console.warn('[Turso] Game DB sync temporarily offline (network/DNS error). Will retry automatically on next interval.');
           lastTransientWarnTime = now;
         }
-      } else if (e.message && (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists'))) {
+      } else if (e.message && e.message.includes('WalConflict') && !isHardCorruptionError(e.message) && e.code !== 'SQLITE_CORRUPT' && e.Code !== 'SQLITE_CORRUPT') {
+        // Transient concurrent-writer conflict — recover in place and keep the
+        // process alive. Only escalate to purge+restart after a persistent streak.
+        walConflictStreak++;
+        console.warn(`[Turso] WalConflict during sync (${e.message}). Recovery attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}...`);
+        if (attemptWalConflictRecovery()) {
+          console.log('✅ [Turso] Game DB sync recovered after WalConflict (no restart).');
+          walConflictStreak = 0;
+        } else if (walConflictStreak >= WAL_CONFLICT_MAX_STREAK) {
+          console.error('CRITICAL DB SYNC CORRUPTION DETECTED (persistent WalConflict). PURGING LOCAL GAME REPLICA...');
+          try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
+          if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
+          if (fs.existsSync(DB_PATH + '-wal')) fs.unlinkSync(DB_PATH + '-wal');
+          if (fs.existsSync(DB_PATH + '-shm')) fs.unlinkSync(DB_PATH + '-shm');
+          if (fs.existsSync(DB_PATH + '-info')) fs.unlinkSync(DB_PATH + '-info');
+          console.log('Local game replica deleted. Forcing restart to re-sync from cloud...');
+          process.exit(1);
+        }
+      } else if (e.message && (e.message.includes('SQLITE_CORRUPT') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists'))) {
         console.error('CRITICAL DB SYNC CORRUPTION DETECTED. PURGING LOCAL GAME REPLICA...');
         try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
         if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
@@ -267,15 +296,35 @@ function handleRuntimeDbError(e) {
     return;
   }
   const msg = e.message || '';
-  const isCorruptError = 
-    e.code === 'SQLITE_CORRUPT' || 
-    e.Code === 'SQLITE_CORRUPT' || 
-    msg.includes('disk image is malformed') ||
-    msg.includes('InvalidLocalState') ||
-    msg.includes('WalConflict') ||
-    msg.includes('malformed database schema');
+  const isWalConflict = msg.includes('WalConflict');
+  const isHardCorrupt = e.code === 'SQLITE_CORRUPT' || e.Code === 'SQLITE_CORRUPT' || isHardCorruptionError(msg);
 
-  if (isCorruptError) {
+  // WalConflict is transient (concurrent replica writers / stale WAL base).
+  // Recover in place via WAL checkpoint + cloud resync instead of treating it
+  // as fatal corruption. Escalate to purge+restart only after a persistent streak.
+  if (isWalConflict && !isHardCorrupt) {
+    walConflictStreak++;
+    console.warn(`[Turso] WalConflict during runtime (${msg}). Recovery attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}...`);
+    if (attemptWalConflictRecovery()) {
+      console.log('✅ [Turso] Game DB replica recovered after WalConflict (no restart).');
+      walConflictStreak = 0;
+      return;
+    }
+    if (walConflictStreak >= WAL_CONFLICT_MAX_STREAK) {
+      console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (persistent WalConflict after ${WAL_CONFLICT_MAX_STREAK} attempts). PURGING LOCAL GAME REPLICA...`);
+      try { if (db) db.close(); else if (rawDb) rawDb.close(); } catch(err){}
+      if (fs.existsSync(DB_PATH)) fs.unlinkSync(DB_PATH);
+      if (fs.existsSync(DB_PATH + '-wal')) fs.unlinkSync(DB_PATH + '-wal');
+      if (fs.existsSync(DB_PATH + '-shm')) fs.unlinkSync(DB_PATH + '-shm');
+      if (fs.existsSync(DB_PATH + '-info')) fs.unlinkSync(DB_PATH + '-info');
+      console.log('Local game replica deleted. Forcing restart to re-sync from cloud...');
+      process.exit(1);
+    }
+    // Non-fatal — the next query/sync interval will retry recovery.
+    return;
+  }
+
+  if (isHardCorrupt) {
     if (dbOptions && dbOptions.syncUrl) {
       console.warn(`[Turso] DB error encountered (${msg}). Attempting emergency replica resync before purging...`);
       try {
@@ -339,7 +388,52 @@ function createStmtProxy(stmt) {
 
 db = createDbProxy(rawDb);
 
+// Register the active handle with turso.js so the mode-aware helpers
+// (gameGet/gameAll/gameRun) can fall back to the local replica in
+// non-standalone mode.
+try { registerGameDb(db); } catch (_) {}
 
+// ── WalConflict resilience ───────────────────────────────────────────────────
+// WalConflict is thrown when the local replica's WAL frame sequence diverges
+// from the remote primary — typically because another embedded replica (e.g.
+// the host bot) wrote the same primary concurrently, or the local WAL base is
+// stale after a crash. It is TRANSIENT, not corruption: the fix is to resync
+// from the cloud. Only escalate to purge+restart after a persistent streak of
+// consecutive failures.
+let walConflictStreak = 0;
+const WAL_CONFLICT_MAX_STREAK = 3;
+
+function isHardCorruptionError(msg) {
+  return (
+    msg.includes('disk image is malformed') ||
+    msg.includes('database disk image is malformed') ||
+    msg.includes('InvalidLocalState') ||
+    msg.includes('malformed database schema') ||
+    msg.includes('SQLITE_CORRUPT')
+  );
+}
+
+// Try to recover from a WalConflict in place. Prefer a plain sync first (it
+// pushes un-synced local frames to the cloud); only if that still conflicts,
+// checkpoint/truncate the local WAL (dropping the conflicting frames — the cloud
+// remains the source of truth) and resync. Returns true on success.
+function attemptWalConflictRecovery() {
+  if (!dbOptions || !dbOptions.syncUrl) return false;
+  try {
+    (rawDb || db).sync();
+    return true;
+  } catch (firstErr) {
+    console.warn(`[Turso] WalConflict recovery: plain resync failed (${firstErr.message}); falling back to WAL checkpoint + resync...`);
+  }
+  try { (rawDb || db).pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
+  try {
+    (rawDb || db).sync();
+    return true;
+  } catch (secondErr) {
+    console.warn(`[Turso] WalConflict recovery: checkpoint + resync also failed (${secondErr.message}).`);
+    return false;
+  }
+}
 
 export function initializeGameSchemas() {
   // Drop old player_story table if it hasn't been reworked to use branching schemas

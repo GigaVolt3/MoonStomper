@@ -778,7 +778,7 @@ async function openEventEditorModal(guildId, eventId) {
       const row = el('div');
       row.style.cssText = 'display:grid; grid-template-columns:auto 1fr 1fr auto; gap:10px; align-items:center; background:rgba(255,255,255,0.04); padding:10px 12px; border-radius:8px;';
       
-      const iconDisplayHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+      const iconDisplayHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escapeHtml(r.emoji)}" alt="Sticker" style="width:24px; height:24px; border-radius:4px; object-fit:cover;" />`
         : `<span style="font-size:1.3rem;">${escapeHtml(r.emoji || '🎭')}</span>`;
 
@@ -1282,7 +1282,7 @@ async function openTemplateEditorModal(guildId, tpl) {
       const row = el('div');
       row.style.cssText = 'display:grid;grid-template-columns:44px 1fr 110px 70px 36px;gap:8px;align-items:center;background:rgba(255,255,255,0.04);padding:10px 12px;border-radius:8px;';
 
-      const roleIconBtnHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('data:'))
+      const roleIconBtnHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escapeHtml(r.emoji)}" alt="Icon" style="width:24px; height:24px; border-radius:4px; object-fit:cover;" />`
         : `<span style="font-size:1.2rem;">${escapeHtml(r.emoji || '🎭')}</span>`;
 

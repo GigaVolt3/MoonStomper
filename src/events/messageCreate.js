@@ -14,7 +14,6 @@ import {
   markGuildKeyPromptSent 
 } from '../database/db.js';
 import { 
-  removePendingConversation, 
   addPendingConversation, 
   getAllPendingConversations,
   getContributorKeys,

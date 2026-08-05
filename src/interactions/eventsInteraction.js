@@ -1,17 +1,17 @@
 import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, StringSelectMenuBuilder, MessageFlags } = _discordPkg;
 import {
-  getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate, getTemplate,
+  getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate,
   getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist,
-  addTournamentJudge, removeTournamentJudge, getTournamentJudges, isTournamentJudge,
-  createTournamentMatch, getTournamentMatches, updateMatchWinner, clearTournamentMatches
+  addTournamentJudge, isTournamentJudge,
+  getTournamentMatches, updateMatchWinner
 } from '../database/eventsDb.js';
 import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import {
   buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
   handleAutoRoleAssignment, handleAutoChannelCreation,
-  generateInitialTournamentMatches, setAndAdvanceMatchWinner
+  generateInitialTournamentMatches
 } from '../services/eventSyncService.js';
 import { updateOriginalProfileMessage } from './selects.js';
 

@@ -13,7 +13,6 @@ import {
   getAPIKeysPool, 
   callGroqAPIWithChain, 
   TEXT_MODEL_CHAIN, 
-  cleanResponse, 
   estimateTokens 
 } from './groqChat.js';
 

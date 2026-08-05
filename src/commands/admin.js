@@ -1,6 +1,6 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, UserSelectMenuBuilder, ButtonBuilder, ButtonStyle  } = _discordPkg;
-import { getVacationProfiles, saveProfile, getGuildConfig, saveGuildConfig, getProfile, markDmSent, clearVacationStatus } from '../database/db.js';
+import { getVacationProfiles, saveProfile, getGuildConfig, saveGuildConfig, getProfile, clearVacationStatus } from '../database/db.js';
 import { syncActiveMemberThreads } from '../utils/activeMemberSync.js';
 
 export const data = new SlashCommandBuilder()
