@@ -47,7 +47,13 @@ const DB_PATH = path.join(__dirname, 'memory.db');
 // Initialize database connection
 let dbOptions = { timeout: 5000 };
 
-if (getDbMode() === 'turso' && process.env.TURSO_MEMORY_DATABASE_URL && process.env.TURSO_MEMORY_AUTH_TOKEN) {
+// Standalone web mode: the dashboard process is a pure HTTP consumer of Turso
+// and must NOT hold an embedded replica (two replicas syncing one primary is
+// the WalConflict source). Open a plain local file for schema/flag storage;
+// all real data access goes through the HTTP helpers in turso.js.
+if (process.env.IS_WEB === 'true' && process.env.MOONSTOMPER_STANDALONE_TURSO === 'true') {
+  console.log('[SQLite] Web process in Standalone Turso Mode — opening plain local memory.db (no replica, no sync).');
+} else if (getDbMode() === 'turso' && process.env.TURSO_MEMORY_DATABASE_URL && process.env.TURSO_MEMORY_AUTH_TOKEN) {
   console.log('[Turso] Initializing memory database with Embedded Replica.');
   dbOptions = {
     syncUrl: process.env.TURSO_MEMORY_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://'),
@@ -65,12 +71,20 @@ try {
 } catch (e) {
   const isLocalStateError = e.message.includes('local state is incorrect') || e.message.includes('InvalidLocalState') || (e.message.includes('db file exists') && e.message.includes('metadata file does not'));
   if (isLocalStateError) {
-    console.warn('[SQLite] Stale local replica detected or embedded sync conflict. Retrying with local SQLite mode...');
+    // Stale replica from a previous crash (e.g. missing -info metadata): delete
+    // the local files and reopen as a FRESH embedded replica so boot re-syncs
+    // from the cloud — instead of silently degrading to a disconnected
+    // local-only DB that never receives host data.
+    console.warn('[SQLite] Stale local replica detected. Deleting local replica files and reopening as a fresh embedded replica...');
+    try { fs.unlinkSync(DB_PATH); } catch (_) {}
+    try { fs.unlinkSync(DB_PATH + '-wal'); } catch (_) {}
+    try { fs.unlinkSync(DB_PATH + '-shm'); } catch (_) {}
+    try { fs.unlinkSync(DB_PATH + '-info'); } catch (_) {}
     try {
-      rawDb = new Database(DB_PATH, { timeout: 5000 });
+      rawDb = new Database(DB_PATH, dbOptions);
+      console.log('✅ [SQLite] Fresh embedded replica opened after stale-state recovery.');
     } catch (e2) {
-      console.warn('[SQLite] Local-only retry failed. Clearing stale metadata files and retrying...');
-      try { fs.unlinkSync(DB_PATH + '-info'); } catch (_) {}
+      console.warn('[SQLite] Fresh replica retry failed. Falling back to local SQLite mode...', e2.message);
       try {
         rawDb = new Database(DB_PATH, { timeout: 5000 });
       } catch (e3) {
@@ -283,16 +297,42 @@ function handleRuntimeDbError(e) {
     return;
   }
 
-  // Actual corruption errors — move replica and restart
-  const isCorruptError =
-    e.code === 'SQLITE_CORRUPT' ||
-    e.Code === 'SQLITE_CORRUPT' ||
-    msg.includes('disk image is malformed') ||
-    msg.includes('InvalidLocalState') ||
-    msg.includes('WalConflict') ||
-    msg.includes('malformed database schema');
+  const isWalConflict = msg.includes('WalConflict');
+  const isHardCorrupt = e.code === 'SQLITE_CORRUPT' || e.Code === 'SQLITE_CORRUPT' || isHardCorruptionError(msg);
 
-  if (isCorruptError) {
+  // WalConflict is transient (concurrent replica writers / stale WAL base).
+  // Recover in place via WAL checkpoint + cloud resync instead of treating it
+  // as fatal corruption. Escalate to move+restart only after a persistent streak.
+  if (isWalConflict && !isHardCorrupt) {
+    walConflictStreak++;
+    console.warn(`[Turso] WalConflict during runtime (${msg}). Recovery attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}...`);
+    if (attemptWalConflictRecovery()) {
+      console.log('✅ [Turso] Memory DB replica recovered after WalConflict (no restart).');
+      walConflictStreak = 0;
+      return;
+    }
+    if (walConflictStreak >= WAL_CONFLICT_MAX_STREAK) {
+      console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (persistent WalConflict after ${WAL_CONFLICT_MAX_STREAK} attempts). MOVING LOCAL MEMORY REPLICA...`);
+      try { rawDb.close(); } catch (err) {}
+      function safeMove(src, dest) {
+        if (!fs.existsSync(src)) return;
+        try { fs.renameSync(src, dest); return; } catch (e) {}
+        try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch (_) {}
+      }
+      const ts = Date.now();
+      safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
+      safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
+      safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
+      safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
+      console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
+      fatalDbExit(1);
+    }
+    // Non-fatal — the next query/sync interval will retry recovery.
+    return;
+  }
+
+  // Actual corruption errors — move replica and restart
+  if (isHardCorrupt) {
     if (dbOptions && dbOptions.syncUrl) {
       console.warn(`[Turso] DB error encountered (${msg}). Attempting emergency replica resync before purging...`);
       try {
@@ -362,6 +402,53 @@ function createStmtProxy(stmt) {
 
 export let db = createDbProxy(rawDb);
 
+// Register the active handle with turso.js so the mode-aware helpers
+// (memoryGet/memoryAll/memoryRun) can fall back to the local replica in
+// non-standalone mode.
+try { registerMemoryDb(db); } catch (_) {}
+
+// ── WalConflict resilience ───────────────────────────────────────────────────
+// WalConflict is thrown when the local replica's WAL frame sequence diverges
+// from the remote primary — typically because another embedded replica (e.g.
+// the host bot) wrote the same primary concurrently, or the local WAL base is
+// stale after a crash. It is TRANSIENT, not corruption: the fix is to resync
+// from the cloud. Only escalate to move-replica + restart after a persistent
+// streak of consecutive failures.
+let walConflictStreak = 0;
+const WAL_CONFLICT_MAX_STREAK = 3;
+
+function isHardCorruptionError(msg) {
+  return (
+    msg.includes('disk image is malformed') ||
+    msg.includes('database disk image is malformed') ||
+    msg.includes('InvalidLocalState') ||
+    msg.includes('malformed database schema') ||
+    msg.includes('SQLITE_CORRUPT')
+  );
+}
+
+// Try to recover from a WalConflict in place. Prefer a plain sync first (it
+// pushes un-synced local frames to the cloud); only if that still conflicts,
+// checkpoint/truncate the local WAL (dropping the conflicting frames — the cloud
+// remains the source of truth) and resync. Returns true on success.
+function attemptWalConflictRecovery() {
+  if (!dbOptions || !dbOptions.syncUrl) return false;
+  try {
+    (rawDb || db).sync();
+    return true;
+  } catch (firstErr) {
+    console.warn(`[Turso] WalConflict recovery: plain resync failed (${firstErr.message}); falling back to WAL checkpoint + resync...`);
+  }
+  try { (rawDb || db).pragma('wal_checkpoint(TRUNCATE)'); } catch (_) {}
+  try {
+    (rawDb || db).sync();
+    return true;
+  } catch (secondErr) {
+    console.warn(`[Turso] WalConflict recovery: checkpoint + resync also failed (${secondErr.message}).`);
+    return false;
+  }
+}
+
 let lastMemorySyncTime = 0;
 let lastMemorySyncStatus = 'never';
 let lastMemorySyncError = null;
@@ -423,6 +510,12 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
       const writes = getMonthlyWriteCount();
       if (writes < 9999000) {
         db.sync();
+        // Healthy sync — reset the WalConflict streak so transient conflicts
+        // don't accumulate across periods of normal operation.
+        if (walConflictStreak > 0) {
+          walConflictStreak = 0;
+          console.log('[MemoryDb] Sync healthy again — WalConflict streak reset.');
+        }
       } else {
         console.warn(`[MemoryDb] Skipping sync, write limit reached (${writes}/10M)`);
       }
@@ -432,15 +525,43 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
         if (now - lastMemoryTransientWarnTime > 5 * 60 * 1000) {
           console.warn('[Turso] Memory DB sync temporarily offline (network/DNS error). Will retry automatically on next interval.');
           lastMemoryTransientWarnTime = now;
+        }      } else if (e.message && e.message.includes('WalConflict') && !isHardCorruptionError(e.message) && e.code !== 'SQLITE_CORRUPT' && e.Code !== 'SQLITE_CORRUPT') {
+        // Transient concurrent-writer conflict — recover in place and keep the
+        // process alive. Only escalate to move+restart after a persistent streak.
+        walConflictStreak++;
+        console.warn(`[Turso] WalConflict during sync (${e.message}). Recovery attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}...`);
+        if (attemptWalConflictRecovery()) {
+          console.log('✅ [Turso] Memory DB sync recovered after WalConflict (no restart).');
+          walConflictStreak = 0;
+        } else if (walConflictStreak >= WAL_CONFLICT_MAX_STREAK) {
+          console.error('CRITICAL DB SYNC CORRUPTION DETECTED (persistent WalConflict). MOVING LOCAL MEMORY REPLICA...');
+          try { db.close(); } catch(err){}
+          function safeMove(src, dest) {
+            if (!fs.existsSync(src)) return;
+            for (var attempt = 0; attempt < 5; attempt++) {
+              try { fs.renameSync(src, dest); return; } catch (e) {
+                if (attempt < 4) { try { asyncSleep(1000); } catch(_){}
+                }
+              }
+            }
+            try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch(_){}
+          }
+          const ts = Date.now();
+          safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
+          safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
+          safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
+          safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
+          console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
+          fatalDbExit(1);
         }
-      } else if (e.message && (e.message.includes('WalConflict') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists'))) {
+      } else if (e.message && (e.message.includes('SQLITE_CORRUPT') || e.code === 'SQLITE_CORRUPT' || e.message.includes('malformed database schema') || e.message.includes('LibsqlError') || e.message.includes('InvalidLocalState') || e.message.includes('db file exists'))) {
         console.error('CRITICAL DB SYNC CORRUPTION DETECTED. MOVING LOCAL MEMORY REPLICA...');
         try { db.close(); } catch(err){}
         function safeMove(src, dest) {
           if (!fs.existsSync(src)) return;
           for (var attempt = 0; attempt < 5; attempt++) {
             try { fs.renameSync(src, dest); return; } catch (e) {
-        if (attempt < 4) { try { asyncSleep(1000); } catch(_){}
+              if (attempt < 4) { try { asyncSleep(1000); } catch(_){}
               }
             }
           }

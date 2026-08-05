@@ -3,6 +3,10 @@ import jwt from 'jsonwebtoken';
 export function createAuthMiddleware(deps) {
   const { JWT_SECRET, memoryDb, discordAuthCache, getClientInstance } = deps;
 
+  // In standalone Turso mode the web process holds no local replica, so wiki
+  // role checks must read from the cloud over HTTP via the mode-aware helper.
+  const { memoryGet } = deps.tursoHelpers || {};
+
   /** Helper to extract JWT token from cookies or Authorization header */
   function getToken(req) {
     const authHeader = req.headers.authorization;
@@ -155,9 +159,11 @@ export function createAuthMiddleware(deps) {
 
         if (decoded.role === 'owner') return next();
 
-        const customRole = memoryDb.prepare(
-          'SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY CASE wiki_role WHEN ? THEN 0 ELSE 1 END'
-        ).get(decoded.userId);
+        const customRole = memoryGet
+          ? await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY CASE wiki_role WHEN ? THEN 0 ELSE 1 END', [decoded.userId])
+          : memoryDb.prepare(
+            'SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY CASE wiki_role WHEN ? THEN 0 ELSE 1 END'
+          ).get(decoded.userId);
 
         const ROLE_HIERARCHY = { viewer: 0, contributor: 1, trusted_editor: 2, moderator: 3, admin: 4 };
         const userWikiRole = customRole?.wiki_role || 'contributor';
