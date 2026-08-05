@@ -98,7 +98,8 @@ export async function createEvent(eventData) {
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
         { name: 'series_id', type: 'TEXT' },
         { name: 'max_lives', type: 'INTEGER DEFAULT 1' },
-        { name: 'event_started_sent', type: 'INTEGER DEFAULT 0' }
+        { name: 'event_started_sent', type: 'INTEGER DEFAULT 0' },
+        { name: 'bracket_seed', type: 'TEXT' }
       ];
       for (const c of colsToEnsure) {
         try { await memoryRun(`ALTER TABLE events ADD COLUMN ${c.name} ${c.type}`); } catch (_) {}
@@ -143,6 +144,7 @@ export async function updateEvent(eventId, updates) {
         { name: 'series_id', type: 'TEXT' },
         { name: 'max_lives', type: 'INTEGER DEFAULT 1' },
         { name: 'event_started_sent', type: 'INTEGER DEFAULT 0' },
+        { name: 'bracket_seed', type: 'TEXT' },
         { name: 'updated_at', type: 'INTEGER' }
       ];
       for (const c of colsToEnsure) {
@@ -240,6 +242,55 @@ export async function getRecentParticipantsForEvent(eventId, days = 14) {
 
 export async function removeParticipant(eventId, userId) {
   await memoryRun('DELETE FROM event_participants WHERE id = ?', [`${eventId}_${userId}`]);
+}
+
+const ensureRoundClaimTable = async () => {
+  try {
+    await memoryRun(`
+      CREATE TABLE IF NOT EXISTS tournament_round_claims (
+        event_id TEXT NOT NULL,
+        round INTEGER NOT NULL,
+        claimed_by TEXT,
+        claimed_at INTEGER NOT NULL,
+        PRIMARY KEY (event_id, round)
+      )
+    `);
+  } catch (_) {}
+};
+
+/**
+ * Atomically claims the right to generate `round` for an event. See the
+ * better-sqlite3 twin in eventsDb.js — the PRIMARY KEY collision *is* the
+ * mutual exclusion, which is what makes this work across the bot/dashboard
+ * process split where an in-process lock cannot.
+ *
+ * @returns {Promise<boolean>} true if this caller owns generation of that round
+ */
+export async function claimRoundAdvance(eventId, round, claimedBy = null) {
+  await ensureRoundClaimTable();
+  try {
+    await memoryRun(
+      `INSERT INTO tournament_round_claims (event_id, round, claimed_by, claimed_at) VALUES (?, ?, ?, ?)`,
+      [String(eventId), parseInt(round, 10), claimedBy ? String(claimedBy) : null, Date.now()]
+    );
+    return true;
+  } catch (err) {
+    if (err.message && (err.message.includes('UNIQUE') || err.message.includes('PRIMARY KEY'))) {
+      return false;
+    }
+    console.error('❌ [eventsDbHttp] Round claim failed, proceeding unguarded:', err.message);
+    return true;
+  }
+}
+
+export async function releaseRoundClaims(eventId, fromRound = 0) {
+  await ensureRoundClaimTable();
+  try {
+    await memoryRun('DELETE FROM tournament_round_claims WHERE event_id = ? AND round >= ?',
+      [String(eventId), parseInt(fromRound, 10) || 0]);
+  } catch (err) {
+    console.error('❌ [eventsDbHttp] Failed to release round claims:', err.message);
+  }
 }
 
 export async function updateParticipantApproval(eventId, userId, approvalStatus, checkInTime = null) {

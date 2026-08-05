@@ -1,10 +1,12 @@
 import _discordPkg from 'discord.js';
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType } = _discordPkg;
-import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, clearPlacementMatches, resetMatchWinner, updateParticipantPlacement, updateParticipantStatus } from '../database/eventsDb.js';
+import { getEvent, updateEvent, getParticipants, getTemplate, getCustomFields, createTournamentMatch, getTournamentMatches, updateMatchWinner, cancelTournamentMatch, clearTournamentMatches, clearTournamentMatchesFromRound, clearPlacementMatches, resetMatchWinner, updateParticipantPlacement, updateParticipantStatus, claimRoundAdvance, releaseRoundClaims } from '../database/eventsDb.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
 import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
 import { getProfile } from '../database/db.js';
+import { accumulateEntries, rankEntries } from './tournamentRanking.js';
+import { seededShuffle, hashSeed } from '../utils/shuffle.js';
 
 /**
  * Resolves a participant's In-Game Name (IGN) from their profile if available.
@@ -21,12 +23,39 @@ function getParticipantDisplayName(p) {
 }
 
 /**
+ * Builds the canonical compound player key: "userId§discordName§IGN".
+ * IGN comes from the profile's game_username, falling back to the stored
+ * username. Every entity key in a bracket — solo or team member — is built
+ * here, so the user id is always recoverable from a key.
+ */
+function makeParticipantKey(participant) {
+  let ign = '';
+  try {
+    ign = (getProfile(participant.user_id)?.game_username || '').trim();
+  } catch (_) {}
+  if (!ign) ign = participant.username || `User ${participant.user_id}`;
+  const discordName = participant.username || `User ${participant.user_id}`;
+  return `${participant.user_id}§${discordName}§${ign}`;
+}
+
+/**
  * Formats compound player keys ("userId§discordName§ign") or raw IDs into clean Discord mentions.
  */
 function formatPlayerKey(pKey, useMention = true) {
   if (!pKey) return 'N/A';
   if (String(pKey).includes('BYE')) return 'BYE (Auto-Advance)';
-  
+
+  // Team entities are member keys joined with "|" — render each member so a
+  // 3v3 row shows three mentions instead of one unresolvable blob.
+  if (String(pKey).includes('|')) {
+    return String(pKey)
+      .split('|')
+      .map(part => part.trim())
+      .filter(Boolean)
+      .map(part => formatPlayerKey(part, useMention))
+      .join(useMention ? ' ' : ' + ');
+  }
+
   if (String(pKey).includes('§')) {
     const parts = String(pKey).split('§');
     const userId = parts[0];
@@ -1250,18 +1279,20 @@ export async function generateInitialTournamentMatches(client, eventId, options 
     console.log(`[Tournament] ${tentativePlayers.length} tentative competitor(s) auto-marked as absent (bracket locked).`);
   }
 
-  // Build compound player key: "userId§discordName§IGN"
-  // IGN comes from profile game_username, fallback to stored username
-  const { getProfile } = await import('../database/db.js');
-  function makePlayerKey(participant) {
-    const profile = getProfile(participant.user_id);
-    const ign = (profile?.game_username || '').trim() || participant.username;
-    const discordName = participant.username || `User ${participant.user_id}`;
-    return `${participant.user_id}§${discordName}§${ign}`;
+  // Compound player key: "userId§discordName§IGN" (see makeParticipantKey).
+  const makePlayerKey = makeParticipantKey;
+
+  // Bracket seed: makes round 1 (and every later draw) reproducible so a
+  // disputed bracket can be regenerated and audited. Persisted on first use;
+  // a host-supplied seed via options.seed wins over the stored one.
+  const bracketSeed = String(options.seed || event.bracket_seed || `${eventId}:${Date.now()}`);
+  if (bracketSeed !== event.bracket_seed) {
+    updateEvent(eventId, { bracket_seed: bracketSeed });
   }
 
   clearTournamentMatches(eventId);
-  const shuffled = [...accepted].sort(() => 0.5 - Math.random());
+  releaseRoundClaims(eventId, 0);
+  const shuffled = seededShuffle(accepted, `${bracketSeed}:round1`);
   const format = event.tournament_format || '1v1';
   let matchNum = 1;
 
@@ -1378,16 +1409,26 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     return { success: true };
   }
 
-  // Deduplication guard
+  // Deduplication guard. The in-memory check below is a fast path only — the
+  // claim is what actually serializes, because the bot and the dashboard are
+  // separate processes and can both read "round N+1 does not exist" before
+  // either writes it.
   const nextRoundCheck = currentRound + 1;
   const existingNextRound = allMatches.filter(m => (m.round || 1) === nextRoundCheck);
-  if (existingNextRound.length > 0) {
+  if (existingNextRound.length > 0 || !claimRoundAdvance(eventId, nextRoundCheck, declaredByUserId)) {
     setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
     console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (dedup skip, event=${eventId})`);
     return { success: true };
   }
 
-  advanceTournamentRoundCore(eventId, currentRound, winnerId);
+  try {
+    advanceTournamentRoundCore(eventId, currentRound, winnerId);
+  } catch (err) {
+    // Release the claim so the round is not permanently unadvanceable after a
+    // transient failure.
+    releaseRoundClaims(eventId, nextRoundCheck);
+    throw err;
+  }
 
   setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
   console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (next round generated, event=${eventId})`);
@@ -1424,12 +1465,17 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
 
   const nextRoundCheck = currentRound + 1;
   const existingNextRound = allMatches.filter(m => (m.round || 1) === nextRoundCheck);
-  if (existingNextRound.length > 0) {
+  if (existingNextRound.length > 0 || !claimRoundAdvance(eventId, nextRoundCheck, declaredBy)) {
     syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     return { success: true };
   }
 
-  advanceTournamentRoundCore(eventId, currentRound, null);
+  try {
+    advanceTournamentRoundCore(eventId, currentRound, null);
+  } catch (err) {
+    releaseRoundClaims(eventId, nextRoundCheck);
+    throw err;
+  }
 
   syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
   return { success: true };
@@ -1460,8 +1506,33 @@ function placementKey(pos) {
 }
 
 function writeParticipantPlacement(eventId, playerKey, position) {
-  const userId = extractUserIdFromKey(playerKey);
-  if (userId) updateParticipantPlacement(eventId, userId, position);
+  // A team entity carries every member, each of whom shares the team's place.
+  const members = String(playerKey || '').split('|').filter(Boolean);
+  for (const member of members) {
+    const userId = extractUserIdFromKey(member);
+    if (userId) updateParticipantPlacement(eventId, userId, position);
+  }
+}
+
+/**
+ * Writes final_placement for every ranked competitor when an event completes,
+ * so standings are SQL-queryable per tournament instead of living only inside
+ * podium_json. Podium names win where they disagree with the computed order —
+ * a host editing the podium is the authority on the top three.
+ */
+function persistFinalStandings(eventId, allMatches, podium = {}) {
+  try {
+    const standings = computeStandings(allMatches, podium);
+    let rank = 0;
+    for (const entry of standings) {
+      rank += 1;
+      writeParticipantPlacement(eventId, entry.key, rank);
+    }
+    console.log(`[Tournament] Persisted final standings for event ${eventId}: ${standings.length} competitor(s).`);
+  } catch (err) {
+    // Standings are a reporting concern; never block event completion on them.
+    console.error(`❌ [Tournament] Failed to persist final standings for ${eventId}:`, err.message);
+  }
 }
 
 /**
@@ -1469,32 +1540,37 @@ function writeParticipantPlacement(eventId, playerKey, position) {
  * Placement matches are ignored entirely — they resolve deadlocks and never
  * influence bracket-derived ranking.
  */
-function computeEliminatedRanking(allMatches, eliminatedPlayers, stats) {
-  return eliminatedPlayers.map(p => {
-    const pMatches = allMatches.filter(m => m.status === 'completed' && m.is_placement_match !== 1 && (m.player_ids || []).includes(p));
-    const finalLossMatch = pMatches
-      .filter(m => m.winner_id !== p)
-      .sort((a, b) => (b.round || b.match_number || 0) - (a.round || a.match_number || 0))[0];
-    const furthestRound = Math.max(...pMatches.map(m => m.round || 1), 0);
-    const h2h = {};
-    for (const m of pMatches) {
-      const opp = (m.player_ids || []).find(id => id !== p && !String(id).includes('BYE'));
-      if (opp) h2h[opp] = (m.winner_id === p) ? 1 : -1;
+function computeEliminatedRanking(allMatches, eliminatedPlayers, podium = {}) {
+  return computeStandings(allMatches, podium)
+    .filter(e => eliminatedPlayers.includes(e.key))
+    .map(e => ({
+      // `player` / `matchNum` are kept so existing callers (podium selection,
+      // the deadlock detector) read unchanged.
+      player: e.key,
+      wins: e.wins,
+      losses: e.losses,
+      furthestRound: e.furthestRound,
+      h2h: e.h2h,
+      sos: e.sos,
+      matchNum: e.lastLossMatchNum
+    }));
+}
+
+/**
+ * Full standings for an event, strongest-first, via the shared ranking chain.
+ * Player keys are the compound keys stored in tournament_matches, so callers
+ * can feed the result straight back into podium/placement writes.
+ */
+function computeStandings(allMatches, podium = {}) {
+  const entries = accumulateEntries(
+    allMatches,
+    (rawKey) => {
+      const key = String(rawKey || '');
+      if (!key) return null;
+      return { key, label: formatPlayerKey(key, false) };
     }
-    return {
-      player: p,
-      wins: stats[p] ? stats[p].wins : 0,
-      furthestRound,
-      h2h,
-      matchNum: finalLossMatch ? (finalLossMatch.match_number || 0) : 0
-    };
-  }).sort((a, b) => {
-    if (a.h2h[b.player] === 1) return -1;
-    if (a.h2h[b.player] === -1) return 1;
-    if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    return b.matchNum - a.matchNum;
-  });
+  );
+  return rankEntries(Object.values(entries), { podium });
 }
 
 /**
@@ -1513,24 +1589,10 @@ function resolvePlacementMatch(eventId, match, winnerId) {
   let winner = winnerId;
   let loser = players.find(p => p !== winnerId);
   if (!winner || !players.includes(String(winner))) {
-    const stats = {};
-    for (const m of allMatches) {
-      if (m.is_placement_match === 1) continue;
-      if (m.status !== 'completed' && m.status !== 'cancelled') continue;
-      const isByeMatch = (m.player_ids || []).some(p => String(p).includes('BYE'));
-      const pPlayers = (m.player_ids || []).filter(p => p && !String(p).includes('BYE'));
-      for (const p of pPlayers) {
-        if (!stats[p]) stats[p] = { losses: 0, wins: 0 };
-        if (isByeMatch) continue;
-        if (m.status === 'completed') {
-          if (p === m.winner_id) stats[p].wins += 1;
-          else stats[p].losses += 1;
-        } else if (m.status === 'cancelled') {
-          stats[p].losses += 1;
-        }
-      }
-    }
-    const ranked = computeEliminatedRanking(allMatches, players, stats);
+    // No-contest: fall back to the deterministic tiebreaker chain. The podium
+    // is deliberately not passed — these two are tied *below* the podium, and
+    // feeding it in would just re-apply the ordering we are trying to break.
+    const ranked = computeEliminatedRanking(allMatches, players);
     winner = ranked[0] ? ranked[0].player : players[0];
     loser = ranked[1] ? ranked[1].player : players[1];
   }
@@ -1559,11 +1621,26 @@ function resolvePlacementMatch(eventId, match, winnerId) {
 /**
  * Core helper for advancing tournament rounds smartly.
  */
+function newEntityStats() {
+  // `rests` / `lastRestRound` must exist here: pairBucket() reads and
+  // increments them, and on an undefined field the comparisons silently
+  // no-op while `+= 1` writes NaN — which disables rest rotation entirely.
+  return {
+    losses: 0, byes: 0, lastByeRound: 0, matchesPlayed: 0,
+    opponents: new Set(), wins: 0, rests: 0, lastRestRound: 0
+  };
+}
+
 export function advanceTournamentRoundCore(eventId, currentRound, winnerId = null) {
   const allMatches = getTournamentMatches(eventId);
   const event = getEvent(eventId);
   const maxLives = event && event.max_lives ? parseInt(event.max_lives, 10) : 1;
   const BYE = 'BYE§BYE§BYE (Auto-Advance)';
+  // Every draw in this function derives from the seed stored on the event, so a
+  // replay of the same bracket produces the same rounds. Falling back to the
+  // event id (rather than a random value) keeps pre-seed events deterministic
+  // too — they just share one seed for their whole life.
+  const bracketSeed = String((event && event.bracket_seed) || eventId);
 
   const stats = {};
   const allPlayerSet = new Set();
@@ -1581,9 +1658,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     const isByeMatch = (m.player_ids || []).some(p => String(p).includes('BYE'));
 
     for (const p of players) {
-      if (!stats[p]) {
-        stats[p] = { losses: 0, byes: 0, lastByeRound: 0, matchesPlayed: 0, opponents: new Set(), wins: 0 };
-      }
+      if (!stats[p]) stats[p] = newEntityStats();
 
       if (isByeMatch) {
         stats[p].byes += 1;
@@ -1597,15 +1672,59 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
           stats[p].losses += 1;
         }
 
-        const opp = players.find(x => x !== p);
-        if (opp) stats[p].opponents.add(opp);
+        // Every other competitor in the match counts as faced — in a 3-way FFA
+        // recording only the first would leave one pairing eligible for an
+        // unpenalised rematch.
+        for (const opp of players) {
+          if (opp !== p) stats[p].opponents.add(opp);
+        }
       }
     }
   }
 
   for (const p of allPlayerSet) {
-    if (!stats[p]) stats[p] = { losses: 0, byes: 0, lastByeRound: 0, matchesPlayed: 0, opponents: new Set(), wins: 0 };
+    if (!stats[p]) stats[p] = newEntityStats();
   }
+
+  // Rest bookkeeping is reconstructed from the match rows rather than carried
+  // in memory, so it survives restarts and the bot/dashboard split. An entity
+  // "rested" in round R if it was already in the bracket by then but appears in
+  // no contested match of that round — this covers both an entity shifted off
+  // an odd-sized pool (which produces no row at all) and one handed a BYE.
+  const roundsSeen = [...new Set(
+    allMatches.filter(m => m.is_placement_match !== 1).map(m => m.round || 1)
+  )].sort((a, b) => a - b);
+  const contestedByRound = new Map();
+  const firstRoundOf = new Map();
+  for (const m of allMatches) {
+    if (m.is_placement_match === 1) continue;
+    const round = m.round || 1;
+    const real = (m.player_ids || []).filter(p => p && !String(p).includes('BYE'));
+    const isBye = (m.player_ids || []).some(p => String(p).includes('BYE'));
+    if (!contestedByRound.has(round)) contestedByRound.set(round, new Set());
+    for (const p of real) {
+      if (!firstRoundOf.has(p) || firstRoundOf.get(p) > round) firstRoundOf.set(p, round);
+      if (!isBye) contestedByRound.get(round).add(p);
+    }
+  }
+  for (const p of allPlayerSet) {
+    for (const round of roundsSeen) {
+      if (round < (firstRoundOf.get(p) ?? Infinity)) continue;
+      if (contestedByRound.get(round)?.has(p)) continue;
+      stats[p].rests += 1;
+      stats[p].lastRestRound = Math.max(stats[p].lastRestRound, round);
+    }
+  }
+
+  // Healer flags come from the participant rows, keyed by the user id embedded
+  // in each compound player key, so 3v3 composition matching reads real roles
+  // instead of guessing from the display name.
+  const healerByUserId = new Map();
+  try {
+    for (const part of getParticipants(eventId) || []) {
+      healerByUserId.set(String(part.user_id), part.is_healer === 1);
+    }
+  } catch (_) {}
 
   const activePlayers = [...allPlayerSet].filter(p => stats[p].losses < maxLives);
 
@@ -1613,6 +1732,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     const champion = winnerId || 'N/A';
     const podium = { '1st': champion, '2nd': 'N/A', '3rd': 'N/A' };
     updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
+    persistFinalStandings(eventId, allMatches, podium);
     return { completed: true, champion };
   }
 
@@ -1626,7 +1746,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
       : 'N/A';
 
     const eliminated = [...allPlayerSet].filter(p => p !== champion && p !== runnerUp && stats[p].losses >= maxLives);
-    const eliminatedStats = computeEliminatedRanking(allMatches, eliminated, stats);
+    const eliminatedStats = computeEliminatedRanking(allMatches, eliminated);
 
     // Placement Phase — created ONLY when the final standings contain a
     // deadlock that the tiebreaker chain cannot settle (same furthest round,
@@ -1641,7 +1761,12 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     for (let i = 0; i < eliminatedStats.length - 1; i++) {
       const a = eliminatedStats[i];
       const b = eliminatedStats[i + 1];
+      // A deadlock means the whole tiebreaker chain came up empty, so every
+      // step it can settle must be equal — not just round and wins, or we'd
+      // schedule a decider for a pair the chain had already separated.
       if (a.furthestRound !== b.furthestRound || a.wins !== b.wins) continue;
+      if (a.losses !== b.losses) continue;
+      if (Math.abs((a.sos || 0) - (b.sos || 0)) > 1e-9) continue;
       if (a.h2h[b.player] !== undefined) continue;
       const pairKey = [a.player, b.player].sort().join('§');
       if (resolvedPairs.has(pairKey)) continue;
@@ -1683,6 +1808,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     const thirdPlace = eliminatedStats[0] ? eliminatedStats[0].player : 'N/A';
     const podium = { '1st': champion, '2nd': runnerUp, '3rd': thirdPlace };
     updateEvent(eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
+    persistFinalStandings(eventId, allMatches, podium);
     return { completed: true, champion };
   }
 
@@ -1768,14 +1894,19 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     matchNum++;
   }
 
-  // Healer composition helper: counts healers in compound team entity ("P1|P2|P3") or player string
+  // Healer composition helper: counts healers in a compound team entity
+  // ("P1|P2|P3") or a single player string. Roles come from the participant
+  // rows via the user id embedded in each member key; the name-substring check
+  // survives only as a fallback for legacy keys that carry no id.
   function getEntityHealerCount(entityStr) {
-    const parts = String(entityStr).split('|');
     let count = 0;
-    for (const part of parts) {
-      const p = part.trim();
-      const pObj = Object.values(stats).find(s => s.player === p) || {};
-      if (pObj.is_healer === 1 || String(p).toLowerCase().includes('healer')) {
+    for (const part of String(entityStr).split('|')) {
+      const member = part.trim();
+      if (!member || String(member).includes('BYE')) continue;
+      const userId = member.includes('§') ? member.split('§')[0] : member;
+      if (healerByUserId.has(String(userId))) {
+        if (healerByUserId.get(String(userId))) count++;
+      } else if (member.toLowerCase().includes('healer')) {
         count++;
       }
     }
@@ -1878,7 +2009,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
   // resolution) matches are only created after the champion is decided.
   if (activePlayers.length <= groupSize) {
     console.log(`[Tournament] Finals reached. Transitioning active players [${activePlayers.join(', ')}] to GRAND_FINAL.`);
-    const sortedActive = activePlayers.sort(() => 0.5 - Math.random());
+    const sortedActive = seededShuffle(activePlayers, `${bracketSeed}:final:${nextRound}`);
     spawnMatchGroup(sortedActive, false, true, false, false);
 
     return { completed: false, nextRound };
@@ -1891,10 +2022,14 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
     byLoss[lc].push(p);
   }
 
-  function pairBucket(players, isLosers = false) {
+  function pairBucket(players, isLosers = false, bucketTag = 'wb') {
     if (!players || players.length === 0) return;
 
-    let pool = [...players];
+    // Pre-shuffle, then sort: Array#sort is stable, so entities the rest
+    // criteria cannot separate keep their shuffled order. That gives a uniform
+    // random tiebreak without an inconsistent comparator — `0.5 - Math.random()`
+    // is not a valid comparator and biases toward the incoming order.
+    let pool = seededShuffle(players, `${bracketSeed}:rest:${nextRound}:${bucketTag}`);
 
     const remainder = pool.length % groupSize;
     if (remainder !== 0) {
@@ -1904,7 +2039,7 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
         if (lastRestA !== lastRestB) return lastRestA - lastRestB;
         if (stats[a].rests !== stats[b].rests) return stats[a].rests - stats[b].rests;
         if (stats[b].matchesPlayed !== stats[a].matchesPlayed) return stats[b].matchesPlayed - stats[a].matchesPlayed;
-        return 0.5 - Math.random();
+        return 0;
       });
 
       for (let r = 0; r < remainder; r++) {
@@ -1929,15 +2064,15 @@ export function advanceTournamentRoundCore(eventId, currentRound, winnerId = nul
   if (wbPlayers.length === 1 && lowerBuckets.length > 0) {
     console.log(`[Tournament] Top bucket leader ${wbPlayers[0]} set to status: PROTECTED_WAIT for Round ${nextRound}.`);
   } else if (wbPlayers.length > 1) {
-    pairBucket(wbPlayers, false);
+    pairBucket(wbPlayers, false, 'wb');
   }
 
   const lbBuckets = Object.entries(byLoss)
     .filter(([k]) => parseInt(k) > 0)
     .sort(([a], [b]) => parseInt(a) - parseInt(b));
 
-  for (const [, bucketPlayers] of lbBuckets) {
-    pairBucket(bucketPlayers, true);
+  for (const [lossCount, bucketPlayers] of lbBuckets) {
+    pairBucket(bucketPlayers, true, `lb${lossCount}`);
   }
 
   return { completed: false, nextRound };
@@ -1983,6 +2118,7 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
 
   if (roundTarget === 'all' || roundTarget === 'clear' || roundTarget === 'blank') {
     clearTournamentMatches(eventId);
+    releaseRoundClaims(eventId, 0);
     updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
     syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
     return { success: true };
@@ -2003,6 +2139,7 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
   // decisions are stale once the bracket changes).
   clearTournamentMatchesFromRound(eventId, targetRoundNum);
   clearPlacementMatches(eventId);
+  releaseRoundClaims(eventId, targetRoundNum);
   updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
 
   const matches = getTournamentMatches(eventId);
@@ -2012,7 +2149,8 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
   if (prevRoundMatches.length > 0 && prevRoundMatches.every(m => m.status === 'completed' || m.status === 'cancelled')) {
     const roundWinners = prevRoundMatches.filter(m => m.status === 'completed').map(m => m.winner_id).filter(Boolean);
     if (roundWinners.length > 1) {
-      const shuffled = [...roundWinners].sort(() => 0.5 - Math.random());
+      const bracketSeed = String(event.bracket_seed || eventId);
+      const shuffled = seededShuffle(roundWinners, `${bracketSeed}:restart:${targetRoundNum}`);
       const maxMatchNum = Math.max(...matches.map(m => m.match_number), 0);
       let matchNum = maxMatchNum + 1;
       for (let i = 0; i < shuffled.length; i += 2) {
@@ -2061,6 +2199,9 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
   // round advancement.
   clearTournamentMatchesFromRound(eventId, currentRound + 1);
   clearPlacementMatches(eventId);
+  // Those rounds no longer exist, so their advance claims must be released or
+  // they could never be regenerated.
+  releaseRoundClaims(eventId, currentRound + 1);
   updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
 
   if (newWinnerId) {
@@ -2077,10 +2218,15 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
 /**
  * Generates role-balanced 3v3 teams from checked-in participants.
  * Prioritizes 1 Healer + 2 Non-Healers (HNN) per team.
+ *
+ * @param {Array} participants
+ * @param {{seed?: string}} [options] seed makes the draw reproducible; omit for
+ *   a fresh random draw each call.
  */
-export function generateBalanced3v3Teams(participants = []) {
-  const active = (participants || []).filter(p => 
-    p && (p.status === 'accepted' || p.approval_status === 'approved') && 
+export function generateBalanced3v3Teams(participants = [], options = {}) {
+  const teamSeed = options.seed ? String(options.seed) : null;
+  const active = (participants || []).filter(p =>
+    p && (p.status === 'accepted' || p.approval_status === 'approved') &&
     (p.checked_in === undefined || p.checked_in === 1)
   );
 
@@ -2112,8 +2258,8 @@ export function generateBalanced3v3Teams(participants = []) {
       `Matchmaking will prioritize like-vs-like composition matching.`;
   }
 
-  const shuffledHealers = [...healers].sort(() => 0.5 - Math.random());
-  const shuffledNonHealers = [...nonHealers].sort(() => 0.5 - Math.random());
+  const shuffledHealers = seededShuffle(healers, teamSeed && `${teamSeed}:healers`);
+  const shuffledNonHealers = seededShuffle(nonHealers, teamSeed && `${teamSeed}:nonhealers`);
 
   const teamSlots = Array.from({ length: numTeams }, () => []);
 
@@ -2144,13 +2290,18 @@ export function generateBalanced3v3Teams(participants = []) {
     if (hCount === 0) compTag = 'NON_HEALER_TEAM';
     else if (hCount >= 2) compTag = 'MULTI_HEALER_TEAM';
 
+    // Team entity keys carry each member's full compound key, so a user id is
+    // recoverable from any slot. A name-only key ("alice|bob|carol") cannot be
+    // resolved back to accounts: mentions break, and the healer lookup and
+    // placement writes silently miss every member.
+    const compoundId = members.map(makeParticipantKey).join('|');
     const memberNames = members.map(m => m.username || m.ign || m.user_id);
-    const compoundId = memberNames.join('|');
 
     return {
-      team_id: `team_${idx + 1}_${Math.random().toString(36).substring(2, 6)}`,
+      team_id: `team_${idx + 1}_${hashSeed(compoundId).toString(36)}`,
       team_name: `Team ${idx + 1}`,
       compound_id: compoundId,
+      member_names: memberNames,
       members,
       healer_count: hCount,
       composition_tag: compTag

@@ -3129,6 +3129,16 @@ a:hover{background:#2ea043}
     sendIndexHtml(res);
   });
 
+  // Serve the shared tournament ranking module to the browser. The scoreboard
+  // must apply the exact same tie-break chain the engine uses to build the
+  // podium, so the file is shipped verbatim rather than reimplemented in the
+  // page — two copies of this logic drift and disagree on the standings.
+  app.get('/shared/tournamentRanking.js', (req, res) => {
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.sendFile(path.join(__dirname, '../services/tournamentRanking.js'));
+  });
+
   // Serve all other static files (js, css, images) normally with strict cache-busting headers
   app.use(express.static(path.join(__dirname, 'public'), {
     etag: false,
@@ -5331,6 +5341,26 @@ a:hover{background:#2ea043}
         const keyStr = String(key);
         if (keyStr.startsWith('BYE')) return { key: keyStr, userId: null, discordName: 'BYE', ign: 'BYE', isBye: true, label: 'BYE (Auto-Advance)' };
 
+        // Team entity: member keys joined with "|". Resolve each member, then
+        // present the team as one competitor whose label lists its members and
+        // whose members array stays available to the client.
+        if (keyStr.includes('|')) {
+          const memberKeys = keyStr.split('|').map(s => s.trim()).filter(Boolean);
+          const members = memberKeys.map(mk => parsePlayerKey(mk));
+          const real = members.filter(m => !m.isBye);
+          return {
+            key: keyStr,
+            userId: null,
+            userIds: real.map(m => m.userId).filter(Boolean),
+            discordName: real.map(m => m.discordName).join(' + '),
+            ign: real.map(m => m.ign).join(' + '),
+            isBye: real.length === 0,
+            isTeam: true,
+            members: real,
+            label: real.map(m => m.ign || m.discordName).join(' + ')
+          };
+        }
+
         const parts = keyStr.split('§');
         if (parts.length === 3) {
           const [uid, discord, ign] = parts;
@@ -5483,21 +5513,33 @@ a:hover{background:#2ea043}
 
       const { generateBalanced3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const participants = await getParticipants(req.params.eventId);
-      const teamResult = generateBalanced3v3Teams(participants);
 
+      // Seed the draw so the preview a host approves is the bracket that gets
+      // locked in — regenerating unseeded would silently reshuffle the teams
+      // between the preview response and the confirming call.
       const force = Boolean(req.body?.force);
+      const teamSeed = String(req.body?.seed || event.bracket_seed || `${req.params.eventId}:3v3`);
+      const teamResult = generateBalanced3v3Teams(participants, { seed: teamSeed });
 
       if (teamResult.hasImbalance && !force) {
         return res.json({
           success: true,
           preview_only: true,
           imbalance_warning: teamResult.imbalanceMessage,
+          seed: teamSeed,
           preview: teamResult
         });
       }
 
+      const { updateEvent } = await loadEventsDb();
+      if (teamSeed !== event.bracket_seed) {
+        await updateEvent(req.params.eventId, { bracket_seed: teamSeed });
+      }
+
       // Lock teams and initialize Round 1 matches
       await clearTournamentMatches(req.params.eventId);
+      const { releaseRoundClaims } = await loadEventsDb();
+      await releaseRoundClaims(req.params.eventId, 0);
       const BYE = 'BYE§BYE§BYE (Auto-Advance)';
       let matchNum = 1;
       const teamEntities = teamResult.teams.map(t => t.compound_id);

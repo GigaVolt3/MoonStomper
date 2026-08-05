@@ -1034,6 +1034,7 @@ export function initializeMemorySchemas() {
       winners_json TEXT DEFAULT '[]',
       podium_json TEXT DEFAULT '{}',
       series_id TEXT,
+      bracket_seed TEXT,
       updated_at INTEGER DEFAULT 0
     );
 
@@ -1055,6 +1056,18 @@ export function initializeMemorySchemas() {
       status TEXT DEFAULT 'pending',
       declared_by TEXT,
       created_at INTEGER NOT NULL
+    );
+
+    -- One row per (event, round) that has been generated. The PRIMARY KEY is the
+    -- cross-process lock on round advancement: the bot and the dashboard are
+    -- separate processes, so an in-memory lock cannot stop them both generating
+    -- the same round after two near-simultaneous winner declarations.
+    CREATE TABLE IF NOT EXISTS tournament_round_claims (
+      event_id TEXT NOT NULL,
+      round INTEGER NOT NULL,
+      claimed_by TEXT,
+      claimed_at INTEGER NOT NULL,
+      PRIMARY KEY (event_id, round)
     );
 
     CREATE TABLE IF NOT EXISTS event_participants (
