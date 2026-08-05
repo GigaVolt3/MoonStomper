@@ -1056,9 +1056,29 @@
     </div>
   </div>
 
+  <!--
+    The canonical tie-break chain, served verbatim from src/services/tournamentRanking.js
+    (the same file the bot imports). It publishes globalThis.TournamentRanking, so the
+    non-module script below can use it without being converted to a module. Module
+    scripts are always deferred, so the scoreboard waits on rankingReady() before
+    its first render.
+  -->
+  <script type="module" src="/shared/tournamentRanking.js"></script>
+
   <script>
     const eventId = window.location.pathname.split('/').pop();
     let canManageTournament = false;
+
+    // Resolves once the deferred ranking module has published its API. Deferred
+    // module scripts run before DOMContentLoaded, so that event is the latest
+    // point at which it can still be missing.
+    function rankingReady() {
+      if (globalThis.TournamentRanking) return Promise.resolve(globalThis.TournamentRanking);
+      return new Promise(resolve => {
+        if (document.readyState !== 'loading') return resolve(globalThis.TournamentRanking);
+        document.addEventListener('DOMContentLoaded', () => resolve(globalThis.TournamentRanking), { once: true });
+      });
+    }
 
     // ── Helpers ──────────────────────────────────────────────
     function esc(str) {
@@ -3003,6 +3023,8 @@
         if (pos > 0 && pName) podiumPositions[pos] = String(pName);
       }
       function lockedPlacementOf(p) {
+        const R = globalThis.TournamentRanking;
+        if (R) return R.effectivePlacement({ ...p, key: p.rawKey, lockedPlacement: p.finalPlacement || 0 }, podiumPositions);
         const fp = p.finalPlacement || 0;
         if (!fp) return 0;
         const podName = podiumPositions[fp];
@@ -3024,34 +3046,36 @@
         return a === b || a.includes(b) || b.includes(a);
       }
 
-      mainPlayers.sort((a, b) => {
-        const pa = lockedPlacementOf(a);
-        const pb = lockedPlacementOf(b);
-        // Placement-resolved positions are honored between the two tied players,
-        // but a placed player never leapfrogs an unplaced one on bracket stats.
-        if (pa && pb && pa !== pb) {
-          return pa - pb;
-        }
-
-        if (p1st && isPodiumMatch(a.label, p1st)) return -1;
-        if (p1st && isPodiumMatch(b.label, p1st)) return 1;
-        if (p2nd && isPodiumMatch(a.label, p2nd)) return -1;
-        if (p2nd && isPodiumMatch(b.label, p2nd)) return 1;
-        if (p3rd && isPodiumMatch(a.label, p3rd)) return -1;
-        if (p3rd && isPodiumMatch(b.label, p3rd)) return 1;
-
-        if (a.h2h && a.h2h[b.rawKey] !== undefined) {
-          if (a.h2h[b.rawKey] === 1) return -1;
-          if (a.h2h[b.rawKey] === -1) return 1;
-        }
-
-        // Rule 5: Furthest Round Reached comes BEFORE Strength of Schedule!
-        if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
-        if (b.wins !== a.wins) return b.wins - a.wins;
-        if (a.losses !== b.losses) return a.losses - b.losses;
-        if (Math.abs(b.sos - a.sos) > 1e-9) return b.sos - a.sos;
-        return b.lastLossMatchNum - a.lastLossMatchNum;
-      });
+      // Standings order comes from the shared ranking module — the same file the
+      // bot imports to build the podium — so the scoreboard and the official
+      // result can never disagree. The local objects are adapted to the module's
+      // entry shape (rawKey → key, finalPlacement → lockedPlacement).
+      const Ranking = globalThis.TournamentRanking;
+      if (Ranking) {
+        const entries = mainPlayers.map(p => ({
+          ...p,
+          key: p.rawKey,
+          lockedPlacement: p.finalPlacement || 0,
+          _src: p
+        }));
+        const ordered = Ranking.rankEntries(entries, { podium });
+        mainPlayers.length = 0;
+        for (const e of ordered) mainPlayers.push(e._src);
+      } else {
+        // Module failed to load — fall back to a bracket-stats-only order rather
+        // than rendering an arbitrary one. The chain below is intentionally a
+        // subset; the module above is the authority.
+        mainPlayers.sort((a, b) => {
+          const pa = lockedPlacementOf(a);
+          const pb = lockedPlacementOf(b);
+          if (pa && pb && pa !== pb) return pa - pb;
+          if (b.furthestRound !== a.furthestRound) return b.furthestRound - a.furthestRound;
+          if (b.wins !== a.wins) return b.wins - a.wins;
+          if (a.losses !== b.losses) return a.losses - b.losses;
+          if (Math.abs(b.sos - a.sos) > 1e-9) return b.sos - a.sos;
+          return b.lastLossMatchNum - a.lastLossMatchNum;
+        });
+      }
 
       let html = '';
       mainPlayers.forEach((p, idx) => {
@@ -3212,9 +3236,13 @@
       }
     });
 
-    // Initial load + start polling
-    loadTournamentData();
-    _pollInterval = setInterval(() => loadTournamentData(true), 10000);
+    // Initial load + start polling. The ranking module is a deferred module
+    // script, so wait for it before the first render — otherwise the scoreboard
+    // paints once with the fallback order and reshuffles on the next poll.
+    rankingReady().then(() => {
+      loadTournamentData();
+      _pollInterval = setInterval(() => loadTournamentData(true), 10000);
+    });
   </script>
   <style>
     @keyframes pulse {

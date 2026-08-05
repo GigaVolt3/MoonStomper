@@ -4,7 +4,7 @@ import {
   getEvent, updateEvent, upsertParticipant, getParticipants, saveTemplate,
   getCustomFields, saveFormResponse, getFormResponsesForUser, promoteFromWaitlist,
   addTournamentJudge, isTournamentJudge,
-  getTournamentMatches, updateMatchWinner
+  getTournamentMatches
 } from '../database/eventsDb.js';
 import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
@@ -14,6 +14,78 @@ import {
   generateInitialTournamentMatches
 } from '../services/eventSyncService.js';
 import { updateOriginalProfileMessage } from './selects.js';
+
+/**
+ * Renders a compound player key ("userId§discordName§IGN", members joined with
+ * "|" for teams) as plain text. Select-menu labels and descriptions cannot
+ * render mentions, so this deliberately yields names rather than <@id>.
+ */
+function formatPlayerLabel(pKey) {
+  if (!pKey) return 'N/A';
+  const key = String(pKey);
+  if (key.includes('BYE')) return 'BYE';
+  if (key.includes('|')) {
+    return key.split('|').map(part => formatPlayerLabel(part.trim())).filter(Boolean).join(' + ');
+  }
+  if (key.includes('§')) {
+    const [, discordName = '', ign = ''] = key.split('§');
+    return ign || discordName || key;
+  }
+  return key;
+}
+
+/**
+ * Builds one page of the declare-winner match picker.
+ *
+ * Discord caps a select menu at 25 options, so a bracket with more matches than
+ * that needs paging or the tail is silently unreachable. The page offset rides
+ * in the nav button custom ids — there is no per-user state to keep server-side.
+ */
+function buildDeclareMatchPage(eventId, matches, pageOffset = 0) {
+  const PAGE_SIZE = 25;
+  const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+  const currentPage = Math.min(Math.max(0, Math.floor(pageOffset / PAGE_SIZE)), totalPages - 1);
+  const start = currentPage * PAGE_SIZE;
+
+  const matchOptions = matches.slice(start, start + PAGE_SIZE).map(m => {
+    const vs = m.player_ids.map(formatPlayerLabel).join(' vs ');
+    const winnerNote = m.winner_id ? ` (Winner: ${formatPlayerLabel(m.winner_id)})` : '';
+    return {
+      // The event id is already in the menu's custom id — repeating it here
+      // would push placement-match values past Discord's 100-char value limit.
+      value: `mp_${m.id}`.slice(0, 100),
+      label: `Match #${m.match_number}: ${vs}`.slice(0, 100),
+      description: `Declare winner for Match #${m.match_number}${winnerNote}`.slice(0, 100)
+    };
+  });
+
+  const rows = [new ActionRowBuilder().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId(`event_declare_match_select_${eventId}`)
+      .setPlaceholder('Select match to declare winner...')
+      .addOptions(matchOptions)
+  )];
+
+  if (totalPages > 1) {
+    const nav = [];
+    if (currentPage > 0) {
+      nav.push(new ButtonBuilder()
+        .setCustomId(`event_tournament_declare_page_${eventId}_${start - PAGE_SIZE}`)
+        .setLabel('◀ Previous')
+        .setStyle(ButtonStyle.Secondary));
+    }
+    if (currentPage < totalPages - 1) {
+      nav.push(new ButtonBuilder()
+        .setCustomId(`event_tournament_declare_page_${eventId}_${start + PAGE_SIZE}`)
+        .setLabel('Next ▶')
+        .setStyle(ButtonStyle.Secondary));
+    }
+    rows.push(new ActionRowBuilder().addComponents(nav));
+  }
+
+  const pageInfo = totalPages > 1 ? ` (Page ${currentPage + 1}/${totalPages}, ${matches.length} matches)` : '';
+  return { content: `🏆 **Select a match to declare the winner:**${pageInfo}`, components: rows };
+}
 
 /**
  * Formats a timestamp to UTC 24-hour format (YYYY-MM-DD HH:MM UTC)
@@ -476,6 +548,27 @@ export async function handleEventButton(interaction) {
 
     modal.addComponents(new ActionRowBuilder().addComponents(input));
     await interaction.showModal(modal);
+  } else if (customId.startsWith('event_tournament_declare_page_')) {
+    const suffix = customId.slice('event_tournament_declare_page_'.length);
+    const lastUnderscore = suffix.lastIndexOf('_');
+    const eventId = suffix.slice(0, lastUnderscore);
+    const pageOffset = parseInt(suffix.slice(lastUnderscore + 1), 10) || 0;
+
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+
+    const isJudge = isTournamentJudge(eventId, interaction.user.id);
+    if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
+      return interaction.reply({ content: '❌ Only judges, event creator, or admins can declare winners.', flags: MessageFlags.Ephemeral });
+    }
+
+    const matches = getTournamentMatches(eventId);
+    if (matches.length === 0) {
+      return interaction.update({ content: '❌ No matches generated yet! Click Generate Matches first.', components: [] });
+    }
+
+    // Paging edits the existing ephemeral message rather than stacking a new one.
+    return interaction.update(buildDeclareMatchPage(eventId, matches, pageOffset));
   } else if (customId.startsWith('event_tournament_declare_')) {
     const eventId = customId.slice('event_tournament_declare_'.length);
     const event = getEvent(eventId);
@@ -491,23 +584,7 @@ export async function handleEventButton(interaction) {
       return interaction.reply({ content: '❌ No matches generated yet! Click Generate Matches first.', flags: MessageFlags.Ephemeral });
     }
 
-    const matchOptions = matches.slice(0, 25).map(m => {
-      const vs = m.player_ids.join(' vs ');
-      const winnerNote = m.winner_id ? ` (Winner: ${m.winner_id})` : '';
-      return {
-        label: `Match #${m.match_number}: ${vs}`.slice(0, 100),
-        value: `match_pick_${eventId}_${m.id}`,
-        description: `Select to declare winner for Match #${m.match_number}${winnerNote}`.slice(0, 100)
-      };
-    });
-
-    const selectMenu = new StringSelectMenuBuilder()
-      .setCustomId(`event_declare_match_select_${eventId}`)
-      .setPlaceholder('Select match to declare winner...')
-      .addOptions(matchOptions);
-
-    const row = new ActionRowBuilder().addComponents(selectMenu);
-    return interaction.reply({ content: '🏆 **Select a match to declare the winner:**', components: [row], flags: MessageFlags.Ephemeral });
+    return interaction.reply({ ...buildDeclareMatchPage(eventId, matches, 0), flags: MessageFlags.Ephemeral });
   } else if (customId.startsWith('event_tournament_podium_')) {
     const eventId = customId.slice('event_tournament_podium_'.length);
     const event = getEvent(eventId);
@@ -566,16 +643,19 @@ export async function handleEventButton(interaction) {
 
 export async function handleTournamentDeclareMatchSelect(interaction) {
   const eventId = interaction.customId.slice('event_declare_match_select_'.length);
-  const selectedVal = interaction.values[0]; // match_pick_{eventId}_{matchId}
-  const matchId = selectedVal.slice(`match_pick_${eventId}_`.length);
+  const matchId = interaction.values[0].slice('mp_'.length);
 
   const matches = getTournamentMatches(eventId);
   const match = matches.find(m => m.id === matchId);
-  if (!match) return interaction.reply({ content: '❌ Match not found.', flags: MessageFlags.Ephemeral });
+  if (!match) return interaction.update({ content: '❌ Match not found.', components: [] });
 
-  const winnerOptions = match.player_ids.map(p => ({
-    label: `🏆 ${p}`.slice(0, 100),
-    value: `setwinner_${match.id}_${encodeURIComponent(p)}`
+  // Encode the winner as an index, not a name: player keys are compound
+  // ("userId§discordName§IGN", joined with "|" for teams) and can exceed the
+  // 100-char option value limit. The index is also unambiguous to parse, unlike
+  // the match id, which contains underscores of its own.
+  const winnerOptions = match.player_ids.map((p, idx) => ({
+    label: `🏆 ${formatPlayerLabel(p)}`.slice(0, 100),
+    value: `setwinner_${idx}_${match.id}`.slice(0, 100)
   }));
 
   const selectMenu = new StringSelectMenuBuilder()
@@ -583,21 +663,33 @@ export async function handleTournamentDeclareMatchSelect(interaction) {
     .setPlaceholder(`Choose winner for Match #${match.match_number}...`)
     .addOptions(winnerOptions);
 
+  const vsDisplay = match.player_ids.map(formatPlayerLabel).join(' vs ');
   const row = new ActionRowBuilder().addComponents(selectMenu);
-  return interaction.update({ content: `🏆 **Choose who won Match #${match.match_number}:** (${match.player_ids.join(' vs ')})`, components: [row] });
+  return interaction.update({ content: `🏆 **Choose who won Match #${match.match_number}:** (${vsDisplay})`, components: [row] });
 }
 
 export async function handleTournamentSetWinnerSelect(interaction) {
   const eventId = interaction.customId.slice('event_set_winner_select_'.length);
-  const selectedVal = interaction.values[0]; // setwinner_{matchId}_{encWinner}
-  const parts = selectedVal.split('_');
-  const matchId = parts[1];
-  const winnerName = decodeURIComponent(parts[2]);
+  // setwinner_{playerIndex}_{matchId} — the index comes first so the match id,
+  // which contains underscores, survives parsing intact.
+  const rest = interaction.values[0].slice('setwinner_'.length);
+  const sep = rest.indexOf('_');
+  const winnerIndex = parseInt(rest.slice(0, sep), 10);
+  const matchId = rest.slice(sep + 1);
 
-  updateMatchWinner(matchId, winnerName, interaction.user.id);
-  await syncEventDiscordEmbed(interaction.client, eventId);
+  const match = getTournamentMatches(eventId).find(m => m.id === matchId);
+  if (!match) return interaction.update({ content: '❌ Match not found.', components: [] });
 
-  return interaction.update({ content: `✅ **Declared ${winnerName} as the winner of Match!** Tournament bracket updated.`, components: [] });
+  const winnerId = match.player_ids[winnerIndex];
+  if (!winnerId) return interaction.update({ content: '❌ That player is no longer in this match.', components: [] });
+
+  const { setAndAdvanceMatchWinner } = await import('../services/eventSyncService.js');
+  const result = await setAndAdvanceMatchWinner(interaction.client, eventId, matchId, winnerId, interaction.user.id);
+  if (!result?.success) {
+    return interaction.update({ content: `❌ Could not declare the winner: ${result?.error || 'unknown error'}`, components: [] });
+  }
+
+  return interaction.update({ content: `✅ **Declared ${formatPlayerLabel(winnerId)} as the winner of Match #${match.match_number}!** Tournament bracket updated.`, components: [] });
 }
 
 export async function handleEventSignupSelect(interaction) {

@@ -66,7 +66,8 @@ export function createEvent(eventData) {
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
         { name: 'series_id', type: "TEXT" },
         { name: 'max_lives', type: "INTEGER DEFAULT 1" },
-        { name: 'event_started_sent', type: "INTEGER DEFAULT 0" }
+        { name: 'event_started_sent', type: "INTEGER DEFAULT 0" },
+        { name: 'bracket_seed', type: "TEXT" }
       ];
       for (const c of colsToEnsure) {
         try { db.exec(`ALTER TABLE events ADD COLUMN ${c.name} ${c.type}`); } catch (_) {}
@@ -124,6 +125,7 @@ export function updateEvent(eventId, updates) {
         { name: 'series_id', type: 'TEXT' },
         { name: 'max_lives', type: 'INTEGER DEFAULT 1' },
         { name: 'event_started_sent', type: 'INTEGER DEFAULT 0' },
+        { name: 'bracket_seed', type: 'TEXT' },
         { name: 'updated_at', type: 'INTEGER' }
       ];
       for (const c of colsToEnsure) {
@@ -288,6 +290,65 @@ export function getRoleAuditLogs(eventId) {
     return db.prepare(`SELECT * FROM event_role_audit_logs WHERE event_id = ? ORDER BY changed_at DESC`).all(eventId);
   } catch (_) {
     return [];
+  }
+}
+
+const ensureRoundClaimTable = () => {
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tournament_round_claims (
+        event_id TEXT NOT NULL,
+        round INTEGER NOT NULL,
+        claimed_by TEXT,
+        claimed_at INTEGER NOT NULL,
+        PRIMARY KEY (event_id, round)
+      );
+    `);
+  } catch (_) {}
+};
+
+/**
+ * Atomically claims the right to generate `round` for an event.
+ *
+ * The bot and the dashboard run as separate processes, so a read-then-write
+ * "does round N+1 exist yet?" check is a race: two concurrent winner
+ * declarations can both read "no" and both generate the round, doubling every
+ * match. The PRIMARY KEY makes the INSERT itself the mutual exclusion — exactly
+ * one caller can insert a given (event_id, round), and the loser is told so.
+ *
+ * @returns {boolean} true if this caller owns the generation of that round
+ */
+export function claimRoundAdvance(eventId, round, claimedBy = null) {
+  ensureRoundClaimTable();
+  try {
+    db.prepare(`
+      INSERT INTO tournament_round_claims (event_id, round, claimed_by, claimed_at)
+      VALUES (?, ?, ?, ?)
+    `).run(String(eventId), parseInt(round, 10), claimedBy ? String(claimedBy) : null, Date.now());
+    return true;
+  } catch (err) {
+    if (err.message && (err.message.includes('UNIQUE') || err.message.includes('PRIMARY KEY'))) {
+      return false;
+    }
+    // Any other failure (missing table, disk error) must not deadlock the
+    // bracket — fall back to letting the caller proceed under the in-code
+    // dedup guard rather than stalling the tournament.
+    console.error('❌ [eventsDb] Round claim failed, proceeding unguarded:', err.message);
+    return true;
+  }
+}
+
+/**
+ * Drops round claims at or above `fromRound` so a restarted bracket can
+ * regenerate those rounds. Called whenever matches are cleared.
+ */
+export function releaseRoundClaims(eventId, fromRound = 0) {
+  ensureRoundClaimTable();
+  try {
+    db.prepare(`DELETE FROM tournament_round_claims WHERE event_id = ? AND round >= ?`)
+      .run(String(eventId), parseInt(fromRound, 10) || 0);
+  } catch (err) {
+    console.error('❌ [eventsDb] Failed to release round claims:', err.message);
   }
 }
 
