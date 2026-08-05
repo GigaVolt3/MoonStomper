@@ -11,7 +11,12 @@ export function createAuthMiddleware(deps) {
   function getToken(req) {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
-      return authHeader.slice(7).trim();
+      const bearer = authHeader.slice(7).trim();
+      // A bogus/stale client header (e.g. 'Bearer null' from an older frontend)
+      // must never shadow a valid cookie session.
+      if (bearer && bearer !== 'null' && bearer !== 'undefined') {
+        return bearer;
+      }
     }
     return req.cookies ? req.cookies.jwt_token : null;
   }

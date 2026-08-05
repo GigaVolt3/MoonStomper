@@ -1626,10 +1626,11 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
 
     toast('Uploading sticker...');
     try {
-      const token = localStorage.getItem('token');
+      // Auth is the httpOnly jwt_token cookie — sent automatically on same-origin
+      // fetch. (An older build sent a stale localStorage 'Bearer null' header
+      // that shadowed the cookie and made every upload 401.)
       const res = await fetch('/api/stickers/upload', {
         method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
         body: formData
       });
       const data = await res.json();
