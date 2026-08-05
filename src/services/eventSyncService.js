@@ -7,6 +7,7 @@ import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
 import { getProfile } from '../database/db.js';
 import { accumulateEntries, rankEntries } from './tournamentRanking.js';
 import { seededShuffle, hashSeed } from '../utils/shuffle.js';
+import { queueDiscordSync } from './discordSyncQueue.js';
 
 /**
  * Resolves a participant's In-Game Name (IGN) from their profile if available.
@@ -543,6 +544,23 @@ export async function buildEventComponents(eventId, guild) {
   }
 
   return rows;
+}
+
+/**
+ * Non-critical, queued form of syncEventDiscordEmbed. The embed is a mirror of
+ * event state already committed in the DB, so route handlers should call this
+ * and return immediately instead of awaiting the Discord edit. Coalesced per
+ * event: a burst of edits collapses into one render of the latest state, keyed
+ * so an in-flight render never swallows a newer one (the queue re-keys on
+ * dequeue). Ordered per event via the `event:<id>` lane.
+ */
+export function queueEventEmbedSync(client, eventId) {
+  return queueDiscordSync(
+    `event:${eventId}`,
+    'event-embed',
+    async () => { await syncEventDiscordEmbed(client, eventId); },
+    { key: `event-embed:${eventId}` }
+  );
 }
 
 /**
@@ -1229,11 +1247,46 @@ export async function runEventSchedulerTick(client) {
  */
 let eventSchedulerInterval = null;
 
+/**
+ * Startup reconciliation (failure recovery).
+ *
+ * Queued Discord jobs are in-memory closures, so a crash or restart can lose
+ * mirrors that were still pending. Rather than persisting jobs, the database is
+ * treated as the source of truth and Discord as a derived view: on startup every
+ * live event that owns an embed is re-rendered from current DB state. Coalescing
+ * makes this cheap (one job per event) and the jobs are low priority so real
+ * user-triggered syncs always overtake the backfill.
+ */
+function reconcileEventEmbeds(client) {
+  if (!client || client.isDummy) return;
+  import('../database/eventsDb.js').then(({ getEvents }) => {
+    let queued = 0;
+    const events = getEvents();
+    for (const event of events) {
+      if (!event.channel_id || !event.message_id) continue;
+      if (event.status === 'cancelled' || event.status === 'draft') continue;
+      queueDiscordSync(
+        `event:${event.id}`,
+        'event-embed-reconcile',
+        async () => { await syncEventDiscordEmbed(client, event.id); },
+        { key: `event-embed:${event.id}`, priority: 'low' }
+      );
+      queued++;
+    }
+    if (queued > 0) {
+      console.log(`[SYNC] Reconciling ${queued} event embed(s) after restart.`);
+    }
+  }).catch(err => console.warn('[SYNC] Embed reconciliation failed:', err.message));
+}
+
 export function startEventScheduler(client) {
   if (eventSchedulerInterval) return;
 
   // Immediate sweep on startup/restart
   runEventSchedulerTick(client).catch(err => console.warn('[EventScheduler] Initial sweep error:', err.message));
+
+  // Re-converge Discord with the database in case a restart dropped queued jobs.
+  reconcileEventEmbeds(client);
 
   eventSchedulerInterval = setInterval(() => {
     runEventSchedulerTick(client).catch(err => console.warn('[EventScheduler] Interval tick error:', err.message));
@@ -1369,7 +1422,7 @@ export async function generateInitialTournamentMatches(client, eventId, options 
     }
   }
 
-  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+  queueEventEmbedSync(client, eventId);
   return { success: true };
 }
 
@@ -1395,7 +1448,7 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     // Placement (deadlock resolution) matches do NOT consume tournament lives
     // and can never generate another match — resolve and stop here.
     resolvePlacementMatch(eventId, currentMatch, winnerId);
-    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+    setImmediate(() => queueEventEmbedSync(client, eventId));
     return { success: true, placement: true };
   }
 
@@ -1404,7 +1457,7 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   const allRoundCompleted = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
   if (!allRoundCompleted) {
-    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+    setImmediate(() => queueEventEmbedSync(client, eventId));
     console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (round not complete yet, event=${eventId})`);
     return { success: true };
   }
@@ -1416,7 +1469,7 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
   const nextRoundCheck = currentRound + 1;
   const existingNextRound = allMatches.filter(m => (m.round || 1) === nextRoundCheck);
   if (existingNextRound.length > 0 || !claimRoundAdvance(eventId, nextRoundCheck, declaredByUserId)) {
-    setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+    setImmediate(() => queueEventEmbedSync(client, eventId));
     console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (dedup skip, event=${eventId})`);
     return { success: true };
   }
@@ -1430,7 +1483,7 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
     throw err;
   }
 
-  setImmediate(() => syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err)));
+  setImmediate(() => queueEventEmbedSync(client, eventId));
   console.log(`[Perf] setAndAdvanceMatchWinner: DB write=${_tDb}ms total=${Date.now() - _t0}ms (next round generated, event=${eventId})`);
   return { success: true };
 }
@@ -1450,7 +1503,7 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
     // Cancelled placement match: resolve the deadlock deterministically via
     // the tiebreaker chain. Never generates further matches.
     resolvePlacementMatch(eventId, currentMatch, null);
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    queueEventEmbedSync(client, eventId);
     return { success: true, placement: true };
   }
 
@@ -1459,14 +1512,14 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
   const allRoundDone = roundMatches.every(m => m.status === 'completed' || m.status === 'cancelled');
 
   if (!allRoundDone) {
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    queueEventEmbedSync(client, eventId);
     return { success: true };
   }
 
   const nextRoundCheck = currentRound + 1;
   const existingNextRound = allMatches.filter(m => (m.round || 1) === nextRoundCheck);
   if (existingNextRound.length > 0 || !claimRoundAdvance(eventId, nextRoundCheck, declaredBy)) {
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    queueEventEmbedSync(client, eventId);
     return { success: true };
   }
 
@@ -1477,7 +1530,7 @@ export async function cancelTournamentMatchById(client, eventId, matchId, declar
     throw err;
   }
 
-  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+  queueEventEmbedSync(client, eventId);
   return { success: true };
 }
 
@@ -2104,7 +2157,7 @@ export async function endTournament(client, eventId) {
     winners_json: JSON.stringify(podium['1st'] ? [podium['1st']] : [])
   });
 
-  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+  queueEventEmbedSync(client, eventId);
   return { success: true, podium };
 }
 
@@ -2120,7 +2173,7 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
     clearTournamentMatches(eventId);
     releaseRoundClaims(eventId, 0);
     updateEvent(eventId, { podium_json: '{}', winners_json: '[]', status: 'active' });
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    queueEventEmbedSync(client, eventId);
     return { success: true };
   }
 
@@ -2166,7 +2219,7 @@ export async function restartTournamentRound(client, eventId, roundTarget) {
     }
   }
 
-  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+  queueEventEmbedSync(client, eventId);
   return { success: true };
 }
 
@@ -2189,7 +2242,7 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
       return await setAndAdvanceMatchWinner(client, eventId, matchId, newWinnerId, declaredByUserId);
     }
     resetMatchWinner(matchId);
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    queueEventEmbedSync(client, eventId);
     return { success: true };
   }
 
@@ -2210,7 +2263,7 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
   } else {
     // Re-open match (clear winner & status back to pending)
     resetMatchWinner(matchId);
-    syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+    queueEventEmbedSync(client, eventId);
     return { success: true };
   }
 }

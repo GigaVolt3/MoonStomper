@@ -63,7 +63,14 @@ async function handleShutdown(signal) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   console.log(`\n🛑 Received signal ${signal}. Shutting down gracefully...`);
-  
+
+  // Drain queued non-critical Discord sync jobs before exiting so mirrors
+  // enqueued from web routes are not lost.
+  try {
+    const { discordSyncQueue } = await import('./services/discordSyncQueue.js');
+    await discordSyncQueue.close();
+  } catch (_) {}
+
   // closeDb now flushes before closing
   try {
     const { closeClients } = await import('./database/turso.js');

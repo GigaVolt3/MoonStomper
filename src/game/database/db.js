@@ -536,6 +536,7 @@ export function initializeGameSchemas() {
 
     -- Indexes for optimization
     CREATE INDEX IF NOT EXISTS idx_players_level ON players(level DESC);
+    CREATE INDEX IF NOT EXISTS idx_players_level_xp ON players(level DESC, xp DESC);
     CREATE INDEX IF NOT EXISTS idx_players_gold ON players(gold DESC);
     CREATE INDEX IF NOT EXISTS idx_players_boss_kills ON players(boss_kills DESC);
     CREATE INDEX IF NOT EXISTS idx_items_user_id ON items(user_id);

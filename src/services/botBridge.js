@@ -3,6 +3,7 @@ import _discordPkg from 'discord.js';
 const { ActivityType, ChannelType  } = _discordPkg;
 import { clearDbCaches } from '../database/db.js';
 import { syncMemberProfileInAllGuilds } from '../utils/activeMemberSync.js';
+import { queueDiscordSync } from './discordSyncQueue.js';
 
 /**
  * Safe Interface for the Dashboard to control the Discord Bot.
@@ -61,29 +62,41 @@ export const botBridge = {
     const client = getClient();
     if (!client) return { success: false, error: 'Discord Client not active' };
 
-    let successCount = 0;
+    // Announcements are non-critical and must not block the caller. Each guild
+    // gets its own queued job (its own lane) so one slow guild cannot delay the
+    // others, and coalesce:false guarantees every announcement is delivered.
     for (const guildId of approvedGuildIds) {
-      try {
-        const guild = await client.guilds.fetch(guildId);
-        if (guild) {
+      queueDiscordSync(
+        `announce:${guildId}`,
+        'announcement',
+        async () => {
+          const guild = await client.guilds.fetch(guildId);
+          if (!guild) return;
           const channel = guild.systemChannel || guild.channels.cache.find(c => c.type === ChannelType.GuildText);
-          if (channel) {
-            await channel.send(`📣 **ANNOUNCEMENT:**\n${messageText}`);
-            successCount++;
-          }
-        }
-      } catch (err) {
-        console.error(`Failed announcement in ${guildId}:`, err.message);
-      }
+          if (!channel) return;
+          await channel.send(`📣 **ANNOUNCEMENT:**\n${messageText}`);
+        },
+        { coalesce: false }
+      );
     }
-    return { success: true, count: successCount };
+    return { success: true, queued: approvedGuildIds.length };
   },
 
-  syncMemberProfile: async (userId) => {
+  /**
+   * Mirror a member's profile to Discord across all guilds. Non-critical:
+   * enqueues and returns immediately. Coalesced per user so a burst of edits
+   * collapses to a single render of the latest saved state.
+   */
+  syncMemberProfile: (userId) => {
     const client = getClient();
     if (!client) return false;
-    await syncMemberProfileInAllGuilds(client, userId).catch(err =>
-      console.error(`[Profile Update Sync] Error for ${userId}:`, err.message)
+    queueDiscordSync(
+      `profile:${userId}`,
+      'profile-mirror',
+      async () => {
+        await syncMemberProfileInAllGuilds(client, userId);
+      },
+      { key: `profile-mirror:${userId}` }
     );
     return true;
   }

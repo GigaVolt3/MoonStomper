@@ -37,6 +37,7 @@ import { db as memoryDb } from '../database/memoryDb.js';
 import { getDbMode, setDbMode, syncDatabases, isStandaloneTursoMode, getMemoryClient, getGameClient, invalidateTursoCache, memoryGet, memoryAll, memoryRun, memoryBatch, gameGet } from '../database/turso.js';
 import { logger } from '../utils/logger.js';
 import { getClientInstance } from '../utils/clientInstance.js';
+import { queueDiscordSync } from '../services/discordSyncQueue.js';
 
 let gameDb = null;
 try {
@@ -339,10 +340,22 @@ export function startDashboardServer(clientInstanceParam) {
   app.use(express.json({ limit: '5mb' }));
   app.use(cookieParser());
 
-  // Global error handler — prevents stack trace leakage and ensures consistent error responses
-  app.use((err, req, res, next) => {
-    console.error('[Server Error] Unhandled error:', err);
-    res.status(err.status || 500).json({ error: 'Internal server error' });
+  // ── Observability: slow-request timing (§26) ────────────────────────────
+  // Logs only API requests slower than the threshold so the console isn't
+  // flooded by fast calls. One line per slow request: [PERF] <ms> <method> <path>.
+  const SLOW_REQUEST_MS = Number(process.env.SLOW_REQUEST_MS) || 750;
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/')) return next();
+    const startNs = process.hrtime.bigint();
+    res.on('finish', () => {
+      const ms = Number(process.hrtime.bigint() - startNs) / 1e6;
+      if (ms >= SLOW_REQUEST_MS) {
+        try {
+          logger.warn(`[PERF] ${ms.toFixed(0)}ms ${req.method} ${req.path} ${res.statusCode}`);
+        } catch (_) {}
+      }
+    });
+    next();
   });
 
   const getOAuth2URI = (hostURI, state) => {
@@ -1358,9 +1371,9 @@ a:hover{background:#2ea043}
 
       const updatedProfile = clearVacationStatus(userId, username);
 
-      // Perform Discord-side sync if bot is online
+      // Mirror to Discord asynchronously — the check-in is already committed.
       if (clientInstance) {
-        await botBridge.syncMemberProfile(userId);
+        botBridge.syncMemberProfile(userId);
         eventBus.emit(Events.VACATION_ENDED, { userId });
       }
 
@@ -1385,18 +1398,11 @@ a:hover{background:#2ea043}
         return res.status(400).json({ error: result.error });
       }
 
-      // Perform Discord-side sync if bot is online
+      // Mirror to Discord asynchronously — the extension is already committed.
+      // Coalesced per-user profile job replaces the old blocking per-guild
+      // members.fetch loop.
       if (clientInstance) {
-        const { updateOriginalProfileMessage } = await import('../interactions/selects.js');
-        // Let's attempt to update across all mutual guilds
-        for (const [guildId, guild] of clientInstance.guilds.cache) {
-          try {
-            const member = await guild.members.fetch(userId).catch(() => null);
-            if (member) {
-              await updateOriginalProfileMessage(clientInstance, userId, guild).catch(() => {});
-            }
-          } catch (e) {}
-        }
+        botBridge.syncMemberProfile(userId);
       }
 
       res.json({ success: true, message: 'Vacation extended successfully.', newEndDate: result.newEndDate, newDurationRaw: result.newDurationRaw });
@@ -1705,14 +1711,13 @@ a:hover{background:#2ea043}
       if (!targetUserId) return res.status(400).json({ error: 'Target user ID is required.' });
 
       const { clearVacationStatus } = await import('../database/db.js');
-      const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
 
       // Clear vacation status in database, marking it as admin cleared
       const updatedProfile = clearVacationStatus(targetUserId, req.user.username, true);
 
-      // Perform Discord-side sync if bot is online
+      // Mirror to Discord asynchronously — the clear is already committed.
       if (clientInstance) {
-        await botBridge.syncMemberProfile(targetUserId);
+        botBridge.syncMemberProfile(targetUserId);
         eventBus.emit(Events.VACATION_ENDED, { userId: targetUserId, guildId });
       }
 
@@ -1726,12 +1731,19 @@ a:hover{background:#2ea043}
 
   app.use('/api/user/chat', requireAuth, requireAiFeature);
 
+  // DM channel ids are stable for the lifetime of a user, so cache the
+  // fetch+createDM result. This keeps two Discord round-trips off the critical
+  // path of every chat request. The mapping never goes stale, so no TTL.
+  const chatChannelCache = new Map();
   async function resolveUserChatChannel(userId) {
+    const cached = chatChannelCache.get(userId);
+    if (cached) return cached;
     if (clientInstance) {
       try {
         const discordUser = await clientInstance.users.fetch(userId);
         if (!discordUser) return `web-chat-${userId}`;
         const dmChannel = await discordUser.createDM();
+        chatChannelCache.set(userId, dmChannel.id);
         return dmChannel.id;
       } catch (e) {
         console.warn(`[Dashboard Chat] Failed to fetch DM channel for ${userId}:`, e.message);
@@ -1809,10 +1821,9 @@ a:hover{background:#2ea043}
       `, [channelId, userId, 'MoonStomper', 'assistant', response.text, now, response.modelUsed || 'groq', response.category || 'general']);
 
       if (clientInstance) {
-        const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
-        syncMemberProfileInAllGuilds(clientInstance, userId).catch(err =>
-          console.error(`[Web Chat Profile Sync] Error for ${userId}:`, err.message)
-        );
+        // Profile nameplate mirroring is state, not an event — coalesce per user
+        // so a burst of chat messages produces one sync, not one per message.
+        botBridge.syncMemberProfile(userId);
       }
 
       res.write(`data: ${JSON.stringify({ type: 'done', reply: response.text, modelUsed: response.modelUsed })}\n\n`);
@@ -2122,8 +2133,8 @@ a:hover{background:#2ea043}
         stats: {
           commandsLast7d: cmdStats?.total || 0,
           commandSuccessRate: cmdStats?.total ? Math.round((cmdStats.successes / cmdStats.total) * 100) : 100,
-          vacationingMembers: vacationCount?.cnt || 0,
-          registeredMembers: memberCount?.cnt || 0
+          vacationingMembers: vacationCount || 0,
+          registeredMembers: memberCount || 0
         }
       };
       
@@ -2986,6 +2997,10 @@ a:hover{background:#2ea043}
         botBridge.clearCaches();
         return res.json({ success: true, message: 'Bot memory cache cleared!' });
       }
+      if (action === 'sync-stats') {
+        const { discordSyncQueue } = await import('../services/discordSyncQueue.js');
+        return res.json({ success: true, stats: discordSyncQueue.getStats() });
+      }
       if (action === 'maintenance') {
         const { enable } = req.body;
         await memoryRun(`
@@ -3006,7 +3021,7 @@ a:hover{background:#2ea043}
         const approvedGuilds = await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'");
         const guildIds = approvedGuilds.map(g => g.guild_id);
         const result = await botBridge.sendAnnouncement(messageText, guildIds);
-        return res.json({ success: true, message: `Announcement dispatched to ${result.count} servers!` });
+        return res.json({ success: true, message: `Announcement queued for ${result.queued ?? guildIds.length} servers!` });
       }
       if (action === 'backup') {
         if (isStandaloneTursoMode()) return res.status(400).json({ error: 'Sync actions are disabled in Standalone Turso Mode.' });
@@ -4287,7 +4302,7 @@ a:hover{background:#2ea043}
         profile: results[0],
         wiki: { pages: results[1].count, categories: results[2], pendingEdits: results[3].count },
         guilds: results[4],
-        features: getUserFeatures(role, sharedGuilds, managedGuilds)
+        features: await getUserFeatures(role, sharedGuilds, managedGuilds)
       });
     } catch(e) {
       console.error('[Dashboard Initial] Error:', e.message);
@@ -4363,8 +4378,10 @@ a:hover{background:#2ea043}
       const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
 
-      const participants = await getParticipants(req.params.eventId);
-      const eventRoles = await getEventRoles(req.params.eventId);
+      const [participants, eventRoles] = await Promise.all([
+        getParticipants(req.params.eventId),
+        getEventRoles(req.params.eventId)
+      ]);
 
       // Only expose safe public fields — no form responses, no internal IDs
       const safeParticipants = participants.map(p => ({
@@ -4441,11 +4458,15 @@ a:hover{background:#2ea043}
       }
 
       const events = rows.map(async ev => {
-        const participants = await getParticipants(ev.id);
-        const customFields = await getCustomFields(ev.id);
-        const eventRoles = await getEventRoles(ev.id);
+        // These four reads are independent — fetch concurrently so a single
+        // event row costs one round-trip instead of four in HTTP (Turso) mode.
+        const [participants, customFields, eventRoles, myResponses] = await Promise.all([
+          getParticipants(ev.id),
+          getCustomFields(ev.id),
+          getEventRoles(ev.id),
+          getFormResponsesForUser(ev.id, userId)
+        ]);
         const myParticipant = participants.find(p => String(p.user_id) === String(userId)) || null;
-        const myResponses = await getFormResponsesForUser(ev.id, userId);
 
         const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
         const waitlistCount = participants.filter(p => p.status === 'waitlist').length;
@@ -4493,8 +4514,8 @@ a:hover{background:#2ea043}
       const userId = req.user.userId;
       const { getEvent, getParticipants, upsertParticipant, saveFormResponse } = await loadEventsDb();
       const { getEventRoles } = await loadEventRolesDb();
-      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
-      
+      const { queueEventEmbedSync, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+
       const { getProfile } = await import('../database/db.js');
       const profile = getProfile(userId);
       const ign = profile?.game_username?.trim();
@@ -4567,7 +4588,7 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      await syncEventDiscordEmbed(botClient, eventId);
+      queueEventEmbedSync(botClient, eventId);
 
       res.json({ success: true, status: finalStatus, approval_status: approvalStatus });
     } catch (e) {
@@ -4579,7 +4600,7 @@ a:hover{background:#2ea043}
   app.post('/api/user-events/:eventId/cancel', requireAuth, async (req, res) => {
     try {
       const { getEvent, removeParticipant, promoteFromWaitlist } = await loadEventsDb();
-      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId } = req.params;
       const userId = req.user.userId;
 
@@ -4598,7 +4619,7 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      await syncEventDiscordEmbed(botClient, eventId);
+      queueEventEmbedSync(botClient, eventId);
 
       res.json({ success: true, promoted: promoted ? promoted.username : null });
     } catch (e) {
@@ -4612,8 +4633,10 @@ a:hover{background:#2ea043}
       const { getEventsForGuild, getParticipants, getCustomFields } = await loadEventsDb();
       const events = await getEventsForGuild(req.params.guildId);
       const enriched = events.map(async ev => {
-        const participants = await getParticipants(ev.id);
-        const customFields = await getCustomFields(ev.id);
+        const [participants, customFields] = await Promise.all([
+          getParticipants(ev.id),
+          getCustomFields(ev.id)
+        ]);
         const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
         const waitlist = participants.filter(p => p.status === 'waitlist').length;
         const pending = participants.filter(p => (p.approval_status || 'approved') === 'pending').length;
@@ -4637,11 +4660,13 @@ a:hover{background:#2ea043}
       const { getEventRoles } = await loadEventRolesDb();
       const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
-      const participants = await getParticipants(req.params.eventId);
-      const customFields = await getCustomFields(req.params.eventId);
-      const formResponses = await getFormResponses(req.params.eventId);
-      const teams = await getTeams(req.params.eventId);
-      const eventRoles = await getEventRoles(req.params.eventId);
+      const [participants, customFields, formResponses, teams, eventRoles] = await Promise.all([
+        getParticipants(req.params.eventId),
+        getCustomFields(req.params.eventId),
+        getFormResponses(req.params.eventId),
+        getTeams(req.params.eventId),
+        getEventRoles(req.params.eventId)
+      ]);
 
       res.json({ event, participants, customFields, formResponses, teams, eventRoles });
     } catch (e) {
@@ -4702,10 +4727,10 @@ a:hover{background:#2ea043}
   app.put('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
     try {
       const { saveEventRolesBatch } = await loadEventRolesDb();
-      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync } = await import('../services/eventSyncService.js');
       await saveEventRolesBatch(req.params.eventId, req.body.roles || []);
       const botClient = getClientInstance() || clientInstance;
-      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      queueEventEmbedSync(botClient, req.params.eventId);
       res.json({ success: true });
     } catch (e) {
       console.error('❌ Error saving event roles:', e);
@@ -4723,12 +4748,12 @@ a:hover{background:#2ea043}
   app.post('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
     try {
       const { addTournamentJudge } = await loadEventsDb();
-      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync } = await import('../services/eventSyncService.js');
       const userId = (req.body.userId || '').replace(/[^0-9]/g, '');
       if (!userId) return res.status(400).json({ error: 'Valid User ID required' });
       await addTournamentJudge(req.params.eventId, userId, req.user.userId);
       const botClient = getClientInstance() || clientInstance;
-      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      queueEventEmbedSync(botClient, req.params.eventId);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ error: 'Failed to add judge' }); }
   });
@@ -4736,10 +4761,10 @@ a:hover{background:#2ea043}
   app.delete('/api/guild/:guildId/events/:eventId/judges/:userId', requireGuildAccess, async (req, res) => {
     try {
       const { removeTournamentJudge } = await loadEventsDb();
-      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync } = await import('../services/eventSyncService.js');
       await removeTournamentJudge(req.params.eventId, req.params.userId);
       const botClient = getClientInstance() || clientInstance;
-      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      queueEventEmbedSync(botClient, req.params.eventId);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ error: 'Failed to remove judge' }); }
   });
@@ -4748,7 +4773,7 @@ a:hover{background:#2ea043}
   app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
       const { createEvent, saveCustomFieldsBatch } = await loadEventsDb();
-      const { syncEventDiscordEmbed, handleAutoChannelCreation } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync, handleAutoChannelCreation } = await import('../services/eventSyncService.js');
       const { randomUUID } = await import('crypto');
       const eventId = randomUUID();
 
@@ -4805,12 +4830,24 @@ a:hover{background:#2ea043}
 
       if (eventData.channel_id) {
         const botClient = getClientInstance() || clientInstance;
-        syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
-        handleAutoChannelCreation(botClient, eventData).catch(err => console.error('❌ Async channel creation error:', err));
+        queueEventEmbedSync(botClient, eventId);
+        // Channel creation mirrors event state — safe to coalesce per event.
+        queueDiscordSync(
+          req.params.guildId,
+          'event-auto-channel',
+          () => handleAutoChannelCreation(botClient, eventData),
+          { key: `auto-channel:${eventId}` }
+        );
 
         if (eventData.recurrence_type && eventData.recurrence_type !== 'none') {
           const { sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
-          sendRecurringEventNotifications(botClient, eventData).catch(() => null);
+          // Notifications are events, not state: every one must be delivered.
+          queueDiscordSync(
+            req.params.guildId,
+            'event-recurring-notify',
+            () => sendRecurringEventNotifications(botClient, eventData),
+            { coalesce: false }
+          );
         }
       }
 
@@ -4824,7 +4861,7 @@ a:hover{background:#2ea043}
   app.put('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
     try {
       const { updateEvent, saveCustomFieldsBatch, getEvent } = await loadEventsDb();
-      const { syncEventDiscordEmbed, sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync, sendRecurringEventNotifications } = await import('../services/eventSyncService.js');
 
       const parseEventTime = (val) => {
         if (!val) return null;
@@ -4875,7 +4912,7 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      queueEventEmbedSync(botClient, req.params.eventId);
 
       res.json({ success: true });
     } catch (e) {
@@ -5040,13 +5077,20 @@ a:hover{background:#2ea043}
       if (event && event.channel_id && event.message_id) {
         const botClient = getClientInstance() || clientInstance;
         if (botClient && !botClient.isDummy) {
-          (async () => {
-            const ch = botClient.channels.cache.get(event.channel_id) || await botClient.channels.fetch(event.channel_id).catch(() => null);
-            if (ch) {
+          // Deleting the announcement is a state mirror of "event is gone" —
+          // queued so a slow or rate-limited Discord never delays the response.
+          queueDiscordSync(
+            req.params.guildId,
+            'event-embed-delete',
+            async () => {
+              const ch = botClient.channels.cache.get(event.channel_id)
+                || await botClient.channels.fetch(event.channel_id).catch(() => null);
+              if (!ch) return;
               const msg = await ch.messages.fetch(event.message_id).catch(() => null);
               if (msg) await msg.delete().catch(() => null);
-            }
-          })().catch(() => null);
+            },
+            { key: `event-embed:${req.params.eventId}` }
+          );
         }
       }
 
@@ -5068,7 +5112,7 @@ a:hover{background:#2ea043}
         return res.status(400).json({ error: 'approval_status or status required' });
       }
       const { getEvent, updateParticipantApproval, upsertParticipant } = await loadEventsDb();
-      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId, userId } = req.params;
 
       const event = await getEvent(eventId);
@@ -5095,7 +5139,7 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      queueEventEmbedSync(botClient, eventId);
 
       res.json({ success: true });
     } catch (e) {
@@ -5109,9 +5153,11 @@ a:hover{background:#2ea043}
       const event = await getEvent(req.params.eventId);
       if (!event) return res.status(404).send('Event not found');
 
-      const participants = await getParticipants(req.params.eventId);
-      const customFields = await getCustomFields(req.params.eventId);
-      const responses = await getFormResponses(req.params.eventId);
+      const [participants, customFields, responses] = await Promise.all([
+        getParticipants(req.params.eventId),
+        getCustomFields(req.params.eventId),
+        getFormResponses(req.params.eventId)
+      ]);
 
       const fieldMap = {};
       for (const r of responses) {
@@ -5298,8 +5344,10 @@ a:hover{background:#2ea043}
         return res.status(304).end();
       }
 
-      const participants = await getParticipants(req.params.eventId);
-      const judges = await getTournamentJudges(req.params.eventId);
+      const [participants, judges] = await Promise.all([
+        getParticipants(req.params.eventId),
+        getTournamentJudges(req.params.eventId)
+      ]);
 
       const userId = req.user ? req.user.userId : null;
       const canManage = checkCanManageEvent(req.user, event, judges);
@@ -5511,7 +5559,7 @@ a:hover{background:#2ea043}
         return res.status(403).json({ error: '❌ Unauthorized to generate 3v3 teams.' });
       }
 
-      const { generateBalanced3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { generateBalanced3v3Teams, queueEventEmbedSync } = await import('../services/eventSyncService.js');
       const participants = await getParticipants(req.params.eventId);
 
       // Seed the draw so the preview a host approves is the bracket that gets
@@ -5572,7 +5620,7 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      queueEventEmbedSync(botClient, req.params.eventId);
 
       res.json({
         success: true,
@@ -5669,9 +5717,9 @@ a:hover{background:#2ea043}
 
       await updateMatchCooldown(matchId, 0);
 
-      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
-      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      queueEventEmbedSync(botClient, req.params.eventId);
 
       res.json({ success: true });
     } catch (err) {
@@ -5794,9 +5842,9 @@ a:hover{background:#2ea043}
 
       const userId = req.user ? req.user.userId : null;
       await addTournamentJudge(req.params.eventId, cleanUserId, userId || 'Host/Admin');
-      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
-      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      queueEventEmbedSync(botClient, req.params.eventId);
       res.json({ success: true });
     } catch (err) {
       console.error('Error adding judge:', err);
@@ -5817,9 +5865,9 @@ a:hover{background:#2ea043}
       }
 
       await removeTournamentJudge(req.params.eventId, judgeUserId);
-      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { queueEventEmbedSync } = await import('../services/eventSyncService.js');
       const botClient = getClientInstance() || clientInstance;
-      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      queueEventEmbedSync(botClient, req.params.eventId);
       res.json({ success: true });
     } catch (err) {
       console.error('Error removing judge:', err);
@@ -5924,6 +5972,15 @@ a:hover{background:#2ea043}
   app.use('/auth', (req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.status(404).json({ error: `Auth endpoint not found: ${req.method} ${req.originalUrl}`, status: 404 });
+  });
+
+  // Global error handler — MUST be registered after all routes so thrown/next(err)
+  // errors from any handler above land here instead of Express's default HTML page.
+  // Prevents stack-trace leakage and guarantees a JSON error shape.
+  app.use((err, req, res, next) => {
+    console.error('[Server Error] Unhandled error:', err);
+    if (res.headersSent) return next(err);
+    res.status(err.status || 500).json({ error: 'Internal server error' });
   });
 
 

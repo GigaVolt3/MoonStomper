@@ -1159,7 +1159,11 @@ export function initializeMemorySchemas() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_event_participants_event ON event_participants(event_id);
+    CREATE INDEX IF NOT EXISTS idx_event_participants_event_user ON event_participants(event_id, user_id);
     CREATE INDEX IF NOT EXISTS idx_events_guild ON events(guild_id);
+    CREATE INDEX IF NOT EXISTS idx_events_status_start ON events(status, start_time);
+    CREATE INDEX IF NOT EXISTS idx_tournament_matches_event ON tournament_matches(event_id, match_number);
+    CREATE INDEX IF NOT EXISTS idx_event_reminders_status_time ON event_reminders(status, remind_at);
     CREATE INDEX IF NOT EXISTS idx_event_custom_fields_event ON event_custom_fields(event_id);
     CREATE INDEX IF NOT EXISTS idx_event_form_responses_event_user ON event_form_responses(event_id, user_id);
 

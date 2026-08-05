@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="notranslate" translate="no">
+<html lang="en" data-theme="dark" data-page-accent="crimson" class="notranslate" translate="no">
 <head>
   <meta charset="UTF-8">
   <meta name="google" content="notranslate">
@@ -11,30 +11,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/public-page.css">
   <style>
+    /* Palette, reset, state cards, skeletons and table UX live in
+       public-page.css. Tournament-specific overrides only below. */
     :root {
-      --bg-dark: #0f1015;
-      --bg-surface: #181a20;
-      --bg-card: #20242c;
       --primary: #e74c3c;
       --primary-hover: #c0392b;
-      --accent-gold: #f1c40f;
-      --accent-silver: #bdc3c7;
-      --accent-bronze: #e67e22;
-      --green: #2ecc71;
-      --red: #e74c3c;
-      --text-main: #f5f6fa;
-      --text-muted: #8c9b9e;
-      --border-color: rgba(255, 255, 255, 0.1);
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
     body {
-      font-family: 'Inter', sans-serif;
-      background: var(--bg-dark);
-      color: var(--text-main);
-      min-height: 100vh;
       padding: 24px 16px 48px;
     }
 
@@ -834,7 +820,16 @@
 <body>
   <div class="container">
     <header id="tourney-header">
-      <div style="text-align:center; padding:40px; color:var(--text-muted);">Loading tournament details...</div>
+      <!-- Skeleton: banner + title + meta row, matches real header structure -->
+      <div class="skel skel-block" style="height:220px; margin-bottom:20px;" aria-hidden="true"></div>
+      <div class="skel skel-title" style="width:65%; margin-bottom:12px;" aria-hidden="true"></div>
+      <div class="skel skel-line w-80" style="margin-bottom:18px;" aria-hidden="true"></div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px;" aria-hidden="true">
+        <div class="skel skel-block" style="height:64px;"></div>
+        <div class="skel skel-block" style="height:64px;"></div>
+        <div class="skel skel-block" style="height:64px;"></div>
+      </div>
+      <p class="sr-status" role="status">Loading tournament…</p>
     </header>
 
     <div id="panel-3v3-roles-container" style="display:none;"></div>
@@ -2617,6 +2612,9 @@
     let _pollInterval = null;
     let _isFirstLoad = true;
     let _availableRoundsList = [];
+    // Latched once the event completes, so a tab-visibility change never
+    // restarts polling that loadTournamentData deliberately stopped.
+    let _isCompleted = false;
 
     // Complete data fingerprint across matches, judges, participants, podium & status
     function fullDataFingerprint(data) {
@@ -2723,12 +2721,19 @@
 
         // If event is completed, stop live polling completely to save browser/server resources
         if (data.event.status === 'completed') {
+          _isCompleted = true;
           if (_pollInterval) {
             clearInterval(_pollInterval);
             _pollInterval = null;
           }
           updateLiveIndicator('completed');
         } else {
+          // A restart/reopen can move a completed event back to active. Clear
+          // the latch and revive the poll that completion had stopped.
+          _isCompleted = false;
+          if (!_pollInterval && !document.hidden) {
+            _pollInterval = setInterval(() => loadTournamentData(true), 10000);
+          }
           updateLiveIndicator(true);
         }
       } catch (err) {
@@ -3230,7 +3235,13 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         clearInterval(_pollInterval);
+        _pollInterval = null;
       } else {
+        // A completed event stopped polling on purpose — restarting here would
+        // resurrect a 10s poll that can never produce another update. Also clear
+        // first so a repeated "visible" event cannot stack a second interval.
+        if (_isCompleted) return;
+        clearInterval(_pollInterval);
         loadTournamentData(true);
         _pollInterval = setInterval(() => loadTournamentData(true), 10000);
       }

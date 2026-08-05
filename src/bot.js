@@ -265,6 +265,13 @@ async function handleShutdown(signal) {
     }
   } catch (err) {}
   
+  // Drain pending non-critical Discord sync jobs before tearing down the
+  // gateway, so queued role/embed/notification writes are not silently lost.
+  try {
+    const { discordSyncQueue } = await import('./services/discordSyncQueue.js');
+    await discordSyncQueue.close();
+  } catch (_) {}
+
   // Destroy Discord client to close WebSocket connection
   try { client.destroy(); } catch (e) {}
   

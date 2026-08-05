@@ -226,6 +226,14 @@ function toast(msg, type = 'info', action = null) {
 
 const _apiCache = new Map();
 const _apiPending = new Map();
+const API_CACHE_MAX = 200;
+
+// Any write invalidates the read cache. Without this, a mutation followed by a
+// re-fetch inside the TTL window would render pre-write data — the classic
+// stale-state bug that makes an optimistic UI silently disagree with the server.
+function invalidateApiCache() {
+  _apiCache.clear();
+}
 
 async function api(url, opts = {}) {
   const isGet = !opts.method || opts.method === 'GET';
@@ -234,7 +242,10 @@ async function api(url, opts = {}) {
     const sep = targetUrl.includes('?') ? '&' : '?';
     targetUrl += `${sep}_t=${Date.now()}`;
   }
-  const cacheKey = targetUrl + '|' + JSON.stringify(opts.headers || {});
+  // Key on the ORIGINAL url: `targetUrl` carries a per-millisecond cache-buster,
+  // so keying on it made every entry unique and disabled both the response cache
+  // and in-flight request dedup entirely.
+  const cacheKey = url + '|' + JSON.stringify(opts.headers || {});
   const cacheTtl = opts.cacheTtl || 5000;
 
   if (isGet && _apiCache.has(cacheKey)) {
@@ -316,12 +327,18 @@ async function api(url, opts = {}) {
     });
     const result = await fetchPromise;
     if (result !== null) {
+      // Simple FIFO bound: the dashboard has a fixed set of endpoints, so this
+      // only ever trims on pathological query-string churn.
+      if (_apiCache.size >= API_CACHE_MAX) {
+        _apiCache.delete(_apiCache.keys().next().value);
+      }
       _apiCache.set(cacheKey, { data: result, ts: Date.now() });
     }
     return result;
   }
 
-  return fetchPromise;
+  // A write may have changed anything the cached GETs describe.
+  return fetchPromise.finally(invalidateApiCache);
 }
 
 function setLoading(html) {
@@ -474,4 +491,4 @@ checkGlobalWebCacheVersion();
 setInterval(checkGlobalWebCacheVersion, 45000);
 
 // ── Init ──────────────────────────────────────────────────────────────────────
-export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, badge, syncHUD, initIcons, EmptyState, ErrorState, registerShortcut, showCommandPalette, closeCommandPalette };
+export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, invalidateApiCache, setLoading, badge, syncHUD, initIcons, EmptyState, ErrorState, registerShortcut, showCommandPalette, closeCommandPalette };

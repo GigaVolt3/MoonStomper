@@ -544,9 +544,20 @@ async function renderUserProfile() {
   if (endVacBtn) {
     endVacBtn.addEventListener('click', async () => {
       if (!(await showConfirmDialog('End your vacation now?'))) return;
-      const res = await api('/api/user/vacation/end', { method: 'POST' });
-      if (res && res.success) { toast(res.message || 'Vacation ended!', 'success'); }
-      renderUserProfile();
+      // Disable while in flight so a double-click cannot fire two end requests.
+      endVacBtn.disabled = true;
+      const originalLabel = endVacBtn.textContent;
+      endVacBtn.textContent = 'Ending...';
+      try {
+        const res = await api('/api/user/vacation/end', { method: 'POST' });
+        // The DB write is what decides success. The Discord profile mirror is
+        // queued and may still be in flight — that is not a failure (§17).
+        if (res && res.success) { toast(res.message || 'Vacation ended!', 'success'); }
+        renderUserProfile();
+      } finally {
+        endVacBtn.disabled = false;
+        endVacBtn.textContent = originalLabel;
+      }
     });
   }
 

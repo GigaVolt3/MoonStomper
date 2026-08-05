@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark" class="notranslate" translate="no">
+<html lang="en" data-theme="dark" data-page-accent="blurple" class="notranslate" translate="no">
 <head>
   <meta charset="UTF-8" />
   <meta name="google" content="notranslate" />
@@ -13,35 +13,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="/public-page.css" />
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-    :root {
-      --bg: #0f1014;
-      --bg-surface: #1a1b1e;
-      --bg-card: #1e1f24;
-      --border: rgba(255,255,255,0.08);
-      --text: #e8e9ed;
-      --text-muted: #8b8d97;
-      --accent: #5865F2;
-      --accent-soft: rgba(88,101,242,0.15);
-      --green: #2ecc71;
-      --green-soft: rgba(46,204,113,0.12);
-      --orange: #e67e22;
-      --orange-soft: rgba(230,126,34,0.12);
-      --blue: #3498db;
-      --blue-soft: rgba(52,152,219,0.12);
-      --red: #e74c3c;
-    }
-
-    body {
-      font-family: 'Inter', sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      padding: 0;
-    }
-
     /* Background orbs */
     .bg-orbs { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
     .orb { position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.12; }
@@ -182,32 +155,17 @@
     }
     .btn-primary:hover { opacity: 0.85; }
 
-    /* Loading / error states */
-    .state-card {
-      background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: 14px; padding: 60px 20px; text-align: center;
-    }
-    .state-card .icon { font-size: 2.5rem; margin-bottom: 14px; }
-    .state-card h2 { font-family: 'Outfit', sans-serif; font-size: 1.3rem; font-weight: 700; margin-bottom: 8px; }
-    .state-card p { font-size: 0.9rem; color: var(--text-muted); }
-
-    /* Spinner */
-    .spinner {
-      width: 36px; height: 36px;
-      border: 3px solid var(--border);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 0.75s linear infinite;
-      margin: 0 auto 14px;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    /* State cards, skeletons and the spinner now live in public-page.css. */
 
     @media (max-width: 500px) {
+      .page { padding: 24px 16px 64px; }
       .event-card { padding: 20px 18px; }
       .stats-row { grid-template-columns: repeat(3, 1fr); gap: 8px; }
       .stat-num { font-size: 1.4rem; }
       .event-title { font-size: 1.3rem; }
-      .cta-banner { flex-direction: column; }
+      .cta-banner { flex-direction: column; align-items: stretch; }
+      .cta-banner .btn-primary { text-align: center; }
+      .page-header { margin-bottom: 24px; }
     }
   </style>
 </head>
@@ -226,11 +184,31 @@
   </div>
 
   <div id="roster-root">
-    <div class="state-card">
-      <div class="spinner"></div>
-      <h2>Loading Event Roster…</h2>
-      <p>Fetching the latest sign-up data.</p>
+    <!--
+      Skeleton, not a spinner: it matches the real layout (event card, three stat
+      boxes, two role blocks) so the page does not reflow when data lands.
+    -->
+    <div class="skel-card" aria-hidden="true">
+      <div class="skel skel-line w-25"></div>
+      <div class="skel skel-title"></div>
+      <div class="skel skel-line w-80"></div>
+      <div class="skel skel-line w-60"></div>
+      <div class="skel-row" style="margin-top:16px">
+        <div class="skel skel-chip"></div>
+        <div class="skel skel-chip"></div>
+        <div class="skel skel-chip"></div>
+      </div>
     </div>
+    <div class="skel-grid" aria-hidden="true">
+      <div class="skel skel-block"></div>
+      <div class="skel skel-block"></div>
+      <div class="skel skel-block"></div>
+    </div>
+    <div class="skel-card" aria-hidden="true">
+      <div class="skel skel-line w-40"></div>
+      <div class="skel-row"><div class="skel skel-chip"></div><div class="skel skel-chip"></div></div>
+    </div>
+    <p class="sr-status" role="status">Loading event roster…</p>
   </div>
 </div>
 
@@ -244,29 +222,39 @@
   const root = document.getElementById('roster-root');
 
   if (!eventId) {
-    root.innerHTML = `<div class="state-card"><div class="icon">❓</div><h2>No Event Specified</h2><p>No event ID found in the URL.</p></div>`;
+    root.innerHTML = `<div class="state-card is-error"><div class="icon">❓</div><h2>No Event Specified</h2><p>No event ID found in the URL.</p><div class="state-actions"><a class="state-btn" href="/user-events">Browse Events</a></div></div>`;
     return;
   }
 
   let data;
   let retries = 0;
-  while (!data && retries < 15) {
+  const MAX_RETRIES = 6;
+  while (!data && retries < MAX_RETRIES) {
     try {
       const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/roster?_t=${Date.now()}`, {
         cache: 'no-store',
         headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
       });
+      // A 4xx is a verdict, not a hiccup — retrying a deleted or private event
+      // just holds the user on a spinner for the full backoff budget.
+      if (res.status >= 400 && res.status < 500) {
+        root.innerHTML = `<div class="state-card is-error"><div class="icon">🔍</div><h2>Roster Not Available</h2><p>This event no longer exists, or the link is no longer valid.</p><div class="state-actions"><a class="state-btn" href="/user-events">Browse Events</a></div></div>`;
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const contentType = (res.headers.get('content-type') || '').toLowerCase();
       if (!contentType.includes('application/json')) throw new Error('Invalid content type');
       data = await res.json();
     } catch (err) {
       retries++;
-      if (retries < 15) {
-        root.innerHTML = `<div class="state-card"><div class="icon">⚡</div><h2>Server Restarting...</h2><p>Connecting to tournament server (attempt ${retries}/15)...</p></div>`;
-        await new Promise(r => setTimeout(r, 2000));
+      if (retries < MAX_RETRIES) {
+        // A transient failure is orange (still retrying), never red (dead).
+        root.innerHTML = `<div class="state-card is-retry"><div class="spinner"></div><h2>Reconnecting…</h2><p>The server may be restarting (attempt ${retries}/${MAX_RETRIES}).</p></div>`;
+        // Exponential backoff, capped — a restarting server is not helped by a
+        // fixed 2s hammer, and a quick blip resolves on the first short wait.
+        await new Promise(r => setTimeout(r, Math.min(500 * 2 ** (retries - 1), 8000)));
       } else {
-        root.innerHTML = `<div class="state-card"><div class="icon">⚠️</div><h2>Could Not Load Roster</h2><p>The event may no longer exist, or there was a server error.</p></div>`;
+        root.innerHTML = `<div class="state-card is-error"><div class="icon">⚠️</div><h2>Could Not Load Roster</h2><p>The event may no longer exist, or the server is temporarily unreachable.</p><div class="state-actions"><button class="state-btn" onclick="location.reload()">Try Again</button><a class="state-btn ghost" href="/user-events">Browse Events</a></div></div>`;
         return;
       }
     }

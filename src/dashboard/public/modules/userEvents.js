@@ -319,10 +319,22 @@ function renderEventsList() {
     if (cancelBtn) {
       cancelBtn.addEventListener('click', async () => {
         if (!confirm(`Cancel your registration for "${ev.title}"?`)) return;
+
+        // Optimistic update: clear the local registration and repaint from the
+        // in-memory cache (renderPageLayout, not renderUserEvents — the latter
+        // refetches and would reintroduce the round-trip we are avoiding).
+        const previousReg = ev.my_registration;
+        ev.my_registration = null;
+        renderPageLayout();
+
         const res = await api(`/api/user-events/${ev.id}/cancel`, { method: 'POST' });
         if (res && res.success) {
           toast('Registration canceled.');
-          renderUserEvents();
+        } else {
+          // Rollback: server rejected, restore the prior registration.
+          ev.my_registration = previousReg;
+          renderPageLayout();
+          toast('Failed to cancel registration.', 'error');
         }
       });
     }
@@ -479,6 +491,14 @@ async function openRegistrationModal(ev) {
   modal.querySelector('#event-reg-form').addEventListener('submit', async (e) => {
     e.preventDefault();
 
+    const submitBtn = modal.querySelector('#event-reg-form button[type="submit"]');
+    // Guard against double submission — a second POST would re-register and can
+    // race the first one's waitlist/approval decision.
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+    const originalLabel = submitBtn.textContent;
+    submitBtn.textContent = 'Submitting...';
+
     const status = modal.querySelector('#reg-status-select').value;
     const selectedRoleEl = modal.querySelector('input[name="event-role-radio"]:checked');
     const role_selected = selectedRoleEl ? selectedRoleEl.value : null;
@@ -488,21 +508,31 @@ async function openRegistrationModal(ev) {
       form_responses[inp.dataset.fid] = inp.value.trim();
     });
 
-    const res = await api(`/api/user-events/${ev.id}/register`, {
-      method: 'POST',
-      body: JSON.stringify({ status, role_selected, form_responses })
-    });
+    try {
+      const res = await api(`/api/user-events/${ev.id}/register`, {
+        method: 'POST',
+        body: JSON.stringify({ status, role_selected, form_responses })
+      });
 
-    if (res && res.success) {
-      if (res.status === 'waitlist') {
-        toast('Event full — you have been placed on the waitlist!', 'info');
-      } else if (res.approval_status === 'pending') {
-        toast('Registration submitted! Pending host approval.', 'info');
-      } else {
-        toast('Registration updated!');
+      if (res && res.success) {
+        if (res.status === 'waitlist') {
+          toast('Event full — you have been placed on the waitlist!', 'info');
+        } else if (res.approval_status === 'pending') {
+          toast('Registration submitted! Pending host approval.', 'info');
+        } else {
+          toast('Registration updated!');
+        }
+        closeRegModal();
+        renderUserEvents();
+        return;
       }
-      closeRegModal();
-      renderUserEvents();
+    } finally {
+      // Only reached when the modal stayed open (failure path) — re-enable so
+      // the user can correct and retry instead of facing a dead button.
+      if (submitBtn.isConnected) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = originalLabel;
+      }
     }
   });
 }

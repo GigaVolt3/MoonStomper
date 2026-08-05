@@ -10,10 +10,12 @@ function isValidSnowflake(id) {
 }
 
 /**
- * Validates and sends a Partner invitation DM.
- * @returns { success, error, message }
+ * Validates a Partner invitation without touching the Discord API.
+ * Pure DB + rule checks, so callers can reject bad input immediately and
+ * only queue the DM once the request is known to be legitimate.
+ * @returns { success, error }
  */
-export async function sendPartnerInvite(inviterId, inviteeId) {
+export function validatePartnerInvite(inviterId, inviteeId) {
   if (!isValidSnowflake(inviteeId)) {
     return { success: false, error: 'Invalid user ID provided.' };
   }
@@ -66,6 +68,19 @@ export async function sendPartnerInvite(inviterId, inviteeId) {
     return { success: false, error: `Cannot Invite: You have already reached your maximum partner limit of ${inviterEffectiveMax}. Remove an existing partner first.` };
   }
 
+  return { success: true };
+}
+
+/**
+ * Sends the Partner invitation DM. Assumes validatePartnerInvite() already passed.
+ * @returns { success, error, message }
+ */
+export async function deliverPartnerInvite(inviterId, inviteeId) {
+  const client = getClient();
+  if (!client) {
+    return { success: false, error: 'Discord bot client is not active.' };
+  }
+
   const inviteeUser = await client.users.fetch(inviteeId).catch(() => null);
   if (!inviteeUser) {
     return { success: false, error: 'Could not find selected user in Discord.' };
@@ -95,10 +110,22 @@ export async function sendPartnerInvite(inviterId, inviteeId) {
 }
 
 /**
- * Validates and sends a Disciple invitation DM.
+ * Validate + deliver in one step. Used by Discord interactions, where the user
+ * is already waiting on a deferred reply and the DM result is the answer.
+ * Website callers should use validate* + queue deliver* instead.
  * @returns { success, error, message }
  */
-export async function sendDiscipleInvite(inviterId, inviteeId) {
+export async function sendPartnerInvite(inviterId, inviteeId) {
+  const check = validatePartnerInvite(inviterId, inviteeId);
+  if (!check.success) return check;
+  return deliverPartnerInvite(inviterId, inviteeId);
+}
+
+/**
+ * Validates a Disciple invitation without touching the Discord API.
+ * @returns { success, error }
+ */
+export function validateDiscipleInvite(inviterId, inviteeId) {
   if (!isValidSnowflake(inviteeId)) {
     return { success: false, error: 'Invalid user ID provided.' };
   }
@@ -120,6 +147,19 @@ export async function sendDiscipleInvite(inviterId, inviteeId) {
 
   if (currentDisciples.length >= 5) {
     return { success: false, error: 'Cannot Invite: You have already reached your maximum disciple limit of 5.' };
+  }
+
+  return { success: true };
+}
+
+/**
+ * Sends the Disciple invitation DM. Assumes validateDiscipleInvite() already passed.
+ * @returns { success, error, message }
+ */
+export async function deliverDiscipleInvite(inviterId, inviteeId) {
+  const client = getClient();
+  if (!client) {
+    return { success: false, error: 'Discord bot client is not active.' };
   }
 
   const inviteeUser = await client.users.fetch(inviteeId).catch(() => null);
@@ -148,4 +188,16 @@ export async function sendDiscipleInvite(inviterId, inviteeId) {
   } else {
     return { success: false, error: `❌ Send Failed: Could not send DM to <@${inviteeId}>. Please ask them to enable direct messages from server members.` };
   }
+}
+
+/**
+ * Validate + deliver in one step. Used by Discord interactions, where the user
+ * is already waiting on a deferred reply and the DM result is the answer.
+ * Website callers should use validate* + queue deliver* instead.
+ * @returns { success, error, message }
+ */
+export async function sendDiscipleInvite(inviterId, inviteeId) {
+  const check = validateDiscipleInvite(inviterId, inviteeId);
+  if (!check.success) return check;
+  return deliverDiscipleInvite(inviterId, inviteeId);
 }

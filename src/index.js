@@ -342,6 +342,12 @@ async function handleShutdown(signal) {
     }
   } catch (_) {}
 
+  // Drain queued non-critical Discord sync jobs before tearing down the client.
+  try {
+    const { discordSyncQueue } = await import('./services/discordSyncQueue.js');
+    await discordSyncQueue.close();
+  } catch (_) {}
+
   try { client.destroy(); } catch (_) {}
   try {
     const { closeClients } = await import('./database/turso.js');
