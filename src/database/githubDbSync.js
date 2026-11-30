@@ -579,7 +579,15 @@ let _lastPullError = null;
 let _lastPullTablesCount = 0;
 let _lastPullRowsCount = 0;
 
-const EXCLUDED_TABLES = new Set(['sqlite_sequence', 'sqlite_stat1']);
+// sqlite_* are engine tables. app_link_codes holds 60-second one-time login
+// handoff codes: exporting its rows leaks live credentials and its normal
+// empty state trips the PRJ-15 export guard (PRJ-36). Its DDL stays in
+// schema.sql because that export is built from sqlite_master separately.
+// sqlite_* are engine tables. app_link_codes holds 60-second one-time login
+// handoff codes: exporting its rows leaks live credentials and its normal
+// empty state trips the PRJ-15 export guard (PRJ-36). Its DDL stays in
+// schema.sql because that export is built from sqlite_master separately.
+const EXCLUDED_TABLES = new Set(['sqlite_sequence', 'sqlite_stat1', 'app_link_codes']);
 
 
 
