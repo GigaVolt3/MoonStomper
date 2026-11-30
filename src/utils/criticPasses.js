@@ -1,5 +1,69 @@
 import { TEXT_MODEL_CHAIN, PRIMARY_MODEL, FALLBACK_MODEL, FALLBACK_MODEL2, fetchWithTimeout, selectBestKey, GROQ_URL, callGroqAPIWithChain, executeRequest, cleanResponse, estimateTokens } from './modelRouter.js';
 
+const TAGGED_PICK = /<pick>\s*([AB])\s*<\/pick>/i;
+
+const CUE_PICK =
+  /\b(?:candidate|option|reply|response|draft|pick|choose|select|prefer|winner|go with|going with|should be)\b[^A-Za-z0-9]{0,14}([AB])\b/i;
+
+// Symmetric comparatives ("better", "preferred") name the winner in the
+// SUBJECT: "B is better than A" picks B. A generic cue would read the object
+// instead, so this explicit pattern must run before CUE_PICK.
+const SUBJECT_PICK =
+  /\b([AB])\b\s+(?:is|seems|looks|reads|feels)\s+(?:much\s+|slightly\s+|clearly\s+|far\s+|probably\s+)?(?:better|stronger|preferred|cleaner|more accurate)\b/i;
+
+export function parseJudgePick(judgeOutput) {
+  const output = String(judgeOutput ?? '');
+
+  const tagged = output.match(TAGGED_PICK);
+  if (tagged) return tagged[1].toUpperCase();
+
+  const subject = output.match(SUBJECT_PICK);
+  if (subject) return subject[1].toUpperCase();
+
+  const cued = output.match(CUE_PICK);
+  if (cued) return cued[1].toUpperCase();
+
+  const letters = [...new Set((output.match(/\b([AB])\b/gi) ?? []).map((letter) => letter.toUpperCase()))];
+  if (letters.length === 1) return letters[0];
+
+  return 'A';
+}
+
+export function isCleanCritique(critique) {
+  const normalised = String(critique ?? '')
+    .replace(/<\/?critique>/gi, ' ')
+    .replace(/[*_`"'<>\u2018\u2019\u201c\u201d]/g, ' ')
+    .replace(/[^A-Za-z ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+
+  if (!normalised) return true;
+
+  return /^(?:OK|OKAY|FINE|CLEAN|GOOD|LOOKS GOOD|NO ISSUES?(?: FOUND)?|NO PROBLEMS?(?: FOUND)?|NOTHING TO FIX)$/.test(
+    normalised
+  );
+}
+
+export function extractCritique(judgeOutput) {
+  const output = String(judgeOutput ?? '').trim();
+  if (!output) return { text: 'OK', missing: true };
+
+  const block = output.match(/<critique>([\s\S]*?)<\/critique>/i);
+  if (block) {
+    const text = block[1].trim();
+    return { text: text || 'OK', missing: false };
+  }
+
+  const labelled = output.match(/\bcritique\s*:\s*([\s\S]+)$/i);
+  if (labelled) {
+    const text = labelled[1].trim();
+    if (text) return { text, missing: false };
+  }
+
+  return { text: 'OK', missing: true };
+}
+
 export function getJudgeCriticModel() {
   const preferred = ['openai/gpt-oss-120b', 'qwen/qwen3.6-27b'];
   for (const model of preferred) {
@@ -85,7 +149,7 @@ Do NOT rewrite the reply. Only critique.`;
 
 export async function runFinalizerPass(draft, critique, userPrompt, systemPrompt, history, apiKey, modelChain, category) {
   try {
-    const isCleanDraft = critique.trim().toUpperCase() === 'OK' || critique.trim() === '';
+    const isCleanDraft = isCleanCritique(critique);
 
     if (isCleanDraft) {
       console.log(`✅ [Finalizer Pass] Critic approved draft — returning draft unchanged.`);
@@ -152,12 +216,12 @@ export async function runDebateMode(messages, keysPool, modelChain, estTokens, c
 
   if (!candidateA) {
     console.log('⚖️ [Debate Mode] Candidate A failed — using B.');
-    return { content: candidateB.content, model: modelB, critique: 'OK', keyId: keyB.id, usedKeys: [keyA.id, keyB.id] };
+    return { content: candidateB.content, model: modelB, critique: 'OK', critiqueMissing: true, keyId: keyB.id, usedKeys: [keyA.id, keyB.id] };
   }
 
   if (!candidateB) {
     console.log('⚖️ [Debate Mode] Candidate B failed — using A.');
-    return { content: candidateA.content, model: modelA, critique: 'OK', keyId: keyA.id, usedKeys: [keyA.id, keyB.id] };
+    return { content: candidateA.content, model: modelA, critique: 'OK', critiqueMissing: true, keyId: keyA.id, usedKeys: [keyA.id, keyB.id] };
   }
 
   let judgeKey = null;
@@ -204,27 +268,22 @@ Example:
       const judgeOutput = judgeData.choices?.[0]?.message?.content?.trim() || '';
       console.log(`⚖️ [Debate Mode] Judge/Critic output via "${judgeModel}":\n${judgeOutput}`);
 
-      const pickMatch = judgeOutput.match(/<pick>\s*([AB])\s*<\/pick>/i);
-      const critiqueMatch = judgeOutput.match(/<critique>([\s\S]*?)<\/critique>/i);
+      const pick = parseJudgePick(judgeOutput);
+      const { text: critique, missing: critiqueMissing } = extractCritique(judgeOutput);
 
-      let pick = 'A';
-      if (pickMatch) {
-        pick = pickMatch[1].toUpperCase();
-      } else {
-        if (judgeOutput.includes('B') && !judgeOutput.includes('A')) pick = 'B';
-      }
-
-      let critique = 'OK';
-      if (critiqueMatch) {
-        critique = critiqueMatch[1].trim();
+      if (critiqueMissing) {
+        console.warn(
+          `⚠️ [Debate Mode] Judge reply carried no <critique> block (${judgeOutput.length} chars) — ` +
+            `the finalizer would approve the draft UNREVIEWED. Treating the critique as missing.`
+        );
       }
 
       if (pick === 'B') {
         console.log(`⚖️ [Debate Mode] Judge selected Candidate B (${modelB}) with critique: "${critique.slice(0, 100)}".`);
-        return { content: candidateB.content, model: modelB, critique, keyId: keyB.id, usedKeys: [keyA.id, keyB.id, judgeKey.id] };
+        return { content: candidateB.content, model: modelB, critique, critiqueMissing, keyId: keyB.id, usedKeys: [keyA.id, keyB.id, judgeKey.id] };
       } else {
         console.log(`⚖️ [Debate Mode] Judge selected Candidate A (${modelA}) with critique: "${critique.slice(0, 100)}".`);
-        return { content: candidateA.content, model: modelA, critique, keyId: keyA.id, usedKeys: [keyA.id, keyB.id, judgeKey.id] };
+        return { content: candidateA.content, model: modelA, critique, critiqueMissing, keyId: keyA.id, usedKeys: [keyA.id, keyB.id, judgeKey.id] };
       }
     }
   } catch (judgeErr) {
@@ -234,5 +293,5 @@ Example:
   console.log(`⚖️ [Debate Mode] Defaulted to Candidate A (${modelA}).`);
   const finishedKeys = [keyA.id, keyB.id];
   if (judgeKey) finishedKeys.push(judgeKey.id);
-  return { content: candidateA.content, model: modelA, critique: 'OK', keyId: keyA.id, usedKeys: finishedKeys };
+  return { content: candidateA.content, model: modelA, critique: 'OK', critiqueMissing: true, keyId: keyA.id, usedKeys: finishedKeys };
 }

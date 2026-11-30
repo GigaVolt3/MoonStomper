@@ -1,0 +1,115 @@
+{
+  "generatedAt": "2026-11-30T20:18:41.691Z",
+  "mode": "offline-decision-layer",
+  "providerCalls": 0,
+  "results": {
+    "judgeCanonical": {
+      "label": "judge / canonical",
+      "cases": 20,
+      "correct": 20,
+      "accuracy": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "tp": 10,
+      "fp": 0,
+      "tn": 10,
+      "fn": 0
+    },
+    "judgeAdversarial": {
+      "label": "judge / adversarial",
+      "cases": 10,
+      "correct": 10,
+      "accuracy": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "tp": 4,
+      "fp": 0,
+      "tn": 6,
+      "fn": 0
+    },
+    "debatePick": {
+      "label": "debate / pick",
+      "cases": 14,
+      "correct": 14,
+      "accuracy": 1
+    },
+    "debateCritique": {
+      "label": "debate / critique kept",
+      "cases": 14,
+      "correct": 14,
+      "accuracy": 1
+    },
+    "debateFlag": {
+      "label": "debate / missing-critique flag",
+      "cases": 14,
+      "correct": 14,
+      "accuracy": 1
+    },
+    "finalizer": {
+      "label": "finalizer / rewrite",
+      "cases": 10,
+      "correct": 10,
+      "accuracy": 1,
+      "precision": 1,
+      "recall": 1,
+      "f1": 1,
+      "tp": 2,
+      "fp": 0,
+      "tn": 8,
+      "fn": 0
+    },
+    "debateSilentSkip": {
+      "label": "debate / silent-skip exposure",
+      "cases": 14,
+      "withoutCritiqueBlock": 10
+    }
+  },
+  "gate": [
+    {
+      "key": "judgeCanonical.accuracy",
+      "actual": 1,
+      "floor": 1,
+      "status": "pass"
+    },
+    {
+      "key": "judgeAdversarial.accuracy",
+      "actual": 1,
+      "floor": 1,
+      "status": "pass"
+    },
+    {
+      "key": "debatePick.accuracy",
+      "actual": 1,
+      "floor": 1,
+      "status": "pass"
+    },
+    {
+      "key": "debateCritique.accuracy",
+      "actual": 1,
+      "floor": 1,
+      "status": "pass"
+    },
+    {
+      "key": "debateFlag.accuracy",
+      "actual": 1,
+      "floor": 1,
+      "status": "pass"
+    },
+    {
+      "key": "finalizer.precision",
+      "actual": 1,
+      "floor": 1,
+      "status": "pass"
+    },
+    {
+      "key": "finalizer.recall",
+      "actual": 1,
+      "floor": 1,
+      "status": "pass"
+    }
+  ],
+  "failures": [],
+  "note": "Scores measure decision-layer fidelity against scripted model output, not model quality."
+}
