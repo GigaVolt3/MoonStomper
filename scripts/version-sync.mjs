@@ -46,7 +46,11 @@ function fail(message) {
 }
 
 function read(file) {
-  return fs.readFileSync(file, 'utf8');
+  // A Windows checkout (core.autocrlf=true) writes CRLF into the worktree while
+  // the generated files are authored with LF. Normalise line endings before
+  // comparing/parsing so `version:check` is platform-independent; the file
+  // itself is never rewritten by --check.
+  return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 }
 
 
