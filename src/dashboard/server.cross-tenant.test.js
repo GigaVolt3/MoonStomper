@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
     updateParticipantApproval: vi.fn(),
     upsertParticipant: vi.fn(),
     updateEvent: vi.fn(),
+    saveCustomFieldsBatch: vi.fn(),
     deleteEvent: vi.fn(),
   },
   eventRoles: {
@@ -81,6 +82,7 @@ vi.mock('../database/eventsDb.js', () => ({
   updateParticipantApproval: h.events.updateParticipantApproval,
   upsertParticipant: h.events.upsertParticipant,
   updateEvent: h.events.updateEvent,
+  saveCustomFieldsBatch: h.events.saveCustomFieldsBatch,
   deleteEvent: h.events.deleteEvent,
 }));
 
@@ -125,6 +127,27 @@ vi.mock('../database/mediaCache.js', () => ({}));
 
 const JWT_SECRET = 'cross-tenant-test-secret-0123456789';
 let baseUrl;
+let serverModule;
+
+// Real, non-dummy Discord client for the fresh-admin recheck. admin-a still
+// has Administrator; demoted-a's 7-day token claim is stale and must fail.
+const fakeClient = {
+  isDummy: false,
+  user: { id: 'bot-1' },
+  guilds: {
+    cache: new Map([
+      ['guild-a', {
+        id: 'guild-a',
+        members: {
+          fetch: async (userId) => ({
+            id: userId,
+            permissions: { has: () => String(userId) !== 'demoted-a' }
+          })
+        }
+      }]
+    ])
+  }
+};
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -153,8 +176,10 @@ beforeAll(async () => {
 
   process.env.DISCORD_ADMIN_AUTH = 'allow-unverified';
 
-  const serverModule = await import('./server.js');
+  const module = await import('./server.js');
+  serverModule = module;
   serverModule.startDashboardServer();
+  serverModule.setDashboardClient(fakeClient);
   baseUrl = `http://127.0.0.1:${port}`;
 
   for (let i = 0; i < 50; i++) {
@@ -201,6 +226,13 @@ const adminOfGuildA = () => signUser({
 const ownerToken = () => signUser({
   userId: 'owner-1', username: 'Owner', role: 'owner',
   managedGuilds: [], sharedGuilds: []
+});
+
+// A server_admin whose JWT still lists guild-a, but the live Discord member is
+// no longer an Administrator. Every mutating path must re-check Discord.
+const demotedAdminOfGuildA = () => signUser({
+  userId: 'demoted-a', username: 'Demoted', role: 'server_admin',
+  managedGuilds: ['guild-a'], sharedGuilds: []
 });
 
 
@@ -321,5 +353,18 @@ describe('owner role claim validation', () => {
   it('accepts the real bot owner', async () => {
     const res = await fetch(`${baseUrl}/api/owner/keys`, { headers: bearer(ownerToken()) });
     expect(res.status).not.toBe(401);
+  });
+});
+
+describe('demoted admin is refused on fresh Discord check', () => {
+  it('refuses PUT /api/guild/:guildId/events/:eventId with a stale managedGuilds claim', async () => {
+    h.events.getEvent.mockResolvedValue(ownEvent);
+    const res = await fetch(`${baseUrl}/api/guild/guild-a/events/evt-own`, {
+      method: 'PUT',
+      headers: bearer(demotedAdminOfGuildA()),
+      body: JSON.stringify({ title: 'Hijacked by a stale claim' })
+    });
+    expect(res.status).toBe(403);
+    expect(h.events.updateEvent).not.toHaveBeenCalled();
   });
 });

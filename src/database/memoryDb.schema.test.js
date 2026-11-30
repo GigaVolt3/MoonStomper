@@ -12,6 +12,7 @@ const CRITICAL = [
   'contributed_keys',
   'pending_conversations',
   'system_stats',
+  'tournament_round_claims',
 ];
 
 describe('memoryDb schema self-heal', () => {

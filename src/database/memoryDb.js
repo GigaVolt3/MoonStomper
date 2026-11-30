@@ -1766,6 +1766,14 @@ export function initializeMemorySchemas() {
       created_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS tournament_round_claims (
+      event_id TEXT NOT NULL,
+      round INTEGER NOT NULL,
+      claimed_by TEXT,
+      claimed_at INTEGER NOT NULL,
+      PRIMARY KEY (event_id, round)
+    );
+
     CREATE TABLE IF NOT EXISTS event_participants (
       id TEXT PRIMARY KEY,
       event_id TEXT NOT NULL,

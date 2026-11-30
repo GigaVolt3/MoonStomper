@@ -12,8 +12,8 @@ import { createAuthMiddleware } from '../middleware/auth.js';
 
 
 const JWT_SECRET = 'beta-mirror-test-secret-0123456789abcdef';
-const sign = ({ userId = 'u1', username = 'Tester', role = 'user', sharedGuilds = ['g1'] } = {}) =>
-  jwt.sign({ userId, username, avatar: null, role, sharedGuilds, managedGuilds: [] }, JWT_SECRET, { expiresIn: '1h' });
+const sign = ({ userId = 'u1', username = 'Tester', role = 'user', sharedGuilds = ['g1'], managedGuilds = [] } = {}) =>
+  jwt.sign({ userId, username, avatar: null, role, sharedGuilds, managedGuilds }, JWT_SECRET, { expiresIn: '1h' });
 
 const auth = createAuthMiddleware({
   JWT_SECRET,
@@ -94,7 +94,7 @@ function mockGuild(memberOk = true) {
   return guild;
 }
 
-function mount({ memberOk = true, role = 'user', shared = ['g1'], engine = null, clientPresent = true } = {}) {
+function mount({ memberOk = true, role = 'user', shared = ['g1'], managed = [], engine = null, clientPresent = true } = {}) {
   const routes = { get: {}, post: {}, patch: {}, delete: {} };
   const middlewares = [];
   const mem = new Database(':memory:');
@@ -133,7 +133,7 @@ function mount({ memberOk = true, role = 'user', shared = ['g1'], engine = null,
       else middlewares.push({ prefix: '', handlers: [p, ...h] });
     },
   };
-  const user = { userId: 'u1', username: 'Tester', avatar: null, role, sharedGuilds: shared, managedGuilds: [] };
+  const user = { userId: 'u1', username: 'Tester', avatar: null, role, sharedGuilds: shared, managedGuilds: managed };
   const ctx = {
     requireAuth: auth.requireAuth,
     optionalAuth: auth.optionalAuth,
@@ -147,7 +147,7 @@ function mount({ memberOk = true, role = 'user', shared = ['g1'], engine = null,
     engine,
   };
   registerBetaRoutes(app, ctx);
-  const token = sign({ userId: user.userId, username: user.username, role, sharedGuilds: shared });
+  const token = sign({ userId: user.userId, username: user.username, role, sharedGuilds: shared, managedGuilds: managed });
   for (const method of Object.values(routes)) {
     for (const chain of Object.values(method)) handlerToken.set(chain, token);
   }
@@ -889,6 +889,18 @@ describe('beta message edit/delete + snowflake cursors', () => {
 
   it('rejects deletes of other members messages', async () => {
     const { routes, mem, guild } = mount();
+    singleMsgMocks(guild.channels.cache.get('c1'));
+    seed(mem, 'u2');
+    const res = await runLast(routes.delete['/api/beta/servers/:guildId/:channelId/messages/:messageId'], baseReq({
+      params: { guildId: 'g1', channelId: 'c1', messageId: MID[1] },
+    }));
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses a demoted admin whose token still lists managedGuilds', async () => {
+    // authorizeGuildAccess sees the live member without Administrator, so
+    // isAdmin is false; the stale managedGuilds claim must not grant moderation.
+    const { routes, mem, guild } = mount({ role: 'server_admin', shared: ['g1'], managed: ['g1'] });
     singleMsgMocks(guild.channels.cache.get('c1'));
     seed(mem, 'u2');
     const res = await runLast(routes.delete['/api/beta/servers/:guildId/:channelId/messages/:messageId'], baseReq({

@@ -1286,7 +1286,7 @@ export function registerBetaRoutes(app, ctx) {
 
 
 
-  async function ownBetaMessage(guildId, channelId, messageId, user) {
+  async function ownBetaMessage(guildId, channelId, messageId, user, { isAdmin = false } = {}) {
     let row = null;
     try {
       row = await deps.memoryGet(
@@ -1297,8 +1297,7 @@ export function registerBetaRoutes(app, ctx) {
     if (!row) return { ok: false, status: 404, error: 'Message not found.' };
 
 
-    const manages = (user.managedGuilds || []).includes(guildId);
-    const canAct = String(row.author_id) === String(user.userId) || isBotOwner(user.userId, user.role) || manages;
+    const canAct = String(row.author_id) === String(user.userId) || isBotOwner(user.userId, user.role) || isAdmin;
     if (!canAct) return { ok: false, status: 403, error: 'You can only edit or delete your own messages.' };
     return { ok: true, row };
   }
@@ -1322,7 +1321,7 @@ export function registerBetaRoutes(app, ctx) {
       const chanAuth = await authorizeChannelAccess(guildAuth, channelId, { checkSend: true });
       if (!chanAuth.ok) return res.status(chanAuth.status).json({ error: chanAuth.error });
 
-      const found = await ownBetaMessage(guildId, channelId, messageId, req.user, { isEdit: true });
+      const found = await ownBetaMessage(guildId, channelId, messageId, req.user, { isAdmin: guildAuth.isAdmin });
       if (!found.ok) return res.status(found.status).json({ error: found.error });
 
       const discordContent = formatMentionsForDiscord(guildAuth.guild, content);
@@ -1372,7 +1371,7 @@ export function registerBetaRoutes(app, ctx) {
       const chanAuth = await authorizeChannelAccess(guildAuth, channelId, { checkSend: true });
       if (!chanAuth.ok) return res.status(chanAuth.status).json({ error: chanAuth.error });
 
-      const found = await ownBetaMessage(guildId, channelId, messageId, req.user);
+      const found = await ownBetaMessage(guildId, channelId, messageId, req.user, { isAdmin: guildAuth.isAdmin });
       if (!found.ok) return res.status(found.status).json({ error: found.error });
 
       const ch = chanAuth.channel;

@@ -135,6 +135,38 @@ export function createAuthMiddleware(deps) {
     return 'denied';
   }
 
+  async function verifyGuildAdminLive(decoded, guildId) {
+    if (!decoded) return 'denied';
+    if (decoded.role === 'owner') return 'ok';
+    if (decoded.role !== 'server_admin') return 'denied';
+
+    const gid = String(guildId || '');
+    const managedGuilds = Array.isArray(decoded.managedGuilds) ? decoded.managedGuilds.map(String) : [];
+    if (!gid || !managedGuilds.includes(gid)) return 'denied';
+
+    if (process.env.DEV_MODE === 'true') return 'ok';
+
+    const cacheKey = `${decoded.userId}_${gid}`;
+    if (isFreshVerification(discordAuthCache.get(cacheKey))) return 'ok';
+
+    const clientInstance = getClientInstance();
+    if (!clientInstance || clientInstance.isDummy) {
+      return allowUnverified(`access to guild ${gid}`) ? 'ok' : 'unverifiable';
+    }
+
+    const guild = clientInstance.guilds?.cache?.get(gid);
+    if (!guild) return 'denied';
+
+    const result = await fetchMember(guild, decoded.userId);
+    if (!result.definitive) {
+      console.warn('[Auth Check] Failed to verify Discord administrator status.', result.error?.message);
+      return 'unverifiable';
+    }
+    if (!result.member || !result.member.permissions.has('Administrator')) return 'denied';
+    rememberVerification(cacheKey);
+    return 'ok';
+  }
+
 
 
   function getToken(req) {
@@ -359,5 +391,5 @@ export function createAuthMiddleware(deps) {
     };
   }
 
-  return { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, requireWikiRole, WIKI_ROLES };
+  return { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, verifyGuildAdminLive, requireWikiRole, WIKI_ROLES };
 }
