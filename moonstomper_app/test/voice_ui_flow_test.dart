@@ -21,8 +21,10 @@ Future<void> _capture(GlobalKey key, String name) async {
   final ui.Image image = await boundary.toImage(pixelRatio: 1.0);
   final ByteData data =
       (await image.toByteData(format: ui.ImageByteFormat.png))!;
-  await File('C:/discordbot/moonstomper_app/$name')
-      .writeAsBytes(data.buffer.asUint8List());
+  final String root =
+      '${Directory.current.path.replaceAll(r'\', '/')}/build/qa/screenshots';
+  await Directory(root).create(recursive: true);
+  await File('$root/$name').writeAsBytes(data.buffer.asUint8List());
 }
 
 void main() {

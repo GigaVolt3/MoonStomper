@@ -24,7 +24,10 @@ Future<void> saveScreenshot(GlobalKey key, String filename) async {
   final ui.Image image = await boundary.toImage(pixelRatio: 1.0);
   final ByteData? byteData = await image.toByteData(format: ui.ImageByteFormat.png);
   final pngBytes = byteData!.buffer.asUint8List();
-  final file = File('C:/Users/sujoy/.gemini/antigravity/brain/a0fa441e-2633-483a-8f79-c092555cf5c8/$filename');
+  final String root =
+      '${Directory.current.path.replaceAll(r'\', '/')}/build/qa/screenshots';
+  await Directory(root).create(recursive: true);
+  final file = File('$root/$filename');
   await file.writeAsBytes(pngBytes);
 }
 
