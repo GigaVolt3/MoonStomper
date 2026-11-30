@@ -125,7 +125,7 @@ These are code changes; none are live-data migrations:
    ```
 3. **Fix the pending-edit counter** at `dashboard/server.js:5315`: change `['pending']` to `['PENDING']`; the writers store `'PENDING'`/`'APPROVED'`/`'REJECTED'`.
 4. **Align `guideSchemas.js`**: its `guide_pages` copy lacks `is_pinned` (core `memoryDb.js:1569` has it) and its `wiki_media` copy lacks `storage, data, width, height, duration_ms` (core `memoryDb.js:1679` has them). Minimal: add the missing columns to the guideSchemas copies. Better: delete the duplicate CREATEs for tables core owns and let the core schema be the only owner. Core runs first (`initializeMemorySchemas()` calls `initializeGuideSchemas()` at the end), so this is latent, not currently broken.
-5. **PRJ-19**: add `app_link_codes` to `EXCLUDED_TABLES` and delete its remote JSON; add a periodic expired-code cleanup to the maintenance tick (optional).
+5. **PRJ-19/PRJ-36**: `app_link_codes` is now in `EXCLUDED_TABLES` on the PRJ-36 branch; delete its remote JSON after sign-off. A periodic expired-code cleanup in maintenance is optional.
 
 ### Phase 4 — do not do (or defer)
 

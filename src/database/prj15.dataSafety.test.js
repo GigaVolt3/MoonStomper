@@ -237,6 +237,50 @@ describe('PRJ-15 #3 — armed reconciliation propagates deletes', () => {
   });
 });
 
+describe('PRJ-36 — app_link_codes is schema-only in the GitHub export', () => {
+  it('excludes the table from row export, leaves its remote JSON untouched, and keeps the DDL in schema.sql', async () => {
+    const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
+    fs.mkdirSync(tablesDir, { recursive: true });
+    const remote = path.join(tablesDir, 'app_link_codes.json');
+    const staleRow = {
+      code: 'stale-code', user_id: 'u1', username: 'alice', avatar: null,
+      role: 'user', managed: '[]', shared: '[]', created_at: 1,
+      device_id: null, host: null
+    };
+    fs.writeFileSync(remote, JSON.stringify([staleRow], null, 2), 'utf8');
+    const before = fs.readFileSync(remote, 'utf8');
+
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE app_link_codes (
+      code TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      avatar TEXT,
+      role TEXT NOT NULL,
+      managed TEXT NOT NULL DEFAULT '[]',
+      shared TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL,
+      device_id TEXT,
+      host TEXT
+    )`);
+    db.exec(`CREATE TABLE profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL)`);
+    db.prepare('INSERT INTO profiles (user_id, username) VALUES (?, ?)').run('u1', 'alice');
+
+    const res = await saveAllGithubTables(db);
+    db.close();
+
+    expect(res.success).toBe(true);
+    expect(res.guardedTables).toBeUndefined();
+    expect(res.tablesCount).toBe(1);
+    expect(res.rowsCount).toBe(1);
+    expect(gitState.staged.has('tables/app_link_codes.json')).toBe(false);
+    expect(gitState.staged.has('tables/profiles.json')).toBe(true);
+    expect(fs.readFileSync(remote, 'utf8')).toBe(before);
+    const schema = fs.readFileSync(path.join(LOCAL_STORE_DIR, 'schema.sql'), 'utf8');
+    expect(schema).toContain('CREATE TABLE app_link_codes');
+  });
+});
+
 describe('PRJ-15 #4 — peer snapshot is WAL-safe', () => {
   it('includes committed rows that still live only in the -wal file', async () => {
     const srcPath = path.join(tmpRoot, 'live.db');
