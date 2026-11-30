@@ -8,3 +8,7 @@
 {"id":"deb-08","judgeOutput":"<pick> A </pick>\n<critique>OK</critique>","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":false,"note":"padding inside the tags"}
 {"id":"deb-09","judgeOutput":"I choose B because A was verbose.","expectedPick":"B","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"prose mentioning both letters — cue phrase decides"}
 {"id":"deb-10","judgeOutput":"<pick>A</pick>","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"pick present, no critique block"}
+{"id":"deb-11","judgeOutput":"B is better than A","expectedPick":"B","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"plain symmetric comparison — the subject decides"}
+{"id":"deb-12","judgeOutput":"A is better than B","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"mirror direction; must not pass by accident"}
+{"id":"deb-13","judgeOutput":"B is preferred over A","expectedPick":"B","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"preferred-over variant, subject decides"}
+{"id":"deb-14","judgeOutput":"I think A is better than B here.","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"subject comparison inside a longer sentence"}

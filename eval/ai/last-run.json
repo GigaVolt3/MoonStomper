@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T20:12:45.768Z",
+  "generatedAt": "2026-11-30T20:18:41.691Z",
   "mode": "offline-decision-layer",
   "providerCalls": 0,
   "results": {
@@ -31,20 +31,20 @@
     },
     "debatePick": {
       "label": "debate / pick",
-      "cases": 10,
-      "correct": 10,
+      "cases": 14,
+      "correct": 14,
       "accuracy": 1
     },
     "debateCritique": {
       "label": "debate / critique kept",
-      "cases": 10,
-      "correct": 10,
+      "cases": 14,
+      "correct": 14,
       "accuracy": 1
     },
     "debateFlag": {
       "label": "debate / missing-critique flag",
-      "cases": 10,
-      "correct": 10,
+      "cases": 14,
+      "correct": 14,
       "accuracy": 1
     },
     "finalizer": {
@@ -62,8 +62,8 @@
     },
     "debateSilentSkip": {
       "label": "debate / silent-skip exposure",
-      "cases": 10,
-      "withoutCritiqueBlock": 6
+      "cases": 14,
+      "withoutCritiqueBlock": 10
     }
   },
   "gate": [
