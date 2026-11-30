@@ -1,0 +1,10 @@
+{
+  "_comment": "Regression floors. Raised to 1.0 on 2026-12-01 (PRJ-27) after the four defects found by PRJ-13 were fixed, and re-measured unchanged against main (3442039f). Any drop now means a regression, not an accepted gap.",
+  "judgeCanonical.accuracy": { "min": 1.0 },
+  "judgeAdversarial.accuracy": { "min": 1.0 },
+  "debatePick.accuracy": { "min": 1.0 },
+  "debateCritique.accuracy": { "min": 1.0 },
+  "debateFlag.accuracy": { "min": 1.0 },
+  "finalizer.precision": { "min": 1.0 },
+  "finalizer.recall": { "min": 1.0 }
+}

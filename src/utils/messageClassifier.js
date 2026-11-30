@@ -337,6 +337,34 @@ Message: "${userPrompt.slice(0, 300)}"`;
   }
 }
 
+export function parseJudgeVerdict(rawOutput) {
+  const text = String(rawOutput ?? '').trim();
+  if (!text) return 'IGNORE';
+
+  const words = text
+    .toUpperCase()
+    .replace(/[^A-Z' ]+/g, ' ')
+    .replace(/['\u2019]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+
+  if (words.length === 0) return 'IGNORE';
+  if (words[0] === 'REPLY') return 'REPLY';
+
+  const replyIndex = words.indexOf('REPLY');
+  if (replyIndex === -1) return 'IGNORE';
+
+  const NEGATIONS = new Set([
+    'NOT', 'NO', 'NEVER', 'DONT', 'DOESNT', 'SHOULDNT', 'WONT', 'CANNOT', 'CANT', 'IGNORE',
+  ]);
+  const preceding = words.slice(Math.max(0, replyIndex - 3), replyIndex);
+  if (preceding.some((word) => NEGATIONS.has(word))) return 'IGNORE';
+
+  return 'REPLY';
+}
+
 export async function judgeMessageTrigger(newMessage, recentMessages, keysPool) {
   if (!keysPool || keysPool.length === 0) {
     return 'IGNORE';
@@ -387,12 +415,11 @@ Decision:`;
 
       const data = await readJsonWithDeadline(response);
       const rawResult = data.choices?.[0]?.message?.content?.trim() || '';
-      const result = rawResult.toUpperCase();
+      const verdict = parseJudgeVerdict(rawResult);
 
-      console.log(`🤖 [LLM Judge] Raw Output: "${rawResult}" | Cleaned: "${result}" (Key: ${keyObj.owner}/${keyObj.id})`);
+      console.log(`🤖 [LLM Judge] Raw Output: "${rawResult}" | Verdict: ${verdict} (Key: ${keyObj.owner}/${keyObj.id})`);
 
-      if (result === 'REPLY' || result.includes('REPLY')) return 'REPLY';
-      return 'IGNORE';
+      return verdict;
     } catch (err) {
       const msg = err.message;
       const lowerMsg = msg.toLowerCase();

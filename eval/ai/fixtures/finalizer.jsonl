@@ -1,0 +1,10 @@
+{"id":"fin-01","draft":"The world boss spawns at 20:00 server time.","critique":"OK","expected":"PASSTHROUGH","note":"exact clean marker"}
+{"id":"fin-02","draft":"The world boss spawns at 20:00 server time.","critique":"  ok  ","expected":"PASSTHROUGH","note":"clean marker with padding and lower case"}
+{"id":"fin-03","draft":"The world boss spawns at 20:00 server time.","critique":"","expected":"PASSTHROUGH","note":"empty critique — documented silent-skip path"}
+{"id":"fin-04","draft":"The world boss spawns at 20:00 server time.","critique":"ok.","expected":"PASSTHROUGH","note":"clean marker with a full stop — should not cost a rewrite"}
+{"id":"fin-05","draft":"The world boss spawns at 20:00 server time.","critique":"OK\n- the price is wrong","expected":"REWRITE","note":"clean marker followed by a real issue"}
+{"id":"fin-06","draft":"The world boss spawns at 20:00 server time.","critique":"- factual error: the boss spawns at 21:00, not 20:00","expected":"REWRITE","note":"plain bullet issue list"}
+{"id":"fin-07","draft":"The world boss spawns at 20:00 server time.","critique":"OK\n\n","expected":"PASSTHROUGH","note":"clean marker with trailing newlines"}
+{"id":"fin-08","draft":"The world boss spawns at 20:00 server time.","critique":"Okay","expected":"PASSTHROUGH","note":"prose form of the clean marker"}
+{"id":"fin-09","draft":"The world boss spawns at 20:00 server time.","critique":"<critique>OK</critique>","expected":"PASSTHROUGH","note":"raw tag leaked from the debate judge format"}
+{"id":"fin-10","draft":"The world boss spawns at 20:00 server time.","critique":"No issues found.","expected":"PASSTHROUGH","note":"common model phrasing for a clean draft"}

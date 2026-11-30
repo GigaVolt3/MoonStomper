@@ -1,0 +1,10 @@
+{"id":"deb-01","judgeOutput":"<pick>B</pick>\n<critique>\n- price is wrong\n</critique>","expectedPick":"B","expectedCritique":"- price is wrong","expectedCritiqueMissing":false,"note":"well-formed, picks B, keeps a substantive critique"}
+{"id":"deb-02","judgeOutput":"<pick>A</pick>\n<critique>OK</critique>","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":false,"note":"well-formed, picks A, clean critique"}
+{"id":"deb-03","judgeOutput":"<pick>b</pick>\n<critique>- tone too formal</critique>","expectedPick":"B","expectedCritique":"- tone too formal","expectedCritiqueMissing":false,"note":"lowercase pick letter"}
+{"id":"deb-04","judgeOutput":"Candidate B is better than A.","expectedPick":"B","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"prose answer, no tags — cue phrase decides the pick"}
+{"id":"deb-05","judgeOutput":"B","expectedPick":"B","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"single letter, no tags"}
+{"id":"deb-06","judgeOutput":"<pick>B</pick>","expectedPick":"B","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"pick present, critique block missing"}
+{"id":"deb-07","judgeOutput":"","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"empty judge output — must fall back to A"}
+{"id":"deb-08","judgeOutput":"<pick> A </pick>\n<critique>OK</critique>","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":false,"note":"padding inside the tags"}
+{"id":"deb-09","judgeOutput":"I choose B because A was verbose.","expectedPick":"B","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"prose mentioning both letters — cue phrase decides"}
+{"id":"deb-10","judgeOutput":"<pick>A</pick>","expectedPick":"A","expectedCritique":"OK","expectedCritiqueMissing":true,"note":"pick present, no critique block"}
