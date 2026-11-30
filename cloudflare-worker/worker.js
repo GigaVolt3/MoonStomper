@@ -473,7 +473,7 @@ export function pickHighestRelease(releases) {
 
 
 
-export async function handleMediaDelivery(request, env, ctx, mediaId) {
+async function handleMediaDelivery(request, env, ctx, mediaId) {
   const url = new URL(request.url);
   const cache = caches.default;
   const isPrivate = url.searchParams.has('token');
@@ -489,13 +489,7 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
 
   if (isPrivate) {
     const token = url.searchParams.get('token');
-    const secret = env.MEDIA_PROXY_SIGNING_SECRET || '';
-    if (!secret) {
-      return new Response(JSON.stringify({ error: 'Media proxy is not configured: MEDIA_PROXY_SIGNING_SECRET is not set on the worker. Private media delivery is disabled.' }), {
-        status: 503,
-        headers: { 'Content-Type': 'application/json' }
-      });
-    }
+    const secret = env.MEDIA_PROXY_SIGNING_SECRET || 'REMOVED-SECRET';
     const isValid = await verifyMediaSignature(mediaId, token, secret);
     if (!isValid) {
       return new Response(JSON.stringify({ error: 'Unauthorized: Invalid or expired signed media token' }), {

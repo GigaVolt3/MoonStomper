@@ -450,7 +450,7 @@ export function startDashboardServer(clientInstanceParam) {
   }
 
 
-  const { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, requireWikiRole, WIKI_ROLES } = createAuthMiddleware({
+  const { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, verifyGuildAdminLive, requireWikiRole, WIKI_ROLES } = createAuthMiddleware({
     JWT_SECRET,
     memoryDb,
     discordAuthCache,
@@ -5931,11 +5931,16 @@ a:hover{background:#2ea043}
       if (!existing) return;
 
       const isOwnerRole = req.user.role === 'owner';
-      const isServerManager = req.user.role === 'server_admin' &&
-        (Array.isArray(req.user.managedGuilds) ? req.user.managedGuilds : []).includes(req.params.guildId);
+      const freshAdmin = req.user.role === 'server_admin'
+        ? await verifyGuildAdminLive(req.user, req.params.guildId)
+        : 'denied';
+      const isServerManager = freshAdmin === 'ok';
       if (!isOwnerRole && !isServerManager) {
         const judges = await getTournamentJudges(req.params.eventId);
-        if (!checkCanManageEvent(req.user, existing, judges)) {
+        // Only the fresh Discord verdict above may act as a guild admin;
+        // strip the 7-day managedGuilds claim from the judge/creator fallback.
+        const scopedUser = { ...req.user, managedGuilds: [] };
+        if (!checkCanManageEvent(scopedUser, existing, judges)) {
           return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can edit this event.' });
         }
       }
@@ -6078,9 +6083,11 @@ a:hover{background:#2ea043}
         const guildId = String(Array.isArray(req.body.guild_id) ? req.body.guild_id[0] : (req.body.guild_id || 'global')).trim();
         if (guildId === 'global') return fail(400, 'Emoji must be uploaded to a specific Discord server.');
 
-        const isOwner = req.user.role === 'owner';
-        const isGuildAdmin = req.user.managedGuilds && req.user.managedGuilds.includes(guildId);
-        if (!isOwner && !isGuildAdmin) {
+        const verdict = await verifyGuildAdminLive(req.user, guildId);
+        if (verdict === 'unverifiable') {
+          return fail(503, 'Could not verify Discord permissions. Please try again.');
+        }
+        if (verdict !== 'ok') {
           return fail(403, 'Only Server Owners / Admins or Bot Owner can upload emoji.');
         }
 
@@ -6308,9 +6315,11 @@ a:hover{background:#2ea043}
 
 
 
-      const isOwner = req.user.role === 'owner';
-      const isGuildAdmin = req.user.managedGuilds && req.user.managedGuilds.includes(guildId);
-      if (!isOwner && !isGuildAdmin) {
+      const verdict = await verifyGuildAdminLive(req.user, guildId);
+      if (verdict === 'unverifiable') {
+        return res.status(503).json({ error: 'Could not verify Discord permissions. Please try again.' });
+      }
+      if (verdict !== 'ok') {
         return res.status(403).json({ error: 'Only Server Owners / Admins or Bot Owner can delete bot-managed emojis.' });
       }
       if (!process.env.DISCORD_TOKEN) {

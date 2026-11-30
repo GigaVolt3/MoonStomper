@@ -126,9 +126,31 @@ vi.mock('../database/mediaCache.js', () => ({}));
 
 const JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef';
 let baseUrl;
+let serverModule;
 let ownerToken;
 let adminToken;
 let strangerToken;
+let demotedToken;
+
+// Real, non-dummy Discord client so the fresh-admin recheck runs. demoted-1 is
+// a member of guild-123 but no longer has Administrator.
+const fakeClient = {
+  isDummy: false,
+  user: { id: 'bot-1' },
+  guilds: {
+    cache: new Map([
+      ['guild-123', {
+        id: 'guild-123',
+        members: {
+          fetch: async (userId) => ({
+            id: userId,
+            permissions: { has: () => String(userId) !== 'demoted-1' }
+          })
+        }
+      }]
+    ])
+  }
+};
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -154,8 +176,10 @@ beforeAll(async () => {
 
   process.env.DISCORD_ADMIN_AUTH = 'allow-unverified';
 
-  const serverModule = await import('./server.js');
+  const module = await import('./server.js');
+  serverModule = module;
   serverModule.startDashboardServer();
+  serverModule.setDashboardClient(fakeClient);
   baseUrl = `http://127.0.0.1:${port}`;
 
 
@@ -170,6 +194,7 @@ beforeAll(async () => {
   ownerToken = jwt.sign({ userId: 'owner-1', role: 'owner', managedGuilds: [] }, JWT_SECRET);
   adminToken = jwt.sign({ userId: 'admin-1', role: 'server_admin', managedGuilds: ['other-guild'] }, JWT_SECRET);
   strangerToken = jwt.sign({ userId: 'admin-2', role: 'server_admin', managedGuilds: ['guild-123'] }, JWT_SECRET);
+  demotedToken = jwt.sign({ userId: 'demoted-1', role: 'server_admin', managedGuilds: ['guild-123'] }, JWT_SECRET);
 });
 
 beforeEach(() => {
@@ -294,6 +319,14 @@ describe('POST /api/emoji/upload', () => {
 
     expect(res.status).toBe(403);
     expect(h.rest.post).not.toHaveBeenCalled();
+  });
+
+  it('rejects a demoted admin whose token still lists the guild', async () => {
+    const res = await uploadEmoji('guild-123', 'tank', demotedToken);
+
+    expect(res.status).toBe(403);
+    expect(h.rest.post).not.toHaveBeenCalled();
+    expect(h.upload.resolveUploadedFile).not.toHaveBeenCalled();
   });
 });
 
@@ -443,6 +476,18 @@ describe('DELETE /api/emoji/:emojiId', () => {
 
     const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=guild-123`, {
       method: 'DELETE', headers: { authorization: `Bearer ${adminToken}` }
+    });
+
+    expect(res.status).toBe(403);
+    expect(h.rest.delete).not.toHaveBeenCalled();
+    expect(h.turso.memoryRun).not.toHaveBeenCalled();
+  });
+
+  it('forbids a demoted admin whose token still lists the guild', async () => {
+    h.rest.get.mockResolvedValue([{ id: '111', name: 'ms_warrior', animated: false }]);
+
+    const res = await fetch(`${baseUrl}/api/emoji/111?guild_id=guild-123`, {
+      method: 'DELETE', headers: { authorization: `Bearer ${demotedToken}` }
     });
 
     expect(res.status).toBe(403);
