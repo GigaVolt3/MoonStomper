@@ -65,4 +65,61 @@ class AppColors {
   static const Color discordTextActive = Color(0xFFF2F3F5);
   static const Color discordInput = Color(0xFF383A40);
   static const Color discordUserTray = Color(0xFF232428);
+
+
+  // ── Migrated inline literals (PRJ-88) ─────────────────────────────────────
+  // Values are byte-identical to the literals they replaced. Look-alike shades
+  // (e.g. eventAcceptedBg / wikiCalloutOkBg) are deliberately kept separate.
+
+  // Accent family used by tournament/event highlights.
+  static const Color coral = Color(0xFFFF6B6B);
+  static const Color alizarin = Color(0xFFE74C3C);
+  static const Color emerald = Color(0xFF2ECC71);
+  static const Color orange = Color(0xFFF97316);
+
+  // Tournament brackets and podium.
+  static const Color tournamentAccent = Color(0xFF8B2525);
+  static const Color tournamentAccentDeep = Color(0xFF4A1A25);
+  static const Color tournamentMaroon = Color(0xFF38151D);
+  static const Color bracketInk = Color(0xFF1E1C15);
+  static const Color bracketInkWarm = Color(0xFF2E1719);
+  static const Color podiumGold = Color(0xFFF1C40F);
+  static const Color podiumGoldDeep = Color(0xFF2F2810);
+  static const Color podiumSilver = Color(0xFFBDC3C7);
+  static const Color podiumSilverDeep = Color(0xFF24272D);
+  static const Color podiumBronze = Color(0xFFE67E22);
+  static const Color podiumBronzeDeep = Color(0xFF2C1D13);
+  static const Color scrimInk = Color(0xFF0D1117);
+  static const Color sectionInk = Color(0xFF1C2028);
+  static const Color slateDivider = Color(0xFF282E39);
+
+  // Events status tints.
+  static const Color eventPausedBg = Color(0xFF281115);
+  static const Color eventAcceptedBg = Color(0xFF0D251D);
+  static const Color eventHistoryBg = Color(0xFF241D0E);
+  static const Color eventOngoingBg = Color(0xFF261F0E);
+  static const Color eventScheduledBg = Color(0xFF0E222A);
+  static const Color eventNeutralBg = Color(0xFF2B3A4A);
+  static const Color eventNeutralDeep = Color(0xFF1B2330);
+
+  // Panels, fields, chat chrome, media frames and empty slots.
+  static const Color panelInk = Color(0xFF161A22);
+  static const Color chatSurface = Color(0xFF1F2023);
+  static const Color chatBadge = Color(0xFF3F4147);
+  static const Color mediaInk = Color(0xFF141820);
+  static const Color slotInk = Color(0xFF10141D);
+
+  // Wiki blocks and callouts (each pairs with its AppColors border).
+  static const Color wikiCalloutInfoBg = Color(0xFF0F1E2E);
+  static const Color wikiCalloutWarnBg = Color(0xFF2B1313);
+  static const Color wikiCalloutTipBg = Color(0xFF261E0A);
+  static const Color wikiCalloutOkBg = Color(0xFF0D251A);
+  static const Color wikiCodeBg = Color(0xFF090C10);
+  static const Color wikiBlockBar = Color(0xFF131720);
+  static const Color wikiRemovedBg = Color(0xFF2C1414);
+  static const Color wikiMediaBackdrop = Color(0xFF0C0F14);
+
+  // Wuxia nameplate.
+  static const Color wuxiaPlateBg = Color(0xFF131722);
+  static const Color wuxiaSealBg = Color(0xFF1B221B);
 }

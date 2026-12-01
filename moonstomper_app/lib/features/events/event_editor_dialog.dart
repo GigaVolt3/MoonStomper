@@ -466,7 +466,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               : _guildCtrl.guilds.first.id,
                           decoration: InputDecoration(
                             filled: true,
-                            fillColor: const Color(0xFF161A22),
+                            fillColor: AppColors.panelInk,
                             border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8)),
                           ),
@@ -519,7 +519,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         initialValue: _eventType,
                         decoration: InputDecoration(
                           filled: true,
-                          fillColor: const Color(0xFF161A22),
+                          fillColor: AppColors.panelInk,
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(8)),
                         ),
@@ -579,10 +579,10 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color:
-                                const Color(0xFFE74C3C).withValues(alpha: 0.08),
+                                AppColors.alizarin.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                                color: const Color(0xFFE74C3C)
+                                color: AppColors.alizarin
                                     .withValues(alpha: 0.3)),
                           ),
                           child: Column(
@@ -591,7 +591,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               const Text('⚔️ Martial Tournament Settings',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
-                                      color: Color(0xFFFF6B6B))),
+                                      color: AppColors.coral)),
                               const SizedBox(height: 10),
                               DropdownButtonFormField<String>(
                                 initialValue: _tournamentFormat,
@@ -655,7 +655,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       Container(
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF161A22),
+                          color: AppColors.panelInk,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: AppColors.darkBorder),
                         ),
@@ -849,7 +849,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 12, vertical: 8),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF161A22),
+                                color: AppColors.panelInk,
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(color: AppColors.darkBorder),
                               ),

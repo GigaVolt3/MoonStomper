@@ -1158,7 +1158,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 fontFamily: 'Courier',
                 fontSize: 13,
                 height: 1.4,
-                color: Color(0xFFE2E8F0)),
+                color: AppColors.lightBorder),
             decoration: const InputDecoration(
               border: InputBorder.none,
               hintText: 'Raw content_blocks JSON array...',

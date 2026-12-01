@@ -181,7 +181,7 @@ class _MediaImageViewState extends State<MediaImageView> {
         constraints: BoxConstraints(maxWidth: widget.maxWidth ?? double.infinity),
         decoration: BoxDecoration(
           borderRadius: radius,
-          color: const Color(0xFF141820),
+          color: AppColors.mediaInk,
           border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
         ),
         child: const Center(
@@ -208,7 +208,7 @@ class _MediaImageViewState extends State<MediaImageView> {
           decoration: BoxDecoration(
             borderRadius: radius,
             border: Border.all(color: AppColors.cyan.withValues(alpha: 0.3)),
-            color: const Color(0xFF141820),
+            color: AppColors.mediaInk,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -259,7 +259,7 @@ class _MediaImageViewState extends State<MediaImageView> {
         decoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-          color: const Color(0xFF141820),
+          color: AppColors.mediaInk,
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(

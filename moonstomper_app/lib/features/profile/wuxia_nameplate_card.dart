@@ -40,7 +40,7 @@ class WuxiaNameplateCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF131722),
+        color: AppColors.wuxiaPlateBg,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tierColor.withValues(alpha: 0.6), width: 1.5),
         boxShadow: [
@@ -531,7 +531,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF1B221B),
+                      color: AppColors.wuxiaSealBg,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                           color: AppColors.jade.withValues(alpha: 0.4)),
@@ -659,7 +659,7 @@ class WuxiaNameplateCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: isEmpty ? const Color(0xFF10141D) : AppColors.darkCard,
+        color: isEmpty ? AppColors.slotInk : AppColors.darkCard,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
           color: isEmpty
