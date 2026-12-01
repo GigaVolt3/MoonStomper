@@ -9,6 +9,7 @@ import { getClientInstance } from '../utils/clientInstance.js';
 import { isImageEmoji, ensureGuildEmoji } from '../utils/emojiManager.js';
 import { getProfile } from '../database/db.js';
 import * as eventsDb from '../database/eventsDb.js';
+import { participantsInState } from '../utils/turnout.js';
 import { getCachedPrimaryUrl } from '../utils/instanceRegistry.js';
 import { pooledMap } from '../utils/bounded.js';
 
@@ -188,7 +189,7 @@ export async function buildEventEmbed(eventId, guild = null) {
       { name: '📅 Date & Time', value: buildEventTimeString(event), inline: false }
     );
 
-    const accepted = participants.filter(p => p.status === 'accepted');
+    const accepted = participantsInState(participants, 'accepted');
     embed.addFields({
       name: `🎟️ Registered Entries (${accepted.length})`,
       value: accepted.length > 0 ? accepted.map(p => `• <@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No entries yet. Click Enter Giveaway below!*',
@@ -231,7 +232,7 @@ export async function buildEventEmbed(eventId, guild = null) {
       { name: '⚖️ Judges', value: judgesStr, inline: false }
     );
 
-    const accepted = participants.filter(p => p.status === 'accepted');
+    const accepted = participantsInState(participants, 'accepted');
     embed.addFields({
       name: `👥 Registered Players (${accepted.length})`,
       value: accepted.length > 0 ? accepted.map(p => `⚔️ <@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No players registered yet. Click Register below!*',
@@ -352,12 +353,12 @@ export async function buildEventEmbed(eventId, guild = null) {
     statusStr = `🟢 Signups Open`;
   }
 
-  const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
-  const waitlist = participants.filter(p => p.status === 'waitlist');
-  const pending = participants.filter(p => (p.approval_status || 'approved') === 'pending');
-  const tentative = participants.filter(p => p.status === 'tentative');
-  const late = participants.filter(p => p.status === 'late');
-  const absent = participants.filter(p => p.status === 'absent');
+  const accepted = participantsInState(participants, 'approved');
+  const waitlist = participantsInState(participants, 'waitlist');
+  const pending = participantsInState(participants, 'pending');
+  const tentative = participantsInState(participants, 'tentative');
+  const late = participantsInState(participants, 'late');
+  const absent = participantsInState(participants, 'absent');
 
   let capStr = '';
   if (event.max_participants > 0) {
@@ -1258,7 +1259,7 @@ async function sendPreEventDMs(client) {
 
       if (timeUntilStart <= window15Min && timeUntilStart > -300000) {
         const participants = getParticipants(ev.id);
-        const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+        const accepted = participantsInState(participants, 'approved');
         const DASHBOARD_URL = getCachedPrimaryUrl();
         const rosterUrl = `${DASHBOARD_URL}/roster/${ev.id}`;
         const startSec = Math.floor(startTime / 1000);
@@ -1715,7 +1716,7 @@ export async function generateInitialTournamentMatches(client, eventId, options 
   }
 
   const participants = await tdb('getParticipants', eventId);
-  const accepted = participants.filter(p => p.status === 'accepted');
+  const accepted = participantsInState(participants, 'accepted');
   if (accepted.length < 2) return { success: false, error: 'At least 2 registered competitors required.' };
 
 

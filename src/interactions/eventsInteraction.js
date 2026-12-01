@@ -8,6 +8,7 @@ import {
 } from '../database/eventsDb.js';
 import { getProfile } from '../database/db.js';
 import { getEventRoles } from '../database/eventRolesDb.js';
+import { participantsInState } from '../utils/turnout.js';
 import {
   buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
   handleAutoRoleAssignment, handleAutoChannelCreation,
@@ -430,7 +431,7 @@ export async function handleEventButton(interaction) {
     }
 
     const participants = getParticipants(eventId);
-    const accepted = participants.filter(p => p.status === 'accepted');
+    const accepted = participantsInState(participants, 'accepted');
     if (accepted.length === 0) {
       return interaction.reply({ content: '❌ No registered entries to draw from!', flags: MessageFlags.Ephemeral });
     }
@@ -773,7 +774,7 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
       }
     }
 
-    const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+    const acceptedCount = participantsInState(participants, 'approved').length;
     if (event.max_participants > 0 && acceptedCount >= event.max_participants && (!existing || existing.status !== 'accepted')) {
       if (event.allow_waitlist) {
         finalStatus = 'waitlist';

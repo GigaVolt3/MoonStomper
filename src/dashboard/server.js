@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import cookieParser from 'cookie-parser';
 import { signAuthToken, verifyAuthToken } from './authTokens.js';
 import { commandHistoryConditions, getCommandCount, getCommandDailyActivity, getRecentCommands, getCommandTotals, getTopCommands, getTopUsers } from '../utils/commandMetrics.js';
+import { participantsInState, turnoutSummary } from '../utils/turnout.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { LRUCache } from 'lru-cache';
 import path from 'path';
@@ -5395,8 +5396,9 @@ a:hover{background:#2ea043}
         const myParticipant = participants.find(p => String(p.user_id) === String(userId)) || null;
         const myResponses = await getFormResponsesForUser(ev.id, userId);
 
-        const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
-        const waitlistCount = participants.filter(p => p.status === 'waitlist').length;
+        const summary = turnoutSummary(participants);
+        const acceptedCount = summary.approved;
+        const waitlistCount = summary.waitlist;
 
         const enrichedRoles = eventRoles.map(r => {
           const roleSignups = participants.filter(p => p.role_selected === r.name && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
@@ -5585,21 +5587,20 @@ a:hover{background:#2ea043}
     try {
       const { getEventsForGuild, getParticipants, getCustomFields } = await loadEventsDb();
       const events = await getEventsForGuild(req.params.guildId);
-      const enriched = events.map(async ev => {
+      const { pooledMap } = await import('../utils/bounded.js');
+      const enriched = await pooledMap(events, async ev => {
         const participants = await getParticipants(ev.id);
         const customFields = await getCustomFields(ev.id);
-        const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
-        const waitlist = participants.filter(p => p.status === 'waitlist').length;
-        const pending = participants.filter(p => (p.approval_status || 'approved') === 'pending').length;
+        const summary = turnoutSummary(participants);
         return {
           ...ev,
-          participant_count: accepted,
-          waitlist_count: waitlist,
-          pending_count: pending,
+          participant_count: summary.approved,
+          waitlist_count: summary.waitlist,
+          pending_count: summary.pending,
           custom_fields_count: customFields.length
         };
       });
-      res.json(await Promise.all(enriched));
+      res.json(enriched);
     } catch (e) {
       res.status(500).json({ error: 'Failed to fetch events' });
     }
@@ -6412,7 +6413,7 @@ a:hover{background:#2ea043}
       const format = req.query.format === 'json' ? 'json' : 'csv';
 
       if (format === 'json') {
-        const exportData = participants.map(p => ({
+        const exportData = participantsInState(participants, 'all').map(p => ({
           user_id: p.user_id,
           username: p.username,
           status: p.status,
@@ -6434,7 +6435,7 @@ a:hover{background:#2ea043}
       const headers = ['User ID', 'Username', 'Status', 'Role Selected', 'Approval Status', 'Checked In', 'Signup Time', ...customFields.map(f => f.label)];
       const csvRows = [headers.join(',')];
 
-      for (const p of participants) {
+      for (const p of participantsInState(participants, 'all')) {
         const row = [
           `"${p.user_id}"`,
           `"${(p.username || '').replace(/"/g, '""')}"`,
