@@ -445,38 +445,6 @@ export async function initMemoryDb() {
   }
 
 
-  if (dbOptions.syncUrl) {
-    if (process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== true) {
-      console.log('[Turso] Syncing embedded replica for the first time...');
-      const initialSyncStart = Date.now();
-      try {
-        rawDb.sync();
-        console.log('[Turso] Embedded replica synchronized. (' + (Date.now() - initialSyncStart) + 'ms)');
-      } catch (e) {
-        if (e.message.includes('WalConflict')) {
-
-
-          console.warn('[Turso] WalConflict on initial sync - rebuilding local replica and retrying...');
-          rebuildEmbeddedReplica();
-        } else if (/blocked|upgrade your plan|403|forbidden/i.test(String(e?.message || e))) {
-          console.warn('[Database] Initial sync blocked by quota limit. Operating in local SQLite mode with peer fallback.');
-          try {
-            const { restoreFromClusterPeerIfOffline } = await import('./p2pSync.js');
-
-
-            try { rawDb.close(); } catch {}
-            await restoreFromClusterPeerIfOffline(DB_PATH);
-          } catch {}
-          try { reopenMemoryDb(); } catch {}
-        } else {
-          console.warn('[Turso] Initial sync failed:', e.message);
-        }
-      }
-    }
-  }
-
-
-
   let retryCount = 3;
   while (retryCount > 0) {
     try {
@@ -630,23 +598,10 @@ function executeWithRetry(origFn, thisArg, args, maxRetries = 3) {
     } catch (e) {
       lastErr = e;
       if (isTransientStreamError(e)) {
-        const reconnected = reconnectEmbeddedReplica();
-        if (reconnected) {
-          console.warn(`[Turso] Reconnected replica stream — retrying operation (attempt ${attempt + 1}/${maxRetries + 1})...`);
-          continue;
-        }
-
-
-
-        waitForReconnectSettle(4000);
         if (attempt < maxRetries) continue;
       }
       if (isRetryableDbError(e) && attempt < maxRetries) {
-        console.warn(`[SQLite/Turso Memory DB] Retryable query error on attempt ${attempt}/${maxRetries} (${e.message}). Retrying...`);
-        if (dbOptions && dbOptions.syncUrl) {
-          try { (rawDb || db).sync(); } catch {}
-        }
-
+        console.warn(`[SQLite Memory DB] Retryable query error on attempt ${attempt}/${maxRetries} (${e.message}). Retrying...`);
         continue;
       }
       break;
@@ -660,79 +615,38 @@ function handleRuntimeDbError(e) {
   if (!e) return;
   const msg = e.message || '';
 
-
   if (isTransientStreamError(msg)) {
-    console.warn(`[Turso] Transient stream/network error during runtime (${msg}). Will re-sync on next interval.`);
-    reconnectEmbeddedReplica();
+    console.warn(`[SQLite] Transient stream error during runtime (${msg}).`);
     return;
   }
 
   const isWalConflict = msg.includes('WalConflict');
   const isHardCorrupt = e.code === 'SQLITE_CORRUPT' || e.Code === 'SQLITE_CORRUPT' || isHardCorruptionError(msg);
 
-
-
-
   if (isWalConflict && !isHardCorrupt) {
     walConflictStreak++;
-    console.warn(`[Turso] WalConflict during runtime (${msg}). Recovery attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}...`);
-    if (attemptWalConflictRecovery()) {
-      console.log('✅ [Turso] Memory DB replica recovered after WalConflict (no restart).');
-      walConflictStreak = 0;
-      return;
-    }
-    if (walConflictStreak >= WAL_CONFLICT_MAX_STREAK) {
-      console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (persistent WalConflict after ${WAL_CONFLICT_MAX_STREAK} attempts). MOVING LOCAL MEMORY REPLICA...`);
-      try { rawDb.close(); } catch {}
-      function safeMove(src, dest) {
-        if (!fs.existsSync(src)) return;
-        try { fs.renameSync(src, dest); return; } catch {}
-        try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch {}
-      }
-      const ts = Date.now();
-      safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
-      safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
-      safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
-      safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
-      console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
-      fatalDbExit(1);
-    }
-
+    console.warn(`[SQLite] WalConflict during runtime (${msg}). Attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}.`);
+    if (walConflictStreak < WAL_CONFLICT_MAX_STREAK) return;
+    console.error(`CRITICAL: persistent WalConflict after ${WAL_CONFLICT_MAX_STREAK} attempts. MOVING LOCAL MEMORY DB...`);
+  } else if (!isHardCorrupt) {
     return;
+  } else {
+    console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (${msg}). MOVING LOCAL MEMORY DB...`);
   }
 
-
-  if (isHardCorrupt) {
-    if (dbOptions && dbOptions.syncUrl) {
-      console.warn(`[Turso] DB error encountered (${msg}). Attempting emergency replica resync before purging...`);
-      try {
-        (rawDb || db).sync();
-
-
-
-
-        getCurrentRaw().prepare('SELECT stat_value FROM system_stats WHERE stat_key = ?').get('verify_after_emergency_resync');
-        console.log('✅ [Turso] Emergency memory DB replica resync succeeded. Recovered without restart.');
-        return;
-      } catch (syncErr) {
-        console.error('[Turso] Emergency memory DB resync failed:', syncErr.message);
-      }
-    }
-    console.error(`CRITICAL DB CORRUPTION DETECTED DURING RUNTIME (${msg}). MOVING LOCAL MEMORY REPLICA...`);
-    try { rawDb.close(); } catch {}
-    function safeMove(src, dest) {
-      if (!fs.existsSync(src)) return;
-      try { fs.renameSync(src, dest); return; } catch {}
-      try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch {}
-    }
-    const ts = Date.now();
-    safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
-    safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
-    safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
-    safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
-    console.log('Local memory replica moved. Forcing restart to re-sync from cloud...');
-    fatalDbExit(1);
+  try { rawDb.close(); } catch {}
+  function safeMove(src, dest) {
+    if (!fs.existsSync(src)) return;
+    try { fs.renameSync(src, dest); return; } catch {}
+    try { fs.copyFileSync(src, dest); fs.unlinkSync(src); } catch {}
   }
+  const ts = Date.now();
+  safeMove(DB_PATH, DB_PATH + '.corrupt.' + ts);
+  safeMove(DB_PATH + '-wal', DB_PATH + '-wal.corrupt.' + ts);
+  safeMove(DB_PATH + '-shm', DB_PATH + '-shm.corrupt.' + ts);
+  safeMove(DB_PATH + '-info', DB_PATH + '-info.corrupt.' + ts);
+  console.log('Local memory database moved. Forcing restart for manual recovery...');
+  fatalDbExit(1);
 }
 
 
@@ -814,19 +728,6 @@ try { registerMemoryDb(db); } catch {}
 
 
 
-let lastReconnectAt = 0;
-let reconnectInProgress = false;
-
-
-
-
-function waitForReconnectSettle(timeoutMs) {
-
-
-  if (reconnectInProgress) {
-    console.warn('[Turso] Replica reconnect in progress; skipping synchronous spin to avoid event loop freeze.');
-  }
-}
 
 
 
@@ -835,83 +736,8 @@ function waitForReconnectSettle(timeoutMs) {
 
 
 
-function rebuildEmbeddedReplica() {
-  if (!dbOptions || !dbOptions.syncUrl) return false;
-  if (reconnectInProgress) return false;
-  reconnectInProgress = true;
-  lastReconnectAt = Date.now();
-  console.warn('[Turso] Rebuilding embedded replica from cloud (local files are a disposable cache)...');
-  try {
-    try { if (rawDb) rawDb.close(); } catch {}
-    const ts = Date.now();
-    for (const suffix of ['', '-wal', '-shm', '-info']) {
-      const p = DB_PATH + suffix;
-      if (!fs.existsSync(p)) continue;
-      try { fs.renameSync(p, p + '.corrupt.' + ts); } catch { try { fs.unlinkSync(p); } catch {} }
-    }
-    let freshDb;
-    try {
-      freshDb = new Database(DB_PATH, dbOptions);
-    } catch (openErr) {
-      console.warn(`[Turso] Fresh replica open failed (${openErr.message}); falling back to plain local handle.`);
-      try { freshDb = new Database(DB_PATH, { timeout: 5000 }); } catch (e2) {
-        console.error('[Turso] Plain local fallback failed:', e2.message);
-        return false;
-      }
-    }
-    rawDb = freshDb;
-    db = createDbProxy(rawDb);
-    try { registerMemoryDb(db); } catch {}
-    try { registerSyncDbs(rawDb, null); } catch {}
-    try { freshDb.pragma('busy_timeout = 5000'); } catch {}
-    try { freshDb.pragma('foreign_keys = ON'); } catch {}
-    try { freshDb.sync(); } catch {}
-    console.log('✅ [Turso] Embedded replica rebuilt and re-synced from cloud.');
-    return true;
-  } catch (e) {
-    console.error('[Turso] Replica rebuild failed:', e.message);
-    return false;
-  } finally {
-    reconnectInProgress = false;
-  }
-}
 
-function reconnectEmbeddedReplica() {
-  if (!dbOptions || !dbOptions.syncUrl) return false;
-  const now = Date.now();
-  if (reconnectInProgress || now - lastReconnectAt < 60 * 1000) return false;
-  reconnectInProgress = true;
-  lastReconnectAt = now;
-  console.warn('[Turso] Sync stream stale — reopening embedded replica connection...');
-  try {
-    const oldDb = rawDb;
-    try { oldDb.close(); } catch {}
-    let freshDb;
-    try {
-      freshDb = new Database(DB_PATH, dbOptions);
-    } catch (openErr) {
-      console.warn(`[Turso] Fresh replica open failed (${openErr.message}); falling back to plain local handle.`);
-      try { freshDb = new Database(DB_PATH, { timeout: 5000 }); } catch (e2) {
-        console.error('[Turso] Plain local fallback failed:', e2.message);
-        return false;
-      }
-    }
-    rawDb = freshDb;
-    db = createDbProxy(rawDb);
-    try { registerMemoryDb(db); } catch {}
-    try { registerSyncDbs(rawDb, null); } catch {}
-    try { freshDb.pragma('busy_timeout = 5000'); } catch {}
-    try { freshDb.pragma('foreign_keys = ON'); } catch {}
-    try { freshDb.sync(); } catch {}
-    console.log('✅ [Turso] Embedded replica reconnected with fresh sync stream.');
-    return true;
-  } catch (e) {
-    console.error('[Turso] Replica reconnect failed:', e.message);
-    return false;
-  } finally {
-    reconnectInProgress = false;
-  }
-}
+
 
 
 
@@ -939,16 +765,7 @@ function isHardCorruptionError(msg) {
 
 
 
-function attemptWalConflictRecovery() {
-  if (!dbOptions || !dbOptions.syncUrl) return false;
-  try {
-    (rawDb || db).sync();
-    return true;
-  } catch (firstErr) {
-    console.warn(`[Turso] WalConflict recovery: plain resync failed (${firstErr.message}); rebuilding local replica from cloud...`);
-  }
-  return rebuildEmbeddedReplica();
-}
+
 
 let lastMemorySyncTime = 0;
 let lastMemorySyncStatus = 'never';
@@ -1067,12 +884,9 @@ if (dbOptions.syncUrl && process.env.MOONSTOMPER_DISABLE_AUTO_SYNC !== 'true' &&
 
 
         walConflictStreak++;
-        console.warn(`[Turso] WalConflict during sync (${e.message}). Recovery attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}...`);
-        if (attemptWalConflictRecovery()) {
-          console.log('✅ [Turso] Memory DB sync recovered after WalConflict (no restart).');
-          walConflictStreak = 0;
-        } else if (walConflictStreak >= WAL_CONFLICT_MAX_STREAK) {
-          console.error('CRITICAL DB SYNC CORRUPTION DETECTED (persistent WalConflict). MOVING LOCAL MEMORY REPLICA...');
+        console.warn(`[SQLite] WalConflict during sync (${e.message}). Attempt ${walConflictStreak}/${WAL_CONFLICT_MAX_STREAK}...`);
+        if (walConflictStreak >= WAL_CONFLICT_MAX_STREAK) {
+          console.error('CRITICAL DB SYNC CORRUPTION DETECTED (persistent WalConflict). MOVING LOCAL MEMORY DB...');
           try { db.close(); } catch {}
           async function safeMove(src, dest) {
             if (!fs.existsSync(src)) return;
@@ -3361,7 +3175,5 @@ export function getExpiredPendingConversations(maxAgeMs) {
 export const _test = {
   isRetryableDbError,
   isHardCorruptionError,
-  attemptWalConflictRecovery,
-  rebuildEmbeddedReplica,
   handleRuntimeDbError
 };
