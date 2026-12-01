@@ -21,6 +21,13 @@ import path from 'path';
 const tmpStore = fs.mkdtempSync(path.join(os.tmpdir(), 'ghdb-store-'));
 process.env.GITHUB_DB_LOCAL_DIR = tmpStore;
 
+// memoryDb resolves its file at module-evaluation time. Without this, every
+// worker that imports it opens the developer's src/database/memory.db, so
+// results depend on local rows and tests write into the workspace DB. Each
+// worker gets its own temp file here; tests that need a custom path (e.g.
+// prj40.migrations) still override it before their own dynamic import.
+process.env.MEM_DB_PATH = path.join(tmpStore, 'memory.db');
+
 
 process.env.GITHUB_DB_TOKEN = process.env.GITHUB_DB_TOKEN || 'ghp_test_token_not_real';
 process.env.GITHUB_DB_REPO = process.env.GITHUB_DB_REPO || 'test-owner/test-repo';
