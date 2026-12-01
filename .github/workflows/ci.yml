@@ -41,6 +41,10 @@ jobs:
       - name: Install (lockfile integrity)
         run: npm ci
 
+
+      - name: Audit (high and above)
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Version drift
         run: npm run version:check
 

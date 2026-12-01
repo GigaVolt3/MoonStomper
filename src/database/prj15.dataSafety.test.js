@@ -31,7 +31,7 @@ vi.mock('simple-git', () => {
     checkoutLocalBranch: async () => ({}),
     diffSummary: async () => ({ files: [] })
   };
-  return { default: () => git };
+  return { default: () => git, simpleGit: () => git };
 });
 
 const {
