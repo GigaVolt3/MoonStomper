@@ -1,4 +1,4 @@
-import jwt from 'jsonwebtoken';
+import { verifyAuthToken } from '../authTokens.js';
 
 export function createAuthMiddleware(deps) {
   const { JWT_SECRET, memoryDb, discordAuthCache, getClientInstance } = deps;
@@ -188,13 +188,8 @@ export function createAuthMiddleware(deps) {
 
 
   function verifyToken(token) {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-    if (decoded.role === 'owner' && OWNER_ID && String(decoded.userId) !== String(OWNER_ID)) {
-      const err = new Error('Owner role is not valid for this user');
-      err.code = 'INVALID_OWNER_CLAIM';
-      throw err;
-    }
-    return decoded;
+    // The HS256 pin and the owner-claim binding live in verifyAuthToken().
+    return verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID || undefined });
   }
 
 

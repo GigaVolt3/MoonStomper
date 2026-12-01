@@ -2,7 +2,7 @@ import express from 'express';
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import cookieParser from 'cookie-parser';
-import jwt from 'jsonwebtoken';
+import { signAuthToken, verifyAuthToken } from './authTokens.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { LRUCache } from 'lru-cache';
 import path from 'path';
@@ -516,7 +516,7 @@ export function startDashboardServer(clientInstanceParam) {
       managedGuilds: selectedRole === 'server_admin' || selectedRole === 'owner' ? allCachedGuilds : [],
       sharedGuilds: allCachedGuilds
     };
-    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '4h' });
+    const token = signAuthToken(payload, { expiresIn: '4h', secret: JWT_SECRET });
     res.cookie('jwt_token', token, {
       httpOnly: true,
       secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
@@ -688,7 +688,7 @@ export function startDashboardServer(clientInstanceParam) {
       : req.cookies?.jwt_token;
     if (token) {
       try {
-        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+        const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
         if (decoded?.userId) return `user:${decoded.userId}`;
       } catch {}
     }
@@ -837,7 +837,7 @@ export function startDashboardServer(clientInstanceParam) {
       );
       const decoded = (() => {
         if (!bCookies.jwt_token) return null;
-        try { return jwt.verify(bCookies.jwt_token, JWT_SECRET, { algorithms: ['HS256'] }); }
+        try { return verifyAuthToken(bCookies.jwt_token, { secret: JWT_SECRET, ownerId: OWNER_ID }); }
         catch { return null; }
       })();
       if (!decoded) {
@@ -929,7 +929,7 @@ export function startDashboardServer(clientInstanceParam) {
     }
 
     try {
-      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+      const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
       if (decoded.role !== 'owner' || String(decoded.userId) !== String(OWNER_ID)) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
@@ -1020,7 +1020,7 @@ export function startDashboardServer(clientInstanceParam) {
       : req.cookies?.jwt_token;
     if (token) {
       try {
-        req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+        req.user = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
         return next();
       } catch {}
     }
@@ -1203,7 +1203,7 @@ a:hover{background:#2ea043}
         sharedGuilds
       };
 
-      const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
+      const token = signAuthToken(payload, { expiresIn: '7d', secret: JWT_SECRET });
 
       res.cookie('jwt_token', token, {
         httpOnly: true,
@@ -1252,7 +1252,7 @@ a:hover{background:#2ea043}
     }
     if (!token) return res.json({ loggedIn: false });
     try {
-      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+      const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
       const features = decoded.isTestUser ? { ai: true, nameplate: true } : await getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
 
       const { getProfile } = await import('../database/db.js');
@@ -1361,7 +1361,7 @@ a:hover{background:#2ea043}
     }
     if (!token) return null;
     try {
-      return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+      return verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
     } catch {
       return null;
     }
@@ -1431,14 +1431,14 @@ a:hover{background:#2ea043}
     let managed = [], shared = [];
     try { managed = JSON.parse(row.managed || '[]'); } catch {}
     try { shared = JSON.parse(row.shared || '[]'); } catch {}
-    const token = jwt.sign({
+    const token = signAuthToken({
       userId: row.user_id,
       username: row.username,
       avatar: row.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png',
       role: row.role || 'user',
       managedGuilds: managed,
       sharedGuilds: shared
-    }, JWT_SECRET, { expiresIn: '7d' });
+    }, { expiresIn: '7d', secret: JWT_SECRET });
     res.cookie('jwt_token', token, {
       httpOnly: true,
       secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
@@ -1490,7 +1490,7 @@ a:hover{background:#2ea043}
 
       sharedGuilds: []
     };
-    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '10m' });
+    const token = signAuthToken(payload, { expiresIn: '10m', secret: JWT_SECRET });
     res.cookie('jwt_token', token, {
       httpOnly: true,
       secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
@@ -1517,7 +1517,7 @@ a:hover{background:#2ea043}
         : req.cookies.jwt_token;
       if (token) {
         try {
-          const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+          const decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
           if (decoded.isTestUser && !DEMO_ALLOWED_WRITES.has(req.originalUrl.split('?')[0])) {
             return res.status(403).json({
               error: 'This action is not available in demo mode.',
@@ -3327,7 +3327,7 @@ a:hover{background:#2ea043}
     requireAuth,
     getClientInstance: () => getClientInstance() || clientInstance,
 
-    verifyToken: (token) => token ? jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) : null,
+    verifyToken: (token) => token ? verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID }) : null,
   });
 
 
