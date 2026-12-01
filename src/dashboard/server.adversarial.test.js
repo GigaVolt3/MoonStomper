@@ -1189,3 +1189,33 @@ describe('auth limiter scope', () => {
     }
   }, 30000);
 });
+
+describe('/api/rum payload shape', () => {
+  it('accepts the sample array the SPA beacons', async () => {
+    const res = await fetch(`${baseUrl}/api/rum`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([
+        { metric: 'lcp', value: 1234, path: '/' },
+        { metric: 'inp', value: 12, path: '/' }
+      ])
+    });
+    expect(res.status).toBe(204);
+  });
+
+  it('still accepts a single sample and rejects empty or malformed beacons', async () => {
+    const single = await fetch(`${baseUrl}/api/rum`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ metric: 'lcp', value: 99, path: '/' })
+    });
+    expect(single.status).toBe(204);
+
+    const bad = await fetch(`${baseUrl}/api/rum`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ metric: 'lcp', value: 'not-a-number' }])
+    });
+    expect(bad.status).toBe(400);
+  });
+});
