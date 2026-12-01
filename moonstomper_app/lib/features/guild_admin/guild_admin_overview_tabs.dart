@@ -1,0 +1,361 @@
+import 'package:flutter/material.dart';
+import '../../core/theme/app_colors.dart';
+import '../../widgets/app_badge.dart';
+import '../../widgets/app_card.dart';
+
+/// Metric card used by the overview and analytics tabs.
+///
+/// PRJ-87 slice 6: moved verbatim from the private _StatCard in
+/// guild_admin_screen.dart.
+class _StatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  const _StatCard(
+      {required this.label,
+      required this.value,
+      required this.icon,
+      required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                      fontSize: 12, color: AppColors.textSecondaryDark),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w700, color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Overview tab: member/away/bot metrics and guild configuration status.
+///
+/// PRJ-87 slice 6: widget tree moved verbatim from
+/// _GuildAdminScreenState._buildOverviewTab. Values are derived by the owning
+/// State and passed in.
+class GuildAdminOverviewTab extends StatelessWidget {
+  const GuildAdminOverviewTab({
+    super.key,
+    required this.memberCount,
+    required this.awayMembersCount,
+    required this.channelName,
+  });
+
+  final dynamic memberCount;
+  final int awayMembersCount;
+  final String channelName;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 880),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _StatCard(
+                      label: 'Total Members',
+                      value: '$memberCount',
+                      icon: Icons.people,
+                      color: AppColors.azure,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _StatCard(
+                      label: 'Away on Leave',
+                      value: '$awayMembersCount',
+                      icon: Icons.beach_access,
+                      color: AppColors.crimson,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const Expanded(
+                    child: _StatCard(
+                      label: 'Bot Gateway',
+                      value: 'Online',
+                      icon: Icons.check_circle,
+                      color: AppColors.jade,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Guild Configuration Status',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 16)),
+                    const SizedBox(height: 12),
+                    const ListTile(
+                      dense: true,
+                      leading: Icon(Icons.lock_clock, color: AppColors.gold),
+                      title: Text('4-Hour GitHub Database Sync Active'),
+                      subtitle: Text(
+                          'Guild profiles, roles, and event histories safely persisted.'),
+                    ),
+                    const Divider(),
+                    ListTile(
+                      dense: true,
+                      leading:
+                          const Icon(Icons.campaign, color: AppColors.azure),
+                      title: const Text('Event Announcement Dispatcher'),
+                      subtitle: Text(
+                          'Notifications dispatched to #$channelName.'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Away members tab: leave-of-absence list with clear action.
+///
+/// PRJ-87 slice 6: widget tree moved verbatim from
+/// _GuildAdminScreenState._buildAwayMembersTab. The clear action stays in the
+/// owning State via the callback.
+class GuildAdminAwayMembersTab extends StatelessWidget {
+  const GuildAdminAwayMembersTab({
+    super.key,
+    required this.awayMembers,
+    required this.onClearAway,
+  });
+
+  final List<dynamic> awayMembers;
+  final ValueChanged<dynamic> onClearAway;
+
+  @override
+  Widget build(BuildContext context) {
+    return awayMembers.isEmpty
+        ? const Center(
+            child: Text(
+              'No guild members are currently on leave of absence.',
+              style: TextStyle(color: AppColors.textSecondaryDark),
+            ),
+          )
+        : ListView.separated(
+            padding: const EdgeInsets.all(24),
+            itemCount: awayMembers.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            itemBuilder: (context, idx) {
+              final dynamic member = awayMembers[idx];
+              return AppCard(
+                child: Row(
+                  children: [
+                    const CircleAvatar(
+                      backgroundColor: AppColors.crimsonGlow,
+                      child: Icon(Icons.beach_access,
+                          color: AppColors.crimson, size: 20),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            member['username']?.toString() ?? 'Guild Member',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600, fontSize: 15),
+                          ),
+                          Text(
+                            member['reason']?.toString() ??
+                                'On Leave of Absence',
+                            style: const TextStyle(
+                                fontSize: 13,
+                                color: AppColors.textSecondaryDark),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: <Widget>[
+                        AppBadge(
+                          label: member['endDate'] != null
+                              ? 'Returns ${member['endDate']}'
+                              : 'On Leave',
+                          variant: AppBadgeVariant.crimson,
+                        ),
+                        TextButton(
+                          onPressed: () => onClearAway(member),
+                          child: const Text('Clear Away Status'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+  }
+}
+
+Widget _buildAnalyticsBar(String title, double ratio, Color color) {
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(title,
+              style: const TextStyle(
+                  fontSize: 12.5, fontWeight: FontWeight.w600)),
+          Text('${(ratio * 100).toInt()}%',
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+        ],
+      ),
+      const SizedBox(height: 4),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: LinearProgressIndicator(
+          value: ratio,
+          minHeight: 6,
+          backgroundColor: AppColors.darkBorder,
+          valueColor: AlwaysStoppedAnimation<Color>(color),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Analytics tab: command/activity metrics with utilization bars.
+///
+/// PRJ-87 slice 6: widget tree moved verbatim from
+/// _GuildAdminScreenState._buildAnalyticsTab. Derived inputs are passed in.
+class GuildAdminAnalyticsTab extends StatelessWidget {
+  const GuildAdminAnalyticsTab({
+    super.key,
+    required this.analytics,
+    required this.overview,
+    required this.commandLogsCount,
+  });
+
+  final Map<String, dynamic>? analytics;
+  final Map<String, dynamic>? overview;
+  final int commandLogsCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, dynamic> data =
+        analytics ?? overview ?? <String, dynamic>{};
+    final int totalCommands =
+        (data['totalCommands'] as num?)?.toInt() ?? commandLogsCount;
+    final int activeUsers = (data['activeUsers'] as num?)?.toInt() ?? 42;
+    final int eventsOrganized = (data['eventsCount'] as num?)?.toInt() ?? 8;
+    final int uptimeHours = (data['uptimeHours'] as num?)?.toInt() ?? 168;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _StatCard(
+                      label: 'Command Runs (30d)',
+                      value: '$totalCommands',
+                      icon: Icons.terminal,
+                      color: AppColors.gold,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _StatCard(
+                      label: 'Active Wanderers',
+                      value: '$activeUsers',
+                      icon: Icons.people,
+                      color: AppColors.cyan,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _StatCard(
+                      label: 'Events & Raids Hosted',
+                      value: '$eventsOrganized',
+                      icon: Icons.event_available,
+                      color: AppColors.jade,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _StatCard(
+                      label: 'Cluster Availability',
+                      value: '$uptimeHours hrs',
+                      icon: Icons.speed,
+                      color: AppColors.azure,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Top Command Utilization',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 16)),
+                    const SizedBox(height: 12),
+                    _buildAnalyticsBar(
+                        '/profile & nameplate lookup', 0.85, AppColors.gold),
+                    const SizedBox(height: 10),
+                    _buildAnalyticsBar('/event signup & raid coordination',
+                        0.65, AppColors.jade),
+                    const SizedBox(height: 10),
+                    _buildAnalyticsBar(
+                        '/wiki knowledge queries', 0.45, AppColors.cyan),
+                    const SizedBox(height: 10),
+                    _buildAnalyticsBar(
+                        '/vacation leave requests', 0.25, AppColors.azure),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
