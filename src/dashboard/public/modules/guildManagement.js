@@ -256,7 +256,7 @@ async function renderGuildOverview() {
 
       <button id="btn-save-joining-policy" class="btn btn-sm btn-secondary mb-3">Save Joining Policy</button>
 
-      <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.06); margin: 1rem 0;" />
+      <hr style="border: 0; border-top: 1px solid rgba(var(--rgb-white), 0.06); margin: 1rem 0;" />
 
       <div class="section-title mb-2" style="font-size: 1rem; font-weight: 600;">Pending Membership Requests (${joinRequests.length})</div>
       ${joinRequests.length === 0 ? `

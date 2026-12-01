@@ -334,7 +334,7 @@ export function wikiRenderFlowEditBlocks(blocks) {
       pickerHtml += '<div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:4px;">';
       Object.keys(cats).forEach(function(cat) {
         if (cat === 'System') return;
-        pickerHtml += '<div style="grid-column:1/-1;font-size:0.7rem;font-weight:600;color:var(--accent,#818cf8);text-transform:uppercase;letter-spacing:.05em;padding:8px 2px 2px;margin-top:4px;border-bottom:1px solid var(--border-color,#333);">' + wikiEscape(cat) + '</div>';
+        pickerHtml += '<div style="grid-column:1/-1;font-size:0.7rem;font-weight:600;color:var(--accent,var(--color-indigo-400));text-transform:uppercase;letter-spacing:.05em;padding:8px 2px 2px;margin-top:4px;border-bottom:1px solid var(--border-color,var(--color-neutral-700));">' + wikiEscape(cat) + '</div>';
         cats[cat].forEach(function(b) {
           var label = (b.label||'').replace(/'/g, "\\'").replace(/"/g, '&quot;');
           pickerHtml += '<button class="btn btn-secondary" style="justify-content:flex-start; font-size:0.85rem; padding:8px;" data-click="wiki.render.mobile-replace" data-block-index="' + blockIndex + '" data-block-type="' + wikiEscape(b.type) + '">';

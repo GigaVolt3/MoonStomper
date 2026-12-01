@@ -1,0 +1,198 @@
+html { font-size: 16px; }
+body { line-height: normal; }
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: var(--color-roster-bg);
+      --bg-surface: var(--color-roster-surface);
+      --bg-card: var(--color-roster-raised);
+      --border: rgba(var(--rgb-white), 0.08);
+      --text: var(--color-roster-text);
+      --text-muted: var(--color-roster-muted);
+      --accent: var(--color-discord-500);
+      --accent-soft: rgba(var(--rgb-discord-500), 0.15);
+      --green: var(--color-tour-green);
+      --green-soft: rgba(var(--rgb-tour-green), 0.12);
+      --orange: var(--color-tour-orange);
+      --orange-soft: rgba(var(--rgb-tour-orange), 0.12);
+      --blue: var(--color-tour-blue);
+      --blue-soft: rgba(var(--rgb-tour-blue), 0.12);
+      --red: var(--color-tour-red);
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 0;
+    }
+
+
+    .bg-orbs { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+    .orb { position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.12; }
+    .orb-1 { width: 600px; height: 600px; background: var(--color-discord-500); top: -200px; right: -100px; }
+    .orb-2 { width: 400px; height: 400px; background: var(--color-tour-green); bottom: -100px; left: -100px; }
+
+
+    .page { position: relative; z-index: 1; max-width: 800px; margin: 0 auto; padding: 40px 20px 80px; }
+
+
+    .page-header {
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 36px;
+    }
+    .page-header .logo {
+      width: 36px; height: 36px;
+      background: var(--accent); border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem;
+    }
+    .page-header .brand {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1rem; font-weight: 700; color: var(--text-muted);
+    }
+    .page-header .back-link {
+      margin-left: auto;
+      font-size: 0.85rem; color: var(--accent);
+      text-decoration: none; display: flex; align-items: center; gap: 4px;
+    }
+    .page-header .back-link:hover { text-decoration: underline; }
+
+
+    .event-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px 32px;
+      margin-bottom: 24px;
+    }
+    .event-server {
+      font-size: 0.78rem; font-weight: 700; color: var(--accent);
+      text-transform: uppercase; letter-spacing: 0.05em;
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 10px;
+    }
+    .event-server img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
+    .event-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.7rem; font-weight: 800;
+      line-height: 1.2; margin-bottom: 10px;
+    }
+    .event-desc {
+      font-size: 0.92rem; color: var(--text-muted);
+      line-height: 1.6; margin-bottom: 18px;
+      white-space: pre-line;
+    }
+    .event-meta {
+      display: flex; flex-wrap: wrap; gap: 12px;
+    }
+    .meta-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--accent-soft); border: 1px solid rgba(var(--rgb-discord-500), 0.25);
+      border-radius: 20px; padding: 5px 12px;
+      font-size: 0.82rem; font-weight: 600; color: var(--accent);
+    }
+    .status-chip {
+      background: var(--green-soft); border-color: rgba(var(--rgb-tour-green), 0.3); color: var(--green);
+    }
+    .status-chip.paused { background: var(--orange-soft); border-color: rgba(var(--rgb-tour-orange), 0.3); color: var(--orange); }
+
+
+    .stats-row {
+      display: grid; grid-template-columns: repeat(3, 1fr);
+      gap: 14px; margin-bottom: 28px;
+    }
+    .stat-box {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 14px; text-align: center;
+    }
+    .stat-num { font-family: 'Outfit', sans-serif; font-size: 2rem; font-weight: 800; }
+    .stat-label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-accepted .stat-num { color: var(--green); }
+    .stat-waitlist .stat-num { color: var(--orange); }
+    .stat-tentative .stat-num { color: var(--blue); }
+    .stat-accepted { background: var(--green-soft); border-color: rgba(var(--rgb-tour-green), 0.2); }
+    .stat-waitlist { background: var(--orange-soft); border-color: rgba(var(--rgb-tour-orange), 0.2); }
+    .stat-tentative { background: var(--blue-soft); border-color: rgba(var(--rgb-tour-blue), 0.2); }
+
+
+    .section-title {
+      font-size: 1rem; font-weight: 700;
+      margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .role-block {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px 18px; margin-bottom: 12px;
+    }
+    .role-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .role-name {
+      display: flex; align-items: center; gap: 8px;
+      font-weight: 700; font-size: 0.95rem;
+    }
+    .role-name img { width: 22px; height: 22px; border-radius: 4px; object-fit: cover; }
+    .role-name .emoji { font-size: 1.2rem; }
+    .role-slots { font-size: 0.8rem; color: var(--text-muted); font-weight: 600; }
+    .role-slots.full { color: var(--red); }
+
+
+    .participants { display: flex; flex-wrap: wrap; gap: 8px; }
+    .p-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--accent-soft); border: 1px solid rgba(var(--rgb-discord-500), 0.25);
+      border-radius: 20px; padding: 5px 12px;
+      font-size: 0.82rem; font-weight: 500;
+    }
+    .p-chip.checked-in { background: var(--green-soft); border-color: rgba(var(--rgb-tour-green), 0.3); color: var(--green); }
+    .empty-msg { font-size: 0.85rem; color: var(--text-muted); font-style: italic; }
+
+
+    .cta-banner {
+      background: linear-gradient(135deg, rgba(var(--rgb-discord-500), 0.15), rgba(var(--rgb-discord-500), 0.05));
+      border: 1px solid rgba(var(--rgb-discord-500), 0.3);
+      border-radius: 14px; padding: 22px 28px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 14px; margin-top: 28px;
+    }
+    .cta-text h3 { font-family: 'Outfit', sans-serif; font-size: 1.1rem; font-weight: 700; margin-bottom: 4px; }
+    .cta-text p { font-size: 0.85rem; color: var(--text-muted); }
+    .btn-primary {
+      background: var(--accent); color: var(--color-white);
+      border: none; border-radius: 8px; padding: 10px 22px;
+      font-size: 0.9rem; font-weight: 700; cursor: pointer;
+      text-decoration: none; display: inline-block;
+      transition: opacity 0.15s;
+    }
+    .btn-primary:hover { opacity: 0.85; }
+
+
+    .state-card {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 60px 20px; text-align: center;
+    }
+    .state-card .icon { font-size: 2.5rem; margin-bottom: 14px; }
+    .state-card h2 { font-family: 'Outfit', sans-serif; font-size: 1.3rem; font-weight: 700; margin-bottom: 8px; }
+    .state-card p { font-size: 0.9rem; color: var(--text-muted); }
+
+
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+      margin: 0 auto 14px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 500px) {
+      .event-card { padding: 20px 18px; }
+      .stats-row { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .stat-num { font-size: 1.4rem; }
+      .event-title { font-size: 1.3rem; }
+      .cta-banner { flex-direction: column; }
+    }

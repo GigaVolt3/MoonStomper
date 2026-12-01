@@ -124,21 +124,21 @@
       const isPlacement = m.isPlacement || m.is_placement_match === 1;
       const isConsolation = m.isConsolation || m.is_consolation === 1;
       const playerIds = m.player_ids || (m.players || []).map(p => p.key);
-      if (isPlacement) return { tag: '🏅 Placement Decider', color: '#5dade2' };
+      if (isPlacement) return { tag: '🏅 Placement Decider', color: 'var(--color-tour-sky)' };
       if (isConsolation) {
-        if (rNum === _bracketMeta.finalStartRound - 1) return { tag: '💀 Losers Final', color: '#e74c3c' };
-        return { tag: '💀 Losers Bracket', color: '#e74c3c' };
+        if (rNum === _bracketMeta.finalStartRound - 1) return { tag: '💀 Losers Final', color: 'var(--color-tour-red)' };
+        return { tag: '💀 Losers Bracket', color: 'var(--color-tour-red)' };
       }
       const isBye = (playerIds || []).some(p => String(p).includes('BYE'));
-      if (isBye) return { tag: '⏭️ BYE Round', color: '#7f8c8d' };
+      if (isBye) return { tag: '⏭️ BYE Round', color: 'var(--color-tour-gray)' };
       if (_bracketMeta.finalMatchIds.has(m.id)) {
         const gameNum = _bracketMeta.finalGames.findIndex(f => f.id === m.id) + 1;
         const gLabel = gameNum > 1 ? ` • Game ${gameNum}` : '';
-        return { tag: `🏆 Grand Final${gLabel}`, color: '#f1c40f' };
+        return { tag: `🏆 Grand Final${gLabel}`, color: 'var(--color-tour-gold)' };
       }
-      if (rNum === _bracketMeta.finalStartRound - 1) return { tag: '⚔️ Semi-Finals', color: '#3498db' };
-      if (rNum === _bracketMeta.finalStartRound - 2) return { tag: '🔥 Quarter-Finals', color: '#3498db' };
-      return { tag: '🏹 Winners Bracket', color: '#3498db' };
+      if (rNum === _bracketMeta.finalStartRound - 1) return { tag: '⚔️ Semi-Finals', color: 'var(--color-tour-blue)' };
+      if (rNum === _bracketMeta.finalStartRound - 2) return { tag: '🔥 Quarter-Finals', color: 'var(--color-tour-blue)' };
+      return { tag: '🏹 Winners Bracket', color: 'var(--color-tour-blue)' };
     }
 
 
@@ -639,7 +639,7 @@
       const placePos = isPlacement ? getPlacementPosition(m) : null;
       const typeTag = getMatchTypeTag(m, m.round, maxRound);
       const matchTitleText = isPlacement ? `🏅 #${placePos} Decider` : `Match #${m.matchNumber}`;
-      const badgeStyle = isPlacement ? 'background:rgba(52,152,219,0.18); color:#5dade2; border:1px solid rgba(52,152,219,0.4);' : '';
+      const badgeStyle = isPlacement ? 'background:rgba(var(--rgb-tour-blue), 0.18); color:var(--color-tour-sky); border:1px solid rgba(var(--rgb-tour-blue), 0.4);' : '';
       const typeTagHtml = `<span style="font-size:0.7rem; color:${typeTag.color}; background:${typeTag.color}18; border:1px solid ${typeTag.color}40; border-radius:4px; padding:1px 6px; font-weight:600; letter-spacing:0.3px;">${typeTag.tag}</span>`;
 
       let html = `
@@ -696,9 +696,9 @@
             ? 'Re-opening match for rematch...'
             : `Declaring ${esc(pendingOp.winnerLabel || 'winner')}...`;
           html += `
-            <div class="declare-winner-row" style="background:rgba(241,196,15,0.08); border:1px dashed rgba(241,196,15,0.45); justify-content:center;">
-              <span style="display:flex; align-items:center; gap:8px; color:#f5b041; font-weight:700; font-size:0.8rem; animation:pulse 1.2s ease-in-out infinite;">
-                <span style="width:12px;height:12px;border:2px solid rgba(241,196,15,0.3);border-top-color:#f5b041;border-radius:50%;display:inline-block;"></span>
+            <div class="declare-winner-row" style="background:rgba(var(--rgb-tour-gold), 0.08); border:1px dashed rgba(var(--rgb-tour-gold), 0.45); justify-content:center;">
+              <span style="display:flex; align-items:center; gap:8px; color:var(--color-tour-gold-soft); font-weight:700; font-size:0.8rem; animation:pulse 1.2s ease-in-out infinite;">
+                <span style="width:12px;height:12px;border:2px solid rgba(var(--rgb-tour-gold), 0.3);border-top-color:var(--color-tour-gold-soft);border-radius:50%;display:inline-block;"></span>
                 ${pendingLabel}
               </span>
             </div>
@@ -709,14 +709,14 @@
             <div class="declare-winner-row" style="flex-wrap:wrap; gap:4px;">
               <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
               <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">🏆 Confirm</button>
-              ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(241,196,15,0.15); color:#f39c12; border:1px solid rgba(241,196,15,0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">⏩ Skip Cooldown</button>` : ''}
-              <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(231,76,60,0.15); color:#e74c3c; border:1px solid rgba(231,76,60,0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
+              ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-gold), 0.15); color:var(--color-tour-amber); border:1px solid rgba(var(--rgb-tour-gold), 0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">⏩ Skip Cooldown</button>` : ''}
+              <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-red), 0.15); color:var(--color-tour-red); border:1px solid rgba(var(--rgb-tour-red), 0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">❌ No Contest</button>
             </div>
           `;
         } else if ((isDone || m.status === 'cancelled') && !isBye) {
           html += `
-            <div class="declare-winner-row" style="background:rgba(0,0,0,0.35); border-top:1px dashed var(--border-color); justify-content:center;">
-              <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(52, 152, 219, 0.2); color:#5dade2; border:1px solid rgba(52, 152, 219, 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">🔄 Re-open Match</button>
+            <div class="declare-winner-row" style="background:rgba(var(--rgb-black), 0.35); border-top:1px dashed var(--border-color); justify-content:center;">
+              <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-blue), 0.2); color:var(--color-tour-sky); border:1px solid rgba(var(--rgb-tour-blue), 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">🔄 Re-open Match</button>
             </div>
           `;
         }
@@ -953,11 +953,11 @@
 
 
             const isWinnerEdge = e.result === 'winner';
-            const stroke = isWinnerEdge ? '#2ecc71' : 'rgba(255,255,255,0.18)';
+            const stroke = isWinnerEdge ? 'var(--color-tour-green)' : 'rgba(var(--rgb-white), 0.18)';
             const width = isWinnerEdge ? '3' : '2';
 
 
-            svgHtml += `<path d="M ${fromX} ${fromY} H ${midX} V ${toY} H ${toX}" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" data-edge-from="${esc(from.id)}" data-edge-to="${esc(to.id)}" data-edge-entity="${esc(e.entityId)}"/>`;
+            svgHtml += `<path d="M ${fromX} ${fromY} H ${midX} V ${toY} H ${toX}" fill="none" style="stroke:${stroke}" stroke-width="${width}" stroke-linecap="round" data-edge-from="${esc(from.id)}" data-edge-to="${esc(to.id)}" data-edge-entity="${esc(e.entityId)}"/>`;
           });
 
           const totalWidth = depthKeys.length * CARD_WIDTH + (depthKeys.length - 1) * HORIZONTAL_GAP + 64;
@@ -1036,7 +1036,7 @@
         allPaths.forEach(p => {
           const onPath = pathSet.has(p.dataset.edgeFrom) && pathSet.has(p.dataset.edgeTo) && p.dataset.edgeEntity === entityKey;
           p.style.opacity = onPath ? '1' : '0.12';
-          p.style.stroke = onPath ? '#f1c40f' : p.style.stroke;
+          p.style.stroke = onPath ? 'var(--color-tour-gold)' : p.style.stroke;
           p.style.strokeWidth = onPath ? '4' : p.style.strokeWidth;
         });
 
@@ -1045,7 +1045,7 @@
           const mid = c.dataset.matchId;
           const onPath = pathSet.has(mid);
           c.style.opacity = onPath ? '1' : '0.25';
-          c.style.boxShadow = onPath ? '0 0 0 2px #f1c40f, 0 8px 24px rgba(0,0,0,0.5)' : '';
+          c.style.boxShadow = onPath ? '0 0 0 2px var(--color-tour-gold), 0 8px 24px rgba(var(--rgb-black), 0.5)' : '';
         });
       }
 
@@ -1126,7 +1126,7 @@
         const resolved = (window.UserNamesCache && window.UserNamesCache[rawId]) || (typeof j === 'object' ? j.display : null);
         const label = resolved || (RegExp('^\\d{17,21}$').test(rawId) ? 'Judge' : rawId);
         const userId = typeof j === 'object' ? j.user_id : j;
-        const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:#e74c3c; cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
+        const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:var(--color-tour-red); cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
         return `<span class="pill judge">⚖️ ${esc(label)} ${removeBtn}</span>`;
       }).join('');
     }
@@ -1152,19 +1152,19 @@
       const canManage = Boolean(data.canManage);
 
       container.innerHTML = `
-        <div style="background:var(--card-bg, #1e222d); border:1px solid rgba(255,255,255,0.1); border-radius:12px; padding:20px; margin-bottom:24px; box-shadow:0 8px 24px rgba(0,0,0,0.3);">
+        <div style="background:var(--card-bg, var(--color-tour-bg)); border:1px solid rgba(var(--rgb-white), 0.1); border-radius:12px; padding:20px; margin-bottom:24px; box-shadow:0 8px 24px rgba(var(--rgb-black), 0.3);">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
-            <h3 style="margin:0; font-size:1.1rem; color:var(--text-bright, #fff); display:flex; align-items:center; gap:8px;">
+            <h3 style="margin:0; font-size:1.1rem; color:var(--text-bright, var(--color-white)); display:flex; align-items:center; gap:8px;">
               <span>🧙</span> 3v3 Role Confirmation & Matchmaking Control
             </h3>
             <div style="display:flex; gap:12px; font-size:0.85rem; font-weight:600;">
-              <span style="background:rgba(155, 89, 182, 0.2); color:#a569bd; padding:4px 12px; border-radius:16px; border:1px solid rgba(155, 89, 182, 0.4);">
+              <span style="background:rgba(var(--rgb-tour-purple), 0.2); color:var(--color-tour-purple-soft); padding:4px 12px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-purple), 0.4);">
                 🧙 Healers: <span id="cnt-3v3-healers">${healerCount}</span>
               </span>
-              <span style="background:rgba(52, 152, 219, 0.2); color:#5dade2; padding:4px 12px; border-radius:16px; border:1px solid rgba(52, 152, 219, 0.4);">
+              <span style="background:rgba(var(--rgb-tour-blue), 0.2); color:var(--color-tour-sky); padding:4px 12px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-blue), 0.4);">
                 ⚔️ Non-Healers: <span id="cnt-3v3-nonhealers">${nonHealerCount}</span>
               </span>
-              <span style="background:rgba(46, 204, 113, 0.2); color:#2ecc71; padding:4px 12px; border-radius:16px; border:1px solid rgba(46, 204, 113, 0.4);">
+              <span style="background:rgba(var(--rgb-tour-green), 0.2); color:var(--color-tour-green); padding:4px 12px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-green), 0.4);">
                 👥 Checked In: ${accepted.length} (Ideal ${idealTeams} Teams)
               </span>
             </div>
@@ -1173,7 +1173,7 @@
           <div style="overflow-x:auto; margin-bottom:16px;">
             <table style="width:100%; border-collapse:collapse; text-align:left; font-size:0.9rem;">
               <thead>
-                <tr style="border-bottom:2px solid rgba(255,255,255,0.1); color:var(--text-muted, #a0a0a0);">
+                <tr style="border-bottom:2px solid rgba(var(--rgb-white), 0.1); color:var(--text-muted, var(--color-tour-gray-2));">
                   <th style="padding:10px 8px;">Check-In</th>
                   <th style="padding:10px 8px;">Competitor</th>
                   <th style="padding:10px 8px;">Healer Status</th>
@@ -1182,11 +1182,11 @@
               </thead>
               <tbody id="tbody-3v3-roles">
                 ${accepted.map(p => `
-                  <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+                  <tr style="border-bottom:1px solid rgba(var(--rgb-white), 0.05);">
                     <td style="padding:10px 8px;">
                       <input type="checkbox" class="chk-3v3-checkin" data-user-id="${esc(p.user_id)}" ${p.checked_in !== 0 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
                     </td>
-                    <td style="padding:10px 8px; font-weight:600; color:var(--text-bright, #fff);">
+                    <td style="padding:10px 8px; font-weight:600; color:var(--text-bright, var(--color-white));">
                       ${esc(p.display || p.username)}
                     </td>
                     <td style="padding:10px 8px;">
@@ -1196,7 +1196,7 @@
                       </label>
                     </td>
                     <td style="padding:10px 8px;">
-                      ${p.role_confirmed ? '<span style="color:#2ecc71; font-weight:600;">✓ Confirmed</span>' : '<span style="color:#f39c12;">⏳ Pending</span>'}
+                      ${p.role_confirmed ? '<span style="color:var(--color-tour-green); font-weight:600;">✓ Confirmed</span>' : '<span style="color:var(--color-tour-amber);">⏳ Pending</span>'}
                     </td>
                   </tr>
                 `).join('')}
@@ -1209,7 +1209,7 @@
               <button id="btn-3v3-save-roles" class="btn btn-secondary" style="padding:8px 16px; font-weight:600;">
                 💾 Confirm Roles
               </button>
-              <button id="btn-3v3-generate-teams" class="btn btn-primary" style="padding:8px 18px; font-weight:700; background:linear-gradient(135deg, #8e44ad, #3498db);">
+              <button id="btn-3v3-generate-teams" class="btn btn-primary" style="padding:8px 18px; font-weight:700; background:linear-gradient(135deg, var(--color-tour-purple-deep), var(--color-tour-blue));">
                 ⚡ Generate 3v3 Teams & Matches
               </button>
             </div>
@@ -1218,7 +1218,7 @@
           ${(data.audit_logs && data.audit_logs.length > 0) ? `
             <details style="margin-top:16px; font-size:0.8rem; color:var(--text-muted);">
               <summary style="cursor:pointer; font-weight:600; padding:4px 0;">📜 Role Change Audit Logs (${data.audit_logs.length})</summary>
-              <div style="margin-top:8px; max-height:120px; overflow-y:auto; background:rgba(0,0,0,0.2); padding:8px 12px; border-radius:6px;">
+              <div style="margin-top:8px; max-height:120px; overflow-y:auto; background:rgba(var(--rgb-black), 0.2); padding:8px 12px; border-radius:6px;">
                 ${data.audit_logs.map(log => {
                   const targetUser = (window.UserNamesCache && window.UserNamesCache[log.user_id]) || (RegExp('^\\d{17,21}$').test(String(log.user_id)) ? 'Fighter' : log.user_id);
                   return `<div>• [${new Date(log.changed_at).toLocaleTimeString()}] <b>${esc(log.changed_by)}</b> updated role for <b>${esc(targetUser)}</b>: ${esc(log.original_role)} → ${esc(log.final_role)}</div>`;
@@ -1287,23 +1287,23 @@
       if (!modal) {
         modal = document.createElement('div');
         modal.id = 'modal-3v3-imbalance';
-        modal.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.8); display:flex; align-items:center; justify-content:center; z-index:9999; padding:20px;';
+        modal.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(var(--rgb-black), 0.8); display:flex; align-items:center; justify-content:center; z-index:9999; padding:20px;';
         document.body.appendChild(modal);
       }
 
       modal.innerHTML = `
-        <div style="background:#1e222d; border:1px solid #e74c3c; border-radius:12px; padding:24px; max-width:500px; width:100%; box-shadow:0 12px 36px rgba(0,0,0,0.6); color:#fff;">
-          <h3 style="margin-top:0; color:#e74c3c; display:flex; align-items:center; gap:8px;">
+        <div style="background:var(--color-tour-bg); border:1px solid var(--color-tour-red); border-radius:12px; padding:24px; max-width:500px; width:100%; box-shadow:0 12px 36px rgba(var(--rgb-black), 0.6); color:var(--color-white);">
+          <h3 style="margin-top:0; color:var(--color-tour-red); display:flex; align-items:center; gap:8px;">
             <span>⚠️</span> HEALER IMBALANCE DETECTED
           </h3>
-          <div style="background:rgba(231, 76, 60, 0.1); border-left:4px solid #e74c3c; padding:12px 16px; border-radius:6px; margin:16px 0; font-size:0.9rem; white-space:pre-line;">
+          <div style="background:rgba(var(--rgb-tour-red), 0.1); border-left:4px solid var(--color-tour-red); padding:12px 16px; border-radius:6px; margin:16px 0; font-size:0.9rem; white-space:pre-line;">
             ${esc(warningText)}
           </div>
           <div style="display:flex; justify-content:flex-end; gap:12px; margin-top:20px;">
             <button id="btn-imbalance-back" class="btn btn-secondary" style="padding:8px 16px;">
               ⬅️ Back to Role Audit
             </button>
-            <button id="btn-imbalance-continue" class="btn btn-danger" style="padding:8px 18px; font-weight:700; background:#e74c3c;">
+            <button id="btn-imbalance-continue" class="btn btn-danger" style="padding:8px 18px; font-weight:700; background:var(--color-tour-red);">
               ⚡ Continue & Generate Teams Anyway
             </button>
           </div>
@@ -1644,7 +1644,7 @@
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'reconnecting-banner';
-        banner.style.cssText = 'background: linear-gradient(90deg, #d35400, #e67e22); color: #fff; padding: 10px 16px; border-radius: 8px; margin-bottom: 16px; text-align: center; font-weight: 600; font-size: 0.9rem; box-shadow: 0 4px 12px rgba(230,126,34,0.3); display: flex; align-items: center; justify-content: center; gap: 8px; animation: pulse 2s infinite;';
+        banner.style.cssText = 'background: linear-gradient(90deg, var(--color-tour-orange-deep), var(--color-tour-orange)); color: var(--color-white); padding: 10px 16px; border-radius: 8px; margin-bottom: 16px; text-align: center; font-weight: 600; font-size: 0.9rem; box-shadow: 0 4px 12px rgba(var(--rgb-tour-orange), 0.3); display: flex; align-items: center; justify-content: center; gap: 8px; animation: pulse 2s infinite;';
         const container = document.querySelector('.container');
         if (container) container.prepend(banner);
       }
@@ -1752,7 +1752,7 @@
       } catch (err) {
         if (_isFirstLoad) {
           document.getElementById('tourney-header').innerHTML =
-            `<div style="color:#e74c3c; font-weight:bold; padding:24px;">❌ Error: ${esc(err.message)}</div>`;
+            `<div style="color:var(--color-tour-red); font-weight:bold; padding:24px;">❌ Error: ${esc(err.message)}</div>`;
         }
         updateLiveIndicator(false);
       }
@@ -1782,7 +1782,7 @@
       const done = (ok) => {
         const orig = btn.innerHTML;
         btn.innerHTML = ok ? '✓' : '✗';
-        btn.style.color = ok ? '#2ecc71' : '#e74c3c';
+        btn.style.color = ok ? 'var(--color-tour-green)' : 'var(--color-tour-red)';
         setTimeout(() => {
           btn.innerHTML = orig;
           btn.style.color = '';
@@ -1814,22 +1814,22 @@
       if (!el) return;
       const now = new Date().toLocaleTimeString();
       if (status === 'completed') {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#f1c40f;font-weight:700;">
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-gold);font-weight:700;">
              <span>🏁</span> Event Completed
            </span>`;
       } else if (status === 'reconnecting') {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#e67e22;font-weight:600;">
-             <span style="width:7px;height:7px;border-radius:50%;background:#e67e22;animation:pulse 1s infinite;display:inline-block;"></span>
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-orange);font-weight:600;">
+             <span style="width:7px;height:7px;border-radius:50%;background:var(--color-tour-orange);animation:pulse 1s infinite;display:inline-block;"></span>
              Reconnecting...
            </span>`;
       } else if (status === true) {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#2ecc71;">
-             <span style="width:7px;height:7px;border-radius:50%;background:#2ecc71;box-shadow:0 0 6px #2ecc71;animation:pulse 1.5s infinite;display:inline-block;"></span>
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-green);">
+             <span style="width:7px;height:7px;border-radius:50%;background:var(--color-tour-green);box-shadow:0 0 6px var(--color-tour-green);animation:pulse 1.5s infinite;display:inline-block;"></span>
              Live • ${now}
            </span>`;
       } else {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:#e74c3c;">
-             <span style="width:7px;height:7px;border-radius:50%;background:#e74c3c;display:inline-block;"></span>
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-red);">
+             <span style="width:7px;height:7px;border-radius:50%;background:var(--color-tour-red);display:inline-block;"></span>
              Offline
            </span>`;
       }
@@ -2179,11 +2179,11 @@
         html += `
           <tr>
             <td data-label="Rank"><div class="rank-badge ${rankBadgeCls}">${rankIcon}</div></td>
-            <td data-label="Competitor"><strong style="color:#fff;">${esc(p.label)}</strong></td>
+            <td data-label="Competitor"><strong style="color:var(--color-white);">${esc(p.label)}</strong></td>
             <td data-label="Copy UID" style="text-align:center;">${p.uid ? `<button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(p.uid)}" title="Copy UID: ${esc(p.uid)}">📋</button>` : '<span style="color:var(--text-muted);">—</span>'}</td>
             <td data-label="Status">${statusHtml}</td>
-            <td data-label="Wins" style="text-align:center;"><strong style="color:#2ecc71;">${p.wins}</strong></td>
-            <td data-label="Losses" style="text-align:center;"><strong style="color:#e74c3c;">${p.losses}</strong></td>
+            <td data-label="Wins" style="text-align:center;"><strong style="color:var(--color-tour-green);">${p.wins}</strong></td>
+            <td data-label="Losses" style="text-align:center;"><strong style="color:var(--color-tour-red);">${p.losses}</strong></td>
             <td data-label="Win Rate" style="text-align:center;"><span class="winrate"><span class="winrate-fill" style="width:${Math.max(winRate, 2)}%"></span></span>${winRate}%</td>
             <td data-label="Furthest Round"><span style="color:var(--text-muted); font-size:0.85rem;">${roundText}</span></td>
             <td data-label="Why / History" style="text-align:right; white-space:nowrap;">
@@ -2213,7 +2213,7 @@
             else if ((p.approvalStatus || 'approved') === 'pending') uStatus = `<span class="status-pill">⏳ Pending Approval</span>`;
             uhtml += `
               <tr>
-                <td data-label="Competitor"><strong style="color:#fff;">${esc(p.label)}</strong></td>
+                <td data-label="Competitor"><strong style="color:var(--color-white);">${esc(p.label)}</strong></td>
                 <td data-label="Copy UID" style="text-align:center;">${p.uid ? `<button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(p.uid)}" title="Copy UID: ${esc(p.uid)}">📋</button>` : '<span style="color:var(--text-muted);">—</span>'}</td>
                 <td data-label="Status">${uStatus}</td>
               </tr>
@@ -2243,7 +2243,7 @@
       document.getElementById('modal-player-summary').innerHTML = `
         <div class="summary-item">
           <span class="lbl">Record (W-L)</span>
-          <span class="val" style="color:#2ecc71;">${p.wins} W <span style="color:var(--text-muted);">/</span> <span style="color:#e74c3c;">${p.losses} L</span></span>
+          <span class="val" style="color:var(--color-tour-green);">${p.wins} W <span style="color:var(--text-muted);">/</span> <span style="color:var(--color-tour-red);">${p.losses} L</span></span>
         </div>
         <div class="summary-item">
           <span class="lbl">Win Rate</span>
@@ -2266,8 +2266,8 @@
         let html = '';
         p.opponents.forEach(m => {
           const outcomeBadge = m.isWin
-            ? `<span style="color:#2ecc71; font-weight:bold;">🏆 WIN</span>`
-            : `<span style="color:#e74c3c; font-weight:bold;">❌ LOSS</span>`;
+            ? `<span style="color:var(--color-tour-green); font-weight:bold;">🏆 WIN</span>`
+            : `<span style="color:var(--color-tour-red); font-weight:bold;">❌ LOSS</span>`;
           const rTypeTag = getMatchTypeTag(m, m.round || 1, 99);
           const rTypeHtml = `<span style="font-size:0.72rem; color:${rTypeTag.color};">${rTypeTag.tag}</span>`;
           html += `
@@ -2391,7 +2391,7 @@
       let body = '';
       if (above) {
         body += `<div class="rank-reason-block">
-          <div class="rank-reason-head">🔻 Ranked <b style="color:#e74c3c;">BELOW</b> <strong>${esc(above.label)}</strong> (#${aboveRank}) — why ${esc(above.label)} is ahead:</div>
+          <div class="rank-reason-head">🔻 Ranked <b style="color:var(--color-tour-red);">BELOW</b> <strong>${esc(above.label)}</strong> (#${aboveRank}) — why ${esc(above.label)} is ahead:</div>
           <div class="rank-reason-text">${explainWhyAbove(above, p)}</div>
         </div>`;
       } else {
@@ -2402,7 +2402,7 @@
 
       if (below) {
         body += `<div class="rank-reason-block">
-          <div class="rank-reason-head">🔺 Ranked <b style="color:#2ecc71;">ABOVE</b> <strong>${esc(below.label)}</strong> (#${belowRank}) — why ${esc(p.label)} is ahead:</div>
+          <div class="rank-reason-head">🔺 Ranked <b style="color:var(--color-tour-green);">ABOVE</b> <strong>${esc(below.label)}</strong> (#${belowRank}) — why ${esc(p.label)} is ahead:</div>
           <div class="rank-reason-text">${explainWhyAbove(p, below)}</div>
         </div>`;
       } else {

@@ -37,9 +37,15 @@ function wrapCode() {
   sel.addRange(newRange);
 }
 
+function resolveColor(value) {
+  if (!value || value.indexOf('var(') !== 0) return value;
+  var name = value.slice(4, -1).trim();
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || value;
+}
+
 function applyColor(color) {
   document.execCommand('styleWithCSS', false, true);
-  document.execCommand('foreColor', false, color);
+  document.execCommand('foreColor', false, resolveColor(color));
 }
 
 function createToolbarHTML() {
@@ -55,12 +61,12 @@ function createToolbarHTML() {
     '<div class="wiki-color-picker-wrap">' +
       '<button type="button" class="wiki-color-btn" title="Text Color" style="color: var(--text-primary);"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2v20"/><path d="M2 12h20"/></svg></button>' +
       '<div class="wiki-color-picker-menu">' +
-        '<button type="button" data-cmd="color" data-val="#f87171" style="background:#f87171" title="Red"></button>' +
-        '<button type="button" data-cmd="color" data-val="#60a5fa" style="background:#60a5fa" title="Blue"></button>' +
-        '<button type="button" data-cmd="color" data-val="#4ade80" style="background:#4ade80" title="Green"></button>' +
-        '<button type="button" data-cmd="color" data-val="#fbbf24" style="background:#fbbf24" title="Gold"></button>' +
-        '<button type="button" data-cmd="color" data-val="#c084fc" style="background:#c084fc" title="Purple"></button>' +
-        '<button type="button" data-cmd="color" data-val="inherit" style="background:#444" title="Default"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-red-400)" style="background:var(--color-red-400)" title="Red"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-blue-400)" style="background:var(--color-blue-400)" title="Blue"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-green-300)" style="background:var(--color-green-300)" title="Green"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-gold-400)" style="background:var(--color-gold-400)" title="Gold"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-violet-300)" style="background:var(--color-violet-300)" title="Purple"></button>' +
+        '<button type="button" data-cmd="color" data-val="inherit" style="background:var(--color-neutral-650)" title="Default"></button>' +
       '</div>' +
     '</div>' +
     '<div class="wiki-toolbar-divider"></div>' +

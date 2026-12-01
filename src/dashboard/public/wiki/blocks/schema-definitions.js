@@ -315,7 +315,7 @@ registerBlockSchema('card', {
     blocks: { type: 'array', default: [] },
     padding: { type: 'string', default: '16px' },
     background: { type: 'string', default: '' },
-    border: { type: 'string', default: '1px solid var(--border-color, #333)' },
+    border: { type: 'string', default: '1px solid var(--border-color, var(--color-neutral-700))' },
     borderRadius: { type: 'string', default: '12px' }
   }
 });

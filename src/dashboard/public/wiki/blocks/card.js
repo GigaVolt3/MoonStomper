@@ -7,7 +7,7 @@ registry.register('card', {
   icon: 'credit-card',
   category: 'Layout',
   hasChildren: true,
-  defaults: { title: '', blocks: [], padding: '16px', background: '', border: '1px solid var(--border-color, #333)', borderRadius: '12px' },
+  defaults: { title: '', blocks: [], padding: '16px', background: '', border: '1px solid var(--border-color, var(--color-neutral-700))', borderRadius: '12px' },
   render(d, ctx) {
     var childCtx = wikiChildContext(ctx, null, 0);
     var style = 'padding:' + wikiEscape(d.padding || '16px') + ';';
@@ -24,14 +24,14 @@ registry.register('card', {
     return html + '</div>';
   },
   editFields(d) {
-    return '<label>Title<input id="wiki-ed-title" class="wiki-input" value="' + wikiEscape(d.title || '') + '"></label><label>Padding<input id="wiki-ed-padding" class="wiki-input" value="' + wikiEscape(d.padding || '16px') + '"></label><label>Background<input id="wiki-ed-background" class="wiki-input" value="' + wikiEscape(d.background || '') + '"></label><label>Border<input id="wiki-ed-border" class="wiki-input" value="' + wikiEscape(d.border || '1px solid var(--border-color, #333)') + '"></label><label>Border Radius<input id="wiki-ed-border-radius" class="wiki-input" value="' + wikiEscape(d.borderRadius || '12px') + '"></label>';
+    return '<label>Title<input id="wiki-ed-title" class="wiki-input" value="' + wikiEscape(d.title || '') + '"></label><label>Padding<input id="wiki-ed-padding" class="wiki-input" value="' + wikiEscape(d.padding || '16px') + '"></label><label>Background<input id="wiki-ed-background" class="wiki-input" value="' + wikiEscape(d.background || '') + '"></label><label>Border<input id="wiki-ed-border" class="wiki-input" value="' + wikiEscape(d.border || '1px solid var(--border-color, var(--color-neutral-700))') + '"></label><label>Border Radius<input id="wiki-ed-border-radius" class="wiki-input" value="' + wikiEscape(d.borderRadius || '12px') + '"></label>';
   },
   save(d, h) {
     return {
       title: h.gl('wiki-ed-title'),
       padding: h.gl('wiki-ed-padding') || '16px',
       background: h.gl('wiki-ed-background'),
-      border: h.gl('wiki-ed-border') || '1px solid var(--border-color, #333)',
+      border: h.gl('wiki-ed-border') || '1px solid var(--border-color, var(--color-neutral-700))',
       borderRadius: h.gl('wiki-ed-border-radius') || '12px',
       blocks: d.blocks || []
     };

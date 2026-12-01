@@ -31,13 +31,13 @@ export async function renderOwnerStorage() {
   };
 
   const tierColors = {
-    NORMAL: 'var(--success, #10B981)',
-    WARNING_70: 'var(--warning, #F59E0B)',
-    CRITICAL_85: '#F97316',
-    EMERGENCY_95: 'var(--danger, #EF4444)',
-    EXHAUSTED_100: '#991B1B'
+    NORMAL: 'var(--success, var(--color-green-500))',
+    WARNING_70: 'var(--warning, var(--color-gold-500))',
+    CRITICAL_85: 'var(--color-orange-500)',
+    EMERGENCY_95: 'var(--danger, var(--color-red-500))',
+    EXHAUSTED_100: 'var(--color-red-800)'
   };
-  const barColor = tierColors[quota.tier] || '#10B981';
+  const barColor = tierColors[quota.tier] || 'var(--color-green-500)';
 
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
@@ -72,7 +72,7 @@ export async function renderOwnerStorage() {
           <div class="text-secondary" style="font-size: 0.75rem;">${fmt(overview.totalFiles || 0)} files stored</div>
         </div>
       </div>
-      <div style="height: 12px; background: rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden;">
+      <div style="height: 12px; background: rgba(var(--rgb-white), 0.08); border-radius: 6px; overflow: hidden;">
         <div style="width: ${Math.min(100, quota.percentUsed)}%; height: 100%; background: ${barColor}; transition: width 0.3s ease;"></div>
       </div>
     </div>
@@ -326,7 +326,7 @@ async function loadFiles() {
       <div class="card" style="padding: 0; overflow-x: auto;">
         <table class="data-table" style="width: 100%; border-collapse: collapse;">
           <thead>
-            <tr style="border-bottom: 1px solid rgba(255,255,255,0.08); text-align: left;">
+            <tr style="border-bottom: 1px solid rgba(var(--rgb-white), 0.08); text-align: left;">
               <th style="padding: 0.75rem 1rem; width: 40px;">
                 <input type="checkbox" id="storage-select-all" />
               </th>
@@ -406,12 +406,12 @@ function renderFileGridCard(f) {
   const mediaUrl = f.serving_url || f.url || `/v1/media/${f.id}`;
 
   return `
-    <div class="card" style="padding: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid ${isSelected ? 'var(--primary, #6366F1)' : 'rgba(255,255,255,0.08)'};">
+    <div class="card" style="padding: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid ${isSelected ? 'var(--primary, var(--color-indigo-500))' : 'rgba(var(--rgb-white), 0.08)'};">
       <div style="position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2;">
         <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} />
       </div>
 
-      <div style="height: 120px; border-radius: 6px; overflow: hidden; background: rgba(0,0,0,0.25); display: flex; align-items: center; justify-content: center; margin-bottom: 0.5rem;">
+      <div style="height: 120px; border-radius: 6px; overflow: hidden; background: rgba(var(--rgb-black), 0.25); display: flex; align-items: center; justify-content: center; margin-bottom: 0.5rem;">
         ${isImage ? `
           <img src="${escHtml(mediaUrl)}" alt="${escHtml(f.original_filename)}" style="max-height: 100%; max-width: 100%; object-fit: contain;" loading="lazy" />
         ` : isVideo ? `
@@ -434,7 +434,7 @@ function renderFileGridCard(f) {
         </div>
       </div>
 
-      <div style="display: flex; justify-content: flex-end; gap: 0.25rem; margin-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 0.5rem;">
+      <div style="display: flex; justify-content: flex-end; gap: 0.25rem; margin-top: 0.75rem; border-top: 1px solid rgba(var(--rgb-white), 0.06); padding-top: 0.5rem;">
         <button id="btn-copy-url-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="Copy Gateway URL">
           <i data-lucide="copy"></i>
         </button>
@@ -454,7 +454,7 @@ function renderFileListRow(f) {
   const mediaUrl = f.serving_url || f.url || `/v1/media/${f.id}`;
 
   return `
-    <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+    <tr style="border-bottom: 1px solid rgba(var(--rgb-white), 0.04);">
       <td style="padding: 0.75rem 1rem;">
         <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} />
       </td>

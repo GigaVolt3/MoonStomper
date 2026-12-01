@@ -72,7 +72,7 @@ export async function renderUserNotifications() {
           <input type="checkbox" id="pref-master" ${s.enabled ? 'checked' : ''} style="width: 20px; height: 20px;" />
         </label>
 
-        <hr style="border: 0; border-top: 1px solid rgba(255,255,255,0.06); margin: 0;" />
+        <hr style="border: 0; border-top: 1px solid rgba(var(--rgb-white), 0.06); margin: 0;" />
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
           <div>
@@ -227,7 +227,7 @@ export async function renderUserNotifications() {
 
       ${manifest.history && manifest.history.length > 0 ? `
         <!-- Latest Release (Expanded) -->
-        <div class="card mb-3" style="background: rgba(212, 175, 55, 0.08); border: 1px solid rgba(212, 175, 55, 0.3); font-size: 0.9rem; padding: 0.85rem 1rem;">
+        <div class="card mb-3" style="background: rgba(var(--rgb-gold-450), 0.08); border: 1px solid rgba(var(--rgb-gold-450), 0.3); font-size: 0.9rem; padding: 0.85rem 1rem;">
           <div style="font-weight: 700; color: var(--color-gold); margin-bottom: 0.5rem; font-size: 1rem;">
             v${escHtml(manifest.history[0].version)} (Latest${manifest.history[0].date ? ' &middot; ' + escHtml(manifest.history[0].date) : ''})
           </div>
@@ -239,11 +239,11 @@ export async function renderUserNotifications() {
           <div style="margin-bottom: 1rem;">
             <div class="text-secondary mb-2" style="font-size: 0.8rem; font-weight: 600;">Previous Releases:</div>
             ${manifest.history.slice(1).map(h => `
-              <details style="background: rgba(0,0,0,0.2); border-radius: 6px; padding: 0.5rem 0.85rem; margin-bottom: 0.5rem; border: 1px solid rgba(255,255,255,0.06);">
+              <details style="background: rgba(var(--rgb-black), 0.2); border-radius: 6px; padding: 0.5rem 0.85rem; margin-bottom: 0.5rem; border: 1px solid rgba(var(--rgb-white), 0.06);">
                 <summary style="cursor: pointer; font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">
                   v${escHtml(h.version)} &middot; <span class="text-secondary" style="font-weight: normal;">${escHtml(h.date || '')}</span>
                 </summary>
-                <div style="margin-top: 0.5rem; font-size: 0.85rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.5rem;" class="text-secondary">
+                <div style="margin-top: 0.5rem; font-size: 0.85rem; border-top: 1px solid rgba(var(--rgb-white), 0.05); padding-top: 0.5rem;" class="text-secondary">
                   ${releaseNotesHtml(h.notes)}
                 </div>
               </details>
@@ -251,7 +251,7 @@ export async function renderUserNotifications() {
           </div>
         ` : ''}
       ` : `
-        <div class="card mb-3" style="background: rgba(0,0,0,0.2); font-size: 0.9rem; padding: 0.75rem 1rem;">
+        <div class="card mb-3" style="background: rgba(var(--rgb-black), 0.2); font-size: 0.9rem; padding: 0.75rem 1rem;">
           <strong>Latest Release Notes:</strong>
           <div style="margin-top: 0.25rem;" class="text-secondary">${releaseNotesHtml(manifest.releaseNotes || 'No release notes provided.')}</div>
         </div>

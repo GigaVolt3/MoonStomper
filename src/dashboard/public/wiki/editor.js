@@ -1430,7 +1430,7 @@ function wikiRenderEditSidebar(blocks) {
   return '<div class="wiki-edit-sidebar" id="wiki-edit-sidebar">' +
     '<div class="wiki-edit-sidebar-divider"></div>' +
     '<div class="wiki-edit-sidebar-section">' +
-      '<div class="wiki-toc-page-info-title" style="color:var(--accent,#818cf8);">Edit Mode</div>' +
+      '<div class="wiki-toc-page-info-title" style="color:var(--accent,var(--color-indigo-400));">Edit Mode</div>' +
       '<button class="btn btn-secondary btn-sm wiki-edit-sidebar-btn" data-click="wiki.editor.exit">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>Back' +
       '</button>' +
@@ -2441,7 +2441,7 @@ window.wikiToggleJsonMode = async function() {
     if (!document.getElementById('json-editor-view')) {
       var jsonHtml = `
         <div id="json-editor-view" style="display:none; flex-direction:column; height:100%; width:100%;">
-          <div style="display:flex; justify-content:space-between; padding:10px; background:var(--bg-raised); border-bottom:1px solid rgba(255,255,255,0.1);">
+          <div style="display:flex; justify-content:space-between; padding:10px; background:var(--bg-raised); border-bottom:1px solid rgba(var(--rgb-white), 0.1);">
             <div style="display:flex; gap:10px;">
               <button id="json-btn-format" class="btn btn-secondary btn-sm">Format</button>
               <button id="json-btn-validate" class="btn btn-secondary btn-sm">Validate</button>

@@ -170,6 +170,84 @@
   --rgb-chat-900: 15, 20, 17;
   --rgb-ink-980: 5, 7, 6;
 
+  /* Page palettes recovered from inline styles: wiki theme, tournament,
+     roster and the mobile editor. Values are exact so tokenization does not
+     change computed colours. */
+  --color-tour-gold: #f1c40f;
+  --rgb-tour-gold: 241, 196, 15;
+  --color-tour-red: #e74c3c;
+  --rgb-tour-red: 231, 76, 60;
+  --color-tour-green: #2ecc71;
+  --rgb-tour-green: 46, 204, 113;
+  --color-tour-blue: #3498db;
+  --rgb-tour-blue: 52, 152, 219;
+  --color-tour-orange: #e67e22;
+  --rgb-tour-orange: 230, 126, 34;
+  --color-tour-sky: #5dade2;
+  --rgb-tour-sky: 93, 173, 226;
+  --color-tour-purple: #9b59b6;
+  --rgb-tour-purple: 155, 89, 182;
+  --color-tour-slate: #bdc3c7;
+  --rgb-tour-slate: 189, 195, 199;
+  --color-tour-amber: #f39c12;
+  --color-tour-coral: #ff6b6b;
+  --color-tour-gold-soft: #f5b041;
+  --color-tour-bg: #1e222d;
+  --color-tour-purple-soft: #a569bd;
+  --color-tour-gray: #7f8c8d;
+  --color-tour-gray-2: #a0a0a0;
+  --color-tour-purple-deep: #8e44ad;
+  --color-tour-orange-deep: #d35400;
+  --color-tour-purple-light: #b07ee0;
+  --color-tour-text-muted: #9aa3b5;
+  --color-tour-bg-deep: #121824;
+  --rgb-tour-bg-deep: 18, 24, 36;
+  --color-tour-bg-950: #0f1015;
+  --color-tour-bg-900: #181a20;
+  --color-tour-bg-800: #20242c;
+  --color-tour-bg-850: #1e2430;
+  --color-tour-bg-light: #f5f6fa;
+  --color-tour-text-dim: #8c9b9e;
+  --color-tour-light: #ecf0f1;
+  --color-tour-bg-870: #141c28;
+  --color-tour-green-deep: #27ae60;
+  --color-tour-purple-pale: #c39bd3;
+  --color-tour-gray-3: #95a5a6;
+  --color-tour-bg-980: #0a0e17;
+  --rgb-tour-bg-980: 10, 14, 23;
+
+  --color-slate-125: #f1f5f9;
+  --color-owner-surface: #262b33;
+  --color-owner-muted: #9aa2af;
+  --color-gold-450: #d4af37;
+  --rgb-gold-450: 212, 175, 55;
+  --color-red-800: #991b1b;
+  --color-blue-400: #60a5fa;
+  --color-green-300: #4ade80;
+  --color-violet-300: #c084fc;
+  --color-neutral-650: #444;
+  --color-teal-500: #14b8a6;
+  --color-pink-600: #ec4899;
+
+  --color-roster-bg: #0f1014;
+  --color-roster-surface: #1a1b1e;
+  --color-roster-raised: #1e1f24;
+  --color-roster-text: #e8e9ed;
+  --color-roster-muted: #8b8d97;
+
+  --color-mobile-bg: #0f1019;
+  --color-mobile-surface: #22223a;
+  --color-mobile-raised: #2a2a44;
+  --color-mobile-border: #2d2d44;
+  --color-mobile-green-deep: #128465;
+
+  --color-theme-bg: #f8f9fa;
+  --color-theme-alt: #e9ecef;
+  --color-theme-text-secondary: #495057;
+  --color-theme-text-muted: #868e96;
+  --color-theme-surface: #111111;
+  --color-theme-raised: #f1f3f5;
+
   /* ── Semantic roles ─────────────────────────────────────────────── */
 
 

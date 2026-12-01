@@ -179,7 +179,7 @@ export function wikiRelativeTime(ts) {
 }
 
 export function wikiAvatarColor(name) {
-  var colors = ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b','#ef4444','#ec4899','#3b82f6','#14b8a6','#f97316'];
+  var colors = ['var(--color-indigo-500)','var(--color-violet-500)','var(--color-cyan-500)','var(--color-green-500)','var(--color-gold-500)','var(--color-red-500)','var(--color-pink-600)','var(--color-blue-500)','var(--color-teal-500)','var(--color-orange-500)'];
   var hash = 0;
   for (var i = 0; i < (name || '').length; i++) hash = (name || '').charCodeAt(i) + ((hash << 5) - hash);
   return colors[Math.abs(hash) % colors.length];

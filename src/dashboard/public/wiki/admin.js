@@ -48,21 +48,21 @@ async function wikiAdminTab(tab, btn) {
           let payload = {};
           try { payload = JSON.parse(p.evidence_payload || '{}'); } catch {}
 
-          html += '<div class="wiki-change-card" style="border:1px solid rgba(245,158,11,0.3);background:rgba(245,158,11,0.02);">';
+          html += '<div class="wiki-change-card" style="border:1px solid rgba(var(--rgb-gold-500), 0.3);background:rgba(var(--rgb-gold-500), 0.02);">';
           html += '<div class="wiki-change-header">';
           html += '<div>';
-          html += '<h3 style="color:#f59e0b;">' + wikiEscape(p.guide_title || 'Unknown Guide') + ' &rarr; ' + wikiEscape(p.field_target) + '</h3>';
+          html += '<h3 style="color:var(--color-gold-500);">' + wikiEscape(p.guide_title || 'Unknown Guide') + ' &rarr; ' + wikiEscape(p.field_target) + '</h3>';
           html += '<div class="wiki-change-meta">Proposed by <strong>MoonStomper AI</strong> from <strong>@' + wikiEscape(payload.username || 'Wanderer') + '</strong> &middot; Confidence: <strong>' + Math.round((p.ai_confidence || 0.9) * 100) + '%</strong></div>';
           html += '</div>';
           html += '<div class="wiki-change-actions">';
           html += '<button class="btn btn-secondary btn-sm" data-click="wiki.admin.reject-proposal" data-proposal-id="' + wikiEscape(p.id) + '">Reject</button>';
-          html += '<button class="btn btn-primary btn-sm" style="background:#10b981;" data-click="wiki.admin.approve-proposal" data-proposal-id="' + wikiEscape(p.id) + '">Approve & Bump</button>';
+          html += '<button class="btn btn-primary btn-sm" style="background:var(--color-green-500);" data-click="wiki.admin.approve-proposal" data-proposal-id="' + wikiEscape(p.id) + '">Approve & Bump</button>';
           html += '</div>';
           html += '</div>';
 
-          html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;background:rgba(0,0,0,0.2);padding:12px;border-radius:8px;">';
+          html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;background:rgba(var(--rgb-black), 0.2);padding:12px;border-radius:8px;">';
           html += '<div><span class="wiki-muted" style="font-size:0.8rem;">Current Wiki:</span><div style="font-weight:600;">' + wikiEscape(p.current_value) + '</div></div>';
-          html += '<div><span class="wiki-muted" style="font-size:0.8rem;color:#10b981;">Proposed Discovery:</span><div style="font-weight:700;color:#10b981;">' + wikiEscape(p.proposed_value) + '</div></div>';
+          html += '<div><span class="wiki-muted" style="font-size:0.8rem;color:var(--color-green-500);">Proposed Discovery:</span><div style="font-weight:700;color:var(--color-green-500);">' + wikiEscape(p.proposed_value) + '</div></div>';
           html += '</div>';
 
           html += '<div class="wiki-change-reason"><strong>AI Analysis:</strong> ' + wikiEscape(p.reason || 'Screenshot extracted new stat roll ceiling.') + '</div>';

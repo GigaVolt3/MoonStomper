@@ -854,7 +854,7 @@ function toggleJsonMode() {
     $('#json-editor-view').style.display = 'flex';
     $('#btn-edit').style.display = 'none';
     $('#btn-edit-json').textContent = 'Visual';
-    $('#btn-edit-json').style.color = '#fff';
+    $('#btn-edit-json').style.color = 'var(--color-white)';
     $('#btn-add').style.display = 'none';
     $('#btn-save').style.display = '';
 
