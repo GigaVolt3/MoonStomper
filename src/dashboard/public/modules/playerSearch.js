@@ -7,9 +7,9 @@ delegate('error', {
   'player.search.avatar-fallback': (element) => { element.src = AVATAR_FALLBACK; },
 });
 
-function esc(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+import { escapeHtml } from '../js/render-safe.js';
+
+const esc = escapeHtml;
 
 let _searchTimer = null;
 let _lastQuery = null;

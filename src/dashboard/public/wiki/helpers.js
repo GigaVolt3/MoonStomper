@@ -1,10 +1,10 @@
+import { escapeHtml } from '../js/render-safe.js';
+
 export function wikiSlug(text) {
   return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
 }
 
-export function wikiEscape(value) {
-  return String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\x22/g,'&quot;').replace(/'/g,'&#39;');
-}
+export const wikiEscape = escapeHtml;
 
 export function ensureWikiV2Css() {
   if (document.querySelector('link[href*="wiki-v2.css"]')) return;

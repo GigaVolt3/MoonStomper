@@ -87,9 +87,7 @@ document.addEventListener('click', function (ev) {
     return base + tz;
   }
 
-  function esc(s) {
-    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-  }
+  function esc(s) { return window.escapeHtml(s); }
 
 
   const statusClass = event.status === 'paused' ? 'status-chip paused' : 'status-chip';

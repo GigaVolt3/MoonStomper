@@ -528,10 +528,7 @@
       .replace(/\n/g, '<br>');
   }
 
-  function escapeHtml(str) {
-    if (!str) return '';
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
+  function escapeHtml(str) { return window.escapeHtml(str); }
 
   function scrollToBottom() {
     const container = document.getElementById('ms-chat-messages');

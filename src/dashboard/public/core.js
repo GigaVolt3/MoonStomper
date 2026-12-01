@@ -1,3 +1,5 @@
+import { escapeHtml } from './js/render-safe.js';
+
 const State = {
   user: null,
   currentPage: null,
@@ -265,14 +267,7 @@ function showConfirmDialog(message, confirmText = 'Confirm', cancelText = 'Cance
 
 
 
-export function escHtml(s) {
-  return String(s ?? '')
-    .replace(/&/g,'&amp;')
-    .replace(/</g,'&lt;')
-    .replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;')
-    .replace(/'/g,'&#39;');
-}
+export const escHtml = escapeHtml;
 
 function showPromptDialog(label, defaultValue = '', confirmText = 'OK', cancelText = 'Cancel') {
   return new Promise((resolve) => {

@@ -5,6 +5,8 @@ import { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, f
 import { delegate } from './js/delegated.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 
+if (typeof window !== 'undefined') window.escapeHtml = escHtml;
+
 
 
 delegate('click', {
