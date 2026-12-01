@@ -18,6 +18,10 @@ const h = vi.hoisted(() => ({
     updateEvent: vi.fn(),
     saveCustomFieldsBatch: vi.fn(),
     deleteEvent: vi.fn(),
+    getTournamentMatches: vi.fn(),
+    getDiscordUsersMap: vi.fn(),
+    getEvents: vi.fn(),
+    getRoleAuditLogs: vi.fn(),
   },
   eventRoles: {
     getEventRoles: vi.fn(),
@@ -76,6 +80,10 @@ vi.mock('../database/eventsDb.js', () => ({
   getCustomFields: h.events.getCustomFields,
   getFormResponses: h.events.getFormResponses,
   getTeams: h.events.getTeams,
+  getTournamentMatches: h.events.getTournamentMatches,
+  getDiscordUsersMap: h.events.getDiscordUsersMap,
+  getEvents: h.events.getEvents,
+  getRoleAuditLogs: h.events.getRoleAuditLogs,
   getTournamentJudges: h.events.getTournamentJudges,
   addTournamentJudge: h.events.addTournamentJudge,
   removeTournamentJudge: h.events.removeTournamentJudge,
@@ -106,6 +114,12 @@ vi.mock('../utils/instanceRegistry.js', () => ({
   getSelf: vi.fn(() => null), getClusterStatus: vi.fn(() => ({})),
   getClusterConfig: vi.fn(() => ({ instances: [] })), startClusterMonitor: vi.fn(),
   isSelfPrimary: vi.fn(() => false)
+}));
+vi.mock('../services/eventSyncService.js', () => ({
+  syncEventDiscordEmbed: vi.fn(() => Promise.resolve({ success: true })),
+  endTournament: vi.fn(async () => ({ success: true, podium: [] })),
+  generateInitialTournamentMatches: vi.fn(async () => ({ success: true })),
+  handleAutoRoleAssignment: vi.fn()
 }));
 vi.mock('../utils/groqChat.js', () => ({
   generateChatResponse: vi.fn(), generateChatStreamResponse: vi.fn()
@@ -204,6 +218,10 @@ beforeEach(() => {
   h.events.getCustomFields.mockReset().mockResolvedValue([]);
   h.events.getFormResponses.mockReset().mockResolvedValue([]);
   h.events.getTeams.mockReset().mockResolvedValue([]);
+  h.events.getTournamentMatches.mockReset().mockResolvedValue([]);
+  h.events.getDiscordUsersMap.mockReset().mockResolvedValue(new Map());
+  h.events.getEvents.mockReset().mockResolvedValue([]);
+  h.events.getRoleAuditLogs.mockReset().mockResolvedValue([]);
   h.events.getTournamentJudges.mockReset().mockResolvedValue([]);
   h.events.addTournamentJudge.mockReset().mockResolvedValue(undefined);
   h.events.removeTournamentJudge.mockReset().mockResolvedValue(undefined);
@@ -366,5 +384,70 @@ describe('demoted admin is refused on fresh Discord check', () => {
     });
     expect(res.status).toBe(403);
     expect(h.events.updateEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('demoted admin is refused on tournament management routes', () => {
+  beforeEach(() => {
+    h.events.getEvent.mockResolvedValue({ ...ownEvent, event_type: 'tournament' });
+    h.events.getTournamentJudges.mockResolvedValue([]);
+  });
+
+  it('refuses generate-matches with a stale managedGuilds claim', async () => {
+    const res = await fetch(`${baseUrl}/api/tournament/evt-own/generate-matches`, {
+      method: 'POST',
+      headers: bearer(demotedAdminOfGuildA())
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/Unauthorized/i);
+  });
+
+  it('refuses end with a stale managedGuilds claim', async () => {
+    const res = await fetch(`${baseUrl}/api/tournament/evt-own/end`, {
+      method: 'POST',
+      headers: bearer(demotedAdminOfGuildA())
+    });
+    expect(res.status).toBe(403);
+    expect(h.events.updateEvent).not.toHaveBeenCalled();
+  });
+
+  it('refuses to appoint judges with a stale managedGuilds claim', async () => {
+    const res = await fetch(`${baseUrl}/api/tournament/evt-own/judges`, {
+      method: 'POST',
+      headers: { ...bearer(demotedAdminOfGuildA()), 'content-type': 'application/json' },
+      body: JSON.stringify({ targetUserId: '999888777666555444' })
+    });
+    expect(res.status).toBe(403);
+    expect(h.events.addTournamentJudge).not.toHaveBeenCalled();
+  });
+
+  it('refuses to remove judges with a stale managedGuilds claim', async () => {
+    const res = await fetch(`${baseUrl}/api/tournament/evt-own/judges/judge-1`, {
+      method: 'DELETE',
+      headers: bearer(demotedAdminOfGuildA())
+    });
+    expect(res.status).toBe(403);
+    expect(h.events.removeTournamentJudge).not.toHaveBeenCalled();
+  });
+
+  it('marks canManage=false on GET /api/tournament/:eventId for a demoted admin', async () => {
+    h.events.getTournamentMatches.mockResolvedValue([]);
+    const res = await fetch(`${baseUrl}/api/tournament/evt-own`, {
+      headers: bearer(demotedAdminOfGuildA())
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.canManage).toBe(false);
+    expect(body.audit_logs).toEqual([]);
+  });
+
+  it('still lets a live guild admin appoint judges (fresh check passes)', async () => {
+    const res = await fetch(`${baseUrl}/api/tournament/evt-own/judges`, {
+      method: 'POST',
+      headers: { ...bearer(adminOfGuildA()), 'content-type': 'application/json' },
+      body: JSON.stringify({ targetUserId: '999888777666555444' })
+    });
+    expect(res.status).toBe(200);
+    expect(h.events.addTournamentJudge).toHaveBeenCalledWith('evt-own', '999888777666555444', 'admin-a');
   });
 });

@@ -5985,7 +5985,7 @@ a:hover{background:#2ea043}
         // Only the fresh Discord verdict above may act as a guild admin;
         // strip the 7-day managedGuilds claim from the judge/creator fallback.
         const scopedUser = { ...req.user, managedGuilds: [] };
-        if (!checkCanManageEvent(scopedUser, existing, judges)) {
+        if (!(await checkCanManageEvent(scopedUser, existing, judges))) {
           return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can edit this event.' });
         }
       }
@@ -6678,34 +6678,28 @@ a:hover{background:#2ea043}
     res.type('html').send(html);
   });
 
-  function checkCanManageEvent(user, event, judges = []) {
+  async function checkCanManageEvent(user, event, judges = []) {
     if (!user || !user.userId || !event) return false;
 
     const userId = String(user.userId);
     const botOwnerId = String(OWNER_ID);
 
-
+    // Creator, judge and owner allowances stay claim-based: they are identity
+    // facts, not guild-admin status that can drift after the token was minted.
     if (userId === botOwnerId || user.role === 'owner') return true;
 
-
     if (event.leader_id && userId === String(event.leader_id)) return true;
-
 
     const judgeList = (judges || []).map(String);
     if (judgeList.includes(userId)) return true;
 
-
+    // Guild-admin is no longer claim-based: the 7-day managedGuilds claim (and
+    // the old guilds permission-bits branch) was only a hint. Re-confirm live
+    // via verifyGuildAdminLive — the same fresh fetchMember path
+    // requireGuildAccess and the PUT event route already use — so a demotion
+    // or permission removal takes effect immediately.
     if (event.guild_id) {
-      const eventGuildId = String(event.guild_id);
-      const managedGuilds = Array.isArray(user.managedGuilds) ? user.managedGuilds.map(String) : [];
-      if (managedGuilds.includes(eventGuildId)) return true;
-
-      if (user.guilds && Array.isArray(user.guilds)) {
-        const g = user.guilds.find(item => String(item.id) === eventGuildId);
-        if (g && (g.owner || (g.permissions & 0x8) === 0x8 || (g.permissions & 0x20) === 0x20)) {
-          return true;
-        }
-      }
+      return (await verifyGuildAdminLive(user, String(event.guild_id))) === 'ok';
     }
 
     return false;
@@ -6788,7 +6782,7 @@ a:hover{background:#2ea043}
       const judges = await getTournamentJudges(targetEventId);
 
       const userId = req.user ? req.user.userId : null;
-      const canManage = checkCanManageEvent(req.user, event, judges);
+      const canManage = await checkCanManageEvent(req.user, event, judges);
 
 
       const allPlayerKeys = matches.flatMap(m => [...(m.player_ids || []), m.winner_id].filter(Boolean));
@@ -6974,7 +6968,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized to manage roles.' });
       }
 
@@ -7017,7 +7011,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized to generate 3v3 teams.' });
       }
 
@@ -7091,7 +7085,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can manage matches.' });
       }
 
@@ -7118,7 +7112,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can declare match winners.' });
       }
 
@@ -7162,7 +7156,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can skip cooldowns.' });
       }
 
@@ -7189,7 +7183,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can cancel matches.' });
       }
 
@@ -7212,7 +7206,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can end the tournament.' });
       }
 
@@ -7235,7 +7229,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can restart tournament rounds.' });
       }
 
@@ -7260,7 +7254,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can re-open or change match winners.' });
       }
 
@@ -7287,7 +7281,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can assign judges.' });
       }
 
@@ -7311,7 +7305,7 @@ a:hover{background:#2ea043}
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
       const judges = await getTournamentJudges(req.params.eventId);
-      if (!checkCanManageEvent(req.user, event, judges)) {
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can remove judges.' });
       }
 
