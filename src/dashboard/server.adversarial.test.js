@@ -294,26 +294,40 @@ describe('/auth/test-login', () => {
 
 
 
-  it('mints a short-lived read-only demo session in production', async () => {
+  it('is off by default: DEMO_LOGIN_ENABLED must be set to true', async () => {
     expect(process.env.DEV_MODE).toBeUndefined();
-    expect(process.env.DEMO_LOGIN_DISABLED).toBeUndefined();
+    expect(process.env.DEMO_LOGIN_ENABLED).toBeUndefined();
     const res = await fetch(`${baseUrl}/auth/test-login`, { method: 'POST' });
-    expect(res.status).toBe(200);
-    expect((await res.json()).success).toBe(true);
-    const cookie = res.headers.get('set-cookie') || '';
-    expect(cookie).toContain('jwt_token=');
-    expect(cookie.toLowerCase()).toContain('httponly');
-    const token = cookie.split('jwt_token=')[1].split(';')[0];
-    const decoded = jwt.verify(token, JWT_SECRET);
-    expect(decoded.isTestUser).toBe(true);
-    expect(decoded.role).toBe('user');
-    expect(decoded.sharedGuilds).toEqual([]);
-    expect(decoded.managedGuilds).toEqual([]);
-    expect(decoded.exp - decoded.iat).toBe(600);
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/disabled/i);
+    expect(res.headers.get('set-cookie') || '').not.toContain('jwt_token=');
+  });
+
+  it('mints a short-lived read-only demo session when DEMO_LOGIN_ENABLED=true', async () => {
+    process.env.DEMO_LOGIN_ENABLED = 'true';
+    try {
+      const res = await fetch(`${baseUrl}/auth/test-login`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      expect((await res.json()).success).toBe(true);
+      const cookie = res.headers.get('set-cookie') || '';
+      expect(cookie).toContain('jwt_token=');
+      expect(cookie.toLowerCase()).toContain('httponly');
+      const token = cookie.split('jwt_token=')[1].split(';')[0];
+      const decoded = jwt.verify(token, JWT_SECRET);
+      expect(decoded.isTestUser).toBe(true);
+      expect(decoded.role).toBe('user');
+      expect(decoded.sharedGuilds).toEqual([]);
+      expect(decoded.managedGuilds).toEqual([]);
+      expect(decoded.exp - decoded.iat).toBe(600);
+    } finally {
+      delete process.env.DEMO_LOGIN_ENABLED;
+    }
   });
 
   it('mints no tenant access: a demo token carrying a guild claim cannot open a guild stream', async () => {
+    process.env.DEMO_LOGIN_ENABLED = 'true';
     const login = await fetch(`${baseUrl}/auth/test-login`, { method: 'POST' });
+    delete process.env.DEMO_LOGIN_ENABLED;
     expect(login.status).toBe(200);
     const { token, user } = await login.json();
     expect(token).toBeTruthy();
@@ -343,16 +357,15 @@ describe('/auth/test-login', () => {
     }
   });
 
-  it('is disabled by DEMO_LOGIN_DISABLED=true', async () => {
-    process.env.DEMO_LOGIN_DISABLED = 'true';
-    try {
+  it('stays off when DEMO_LOGIN_ENABLED is unset or not true', async () => {
+    for (const value of [undefined, 'false', '1', 'TRUE']) {
+      if (value === undefined) delete process.env.DEMO_LOGIN_ENABLED;
+      else process.env.DEMO_LOGIN_ENABLED = value;
       const res = await fetch(`${baseUrl}/auth/test-login`, { method: 'POST' });
-      expect(res.status).toBe(403);
+      expect(res.status, `DEMO_LOGIN_ENABLED=${value}`).toBe(403);
       expect((await res.json()).error).toMatch(/disabled/i);
-      expect(res.headers.get('set-cookie') || '').not.toContain('jwt_token=');
-    } finally {
-      delete process.env.DEMO_LOGIN_DISABLED;
     }
+    delete process.env.DEMO_LOGIN_ENABLED;
   });
 
   it('keeps the privileged dev login gated by DEV_MODE', async () => {

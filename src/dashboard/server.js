@@ -221,6 +221,17 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
   logger.error('[Security] JWT_SECRET must be set and at least 32 characters long. Set a strong random value in .env.');
   process.exit(1);
 }
+
+// DEV_MODE unlocks the privileged /api/dev/login and skips live Discord admin
+// rechecks. A production process must never run with it: refuse to boot rather
+// than serve with auth bypasses enabled.
+if (process.env.DEV_MODE === 'true') {
+  if (process.env.NODE_ENV === 'production') {
+    logger.error('[Security] DEV_MODE=true is not allowed with NODE_ENV=production. Refusing to start.');
+    process.exit(1);
+  }
+  console.warn('[Security] DEV_MODE=true is set: dev login and auth bypasses are ENABLED. Never enable this in production.');
+}
 const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
 if (!process.env.BOT_OWNER_ID) {
   console.warn(`[Security] BOT_OWNER_ID is not set in environment. Falling back to hardcoded OWNER_ID (${OWNER_ID}). Set BOT_OWNER_ID to your Discord user ID.`);
@@ -464,7 +475,9 @@ export function startDashboardServer(clientInstanceParam) {
 
 
 
-  const demoLoginEnabled = () => process.env.DEMO_LOGIN_DISABLED !== 'true';
+  // Demo login (/auth/test-login) is OPT-IN: it mints a short-lived read-only
+  // session, so it only runs when DEMO_LOGIN_ENABLED is explicitly 'true'.
+  const demoLoginEnabled = () => process.env.DEMO_LOGIN_ENABLED === 'true';
 
   app.get('/api/dev/status', (req, res) => res.json({
     devMode: process.env.DEV_MODE === 'true',
