@@ -4,12 +4,6 @@ import globals from "globals";
 export default [
     js.configs.recommended,
     {
-        // scripts/memory-benchmark.mjs is syntactically broken (node --check
-        // fails on a mangled string at line 31), so it cannot be linted until
-        // it is repaired or removed. Flagged as a cleanup candidate.
-        ignores: ["scripts/memory-benchmark.mjs"]
-    },
-    {
         languageOptions: {
             ecmaVersion: "latest",
             sourceType: "module",

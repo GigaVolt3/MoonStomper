@@ -88,6 +88,7 @@ MoonStomperTray.exe
 run_bot.bat
 jcode-windows-x86_64.exe
 skills-lock.json
+eval/ai/last-run.json
 
 
 /patch*.cjs

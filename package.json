@@ -24,8 +24,6 @@
     "lint": "eslint src/ scripts/ cloudflare-worker/ eval/",
     "check:css": "node scripts/check-css-tokens.mjs",
     "verify": "npm run version:check && npm run lint && npm run check:css && npm test && npm run test:worker",
-    "memory:bench": "node scripts/memory-benchmark.mjs",
-    "memory:bench:stress": "node scripts/memory-benchmark.mjs --users 200 --load 90 --soak 3",
     "memory:guard": "vitest run src/utils/memoryGuard.test.js",
     "memory:forensics": "node scripts/memory-forensics.mjs",
     "memory:soak": "node scripts/memory-soak.mjs",
@@ -35,7 +33,6 @@
   },
   "dependencies": {
     "@discordjs/voice": "^0.19.2",
-    "compression": "^1.8.1",
     "cookie-parser": "^1.4.7",
     "discord.js": "^14.26.4",
     "dotenv": "^16.4.5",
@@ -63,8 +60,6 @@
     "sharp": true
   },
   "overrides": {
-    "undici": "^6.27.0",
-    "js-yaml": "^4.1.2",
-    "ws": "^8.21.0"
+    "js-yaml": "^4.1.2"
   }
 }
