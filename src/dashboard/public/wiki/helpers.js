@@ -6,6 +6,14 @@ export function wikiEscape(value) {
   return String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\x22/g,'&quot;').replace(/'/g,'&#39;');
 }
 
+export function ensureWikiV2Css() {
+  if (document.querySelector('link[href*="wiki-v2.css"]')) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = '/wiki-v2.css';
+  document.head.appendChild(link);
+}
+
 
 
 var WIKI_SANITIZE_ALLOWED_TAGS = {
