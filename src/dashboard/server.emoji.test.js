@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import jwt from 'jsonwebtoken';
-import net from 'net';
+import { startTestDashboard } from '../test/helpers/dashboardServer.js';
 
 
 
@@ -152,44 +152,11 @@ const fakeClient = {
   }
 };
 
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const port = srv.address().port;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
 beforeAll(async () => {
-  const port = await getFreePort();
-  process.env.JWT_SECRET = JWT_SECRET;
-  process.env.DASHBOARD_PORT = String(port);
-  process.env.DISCORD_TOKEN = 'test-discord-token';
-  process.env.BOT_OWNER_ID = 'owner-1';
-  delete process.env.PORT;
-  delete process.env.SERVER_PORT;
-
-
-
-  process.env.DISCORD_ADMIN_AUTH = 'allow-unverified';
-
-  const module = await import('./server.js');
-  serverModule = module;
-  serverModule.startDashboardServer();
-  serverModule.setDashboardClient(fakeClient);
-  baseUrl = `http://127.0.0.1:${port}`;
-
-
-  for (let i = 0; i < 50; i++) {
-    try {
-      const r = await fetch(`${baseUrl}/api/dev/status`);
-      if (r.ok) break;
-    } catch {  }
-    await new Promise(r => setTimeout(r, 100));
-  }
+  ({ baseUrl } = await startTestDashboard({
+    jwtSecret: JWT_SECRET,
+    env: { DISCORD_ADMIN_AUTH: 'allow-unverified' }
+  }));
 
   ownerToken = jwt.sign({ userId: 'owner-1', role: 'owner', managedGuilds: [] }, JWT_SECRET);
   adminToken = jwt.sign({ userId: 'admin-1', role: 'server_admin', managedGuilds: ['other-guild'] }, JWT_SECRET);

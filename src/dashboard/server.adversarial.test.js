@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import jwt from 'jsonwebtoken';
-import net from 'net';
+import { startTestDashboard } from '../test/helpers/dashboardServer.js';
 import fs from 'fs';
 
 
@@ -124,43 +124,12 @@ let baseUrl;
 // Tracked separately as a dev-path limitation, not a security issue.
 const DOTTED_CHECKOUT = process.cwd().split(/[\\/]/).some((segment) => segment.startsWith('.'));
 
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const port = srv.address().port;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
 beforeAll(async () => {
-  const port = await getFreePort();
-  process.env.JWT_SECRET = JWT_SECRET;
-  process.env.DASHBOARD_PORT = String(port);
-  process.env.DISCORD_TOKEN = 'test-discord-token';
-  process.env.BOT_OWNER_ID = 'owner-1';
-  delete process.env.PORT;
-  delete process.env.SERVER_PORT;
-  delete process.env.DEV_MODE;
-
-  delete process.env.TRUSTED_PROXY_HOPS;
-  delete process.env.TRUSTED_CLIENT_IP_HEADER;
-  delete process.env.TRUSTED_PROXY_IPS;
-
-  const serverModule = await import('./server.js');
-  serverModule.startDashboardServer();
-  baseUrl = `http://127.0.0.1:${port}`;
-
-  for (let i = 0; i < 50; i++) {
-    try {
-      const r = await fetch(`${baseUrl}/api/dev/status`);
-      if (r.ok) break;
-    } catch {  }
-    await new Promise(r => setTimeout(r, 100));
-  }
-});
+  ({ baseUrl } = await startTestDashboard({
+    jwtSecret: JWT_SECRET,
+    deleteEnv: ['TRUSTED_PROXY_HOPS', 'TRUSTED_CLIENT_IP_HEADER', 'TRUSTED_PROXY_IPS']
+  }));
+}, 30000);
 
 beforeEach(() => {
   h.turso.memoryGet.mockReset().mockResolvedValue(undefined);
