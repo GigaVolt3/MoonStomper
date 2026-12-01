@@ -179,7 +179,7 @@
   box-shadow: var(--shadow-lg);
 }
 .hero-info { display: flex; flex-direction: column; gap: 0.35rem; }
-.hero-title { font-size: 1.75rem; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; }
+.hero-info .hero-title { font-size: 1.75rem; font-weight: 800; color: var(--text-primary); letter-spacing: -0.02em; }
 .hero-subtitle { font-size: 0.95rem; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
 .hero-badges { display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap; }
 .badge-icon { width: 14px; height: 14px; margin-right: 0.25rem; }

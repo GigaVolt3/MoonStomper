@@ -282,7 +282,7 @@ body.in-app #dl-wrap { display: none !important; }
 
 .topbar {
   height: var(--topbar-height);
-  background: rgba(12, 15, 13, 0.8);
+  background: var(--bg-surface);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
   display: flex; align-items: center; gap: 1rem;
