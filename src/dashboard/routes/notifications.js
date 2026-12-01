@@ -785,16 +785,12 @@ export function registerNotificationRoutes(app, deps) {
       });
 
 
-      const unreadRow = await memoryGet(
-        'SELECT COUNT(*) as count FROM user_notifications WHERE user_id = ? AND is_read = 0',
-        [userId]
-      );
-      const unreadCount = unreadRow ? Number(unreadRow.count) : 0;
+      const unread = (await engine.getUnreadCounts([String(userId)])).get(String(userId)) || 0;
 
       res.json({
         success: true,
         notifications,
-        unreadCount
+        unread
       });
     } catch (err) {
       console.error('[Notifications] Failed to fetch history:', err);
@@ -898,25 +894,18 @@ export function registerNotificationRoutes(app, deps) {
       };
 
 
-      const extraJson = JSON.stringify({
+      await engine.dispatchNotification({
+        userId,
+        id: notifId,
+        category,
         subType: notification.subType,
-        sender: notification.sender,
-        actions: notification.actions,
+        title: notification.title,
+        message: notification.message,
+        data: {
+          sender: notification.sender,
+          actions: notification.actions
+        },
         priority: notification.priority
-      });
-
-      await memoryRun(
-        `INSERT INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
-        [notifId, userId, category, notification.title, notification.message, extraJson, notification.timestamp]
-      );
-      try { markTableDirty?.('user_notifications'); } catch {}
-      await engine.announce(userId, {
-        ...notification,
-        guildId: null,
-        channelId: null,
-        isRead: false,
-        createdAt: notification.timestamp
       });
 
       res.json({
@@ -949,37 +938,20 @@ export function registerNotificationRoutes(app, deps) {
       if (recipientId !== String(req.user.userId) && req.user.role !== 'owner' && req.user.role !== 'server_admin') {
         return deny(res, 403, 'Cannot send notifications to other users');
       }
-      const timestamp = Date.now();
 
-      const extraJson = JSON.stringify({
-        subType,
-        sender: { id: req.user.userId, username: req.user.username },
-        actions,
-        priority,
-        deepLink
-      });
-
-      await memoryRun(
-        `INSERT INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
-        [notifId, recipientId, category, title, message, extraJson, timestamp]
-      );
-      try { markTableDirty?.('user_notifications'); } catch {}
-      await engine.announce(recipientId, {
+      await engine.dispatchNotification({
+        userId: recipientId,
         id: notifId,
         category,
         subType,
         title,
         message,
-        sender: { id: req.user.userId, username: req.user.username },
-        actions,
-        priority,
-        deepLink,
-        guildId: null,
-        channelId: null,
-        isRead: false,
-        createdAt: timestamp,
-        timestamp
+        data: {
+          sender: { id: req.user.userId, username: req.user.username },
+          actions,
+          deepLink
+        },
+        priority
       });
 
       res.json({
