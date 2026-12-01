@@ -1077,6 +1077,25 @@ describe('/downloads/:filename path traversal', () => {
   });
 });
 
+describe('legacy download compat paths are gone', () => {
+  it('/api/downloads/info exposes no legacy fields', async () => {
+    const res = await fetch(`${baseUrl}/api/downloads/info`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).not.toHaveProperty('legacy_pc');
+    expect(body).not.toHaveProperty('legacy_mobile');
+    expect(body.pc).toBeDefined();
+    expect(body.mobile).toBeDefined();
+  });
+
+  it('refuses the removed legacy-pc/legacy-mobile direct targets', async () => {
+    for (const target of ['legacy-pc', 'legacy-mobile']) {
+      const res = await fetch(`${baseUrl}/downloads/direct/${target}`);
+      expect(res.status, `target=${target}`).toBe(404);
+    }
+  });
+});
+
 
 
 
