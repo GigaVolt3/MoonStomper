@@ -141,6 +141,16 @@ const ESC_HTML = `function escHtml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }`;
 
+// chat-widget.js now delegates to the shared browser global (`window.escapeHtml`,
+// published by app.js from render-safe.js) instead of keeping a forked copy.
+// The sandbox must model that global or the delegate throws.
+const CANONICAL_ESCAPE = `function canonicalEscapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+var window = { escapeHtml: canonicalEscapeHtml };`;
+
 function loadSanitizer(file) {
   const src = readFileSync(join(PUBLIC, file), 'utf8');
   const renderer = src.includes('function renderBotReply') ? 'renderBotReply' : 'renderAssistantContent';
@@ -151,6 +161,7 @@ function loadSanitizer(file) {
     : [extractFunction(src, 'renderAssistantContent'), extractFunction(src, 'formatChatContent'), ESC_HTML].join('\n');
 
   const body = [
+    CANONICAL_ESCAPE,
     extractVar(src, 'RCMD_MARKER'),
     extractVar(src, 'RCMD_ALLOWED_TAGS'),
     extractVar(src, 'RCMD_ALLOWED_CLASS'),
