@@ -28,11 +28,8 @@ function decompress(buf, encoding) {
 }
 
 describe('createCompression', () => {
-  async function settle() {
-    const deadline = Date.now() + 2000;
-    while (Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 10));
-    }
+  async function finished(res) {
+    await vi.waitFor(() => expect(res.writableEnded).toBe(true));
   }
 
   it('compress with gzip when Accept-Encoding includes gzip', async () => {
@@ -42,7 +39,7 @@ describe('createCompression', () => {
     res.setHeader('content-type', 'application/json');
     res.write(JSON.stringify({ hello: 'world'.repeat(50) }));
     res.end();
-    await settle();
+    await finished(res);
     expect(headers.get('content-encoding')).toBe('gzip');
     const out = Buffer.concat(chunks);
     expect(decompress(out, 'gzip').toString()).toContain('hello');
@@ -55,7 +52,7 @@ describe('createCompression', () => {
     res.setHeader('content-type', 'text/css');
     res.write('body { color: red; }'.repeat(20));
     res.end();
-    await settle();
+    await finished(res);
     expect(headers.get('content-encoding')).toBe('br');
     expect(decompress(Buffer.concat(chunks), 'br').toString()).toContain('body');
   });
