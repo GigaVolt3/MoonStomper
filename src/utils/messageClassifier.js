@@ -1,4 +1,4 @@
-import { isKeyRateLimited, isModelNearLimit, TEXT_MODEL_CHAIN, PRIMARY_MODEL, MODEL_LIMITS, fetchWithTimeout, readJsonWithDeadline, readTextWithDeadline, selectBestKey, GROQ_URL, markKeyFailure, markKeyRateLimited } from './modelRouter.js';
+import { isKeyRateLimited, isModelNearLimit, TEXT_MODEL_CHAIN, PRIMARY_MODEL, MODEL_LIMITS, fetchWithTimeout, readJsonWithDeadline, readTextWithDeadline, selectBestKey, GROQ_URL, markKeyFailure, markKeyRateLimited, classifyGroqError } from './modelRouter.js';
 import { getDailyModelUsage, disableKeyAutomatically } from '../database/memoryDb.js';
 
 export function classifyComplexity(userPrompt) {
@@ -279,64 +279,6 @@ Respond with a JSON object in this format (no explanation or extra text):
 
 
 
-export async function needsContextHistory(userPrompt, apiKey) {
-  const analysis = await analyzeMessageIntent(userPrompt, apiKey);
-  return {
-    needsHistory: analysis.needs_context,
-    category: analysis.category,
-    emotion: analysis.emotion,
-    routingMode: analysis.routing_mode
-  };
-}
-
-export async function routeMessage(userPrompt, apiKey, category = 'general') {
-  try {
-    if (category === 'coding' || category === 'math') {
-      console.log(`🧭 [Brain Router] Fast-path → DEEP (category: ${category})`);
-      return { mode: 'DEEP', confidence: 0.95 };
-    }
-
-    const routingPrompt = `You are a message router for an AI Discord bot. Classify the user message into exactly one routing mode.
-
-Modes:
-- FAST: short greetings, reactions, simple yes/no, jokes, one-word replies, casual banter
-- DEEP: coding help, math, detailed analysis, game build optimization, long explanations
-- MEMORY: user mentions their own loadout, preferences, profile, weapons, play style, or asks to remember something
-- TOOL: explicitly requests an image, mentions a file, asks about another player's profile
-- DEBATE: highly ambiguous question, bot is uncertain how to best answer
-
-Respond with JSON only (no explanation):
-{ "mode": "FAST"|"DEEP"|"MEMORY"|"TOOL"|"DEBATE", "confidence": 0.0-1.0 }
-
-Message: "${userPrompt.slice(0, 300)}"`;
-
-    const response = await fetchWithTimeout(GROQ_URL, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'openai/gpt-oss-20b',
-        messages: [{ role: 'user', content: routingPrompt }],
-        temperature: 0,
-        max_tokens: 25,
-        response_format: { type: 'json_object' }
-      })
-    });
-
-    if (!response.ok) return { mode: 'FAST', confidence: 0.5 };
-    const data = await readJsonWithDeadline(response);
-    const parsed = JSON.parse(data.choices?.[0]?.message?.content?.trim() || '{}');
-    const validModes = ['FAST', 'DEEP', 'MEMORY', 'TOOL', 'DEBATE'];
-    const mode = validModes.includes(parsed.mode) ? parsed.mode : 'FAST';
-    const confidence = typeof parsed.confidence === 'number' ? Math.min(1, Math.max(0, parsed.confidence)) : 0.7;
-
-    console.log(`🧭 [Brain Router] Mode=${mode} | Confidence=${(confidence * 100).toFixed(0)}% | Prompt: "${userPrompt.slice(0, 40)}..."`);
-    return { mode, confidence };
-  } catch (err) {
-    console.error('⚠️ [Brain Router Error] Defaulting to FAST:', err.message);
-    return { mode: 'FAST', confidence: 0.5 };
-  }
-}
-
 export function parseJudgeVerdict(rawOutput) {
   const text = String(rawOutput ?? '').trim();
   if (!text) return 'IGNORE';
@@ -422,10 +364,7 @@ Decision:`;
       return verdict;
     } catch (err) {
       const msg = err.message;
-      const lowerMsg = msg.toLowerCase();
-      const isRateLimit = msg.includes('429') || lowerMsg.includes('rate limit');
-      const isUnauthorized = msg.includes('401') || lowerMsg.includes('unauthorized') || lowerMsg.includes('invalid api key');
-      const isForbidden = msg.includes('403') || lowerMsg.includes('forbidden');
+      const { isRateLimit, isUnauthorized, isForbidden } = classifyGroqError(msg);
 
       markKeyFailure(keyObj.id);
       if (isRateLimit) {
