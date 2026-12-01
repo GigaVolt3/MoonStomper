@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, master, develop]
+    branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -12,26 +13,13 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify (Node ${{ matrix.node }})
+    name: Verify (Node 22.12.0)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-
-
-
-
-        include:
-          - node: '22.12.0'
-            advisory: false
-          - node: '24'
-            advisory: true
-    continue-on-error: ${{ matrix.advisory }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node }}
+          node-version: '22.12.0'
           cache: npm
 
 
@@ -50,6 +38,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: CSS token guard
+        run: npm run check:css
 
       - name: Tests
         run: npm test
