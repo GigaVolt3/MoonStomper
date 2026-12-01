@@ -1208,3 +1208,73 @@ describe('/api/rum payload shape', () => {
     expect(bad.status).toBe(400);
   });
 });
+
+describe('cluster info disclosure (/health, /api/instance)', () => {
+  it('redacts /health for anonymous clients and grants no CORS', async () => {
+    const res = await fetch(`${baseUrl}/health`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe(null);
+    const body = await res.json();
+    expect(body.status).toBe('ok');
+    expect(body.databases.memory).toBe(true);
+    expect(body.instance).toHaveProperty('id');
+    expect(body.instance).not.toHaveProperty('url');
+    expect(body.cluster).toBeUndefined();
+    expect(body.bandwidth).toBeUndefined();
+    expect(body.sync).toBeUndefined();
+    expect(body.githubDb).toBeUndefined();
+    expect(body.redacted).toBe(true);
+  });
+
+  it('serves the full /health payload to same-origin requests', async () => {
+    const res = await fetch(`${baseUrl}/health`, { headers: { origin: baseUrl } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe(baseUrl);
+    const body = await res.json();
+    expect(body.cluster).toBeDefined();
+    expect(body.instance).toHaveProperty('url');
+    expect(body.redacted).toBeUndefined();
+  });
+
+  it('no longer reflects a foreign Origin into CORS on /health', async () => {
+    const res = await fetch(`${baseUrl}/health`, { headers: { origin: 'https://evil.example' } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('access-control-allow-origin')).toBe(null);
+    const body = await res.json();
+    expect(body.cluster).toBeUndefined();
+    expect(body.redacted).toBe(true);
+  });
+
+  it('honors CLUSTER_INFO_ORIGINS for /health', async () => {
+    process.env.CLUSTER_INFO_ORIGINS = 'https://ops.example.com';
+    try {
+      const res = await fetch(`${baseUrl}/health`, { headers: { origin: 'https://ops.example.com' } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('access-control-allow-origin')).toBe('https://ops.example.com');
+      expect((await res.json()).cluster).toBeDefined();
+    } finally {
+      delete process.env.CLUSTER_INFO_ORIGINS;
+    }
+  });
+
+  it('redacts /api/instance for anonymous clients', async () => {
+    const res = await fetch(`${baseUrl}/api/instance`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.servedBy).toBeDefined();
+    expect(typeof body.selfIsPrimary).toBe('boolean');
+    expect(body.redacted).toBe(true);
+    expect(body.cluster).toBeUndefined();
+    expect(body.sync).toBeUndefined();
+    expect(body.bandwidth).toBeUndefined();
+  });
+
+  it('serves the full /api/instance payload to same-origin requests', async () => {
+    const res = await fetch(`${baseUrl}/api/instance`, { headers: { origin: baseUrl } });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.cluster).toBeDefined();
+    expect(body.servedBy).toBeDefined();
+    expect(body.redacted).toBeUndefined();
+  });
+});

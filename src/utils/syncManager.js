@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { execFile } from 'child_process';
 import { simpleGit } from 'simple-git';
 import { getRenderServiceHealth, isRenderApiConfigured } from './renderApi.js';
+import { getBotOwnerId } from './constants.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,7 +13,6 @@ const __dirname = path.dirname(__filename);
 let BOT_ROLE = 'PRIMARY';
 let INSTANCE_ID = 'self';
 const ROLE_PRIORITY = { PRIMARY: 1, SECONDARY: 2, TERTIARY: 3 };
-let OWNER_ID = '533451328014385182';
 let botState = 'PENDING';
 let clientInstance = null;
 let syncChannel = null;
@@ -104,12 +104,13 @@ export async function notifyOwner(event, details = {}) {
 
 
   const shouldSendDm = process.env.ENABLE_FAILOVER_DM_ALERTS === 'true' || event === 'TURSO_OFFLINE_DAILY_REMINDER';
-  if (shouldSendDm && clientInstance && OWNER_ID) {
+  if (shouldSendDm && clientInstance) {
     try {
-      const ownerUser = await clientInstance.users.fetch(OWNER_ID).catch(() => null);
+      const ownerId = getBotOwnerId();
+      const ownerUser = await clientInstance.users.fetch(ownerId).catch(() => null);
       if (ownerUser) {
         await ownerUser.send(message).catch(err => {
-          console.warn(`[SyncManager] Could not DM owner ${OWNER_ID} (DMs might be closed):`, err.message);
+          console.warn(`[SyncManager] Could not DM owner ${ownerId} (DMs might be closed):`, err.message);
         });
       }
     } catch (err) {
@@ -345,7 +346,7 @@ async function getOrCreateSyncChannel() {
         allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory']
       },
       {
-        id: OWNER_ID,
+        id: getBotOwnerId(),
         allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory']
       }
     ];
@@ -384,7 +385,7 @@ export async function startSyncManager(client) {
       INSTANCE_ID = BOT_ROLE;
     }
   }
-  OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+  // Owner identity is read lazily via getBotOwnerId() (utils/constants.js).
 
 
 
@@ -791,7 +792,7 @@ async function monitorFailover() {
 
 export async function handleSyncCommand(message) {
   const isSyncChannel = message.channelId === syncChannel?.id;
-  const isOwner = message.author.id === OWNER_ID;
+  const isOwner = message.author.id === getBotOwnerId();
   if (!isSyncChannel && !isOwner) return false;
 
   const content = message.content.trim();

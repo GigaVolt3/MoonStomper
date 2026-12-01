@@ -1,6 +1,7 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits , MessageFlags } = _discordPkg;
 import { getGuildApproval, saveGuildApproval } from '../database/db.js';
+import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('register')
@@ -41,7 +42,7 @@ export async function execute(interaction) {
   saveGuildApproval(guildId, guildName, 'pending', null, approval.modules || { nameplate: true, ai: true });
 
 
-  const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+  const OWNER_ID = getBotOwnerId();
   try {
     const ownerUser = await interaction.client.users.fetch(OWNER_ID).catch(() => null);
     if (!ownerUser) {

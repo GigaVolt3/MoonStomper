@@ -1,6 +1,7 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, EmbedBuilder, PermissionFlagsBits , MessageFlags } = _discordPkg;
 import { getAllGuildApprovals, getGuildApprovalStats, getGuildApproval } from '../database/db.js';
+import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('server')
@@ -8,7 +9,7 @@ export const data = new SlashCommandBuilder()
   .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
 
 export async function execute(interaction) {
-  const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+  const OWNER_ID = getBotOwnerId();
   if (interaction.user.id !== OWNER_ID) {
     return interaction.reply({ content: '❌ Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
   }

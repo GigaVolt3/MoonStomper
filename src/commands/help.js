@@ -1,12 +1,11 @@
 import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder , MessageFlags } = _discordPkg;
 import { getGuildApproval } from '../database/db.js';
+import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('help')
   .setDescription('View all MoonStomper bot commands you have access to');
-
-const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
 
 function isLeaderOrAdmin(member, memberPermissions) {
   if (!member) return false;
@@ -80,7 +79,7 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
   }
 
 
-  if (user && user.id === OWNER_ID) {
+  if (user && user.id === getBotOwnerId()) {
     fields.push({
       name: '👑 Bot Owner Panel (You only)',
       value: '`/server` — Manage server approvals, whitelist, and modules.',
