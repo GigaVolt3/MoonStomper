@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import jwt from 'jsonwebtoken';
 import { startTestDashboard } from '../test/helpers/dashboardServer.js';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 
 
@@ -1062,6 +1065,56 @@ describe('/downloads/:filename path traversal', () => {
     const res = await fetch(`${baseUrl}/downloads/no-such-file.bin`);
     expect(res.status).toBe(404);
     expect(res.headers.get('content-type') || '').toContain('application/json');
+  });
+});
+
+// PRJ-71: /downloads/:filename must resolve the real path of the requested
+// file and refuse anything whose real path lands outside beta/pc or
+// beta/mobile. Use a directory junction as the portable fallback: Windows
+// creates one without the SeCreateSymbolicLinkPrivilege a file symlink needs,
+// while POSIX treats it as an ordinary symlink. fs.realpathSync() follows both.
+describe('/downloads symlink escape (PRJ-71)', () => {
+  const betaPc = fileURLToPath(new URL('../../beta/pc', import.meta.url));
+  const SECRET = 'outside-root-secret-do-not-serve';
+
+  it('refuses a symlink inside beta/pc that points outside the download root', async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-download-escape-'));
+    const secretFile = path.join(outside, 'secret.txt');
+    fs.writeFileSync(secretFile, SECRET);
+
+    const base = `qa-escape-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+    let linkPath = null;
+    let request = null;
+    try {
+      try {
+        linkPath = path.join(betaPc, `${base}.txt`);
+        fs.symlinkSync(secretFile, linkPath, 'file');
+        request = `${base}.txt`;
+      } catch (err) {
+        if (!['EPERM', 'EACCES', 'UNKNOWN', 'EINVAL'].includes(err.code)) throw err;
+        linkPath = path.join(betaPc, base);
+        fs.symlinkSync(outside, linkPath, 'junction');
+        request = `${base}%2fsecret.txt`;
+      }
+
+      const res = await fetch(`${baseUrl}/downloads/${request}`);
+      expect(res.status).toBe(404);
+      expect(res.headers.get('content-type') || '').toContain('application/json');
+      expect(await res.text()).not.toContain(SECRET);
+    } finally {
+      if (linkPath) fs.rmSync(linkPath, { force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('direct route refuses encoded traversal and only serves its fixed targets', async () => {
+    const traversal = await fetch(`${baseUrl}/downloads/direct/..%2f..%2fpackage.json`);
+    expect(traversal.status).toBe(404);
+    expect(traversal.headers.get('content-type') || '').toContain('application/json');
+    expect(await traversal.text()).not.toContain('"name": "moonstomper"');
+
+    const arbitrary = await fetch(`${baseUrl}/downloads/direct/app.manifest`);
+    expect(arbitrary.status).toBe(404);
   });
 });
 
