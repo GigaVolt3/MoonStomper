@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'core/api/api_client.dart';
@@ -100,7 +101,9 @@ void main(List<String> args) async {
   runApp(const MoonStomperApp());
 
 
-  unawaited(VoiceHarness.maybeRun());
+  if (kDebugMode) {
+    unawaited(VoiceHarness.maybeRun());
+  }
 }
 
 

@@ -5,6 +5,7 @@ import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../models/wiki_model.dart';
 import 'wiki_admin_parsers.dart';
 
@@ -96,12 +97,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
 
   void _toast(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.crimson : AppColors.jade,
-      ),
-    );
+    showAppSnackBar(context, message, isError: isError);
   }
 
   Future<void> _approveChange(String id) async {
