@@ -96,6 +96,24 @@ describe('versioned schema migrations', () => {
     db.close();
   });
 
+  it('defines max_lives and placement_mode in the initial events CREATE, not just via ALTER self-heal', () => {
+    const { db } = tempDb();
+    applySchemaMigrations(db);
+
+    const createSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='events'").get()?.sql || '';
+    expect(createSql).toMatch(/max_lives\s+INTEGER\s+DEFAULT\s+1/i);
+    expect(createSql).toMatch(/placement_mode\s+TEXT\s+DEFAULT\s+'podium_only'/i);
+
+    const eventCols = db.prepare('PRAGMA table_info(events)').all();
+    expect(eventCols.filter(c => c.name === 'max_lives')).toHaveLength(1);
+    expect(eventCols.filter(c => c.name === 'placement_mode')).toHaveLength(1);
+    expect(eventCols.find(c => c.name === 'max_lives')).toMatchObject({ type: 'INTEGER' });
+    expect(eventCols.find(c => c.name === 'placement_mode')).toMatchObject({ type: 'TEXT' });
+    expect(String(eventCols.find(c => c.name === 'max_lives').dflt_value)).toContain('1');
+    expect(String(eventCols.find(c => c.name === 'placement_mode').dflt_value)).toContain('podium_only');
+    db.close();
+  });
+
   it('is idempotent: a second run applies nothing and keeps the same schema', () => {
     const { db } = tempDb();
     applySchemaMigrations(db);
@@ -140,6 +158,7 @@ describe('versioned schema migrations', () => {
     expect(db.prepare('SELECT username FROM profiles WHERE user_id = ?').get('u1').username).toBe('Alice');
 
     const eventCols = db.prepare('PRAGMA table_info(events)').all().map(c => c.name);
+    expect(eventCols).toContain('max_lives');
     expect(eventCols).toContain('placement_mode');
     expect(eventCols).toContain('series_id');
 

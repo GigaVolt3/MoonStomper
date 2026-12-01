@@ -312,6 +312,8 @@
       winners_json TEXT DEFAULT '[]',
       podium_json TEXT DEFAULT '{}',
       series_id TEXT,
+      max_lives INTEGER DEFAULT 1,
+      placement_mode TEXT DEFAULT 'podium_only',
       updated_at INTEGER DEFAULT 0
     );
 
@@ -560,6 +562,7 @@ export const CORE_COLUMN_MIGRATIONS = [
     { table: "events", col: "winners_json", sql: "ALTER TABLE events ADD COLUMN winners_json TEXT DEFAULT '[]'" },
     { table: "events", col: "podium_json", sql: "ALTER TABLE events ADD COLUMN podium_json TEXT DEFAULT '{}'" },
     { table: "events", col: "series_id", sql: "ALTER TABLE events ADD COLUMN series_id TEXT" },
+    { table: "events", col: "max_lives", sql: "ALTER TABLE events ADD COLUMN max_lives INTEGER DEFAULT 1" },
     { table: "events", col: "placement_mode", sql: "ALTER TABLE events ADD COLUMN placement_mode TEXT DEFAULT 'podium_only'" },
     { table: "tournament_matches", col: "updated_at", sql: "ALTER TABLE tournament_matches ADD COLUMN updated_at INTEGER DEFAULT 0" },
     { table: "tournament_matches", col: "cooldown_until", sql: "ALTER TABLE tournament_matches ADD COLUMN cooldown_until INTEGER DEFAULT 0" },
