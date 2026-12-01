@@ -6,11 +6,10 @@ import { db as memoryDb } from '../database/memoryDb.js';
 import { handleButton } from '../interactions/buttons.js';
 import { handleSelect } from '../interactions/selects.js';
 import { handleModal } from '../interactions/modals.js';
+import { getBotOwnerId } from '../utils/constants.js';
 
-const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
-if (!process.env.BOT_OWNER_ID) {
-  console.warn(`[Security] BOT_OWNER_ID is not set in environment. Falling back to hardcoded OWNER_ID (${OWNER_ID}). Set BOT_OWNER_ID to your Discord user ID.`);
-}
+// Owner identity comes from getBotOwnerId() (utils/constants.js); the boot
+// gate in dashboard/server.js fails fast when BOT_OWNER_ID is empty.
 
 
 
@@ -33,7 +32,7 @@ export async function handleInteractionCreate(client, interaction) {
 
 
   try {
-    if (interaction.user.id !== OWNER_ID) {
+    if (interaction.user.id !== getBotOwnerId()) {
       const maintRow = memoryDb.prepare("SELECT stat_value FROM system_stats WHERE stat_key = 'maintenance_mode'").get();
       if (maintRow && maintRow.stat_value === 'true') {
         const maintMsg = { content: '🛠️ **The bot is currently under maintenance.** Please try again later. Commands are temporarily disabled.', flags: MessageFlags.Ephemeral };
@@ -59,7 +58,7 @@ export async function handleInteractionCreate(client, interaction) {
       if (approval.status !== 'approved') {
         const isRegisterCommand = interaction.isChatInputCommand() && interaction.commandName === 'register';
         const isServerCommand = interaction.isChatInputCommand() && interaction.commandName === 'server';
-        const isOwner = interaction.user.id === OWNER_ID;
+        const isOwner = interaction.user.id === getBotOwnerId();
 
         if (!isRegisterCommand && !(isServerCommand && isOwner)) {
           const blockMsg = { content: '❌ **This server is not approved yet.** Ask a server administrator to run `/register` to request access.', flags: MessageFlags.Ephemeral };

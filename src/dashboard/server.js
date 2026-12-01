@@ -201,6 +201,7 @@ async function loadEventForGuild(req, res) {
 import { isBotActive, getBotState, getBotRole, getLastHeartbeatTime } from '../utils/syncManager.js';
 import { clearDbCaches } from '../database/db.js';
 import { getCachedPrimaryUrl, getCachedStatus, getSelf, getClusterStatus, getClusterConfig, startClusterMonitor, isSelfPrimary } from '../utils/instanceRegistry.js';
+import { isLocalRequestHost, requestHostMatchesPrimary, isClusterInfoRequestAllowed } from '../utils/clusterHosts.js';
 import { INNER_WAYS_DB } from '../utils/innerWays.js';
 import { isSafeRedirectTarget } from '../utils/dashboardLinks.js';
 import { generateChatResponse, generateChatStreamResponse } from '../utils/groqChat.js';
@@ -232,10 +233,15 @@ if (process.env.DEV_MODE === 'true') {
   }
   console.warn('[Security] DEV_MODE=true is set: dev login and auth bypasses are ENABLED. Never enable this in production.');
 }
-const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
-if (!process.env.BOT_OWNER_ID) {
-  console.warn(`[Security] BOT_OWNER_ID is not set in environment. Falling back to hardcoded OWNER_ID (${OWNER_ID}). Set BOT_OWNER_ID to your Discord user ID.`);
+// The bot owner is a privilege boundary (owner JWT claims, owner routes,
+// cluster notifications). There is no safe fallback identity, so an empty
+// BOT_OWNER_ID refuses to boot rather than granting owner powers to a
+// hardcoded stranger ID.
+if (!process.env.BOT_OWNER_ID || !process.env.BOT_OWNER_ID.trim()) {
+  logger.error('[Security] BOT_OWNER_ID is empty. Set your Discord user ID in .env.');
+  process.exit(1);
 }
+const OWNER_ID = process.env.BOT_OWNER_ID;
 let clientInstance = null;
 
 let APP_CACHE_VERSION = Date.now();
@@ -1530,8 +1536,12 @@ a:hover{background:#2ea043}
 
 
 
+    // Cluster details are only readable by trusted origins. The old handler
+    // reflected ANY Origin into Access-Control-Allow-Origin, which let any
+    // website read the cluster topology cross-origin.
+    const clusterInfoAllowed = isClusterInfoRequestAllowed(req);
     const healthOrigin = req.headers.origin;
-    if (healthOrigin) {
+    if (healthOrigin && clusterInfoAllowed) {
       res.setHeader('Access-Control-Allow-Origin', healthOrigin);
       res.setHeader('Vary', 'Origin');
     }
@@ -1552,8 +1562,7 @@ a:hover{background:#2ea043}
         import('../database/turso.js').then(m => m.syncDatabases().catch(() => null)).catch(() => null);
       }
 
-      res.json({
-
+      const healthPayload = {
         status: memDbOk ? 'ok' : 'degraded',
         uptime: Math.round(process.uptime()),
         databases: { memory: memDbOk },
@@ -1561,16 +1570,23 @@ a:hover{background:#2ea043}
         instance: {
           id: selfNode.id,
           priority: selfNode.priority,
-          url: selfNode.url || null,
           primary: isSelfPrimary()
         },
-        cluster: getClusterConfig(),
-        bandwidth: bwStats,
-        isDepleting: bwStats.isDepleting,
-        sync: getSyncStatus(),
-        githubDb: getGithubDbSyncStatus(),
         timestamp: new Date().toISOString()
-      });
+      };
+      if (clusterInfoAllowed) {
+        healthPayload.instance.url = selfNode.url || null;
+        healthPayload.cluster = getClusterConfig();
+        healthPayload.bandwidth = bwStats;
+        healthPayload.isDepleting = bwStats.isDepleting;
+        healthPayload.sync = getSyncStatus();
+        healthPayload.githubDb = getGithubDbSyncStatus();
+      } else {
+        // Anonymous and cross-origin clients keep the health basics only:
+        // no cluster topology, no self URL, no sync/bandwidth internals.
+        healthPayload.redacted = true;
+      }
+      res.json(healthPayload);
     } catch (e) {
       res.status(503).json({ status: 'error', error: 'Health check failed' });
     }
@@ -1644,8 +1660,12 @@ a:hover{background:#2ea043}
 
   app.get('/api/instance', async (req, res) => {
     try {
-      const status = await getClusterStatus();
       const selfNode = getSelf() || { id: 'self', priority: 99 };
+      if (!isClusterInfoRequestAllowed(req)) {
+        // Anonymous and cross-origin callers get no cluster topology.
+        return res.json({ servedBy: selfNode.id, selfIsPrimary: isSelfPrimary(), redacted: true });
+      }
+      const status = await getClusterStatus();
       res.json({
         ...status,
         selfIsPrimary: isSelfPrimary(),
@@ -3704,13 +3724,15 @@ a:hover{background:#2ea043}
       if (ASSET_EXT_RE.test(req.path) && !req.path.endsWith('.html')) return next();
       if (isSelfPrimary()) return next();
       const host = req.get('host') || '';
-      if (host.includes('localhost') || host.includes('127.0.0.1') || process.env.DEV_MODE === 'true') {
+      if (isLocalRequestHost(host) || process.env.DEV_MODE === 'true') {
         return next();
       }
       const status = getCachedStatus();
       if (!status.primaryAlive || !status.primaryUrl) return next();
       const target = status.primaryUrl;
-      if (target.includes('://' + host) || target.includes('://www.' + host)) return next();
+      // Exact host/URL parsing: substring matches let lookalike hosts such as
+      // `localhost.evil.com` or `evil.com.attacker.io` bypass the primary.
+      if (requestHostMatchesPrimary(host, target)) return next();
 
 
       if (req.cookies?.cluster_skip === '1') return next();

@@ -6,6 +6,7 @@ import { getProfile, saveProfile, getGuildConfig, hasProfile, markDmSent, clearV
 import { WEAPONS_LIST, INNER_WAYS_DB, SECTS_LIST } from '../utils/innerWays.js';
 import { parseVacationDuration, VACATION_DURATIONS } from '../utils/vacationScheduler.js';
 import { updateOriginalProfileMessage } from './selects.js';
+import { getBotOwnerId } from '../utils/constants.js';
 import { splitDiscordMessage } from '../utils/discordChunk.js';
 import { eventBus, Events } from '../services/eventBus.js';
 
@@ -551,7 +552,7 @@ export async function handleButton(interaction) {
     const guildId = parts[3];
     const channelId = parts[4];
 
-    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+    const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
     }
@@ -592,7 +593,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId === 'btn_cluster_refresh' || customId === 'btn_view_cluster_status') {
-    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+    const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
     }
@@ -603,7 +604,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId === 'btn_view_server_whitelist') {
-    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+    const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
     }
@@ -614,7 +615,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId.startsWith('btn_manage_status_')) {
-    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+    const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
     }
@@ -653,7 +654,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId.startsWith('btn_manage_toggle_')) {
-    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+    const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
     }
@@ -685,7 +686,7 @@ export async function handleButton(interaction) {
   }
 
   if (customId === 'btn_manage_back') {
-    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+    const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
     }
@@ -856,7 +857,7 @@ export async function handleButton(interaction) {
     const originalMsgId = parts[2];
     const originalUserId = parts[3];
 
-    const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+    const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== originalUserId && interaction.user.id !== OWNER_ID) {
       return interaction.reply({ content: '❌ Only the user who asked this question (or the bot owner) can regenerate the response.', flags: MessageFlags.Ephemeral });
     }

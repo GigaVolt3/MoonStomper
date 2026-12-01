@@ -2,6 +2,7 @@ import _discordPkg from 'discord.js';
 const { SlashCommandBuilder, PermissionFlagsBits, ActionRowBuilder, UserSelectMenuBuilder, ButtonBuilder, ButtonStyle , MessageFlags } = _discordPkg;
 import { getVacationProfiles, saveProfile, getGuildConfig, saveGuildConfig, getProfile, clearVacationStatus } from '../database/db.js';
 import { syncActiveMemberThreads } from '../utils/activeMemberSync.js';
+import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('admin')
@@ -113,7 +114,7 @@ export async function execute(interaction) {
 
 
   if (sub === 'bump-web-version') {
-    const ownerId = process.env.BOT_OWNER_ID || '533451328014385182';
+    const ownerId = getBotOwnerId();
     if (interaction.user.id !== ownerId && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
       return interaction.reply({ content: '❌ Only the Bot Owner or Server Admin can bump the web cache version.', flags: MessageFlags.Ephemeral });
     }

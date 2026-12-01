@@ -28,9 +28,7 @@ import { splitDiscordMessage } from '../utils/discordChunk.js';
 import { getOrAnalyzeImage, getAPIKeysPool, runChatWorker, generateImageBuffer, judgeMessageTrigger, transcribeAudio } from '../utils/groqChat.js';
 import { eventBus, Events } from '../services/eventBus.js';
 import { recordMessageActivity } from '../services/discordPresence.js';
-
-
-const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+import { getBotOwnerId } from '../utils/constants.js';
 
 
 const lastBotReplies = new LRUCache({ max: 1000, ttl: 5 * 60 * 1000 });
@@ -222,7 +220,7 @@ export async function handleMessageCreate(client, message) {
 
 
   const isDm = !message.guild;
-  if (isDm && message.author.id !== OWNER_ID) {
+  if (isDm && message.author.id !== getBotOwnerId()) {
     await message.reply("❌ **Private AI chat is restricted.** Please be in a bot's registered server and chat there, or ask the bot owner for permission.").catch(() => null);
     return;
   }

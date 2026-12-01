@@ -64,7 +64,7 @@ export function validateEnv() {
 
 export function getBotOwnerId() {
   const ownerId = process.env.BOT_OWNER_ID;
-  if (!ownerId) {
+  if (!ownerId || !ownerId.trim()) {
     throw new Error('BOT_OWNER_ID is not configured. Set it in your .env file.');
   }
   return ownerId;
@@ -95,4 +95,7 @@ export function getDiscordToken() {
 }
 
 
-export const OWNER_ID = getBotOwnerId();
+// The eager `export const OWNER_ID = getBotOwnerId()` that used to live here
+// threw at module-eval whenever BOT_OWNER_ID was unset, making any import of
+// this file a landmine for tests and lazy loaders. Call getBotOwnerId()
+// lazily at the point of use instead.

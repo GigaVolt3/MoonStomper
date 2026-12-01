@@ -1,4 +1,5 @@
 import { ChannelType, PermissionFlagsBits } from '../../utils/discordConstants.js';
+import { getBotOwnerId } from '../../utils/constants.js';
 
 
 export const TEXT_CHANNEL_TYPES = new Set([
@@ -7,7 +8,7 @@ export const TEXT_CHANNEL_TYPES = new Set([
 ]);
 
 export function getConfiguredOwnerId() {
-  return String(process.env.BOT_OWNER_ID || '533451328014385182');
+  return String(getBotOwnerId());
 }
 
 
