@@ -3310,6 +3310,7 @@ a:hover{background:#2ea043}
   });
 
   registerOwnerStorageRoutes(app, {
+    requireAuth,
     memoryRun,
     memoryAll,
     memoryGet,

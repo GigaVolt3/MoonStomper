@@ -9,12 +9,18 @@ import { storageQuota } from '../../services/storageQuota.js';
 
 export function registerOwnerStorageRoutes(app, deps) {
   const requireOwner = (req, res, next) => {
-    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
-    const isOwner = req.user.role === 'owner' || String(req.user.userId) === String(process.env.BOT_OWNER_ID);
-    if (!isOwner) {
-      return res.status(403).json({ error: 'Access restricted: Bot owner authorization required' });
+    const checkOwner = () => {
+      if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+      const isOwner = req.user.role === 'owner' || String(req.user.userId) === String(process.env.BOT_OWNER_ID);
+      if (!isOwner) {
+        return res.status(403).json({ error: 'Access restricted: Bot owner authorization required' });
+      }
+      next();
+    };
+    if (typeof deps.requireAuth === 'function') {
+      return deps.requireAuth(req, res, checkOwner);
     }
-    next();
+    return checkOwner();
   };
 
 
