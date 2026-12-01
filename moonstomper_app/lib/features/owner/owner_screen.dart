@@ -6,6 +6,7 @@ import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/empty_state.dart';
 import 'owner_parsers.dart';
@@ -227,12 +228,7 @@ class _OwnerScreenState extends State<OwnerScreen>
 
   void _ownerToast(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.crimson : AppColors.jade,
-      ),
-    );
+    showAppSnackBar(context, message, isError: isError);
   }
 
   Future<void> _deleteMediaFile(String id, String filename) async {

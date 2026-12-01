@@ -8,6 +8,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../state/guild_controller.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'event_admin_parsers.dart';
@@ -140,12 +141,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
 
   void _toast(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.crimson : AppColors.jade,
-      ),
-    );
+    showAppSnackBar(context, message, isError: isError);
   }
 
   Future<bool> _confirm(String title, String message) async {

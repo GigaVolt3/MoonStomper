@@ -16,6 +16,7 @@ import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
 import 'notification_parsers.dart';
 
@@ -542,12 +543,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
   void _notify(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.crimson : AppColors.jade,
-      ),
-    );
+    showAppSnackBar(context, message, isError: isError);
   }
 
   Future<void> _handleNotificationTap(NotificationModel notif) async {

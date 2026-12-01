@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_text_field.dart';
 import 'personal_repository.dart';
 
@@ -207,15 +208,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
 
   void _toast(String message, {bool isError = false}) {
     if (!mounted) return;
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: isError ? AppColors.crimson : AppColors.jade,
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    showAppSnackBar(context, message, isError: isError, hideCurrent: true, floating: true);
   }
 
   static String _message(Object error) {
