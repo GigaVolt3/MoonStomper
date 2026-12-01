@@ -5169,7 +5169,7 @@ a:hover{background:#2ea043}
         (async () => {
           if (role !== 'owner' && role !== 'server_admin') return { count: 0 };
           try {
-            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_changes WHERE status = ?', ['pending']);
+            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_changes WHERE status = ?', ['PENDING']);
             return { count: count?.cnt || 0 };
           } catch(e) { return { count: 0 }; }
         })(),

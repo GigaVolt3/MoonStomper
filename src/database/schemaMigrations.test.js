@@ -78,6 +78,20 @@ describe('versioned schema migrations', () => {
 
     const nocase = db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_profiles_username_nocase'").get();
     expect(nocase?.name).toBe('idx_profiles_username_nocase');
+
+    const guideCols = db.prepare('PRAGMA table_info(guide_pages)').all().map(c => c.name);
+    expect(guideCols).toContain('is_pinned');
+    const wikiMediaCols = db.prepare('PRAGMA table_info(wiki_media)').all().map(c => c.name);
+    expect(wikiMediaCols).toEqual(expect.arrayContaining(['storage', 'data', 'width', 'height', 'duration_ms']));
+
+    const eventIndexes = db.prepare('PRAGMA index_list(events)').all();
+    const seriesIndex = eventIndexes.filter(i => i.name === 'idx_events_series_start');
+    expect(seriesIndex).toHaveLength(1);
+    expect(seriesIndex[0].unique).toBe(1);
+    const matchIndexes = db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='tournament_matches'").all().map(r => r.name);
+    expect(matchIndexes).toContain('idx_tournament_matches_event');
+    expect(matchIndexes).not.toContain('idx_tournament_matches_event_num');
+
     expect(db.prepare('PRAGMA integrity_check').get().integrity_check).toBe('ok');
     db.close();
   });

@@ -425,14 +425,9 @@
       FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
     );
 
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_events_series_start ON events(series_id, start_time);
-    CREATE INDEX IF NOT EXISTS idx_event_participants_event ON event_participants(event_id);
     CREATE INDEX IF NOT EXISTS idx_events_guild ON events(guild_id);
-    CREATE INDEX IF NOT EXISTS idx_event_custom_fields_event ON event_custom_fields(event_id);
     CREATE INDEX IF NOT EXISTS idx_event_form_responses_event_user ON event_form_responses(event_id, user_id);
-    CREATE INDEX IF NOT EXISTS idx_tournament_matches_event_num ON tournament_matches(event_id, match_number);
     CREATE INDEX IF NOT EXISTS idx_event_teams_event ON event_teams(event_id);
-    CREATE INDEX IF NOT EXISTS idx_event_participants_event_status ON event_participants(event_id, status);
     CREATE INDEX IF NOT EXISTS idx_contributed_keys_owner_status ON contributed_keys(owner_id, status, provider);
 
     CREATE TABLE IF NOT EXISTS event_guild_roles (
@@ -461,7 +456,7 @@
     -- slot (recurring-spawn dedupe) and by ended-with-temp-channel. Without
     -- these every pass is a full scan of the events table.
     CREATE INDEX IF NOT EXISTS idx_events_status_time ON events(status, start_time);
-    CREATE INDEX IF NOT EXISTS idx_events_series_start ON events(series_id, start_time);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_events_series_start ON events(series_id, start_time);
     CREATE INDEX IF NOT EXISTS idx_events_end_time ON events(end_time);
 
     CREATE TABLE IF NOT EXISTS discord_users (
