@@ -152,6 +152,26 @@ const fakeClient = {
   }
 };
 
+// Real (non-dummy) client for the fresh-admin recheck; the fake member has
+// Administrator so the upload paths can resolve the guild.
+const fakeClient = {
+  isDummy: false,
+  user: { id: 'bot-1' },
+  guilds: {
+    cache: new Map([
+      ['guild-123', {
+        id: 'guild-123',
+        members: {
+          fetch: async (userId) => ({
+            id: userId,
+            permissions: { has: () => true }
+          })
+        }
+      }]
+    ])
+  }
+};
+
 beforeAll(async () => {
   ({ baseUrl } = await startTestDashboard({
     jwtSecret: JWT_SECRET,

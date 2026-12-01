@@ -13,6 +13,7 @@ import multer from 'multer';
 
 
 import { probeMediaMetadata } from '../utils/mediaMetadata.js';
+import { beginShutdown, armHardExit } from '../utils/shutdown.js';
 import { allowedExtension, ALLOWED_MEDIA_EXTS, ALLOWED_STICKER_EXTS, randomFilename, sanitizeName, resolveUploadedFile, UploadValidationError, safeServingType, safeMediaHeaders } from '../utils/uploadUtils.js';
 
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -7371,17 +7372,14 @@ a:hover{background:#2ea043}
     try { closeVoiceSignaling(); } catch {}
 
 
-    if (globalThis.__shutdownInProgress) return;
+    if (!beginShutdown()) return;
     globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
-    globalThis.__shutdownInProgress = true;
 
-
-    const hardExit = setTimeout(() => process.exit(0), 5000);
-    hardExit.unref?.();
+    const cancelHardExit = armHardExit();
     try {
-      server.close(() => { clearTimeout(hardExit); process.exit(0); });
+      server.close(() => { cancelHardExit(); process.exit(0); });
     } catch {
-      clearTimeout(hardExit);
+      cancelHardExit();
     }
   };
   process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));

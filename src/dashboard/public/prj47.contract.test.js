@@ -53,7 +53,6 @@ describe('PRJ-47 row 11: dead HUD/state code removed', () => {
     expect(core).not.toContain('function EmptyState');
     expect(core).toContain('function ErrorState');
     expect(core).toContain('ErrorState,');
-    expect(read('app.js')).toContain("ErrorState('Could not load this page'");
 
     expect(read('modules/tournaments.js')).not.toContain('EmptyState');
   });

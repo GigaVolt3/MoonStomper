@@ -3,6 +3,7 @@
 import { initContext } from './wiki/context.js';
 import { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, registerShortcut, showCommandPalette, animateStats, setTextAnimated, ErrorState, escHtml } from './core.js';
 import { delegate } from './js/delegated.js';
+import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 
 
@@ -569,7 +570,7 @@ export async function navigate(pageId, pushState = true) {
   }
 
 
-  if (navId !== _navSeq) return;
+  if (isNavigationStale(navId, _navSeq)) return;
 
 
   if (rendered !== false) announceRoute(label);
@@ -599,7 +600,7 @@ async function renderRoute(fn, pageId, navId = _navSeq, navSignal = null) {
 }
 
 async function renderNow(fn, pageId, navId, navSignal) {
-  const isStale = () => navId !== _navSeq || (navSignal ? navSignal.aborted : false);
+  const isStale = () => isNavigationStale(navId, _navSeq, navSignal);
   if (isStale()) return false;
 
 
