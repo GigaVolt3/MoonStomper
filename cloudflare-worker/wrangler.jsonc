@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "moonstepdownload",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-22",
+  "vars": {
+    "GITHUB_APP_REPO": "GigaVolt3/MoonStomper",
+    "GITHUB_MEDIA_OWNER": "GigaVolt3",
+    "GITHUB_MEDIA_REPO": "MoonStomper-Media"
+  }
+}

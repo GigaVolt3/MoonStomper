@@ -1,0 +1,272 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import Database from 'libsql';
+
+
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'prj15-'));
+process.env.MOONSTOMPER_BETA_CHAT_DB = path.join(tmpRoot, 'beta-chat.db');
+
+
+const gitState = { staged: new Set(), pushes: 0, commits: 0 };
+vi.mock('simple-git', () => {
+  const git = {
+    fetch: async () => ({}),
+    pull: async () => ({}),
+    reset: async () => ({}),
+    add: async (paths) => { for (const p of [].concat(paths)) gitState.staged.add(String(p)); },
+    status: async () => ({ files: [...gitState.staged], staged: [...gitState.staged] }),
+    commit: async () => { gitState.commits++; },
+    push: async () => { gitState.pushes++; },
+    revparse: async () => 'prj15sha',
+    raw: async () => ({}),
+    clone: async () => ({}),
+    init: async () => ({}),
+    addRemote: async () => ({}),
+    addConfig: async () => ({}),
+    remote: async () => ({}),
+    checkout: async () => ({}),
+    checkoutLocalBranch: async () => ({}),
+    diffSummary: async () => ({ files: [] })
+  };
+  return { default: () => git };
+});
+
+const {
+  streamRestoreTableFile,
+  deleteRowsMissingFromSnapshot,
+  evaluateExportGuard,
+  shouldReconcileTable,
+  markTablesRestoreFailed,
+  resetExportGuardState,
+  saveAllGithubTables,
+  EXPORT_GUARD,
+  LOCAL_STORE_DIR
+} = await import('./githubDbSync.js');
+const { BETA_TABLE, getBetaDb } = await import('./betaChatDb.js');
+const { createLocalDbGzipBuffer, applyDbGzipBuffer } = await import('./p2pSync.js');
+
+function makeTableFile(rows, name = 'rows.json') {
+  const fp = path.join(tmpRoot, name);
+  const fd = fs.openSync(fp, 'w');
+  fs.writeSync(fd, '[\n');
+  rows.forEach((r, i) => fs.writeSync(fd, (i ? ',\n' : '') + '  ' + JSON.stringify(r)));
+  fs.writeSync(fd, '\n]');
+  fs.closeSync(fd);
+  return fp;
+}
+
+function betaRows(from, to) {
+  const out = [];
+  for (let i = from; i < to; i++) {
+    out.push({
+      id: i + 1,
+      guild_id: 'g1',
+      channel_id: 'c1',
+      message_id: String(100000 + i),
+      author_id: 'u1',
+      username: 'tester',
+      content: `message ${i}`,
+      created_at: 1700000000000 + i
+    });
+  }
+  return out;
+}
+
+beforeEach(() => {
+  gitState.staged.clear();
+  gitState.pushes = 0;
+  gitState.commits = 0;
+  resetExportGuardState();
+
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network disabled in tests'); }));
+});
+
+describe('PRJ-15 #1 — beta sidecar restore is not truncated per batch', () => {
+  it('restores 1200 rows across 6 batches and keeps all 1200', () => {
+    const sidecar = getBetaDb();
+    sidecar.prepare(`DELETE FROM ${BETA_TABLE}`).run();
+
+    sidecar.prepare(`INSERT INTO ${BETA_TABLE}
+      (guild_id, channel_id, message_id, author_id, username, content, created_at)
+      VALUES ('g1','c1','stale-id','u9','ghost','gone',1)`).run();
+
+    const fp = makeTableFile(betaRows(0, 1200), 'beta-1200.json');
+    const scratch = new Database(':memory:');
+    const r = streamRestoreTableFile(scratch, BETA_TABLE, fp, { maxRecordsPerBatch: 200 });
+    scratch.close();
+
+    expect(r.rows).toBe(1200);
+    expect(r.batches).toBe(6);
+    const count = sidecar.prepare(`SELECT COUNT(*) AS c FROM ${BETA_TABLE}`).get().c;
+    expect(count).toBe(1200);
+    expect(sidecar.prepare(`SELECT 1 FROM ${BETA_TABLE} WHERE message_id='stale-id'`).get()).toBeUndefined();
+    expect(sidecar.prepare(`SELECT 1 FROM ${BETA_TABLE} WHERE message_id='100000'`).get()).toBeTruthy();
+    expect(sidecar.prepare(`SELECT 1 FROM ${BETA_TABLE} WHERE message_id='101199'`).get()).toBeTruthy();
+  });
+
+  it('never wipes the mirror when the snapshot file is empty', () => {
+    const sidecar = getBetaDb();
+    sidecar.prepare(`DELETE FROM ${BETA_TABLE}`).run();
+    sidecar.prepare(`INSERT INTO ${BETA_TABLE}
+      (guild_id, channel_id, message_id, author_id, username, content, created_at)
+      VALUES ('g1','c1','keep-me','u1','a','hi',1)`).run();
+
+    const empty = path.join(tmpRoot, 'beta-empty.json');
+    fs.writeFileSync(empty, '[\n\n]');
+    const scratch = new Database(':memory:');
+    streamRestoreTableFile(scratch, BETA_TABLE, empty);
+    scratch.close();
+
+    expect(sidecar.prepare(`SELECT COUNT(*) AS c FROM ${BETA_TABLE}`).get().c).toBe(1);
+  });
+});
+
+describe('PRJ-15 #2 — export guard refuses destructive snapshots', () => {
+  function makeDb(table, rows, extraTables = []) {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE ${table} (id TEXT PRIMARY KEY, v TEXT)`);
+    for (const r of rows) db.prepare(`INSERT INTO ${table} (id, v) VALUES (?, ?)`).run(r.id, r.v);
+    for (const t of extraTables) db.exec(`CREATE TABLE ${t} (id TEXT PRIMARY KEY, v TEXT)`);
+    return db;
+  }
+
+  function writeRemote(table, rows) {
+    const dir = path.join(LOCAL_STORE_DIR, 'tables');
+    fs.mkdirSync(dir, { recursive: true });
+    const fp = path.join(dir, `${table}.json`);
+    fs.writeFileSync(fp, JSON.stringify(rows, null, 2));
+    return fp;
+  }
+
+  it('refuses a table that is empty locally while the remote copy has rows', async () => {
+    const table = 'prj15_emptied';
+    const remote = writeRemote(table, [{ id: 'a', v: '1' }, { id: 'b', v: '2' }]);
+    const before = fs.readFileSync(remote, 'utf8');
+    const db = makeDb(table, []);
+
+    const res = await saveAllGithubTables(db);
+    db.close();
+
+    expect(res.success).toBe(false);
+    expect(res.reason).toBe('export_guard');
+    expect(res.guardedTables.map(g => g.table)).toContain(table);
+    expect(res.guardedTables.find(g => g.table === table).code).toBe('emptied');
+    expect(gitState.pushes).toBe(0);
+    expect(fs.readFileSync(remote, 'utf8')).toBe(before);
+  });
+
+  it('refuses every table a partial restore failed to populate', async () => {
+    const table = 'prj15_partial';
+    const remote = writeRemote(table, [{ id: 'a', v: '1' }]);
+    const before = fs.readFileSync(remote, 'utf8');
+    const db = makeDb(table, [{ id: 'a', v: '1' }]);
+    markTablesRestoreFailed([table]);
+
+    const res = await saveAllGithubTables(db);
+    db.close();
+
+    expect(res.success).toBe(false);
+    expect(res.guardedTables.find(g => g.table === table).code).toBe('partial_restore');
+    expect(gitState.pushes).toBe(0);
+    expect(fs.readFileSync(remote, 'utf8')).toBe(before);
+  });
+
+  it('shrink threshold: refuses <50% once a table had >=25 rows, allows small churn', () => {
+    expect(EXPORT_GUARD.maxShrinkRatio).toBe(0.5);
+    expect(EXPORT_GUARD.minRowsForShrinkCheck).toBe(25);
+
+    expect(evaluateExportGuard('t', 10, 9999, 100).code).toBe('shrunk');
+
+    expect(evaluateExportGuard('t', 80, 9999, 100)).toBeNull();
+
+    expect(evaluateExportGuard('t', 2, 9999, 10)).toBeNull();
+
+    expect(evaluateExportGuard('t', 0, 4, 0)).toBeNull();
+  });
+
+  it('still exports (and pushes) when every table is healthy', async () => {
+    const table = 'prj15_healthy';
+    writeRemote(table, [{ id: 'a', v: '1' }]);
+    const db = makeDb(table, [{ id: 'a', v: '1' }, { id: 'b', v: '2' }]);
+
+    const res = await saveAllGithubTables(db);
+    db.close();
+
+    expect(res.success).toBe(true);
+    expect(res.guardedTables).toBeUndefined();
+    expect(gitState.pushes).toBe(1);
+  });
+});
+
+describe('PRJ-15 #3 — armed reconciliation propagates deletes', () => {
+  it('deletes a local row absent from the snapshot and keeps a protected table row', () => {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE items (id TEXT PRIMARY KEY, v TEXT)`);
+    db.exec(`CREATE TABLE user_notifications (id TEXT PRIMARY KEY, user_id TEXT)`);
+    for (const id of ['a', 'b', 'c']) db.prepare(`INSERT INTO items (id, v) VALUES (?, ?)`).run(id, id);
+    db.prepare(`INSERT INTO user_notifications (id, user_id) VALUES (?, ?)`).run('n1', 'u1');
+
+
+    const fp = makeTableFile([{ id: 'a', v: 'a' }, { id: 'b', v: 'b' }], 'items.json');
+    const r = streamRestoreTableFile(db, 'items', fp, { reconcileDeletions: shouldReconcileTable('items') });
+
+    expect(r.reconciled).toBe(1);
+    expect(db.prepare('SELECT id FROM items ORDER BY id').all().map(x => x.id)).toEqual(['a', 'b']);
+
+
+    expect(shouldReconcileTable('user_notifications')).toBe(false);
+    expect(shouldReconcileTable('items')).toBe(true);
+    const notifFp = makeTableFile([], 'notifs.json');
+    streamRestoreTableFile(db, 'user_notifications', notifFp, {
+      reconcileDeletions: shouldReconcileTable('user_notifications')
+    });
+    expect(db.prepare('SELECT COUNT(*) AS c FROM user_notifications').get().c).toBe(1);
+    db.close();
+  });
+
+  it('an empty seen-set never deletes anything', () => {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE t (id TEXT PRIMARY KEY)`);
+    db.prepare('INSERT INTO t (id) VALUES (?)').run('a');
+    expect(deleteRowsMissingFromSnapshot(db, 't', ['id'], new Set())).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) AS c FROM t').get().c).toBe(1);
+    db.close();
+  });
+});
+
+describe('PRJ-15 #4 — peer snapshot is WAL-safe', () => {
+  it('includes committed rows that still live only in the -wal file', async () => {
+    const srcPath = path.join(tmpRoot, 'live.db');
+    const writer = new Database(srcPath);
+    writer.exec('PRAGMA journal_mode = WAL');
+    writer.exec('PRAGMA synchronous = NORMAL');
+
+    writer.exec('PRAGMA wal_autocheckpoint = 0');
+    writer.exec('CREATE TABLE messages (id INTEGER PRIMARY KEY, body TEXT)');
+    for (let i = 0; i < 50; i++) writer.prepare('INSERT INTO messages (body) VALUES (?)').run(`m${i}`);
+
+
+    expect(fs.existsSync(srcPath + '-wal')).toBe(true);
+    expect(fs.statSync(srcPath + '-wal').size).toBeGreaterThan(0);
+
+
+    const gz = await createLocalDbGzipBuffer(srcPath);
+    writer.close();
+
+    const target = path.join(tmpRoot, 'restored.db');
+    await applyDbGzipBuffer(gz, target);
+    const restored = new Database(target);
+    try {
+
+      expect(restored.prepare('PRAGMA integrity_check').get().integrity_check).toBe('ok');
+      expect(restored.prepare('SELECT COUNT(*) AS c FROM messages').get().c).toBe(50);
+    } finally {
+      restored.close();
+    }
+
+    expect(fs.existsSync(target + '-wal')).toBe(false);
+  });
+});

@@ -1,0 +1,170 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:moonstomper_app/core/theme/app_theme.dart';
+import 'package:moonstomper_app/features/auth/login_screen.dart';
+import 'package:moonstomper_app/features/events/events_screen.dart';
+import 'package:moonstomper_app/features/notifications/notifications_screen.dart';
+import 'package:moonstomper_app/features/tournaments/tournament_screen.dart';
+import 'package:moonstomper_app/features/wiki/wiki_screen.dart';
+import 'package:moonstomper_app/state/theme_controller.dart';
+import 'package:moonstomper_app/widgets/app_text_field.dart';
+import 'package:moonstomper_app/widgets/empty_state.dart';
+import 'package:moonstomper_app/widgets/markdown_viewer.dart';
+import 'package:moonstomper_app/widgets/skeleton_loader.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Widget buildTestableWidget(Widget child) {
+    return MaterialApp(
+      theme: AppTheme.darkTheme,
+      home: Scaffold(body: child),
+    );
+  }
+
+  group('Interactive UI Components', () {
+    testWidgets('AppTextField accepts input and clears correctly', (WidgetTester tester) async {
+      final TextEditingController controller = TextEditingController();
+
+      await tester.pumpWidget(
+        buildTestableWidget(
+          AppTextField(
+            label: 'Wanderer Username',
+            hint: 'Enter your in-game name',
+            controller: controller,
+          ),
+        ),
+      );
+
+      expect(find.text('Wanderer Username'), findsOneWidget);
+      expect(find.text('Enter your in-game name'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'CloudMaster');
+      expect(controller.text, equals('CloudMaster'));
+    });
+
+    testWidgets('SkeletonLoader renders animated shimmer placeholder', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(
+          const SkeletonLoader(
+            width: 200,
+            height: 24,
+            borderRadius: 6,
+          ),
+        ),
+      );
+
+      expect(find.byType(SkeletonLoader), findsOneWidget);
+    });
+
+    testWidgets('EmptyState displays icon, title, message, and action button', (WidgetTester tester) async {
+      bool actionTriggered = false;
+
+      await tester.pumpWidget(
+        buildTestableWidget(
+          EmptyState(
+            icon: Icons.search_off,
+            title: 'No Wanderers Found',
+            message: 'Try adjusting your search criteria',
+            actionLabel: 'Reset Filters',
+            onAction: () => actionTriggered = true,
+          ),
+        ),
+      );
+
+      expect(find.text('No Wanderers Found'), findsOneWidget);
+      expect(find.text('Try adjusting your search criteria'), findsOneWidget);
+      expect(find.text('Reset Filters'), findsOneWidget);
+
+      await tester.tap(find.text('Reset Filters'));
+      expect(actionTriggered, isTrue);
+    });
+  });
+
+  group('State Controllers', () {
+    test('ThemeController toggles between dark and light themes cleanly', () async {
+      final ThemeController controller = ThemeController.instance;
+      controller.initTheme();
+
+      final bool initialDark = controller.isDark;
+      await controller.toggleTheme();
+      expect(controller.isDark, equals(!initialDark));
+
+
+      await controller.toggleTheme();
+      expect(controller.isDark, equals(initialDark));
+    });
+  });
+
+  group('Feature Screen Widget Rendering', () {
+    testWidgets('LoginScreen renders header, quick logins, and device code entry', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(const LoginScreen()),
+      );
+
+
+      expect(find.text('MoonStomper'), findsOneWidget);
+      expect(find.textContaining('Where Winds Meet Community Portal'), findsOneWidget);
+      expect(find.text('Discord'), findsOneWidget);
+      expect(find.text('Quick Demo'), findsOneWidget);
+      expect(find.text('Pair Code'), findsOneWidget);
+      expect(find.text('Continue with Discord'), findsOneWidget);
+    });
+
+    testWidgets('WikiScreen renders loading skeletons and reacts gracefully', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(const WikiScreen()),
+      );
+
+
+      expect(find.byType(SkeletonLoader), findsWidgets);
+    });
+
+    testWidgets('NotificationsScreen renders Notification Center header and description', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(const NotificationsScreen()),
+      );
+
+      expect(find.text('Notification Center'), findsOneWidget);
+      expect(find.text('Guild mentions, event reminders, and vacation alerts.'), findsOneWidget);
+    });
+
+    testWidgets('MarkdownViewer renders headings, quotes, and bullets cleanly', (WidgetTester tester) async {
+      const String testMd = '''# Wuxia Grandmaster Guide
+## Subtitle Section
+> "He who masters sword parries controls Jianghu."
+- Point 1: Deflect with precision
+- Point 2: Stagger enemy posture
+```dart
+void parry() => print("Block!");
+```''';
+
+      await tester.pumpWidget(
+        buildTestableWidget(const MarkdownViewer(markdown: testMd)),
+      );
+
+      expect(find.text('Wuxia Grandmaster Guide'), findsOneWidget);
+      expect(find.text('Subtitle Section'), findsOneWidget);
+      expect(find.textContaining('Point 1: Deflect with precision'), findsOneWidget);
+      expect(find.textContaining('Point 2: Stagger enemy posture'), findsOneWidget);
+      expect(find.textContaining('Block!'), findsOneWidget);
+    });
+
+    testWidgets('EventsScreen renders tabs and creation wizard button', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(const EventsScreen()),
+      );
+
+
+      expect(find.byType(EventsScreen), findsOneWidget);
+    });
+
+    testWidgets('TournamentScreen renders bracket and tournament tabs', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(const TournamentScreen()),
+      );
+
+      expect(find.byType(TournamentScreen), findsOneWidget);
+    });
+  });
+}

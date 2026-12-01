@@ -1,0 +1,272 @@
+import '../core/api/api_client.dart';
+
+class EventRoleModel {
+  final String name;
+  final String? emoji;
+  final int maxSlots;
+  final int currentSlots;
+  final bool isFull;
+
+  const EventRoleModel({
+    required this.name,
+    this.emoji,
+    this.maxSlots = 0,
+    this.currentSlots = 0,
+    this.isFull = false,
+  });
+
+  factory EventRoleModel.fromJson(Map<String, dynamic> json) {
+    String rawName = json['name']?.toString() ?? 'Role';
+    final Object? emojiObj = json['emoji'];
+    String? rawEmoji = emojiObj?.toString().trim();
+
+
+    if (rawEmoji == null || rawEmoji.isEmpty) {
+      final RegExp urlStartExp = RegExp(r'^(https?:\/\/[^\s]+)\s+(.+)$');
+      final Match? urlMatch = urlStartExp.firstMatch(rawName);
+      if (urlMatch != null) {
+        rawEmoji = urlMatch.group(1);
+        rawName = urlMatch.group(2)!.trim();
+      } else {
+        final RegExp discordEmojiExp = RegExp(r'^(<a?:[a-zA-Z0-9_]+:\d+>)\s+(.+)$');
+        final Match? deMatch = discordEmojiExp.firstMatch(rawName);
+        if (deMatch != null) {
+          rawEmoji = deMatch.group(1);
+          rawName = deMatch.group(2)!.trim();
+        }
+      }
+    }
+
+    return EventRoleModel(
+      name: rawName,
+      emoji: rawEmoji,
+      maxSlots: (json['max_slots'] as num?)?.toInt() ?? (json['maxSlots'] as num?)?.toInt() ?? 0,
+      currentSlots: (json['current_slots'] as num?)?.toInt() ?? (json['currentSlots'] as num?)?.toInt() ?? 0,
+      isFull: json['is_full'] == true || json['isFull'] == true,
+    );
+  }
+
+  bool get hasImageEmoji {
+    if (emoji == null || emoji!.isEmpty) return false;
+    final String clean = emoji!.trim().toLowerCase();
+    return clean.startsWith('http://') ||
+        clean.startsWith('https://') ||
+        clean.startsWith('/uploads/') ||
+        clean.startsWith('/api/') ||
+        clean.startsWith('data:') ||
+        RegExp(r'^<a?:[a-zA-Z0-9_]+:\d+>$').hasMatch(emoji!.trim());
+  }
+
+  String? get resolvedEmojiImageUrl {
+    if (!hasImageEmoji) return null;
+    final String trimmed = emoji!.trim();
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      return '${ApiClient.instance.baseUrl}$trimmed';
+    }
+    final RegExp deMatch = RegExp(r'^<a?:([a-zA-Z0-9_]+):(\d+)>$');
+    final Match? m = deMatch.firstMatch(trimmed);
+    if (m != null) {
+      final bool isAnimated = trimmed.startsWith('<a:');
+      final String id = m.group(2)!;
+      return 'https://cdn.discordapp.com/emojis/$id.${isAnimated ? "gif" : "png"}?size=48';
+    }
+    return null;
+  }
+}
+
+class EventModel {
+  final String id;
+  final String guildId;
+  final String guildName;
+  final String? guildIcon;
+  final String title;
+  final String description;
+  final DateTime? startTime;
+  final int maxParticipants;
+  final int participantCount;
+  final int waitlistCount;
+  final bool isFull;
+  final String hostUserId;
+  final String hostUsername;
+  final String status;
+  final String? myStatus;
+  final String? myRole;
+  final String? approvalStatus;
+  final String eventType;
+  final String? tournamentFormat;
+  final String? reward;
+  final String? bannerUrl;
+  final String? recurrenceType;
+  final List<String> recurrenceDays;
+  final int recurrenceWeeks;
+  final List<String> winners;
+  final List<EventRoleModel> eventRoles;
+  final List<EventParticipantModel> participants;
+
+  const EventModel({
+    required this.id,
+    required this.guildId,
+    this.guildName = 'Guild Server',
+    this.guildIcon,
+    required this.title,
+    this.description = '',
+    this.startTime,
+    this.maxParticipants = 10,
+    this.participantCount = 0,
+    this.waitlistCount = 0,
+    this.isFull = false,
+    this.hostUserId = '',
+    this.hostUsername = 'Host',
+    this.status = 'upcoming',
+    this.myStatus,
+    this.myRole,
+    this.approvalStatus,
+    this.eventType = 'standard',
+    this.tournamentFormat,
+    this.reward,
+    this.bannerUrl,
+    this.recurrenceType,
+    this.recurrenceDays = const <String>[],
+    this.recurrenceWeeks = 0,
+    this.winners = const <String>[],
+    this.eventRoles = const <EventRoleModel>[],
+    this.participants = const <EventParticipantModel>[],
+  });
+
+  bool get isTournament => eventType.toLowerCase() == 'tournament';
+
+  bool get isRegistered => myStatus != null && myStatus != 'cancelled' && myStatus != 'declined';
+  bool get isAccepted => myStatus == 'accepted';
+  bool get isPaused => status == 'paused';
+
+  int get tankCount =>
+      participants.where((p) => p.role.toLowerCase() == 'tank').length;
+  int get healerCount =>
+      participants.where((p) => p.role.toLowerCase() == 'healer').length;
+  int get dpsCount =>
+      participants.where((p) => p.role.toLowerCase() == 'dps').length;
+  int get subCount =>
+      participants.where((p) => p.role.toLowerCase() == 'sub').length;
+
+  factory EventModel.fromJson(Map<String, dynamic> json) {
+    final List<dynamic>? rawParticipants = json['participants'] as List<dynamic>?;
+    final List<dynamic>? rawRoles = (json['event_roles'] ?? json['eventRoles']) as List<dynamic>?;
+
+    DateTime? parsedStart;
+    final dynamic rawStart = json['start_time'] ?? json['startTime'] ?? json['timestamp'];
+    if (rawStart is num) {
+      parsedStart = DateTime.fromMillisecondsSinceEpoch(rawStart.toInt());
+    } else if (rawStart is String) {
+      final int? epoch = int.tryParse(rawStart);
+      if (epoch != null) {
+        parsedStart = DateTime.fromMillisecondsSinceEpoch(epoch);
+      } else {
+        parsedStart = DateTime.tryParse(rawStart);
+      }
+    }
+
+    final dynamic myReg = json['my_registration'];
+    String? myStatus;
+    String? myRole;
+    String? appStatus;
+    if (myReg is Map<String, dynamic>) {
+      myStatus = myReg['status']?.toString();
+      myRole = myReg['role_selected']?.toString();
+      appStatus = myReg['approval_status']?.toString();
+    } else {
+      myStatus = json['my_status']?.toString();
+      myRole = json['my_role']?.toString();
+    }
+
+    final dynamic rawDays = json['recurrence_days'] ?? json['recurrenceDays'];
+    List<String> days = <String>[];
+    if (rawDays is List<dynamic>) {
+      days = rawDays.map((d) => d.toString()).toList();
+    }
+
+    return EventModel(
+      id: json['id']?.toString() ?? '',
+      guildId: json['guild_id']?.toString() ?? json['guildId']?.toString() ?? '',
+      guildName: json['guild_name']?.toString() ?? 'Community Server',
+      guildIcon: json['guild_icon']?.toString(),
+      title: json['title']?.toString() ?? 'Guild Event',
+      description: json['description']?.toString() ?? '',
+      startTime: parsedStart,
+      maxParticipants: (json['max_participants'] as num?)?.toInt() ??
+          (json['maxParticipants'] as num?)?.toInt() ??
+          10,
+      participantCount: (json['participant_count'] as num?)?.toInt() ?? 0,
+      waitlistCount: (json['waitlist_count'] as num?)?.toInt() ?? 0,
+      isFull: json['is_full'] == true || json['isFull'] == true,
+      hostUserId: json['host_user_id']?.toString() ??
+          json['hostUserId']?.toString() ??
+          '',
+      hostUsername: json['host_username']?.toString() ??
+          json['hostUsername']?.toString() ??
+          'Host',
+      status: json['status']?.toString() ?? 'upcoming',
+      myStatus: myStatus,
+      myRole: myRole,
+      approvalStatus: appStatus,
+      eventType: json['event_type']?.toString() ?? json['eventType']?.toString() ?? 'standard',
+      tournamentFormat: json['tournament_format']?.toString() ?? json['tournamentFormat']?.toString(),
+      reward: json['reward']?.toString(),
+      bannerUrl: json['banner_url']?.toString() ?? json['bannerUrl']?.toString(),
+      recurrenceType: json['recurrence_type']?.toString() ?? json['recurrenceType']?.toString(),
+      recurrenceDays: days,
+      recurrenceWeeks: (json['recurrence_weeks'] as num?)?.toInt() ?? (json['recurrenceWeeks'] as num?)?.toInt() ?? 0,
+      winners: (json['winners'] as List<dynamic>?)?.map((w) => w.toString()).toList() ?? const <String>[],
+      eventRoles: rawRoles != null
+          ? rawRoles
+              .whereType<Map<String, dynamic>>()
+              .map((r) => EventRoleModel.fromJson(r))
+              .toList()
+          : const <EventRoleModel>[],
+      participants: rawParticipants != null
+          ? rawParticipants
+              .whereType<Map<String, dynamic>>()
+              .map((p) => EventParticipantModel.fromJson(p))
+              .toList()
+          : const <EventParticipantModel>[],
+    );
+  }
+}
+
+class EventParticipantModel {
+  final String userId;
+  final String username;
+  final String role;
+  final DateTime? signedUpAt;
+
+  const EventParticipantModel({
+    required this.userId,
+    required this.username,
+    required this.role,
+    this.signedUpAt,
+  });
+
+  factory EventParticipantModel.fromJson(Map<String, dynamic> json) {
+    DateTime? parsedDate;
+    final dynamic rawDate = json['signed_up_at'] ?? json['timestamp'];
+    if (rawDate is num) {
+      parsedDate = DateTime.fromMillisecondsSinceEpoch(rawDate.toInt());
+    } else if (rawDate is String) {
+      final int? epoch = int.tryParse(rawDate);
+      if (epoch != null) {
+        parsedDate = DateTime.fromMillisecondsSinceEpoch(epoch);
+      } else {
+        parsedDate = DateTime.tryParse(rawDate);
+      }
+    }
+
+    return EventParticipantModel(
+      userId: json['user_id']?.toString() ?? json['userId']?.toString() ?? '',
+      username: json['username']?.toString() ?? 'Member',
+      role: json['role']?.toString() ?? json['role_selected']?.toString() ?? 'dps',
+      signedUpAt: parsedDate,
+    );
+  }
+}

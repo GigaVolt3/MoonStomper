@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="notranslate" translate="no">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>MoonStomper Dashboard</title>
+  <meta name="description" content="MoonStomper Bot control panel — manage your servers, view analytics, and monitor infrastructure." />
+  <script src="/js/boot.js"></script>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%23FBBF24%22><path d=%22M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z%22/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&subset=latin&display=swap" rel="stylesheet" media="print" data-media-onload="all" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&subset=latin&display=swap" rel="stylesheet" /></noscript>
+  <link rel="stylesheet" href="/design-tokens.css" />
+  <link rel="stylesheet" href="/login.css" />
+  <link rel="stylesheet" href="/layout.css" />
+  <link rel="stylesheet" href="/components.css" />
+  <link rel="stylesheet" href="/modals.css" />
+  <link rel="stylesheet" href="/chat.css" />
+  <link rel="stylesheet" href="/namecard.css" />
+  <link rel="stylesheet" href="/wiki.css" />
+  <link rel="stylesheet" href="/wiki-v2.css" />
+  <link rel="stylesheet" href="/chat-widget.css" />
+</head>
+<body>
+
+<a href="#main-content" class="skip-to-content">Skip to main content</a>
+
+
+<div id="login-screen" class="login-screen hidden" role="region" aria-label="Login">
+  <div class="login-bg-orb orb-1"></div>
+  <div class="login-bg-orb orb-2"></div>
+  <div class="login-bg-orb orb-3"></div>
+
+  <div class="login-container">
+
+    <div class="login-hero">
+      <div class="login-hero-brand">
+        <div class="hero-emblem">
+          <i data-lucide="moon" class="hero-moon-icon"></i>
+        </div>
+        <div class="hero-title-wrap">
+          <h1 class="hero-title">MoonStomper</h1>
+          <p class="hero-subtitle">Where Winds Meet Community Portal</p>
+        </div>
+      </div>
+
+      <p class="hero-tagline">
+        The ultimate martial esports companion. Manage tournaments, live interactive brackets, wuxia wiki guides, and real-time Discord channel synchronization.
+      </p>
+
+      <div class="hero-features">
+        <div class="hero-feature-item">
+          <div class="feature-icon-box"><i data-lucide="swords"></i></div>
+          <div class="feature-text">
+            <strong>Esports & Brackets</strong>
+            <span>Live elimination brackets, seeds, matchmaking and podium tracking</span>
+          </div>
+        </div>
+        <div class="hero-feature-item">
+          <div class="feature-icon-box"><i data-lucide="book-open"></i></div>
+          <div class="feature-text">
+            <strong>Jianghu Game Wiki</strong>
+            <span>Martial arts, inner ways, build loadouts, and boss mechanics</span>
+          </div>
+        </div>
+        <div class="hero-feature-item">
+          <div class="feature-icon-box"><i data-lucide="message-square"></i></div>
+          <div class="feature-text">
+            <strong>Discord Mirror & Voice</strong>
+            <span>Unified chat rooms, role-gated channels, and audio bridge</span>
+          </div>
+        </div>
+        <div class="hero-feature-item">
+          <div class="feature-icon-box"><i data-lucide="shield-check"></i></div>
+          <div class="feature-text">
+            <strong>Guild & Roster Manager</strong>
+            <span>Membership joining policy, raid signups, and leave tracking</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-status-pill">
+        <span class="status-indicator-dot"></span>
+        <span>Systems Operational · v1.0.11 · All Services Ready</span>
+      </div>
+    </div>
+
+
+    <div class="login-card">
+      <div class="login-card-header">
+        <div class="card-logo-badge">
+          <i data-lucide="moon" class="card-logo-icon"></i>
+        </div>
+        <h2 class="card-title">Sign In to MoonStomper</h2>
+        <p class="card-subtitle">Connect with Discord to access your servers, wiki, and tournaments</p>
+      </div>
+
+
+      <div id="login-alert-banner" class="login-alert hidden" role="alert">
+        <i data-lucide="alert-circle" class="alert-icon" id="login-alert-icon"></i>
+        <div class="alert-content">
+          <strong id="login-alert-title">Notice</strong>
+          <span id="login-alert-msg">Message here</span>
+        </div>
+        <button type="button" class="alert-dismiss" id="login-alert-dismiss" aria-label="Dismiss">&times;</button>
+      </div>
+
+
+      <a href="/auth/login" class="login-btn login-btn-discord" id="login-btn">
+        <svg class="discord-svg" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057.101 18.08.113 18.1.132 18.117a19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/>
+        </svg>
+        <span class="btn-text" id="login-discord-text">Continue with Discord</span>
+        <span class="btn-spinner hidden" id="login-discord-spinner"></span>
+      </a>
+
+      <div class="auth-security-badges">
+        <span class="security-chip"><i data-lucide="shield-check"></i> OAuth 2.0 Secure</span>
+        <span class="security-chip"><i data-lucide="lock"></i> Zero Token Exposure</span>
+      </div>
+
+
+      <div class="auth-divider">
+        <span>or explore without account</span>
+      </div>
+
+
+      <div class="demo-section" id="demo-section">
+        <button type="button" class="login-btn demo-btn" id="try-demo-btn">
+          <i data-lucide="sparkles" class="demo-icon"></i>
+          <span>Launch Interactive Demo</span>
+        </button>
+        <p class="login-note">Instant guest wanderer session · 10 min sandbox</p>
+      </div>
+
+
+      <div class="auth-divider">
+        <span>standalone community apps</span>
+      </div>
+
+
+      <div class="app-download-grid">
+        <a href="https://moonstepdownload.voltz-01.workers.dev/pc" class="download-app-card" download>
+          <div class="download-app-icon"><i data-lucide="monitor"></i></div>
+          <div class="download-app-info">
+            <span class="download-app-title">Windows App</span>
+            <span class="download-app-meta dl-size" data-size="pc">PC Setup (.exe)</span>
+          </div>
+          <i data-lucide="download" class="download-app-arrow"></i>
+        </a>
+        <a href="https://moonstepdownload.voltz-01.workers.dev/mobile" class="download-app-card" download>
+          <div class="download-app-icon"><i data-lucide="smartphone"></i></div>
+          <div class="download-app-info">
+            <span class="download-app-title">Android App</span>
+            <span class="download-app-meta dl-size" data-size="mobile">Direct APK (.apk)</span>
+          </div>
+          <i data-lucide="download" class="download-app-arrow"></i>
+        </a>
+      </div>
+
+
+      <div id="dev-login-section" class="dev-login-section">
+        <div class="dev-login-header">
+          <i data-lucide="code" class="dev-icon"></i>
+          <span>Development Role Bypass</span>
+        </div>
+        <div class="dev-login-buttons">
+          <button type="button" class="dev-login-btn dev-login-member" data-role="member">
+            <span>👤 Member</span>
+          </button>
+          <button type="button" class="dev-login-btn dev-login-admin" data-role="server_admin">
+            <span>🛡️ Admin</span>
+          </button>
+          <button type="button" class="dev-login-btn dev-login-owner" data-role="owner">
+            <span>⭐ Owner</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="login-footer-meta">
+        <p>Access level and managed servers are automatically determined by your Discord server roles.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="app" class="app hidden">
+
+
+  <nav class="sidebar" id="sidebar" aria-label="Main navigation">
+    <div class="sidebar-header">
+      <div class="sidebar-logo">
+        <i data-lucide="moon" class="logo-moon"></i>
+        <span class="logo-text">MoonStomper</span>
+      </div>
+      <button class="sidebar-toggle" id="sidebar-toggle" title="Toggle sidebar (B)" aria-label="Toggle navigation">
+        <i data-lucide="menu"></i>
+      </button>
+    </div>
+
+    <div class="sidebar-user" id="sidebar-user">
+      <img src="" alt="Avatar" class="user-avatar" id="nav-avatar" />
+      <div class="user-info">
+        <span class="user-name" id="nav-username">Loading...</span>
+        <span class="user-badge" id="nav-role-badge">—</span>
+      </div>
+    </div>
+
+
+    <div class="sidebar-nav" id="sidebar-nav" role="navigation" aria-label="Page sections"></div>
+
+    <div class="sidebar-footer">
+      <a href="/auth/logout" class="logout-btn">
+        <i data-lucide="log-out" class="nav-icon"></i>
+        <span>Logout</span>
+      </a>
+    </div>
+  </nav>
+
+
+  <main class="main-content" id="main-content" role="main">
+    <div class="topbar">
+      <div class="topbar-title" id="topbar-title">Dashboard</div>
+
+
+
+      <div class="topbar-right">
+        <button class="btn btn-icon theme-toggle" id="theme-toggle" title="Toggle light/dark mode" aria-label="Toggle light and dark theme">
+          <i data-lucide="moon" id="theme-icon"></i>
+        </button>
+        <div class="dl-wrap" id="dl-wrap">
+          <button class="btn btn-primary btn-sm" id="download-btn" title="Download apps" aria-label="Download MoonStomper apps" aria-haspopup="true" aria-expanded="false" style="display:inline-flex;align-items:center;gap:0.4rem;font-weight:600;padding:0.35rem 0.75rem;border-radius:6px;">
+            <i data-lucide="download" style="width:16px;height:16px;"></i>
+            <span>Download Apps</span>
+          </button>
+          <div class="dl-drop" id="dl-drop" hidden>
+            <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/pc" download><span>🖥️ PC <small>Windows setup</small></span><span class="dl-size" data-size="pc"></span></a>
+            <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/mobile" download><span>📱 Mobile <small>Android APK</small></span><span class="dl-size" data-size="mobile"></span></a>
+            <a class="dl-opt" href="/beta/shell.html" target="_blank"><span>🌐 Web App <small>Chat & Voice</small></span><span class="dl-size">Open</span></a>
+          </div>
+        </div>
+        <button id="hard-reload-btn" title="Force Hard Reload (Clears Cache)" aria-label="Hard reload (clears cache)">
+          <i data-lucide="refresh-cw"></i> Hard Reload
+        </button>
+        <div class="connection-status" id="connection-status" title="Connection status">
+          <span class="status-dot"></span>
+          <span class="status-text">Connected</span>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="page-content" id="page-content">
+      <div class="loading-spinner-wrap" id="page-loading">
+        <div class="loading-spinner"></div>
+        <p>Loading...</p>
+      </div>
+    </div>
+  </main>
+
+</div>
+
+
+<nav class="mobile-top-nav" id="mobile-top-nav"></nav>
+
+
+<div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
+
+
+
+<div class="sr-only" id="route-announcer" role="status" aria-live="polite"></div>
+
+
+
+
+
+
+
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"
+        integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge"
+        crossorigin="anonymous" defer></script>
+<script src="/chat-widget.js" defer></script>
+<script type="module" src="/app.js"></script>
+
+
+
+
+<div id="dev-mode-badge" class="dev-mode-badge" hidden>
+  <span class="dev-mode-dot" aria-hidden="true"></span>
+  <span>DEV</span>
+  <span class="dev-mode-ver" id="dev-mode-version"></span>
+</div>
+</body>
+</html>

@@ -1,0 +1,1046 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/api/api_client.dart';
+import '../../core/theme/app_colors.dart';
+import '../../models/wiki_block_model.dart';
+import '../../widgets/app_badge.dart';
+
+
+
+class WikiBlockRenderer extends StatefulWidget {
+  final List<WikiBlockModel> blocks;
+  final void Function(String blockId, int itemIndex, bool checked)? onChecklistToggle;
+
+  const WikiBlockRenderer({
+    super.key,
+    required this.blocks,
+    this.onChecklistToggle,
+  });
+
+  @override
+  State<WikiBlockRenderer> createState() => _WikiBlockRendererState();
+}
+
+class _WikiBlockRendererState extends State<WikiBlockRenderer> {
+
+  final Map<String, bool> _accordionExpanded = <String, bool>{};
+  final Map<String, Set<int>> _checklistChecked = <String, Set<int>>{};
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.blocks.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: widget.blocks.map((WikiBlockModel block) => _renderBlock(context, block)).toList(),
+    );
+  }
+
+  Widget _renderBlock(BuildContext context, WikiBlockModel block) {
+    final Map<String, dynamic> data = block.data;
+
+    switch (block.type) {
+      case 'heading':
+        return _buildHeading(data);
+      case 'text':
+      case 'paragraph':
+        return _buildText(data);
+      case 'callout':
+        return _buildCallout(data, isWarning: false);
+      case 'warning':
+        return _buildCallout(data, isWarning: true);
+      case 'quote':
+        return _buildQuote(data);
+      case 'code_block':
+        return _buildCodeBlock(context, data);
+      case 'checklist':
+        return _buildChecklist(block.id, data);
+      case 'list':
+      case 'bullet_list':
+        return _buildBulletList(data);
+      case 'pros_cons':
+        return _buildProsCons(data);
+      case 'table':
+        return _buildTable(data);
+      case 'stat_card':
+        return _buildStatCard(data);
+      case 'skill_card':
+        return _buildSkillCard(data);
+      case 'build_card':
+        return _buildBuildCard(data);
+      case 'gear_card':
+        return _buildGearCard(data);
+      case 'image':
+        return _buildImage(data);
+      case 'divider':
+        return _buildDivider(data);
+      case 'accordion':
+      case 'spoiler':
+        return _buildAccordion(block.id, data);
+      case 'patch_note':
+      case 'timeline':
+        return _buildPatchNote(data);
+      case 'button':
+        return _buildButton(context, data);
+      default:
+
+        final String fallbackText = data['content']?.toString() ?? data['text']?.toString() ?? '';
+        if (fallbackText.isNotEmpty) {
+          return _buildText(<String, dynamic>{'content': fallbackText});
+        }
+        return const SizedBox.shrink();
+    }
+  }
+
+
+
+  Widget _buildHeading(Map<String, dynamic> data) {
+    final int level = (data['level'] as num?)?.toInt() ?? 2;
+    final String text = data['text']?.toString() ?? '';
+
+    double fontSize = 20;
+    FontWeight weight = FontWeight.bold;
+    Color textColor = AppColors.textPrimaryDark;
+    Widget? accent;
+
+    if (level == 1) {
+      fontSize = 26;
+      textColor = AppColors.textPrimaryDark;
+      accent = Container(width: 4, height: 28, color: AppColors.gold, margin: const EdgeInsets.only(right: 10));
+    } else if (level == 2) {
+      fontSize = 21;
+      textColor = AppColors.goldLight;
+      accent = Container(width: 3.5, height: 22, color: AppColors.goldDark, margin: const EdgeInsets.only(right: 8));
+    } else if (level == 3) {
+      fontSize = 17;
+      textColor = AppColors.textPrimaryDark;
+    } else {
+      fontSize = 15;
+      textColor = AppColors.textSecondaryDark;
+      weight = FontWeight.w600;
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(top: level == 1 ? 24 : 18, bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (accent != null) accent,
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: fontSize,
+                fontWeight: weight,
+                color: textColor,
+                letterSpacing: level <= 2 ? -0.3 : 0,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildText(Map<String, dynamic> data) {
+    final String content = data['content']?.toString() ?? data['text']?.toString() ?? '';
+    final String size = data['textSize']?.toString() ?? 'normal';
+
+    double fontSize = 14.5;
+    if (size == 'large') fontSize = 16.5;
+    if (size == 'small') fontSize = 12.5;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6.0),
+      child: SelectableText(
+        content,
+        style: TextStyle(
+          fontSize: fontSize,
+          height: 1.6,
+          color: AppColors.textPrimaryDark,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCallout(Map<String, dynamic> data, {required bool isWarning}) {
+    final String title = data['title']?.toString() ?? (isWarning ? 'Warning' : 'Pro Tip');
+    final String content = data['content']?.toString() ?? data['text']?.toString() ?? '';
+    final String variant = data['variant']?.toString() ?? (isWarning ? 'warning' : 'info');
+
+    Color borderColor = AppColors.azure;
+    Color bgColor = const Color(0xFF0F1E2E);
+    IconData icon = Icons.info_outline;
+
+    if (variant == 'warning' || isWarning) {
+      borderColor = AppColors.crimson;
+      bgColor = const Color(0xFF2B1313);
+      icon = Icons.warning_amber_rounded;
+    } else if (variant == 'tip') {
+      borderColor = AppColors.gold;
+      bgColor = const Color(0xFF261E0A);
+      icon = Icons.lightbulb_outline;
+    } else if (variant == 'success') {
+      borderColor = AppColors.jade;
+      bgColor = const Color(0xFF0D251A);
+      icon = Icons.check_circle_outline;
+    }
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: borderColor.withValues(alpha: 0.6), width: 1.5),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: borderColor, size: 20),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (title.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4.0),
+                    child: Text(
+                      title,
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: borderColor),
+                    ),
+                  ),
+                SelectableText(
+                  content,
+                  style: const TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textPrimaryDark),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuote(Map<String, dynamic> data) {
+    final String text = data['text']?.toString() ?? '';
+    final String attribution = data['attribution']?.toString() ?? '';
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.darkCard.withValues(alpha: 0.6),
+        border: const Border(left: BorderSide(color: AppColors.gold, width: 3.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(
+            '“$text”',
+            style: const TextStyle(
+              fontSize: 14.5,
+              fontStyle: FontStyle.italic,
+              height: 1.5,
+              color: AppColors.textPrimaryDark,
+            ),
+          ),
+          if (attribution.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                '— $attribution',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.goldLight,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCodeBlock(BuildContext context, Map<String, dynamic> data) {
+    final String code = data['code']?.toString() ?? '';
+    final String language = data['language']?.toString() ?? 'markdown';
+    final String filename = data['filename']?.toString() ?? '';
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF090C10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: const BoxDecoration(
+              color: Color(0xFF131720),
+              border: Border(bottom: BorderSide(color: AppColors.darkBorder)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.code, size: 14, color: AppColors.textSecondaryDark),
+                const SizedBox(width: 6),
+                Text(
+                  filename.isNotEmpty ? filename : language.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontFamily: 'Courier',
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondaryDark,
+                  ),
+                ),
+                const Spacer(),
+                InkWell(
+                  onTap: () {
+                    Clipboard.setData(ClipboardData(text: code));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Code copied to clipboard'), duration: Duration(seconds: 1)),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(4),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.copy, size: 13, color: AppColors.goldLight),
+                        SizedBox(width: 4),
+                        Text('Copy', style: TextStyle(fontSize: 11, color: AppColors.goldLight)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SelectableText(
+                code,
+                style: const TextStyle(
+                  fontFamily: 'Courier',
+                  fontSize: 13,
+                  height: 1.5,
+                  color: Color(0xFFE2E8F0),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBulletList(Map<String, dynamic> data) {
+    final dynamic items = data['items'];
+    if (items is! List || items.isEmpty) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: items.map((it) {
+          final String text = it is Map ? (it['text']?.toString() ?? it['content']?.toString() ?? '') : it.toString();
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3.0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('• ', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold, fontSize: 14)),
+                Expanded(
+                  child: SelectableText(
+                    text,
+                    style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimaryDark),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildChecklist(String blockId, Map<String, dynamic> data) {
+    final dynamic rawItems = data['items'];
+    if (rawItems is! List || rawItems.isEmpty) return const SizedBox.shrink();
+
+    final Set<int> localChecked = _checklistChecked[blockId] ?? <int>{};
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: List.generate(rawItems.length, (int index) {
+          final dynamic it = rawItems[index];
+          if (it is! Map) return const SizedBox.shrink();
+
+          final bool isCheckedByDefault = it['checked'] == true;
+          final bool isChecked = localChecked.contains(index) || (isCheckedByDefault && !localChecked.contains(-index - 1));
+          final String itemText = it['text']?.toString() ?? '';
+
+          return InkWell(
+            onTap: () {
+              setState(() {
+                final Set<int> set = _checklistChecked[blockId] ?? <int>{};
+                if (isChecked) {
+                  set.remove(index);
+                  if (isCheckedByDefault) set.add(-index - 1);
+                } else {
+                  set.add(index);
+                  set.remove(-index - 1);
+                }
+                _checklistChecked[blockId] = set;
+              });
+              widget.onChecklistToggle?.call(blockId, index, !isChecked);
+            },
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 6.0),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    isChecked ? Icons.check_box : Icons.check_box_outline_blank,
+                    size: 18,
+                    color: isChecked ? AppColors.jade : AppColors.textMutedDark,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      itemText,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.4,
+                        decoration: isChecked ? TextDecoration.lineThrough : null,
+                        color: isChecked ? AppColors.textMutedDark : AppColors.textPrimaryDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildProsCons(Map<String, dynamic> data) {
+    final List<dynamic> pros = (data['pros'] as List?) ?? <dynamic>[];
+    final List<dynamic> cons = (data['cons'] as List?) ?? <dynamic>[];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final bool isNarrow = constraints.maxWidth < 500;
+          final Widget prosBox = Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0D251A).withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.jade.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.thumb_up_alt_outlined, size: 16, color: AppColors.jade),
+                    SizedBox(width: 6),
+                    Text('Strengths & Advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.jade)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ...pros.map((p) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('✓ ', style: TextStyle(color: AppColors.jade, fontWeight: FontWeight.bold)),
+                      Expanded(child: Text(p.toString(), style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimaryDark))),
+                    ],
+                  ),
+                )),
+              ],
+            ),
+          );
+
+          final Widget consBox = Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2C1414).withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.crimson.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.thumb_down_alt_outlined, size: 16, color: AppColors.crimson),
+                    SizedBox(width: 6),
+                    Text('Weaknesses & Counters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.crimson)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ...cons.map((c) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('✗ ', style: TextStyle(color: AppColors.crimson, fontWeight: FontWeight.bold)),
+                      Expanded(child: Text(c.toString(), style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimaryDark))),
+                    ],
+                  ),
+                )),
+              ],
+            ),
+          );
+
+          if (isNarrow) {
+            return Column(
+              children: [prosBox, const SizedBox(height: 10), consBox],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: prosBox),
+              const SizedBox(width: 12),
+              Expanded(child: consBox),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildTable(Map<String, dynamic> data) {
+    final List<dynamic> headers = (data['headers'] as List?) ?? <dynamic>[];
+    final List<dynamic> rows = (data['rows'] as List?) ?? <dynamic>[];
+
+    if (headers.isEmpty && rows.isEmpty) return const SizedBox.shrink();
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            headingRowColor: WidgetStateProperty.all(AppColors.darkCard),
+            dataRowColor: WidgetStateProperty.resolveWith((states) {
+              return states.contains(WidgetState.hovered)
+                  ? AppColors.darkCardHover
+                  : AppColors.darkSurface;
+            }),
+            columnSpacing: 24,
+            horizontalMargin: 16,
+            headingTextStyle: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: AppColors.goldLight,
+            ),
+            dataTextStyle: const TextStyle(
+              fontSize: 12.5,
+              color: AppColors.textPrimaryDark,
+            ),
+            columns: headers.map((h) => DataColumn(label: Text(h.toString()))).toList(),
+            rows: rows.map((r) {
+              final List<dynamic> cells = r is List ? r : <dynamic>[r.toString()];
+              return DataRow(
+                cells: List.generate(headers.length, (int i) {
+                  final String text = i < cells.length ? cells[i].toString() : '';
+                  return DataCell(Text(text));
+                }),
+              );
+            }).toList(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatCard(Map<String, dynamic> data) {
+    final String label = data['label']?.toString() ?? 'Stat';
+    final String value = data['value']?.toString() ?? '0';
+    final String colorHex = data['color']?.toString() ?? '#FFD700';
+    Color statColor = AppColors.gold;
+
+    try {
+      if (colorHex.startsWith('#')) {
+        statColor = Color(int.parse(colorHex.replaceAll('#', '0xFF')));
+      }
+    } catch (_) {}
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.darkCard,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: statColor.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: statColor.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.flash_on, color: statColor, size: 20),
+          ),
+          const SizedBox(width: 14),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label.toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                  color: AppColors.textSecondaryDark,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: statColor,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSkillCard(Map<String, dynamic> data) {
+    final String name = data['name']?.toString() ?? 'Skill Art';
+    final String skillType = data['skillType']?.toString() ?? 'Active Technique';
+    final String description = data['description']?.toString() ?? '';
+    final String cooldown = data['cooldown']?.toString() ?? '';
+    final String cost = data['cost']?.toString() ?? '';
+    final String scaling = data['scaling']?.toString() ?? '';
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.darkCard,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.gold.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(Icons.sports_martial_arts, color: AppColors.gold, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimaryDark),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(skillType, style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+                  ],
+                ),
+              ),
+              const AppBadge(label: 'SKILL', variant: AppBadgeVariant.gold),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (cooldown.isNotEmpty)
+                _buildSmallPill(Icons.timer_outlined, 'CD: $cooldown', AppColors.cyan),
+              if (cost.isNotEmpty)
+                _buildSmallPill(Icons.bolt, 'Cost: $cost', AppColors.goldLight),
+              if (scaling.isNotEmpty)
+                _buildSmallPill(Icons.fitness_center, 'Scaling: $scaling', AppColors.jade),
+            ],
+          ),
+          if (description.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(description, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.textPrimaryDark)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBuildCard(Map<String, dynamic> data) {
+    final String name = data['name']?.toString() ?? 'Build Setup';
+    final String weapon = data['weapon']?.toString() ?? '';
+    final String role = data['role']?.toString() ?? 'Duelist';
+    final String difficulty = data['difficulty']?.toString() ?? 'Medium';
+    final String rotation = data['rotation']?.toString() ?? '';
+    final String explanation = data['explanation']?.toString() ?? '';
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.darkCard,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.gold.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.shield_outlined, color: AppColors.gold, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  name,
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.goldLight),
+                ),
+              ),
+              AppBadge(label: role.toUpperCase(), variant: AppBadgeVariant.gold),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              if (weapon.isNotEmpty) ...[
+                const Icon(Icons.hardware, size: 14, color: AppColors.textSecondaryDark),
+                const SizedBox(width: 4),
+                Text('Weapons: $weapon', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+                const SizedBox(width: 14),
+              ],
+              if (difficulty.isNotEmpty) ...[
+                const Icon(Icons.speed, size: 14, color: AppColors.textSecondaryDark),
+                const SizedBox(width: 4),
+                Text('Difficulty: $difficulty', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+              ],
+            ],
+          ),
+          if (rotation.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF10141D),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: AppColors.darkBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('COMBO ROTATION SEQUENCE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.goldLight)),
+                  const SizedBox(height: 4),
+                  Text(
+                    rotation,
+                    style: const TextStyle(fontSize: 12.5, fontFamily: 'Courier', height: 1.4, color: AppColors.textPrimaryDark),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (explanation.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(explanation, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.textPrimaryDark)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGearCard(Map<String, dynamic> data) {
+    final String name = data['name']?.toString() ?? 'Equipment';
+    final String slot = data['slot']?.toString() ?? 'Gear';
+    final String rarity = data['rarity']?.toString() ?? 'Artifact';
+    final String stats = data['stats']?.toString() ?? '';
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.shield, color: AppColors.azure, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                const SizedBox(height: 2),
+                Text('$slot • $rarity • $stats', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImage(Map<String, dynamic> data) {
+    String url = data['src']?.toString() ?? data['url']?.toString() ?? '';
+    final String caption = data['caption']?.toString() ?? data['alt']?.toString() ?? '';
+
+    if (url.isEmpty) return const SizedBox.shrink();
+
+
+    if (url.startsWith('/')) {
+      url = '${ApiClient.instance.baseUrl}$url';
+    }
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 14),
+      alignment: Alignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.network(
+              url,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  height: 120,
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: AppColors.darkCard,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.darkBorder),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.broken_image, size: 32, color: AppColors.textMutedDark),
+                      const SizedBox(height: 6),
+                      Text('Image not accessible: $url', style: const TextStyle(fontSize: 11, color: AppColors.textMutedDark)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+          if (caption.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              caption,
+              style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textSecondaryDark),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDivider(Map<String, dynamic> data) {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 16),
+      child: Divider(color: AppColors.darkBorder, thickness: 1),
+    );
+  }
+
+  Widget _buildAccordion(String blockId, Map<String, dynamic> data) {
+    final dynamic rawSections = data['sections'];
+    final List<Map<String, dynamic>> sections = <Map<String, dynamic>>[];
+
+    if (rawSections is List) {
+      for (final dynamic s in rawSections) {
+        if (s is Map) sections.add(Map<String, dynamic>.from(s));
+      }
+    } else {
+      sections.add(<String, dynamic>{
+        'title': data['title']?.toString() ?? 'Details & Notes',
+        'content': data['content']?.toString() ?? '',
+      });
+    }
+
+    return Column(
+      children: sections.map((s) {
+        final String title = s['title']?.toString() ?? 'Expandable Note';
+        final String body = s['content']?.toString() ?? '';
+        final String key = '${blockId}_$title';
+        final bool isExpanded = _accordionExpanded[key] ?? (s['open'] == true);
+
+        return Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: AppColors.darkSurface,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: AppColors.darkBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                onTap: () {
+                  setState(() {
+                    _accordionExpanded[key] = !isExpanded;
+                  });
+                },
+                borderRadius: BorderRadius.circular(8),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Icon(isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right, size: 20, color: AppColors.goldLight),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimaryDark),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (isExpanded) ...[
+                const Divider(height: 1, color: AppColors.darkBorder),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: SelectableText(
+                    body,
+                    style: const TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondaryDark),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildPatchNote(Map<String, dynamic> data) {
+    final String version = data['version']?.toString() ?? 'Update';
+    final String date = data['date']?.toString() ?? '';
+    final String summary = data['summary']?.toString() ?? '';
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.darkCard,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AppBadge(label: version, variant: AppBadgeVariant.gold),
+              const SizedBox(width: 10),
+              if (date.isNotEmpty)
+                Text(date, style: const TextStyle(fontSize: 12, color: AppColors.textMutedDark)),
+            ],
+          ),
+          if (summary.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(summary, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.textPrimaryDark)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildButton(BuildContext context, Map<String, dynamic> data) {
+    final String label = data['text']?.toString() ?? data['label']?.toString() ?? 'Action';
+    final String url = data['url']?.toString() ?? '';
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      alignment: Alignment.centerLeft,
+      child: ElevatedButton.icon(
+        icon: const Icon(Icons.arrow_forward, size: 14),
+        label: Text(label),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppColors.gold,
+          foregroundColor: Colors.black,
+          textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        ),
+        onPressed: () {
+          if (url.isNotEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Action link: $url'), duration: const Duration(seconds: 2)),
+            );
+          }
+        },
+      ),
+    );
+  }
+
+  Widget _buildSmallPill(IconData icon, String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+        ],
+      ),
+    );
+  }
+}

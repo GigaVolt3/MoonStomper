@@ -1,0 +1,959 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { execFile } from 'child_process';
+import simpleGit from 'simple-git';
+import { getRenderServiceHealth, isRenderApiConfigured } from './renderApi.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+
+let BOT_ROLE = 'PRIMARY';
+let INSTANCE_ID = 'self';
+const ROLE_PRIORITY = { PRIMARY: 1, SECONDARY: 2, TERTIARY: 3 };
+let OWNER_ID = '533451328014385182';
+let botState = 'PENDING';
+let clientInstance = null;
+let syncChannel = null;
+let heartbeatInterval = null;
+let failoverMonitorInterval = null;
+let updateCheckInterval = null;
+let renderWakeupInterval = null;
+let ownHeartbeatMessageId = null;
+let lastHeartbeatTime = Date.now();
+let syncManagerStartTime = Date.now();
+let lastRenderWarnTime = 0;
+
+
+
+
+export async function notifyOwner(event, details = {}) {
+  const role = details.role || BOT_ROLE;
+  const primaryRole = details.primaryRole || 'PRIMARY';
+  const onlineRole = details.onlineRole || 'PRIMARY';
+  const timestamp = new Date().toISOString();
+
+  let message = '';
+  if (event === 'FAILOVER_ACTIVATED') {
+    message = `🚨 **MoonStomper Cluster Alert: Failover Activated!**\n` +
+      `• **Status:** \`${primaryRole}\` is unreachable / suspended (quota or offline).\n` +
+      `• **Active Node:** \`${role}\` has assumed cluster leadership.\n` +
+      `• **Action Taken:** Handling all Discord bot commands & web traffic. Render auto-wake probes active.\n` +
+      `• **Time:** ${timestamp}`;
+  } else if (event === 'FAILOVER_RESTORED') {
+    message = `✅ **MoonStomper Cluster Alert: Primary Restored!**\n` +
+      `• **Status:** \`${onlineRole}\` is back online and broadcasting heartbeats.\n` +
+      `• **Active Node:** \`${role}\` has automatically stepped down to \`STANDBY\`.\n` +
+      `• **Action Taken:** Standby mode engaged to prevent duplicate executions.\n` +
+      `• **Time:** ${timestamp}`;
+  } else if (event === 'BANDWIDTH_THRESHOLD_REACHED') {
+    const usedMb = details.usedMb || 4500;
+    const remainingMb = details.remainingMb || 500;
+    const maxMb = details.maxMb || 5120;
+    const nextUrl = details.nextTargetUrl || 'Next cluster tier';
+    message = `⚡ **MoonStomper Bandwidth Alert: Graceful Drain Activated!**\n` +
+      `• **Usage:** ${usedMb} MB used of ${maxMb} MB (Only **${remainingMb} MB remaining**).\n` +
+      `• **Action Taken:** Entering \`DEPLETING\` mode. Incoming web visitors and Discord links are now automatically redirecting to **${nextUrl}**.\n` +
+      `• **Remaining 500MB Buffer:** Reserved for handling seamless redirects with zero downtime.\n` +
+      `• **Time:** ${timestamp}`;
+  } else if (event === 'STAGING_NODE_WOKEN') {
+    const currPri = details.currentPriority || 1;
+    const nextPri = details.nextPriority || 2;
+    const nextName = details.nextNodeName || 'Render Staging';
+    const nextUrl = details.nextNodeUrl || '';
+    message = `⚡ **MoonStomper Cluster Alert: Staging Node Unsuspended (95% Bandwidth Trigger)**\n` +
+      `• **Current Node:** Priority ${currPri} reached 95% bandwidth limit.\n` +
+      `• **Staging Node:** \`${nextName}\` (Priority ${nextPri})${nextUrl ? ` — [${nextUrl}](${nextUrl})` : ''}\n` +
+      `• **Action Taken:** Unsuspended via Render API and pre-warming initiated. Ready for instant zero-downtime cutover.\n` +
+      `• **Time:** ${timestamp}`;
+  } else if (event === 'MONTH_ROLLOVER_RESET') {
+    message = `📅 **MoonStomper Cluster Update: Billing Month Rollover Reset**\n` +
+      `• **Notice:** New billing month detected. Monthly bandwidth counters reset to 0 MB.\n` +
+      `• **Leadership:** \`Render 1 (moonstomper)\` restored as ACTIVE PRIMARY.\n` +
+      `• **Standby Nodes:** Render 2 through 6 placed into sleep SUSPENSION via Render API.\n` +
+      `• **Time:** ${timestamp}`;
+  } else if (event === 'TURSO_CLOUD_RESTORED') {
+    const added = details.added || 0;
+    const updated = details.updated || 0;
+    const durationMs = details.durationMs || 0;
+    message = `✅ **MoonStomper Database Update: Turso Cloud Restored & Synced!**\n` +
+      `• **Status:** Turso Cloud connection re-established.\n` +
+      `• **Offline Reconciled:** +${added} rows added, ~${updated} rows updated (${durationMs}ms).\n` +
+      `• **Action Taken:** Local SQLite state fully mirrored to cloud. Standard replication resumed.\n` +
+      `• **Time:** ${timestamp}`;
+  } else if (event === 'TURSO_OFFLINE_DAILY_REMINDER') {
+    const nodeName = details.currentNode || 'Render Active Leader';
+    const priority = details.priority || 1;
+    message = `⚠️ **MoonStomper Daily Alert: Operating in Local SQLite Mode**\n` +
+      `• **Database Status:** Turso Cloud is currently blocked / offline. The cluster is safely operating on the local SQLite replica on Render.\n` +
+      `• **Active Node:** \`${nodeName}\` (Priority ${priority})\n` +
+      `• **Peer-to-Peer Relay:** Active — if this instance hits bandwidth limits, the latest SQLite state is directly streamed to the next Render instance.\n` +
+      `• **Action Reminder:** Please check your Turso quota/dashboard. Once Turso is restored, MoonStomper will automatically mirror all data back to the cloud.\n` +
+      `• **Time:** ${timestamp}`;
+  } else {
+    message = details.message || `ℹ️ **Cluster Notice:** ${event} at ${timestamp}`;
+  }
+
+
+  if (syncChannel) {
+    await syncChannel.send(message).catch(err => {
+      console.warn('[SyncManager] Failed to post alert to sync channel:', err.message);
+    });
+  }
+
+
+  const shouldSendDm = process.env.ENABLE_FAILOVER_DM_ALERTS === 'true' || event === 'TURSO_OFFLINE_DAILY_REMINDER';
+  if (shouldSendDm && clientInstance && OWNER_ID) {
+    try {
+      const ownerUser = await clientInstance.users.fetch(OWNER_ID).catch(() => null);
+      if (ownerUser) {
+        await ownerUser.send(message).catch(err => {
+          console.warn(`[SyncManager] Could not DM owner ${OWNER_ID} (DMs might be closed):`, err.message);
+        });
+      }
+    } catch (err) {
+      console.warn('[SyncManager] Error fetching bot owner for DM alert:', err.message);
+    }
+  }
+
+
+
+  const webhookUrl = process.env.FAILOVER_WEBHOOK_URL;
+  if (webhookUrl && /^https?:\/\//.test(webhookUrl)) {
+    try {
+      await fetch(webhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: message }),
+        signal: AbortSignal.timeout(5000)
+      });
+    } catch (err) {
+      console.warn('[SyncManager] Failed to send alert to FAILOVER_WEBHOOK_URL:', err.message);
+    }
+  }
+}
+
+
+
+
+
+export async function probeRenderWakeup() {
+  if (BOT_ROLE === 'PRIMARY' || botState !== 'ACTIVE') return;
+  try {
+    const { getPrimaryConfiguredUrl } = await import('./instanceRegistry.js');
+    const primaryUrl = getPrimaryConfiguredUrl();
+    if (!primaryUrl) return;
+
+    console.log(`[SyncManager] [AutoWake] Probing primary instance (${primaryUrl}/health) to trigger cold-start if quota refreshed...`);
+    const res = await fetch(`${primaryUrl}/health`, {
+      signal: AbortSignal.timeout(8000),
+      headers: { 'User-Agent': 'MoonStomper-Cluster-AutoWake/1.0' }
+    });
+    if (res.ok) {
+      console.log(`[SyncManager] [AutoWake] Primary instance (${primaryUrl}) responded OK (status: ${res.status}). Awaiting primary heartbeat.`);
+    }
+  } catch (err) {
+
+    console.log(`[SyncManager] [AutoWake] Primary instance still offline (${err.name === 'AbortError' ? 'timeout' : err.message}). Will retry next cycle.`);
+  }
+}
+
+export function startRenderWakeupProbe(intervalMs = 10 * 60 * 1000) {
+  if (renderWakeupInterval) return;
+  const configuredMs = parseInt(process.env.RENDER_AUTO_WAKE_INTERVAL_MS || '', 10) || intervalMs;
+  renderWakeupInterval = setInterval(() => {
+    probeRenderWakeup().catch(() => null);
+  }, configuredMs);
+  renderWakeupInterval.unref?.();
+}
+
+export function stopRenderWakeupProbe() {
+  if (renderWakeupInterval) {
+    clearInterval(renderWakeupInterval);
+    renderWakeupInterval = null;
+  }
+}
+
+let workerPrewarmInterval = null;
+
+
+
+
+
+
+export async function prewarmWorkerTargets() {
+  if (botState !== 'ACTIVE') return;
+
+  try {
+    const { getBandwidthStats, getActiveWorkerTarget } = await import('./bandwidthMeter.js');
+    const { getClusterStatus, getSelf } = await import('./instanceRegistry.js');
+
+    const bw = getBandwidthStats();
+    const self = getSelf() || { id: 'self', priority: 1 };
+
+
+    if (bw.isStaging) {
+      try {
+        const { wakeNextStagingNode } = await import('./renderLifecycleManager.js');
+        await wakeNextStagingNode(self.priority);
+      } catch {}
+    }
+
+
+    if (!bw.isDepleting && !bw.isExhausted) return;
+
+    const clusterStatus = await getClusterStatus();
+
+
+
+
+    const target = getActiveWorkerTarget(clusterStatus, self);
+
+    if (target && target.url) {
+      console.log(`[SyncManager] [Prewarm] Node ${self.id} is DEPLETING (${bw.remainingMb} MB left). Pre-warming worker target: ${target.url}`);
+      const start = Date.now();
+      const res = await fetch(`${target.url}/health`, {
+        signal: AbortSignal.timeout(6000),
+        headers: { 'User-Agent': 'MoonStomper-Worker-Prewarm/1.0' }
+      }).catch(err => ({ ok: false, status: 0, error: err.message }));
+
+      if (res && res.ok) {
+        console.log(`[SyncManager] [Prewarm] Successfully pre-warmed ${target.url} (${Date.now() - start}ms).`);
+      } else {
+        console.warn(`[SyncManager] [Prewarm] Ping to ${target.url} failed (${res?.error || res?.status}). Triggering cluster re-probe.`);
+        const { probeAll } = await import('./instanceRegistry.js');
+        await probeAll().catch(() => null);
+      }
+    } else if (target) {
+      console.warn(`[SyncManager] [Prewarm] Active worker target ${target.id || '(unknown id)'} has no url; skipping pre-warm.`);
+    }
+  } catch (err) {
+    console.warn('[SyncManager] [Prewarm] Error in worker prewarm routine:', err.message);
+  }
+}
+
+export function startWorkerPrewarmLoop(intervalMs = 5 * 60 * 1000) {
+  if (workerPrewarmInterval) return;
+  const configuredMs = parseInt(process.env.WORKER_PREWARM_INTERVAL_MS || '', 10) || intervalMs;
+  setTimeout(() => {
+    prewarmWorkerTargets().catch(() => null);
+  }, 4000);
+  workerPrewarmInterval = setInterval(() => {
+    prewarmWorkerTargets().catch(() => null);
+  }, configuredMs);
+  workerPrewarmInterval.unref?.();
+}
+
+export function stopWorkerPrewarmLoop() {
+  if (workerPrewarmInterval) {
+    clearInterval(workerPrewarmInterval);
+    workerPrewarmInterval = null;
+  }
+}
+
+function deriveRoleFromPriority() {
+  const priority = parseInt(process.env.INSTANCE_PRIORITY || '', 10);
+  if (priority === 1) return 'PRIMARY';
+  if (priority === 2) return 'SECONDARY';
+  if (priority >= 3) return 'TERTIARY';
+  return 'PRIMARY';
+}
+
+export function isBotActive() {
+  return botState === 'ACTIVE';
+}
+
+export function getBotState() {
+  return botState;
+}
+
+export function getBotRole() {
+  return BOT_ROLE;
+}
+
+export function getLastHeartbeatTime() {
+  return lastHeartbeatTime;
+}
+
+let activationCallback = null;
+
+export function registerActivationCallback(cb) {
+  activationCallback = cb;
+}
+
+async function triggerActivationCallback() {
+  if (activationCallback) {
+    try {
+      await activationCallback(clientInstance);
+    } catch (err) {
+      console.error('[SyncManager] Error running activation callback:', err.message);
+    }
+  }
+}
+
+function channelIsUsable(channel) {
+  if (!channel || channel.type !== 0) return false;
+  try {
+    const perms = channel.permissionsFor(clientInstance.user.id);
+    return !perms || perms.has(['ViewChannel', 'SendMessages', 'ReadMessageHistory']);
+  } catch {
+    return false;
+  }
+}
+
+async function getOrCreateSyncChannel() {
+  const envChannelId = process.env.DISCORD_SYNC_CHANNEL_ID;
+  if (envChannelId) {
+    const channel = await clientInstance.channels.fetch(envChannelId).catch(() => null);
+    if (channelIsUsable(channel)) return channel;
+    console.warn(`[SyncManager] DISCORD_SYNC_CHANNEL_ID channel ${envChannelId} missing or not readable by this bot. Falling back to name lookup.`);
+  }
+
+  const guildId = process.env.DISCORD_TEST_GUILD_ID;
+  let guild = null;
+  if (guildId) {
+    guild = await clientInstance.guilds.fetch(guildId).catch(() => null);
+  }
+  if (!guild) {
+    guild = clientInstance.guilds.cache.first();
+  }
+  if (!guild) return null;
+
+  const channelName = 'bot-sync-status';
+  let channel = guild.channels.cache.find(c => c.name === channelName && c.type === 0);
+  if (channelIsUsable(channel)) return channel;
+
+
+
+
+
+
+  if (BOT_ROLE !== 'PRIMARY') {
+    console.warn(`[SyncManager] ${BOT_ROLE} cannot find a readable shared #${channelName} channel. Staying silent (STANDBY) — backups never create their own sync channel. Set DISCORD_SYNC_CHANNEL_ID (and DISCORD_CLUSTER_BOT_IDS for multi-token clusters) on every host.`);
+    return null;
+  }
+
+  try {
+    const overwrites = [
+      {
+        id: guild.roles.everyone.id,
+        deny: ['ViewChannel']
+      },
+      {
+        id: clientInstance.user.id,
+        allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory']
+      },
+      {
+        id: OWNER_ID,
+        allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory']
+      }
+    ];
+
+
+    for (const botId of (process.env.DISCORD_CLUSTER_BOT_IDS || '').split(',').map(s => s.trim()).filter(Boolean)) {
+      if (botId !== clientInstance.user.id && !overwrites.some(o => o.id === botId)) {
+        overwrites.push({ id: botId, allow: ['ViewChannel', 'SendMessages', 'ReadMessageHistory'] });
+      }
+    }
+    channel = await guild.channels.create({
+      name: channelName,
+      type: 0,
+      permissionOverwrites: overwrites
+    });
+    console.log(`[SyncManager] Created private sync channel #${channelName} in guild: ${guild.name}`);
+    return channel;
+  } catch (err) {
+    console.error(`[SyncManager] Failed to create sync channel in guild ${guild.name}:`, err.message);
+    return null;
+  }
+}
+
+export async function startSyncManager(client) {
+  clientInstance = client;
+  syncManagerStartTime = Date.now();
+
+  BOT_ROLE = process.env.BOT_ROLE || deriveRoleFromPriority();
+  if (process.env.INSTANCE_ID) {
+    INSTANCE_ID = process.env.INSTANCE_ID;
+  } else {
+    try {
+      const { getSelf } = await import('./instanceRegistry.js');
+      INSTANCE_ID = getSelf()?.id || BOT_ROLE;
+    } catch {
+      INSTANCE_ID = BOT_ROLE;
+    }
+  }
+  OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+
+
+
+
+
+
+
+  botState = 'PENDING';
+
+  syncChannel = await getOrCreateSyncChannel();
+  if (!syncChannel) {
+    console.error('❌ [SyncManager] Failed to find or create sync channel. Failover features are disabled.');
+
+
+
+
+    if (BOT_ROLE === 'PRIMARY') {
+      botState = 'ACTIVE';
+      await triggerActivationCallback();
+    } else {
+      botState = 'STANDBY';
+      console.log(`[SyncManager] No sync channel available. ${BOT_ROLE} staying silent (STANDBY) to avoid double-running with the PRIMARY. Set DISCORD_SYNC_CHANNEL_ID to a channel all cluster bots can read.`);
+    }
+    return;
+  }
+
+  console.log(`[SyncManager] Initialized as ${INSTANCE_ID} (role: ${BOT_ROLE}, priority ${ROLE_PRIORITY[BOT_ROLE]}, Current State: ${botState})`);
+  console.log(`[SyncManager] Active sync channel: #${syncChannel.name} in server: ${syncChannel.guild.name}`);
+
+  if (BOT_ROLE === 'PRIMARY') {
+    updateCheckInterval = setInterval(checkForGitUpdates, 120000);
+  }
+
+
+
+
+  heartbeatInterval = setInterval(sendOwnHeartbeat, 30000);
+
+
+
+
+
+  failoverMonitorInterval = setInterval(monitorFailover, 30000);
+  await monitorFailover();
+  if (botState === 'ACTIVE') {
+    sendOwnHeartbeat();
+  }
+
+  if (botState === 'ACTIVE') {
+    if (BOT_ROLE !== 'PRIMARY') {
+      startRenderWakeupProbe();
+    }
+    startWorkerPrewarmLoop();
+    await startDbSyncSchedulers();
+    await triggerActivationCallback();
+  }
+}
+
+
+export function stopSyncManager() {
+  if (updateCheckInterval) { clearInterval(updateCheckInterval); updateCheckInterval = null; }
+  if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
+  if (failoverMonitorInterval) { clearInterval(failoverMonitorInterval); failoverMonitorInterval = null; }
+  stopRenderWakeupProbe();
+  stopWorkerPrewarmLoop();
+  stopDbSyncSchedulers();
+}
+
+
+
+let dbSyncStarted = false;
+async function startDbSyncSchedulers() {
+  if (dbSyncStarted) return;
+  dbSyncStarted = true;
+  try {
+    const m = await import('../database/githubDbSync.js');
+    m.startPriorityDbSyncScheduler(30000);
+    m.startGithubDbBackupScheduler(4 * 60 * 60 * 1000);
+  } catch (err) {
+    dbSyncStarted = false;
+    console.error('[SyncManager] Failed to start DB sync schedulers:', err.message);
+  }
+}
+function stopDbSyncSchedulers() {
+  dbSyncStarted = false;
+  try {
+    import('../database/githubDbSync.js').then(m => {
+      m.stopPriorityDbSyncScheduler();
+      m.stopGithubDbBackupScheduler();
+    }).catch(() => null);
+  } catch {}
+}
+
+
+
+async function updatePinnedLeaderState(leaderRole) {
+  if (!syncChannel) return;
+  try {
+
+    const pinsResult = await syncChannel.messages.fetchPins().catch(() => ({ items: [] }));
+    const existingPin = pinsResult.items.map(p => p.message).find(m => m.content.includes('CLUSTER_LEADER:'));
+    const content = `CLUSTER_LEADER: ${leaderRole} (Updated: ${new Date().toISOString()})`;
+    if (existingPin) {
+      if (existingPin.content !== content) {
+        await existingPin.edit(content);
+        console.log(`[SyncManager] Pinned cluster leader status updated to: ${leaderRole}`);
+      }
+    } else {
+      const msg = await syncChannel.send(content);
+      await msg.pin().catch(() => null);
+      console.log(`[SyncManager] New cluster leader status pinned: ${leaderRole}`);
+    }
+  } catch (err) {
+    console.error('[SyncManager] Failed to update pinned leader state:', err.message);
+  }
+}
+
+export function getHeartbeatTimestamp(message) {
+  const edited = message?.editedTimestamp;
+  return edited ?? message?.createdTimestamp ?? 0;
+}
+
+export function parseHeartbeatTag(content) {
+  const match = /^(PRIMARY|SECONDARY|TERTIARY)_HEARTBEAT:([^ ]*)/.exec(content || '');
+  if (!match) return null;
+  return {
+    role: match[1],
+    instanceId: (match[2] || '').replace(/:$/, '')
+  };
+}
+
+export function parseStandbyAck(content) {
+  const match = /^BACKUP_STATUS: STANDBY:([^: ]+):/.exec(content || '');
+  return match ? match[1] : null;
+}
+
+async function sendOwnHeartbeat() {
+  if (!syncChannel) return;
+
+
+  try {
+    const { getBandwidthStats } = await import('./bandwidthMeter.js');
+    const bw = getBandwidthStats();
+    if (bw && bw.isExhausted) {
+      console.warn(`[SyncManager] Node bandwidth EXHAUSTED (${bw.egressMb} MB used). Stepping down from leadership.`);
+      botState = 'STANDBY';
+      stopWorkerPrewarmLoop();
+      stopDbSyncSchedulers();
+      return;
+    }
+  } catch {}
+
+
+
+
+  if (BOT_ROLE !== 'PRIMARY' && botState !== 'ACTIVE') return;
+  const tag = `${BOT_ROLE}_HEARTBEAT:${INSTANCE_ID}:`;
+  const content = `${tag} ${Date.now()}`;
+
+  if (ownHeartbeatMessageId) {
+    try {
+      let message = syncChannel.messages.cache.get(ownHeartbeatMessageId) ||
+                    await syncChannel.messages.fetch(ownHeartbeatMessageId).catch(() => null);
+      if (message) {
+        await message.edit(content);
+        return;
+      }
+    } catch {
+      ownHeartbeatMessageId = null;
+    }
+  }
+
+  try {
+
+
+
+    const [recent, pinsResult] = await Promise.all([
+      syncChannel.messages.fetch({ limit: 50 }).catch(() => []),
+      syncChannel.messages.fetchPins().catch(() => ({ items: [] }))
+    ]);
+    const candidates = new Map();
+    for (const pin of pinsResult.items || []) {
+      if (pin?.message) candidates.set(pin.message.id, pin.message);
+    }
+    const recentMessages = Array.isArray(recent) ? recent : [...recent.values()];
+    for (const msg of recentMessages) candidates.set(msg.id, msg);
+    const own = [...candidates.values()].filter(
+      msg => msg.author.id === clientInstance.user.id && msg.content.startsWith(tag)
+    );
+    let target = ownHeartbeatMessageId ? own.find(msg => msg.id === ownHeartbeatMessageId) : null;
+    if (!target && own.length > 0) {
+      target = own.sort((a, b) => getHeartbeatTimestamp(b) - getHeartbeatTimestamp(a))[0];
+    }
+    for (const msg of own) {
+      if (msg.id !== target?.id) await msg.delete().catch(() => null);
+    }
+    let message = target;
+    if (message) {
+      try {
+        await message.edit(content);
+      } catch {
+
+        await message.delete().catch(() => null);
+        message = null;
+      }
+    }
+    if (!message) {
+      message = await syncChannel.send(content);
+    }
+    ownHeartbeatMessageId = message.id;
+
+
+    if (!message.pinned) {
+      await message.pin().catch(() => null);
+    }
+  } catch (err) {
+    console.error(`[SyncManager] Error sending ${BOT_ROLE} heartbeat:`, err.message);
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+async function monitorFailover() {
+  if (!syncChannel) return;
+
+
+  if (BOT_ROLE !== 'PRIMARY' && botState === 'STANDBY' && isRenderApiConfigured()) {
+    try {
+      const renderHealth = await getRenderServiceHealth();
+      if (renderHealth && renderHealth.healthy === true) {
+        return;
+      }
+    } catch {}
+  }
+  try {
+    const [pinsResult, recent] = await Promise.all([
+      syncChannel.messages.fetchPins().catch(() => ({ items: [] })),
+      syncChannel.messages.fetch({ limit: 50 }).catch(() => [])
+    ]);
+    const allMessages = new Map();
+    for (const pin of pinsResult.items || []) {
+      if (pin?.message) allMessages.set(pin.message.id, pin.message);
+    }
+    const recentMessages = Array.isArray(recent) ? recent : [...recent.values()];
+    for (const msg of recentMessages) allMessages.set(msg.id, msg);
+
+    let anyOtherFresh = false;
+    let freshFrom = null;
+    let anyOtherSeen = false;
+    let newestOtherTs = null;
+    let releasedAckTs = null;
+    for (const msg of allMessages.values()) {
+      const hb = parseHeartbeatTag(msg.content);
+      if (hb) {
+
+
+
+
+        const isSelf = hb.instanceId
+          ? hb.instanceId === INSTANCE_ID
+          : hb.role === BOT_ROLE && msg.createdTimestamp < syncManagerStartTime;
+        if (isSelf) continue;
+        anyOtherSeen = true;
+        const heartbeatTs = getHeartbeatTimestamp(msg);
+        if (heartbeatTs > lastHeartbeatTime) lastHeartbeatTime = heartbeatTs;
+        const timeDiff = Date.now() - heartbeatTs;
+        if (newestOtherTs === null || heartbeatTs > newestOtherTs) newestOtherTs = heartbeatTs;
+        if (timeDiff > 0 && timeDiff < 90000) {
+          anyOtherFresh = true;
+          freshFrom = hb.instanceId || hb.role;
+          break;
+        }
+      } else {
+        const ackId = parseStandbyAck(msg.content);
+        if (ackId && ackId !== INSTANCE_ID) {
+          if (releasedAckTs === null || msg.createdTimestamp > releasedAckTs) releasedAckTs = msg.createdTimestamp;
+        }
+      }
+    }
+
+    if (anyOtherFresh) {
+      if (botState !== 'STANDBY') {
+        const wasActive = botState === 'ACTIVE';
+        botState = 'STANDBY';
+        if (BOT_ROLE !== 'PRIMARY' && wasActive) {
+          stopRenderWakeupProbe();
+          stopWorkerPrewarmLoop();
+          await syncChannel.send(`BACKUP_STATUS: STANDBY:${INSTANCE_ID}: (${freshFrom} is online)`).catch(() => null);
+          await notifyOwner('FAILOVER_RESTORED', { role: BOT_ROLE, onlineRole: freshFrom });
+        } else if (wasActive) {
+          stopWorkerPrewarmLoop();
+        }
+        stopDbSyncSchedulers();
+        console.log(`[SyncManager] ${freshFrom} is ACTIVE (fresh heartbeat seen). ${BOT_ROLE} stepping to STANDBY to prevent double-handling.`);
+      }
+      return;
+    }
+
+
+
+
+
+
+    if (BOT_ROLE !== 'PRIMARY' && botState === 'ACTIVE' && isRenderApiConfigured()) {
+      const renderHealth = await getRenderServiceHealth();
+      if (renderHealth && renderHealth.healthy === true) {
+        botState = 'STANDBY';
+        stopRenderWakeupProbe();
+        stopWorkerPrewarmLoop();
+        stopDbSyncSchedulers();
+        await syncChannel.send(`BACKUP_STATUS: STANDBY:${INSTANCE_ID}: (Render confirms PRIMARY is alive)`).catch(() => null);
+        await notifyOwner('FAILOVER_RESTORED', { role: BOT_ROLE, onlineRole: 'PRIMARY' });
+        console.log(`[SyncManager] Render confirms PRIMARY service ALIVE. ${BOT_ROLE} stepping to STANDBY (no double-handling).`);
+        return;
+      }
+    }
+
+
+
+
+    if (botState === 'PENDING') {
+      botState = BOT_ROLE === 'PRIMARY' ? 'ACTIVE' : 'STANDBY';
+      if (botState === 'ACTIVE') {
+        startWorkerPrewarmLoop();
+        console.log('[SyncManager] First monitor: no other heartbeat seen. PRIMARY claiming leadership.');
+      } else {
+        stopWorkerPrewarmLoop();
+        console.log('[SyncManager] First monitor: PRIMARY heartbeat not confirmed stale yet. Staying silent (STANDBY).');
+      }
+    }
+
+    if (botState === 'STANDBY') {
+      const allOtherStale = anyOtherSeen && newestOtherTs !== null && (Date.now() - newestOtherTs) >= 90000;
+      const releasedRecently = releasedAckTs !== null && (Date.now() - releasedAckTs) < 120000;
+
+
+
+
+
+
+
+      const emptyChannelGrace = BOT_ROLE === 'PRIMARY' || (Date.now() - syncManagerStartTime) > 300000;
+      if ((releasedRecently || allOtherStale || !anyOtherSeen) && emptyChannelGrace) {
+
+
+
+
+
+        if (BOT_ROLE !== 'PRIMARY' && isRenderApiConfigured()) {
+          const renderHealth = await getRenderServiceHealth();
+          if (renderHealth && renderHealth.healthy === true) {
+            const now = Date.now();
+            if (now - lastRenderWarnTime > 5 * 60 * 1000) {
+              console.warn(`[SyncManager] Render reports MoonStomper service ALIVE (deploy ${renderHealth.lastDeploy?.status}). Holding ${BOT_ROLE} takeover — heartbeat gap is not a confirmed PRIMARY death.`);
+              lastRenderWarnTime = now;
+            }
+            return;
+          }
+          if (renderHealth && renderHealth.healthy === false) {
+            console.warn(`[SyncManager] Render confirms MoonStomper service DOWN (${renderHealth.lastDeploy?.status}${renderHealth.service?.suspended ? ', suspended' : ''}). Proceeding with ${BOT_ROLE} takeover.`);
+          } else if (renderHealth && renderHealth.healthy === null) {
+
+
+            return;
+          }
+        }
+        botState = 'ACTIVE';
+        startWorkerPrewarmLoop();
+        await startDbSyncSchedulers();
+
+
+        try {
+          const { restoreFromGithubStructured, getDirtyTables } = await import('../database/githubDbSync.js');
+          await restoreFromGithubStructured(null, getDirtyTables());
+        } catch (err) {
+          console.warn('[SyncManager] Pre-activation GitHub restore failed (continuing with local data):', err.message);
+        }
+        if (BOT_ROLE !== 'PRIMARY') {
+          console.log(`[SyncManager] Higher-priority heartbeats lost. ${BOT_ROLE} activating.`);
+          startRenderWakeupProbe();
+          await notifyOwner('FAILOVER_ACTIVATED', { role: BOT_ROLE, primaryRole: 'PRIMARY' });
+        } else {
+          console.log('[SyncManager] Takeover released leadership. Primary resuming ACTIVE.');
+        }
+        await updatePinnedLeaderState(BOT_ROLE);
+        await triggerActivationCallback();
+      }
+    }
+  } catch (err) {
+    console.error(`[SyncManager] Error monitoring failover (${BOT_ROLE}):`, err.message);
+  }
+}
+
+export async function handleSyncCommand(message) {
+  const isSyncChannel = message.channelId === syncChannel?.id;
+  const isOwner = message.author.id === OWNER_ID;
+  if (!isSyncChannel && !isOwner) return false;
+
+  const content = message.content.trim();
+
+  if (isOwner && content.startsWith('!db-status')) {
+    let ghInfo = 'Not Configured';
+    try {
+      const { getGithubDbSyncStatus } = await import('../database/githubDbSync.js');
+      const gh = getGithubDbSyncStatus();
+      if (gh.configured) {
+        ghInfo = `\`${gh.repo}\` (${gh.branch})\n- **Last Sync:** ${gh.lastSyncTime ? new Date(gh.lastSyncTime).toLocaleTimeString() : 'Never'} (${gh.lastSyncStatus})\n- **Last Commit SHA:** \`${gh.lastCommitSha ? gh.lastCommitSha.substring(0, 7) : 'None'}\`\n- **Tables Synced:** ${gh.tablesCount} (${gh.rowsCount} total rows)\n- **Full Dump Cadence:** Every 4 Hours\n- **Priority (Tier 0):** Every 30s — ${(gh.priorityDirtyTables || []).length} table(s) pending (last: ${gh.lastPrioritySyncStatus || 'never'})`;
+      }
+    } catch {}
+
+    await message.reply(`📊 **Database & Cluster Status:**\n- **Role:** \`${BOT_ROLE}\` (priority ${ROLE_PRIORITY[BOT_ROLE]})\n- **State:** \`${botState}\`\n- **GitHub Database Repo:** ${ghInfo}\n- **Sync Channel:** <#${syncChannel?.id}>\n- **Last Heartbeat Seen:** ${new Date(lastHeartbeatTime).toLocaleString()}`);
+    return true;
+  }
+
+  if (isOwner && content.startsWith('!db-sync')) {
+    const statusMsg = await message.reply('⏳ **Initiating GitHub Database Sync...**');
+    try {
+      const { saveAllGithubTables } = await import('../database/githubDbSync.js');
+      const res = await saveAllGithubTables();
+      if (res.success) {
+        await statusMsg.edit(`✅ **GitHub Database Sync Complete!**\n- **Repo:** \`sujoykar0308-sys/MoonStomper-Database\`\n- **Tables Synced:** ${res.tablesCount} (${res.rowsCount} rows)\n- **Commit SHA:** \`${res.commitSha?.substring(0, 7)}\`\n- **Duration:** ${res.durationMs}ms`);
+      } else {
+        await statusMsg.edit(`⚠️ **GitHub Database Sync Failed:** ${res.error || res.reason}`);
+      }
+    } catch (err) {
+      await statusMsg.edit(`❌ **Sync Error:** ${err.message}`);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+
+export async function executeShutdownBackup() {
+  const memoryPath = path.resolve(__dirname, '../database/memory.db');
+  if (!fs.existsSync(memoryPath)) return;
+
+  try {
+
+
+
+
+    const { saveAllGithubTables, flushDirtyTables } = await import('../database/githubDbSync.js');
+    await flushDirtyTables().catch(() => null);
+    await saveAllGithubTables().catch(() => null);
+  } catch (err) {
+    console.warn('[SyncManager] GitHub shutdown snapshot skipped:', err.message);
+  }
+
+
+}
+
+
+export async function createDatabaseZipFile() {
+  const zipPath = path.resolve(__dirname, '../../logs/backup_' + Date.now() + '.zip');
+  const memoryPath = path.resolve(__dirname, '../database/memory.db');
+
+  const files = [];
+  if (fs.existsSync(memoryPath)) files.push(memoryPath);
+
+  if (files.length === 0) {
+    throw new Error('No database files found to backup');
+  }
+
+
+  const zipArgs = ['-Command', `Compress-Archive -Path '${files.join("','")}' -DestinationPath '${zipPath}' -Force`];
+  await new Promise((resolve, reject) => {
+    execFile('powershell', zipArgs, { stdio: 'pipe', windowsHide: true, timeout: 60000 }, (err) => {
+      if (err) reject(err);
+      else resolve();
+    });
+  });
+
+  return zipPath;
+}
+
+export async function createDatabaseZip() {
+
+
+  const zipPath = await createDatabaseZipFile();
+  try {
+    return fs.readFileSync(zipPath);
+  } finally {
+    try { fs.unlinkSync(zipPath); } catch {}
+  }
+}
+
+
+
+
+let gitUpdateFailCount = 0;
+let gitUpdateCheckDisabled = false;
+let gitNoOriginWarned = false;
+
+async function checkForGitUpdates() {
+  if (gitUpdateCheckDisabled) return;
+  if (BOT_ROLE !== 'PRIMARY' || botState !== 'ACTIVE') return;
+
+  const gitDir = path.resolve(__dirname, '../../.git');
+  if (!fs.existsSync(gitDir)) return;
+
+  try {
+    const git = simpleGit(path.resolve(__dirname, '../..'));
+
+
+    const remotes = await git.getRemotes();
+    if (!remotes.some((r) => r.name === 'origin')) {
+      if (!gitNoOriginWarned) {
+        gitNoOriginWarned = true;
+        console.warn('[SyncManager] No origin remote in local repo — git auto-update check skipped.');
+      }
+      return;
+    }
+    await git.fetch('origin', 'main');
+
+    const localSha = (await git.revparse(['HEAD'])).trim();
+    const remoteSha = (await git.revparse(['origin/main'])).trim();
+
+    if (localSha !== remoteSha) {
+      console.log(`[SyncManager] New commit detected on remote: ${remoteSha.substring(0, 7)}. Pulling updates...`);
+
+      let pullSuccess = false;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await git.pull('origin', 'main', { '--rebase': null });
+          pullSuccess = true;
+          break;
+        } catch (pullErr) {
+          console.warn(`[SyncManager] Pull attempt ${attempt}/3 failed:`, pullErr.message);
+          if (attempt < 3) await new Promise(r => setTimeout(r, 2000));
+        }
+      }
+
+      if (!pullSuccess) {
+        console.error('[SyncManager] All pull attempts failed. Skipping update.');
+        return;
+      }
+
+      console.log('[SyncManager] Pull complete. Restarting bot to apply changes...');
+
+      if (syncChannel) {
+        await syncChannel.send(`🔄 **New updates pulled from GitHub.** Restarting bot to apply... (Commit: \`${remoteSha.substring(0, 7)}\`)`).catch(() => null);
+      }
+
+
+
+      globalThis.__setExitReason?.('git-update-restart');
+      process.exit(0);
+    }
+    gitUpdateFailCount = 0;
+  } catch (err) {
+    gitUpdateFailCount++;
+    if (gitUpdateFailCount >= 3) {
+      gitUpdateCheckDisabled = true;
+      console.warn('[SyncManager] Git update check disabled after 3 consecutive failures:', err.message);
+      return;
+    }
+    console.warn('[SyncManager] git update check failed:', err.message);
+  }
+}

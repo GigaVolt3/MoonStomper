@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>MoonStomper Chat (Beta)</title>
+<link rel="stylesheet" href="./shell.css?v=47" />
+<link rel="stylesheet" href="./chat.css?v=49" />
+<link rel="stylesheet" href="./voice.css?v=42" />
+<link rel="stylesheet" href="./notifications.css?v=42" />
+<link rel="stylesheet" href="./voiceOverlay.css?v=42" />
+</head>
+<body class="auth-pending">
+<header id="beta-topbar">
+  <div class="brand">
+    <span class="moon">🌙</span>
+    <span class="name">MoonStomper</span>
+    <span class="pill-beta">BETA</span>
+    <span id="site-badge" class="site-badge" title="Auto-detected primary host">…</span>
+  </div>
+
+  <div class="top-right">
+    <button id="notif-btn" class="notif-bell-btn" title="Notifications" aria-label="Notifications" hidden>
+      🔔
+      <span id="notif-badge" class="notif-badge-pill" hidden>0</span>
+    </button>
+    <div id="user-menu" class="user-menu" hidden>
+      <button id="user-btn" class="user-btn" aria-haspopup="true" aria-expanded="false">…</button>
+      <div id="user-drop" class="user-drop" hidden>
+        <div id="drop-name" class="drop-name"></div>
+        <button id="settings-btn">⚙ Settings</button>
+        <button id="logout-btn">Log out</button>
+      </div>
+    </div>
+    <nav id="view-switch" class="view-switch" role="tablist" aria-label="Switch between chat, voice and main website" hidden>
+      <button id="sw-chat" class="active" role="tab" aria-selected="true">💬 Chat</button>
+      <button id="sw-voice" role="tab" aria-selected="false">🔊 vc(beta)</button>
+      <button id="sw-main" role="tab" aria-selected="false">🌐 Main Website</button>
+    </nav>
+  </div>
+</header>
+
+
+<div id="settings-modal" class="modal-back" hidden>
+  <div class="modal-card" id="settings-modal-card" role="dialog" aria-label="Settings" style="max-width: 480px; max-height: 85vh; display: flex; flex-direction: column;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h2 style="margin:0;">⚙ Settings</h2>
+      <button id="set-close-top" style="background:transparent;border:0;color:var(--dim);font-size:18px;cursor:pointer;">&times;</button>
+    </div>
+
+    <div style="display:flex; gap:8px; border-bottom:1px solid var(--border); margin-bottom:14px; padding-bottom:8px;">
+      <button id="tab-btn-system" class="set-subtab active" style="background:transparent;border:0;color:var(--text);font-weight:700;padding:6px 12px;cursor:pointer;">App & System</button>
+      <button id="tab-btn-notifs" class="set-subtab" style="background:transparent;border:0;color:var(--dim);font-weight:600;padding:6px 12px;cursor:pointer;">Notifications & Overlay</button>
+      <button id="tab-btn-tr" class="set-subtab" style="background:transparent;border:0;color:var(--dim);font-weight:600;padding:6px 12px;cursor:pointer;">🌐 Translation</button>
+    </div>
+
+    <div style="overflow-y:auto; flex:1; padding-right:4px;">
+
+      <div id="settings-system-pane">
+        <div class="set-row"><span>App version</span><b id="set-version">…</b></div>
+        <div class="set-row" id="set-update-row" hidden>
+          <span>New version ready</span>
+          <button id="set-update-btn" class="primary" style="padding: 6px 14px; font-size: 13px; font-weight: bold; cursor: pointer;">Update Now</button>
+        </div>
+        <label class="set-row set-toggle"><span>Start with Windows</span>
+          <input type="checkbox" id="set-autostart" />
+        </label>
+        <p id="set-note" class="vc-note"></p>
+      </div>
+
+
+      <div id="settings-notifications-container" hidden></div>
+
+
+      <div id="settings-translation-container" hidden></div>
+    </div>
+
+    <button id="set-close" class="primary" style="margin-top:16px;">Done</button>
+  </div>
+</div>
+
+
+<div id="app-loader">
+  <div class="loader-moon">🌙</div>
+  <div class="loader-text">MoonStomper</div>
+  <div class="loader-bar"><div class="loader-bar-fill"></div></div>
+</div>
+
+
+<section id="login-gate" hidden>
+  <div class="gate-card">
+    <div class="gate-moon">🌙</div>
+    <h1>MoonStomper Chat</h1>
+    <p id="gate-desc">Sign in with Discord — you will be dropped right into chat.</p>
+    <button id="gate-browser" class="gate-browser">Login with Discord</button>
+    <p id="gate-status" class="gate-status" hidden></p>
+    <p class="gate-note">One login covers community chat, wiki and dashboard.</p>
+    <p id="gate-err" class="gate-err" hidden></p>
+  </div>
+</section>
+
+<main id="views" hidden>
+
+  <section id="view-chat" class="view active">
+    <nav id="servers" aria-label="Servers"><ul id="server-list"></ul></nav>
+    <aside id="channels">
+      <div class="ch-head">CHANNELS</div>
+      <ul id="channel-list"></ul>
+    </aside>
+    <div id="chan-backdrop" aria-hidden="true"></div>
+    <section id="chat-pane">
+      <div id="chat-head"><button id="chat-back-btn" type="button" aria-label="Open channel list" aria-expanded="false" aria-controls="channels">☰</button><span id="chat-title"># general</span><span id="chat-topic"></span><button id="chat-notif-btn" title="Notification level for this channel" style="margin-left:auto;align-self:center;background:#21262d;border:1px solid var(--border);color:var(--text);border-radius:6px;padding:2px 8px;font-size:14px;cursor:pointer;line-height:1.4;">🔔</button></div>
+      <div id="chat-tools">
+        <button id="btn-more" hidden>↑ Load older</button>
+        <input id="chat-search" type="search" placeholder="Search this channel…" autocomplete="off" />
+      </div>
+      <div id="messages" aria-live="polite"></div>
+      <div id="reply-bar" hidden><span></span><button id="reply-cancel" title="Cancel reply">✕</button></div>
+      <div id="mention-autocomplete" hidden></div>
+      <form id="send-form">
+        <textarea id="send-input" rows="1" placeholder="Message #general…" autocomplete="off" maxlength="2000" aria-label="Message"></textarea>
+        <button type="submit" aria-label="Send message">➤</button>
+      </form>
+      <div id="chat-err" class="hidden"></div>
+    </section>
+  </section>
+
+
+  <section id="view-voice" class="view">
+    <div class="vc-wrap">
+      <div class="vc-card">
+        <h3>🔊 <span id="vc-room-label">vc(beta)</span> — voice (P2P)</h3>
+        <div class="vc-row" style="margin-bottom:10px">
+          <label for="vc-room" class="vc-form-label" style="margin:0 8px 0 0">Voice channel</label>
+          <select id="vc-room" class="vc-custom-select" style="max-width:260px">
+            <option value="vc-beta">vc(beta) lobby</option>
+          </select>
+        </div>
+        <div class="vc-row">
+          <button id="vc-join" class="primary">Join Voice</button>
+          <button id="vc-leave" disabled>Leave</button>
+          <button id="vc-mute" aria-pressed="false">Mute</button>
+          <button id="vc-deafen" aria-pressed="false">Deafen</button>
+        </div>
+        <p id="vc-status">Not in voice.</p>
+        <div id="vc-mic-hint" class="vc-hint" hidden>
+          <b>Microphone is blocked.</b>
+          <span>One click enables it in-app, then Join again:</span>
+          <button id="vc-mic-enable">Enable microphone</button>
+          <button id="vc-mic-fix">Open mic settings</button>
+        </div>
+      </div>
+
+      <div class="vc-card vc-audio-card" id="vc-audio-card">
+        <div class="vc-card-header">
+          <div class="vc-card-title-row">
+            <span class="vc-card-icon">🎙️</span>
+            <div>
+              <h3 class="vc-card-title">Voice & Audio Settings</h3>
+              <p class="vc-card-desc">Configure your input/output devices, volume levels, and audio testing.</p>
+            </div>
+          </div>
+          <button id="vc-refresh-devices-btn" class="vc-icon-btn" title="Refresh hardware devices" type="button">🔄 Refresh</button>
+        </div>
+
+        <div class="vc-audio-grid">
+
+          <div class="vc-audio-col">
+            <div class="vc-form-group">
+              <label for="vc-input-device" class="vc-form-label">
+                <span>INPUT DEVICE</span>
+                <span id="vc-input-status-badge" class="vc-badge">Detecting…</span>
+              </label>
+              <div class="vc-select-wrapper">
+                <select id="vc-input-device" class="vc-custom-select" aria-label="Microphone input device"></select>
+                <span class="vc-select-arrow">▼</span>
+              </div>
+            </div>
+
+            <div class="vc-form-group">
+              <div class="vc-slider-header">
+                <label for="vc-input-volume" class="vc-form-label">INPUT VOLUME</label>
+                <span id="vc-input-volume-val" class="vc-val-badge">100%</span>
+              </div>
+              <input type="range" id="vc-input-volume" class="vc-range" min="0" max="100" value="100" />
+            </div>
+
+
+            <div class="vc-test-box">
+              <div class="vc-test-header">
+                <div>
+                  <div class="vc-test-title">MIC TEST</div>
+                  <div class="vc-test-desc">Having mic issues? Test your voice here.</div>
+                </div>
+                <button id="vc-test-mic-btn" class="vc-btn-primary" type="button">Let's Check</button>
+              </div>
+              <div class="vc-meter-wrapper">
+                <div class="vc-meter-track">
+                  <div id="vc-meter-fill" class="vc-meter-fill"></div>
+                </div>
+                <span id="vc-meter-db" class="vc-meter-db">-∞ dB</span>
+              </div>
+            </div>
+          </div>
+
+
+          <div class="vc-audio-col">
+            <div class="vc-form-group">
+              <label for="vc-output-device" class="vc-form-label">
+                <span>OUTPUT DEVICE</span>
+                <span id="vc-output-status-badge" class="vc-badge">Ready</span>
+              </label>
+              <div class="vc-select-wrapper">
+                <select id="vc-output-device" class="vc-custom-select" aria-label="Audio output device"></select>
+                <span class="vc-select-arrow">▼</span>
+              </div>
+            </div>
+
+            <div class="vc-form-group">
+              <div class="vc-slider-header">
+                <label for="vc-output-volume" class="vc-form-label">OUTPUT VOLUME</label>
+                <span id="vc-output-volume-val" class="vc-val-badge">100%</span>
+              </div>
+              <input type="range" id="vc-output-volume" class="vc-range" min="0" max="100" value="100" />
+            </div>
+
+
+            <div class="vc-test-box">
+              <div class="vc-test-header">
+                <div>
+                  <div class="vc-test-title">OUTPUT TEST</div>
+                  <div class="vc-test-desc">Check if your speakers or headphones can be heard.</div>
+                </div>
+                <button id="vc-test-speaker-btn" class="vc-btn-secondary" type="button">🔊 Test Speaker</button>
+              </div>
+              <div class="vc-output-note-wrapper">
+                <span id="vc-output-support-note" class="vc-support-note"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="vc-card" id="vc-discord-card">
+        <h3>🤖 Discord Voice Bridge</h3>
+        <p class="vc-note" style="margin-bottom:8px;">Connect MoonStomper bot to a Discord voice channel directly from here without commands.</p>
+        <div class="vc-row" style="flex-wrap:wrap; gap:8px; align-items:center;">
+          <select id="vc-discord-server" aria-label="Select Server" style="flex:1; min-width:130px; background:#0b0e13; border:1px solid #30363d; color:#e6edf3; padding:6px 10px; border-radius:6px; font-size:13px;"></select>
+          <select id="vc-discord-channel" aria-label="Select Voice Channel" style="flex:1; min-width:130px; background:#0b0e13; border:1px solid #30363d; color:#e6edf3; padding:6px 10px; border-radius:6px; font-size:13px;"></select>
+          <button id="vc-discord-connect" class="primary" style="padding:6px 14px; font-size:13px; font-weight:600; cursor:pointer;">Connect Bot</button>
+          <button id="vc-discord-disconnect" disabled style="padding:6px 14px; font-size:13px; cursor:pointer;">Disconnect Bot</button>
+        </div>
+        <p id="vc-discord-status" class="vc-note" style="margin-top:8px;">Bot status: checking…</p>
+      </div>
+      <div class="vc-card">
+        <h3>Peers</h3>
+        <ul id="vc-peers"></ul>
+      </div>
+      <div class="vc-card" data-dev hidden>
+        <h3>Forward test (received track → 3rd peer)</h3>
+        <div class="vc-row">
+          <select id="vc-fwd-from" aria-label="Forward source"></select>
+          <span>→</span>
+          <select id="vc-fwd-to" aria-label="Forward target"></select>
+          <button id="vc-fwd-start">Forward</button>
+          <button id="vc-fwd-stop">Stop</button>
+        </div>
+        <p class="vc-note">Phase 0 exit: A→B→C chain audible. Watch RTT / jitter / loss below while forwarding.</p>
+      </div>
+      <div class="vc-card">
+        <h3>Metrics (per direct peer)</h3>
+        <table id="vc-metrics"><thead><tr><th>peer</th><th>RTT</th><th>jitter</th><th>lost</th><th>up kbps</th><th>down kbps</th></tr></thead><tbody><tr><td colspan="6">join first</td></tr></tbody></table>
+      </div>
+      <div class="vc-card">
+        <h3>Log</h3>
+        <div id="vc-log"></div>
+        <p class="vc-note">P2P-only. Signaling pins to one host during call. Cap 8 peers in Phase 0.</p>
+      </div>
+    </div>
+  </section>
+
+
+  <section id="view-main" class="view">
+    <iframe id="main-frame" title="MoonStomper main website" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+  </section>
+</main>
+
+
+
+<script type="module" src="./shell.js?v=49"></script>
+</body>
+</html>

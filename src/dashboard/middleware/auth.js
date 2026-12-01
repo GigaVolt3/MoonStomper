@@ -1,0 +1,363 @@
+import jwt from 'jsonwebtoken';
+
+export function createAuthMiddleware(deps) {
+  const { JWT_SECRET, memoryDb, discordAuthCache, getClientInstance } = deps;
+
+
+
+  const OWNER_ID = deps.OWNER_ID || '';
+
+
+  const { memoryGet } = deps.tursoHelpers || {};
+
+
+
+
+
+
+  const DISCORD_AUTH_CACHE_TTL_MS = 60 * 1000;
+
+
+
+
+
+
+
+
+
+  const ALLOW_UNVERIFIED_ADMIN = String(process.env.DISCORD_ADMIN_AUTH || '')
+    .trim()
+    .toLowerCase() === 'allow-unverified';
+
+  if (ALLOW_UNVERIFIED_ADMIN) {
+    console.warn(
+      '[Auth] SECURITY WARNING: DISCORD_ADMIN_AUTH=allow-unverified is set. ' +
+      'Privileged server_admin routes will be granted WITHOUT a live Discord ' +
+      'membership/permission check. Users removed from a guild keep access ' +
+      'until their JWT expires. Unset this unless this is a deliberate ' +
+      'standalone-web deployment with no Discord client.'
+    );
+  }
+
+
+  function isFreshVerification(entry) {
+    return Boolean(entry) && typeof entry === 'object'
+      && Number.isFinite(entry.verifiedAt)
+      && (Date.now() - entry.verifiedAt) < DISCORD_AUTH_CACHE_TTL_MS;
+  }
+
+
+  function rememberVerification(cacheKey) {
+    discordAuthCache.set(cacheKey, { verifiedAt: Date.now() });
+  }
+
+
+
+
+
+  function allowUnverified(context) {
+    if (!ALLOW_UNVERIFIED_ADMIN) return false;
+    console.warn(
+      `[Auth] SECURITY WARNING: granting ${context} without a live Discord ` +
+      'verification because DISCORD_ADMIN_AUTH=allow-unverified is set.'
+    );
+    return true;
+  }
+
+
+  function replyUnverifiable(res) {
+    return res.status(503).json({ error: 'Could not verify Discord permissions. Please try again.' });
+  }
+
+
+
+
+
+
+
+  async function fetchMember(guild, userId) {
+    try {
+      return { member: await guild.members.fetch(userId), definitive: true };
+    } catch (e) {
+      const code = e && e.code;
+      if (code === 10007 || code === 10013) return { member: null, definitive: true };
+      return { member: null, definitive: false, error: e };
+    }
+  }
+
+
+
+
+
+
+
+
+
+
+
+
+
+  async function verifyServerAdminLive(decoded, context) {
+    const managedGuilds = decoded.managedGuilds || [];
+
+
+
+    for (const guildId of managedGuilds) {
+      if (isFreshVerification(discordAuthCache.get(`${decoded.userId}_${guildId}`))) return 'ok';
+    }
+
+
+
+
+    const clientInstance = getClientInstance();
+    if (!clientInstance || clientInstance.isDummy) {
+      if (allowUnverified(context)) return 'ok';
+      return 'unverifiable';
+    }
+
+    for (const guildId of managedGuilds) {
+      const guild = clientInstance.guilds?.cache?.get(guildId);
+      if (!guild) continue;
+      const result = await fetchMember(guild, decoded.userId);
+      if (!result.definitive) {
+
+
+
+        console.warn('[Auth Check] Failed to verify Discord administrator status.', result.error?.message);
+        return 'unverifiable';
+      }
+      if (result.member && result.member.permissions.has('Administrator')) {
+        rememberVerification(`${decoded.userId}_${guildId}`);
+        return 'ok';
+      }
+    }
+
+    return 'denied';
+  }
+
+
+
+  function getToken(req) {
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      return authHeader.slice(7).trim();
+    }
+    return req.cookies ? req.cookies.jwt_token : null;
+  }
+
+
+
+
+
+
+
+
+
+
+
+  function verifyToken(token) {
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    if (decoded.role === 'owner' && OWNER_ID && String(decoded.userId) !== String(OWNER_ID)) {
+      const err = new Error('Owner role is not valid for this user');
+      err.code = 'INVALID_OWNER_CLAIM';
+      throw err;
+    }
+    return decoded;
+  }
+
+
+  function requireAuth(req, res, next) {
+    const token = getToken(req);
+    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    try {
+      req.user = verifyToken(token);
+      next();
+    } catch (e) {
+      res.clearCookie('jwt_token');
+      return res.status(401).json({ error: 'Invalid or expired session.' });
+    }
+  }
+
+
+  function optionalAuth(req, res, next) {
+    const token = getToken(req);
+    if (token) {
+      try {
+        req.user = verifyToken(token);
+      } catch {}
+    }
+    next();
+  }
+
+
+  async function requireServerAdmin(req, res, next) {
+    const token = getToken(req);
+    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    try {
+      const decoded = verifyToken(token);
+      if (decoded.role !== 'server_admin' && decoded.role !== 'owner') {
+        return res.status(403).json({ error: 'Forbidden. Server Admin or Owner access required.' });
+      }
+      req.user = decoded;
+
+
+
+
+
+
+      if (decoded.role === 'owner') return next();
+
+
+      if (process.env.DEV_MODE === 'true') return next();
+
+      const verdict = await verifyServerAdminLive(decoded, 'server_admin access');
+      if (verdict === 'unverifiable') return replyUnverifiable(res);
+      if (verdict === 'denied') {
+        return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on any server.' });
+      }
+
+      return next();
+    } catch (e) {
+      res.clearCookie('jwt_token');
+      return res.status(401).json({ error: 'Invalid or expired session.' });
+    }
+  }
+
+
+  function requireOwner(req, res, next) {
+    const token = getToken(req);
+    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    try {
+      const decoded = verifyToken(token);
+      if (decoded.role !== 'owner') {
+        return res.status(403).json({ error: 'Forbidden. Bot Owner access required.' });
+      }
+      req.user = decoded;
+      next();
+    } catch (e) {
+      res.clearCookie('jwt_token');
+      return res.status(401).json({ error: 'Invalid or expired session.' });
+    }
+  }
+
+
+  async function requireGuildAccess(req, res, next) {
+    const token = getToken(req);
+    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    try {
+      const decoded = verifyToken(token);
+      req.user = decoded;
+
+      // Owner: global superadmin, claim bound to BOT_OWNER_ID in verifyToken().
+
+
+      if (decoded.role === 'owner') return next();
+
+      const { guildId } = req.params;
+      if (decoded.role !== 'server_admin') {
+        return res.status(403).json({ error: 'Forbidden. Server Admin or Owner access required.' });
+      }
+
+      const managedGuilds = decoded.managedGuilds || [];
+      if (!managedGuilds.includes(guildId)) {
+        return res.status(403).json({ error: 'Forbidden. You do not manage this server.' });
+      }
+
+
+      if (process.env.DEV_MODE === 'true') return next();
+
+      const cacheKey = `${decoded.userId}_${guildId}`;
+      if (isFreshVerification(discordAuthCache.get(cacheKey))) return next();
+
+
+
+
+      const clientInstance = getClientInstance();
+      if (!clientInstance || clientInstance.isDummy) {
+        if (allowUnverified(`access to guild ${guildId}`)) return next();
+        return replyUnverifiable(res);
+      }
+
+      const guild = clientInstance.guilds?.cache?.get(guildId);
+      if (!guild) {
+        return res.status(403).json({ error: 'Forbidden. Bot is not in this server.' });
+      }
+
+      const result = await fetchMember(guild, decoded.userId);
+      if (!result.definitive) {
+
+
+
+
+
+        console.warn('[Auth Check] Failed to verify Discord administrator status.', result.error?.message);
+        return replyUnverifiable(res);
+      }
+      if (!result.member || !result.member.permissions.has('Administrator')) {
+        return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on this server.' });
+      }
+
+      rememberVerification(cacheKey);
+      return next();
+    } catch (e) {
+      res.clearCookie('jwt_token');
+      return res.status(401).json({ error: 'Invalid or expired session.' });
+    }
+  }
+
+  const WIKI_ROLES = ['viewer', 'contributor', 'trusted_editor', 'moderator', 'admin'];
+
+  function requireWikiRole(minRole) {
+    return async (req, res, next) => {
+      const token = getToken(req);
+      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      try {
+        const decoded = verifyToken(token);
+        req.user = decoded;
+
+
+
+
+
+
+
+
+
+
+        if (decoded.role === 'owner') return next();
+
+        if (decoded.role === 'server_admin') {
+          if (process.env.DEV_MODE === 'true') return next();
+          const verdict = await verifyServerAdminLive(decoded, 'wiki admin access');
+          if (verdict === 'unverifiable') return replyUnverifiable(res);
+          if (verdict === 'denied') {
+            return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on any server.' });
+          }
+          return next();
+        }
+
+
+
+
+        const customRole = memoryGet
+          ? await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY granted_at DESC LIMIT 1', [decoded.userId])
+          : memoryDb.prepare(
+            'SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY granted_at DESC LIMIT 1'
+          ).get(decoded.userId);
+
+        const ROLE_HIERARCHY = { viewer: 0, contributor: 1, trusted_editor: 2, moderator: 3, admin: 4 };
+        const userWikiRole = customRole?.wiki_role || 'contributor';
+        const userLevel = ROLE_HIERARCHY[userWikiRole] ?? 0;
+        const requiredLevel = ROLE_HIERARCHY[minRole] ?? 0;
+
+        if (userLevel >= requiredLevel) return next();
+        return res.status(403).json({ error: `Forbidden. Requires wiki role: ${minRole}` });
+      } catch (e) {
+        res.clearCookie('jwt_token');
+        return res.status(401).json({ error: 'Invalid or expired session.' });
+      }
+    };
+  }
+
+  return { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, requireWikiRole, WIKI_ROLES };
+}

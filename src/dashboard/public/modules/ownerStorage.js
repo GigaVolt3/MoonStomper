@@ -1,0 +1,546 @@
+import { State, $, el, fmt, ago, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, initIcons } from '../core.js';
+import { escHtml } from '../app.js';
+
+let currentFolder = '';
+let currentSearch = '';
+let currentPage = 0;
+let currentSortBy = 'created_at';
+let currentSortOrder = 'desc';
+let currentViewMode = 'grid';
+let selectedFileIds = new Set();
+
+export async function renderOwnerStorage() {
+  setLoading();
+
+  const overview = await api('/api/owner/storage/overview');
+  if (!overview) {
+    $('page-content').innerHTML = `
+      <div class="card">
+        <p class="text-secondary">⚠️ Failed to load storage overview. Check server logs and credentials.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const quota = overview.quota || {
+    usedBytes: 0,
+    maxBytes: 8000000000,
+    availableBytes: 8000000000,
+    percentUsed: 0,
+    tier: 'NORMAL'
+  };
+
+  const tierColors = {
+    NORMAL: 'var(--success, #10B981)',
+    WARNING_70: 'var(--warning, #F59E0B)',
+    CRITICAL_85: '#F97316',
+    EMERGENCY_95: 'var(--danger, #EF4444)',
+    EXHAUSTED_100: '#991B1B'
+  };
+  const barColor = tierColors[quota.tier] || '#10B981';
+
+  $('page-content').innerHTML = `
+    <div class="page-header mb-4">
+      <div>
+        <div class="page-header-title">🗄️ Storage & Media Management</div>
+        <p class="page-header-sub">Persistent binary storage powered by GitHub Releases. All media is retained permanently and streamed through Cloudflare Worker.</p>
+      </div>
+      <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <button id="btn-reconcile-storage" class="btn btn-secondary">
+          <i data-lucide="refresh-cw"></i> Reconcile with GitHub
+        </button>
+        <button id="btn-refresh-storage" class="btn btn-primary">
+          <i data-lucide="rotate-cw"></i> Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- 8 GB Global Quota Meter -->
+    <div class="card mb-4" style="border-left: 4px solid ${barColor};">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.75rem;">
+        <div>
+          <div style="font-weight: 600; font-size: 1.1rem; display: flex; align-items: center; gap: 0.5rem;">
+            Global Storage Quota (8 GB Cap)
+            ${badge(escHtml(quota.tier), quota.tier === 'NORMAL' ? 'green' : quota.tier.includes('WARNING') ? 'yellow' : 'red')}
+          </div>
+          <div class="text-secondary" style="font-size: 0.85rem; margin-top: 0.25rem;">
+            Used: <strong>${fmtBytes(quota.usedBytes)}</strong> / 8.00 GB (${quota.percentUsed}% consumed) &middot; Available: <strong>${fmtBytes(quota.availableBytes)}</strong>
+          </div>
+        </div>
+        <div style="text-align: right;">
+          <div style="font-size: 1.25rem; font-weight: 700; color: ${barColor};">${quota.percentUsed}%</div>
+          <div class="text-secondary" style="font-size: 0.75rem;">${fmt(overview.totalFiles || 0)} files stored</div>
+        </div>
+      </div>
+      <div style="height: 12px; background: rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden;">
+        <div style="width: ${Math.min(100, quota.percentUsed)}%; height: 100%; background: ${barColor}; transition: width 0.3s ease;"></div>
+      </div>
+    </div>
+
+    <!-- Storage Provider Inventory Breakdown -->
+    <div class="grid-4 mb-4">
+      <div class="stat-card">
+        <div class="stat-label">GitHub Media Store</div>
+        <div class="stat-value">${fmtBytes(overview.providers?.githubMedia?.usedBytes || 0)}</div>
+        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
+          ${escHtml(overview.providers?.githubMedia?.repository || 'GigaVolt3/MoonStomper-Media')}
+        </div>
+        <i data-lucide="hard-drive" class="stat-bg-icon"></i>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-label">App Installer Releases</div>
+        <div class="stat-value">${fmtBytes(overview.providers?.installerReleases?.estimatedBytes || 0)}</div>
+        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
+          ${escHtml(overview.providers?.installerReleases?.repository || 'GigaVolt3/MoonStomper')} (${overview.providers?.installerReleases?.retainedReleases || 2} retained)
+        </div>
+        <i data-lucide="package" class="stat-bg-icon"></i>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Database Repository</div>
+        <div class="stat-value">${fmtBytes(overview.providers?.databaseRepository?.estimatedBytes || 0)}</div>
+        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
+          ${escHtml(overview.providers?.databaseRepository?.repository || 'sujoykar0308-sys/MoonStomper-Database')}
+        </div>
+        <i data-lucide="database" class="stat-bg-icon"></i>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Local Server Cache</div>
+        <div class="stat-value">${fmtBytes(overview.providers?.localServerStorage?.tempBytes || 0)}</div>
+        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
+          Ephemeral Render temp
+        </div>
+        <i data-lucide="server" class="stat-bg-icon"></i>
+      </div>
+    </div>
+
+    <!-- Filter & Folder Toolbar -->
+    <div class="card mb-3">
+      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; align-items: center;" id="storage-folder-chips">
+        <!-- populated dynamically -->
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between;">
+        <div style="display: flex; gap: 0.5rem; flex: 1; max-width: 400px;">
+          <input type="text" id="storage-search-input" class="form-input" placeholder="Search filenames..." value="${escHtml(currentSearch)}" />
+        </div>
+        <div style="display: flex; gap: 0.5rem; align-items: center;">
+          <select id="storage-sort-select" class="form-select" style="padding: 0.4rem 0.6rem;">
+            <option value="created_at_desc" ${currentSortBy === 'created_at' && currentSortOrder === 'desc' ? 'selected' : ''}>Newest First</option>
+            <option value="created_at_asc" ${currentSortBy === 'created_at' && currentSortOrder === 'asc' ? 'selected' : ''}>Oldest First</option>
+            <option value="file_size_desc" ${currentSortBy === 'file_size' && currentSortOrder === 'desc' ? 'selected' : ''}>Largest Size</option>
+            <option value="file_size_asc" ${currentSortBy === 'file_size' && currentSortOrder === 'asc' ? 'selected' : ''}>Smallest Size</option>
+            <option value="original_filename_asc" ${currentSortBy === 'original_filename' && currentSortOrder === 'asc' ? 'selected' : ''}>Name A-Z</option>
+          </select>
+          <button id="btn-toggle-view" class="btn btn-secondary" title="Toggle Grid/List View">
+            <i data-lucide="${currentViewMode === 'grid' ? 'list' : 'grid'}"></i>
+          </button>
+          <button id="btn-bulk-delete" class="btn btn-danger" style="display: none;">
+            <i data-lucide="trash-2"></i> Delete Selected (<span id="bulk-selected-count">0</span>)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- File Inventory Container -->
+    <div id="storage-files-container">
+      <div style="text-align: center; padding: 2rem;" class="text-secondary">Loading media files...</div>
+    </div>
+
+    <!-- Pagination -->
+    <div id="storage-pagination" style="display: flex; justify-content: center; gap: 0.5rem; margin-top: 1.5rem;"></div>
+  `;
+
+  initIcons?.();
+  renderFolderChips(overview.folders || []);
+  bindEvents();
+  await loadFiles();
+}
+
+function renderFolderChips(folders) {
+  const container = $('storage-folder-chips');
+  if (!container) return;
+
+  const defaultFolders = [
+    { name: '', label: 'All Files' },
+    { name: 'Images/Guild Images', label: 'Guild Images' },
+    { name: 'Images/Wiki Images', label: 'Wiki Images' },
+    { name: 'Images/User Uploads', label: 'User Uploads' },
+    { name: 'Videos/Shared Videos', label: 'Shared Videos' },
+    { name: 'Videos/User Videos', label: 'User Videos' },
+    { name: 'Audio', label: 'Audio' },
+    { name: 'Other', label: 'Other' },
+  ];
+
+  container.innerHTML = defaultFolders.map(f => {
+    const isSelected = currentFolder === f.name;
+    return `
+      <button class="btn btn-sm ${isSelected ? 'btn-primary' : 'btn-secondary'}" data-folder="${escHtml(f.name)}">
+        ${escHtml(f.label)}
+      </button>
+    `;
+  }).join('');
+
+  container.querySelectorAll('button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentFolder = btn.dataset.folder;
+      currentPage = 0;
+      selectedFileIds.clear();
+      renderFolderChips(folders);
+      loadFiles();
+    });
+  });
+}
+
+function bindEvents() {
+  const searchInput = $('storage-search-input');
+  if (searchInput) {
+    let debounce;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        currentSearch = searchInput.value.trim();
+        currentPage = 0;
+        selectedFileIds.clear();
+        loadFiles();
+      }, 300);
+    });
+  }
+
+  const sortSelect = $('storage-sort-select');
+  if (sortSelect) {
+    sortSelect.addEventListener('change', () => {
+      const [field, order] = sortSelect.value.split('_');
+      currentSortBy = field === 'file' ? 'file_size' : field === 'original' ? 'original_filename' : 'created_at';
+      currentSortOrder = order || 'desc';
+      currentPage = 0;
+      loadFiles();
+    });
+  }
+
+  const toggleViewBtn = $('btn-toggle-view');
+  if (toggleViewBtn) {
+    toggleViewBtn.addEventListener('click', () => {
+      currentViewMode = currentViewMode === 'grid' ? 'list' : 'grid';
+      renderOwnerStorage();
+    });
+  }
+
+  const refreshBtn = $('btn-refresh-storage');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => {
+      renderOwnerStorage();
+    });
+  }
+
+  const reconcileBtn = $('btn-reconcile-storage');
+  if (reconcileBtn) {
+    reconcileBtn.addEventListener('click', async () => {
+      if (!(await showConfirmDialog('Reconcile storage with GitHub? This will verify all release assets against local metadata and remove orphaned database entries.'))) return;
+      reconcileBtn.disabled = true;
+      reconcileBtn.innerHTML = '<i data-lucide="loader" class="spin"></i> Reconciling...';
+      try {
+        const res = await api('/api/owner/storage/reconcile', { method: 'POST' });
+        if (res && res.success) {
+          toast(`Reconciliation complete! Scanned ${res.scannedAssets} assets, verified ${fmtBytes(res.syncedTotalBytes)} storage.`, 'success');
+        } else {
+          toast(res?.error || 'Reconciliation failed', 'error');
+        }
+      } catch (err) {
+        toast('Failed to reconcile storage', 'error');
+      }
+      renderOwnerStorage();
+    });
+  }
+
+  const bulkDeleteBtn = $('btn-bulk-delete');
+  if (bulkDeleteBtn) {
+    bulkDeleteBtn.addEventListener('click', async () => {
+      const ids = Array.from(selectedFileIds);
+      if (ids.length === 0) return;
+      if (!(await showConfirmDialog(`Permanently delete ${ids.length} selected media assets from GitHub? This action cannot be undone.`))) return;
+
+      try {
+        const res = await api('/api/owner/storage/bulk-delete', {
+          method: 'POST',
+          body: JSON.stringify({ assetIds: ids })
+        });
+        if (res && res.success) {
+          toast(`Deleted ${res.deletedCount} assets and reclaimed ${fmtBytes(res.reclaimedBytes || 0)}!`, 'success');
+          selectedFileIds.clear();
+          renderOwnerStorage();
+        } else {
+          toast(res?.error || 'Bulk delete failed', 'error');
+        }
+      } catch {
+        toast('Error deleting assets', 'error');
+      }
+    });
+  }
+}
+
+async function loadFiles() {
+  const container = $('storage-files-container');
+  if (!container) return;
+
+  const params = new URLSearchParams({
+    page: String(currentPage),
+    limit: '20',
+    sortBy: currentSortBy,
+    sortOrder: currentSortOrder
+  });
+  if (currentFolder) params.set('folder', currentFolder);
+  if (currentSearch) params.set('search', currentSearch);
+
+  const res = await api(`/api/owner/storage/files?${params.toString()}`);
+  if (!res || !Array.isArray(res.items)) {
+    container.innerHTML = `<div class="card text-secondary" style="text-align: center; padding: 2rem;">No media files found.</div>`;
+    return;
+  }
+
+  const files = res.items;
+  const total = res.total || 0;
+  const totalPages = Math.ceil(total / 20);
+
+  updateBulkButton();
+
+  if (files.length === 0) {
+    container.innerHTML = `
+      <div class="card" style="text-align: center; padding: 3rem;">
+        <i data-lucide="file-question" style="width: 48px; height: 48px; stroke: var(--text-muted); margin-bottom: 1rem;"></i>
+        <div style="font-weight: 600; font-size: 1.1rem;">No media assets found</div>
+        <div class="text-secondary" style="font-size: 0.9rem; margin-top: 0.25rem;">Try adjusting your folder filter or search term.</div>
+      </div>
+    `;
+    initIcons?.();
+    renderPagination(totalPages);
+    return;
+  }
+
+  if (currentViewMode === 'grid') {
+    container.innerHTML = `
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem;">
+        ${files.map(f => renderFileGridCard(f)).join('')}
+      </div>
+    `;
+  } else {
+    container.innerHTML = `
+      <div class="card" style="padding: 0; overflow-x: auto;">
+        <table class="data-table" style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr style="border-bottom: 1px solid rgba(255,255,255,0.08); text-align: left;">
+              <th style="padding: 0.75rem 1rem; width: 40px;">
+                <input type="checkbox" id="storage-select-all" />
+              </th>
+              <th style="padding: 0.75rem 1rem;">Name</th>
+              <th style="padding: 0.75rem 1rem;">Folder</th>
+              <th style="padding: 0.75rem 1rem;">Size</th>
+              <th style="padding: 0.75rem 1rem;">Uploaded</th>
+              <th style="padding: 0.75rem 1rem; text-align: right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${files.map(f => renderFileListRow(f)).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    const selectAll = $('storage-select-all');
+    if (selectAll) {
+      selectAll.addEventListener('change', () => {
+        files.forEach(f => {
+          if (selectAll.checked) selectedFileIds.add(f.id);
+          else selectedFileIds.delete(f.id);
+        });
+        loadFiles();
+      });
+    }
+  }
+
+
+  files.forEach(f => {
+    const checkEl = $(`check-file-${f.id}`);
+    if (checkEl) {
+      checkEl.addEventListener('change', () => {
+        if (checkEl.checked) selectedFileIds.add(f.id);
+        else selectedFileIds.delete(f.id);
+        updateBulkButton();
+      });
+    }
+
+    const delBtn = $(`btn-delete-file-${f.id}`);
+    if (delBtn) {
+      delBtn.addEventListener('click', async () => {
+        if (!(await showConfirmDialog(`Permanently delete "${f.original_filename}" from GitHub Media repository?`))) return;
+        try {
+          const dRes = await api(`/api/owner/storage/files/${f.id}`, { method: 'DELETE' });
+          if (dRes && dRes.success) {
+            toast('Asset deleted and quota reclaimed', 'success');
+            selectedFileIds.delete(f.id);
+            renderOwnerStorage();
+          } else {
+            toast(dRes?.error || 'Failed to delete asset', 'error');
+          }
+        } catch {
+          toast('Error deleting asset', 'error');
+        }
+      });
+    }
+
+    const copyBtn = $(`btn-copy-url-${f.id}`);
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard.writeText(f.serving_url || f.url || window.location.origin + '/v1/media/' + f.id);
+        toast('Gateway media URL copied to clipboard!', 'info');
+      });
+    }
+  });
+
+  initIcons?.();
+  renderPagination(totalPages);
+}
+
+function renderFileGridCard(f) {
+  const isSelected = selectedFileIds.has(f.id);
+  const isImage = f.mime_type && f.mime_type.startsWith('image/');
+  const isVideo = f.mime_type && f.mime_type.startsWith('video/');
+  const mediaUrl = f.serving_url || f.url || `/v1/media/${f.id}`;
+
+  return `
+    <div class="card" style="padding: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid ${isSelected ? 'var(--primary, #6366F1)' : 'rgba(255,255,255,0.08)'};">
+      <div style="position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2;">
+        <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} />
+      </div>
+
+      <div style="height: 120px; border-radius: 6px; overflow: hidden; background: rgba(0,0,0,0.25); display: flex; align-items: center; justify-content: center; margin-bottom: 0.5rem;">
+        ${isImage ? `
+          <img src="${escHtml(mediaUrl)}" alt="${escHtml(f.original_filename)}" style="max-height: 100%; max-width: 100%; object-fit: contain;" loading="lazy" />
+        ` : isVideo ? `
+          <i data-lucide="video" style="width: 40px; height: 40px; stroke: var(--text-muted);"></i>
+        ` : `
+          <i data-lucide="file" style="width: 40px; height: 40px; stroke: var(--text-muted);"></i>
+        `}
+      </div>
+
+      <div>
+        <div style="font-weight: 600; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escHtml(f.original_filename)}">
+          ${escHtml(f.original_filename)}
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.35rem; font-size: 0.75rem;" class="text-secondary">
+          <span>${fmtBytes(f.file_size)}</span>
+          <span>${ago(f.created_at)}</span>
+        </div>
+        <div style="margin-top: 0.25rem;">
+          ${badge(escHtml(f.logical_folder || 'Other'), 'blue')}
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.25rem; margin-top: 0.75rem; border-top: 1px solid rgba(255,255,255,0.06); padding-top: 0.5rem;">
+        <button id="btn-copy-url-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="Copy Gateway URL">
+          <i data-lucide="copy"></i>
+        </button>
+        <a href="${escHtml(mediaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open Media">
+          <i data-lucide="external-link"></i>
+        </a>
+        <button id="btn-delete-file-${escHtml(f.id)}" class="btn btn-sm btn-danger" title="Delete from GitHub">
+          <i data-lucide="trash-2"></i>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function renderFileListRow(f) {
+  const isSelected = selectedFileIds.has(f.id);
+  const mediaUrl = f.serving_url || f.url || `/v1/media/${f.id}`;
+
+  return `
+    <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+      <td style="padding: 0.75rem 1rem;">
+        <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} />
+      </td>
+      <td style="padding: 0.75rem 1rem;">
+        <div style="font-weight: 600; font-size: 0.9rem;">${escHtml(f.original_filename)}</div>
+        <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(f.mime_type)} &middot; Release ${escHtml(f.release_tag || 'media-v1')}</div>
+      </td>
+      <td style="padding: 0.75rem 1rem;">
+        ${badge(escHtml(f.logical_folder || 'Other'), 'blue')}
+      </td>
+      <td style="padding: 0.75rem 1rem; font-size: 0.85rem;">
+        ${fmtBytes(f.file_size)}
+      </td>
+      <td style="padding: 0.75rem 1rem; font-size: 0.85rem;" class="text-secondary">
+        ${ago(f.created_at)}
+      </td>
+      <td style="padding: 0.75rem 1rem; text-align: right;">
+        <div style="display: inline-flex; gap: 0.25rem;">
+          <button id="btn-copy-url-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="Copy Gateway URL">
+            <i data-lucide="copy"></i>
+          </button>
+          <a href="${escHtml(mediaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open Media">
+            <i data-lucide="external-link"></i>
+          </a>
+          <button id="btn-delete-file-${escHtml(f.id)}" class="btn btn-sm btn-danger" title="Delete from GitHub">
+            <i data-lucide="trash-2"></i>
+          </button>
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
+function updateBulkButton() {
+  const bulkBtn = $('btn-bulk-delete');
+  const countEl = $('bulk-selected-count');
+  if (!bulkBtn || !countEl) return;
+
+  const count = selectedFileIds.size;
+  countEl.textContent = String(count);
+  bulkBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+}
+
+function renderPagination(totalPages) {
+  const container = $('storage-pagination');
+  if (!container || totalPages <= 1) {
+    if (container) container.innerHTML = '';
+    return;
+  }
+
+  let html = '';
+  html += `
+    <button class="btn btn-sm btn-secondary" id="storage-page-prev" ${currentPage === 0 ? 'disabled' : ''}>
+      &laquo; Previous
+    </button>
+  `;
+  html += `
+    <span style="display: inline-flex; align-items: center; padding: 0 0.75rem; font-size: 0.85rem;" class="text-secondary">
+      Page ${currentPage + 1} of ${totalPages}
+    </span>
+  `;
+  html += `
+    <button class="btn btn-sm btn-secondary" id="storage-page-next" ${currentPage >= totalPages - 1 ? 'disabled' : ''}>
+      Next &raquo;
+    </button>
+  `;
+
+  container.innerHTML = html;
+
+  const prevBtn = $('storage-page-prev');
+  if (prevBtn) {
+    prevBtn.addEventListener('click', () => {
+      if (currentPage > 0) {
+        currentPage--;
+        loadFiles();
+      }
+    });
+  }
+
+  const nextBtn = $('storage-page-next');
+  if (nextBtn) {
+    nextBtn.addEventListener('click', () => {
+      if (currentPage < totalPages - 1) {
+        currentPage++;
+        loadFiles();
+      }
+    });
+  }
+}

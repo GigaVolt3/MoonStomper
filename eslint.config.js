@@ -1,0 +1,47 @@
+import js from "@eslint/js";
+import globals from "globals";
+
+export default [
+    js.configs.recommended,
+    {
+        languageOptions: {
+            ecmaVersion: "latest",
+            sourceType: "module",
+            globals: {
+                ...globals.node,
+                ...globals.browser,
+                fetch: "readonly",
+                AbortController: "readonly",
+                Buffer: "readonly",
+                setImmediate: "readonly",
+                Blob: "readonly",
+                FormData: "readonly",
+
+                lucide: "readonly",
+                ace: "readonly",
+                Diff: "readonly",
+                loadTable: "readonly",
+                botControl: "readonly",
+                wikiAddBlock: "readonly",
+                wikiCopyBlocks: "readonly",
+                wikiPasteBlocks: "readonly",
+                wikiShowInsertMenu: "readonly",
+                wikiEditBlock: "readonly",
+                wikiDeleteBlock: "readonly",
+                wikiInsertAtPointNested: "readonly",
+                wikiEditBlockFromButton: "readonly",
+                wikiDeleteBlockFromButton: "readonly",
+                wikiGoHome: "readonly",
+                wikiAdminSaveCategoryOrder: "readonly",
+                wikiAdminSavePageOrder: "readonly"
+            }
+        },
+        rules: {
+            "no-unused-vars": "warn",
+            "no-undef": "error",
+            "no-empty": ["warn", { "allowEmptyCatch": true }],
+            "no-useless-escape": "warn",
+            "no-control-regex": "warn"
+        }
+    }
+];

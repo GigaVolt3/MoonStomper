@@ -1,0 +1,68 @@
+import 'package:flutter/material.dart';
+import '../core/theme/app_colors.dart';
+
+class AppCard extends StatefulWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+  final Color? borderColor;
+  final Color? backgroundColor;
+
+  const AppCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16.0),
+    this.onTap,
+    this.borderColor,
+    this.backgroundColor,
+  });
+
+  @override
+  State<AppCard> createState() => _AppCardState();
+}
+
+class _AppCardState extends State<AppCard> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color defaultBg = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final Color hoverBg = isDark ? AppColors.darkCardHover : AppColors.lightCardHover;
+    final Color border = widget.borderColor ?? (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+
+    Widget card = Container(
+      padding: widget.padding,
+      decoration: BoxDecoration(
+        color: widget.backgroundColor ?? (_isHovered && widget.onTap != null ? hoverBg : defaultBg),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border, width: 1),
+        boxShadow: _isHovered && widget.onTap != null
+            ? const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x1F000000),
+                  blurRadius: 8,
+                  offset: Offset(0, 4),
+                )
+              ]
+            : null,
+      ),
+      child: widget.child,
+    );
+
+    if (widget.onTap != null) {
+      card = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _isHovered = true),
+        onExit: (_) => setState(() => _isHovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          behavior: HitTestBehavior.opaque,
+          child: card,
+        ),
+      );
+    }
+
+    return card;
+  }
+}

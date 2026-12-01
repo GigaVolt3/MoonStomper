@@ -1,0 +1,72 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>VC cable tone</title></head>
+<body>
+<pre id="log">starting...</pre>
+<script>
+
+
+
+const params = new URLSearchParams(location.search);
+const log = (m) => {
+  document.getElementById('log').textContent += m + '\n';
+  (window.__toneLog ||= []).push(m);
+};
+
+(async () => {
+  const hz = Number(params.get('hz') || 440);
+  const match = String(params.get('out') || 'CABLE Input').toLowerCase();
+  try {
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter((d) => d.kind === 'audiooutput');
+    log('outputs: ' + outputs.map((d) => d.label || '(unlabeled)').join(' | '));
+    const out = outputs.find((d) => d.label.toLowerCase().includes(match));
+    if (!out) throw new Error('output not found: ' + match);
+
+
+    const sr = 48000, secs = 30, frames = sr * secs;
+    const buffer = new ArrayBuffer(44 + frames * 4);
+    const view = new DataView(buffer);
+    const write = (offset, text) => {
+      for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, 'RIFF');
+    view.setUint32(4, 36 + frames * 4, true);
+    write(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 2, true);
+    view.setUint32(24, sr, true);
+    view.setUint32(28, sr * 4, true);
+    view.setUint16(32, 4, true);
+    view.setUint16(34, 16, true);
+    write(36, 'data');
+    view.setUint32(40, frames * 4, true);
+    for (let i = 0; i < frames; i++) {
+      const value = Math.round(Math.sin((2 * Math.PI * hz * i) / sr) * 8000);
+      view.setInt16(44 + i * 4, value, true);
+      view.setInt16(46 + i * 4, value, true);
+    }
+
+    const audio = document.createElement('audio');
+    audio.loop = true;
+    audio.src = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+    if (audio.setSinkId) {
+      await audio.setSinkId(out.deviceId);
+      log('sink=' + out.label);
+    } else {
+      log('setSinkId unsupported; using default output');
+    }
+    await audio.play();
+    log('playing ' + hz + 'Hz');
+    window.__tone = { hz, sink: out.label, playing: true };
+    mic.getTracks().forEach((t) => t.stop());
+  } catch (e) {
+    log('ERR ' + e);
+    window.__tone = { error: String(e) };
+  }
+})();
+</script>
+</body>
+</html>

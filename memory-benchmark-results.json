@@ -1,0 +1,119 @@
+{
+  "generatedAt": "2026-10-11T08:22:50.672Z",
+  "ceilingMb": 450,
+  "users": 200,
+  "nodeOptions": "--max-old-space-size=256",
+  "boot": {
+    "settleRssMb": 140,
+    "peakRssMb": 209,
+    "marginMb": 241
+  },
+  "load": {
+    "users": 200,
+    "durationS": 90,
+    "sseStreams": 80,
+    "peakRssMb": 243,
+    "finalRssMb": 143,
+    "peakHeapUsedMb": 63,
+    "peakExternalMb": 13,
+    "peakArrayBuffersMb": 9,
+    "maxHandles": 364,
+    "maxRequests": 34,
+    "errors": 0,
+    "requests": 131242,
+    "statuses": {
+      "200": 100181,
+      "429": 31061
+    },
+    "p50Ms": 5,
+    "p99Ms": 162,
+    "marginMb": 207
+  },
+  "recovery": {
+    "rssMb": 140,
+    "recoveredMb": 3
+  },
+  "soak": {
+    "passes": 3,
+    "series": [
+      {
+        "pass": 1,
+        "peakRssMb": 209,
+        "peakHeapUsedMb": 63,
+        "settledRssMb": 21,
+        "settledHeapUsedMb": 48,
+        "errors": 10,
+        "requests": 139165
+      },
+      {
+        "pass": 2,
+        "peakRssMb": 140,
+        "peakHeapUsedMb": 63,
+        "settledRssMb": 139,
+        "settledHeapUsedMb": 51,
+        "errors": 0,
+        "requests": 140636
+      },
+      {
+        "pass": 3,
+        "peakRssMb": 146,
+        "peakHeapUsedMb": 63,
+        "settledRssMb": 143,
+        "settledHeapUsedMb": 51,
+        "errors": 0,
+        "requests": 140569
+      }
+    ],
+    "peakGrowthMb": -63,
+    "verdict": "stable (rises then stabilises)"
+  },
+  "restore": {
+    "peaks": [
+      {
+        "stage": "baseline",
+        "rss": 45,
+        "heap": 5,
+        "ext": 2
+      },
+      {
+        "stage": "after-generate",
+        "rss": 55,
+        "heap": 6,
+        "ext": 2
+      },
+      {
+        "stage": "after-db-open",
+        "rss": 59,
+        "heap": 7,
+        "ext": 2
+      },
+      {
+        "stage": "after-restore",
+        "rss": 124,
+        "heap": 19,
+        "ext": 21
+      },
+      {
+        "stage": "after-checkpoint",
+        "rss": 124,
+        "heap": 19,
+        "ext": 21
+      },
+      {
+        "stage": "after-close-gc",
+        "rss": 96,
+        "heap": 6,
+        "ext": 3
+      }
+    ],
+    "deltaRssMb": 63,
+    "rows": 46860,
+    "durationMs": 1063,
+    "raw": "baseline: RSS 45MB heap 5MB ext 2MB\ngenerating ~45MB table JSON...\nrows=46860 file=45.0MB\nafter-generate: RSS 55MB heap 6MB ext 2MB\nafter-db-open: RSS 59MB heap 7MB ext 2MB\nbatch_records=500\nrestored rows=46860 batches=94 dur_ms=1063\nafter-restore: RSS 124MB heap 19MB ext 21MB\ndelta_rss=63MB for 45.0MB file\nverify count=46860 expected=46860 match=true\nafter-checkpoint: RSS 124MB heap 19MB ext 21MB\nsample keys: id,user_id,category,title,message,data_json,is_read,created_at,guild_id,channel_id,message_id,_metadata\nafter-close-gc: RSS 96MB heap 6MB ext 3MB\ndb file=48.7MB\nOK\n",
+    "peakRssMb": 124
+  },
+  "overallPeakRssMb": 243,
+  "series": "(515 samples omitted — see stdout)",
+  "overallMarginMb": 207,
+  "pass": true
+}

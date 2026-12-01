@@ -1,0 +1,180 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'core/api/api_client.dart';
+import 'core/cache/cache_database.dart';
+import 'core/cache/sync_service.dart';
+import 'core/notifications/push_notification_service.dart';
+import 'core/router/app_router.dart';
+import 'models/user_model.dart';
+import 'core/services/user_resolver_service.dart';
+import 'core/services/voice_harness.dart';
+import 'core/storage/local_storage.dart';
+import 'core/theme/app_theme.dart';
+import 'core/updates/update_service.dart';
+import 'state/auth_controller.dart';
+import 'state/theme_controller.dart';
+
+void main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+
+  PaintingBinding.instance.imageCache.maximumSize = 100;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 20 * 1024 * 1024;
+
+
+  await LocalStorage.instance.init();
+  await CacheDatabase.instance.init();
+  ApiClient.instance.init();
+  ThemeController.instance.initTheme();
+
+
+
+
+  installSessionHooks();
+
+
+  SyncService.instance.startOutboxWorker();
+  UpdateService.instance.initStartupCheck();
+
+
+  if (Platform.isWindows) {
+    await _registerWindowsProtocol();
+  }
+
+
+  String? deepLinkCode;
+  if (args.isNotEmpty) {
+    for (final String arg in args) {
+      if (arg.contains('moonstomper://') || arg.contains('code=')) {
+        final RegExp reg = RegExp(r'\b\d{12}\b');
+        final Match? match = reg.firstMatch(arg);
+        if (match != null) {
+          deepLinkCode = match.group(0);
+          break;
+        }
+      }
+    }
+  }
+
+
+  const bool compiledStubUi = bool.fromEnvironment('VOICE_HARNESS_UI');
+  if (compiledStubUi || Platform.environment['VOICE_HARNESS_UI'] == '1') {
+
+
+    const String compiledUser = String.fromEnvironment('VOICE_HARNESS_USER');
+    final String stubId = compiledUser.isNotEmpty
+        ? compiledUser
+        : (Platform.environment['VOICE_HARNESS_USER'] ?? 'u-stub');
+    AuthController.instance.setUserForTesting(UserModel(
+      userId: stubId,
+      username: 'StubUser',
+      avatar: '',
+      role: 'user',
+      isTestUser: true,
+    ));
+    ApiClient.instance.setAuthToken(stubId);
+    ApiClient.instance.onSessionExpired = () {
+      ApiClient.instance.setAuthToken(stubId);
+    };
+    const String compiledUrl = String.fromEnvironment('VOICE_HARNESS_URL');
+    final String stubUrl = compiledUrl.isNotEmpty
+        ? compiledUrl
+        : (Platform.environment['VOICE_HARNESS_URL'] ?? '');
+    if (stubUrl.isNotEmpty) ApiClient.instance.setBaseUrl(stubUrl);
+    debugPrint('[VOICE_HARNESS] stub login as $stubId at ${ApiClient.instance.baseUrl}');
+  } else if (deepLinkCode != null) {
+    await AuthController.instance.redeemDeviceCode(deepLinkCode);
+  } else {
+    await AuthController.instance.initSession();
+  }
+
+
+
+  AuthController.instance.initDeepLinkListener();
+
+
+  UserResolverService.prewarm();
+
+  runApp(const MoonStomperApp());
+
+
+  unawaited(VoiceHarness.maybeRun());
+}
+
+
+
+
+
+void installSessionHooks() {
+  ApiClient.instance.onSessionExpired =
+      AuthController.instance.handleSessionExpired;
+}
+
+Future<void> _registerWindowsProtocol() async {
+  try {
+    final String exePath = Platform.resolvedExecutable;
+    await Process.run('reg', <String>[
+      'add', 'HKCU\\Software\\Classes\\moonstomper', '/ve', '/t', 'REG_SZ', '/d', 'URL:MoonStomper Protocol', '/f'
+    ]);
+    await Process.run('reg', <String>[
+      'add', 'HKCU\\Software\\Classes\\moonstomper', '/v', 'URL Protocol', '/t', 'REG_SZ', '/d', '', '/f'
+    ]);
+    await Process.run('reg', <String>[
+      'add', 'HKCU\\Software\\Classes\\moonstomper\\shell\\open\\command', '/ve', '/t', 'REG_SZ', '/d', '"$exePath" "%1"', '/f'
+    ]);
+  } catch (_) {}
+}
+
+class MoonStomperApp extends StatefulWidget {
+  const MoonStomperApp({super.key});
+
+  @override
+  State<MoonStomperApp> createState() => _MoonStomperAppState();
+}
+
+class _MoonStomperAppState extends State<MoonStomperApp> {
+  late final GoRouter _router;
+
+  @override
+  void initState() {
+    super.initState();
+    _router = AppRouter.createRouter();
+    PushNotificationService.instance.initialize(
+      onNotificationTap: (payload) {
+        final String? channelId = payload['channelId']?.toString();
+        final String? eventId = payload['eventId']?.toString();
+        final String? pageSlug = payload['pageSlug']?.toString();
+        if (channelId != null && channelId.isNotEmpty) {
+          _router.go('/community-chat');
+        } else if (eventId != null && eventId.isNotEmpty) {
+          _router.go('/tournaments?eventId=$eventId');
+        } else if (pageSlug != null && pageSlug.isNotEmpty) {
+          _router.go('/wiki');
+        } else {
+          _router.go('/notifications');
+        }
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeController themeCtrl = ThemeController.instance;
+
+    return AnimatedBuilder(
+      animation: themeCtrl,
+      builder: (context, _) {
+        return MaterialApp.router(
+          title: 'MoonStomper',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: themeCtrl.themeMode,
+          routerConfig: _router,
+        );
+      },
+    );
+  }
+}

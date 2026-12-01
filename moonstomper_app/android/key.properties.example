@@ -1,0 +1,4 @@
+storeFile=app/moonstomper-release.jks
+storePassword=CHANGE_ME
+keyAlias=moonstomper
+keyPassword=CHANGE_ME

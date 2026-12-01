@@ -1,0 +1,7486 @@
+import express from 'express';
+import http from 'http';
+import { WebSocketServer, WebSocket } from 'ws';
+import cookieParser from 'cookie-parser';
+import jwt from 'jsonwebtoken';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
+import { LRUCache } from 'lru-cache';
+import path from 'path';
+import fs from 'fs';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+import multer from 'multer';
+
+
+import { probeMediaMetadata } from '../utils/mediaMetadata.js';
+import { allowedExtension, ALLOWED_MEDIA_EXTS, ALLOWED_STICKER_EXTS, randomFilename, sanitizeName, resolveUploadedFile, UploadValidationError, safeServingType, safeMediaHeaders } from '../utils/uploadUtils.js';
+
+import { createAuthMiddleware } from './middleware/auth.js';
+import { registerClusterRoutes } from './routes/cluster.js';
+import { registerOwnerRoutes } from './routes/owner.js';
+import { registerBetaRoutes } from './routes/beta.js';
+import { registerBetaVoiceRoutes, closeVoiceSignaling, authorizeVoiceBridge } from './routes/betaVoice.js';
+import { rejectUpgrade } from './routes/voiceUpgrade.js';
+import { registerNotificationRoutes } from './routes/notifications.js';
+import { registerOwnerStorageRoutes } from './routes/ownerStorage.js';
+import { registerUpdateRoutes } from './routes/updates.js';
+import { initGithubMediaStore, uploadMediaAsset, streamMediaAsset, deleteMediaAsset, getMediaConfig } from '../services/githubMediaStore.js';
+import { createNotificationEngine } from '../services/notificationEngine.js';
+import { isUserActive } from '../services/discordPresence.js';
+import { createTracingMiddleware, tracingRecord } from '../utils/tracer.js';
+import { createCompression } from '../utils/compression.js';
+
+
+
+if (!BigInt.prototype._originalToJSON) {
+  BigInt.prototype._originalToJSON = BigInt.prototype.toJSON;
+  BigInt.prototype.toJSON = function() {
+    const val = Number(this);
+    return val <= Number.MAX_SAFE_INTEGER && val >= Number.MIN_SAFE_INTEGER ? val : this.toString();
+  };
+}
+
+
+import { botBridge } from '../services/botBridge.js';
+import { eventBus, Events } from '../services/eventBus.js';
+
+
+import { db as memoryDb, triggerAsyncTursoSync } from '../database/memoryDb.js';
+import { writeMediaChunks, readMediaChunks, deleteMediaChunks } from '../database/mediaDb.js';
+import { getDbMode, setDbMode, syncDatabases, isStandaloneTursoMode, getMemoryClient, invalidateTursoCache, memoryGet, memoryAll, memoryRun, memoryBatch, getSyncStatus, getFullTursoUpdateStatus } from '../database/turso.js';
+import { getGithubDbSyncStatus, saveAllGithubTables, restoreFromGithubStructured, markTableDirty } from '../database/githubDbSync.js';
+import { getRenderServiceHealth } from '../utils/renderApi.js';
+import { fetchClusterTelemetry } from '../utils/clusterStatusTelemetry.js';
+import { logger } from '../utils/logger.js';
+import { getClientIp, trustedProxyHops } from '../utils/clientIp.js';
+import { getClientInstance } from '../utils/clientInstance.js';
+
+
+
+
+
+function loadEventsDb() {
+  return isStandaloneTursoMode() ? import('../database/eventsDbHttp.js') : import('../database/eventsDb.js');
+}
+function loadEventRolesDb() {
+  return isStandaloneTursoMode() ? import('../database/eventRolesDbHttp.js') : import('../database/eventRolesDb.js');
+}
+
+
+
+
+
+
+
+async function getEventWithPullRecovery(eventId) {
+  const { getEvent } = await loadEventsDb();
+  let event = await getEvent(eventId);
+  if (!event) {
+    const ci = getClientInstance() || clientInstance;
+    if (ci && ci.isDummy) {
+      try {
+        const { pullFromGithubIfStale } = await import('../database/githubDbSync.js');
+        await pullFromGithubIfStale(60000);
+      } catch {}
+      event = await getEvent(eventId);
+    }
+  }
+  return event;
+}
+
+
+
+
+
+function maskSecret(value) {
+  const s = String(value || '');
+  if (s.length <= 10) return '••••';
+  return s.slice(0, 4) + '••••••••' + s.slice(-4);
+}
+
+
+
+
+
+
+
+
+const GUEST_COOKIE = 'ms_guest';
+const GUEST_COOKIE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const GUEST_ID_RE = /^guest_[0-9a-f]{16}$/;
+
+
+const MAX_CHAT_IMAGE_CHARS = 3 * 1024 * 1024;
+
+function parseCookieHeader(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of String(header).split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    const key = part.slice(0, i).trim();
+    if (!key) continue;
+    out[key] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function guestSignature(id) {
+  return crypto.createHmac('sha256', JWT_SECRET).update('guest|' + id).digest('base64url');
+}
+
+
+function readGuestId(req) {
+  const raw = req?.cookies?.[GUEST_COOKIE]
+    ?? parseCookieHeader(req?.headers?.cookie || '')[GUEST_COOKIE];
+  if (typeof raw !== 'string') return null;
+  const dot = raw.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const id = raw.slice(0, dot);
+  const sig = raw.slice(dot + 1);
+  if (!GUEST_ID_RE.test(id) || !sig) return null;
+  const expected = guestSignature(id);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return id;
+}
+
+function newGuestId() {
+  return 'guest_' + crypto.randomBytes(8).toString('hex');
+}
+
+function guestIdentity(req, res) {
+  let id = readGuestId(req);
+  if (!id) {
+    id = newGuestId();
+    if (res && typeof res.cookie === 'function') {
+      res.cookie(GUEST_COOKIE, id + '.' + guestSignature(id), {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: Boolean(req.secure || req.headers?.['x-forwarded-proto'] === 'https'),
+        maxAge: GUEST_COOKIE_MAX_AGE_MS,
+        path: '/',
+      });
+    }
+  }
+  return { userId: id, username: 'Wanderer' };
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+async function loadEventForGuild(req, res) {
+  const { guildId, eventId } = req.params;
+  const event = await getEventWithPullRecovery(eventId);
+  if (!event) {
+    res.status(404).json({ error: 'Event not found' });
+    return null;
+  }
+  // The bot owner is the global superadmin — `requireGuildAccess` already
+
+
+  if (req.user?.role === 'owner') return event;
+  if (String(event.guild_id) !== String(guildId)) {
+    res.status(404).json({ error: 'Event not found' });
+    return null;
+  }
+  return event;
+}
+import { isBotActive, getBotState, getBotRole, getLastHeartbeatTime } from '../utils/syncManager.js';
+import { clearDbCaches } from '../database/db.js';
+import { getCachedPrimaryUrl, getCachedStatus, getSelf, getClusterStatus, getClusterConfig, startClusterMonitor, isSelfPrimary } from '../utils/instanceRegistry.js';
+import { INNER_WAYS_DB } from '../utils/innerWays.js';
+import { isSafeRedirectTarget } from '../utils/dashboardLinks.js';
+import { generateChatResponse, generateChatStreamResponse } from '../utils/groqChat.js';
+import { createBandwidthMiddleware, getBandwidthStats } from '../utils/bandwidthMeter.js';
+import { reindexWikiKnowledge, searchKnowledge, processKnowledgeDiscovery, approveProposal, rejectProposal, indexSingleWikiPage, unindexWikiPage } from '../services/knowledgeEngine.js';
+import { findWikiRecommendations, formatRecommendationCards, buildWikiGuideSynthesis, synthesizeWikiAnswerWithAI, findCoreKnowledgeRecommendations, extractQueryTokens, cleanExcerpt } from '../services/wikiRecommender.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+
+const getPort = () => parseInt(process.env.PORT || process.env.SERVER_PORT || process.env.DASHBOARD_PORT || '9303', 10);
+const JWT_SECRET = process.env.JWT_SECRET;
+
+
+
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  logger.error('[Security] JWT_SECRET must be set and at least 32 characters long. Set a strong random value in .env.');
+  process.exit(1);
+}
+const OWNER_ID = process.env.BOT_OWNER_ID || '533451328014385182';
+if (!process.env.BOT_OWNER_ID) {
+  console.warn(`[Security] BOT_OWNER_ID is not set in environment. Falling back to hardcoded OWNER_ID (${OWNER_ID}). Set BOT_OWNER_ID to your Discord user ID.`);
+}
+let clientInstance = null;
+
+let APP_CACHE_VERSION = Date.now();
+
+
+
+let PACKAGE_VERSION = '1.0.0';
+try {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'));
+  if (pkg?.version) PACKAGE_VERSION = String(pkg.version);
+} catch {  }
+
+export function getAppCacheVersion() {
+  return APP_CACHE_VERSION;
+}
+
+export function bumpAppCacheVersion() {
+  APP_CACHE_VERSION = Date.now();
+  broadcastWS({ event: 'cache_bump', version: APP_CACHE_VERSION });
+  return APP_CACHE_VERSION;
+}
+const discordAuthCache = new LRUCache({ max: 500, ttl: 1000 * 60 * 5 });
+const metadataCache = new LRUCache({ max: 2, ttl: 1000 * 60 * 30 });
+const guildCache = new LRUCache({ max: 100, ttl: 1000 * 30 });
+
+
+let wss = null;
+const WS_MAX_BUFFERED = 1024 * 1024;
+function broadcastWS(payload) {
+  if (!wss) return;
+  let raw = null;
+  try { raw = JSON.stringify(payload); } catch { return; }
+  for (const client of wss.clients) {
+    try {
+      if (client.readyState !== 1) continue;
+      if (client.bufferedAmount > WS_MAX_BUFFERED) {
+        try { client.terminate(); } catch {}
+        continue;
+      }
+      client.send(raw, (err) => { if (err) { try { client.terminate(); } catch {} } });
+    } catch {
+      try { client.terminate(); } catch {}
+    }
+  }
+}
+
+
+logger.on('log', (entry) => {
+  broadcastWS({ event: 'log', data: entry });
+});
+
+
+
+
+
+
+const performanceHistory = {
+  cpu: [],
+  ram: [],
+  timestamps: []
+};
+
+let startCpuUsage = process.cpuUsage();
+let startCpuTime = process.hrtime();
+
+setInterval(() => {
+  const elapUsage = process.cpuUsage(startCpuUsage);
+  const elapTime = process.hrtime(startCpuTime);
+  startCpuUsage = process.cpuUsage();
+  startCpuTime = process.hrtime();
+
+  const elapTimeMs = elapTime[0] * 1000 + elapTime[1] / 1000000;
+  const userMs = elapUsage.user / 1000;
+  const systemMs = elapUsage.system / 1000;
+  const cpuPercent = Math.min(100, Math.max(0, ((userMs + systemMs) / elapTimeMs) * 100));
+  const ramPercent = (process.memoryUsage().heapUsed / process.memoryUsage().heapTotal) * 100;
+
+  performanceHistory.cpu.push(cpuPercent);
+  performanceHistory.ram.push(ramPercent);
+  performanceHistory.timestamps.push(new Date().toLocaleTimeString());
+
+  if (performanceHistory.cpu.length > 30) {
+    performanceHistory.cpu.shift();
+    performanceHistory.ram.shift();
+    performanceHistory.timestamps.shift();
+  }
+}, 5000);
+
+
+
+
+
+
+
+async function computeUserRole(userId, guildsData) {
+  if (userId === OWNER_ID) {
+    return { role: 'owner', managedGuilds: [] };
+  }
+
+  const approvedRows = await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'");
+  const approvedGuilds = (approvedRows || []).map(r => r.guild_id);
+
+  const managedGuilds = [];
+  for (const guild of guildsData) {
+    if (approvedGuilds.includes(guild.id)) {
+      const isAdmin = (BigInt(guild.permissions) & 0x8n) === 0x8n;
+      if (guild.owner || isAdmin) {
+        managedGuilds.push(guild.id);
+      }
+    }
+  }
+
+  if (managedGuilds.length > 0) {
+    return { role: 'server_admin', managedGuilds };
+  }
+
+  return { role: 'user', managedGuilds: [] };
+}
+
+let isServerStarted = false;
+
+
+
+
+
+export function setDashboardClient(clientInstanceParam) {
+  if (clientInstanceParam) clientInstance = clientInstanceParam;
+}
+
+
+
+
+
+let _resourceManager = null;
+try {
+  _resourceManager = (await import('../utils/resourceManager.js')).default;
+} catch {}
+
+
+
+
+
+
+async function voiceStatus() {
+  try {
+    const mod = await import('../services/voiceBridge.js');
+    const bindings = mod._test?.bindings;
+    if (!bindings) return { available: false };
+    const out = [];
+    for (const b of bindings.values()) {
+      out.push({
+        guildId: b.guildId,
+        channelId: b.channelId,
+        status: b.connection?.state?.status ?? null,
+        closeCode: b.connection?.state?.closeCode ?? null,
+        reason: b.connection?.state?.reason ?? null,
+        recoveryAttempts: b.recoveryAttempts ?? 0,
+        rebuilding: !!b.rebuilding,
+        selfLeaving: !!b.selfLeaving,
+        mediaReady: !!b.media,
+        recvStreams: b.media?.recv?.size ?? 0,
+        speakingUsers: b.connection?.receiver?.speaking?.users?.size ?? 0,
+      });
+    }
+    return { available: true, bindings: out };
+  } catch (err) {
+    return { available: false, error: err.message };
+  }
+}
+
+
+
+
+
+
+
+export const API_RATE_LIMIT_CONFIG = Object.freeze({
+  windowMs: 15 * 60 * 1000,
+  limit: 500,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please try again later.' }
+});
+
+
+export function createRateLimitKey() {
+  return (req, res) => ipKeyGenerator(getClientIp(req), res);
+}
+
+
+
+
+
+export function createApiRateLimiter(keyGenerator = createRateLimitKey()) {
+  return rateLimit({
+    ...API_RATE_LIMIT_CONFIG,
+    keyGenerator,
+    skip: (req) => {
+      const u = req.originalUrl || req.url || '';
+      return u.startsWith('/api/beta/voice');
+    }
+  });
+}
+
+export function startDashboardServer(clientInstanceParam) {
+  if (clientInstanceParam) clientInstance = clientInstanceParam;
+  if (isServerStarted) {
+
+
+    return;
+  }
+  isServerStarted = true;
+  const PORT = getPort();
+
+
+
+
+
+
+  if (clientInstance && clientInstance.isDummy) {
+    const pullIntervalMs = parseInt(process.env.GITHUB_DB_PULL_INTERVAL_MS, 10) || 5 * 60 * 1000;
+    import('../database/githubDbSync.js').then(m => m.startGithubDbPullScheduler(pullIntervalMs)).catch(() => null);
+  }
+
+
+  const { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, requireWikiRole, WIKI_ROLES } = createAuthMiddleware({
+    JWT_SECRET,
+    memoryDb,
+    discordAuthCache,
+    getClientInstance: () => clientInstance,
+    OWNER_ID,
+    tursoHelpers: { memoryGet }
+  });
+  const app = express();
+
+
+
+
+
+  const demoLoginEnabled = () => process.env.DEMO_LOGIN_DISABLED !== 'true';
+
+  app.get('/api/dev/status', (req, res) => res.json({
+    devMode: process.env.DEV_MODE === 'true',
+    demoEnabled: demoLoginEnabled()
+  }));
+
+
+
+  app.post('/api/dev/login', express.json(), (req, res) => {
+    if (process.env.DEV_MODE !== 'true') {
+      return res.status(403).json({ error: 'Dev login is disabled in production.' });
+    }
+    const { role } = req.body || {};
+    const validRoles = ['user', 'server_admin', 'owner'];
+    const selectedRole = validRoles.includes(role) ? role : 'user';
+    const devId = 'dev-' + crypto.randomBytes(4).toString('hex');
+    let allCachedGuilds = [];
+    try {
+      if (typeof clientInstance?.guilds?.cache?.keys === 'function') {
+        allCachedGuilds = [...clientInstance.guilds.cache.keys()];
+      } else if (clientInstance?.guilds?.cache && typeof clientInstance.guilds.cache === 'object') {
+        allCachedGuilds = Object.keys(clientInstance.guilds.cache);
+      }
+    } catch {}
+    const payload = {
+      userId: selectedRole === 'owner' ? OWNER_ID : devId,
+      username: `Dev-${selectedRole}`,
+      avatar: 'https://cdn.discordapp.com/embed/avatars/0.png',
+      role: selectedRole,
+      managedGuilds: selectedRole === 'server_admin' || selectedRole === 'owner' ? allCachedGuilds : [],
+      sharedGuilds: allCachedGuilds
+    };
+    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '4h' });
+    res.cookie('jwt_token', token, {
+      httpOnly: true,
+      secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+      sameSite: 'lax',
+      maxAge: 4 * 60 * 60 * 1000
+    });
+    res.json({ success: true, role: selectedRole, userId: payload.userId, token, user: payload });
+  });
+
+
+
+
+
+
+  app.set('trust proxy', trustedProxyHops());
+
+
+
+  app.use(cookieParser());
+
+  app.use(createCompression());
+  app.use(createBandwidthMiddleware());
+  app.use(createTracingMiddleware());
+
+
+  app.use((req, res, next) => {
+
+    const isDynamic = req.path.startsWith('/api') || req.path.startsWith('/auth') || req.path === '/health';
+    if (isDynamic) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    res.setHeader('Content-Security-Policy', [
+      "default-src 'self'",
+      "script-src 'self' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
+      "worker-src 'self' blob:",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "img-src 'self' data: https: https://cdn.discordapp.com https://media.discordapp.net",
+      "font-src 'self' https://fonts.gstatic.com",
+      "connect-src 'self' wss: https://static.cloudflareinsights.com",
+      "frame-src 'self' https://www.youtube.com https://player.twitch.tv",
+      "frame-ancestors 'self'"
+    ].join('; '));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+
+
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+
+
+
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+    next();
+  });
+
+
+
+
+  const rumLimiter = new LRUCache({ max: 2000, ttl: 1000 * 60 * 60 });
+  app.post('/api/rum', express.json({ limit: '8kb' }), (req, res) => {
+
+
+
+    const ip = getClientIp(req);
+    const hits = (rumLimiter.get(ip) || 0) + 1;
+    if (hits > 120) return res.status(429).json({ error: 'Too many beacons' });
+    rumLimiter.set(ip, hits);
+    const sample = req.body || {};
+    if (!sample.metric || typeof sample.value !== 'number') return res.status(400).json({ error: 'bad sample' });
+    tracingRecord({
+      name: 'rum.' + String(sample.metric),
+      kind: 'client',
+      value: sample.value,
+      path: String(sample.path || '').slice(0, 200),
+      ua: req.headers['user-agent'] || ''
+    });
+    res.status(204).end();
+  });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  const rateLimitKey = createRateLimitKey();
+
+  const apiLimiter = createApiRateLimiter(rateLimitKey);
+  app.use('/api/', apiLimiter);
+
+
+
+
+
+
+
+
+  const voiceLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 180,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: rateLimitKey,
+    message: { error: 'Voice rate limit exceeded.' },
+    skip: (req) => {
+      const u = req.originalUrl || req.url || '';
+
+
+
+      return u.includes('/events');
+    }
+  });
+  app.use('/api/beta/voice', voiceLimiter);
+
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: rateLimitKey,
+    message: { error: 'Too many authentication attempts. Please try again later.' }
+  });
+  app.use('/auth/', authLimiter);
+
+
+
+
+
+
+
+  const chatRateLimitKey = (req, res) => {
+    const token = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : req.cookies?.jwt_token;
+    if (token) {
+      try {
+        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+        if (decoded?.userId) return `user:${decoded.userId}`;
+      } catch {}
+    }
+    const guestId = readGuestId(req);
+    if (guestId) return `guest:${guestId}`;
+    return rateLimitKey(req, res);
+  };
+  const chatLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: chatRateLimitKey,
+    message: { error: 'Chat rate limit exceeded. Please wait before sending more messages.' }
+  });
+  app.use('/api/user/chat', chatLimiter);
+
+  const server = http.createServer(app);
+
+
+  wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+
+
+  const bridgeWss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  const VOICE_BRIDGE_PORT = parseInt(process.env.VOICE_BRIDGE_PORT || '4571', 10);
+
+
+
+
+
+
+
+
+
+  const WS_HEARTBEAT_MS = 25000;
+  const WS_HEARTBEAT_MISSES = 2;
+  const markAlive = (ws) => { ws._alive = true; ws._misses = 0; };
+  const pipeBridge = (clientWs, upstream) => {
+
+    const safeSend = (ws, data, isBinary) => {
+      try {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (ws.bufferedAmount > WS_MAX_BUFFERED) return;
+        ws.send(data, { binary: isBinary });
+      } catch {}
+    };
+    clientWs.on('message', (data, isBinary) => {
+      markAlive(clientWs);
+      safeSend(upstream, data, isBinary);
+    });
+    upstream.on('message', (data, isBinary) => {
+      markAlive(upstream);
+      safeSend(clientWs, data, isBinary);
+    });
+
+    const heartbeat = setInterval(() => {
+
+
+
+
+
+
+
+      const keepalive = JSON.stringify({ t: 'keepalive', ts: Date.now() });
+      for (const ws of [clientWs, upstream]) {
+        try {
+          if (ws.readyState !== WebSocket.OPEN) continue;
+          if (ws._alive === false) {
+            ws._misses = (ws._misses || 0) + 1;
+            if (ws._misses >= WS_HEARTBEAT_MISSES) {
+              console.warn(`[VoiceBridgeProxy] terminating unresponsive ${ws === clientWs ? 'app' : 'bridge'} socket after ${ws._misses} missed heartbeats`);
+              try { ws.terminate(); } catch {}
+            }
+            continue;
+          }
+          ws._alive = false;
+          ws.ping();
+          try { ws.send(keepalive); } catch {}
+        } catch {}
+      }
+    }, WS_HEARTBEAT_MS);
+    heartbeat.unref?.();
+    const stopBeat = () => clearInterval(heartbeat);
+    for (const ws of [clientWs, upstream]) {
+      ws._alive = true;
+      ws._misses = 0;
+      ws.on('pong', () => markAlive(ws));
+    }
+
+    upstream.on('close', (code, reason) => {
+      console.log(`[VoiceBridgeProxy] bridge closed (${code}${reason?.length ? ` ${reason}` : ''})`);
+      stopBeat();
+      try { clientWs.close(); } catch {}
+    });
+    upstream.on('error', (err) => {
+      console.warn('[VoiceBridgeProxy] bridge error:', err?.message || err);
+      stopBeat();
+      try { clientWs.terminate(); } catch {}
+    });
+    clientWs.on('close', (code, reason) => {
+      console.log(`[VoiceBridgeProxy] app closed (${code}${reason?.length ? ` ${reason}` : ''})`);
+      stopBeat();
+      try { upstream.close(); } catch {}
+    });
+    clientWs.on('error', (err) => {
+      console.warn('[VoiceBridgeProxy] app socket error:', err?.message || err);
+      stopBeat();
+      try { upstream.terminate(); } catch {}
+    });
+  };
+
+  server.on('upgrade', async (request, socket, head) => {
+
+
+
+    const origin = request.headers.origin;
+    if (origin) {
+      let originHost = null;
+      try { originHost = new URL(origin).host; } catch {}
+      if (!originHost || originHost !== request.headers.host) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+
+
+    const reqPath = (request.url || '').split('?')[0];
+
+
+    if (reqPath === '/beta/voice/signal') {
+
+
+      try {
+        const { handleVoiceSignalUpgrade } = await import('./routes/betaVoice.js');
+        handleVoiceSignalUpgrade(request, socket, head);
+      } catch (err) {
+        console.warn('[VoiceSignal] upgrade failed:', err?.message || err);
+        rejectUpgrade(socket, '500 Internal Server Error');
+      }
+      return;
+    }
+    if (reqPath === '/beta/voice/bridge') {
+      const bCookies = Object.fromEntries(
+        (request.headers.cookie || '').split(';').map(v => { const [k, ...val] = v.trim().split('='); return [k, val.join('=')]; })
+      );
+      const decoded = (() => {
+        if (!bCookies.jwt_token) return null;
+        try { return jwt.verify(bCookies.jwt_token, JWT_SECRET, { algorithms: ['HS256'] }); }
+        catch { return null; }
+      })();
+      if (!decoded) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+
+
+      const parsedUrl = new URL(request.url, `http://${request.headers.host || '127.0.0.1'}`);
+      const targetGuildId = parsedUrl.searchParams.get('guildId');
+      if (!targetGuildId) {
+        socket.write('HTTP/1.1 400 Bad Request\r\n\r\nMissing guildId');
+        socket.destroy();
+        return;
+      }
+
+
+
+
+
+      const botClient = getClientInstance() || clientInstance;
+      const verdict = await authorizeVoiceBridge(botClient, targetGuildId, decoded, { ownerId: OWNER_ID });
+      if (!verdict.ok) {
+        const statusText = verdict.status === 404 ? 'Not Found'
+          : verdict.status === 403 ? 'Forbidden'
+            : 'Service Unavailable';
+        socket.write(`HTTP/1.1 ${verdict.status} ${statusText}\r\n\r\n${verdict.error || ''}`);
+        socket.destroy();
+        return;
+      }
+
+
+
+      try {
+        const { startBridgeServer } = await import('../services/voiceBridge.js');
+        startBridgeServer();
+      } catch {}
+      const upstream = new WebSocket(`ws://127.0.0.1:${VOICE_BRIDGE_PORT}/?guildId=${encodeURIComponent(targetGuildId)}&userId=${encodeURIComponent(decoded.userId)}`);
+      let upstreamOpened = false;
+
+      const dialTimer = setTimeout(() => {
+        if (!upstreamOpened) {
+          try { upstream.terminate(); } catch {}
+          try { socket.write('HTTP/1.1 504 Gateway Timeout\r\n\r\n'); socket.destroy(); } catch {}
+        }
+      }, 8000);
+      dialTimer.unref?.();
+
+
+
+
+
+      const onClientGone = () => {
+        if (upstreamOpened) return;
+        clearTimeout(dialTimer);
+        try { upstream.terminate(); } catch {}
+      };
+      socket.once('close', onClientGone);
+      socket.once('error', onClientGone);
+      upstream.on('open', () => {
+        upstreamOpened = true;
+        clearTimeout(dialTimer);
+        socket.removeListener('close', onClientGone);
+        socket.removeListener('error', onClientGone);
+        if (socket.destroyed) {
+
+          try { upstream.terminate(); } catch {}
+          return;
+        }
+        bridgeWss.handleUpgrade(request, socket, head, (clientWs) => pipeBridge(clientWs, upstream));
+      });
+      upstream.on('error', () => {
+        if (upstreamOpened) return;
+        clearTimeout(dialTimer);
+        try { socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n'); socket.destroy(); } catch {}
+      });
+      return;
+    }
+
+    const cookieHeader = request.headers.cookie || '';
+    const cookies = Object.fromEntries(cookieHeader.split(';').map(v => { const [key, ...val] = v.trim().split('='); return [key, val.join('=')]; }));
+
+    const token = cookies.jwt_token;
+    if (!token) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+      if (decoded.role !== 'owner' || String(decoded.userId) !== String(OWNER_ID)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    } catch (err) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+    }
+  });
+
+  wss.on('connection', (ws) => {
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('error', () => { try { ws.terminate(); } catch {} });
+    try {
+      ws.send(JSON.stringify({ event: 'logHistory', data: logger.getHistory() }));
+      ws.send(JSON.stringify({ event: 'perfHistory', data: performanceHistory }));
+    } catch {
+      try { ws.terminate(); } catch {}
+    }
+  });
+
+
+
+  const wsHeartbeat = setInterval(() => {
+    if (!wss) return;
+    for (const ws of wss.clients) {
+      if (ws.isAlive === false) {
+        try { ws.terminate(); } catch {}
+        continue;
+      }
+      ws.isAlive = false;
+      try { ws.ping(); } catch {
+        try { ws.terminate(); } catch {}
+      }
+    }
+  }, 30000);
+  wsHeartbeat.unref?.();
+
+
+  setInterval(async () => {
+    if (wss.clients.size === 0) return;
+
+    let memDbLatency = 0;
+    try {
+      let t0 = performance.now();
+      await memoryGet('SELECT 1');
+      memDbLatency = Math.round((performance.now() - t0) * 100) / 100;
+
+    } catch {}
+
+    const tStart = Date.now();
+    setTimeout(() => {
+      const latency = Date.now() - tStart;
+      const ci = getClientInstance() || clientInstance;
+      broadcastWS({
+        event: 'telemetry',
+        data: {
+          uptime: Math.round(process.uptime()),
+          ping: ci?.ws?.ping != null ? Number(ci.ws.ping) : 0,
+          dbLatency: { memory: memDbLatency },
+          eventLoopLatency: latency,
+          memory: process.memoryUsage(),
+          cpu: performanceHistory.cpu[performanceHistory.cpu.length - 1] || 0
+        }
+      });
+    }, 0);
+  }, 3000);
+
+
+
+
+
+
+
+
+
+
+
+  app.use('/api/user/chat', (req, res, next) => {
+    if (req.method !== 'POST' || (req.path !== '/' && req.path !== '')) return next();
+    const token = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : req.cookies?.jwt_token;
+    if (token) {
+      try {
+        req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+        return next();
+      } catch {}
+    }
+    if (readGuestId(req)) return next();
+    return res.status(401).json({ error: 'Start a chat session before sending messages.' });
+  });
+
+
+  app.use('/api/user/chat', express.json({ limit: '5mb' }));
+
+
+
+  app.use('/api/wiki/media/upload', express.json({ limit: '15mb' }));
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ limit: '2mb', extended: true }));
+
+
+  app.use((err, req, res, next) => {
+    console.error('[Server Error] Unhandled error:', err);
+
+
+    if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && 'body' in err))) {
+      return res.status(400).json({ error: 'Malformed JSON in request body.' });
+    }
+    if (err && err.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Request body too large.' });
+    }
+    res.status(err.status || 500).json({ error: 'Internal server error' });
+  });
+
+  const getOAuth2URI = (hostURI, state, safeNext) => {
+
+
+    const stateFull = safeNext
+      ? `${state}.${Buffer.from(safeNext, 'utf8').toString('base64url')}`
+      : state;
+    const redirectURI = `${hostURI}/auth/callback`;
+    return `https://discord.com/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=identify%20guilds&state=${stateFull}`;
+  };
+
+
+
+  app.get('/auth/login', (req, res) => {
+    const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+    const hostURI = `${protocol}://${req.get('host')}`;
+
+
+
+
+
+    const next = typeof req.query.next === 'string' ? req.query.next : '';
+    const safeNext = next && isSafeRedirectTarget(next) ? next : '';
+    const stateRaw = crypto.randomBytes(16).toString('hex');
+    const stateSig = crypto.createHmac('sha256', JWT_SECRET).update(stateRaw + '|' + safeNext).digest('hex').slice(0, 32);
+    const state = `${stateRaw}.${stateSig}`;
+    res.cookie('oauth_state', state, { maxAge: 1000 * 60 * 10, httpOnly: true, secure: protocol === 'https', sameSite: 'lax' });
+
+
+
+
+    if (safeNext) {
+      res.cookie('oauth_next', safeNext, { maxAge: 1000 * 60 * 10, httpOnly: true, secure: protocol === 'https', sameSite: 'lax' });
+    } else {
+      res.clearCookie('oauth_next');
+    }
+    const prompt = req.query.prompt === 'consent' ? '&prompt=consent' : '';
+    res.redirect(getOAuth2URI(hostURI, state, safeNext) + prompt);
+  });
+
+  app.get('/auth/callback', async (req, res) => {
+    const { code, state } = req.query;
+    if (!code) return res.status(400).send('Missing authorization code');
+
+    const storedState = req.cookies?.oauth_state;
+
+    console.log('[OAuth] callback cookie-state:', storedState ? 'present' : 'MISSING',
+      '| param-state:', state ? 'present' : 'MISSING',
+      '| ua:', String(req.headers['user-agent'] || '').slice(0, 90));
+    let stateOk = Boolean(state) && state === storedState;
+
+    let stateNext = '';
+    if (!stateOk && typeof state === 'string') {
+
+
+
+      const parts = state.split('.');
+      const raw = parts[0] || '';
+      const sig = parts[1] || '';
+      let next = '';
+      if (parts.length > 2) {
+        try {
+          const decoded = Buffer.from(parts.slice(2).join('.'), 'base64url').toString('utf8');
+          if (decoded && isSafeRedirectTarget(decoded)) next = decoded;
+        } catch {}
+      }
+      if (/^[0-9a-f]{32}$/.test(raw) && /^[0-9a-f]{32}$/.test(sig)) {
+        const expect = crypto.createHmac('sha256', JWT_SECRET).update(raw + '|' + next).digest('hex').slice(0, 32);
+        stateOk = sig.length === expect.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expect));
+        if (stateOk) stateNext = next;
+      }
+    }
+    console.log('[OAuth] state check:', stateOk ? 'HMAC-or-cookie OK' : 'FAIL',
+      '| return-to:', stateNext || '(cookie-or-root)');
+    if (!stateOk) {
+      return res.status(403).send('Invalid state parameter (CSRF attempt detected). Please try logging in again.');
+    }
+    res.clearCookie('oauth_state');
+
+    const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+    const hostURI = `${protocol}://${req.get('host')}`;
+    const redirectURI = `${hostURI}/auth/callback`;
+
+    try {
+      const tokenResp = await fetch('https://discord.com/api/v10/oauth2/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: process.env.DISCORD_CLIENT_ID,
+          client_secret: process.env.DISCORD_CLIENT_SECRET,
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: redirectURI
+        })
+      });
+
+      if (!tokenResp.ok) {
+        const errDetails = await tokenResp.text();
+        console.error('OAuth2 token exchange error:', errDetails);
+        return res.status(500).send('OAuth2 token exchange failed');
+      }
+
+      const tokenData = await tokenResp.json();
+
+      const userResp = await fetch('https://discord.com/api/v10/users/@me', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      });
+      const userData = await userResp.json();
+
+      const guildsResp = await fetch('https://discord.com/api/v10/users/@me/guilds', {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` }
+      });
+      const guildsData = await guildsResp.json();
+
+      const { role, managedGuilds } = await computeUserRole(userData.id, guildsData);
+
+      const approvedGuildIds = memoryDb
+        .prepare("SELECT guild_id FROM guild_approval WHERE status = 'approved'")
+        .all().map(r => r.guild_id);
+      const userGuildIds = guildsData.map(g => g.id);
+      const sharedGuilds = userGuildIds.filter(id => approvedGuildIds.includes(id));
+
+      if (role !== 'owner' && sharedGuilds.length === 0) {
+        return res.status(403).send(`<!DOCTYPE html>
+<html><head><title>Access Denied - MoonStomper</title>
+<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.box{text-align:center;padding:3rem;border:1px solid #30363d;border-radius:16px;background:#161b22;max-width:480px;width:90%}
+.icon{font-size:3.5rem;margin-bottom:1rem}h1{color:#f85149;margin-bottom:.5rem;font-size:1.5rem}
+p{color:#8b949e;margin-bottom:1.5rem;line-height:1.6}
+.btn-group{display:flex;flex-direction:column;gap:10px;margin-top:20px;}
+a{display:inline-block;padding:.75rem 1.5rem;background:#238636;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;transition:background .2s}
+a:hover{background:#2ea043}
+.btn-disabled{background:#21262d;color:#8b949e;cursor:not-allowed;}
+.btn-disabled:hover{background:#21262d;}</style></head>
+<body><div class="box"><div class="icon">🚫</div><h1>Access Denied</h1>
+<p>You must be a member of an approved MoonStomper server to access this dashboard. Join the official server or add the bot to your own!</p>
+<div class="btn-group">
+  <a href="/auth/login" style="background:transparent;border:1px solid #30363d;margin-top:10px;">← Try Another Account</a>
+</div>
+</div></body></html>`);
+      }
+
+      const payload = {
+        userId: userData.id,
+        username: userData.username,
+        avatar: userData.avatar
+          ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png`
+          : 'https://cdn.discordapp.com/embed/avatars/0.png',
+        role,
+        managedGuilds,
+        sharedGuilds
+      };
+
+      const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
+
+      res.cookie('jwt_token', token, {
+        httpOnly: true,
+        secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+        sameSite: 'lax',
+        maxAge: 7 * 24 * 60 * 60 * 1000
+      });
+
+
+
+
+
+      const afterLogin = req.cookies?.oauth_next;
+      res.clearCookie('oauth_next');
+      const landing = (afterLogin && isSafeRedirectTarget(afterLogin)) ? afterLogin : (stateNext || '/');
+      console.log('[OAuth] login ok, redirecting:', landing);
+      res.redirect(landing);
+    } catch (err) {
+      console.error('Authentication callback error:', err);
+      res.status(500).send('Authentication processing failed');
+    }
+  });
+
+  async function getUserFeatures(role, sharedGuilds, managedGuilds) {
+    if (role === 'owner') return { ai: true, nameplate: true };
+    let ai = false, nameplate = false;
+
+
+    const allGuilds = [...new Set([...(sharedGuilds || []), ...(managedGuilds || [])])];
+    for (const gid of allGuilds) {
+      const approval = await memoryGet('SELECT modules FROM guild_approval WHERE guild_id = ?', [gid]);
+      if (approval) {
+        try {
+          const mods = JSON.parse(approval.modules || '{}');
+          if (mods.ai) ai = true;
+          if (mods.nameplate) nameplate = true;
+        } catch {}
+      }
+    }
+    return { ai, nameplate };
+  }
+  app.get('/auth/user', async (req, res) => {
+    let token = req.cookies?.jwt_token || req.cookies?.token;
+    if (!token && req.headers.authorization?.startsWith('Bearer ')) {
+      token = req.headers.authorization.slice(7).trim();
+    }
+    if (!token) return res.json({ loggedIn: false });
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+      const features = decoded.isTestUser ? { ai: true, nameplate: true } : await getUserFeatures(decoded.role, decoded.sharedGuilds, decoded.managedGuilds);
+
+      const { getProfile } = await import('../database/db.js');
+      const profile = getProfile(decoded.userId);
+      const game_username = profile?.game_username || null;
+      const game_uid = profile?.game_uid || null;
+
+      return res.json({
+        loggedIn: true,
+        user: {
+          userId: decoded.userId,
+          username: decoded.username,
+          avatar: decoded.avatar,
+          role: decoded.role,
+          game_username,
+          game_uid,
+          managedGuilds: decoded.managedGuilds || [],
+          sharedGuilds: decoded.sharedGuilds || [],
+          features,
+          isTestUser: decoded.isTestUser || false,
+          testExpiresAt: decoded.isTestUser ? decoded.exp * 1000 : null
+        }
+      });
+    } catch (e) {
+      return res.json({ loggedIn: false });
+    }
+  });
+
+  app.get('/auth/logout', (req, res) => {
+    res.clearCookie('jwt_token');
+
+
+    const next = typeof req.query.next === 'string' ? req.query.next : '';
+    res.redirect(next && isSafeRedirectTarget(next) ? next : '/');
+  });
+
+
+
+
+
+
+  async function ensureAppLinkSchema() {
+    try {
+      await memoryRun(`CREATE TABLE IF NOT EXISTS app_link_codes (
+        code TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        username TEXT NOT NULL,
+        avatar TEXT,
+        role TEXT NOT NULL,
+        managed TEXT NOT NULL DEFAULT '[]',
+        shared TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        device_id TEXT,
+        host TEXT
+      )`);
+    } catch {}
+
+    try { await memoryRun('ALTER TABLE app_link_codes ADD COLUMN device_id TEXT'); } catch {}
+    try { await memoryRun('ALTER TABLE app_link_codes ADD COLUMN host TEXT'); } catch {}
+  }
+
+
+
+  async function mintAppLinkCode(user) {
+    for (let i = 0; i < 5; i++) {
+      const code = String(crypto.randomInt(100000000000, 1000000000000));
+      try {
+        await memoryRun(
+          `INSERT INTO app_link_codes (code, user_id, username, avatar, role, managed, shared, created_at, device_id, host)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
+          [code, user.userId, user.username || 'Member', user.avatar || null,
+            user.role || 'user', JSON.stringify(user.managedGuilds || []),
+            JSON.stringify(user.sharedGuilds || []), Date.now()]
+        );
+
+        memoryRun('DELETE FROM app_link_codes WHERE created_at < ?', [Date.now() - 60 * 1000]).catch(() => {});
+        return code;
+      } catch {}
+    }
+    return null;
+  }
+
+
+
+
+
+
+  const deviceAttempts = new Map();
+  function deviceRateLimited(req) {
+    const key = getClientIp(req);
+    const now = Date.now();
+    const rec = deviceAttempts.get(key);
+    if (!rec || now - rec.start > 5 * 60 * 1000) {
+      deviceAttempts.set(key, { count: 1, start: now });
+      return false;
+    }
+    rec.count += 1;
+    if (deviceAttempts.size > 5000) deviceAttempts.clear();
+    return rec.count > 60;
+  }
+
+  function readSessionUser(req) {
+    let token = req.cookies?.jwt_token || req.cookies?.token;
+    if (!token && req.headers.authorization?.startsWith('Bearer ')) {
+      token = req.headers.authorization.slice(7).trim();
+    }
+    if (!token) return null;
+    try {
+      return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    } catch {
+      return null;
+    }
+  }
+
+
+
+
+
+  app.get('/auth/app-login', async (req, res) => {
+    await ensureAppLinkSchema();
+    const me = readSessionUser(req);
+    const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+    const hostURI = `${protocol}://${req.get('host')}`;
+    const port = req.query.port ? parseInt(req.query.port, 10) : null;
+    const portParam = port && port > 1024 && port < 65535 ? `&port=${port}` : '';
+    if (!me) {
+
+
+
+      if (req.query.from !== 'login') {
+        const promptParam = req.query.prompt === 'consent' ? '&prompt=consent' : '';
+        return res.redirect('/auth/login?next=' + encodeURIComponent(`/auth/app-login?from=login${portParam}`) + promptParam);
+      }
+      return res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>MoonStomper App Login</title>
+<style>*{margin:0;box-sizing:border-box}body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}.box{text-align:center;padding:2rem;border:1px solid #30363d;border-radius:16px;background:#161b22;max-width:420px;width:100%}h1{margin-bottom:.5rem}p{color:#8b949e;margin-bottom:1.25rem}a{display:inline-block;padding:.75rem 1.5rem;background:#5865F2;color:#fff;text-decoration:none;border-radius:10px;font-weight:700}</style></head>
+<body><div class="box"><div style="font-size:3rem">🌙</div><h1>MoonStomper Chat</h1><p>Log in with Discord first, then return to the app.</p><a href="/auth/login?prompt=consent&next=${encodeURIComponent('/auth/app-login?from=login')}">Login with Discord</a></div></body></html>`);
+    }
+    const code = await mintAppLinkCode(me).catch(() => null);
+    if (!code) return res.status(500).send('Could not create login code. Please retry.');
+    const safeName = String(me.username || 'Member').replace(/[<>&"]/g, '');
+    const deepLink = `moonstomper://auth?code=${encodeURIComponent(code)}&host=${encodeURIComponent(hostURI)}`;
+
+
+    res.send(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>MoonStomper App Login</title>
+<style>*{margin:0;box-sizing:border-box}body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}.box{text-align:center;padding:2.5rem 2rem;border:1px solid #30363d;border-radius:16px;background:#161b22;max-width:440px;width:100%}h1{margin-bottom:.25rem;font-size:1.4rem}.sub{color:#8b949e;margin-bottom:1.5rem;font-size:.92rem}.status-pill{background:#1f6feb22;color:#58a6ff;border:1px solid #1f6feb;border-radius:20px;padding:8px 16px;display:inline-block;font-size:0.9rem;margin-bottom:1.5rem}.btn{display:block;padding:.85rem 1.4rem;border-radius:10px;font-weight:700;text-decoration:none;margin-bottom:.8rem;border:0;width:100%;font-size:0.95rem;cursor:pointer;text-align:center}.go{background:#fbbf24;color:#111;transition:background .2s}.go:hover{background:#f59e0b}.keep{background:transparent;border:1px solid #30363d;color:#e6edf3}.keep:hover{background:#21262d}.steps{color:#8b949e;font-size:.82rem;margin-top:1.2rem;line-height:1.6}</style></head>
+<body><div class="box" id="app-login-root" data-code="${encodeURIComponent(code)}" data-host="${encodeURIComponent(hostURI)}" data-port="${port && port > 1024 && port < 65535 ? port : ''}"><div style="font-size:3.5rem;margin-bottom:0.5rem">🌙</div><h1>Welcome, ${safeName}!</h1><p class="sub">Discord authentication succeeded.</p><div class="status-pill" id="redir-status">⟳ Connecting to MoonStomper app…</div><div style="background:#0d1117;border:1px solid #30363d;border-radius:12px;padding:14px;margin:12px 0;font-family:monospace;font-size:1.6rem;letter-spacing:3px;color:#58a6ff;font-weight:700;" id="code-val">${code}</div><p style="color:#8b949e;font-size:0.85rem;margin-bottom:14px;">Your 12-Digit Pairing Code</p><a class="btn go" href="${deepLink}">📱 Open in MoonStomper App</a><button class="btn keep" id="copy-btn">📋 Copy 12-Digit Code to Clipboard</button><a class="btn keep" href="/auth/logout?next=${encodeURIComponent('/auth/login?prompt=consent&next=' + encodeURIComponent('/auth/app-login' + portParam))}">🔄 Switch / Log In with Different Account</a><div style="margin-top:16px; padding:10px; background:#0d1117; border:1px solid #30363d; border-radius:10px; text-align:left;"><span style="font-size:0.78rem; color:#8b949e;">🌐 Sign-in Link for 2nd Browser or Incognito:</span><br><input type="text" id="signin-link" readonly value="${hostURI}/auth/app-login" style="width:100%; margin-top:6px; padding:6px 8px; background:#161b22; border:1px solid #30363d; color:#58a6ff; border-radius:6px; font-family:monospace; font-size:0.82rem;"></div><p class="steps">If your desktop app doesn't resume automatically, paste this code into the app's <b>Pair Code</b> tab.</p></div>
+<script src="/js/app-login.js"></script></body></html>`);
+  });
+
+
+
+
+
+  app.get('/auth/device', async (req, res) => {
+    await ensureAppLinkSchema();
+    const fail = (why) => {
+      console.log('[applink] redeem failed (' + (why || 'bad code') + ')');
+      if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
+        return res.status(401).json({ error: 'Code invalid or expired', status: 401 });
+      }
+      return res.redirect('/beta/shell.html?login=expired');
+    };
+    if (deviceRateLimited(req)) return fail('rate-limited');
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    if (!code || code.length > 80) return fail('missing');
+    let row = null;
+    try {
+      row = await memoryGet('SELECT * FROM app_link_codes WHERE code = ?', [code]);
+    } catch {}
+    if (!row || Date.now() - Number(row.created_at || 0) > 60 * 1000) {
+      return fail('used/expired');
+    }
+    try {
+      await memoryRun('DELETE FROM app_link_codes WHERE code = ?', [code]);
+    } catch {}
+    let managed = [], shared = [];
+    try { managed = JSON.parse(row.managed || '[]'); } catch {}
+    try { shared = JSON.parse(row.shared || '[]'); } catch {}
+    const token = jwt.sign({
+      userId: row.user_id,
+      username: row.username,
+      avatar: row.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png',
+      role: row.role || 'user',
+      managedGuilds: managed,
+      sharedGuilds: shared
+    }, JWT_SECRET, { expiresIn: '7d' });
+    res.cookie('jwt_token', token, {
+      httpOnly: true,
+      secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000
+    });
+    const next = typeof req.query.next === 'string' ? req.query.next : '/beta/shell.html';
+    console.log('[applink] redeem ok for user', String(row.username || ''));
+    if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
+      return res.json({
+        success: true,
+        token,
+        user: {
+          userId: row.user_id,
+          username: row.username,
+          avatar: row.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png',
+          role: row.role || 'user',
+          managedGuilds: managed,
+          sharedGuilds: shared
+        }
+      });
+    }
+    res.redirect(isSafeRedirectTarget(next) ? next : '/beta/shell.html');
+  });
+
+
+
+
+
+
+
+
+
+
+  app.post('/auth/test-login', (req, res) => {
+    if (!demoLoginEnabled()) {
+      return res.status(403).json({ error: 'Demo mode is disabled.' });
+    }
+    const testId = 'test-' + crypto.randomBytes(4).toString('hex');
+    const payload = {
+      userId: testId,
+      username: testId,
+      avatar: 'https://cdn.discordapp.com/embed/avatars/0.png',
+      role: 'user',
+      isTestUser: true,
+      managedGuilds: [],
+
+
+
+      sharedGuilds: []
+    };
+    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '10m' });
+    res.cookie('jwt_token', token, {
+      httpOnly: true,
+      secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+      sameSite: 'lax',
+      maxAge: 10 * 60 * 1000
+    });
+    res.json({ success: true, testId, token, user: payload });
+  });
+
+
+
+
+  const DEMO_ALLOWED_WRITES = new Set(['/api/user/chat', '/api/user/chat/clear']);
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    if (['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) {
+
+
+
+      const token = req.headers.authorization?.startsWith('Bearer ')
+        ? req.headers.authorization.slice(7).trim()
+        : req.cookies.jwt_token;
+      if (token) {
+        try {
+          const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+          if (decoded.isTestUser && !DEMO_ALLOWED_WRITES.has(req.originalUrl.split('?')[0])) {
+            return res.status(403).json({
+              error: 'This action is not available in demo mode.',
+              isTestUser: true
+            });
+          }
+        } catch {}
+      }
+    }
+    next();
+  });
+
+
+  app.get('/health', async (req, res) => {
+
+
+
+
+    const healthOrigin = req.headers.origin;
+    if (healthOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', healthOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
+    try {
+      let memDbOk = false;
+      try { await memoryGet('SELECT 1'); memDbOk = true; } catch {}
+
+
+
+      const botActive = typeof clientInstance?.isReady === 'function'
+        ? clientInstance.isReady()
+        : false;
+      const bwStats = getBandwidthStats();
+      const selfNode = getSelf() || { id: 'self', priority: 99, url: null };
+
+
+      if (req.query.warmup === '1' || req.get('user-agent')?.includes('Staging') || req.get('user-agent')?.includes('Prewarm')) {
+        import('../database/turso.js').then(m => m.syncDatabases().catch(() => null)).catch(() => null);
+      }
+
+      res.json({
+
+        status: memDbOk ? 'ok' : 'degraded',
+        uptime: Math.round(process.uptime()),
+        databases: { memory: memDbOk },
+        discord: botActive,
+        instance: {
+          id: selfNode.id,
+          priority: selfNode.priority,
+          url: selfNode.url || null,
+          primary: isSelfPrimary()
+        },
+        cluster: getClusterConfig(),
+        bandwidth: bwStats,
+        isDepleting: bwStats.isDepleting,
+        sync: getSyncStatus(),
+        githubDb: getGithubDbSyncStatus(),
+        timestamp: new Date().toISOString()
+      });
+    } catch (e) {
+      res.status(503).json({ status: 'error', error: 'Health check failed' });
+    }
+  });
+
+
+
+
+  app.get('/readiness', async (req, res) => {
+    try {
+      const { getMemorySnapshot, summarizeSnapshot } = await import('../utils/memoryTelemetry.js');
+      const { getMemoryState, activeHeavyJobs, thresholdsMb } = await import('../utils/memoryPressure.js');
+      const snap = getMemorySnapshot();
+      const state = getMemoryState();
+      const degraded = state === 'RED' || state === 'CRITICAL' || state === 'ORANGE';
+      res.status(degraded ? 503 : 200).json({
+        ready: !degraded,
+        memoryState: state,
+        memory: summarizeSnapshot(snap),
+        thresholdsMb: thresholdsMb(),
+        heavy: activeHeavyJobs(),
+        uptime: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (e) {
+      res.status(503).json({ ready: false, error: 'readiness failed' });
+    }
+  });
+
+
+  app.get('/metrics', async (req, res) => {
+    try {
+      const { getMemorySnapshot, summarizeSnapshot, getWindowMax, getAllOperationMax, getKernelPeakRss, getPeakRss } = await import('../utils/memoryTelemetry.js');
+      const { getMemoryState, activeHeavyJobs, thresholdsMb } = await import('../utils/memoryPressure.js');
+      const snap = getMemorySnapshot();
+      const kernelPeak = getKernelPeakRss();
+      const thresholds = thresholdsMb();
+
+
+
+
+
+      const rm = _resourceManager;
+      res.json({
+        memory: summarizeSnapshot(snap),
+        window5min: summarizeSnapshot(getWindowMax()),
+        operationMax: getAllOperationMax(),
+        memoryState: getMemoryState(),
+        thresholdsMb: thresholds,
+        eventLoop: rm ? {
+          lagMs: rm.eventLoopLag,
+          zone: rm.zone,
+          queueLength: rm.queueLength,
+          cpuPercent: rm.cpu,
+          rssMb: rm.ramMb,
+        } : null,
+        voice: await voiceStatus(),
+
+
+        peakRssMb: kernelPeak ? Math.round(kernelPeak / 1048576) : null,
+        overCeiling: kernelPeak ? kernelPeak / 1048576 > (thresholds.CEILING ?? 450) : false,
+        heavy: activeHeavyJobs(),
+        uptime: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (e) {
+      res.status(500).json({ error: 'metrics failed' });
+    }
+  });
+
+
+  app.get('/api/instance', async (req, res) => {
+    try {
+      const status = await getClusterStatus();
+      const selfNode = getSelf() || { id: 'self', priority: 99 };
+      res.json({
+        ...status,
+        selfIsPrimary: isSelfPrimary(),
+        sync: getSyncStatus(),
+        githubDb: getGithubDbSyncStatus(),
+        servedBy: selfNode.id,
+        bandwidth: getBandwidthStats(),
+        cluster: getClusterConfig()
+      });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch cluster status' });
+    }
+  });
+
+
+
+  app.get('/api/bot/metadata', requireAuth, async (req, res) => {
+    try {
+      const isPrivileged = req.user.role === 'owner' || req.user.role === 'server_admin';
+
+      let data = metadataCache.get('metadata_privileged_' + isPrivileged);
+      if (!data) {
+        const { WEAPONS_LIST, INNER_WAYS_DB } = await import('../utils/innerWays.js');
+        const { getBasicMetadataList } = await import('../database/db.js');
+
+        const registeredUsers = getBasicMetadataList().map(u => ({
+          id: u.user_id,
+          game_username: u.game_username,
+          game_uid: u.game_uid || null,
+          username: u.username || 'Unknown'
+        }));
+
+        data = {
+          success: true,
+          weapons: WEAPONS_LIST,
+          inner_ways: Object.keys(INNER_WAYS_DB).sort(),
+          inner_ways_full: Object.entries(INNER_WAYS_DB).map(function([name, wData]) {
+            return { name: name, type: wData.type, path: wData.path, weapons: wData.weapons, trigger_effect: wData.trigger_effect || wData.desc || '' };
+          }).sort(function(a, b) { return a.name.localeCompare(b.name); }),
+          users: isPrivileged ? registeredUsers : []
+        };
+        metadataCache.set('metadata_privileged_' + isPrivileged, data);
+      }
+
+      res.json(data);
+    } catch (e) {
+      console.error('Metadata fetch error:', e);
+      res.status(500).json({ error: 'Failed to fetch metadata' });
+    }
+  });
+
+  app.get('/api/user/profile', requireAuth, async (req, res) => {
+    try {
+      const { userId } = req.user;
+      let row;
+      if (isStandaloneTursoMode()) {
+        const mClient = getMemoryClient();
+        if (!mClient) return res.status(500).json({ error: 'Turso client not available.' });
+        const resProfile = await mClient.execute({
+          sql: 'SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?',
+          args: [userId]
+        });
+        row = resProfile.rows[0];
+      } else {
+        row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
+      }
+      if (!row) return res.json({ exists: false, profile: null });
+      try {
+        const parsedProfile = JSON.parse(row.profile_data);
+        if (parsedProfile && parsedProfile.loadout) {
+          if (!parsedProfile.primary_weapon && parsedProfile.loadout.primary) parsedProfile.primary_weapon = parsedProfile.loadout.primary;
+          if (!parsedProfile.secondary_weapon && parsedProfile.loadout.secondary) parsedProfile.secondary_weapon = parsedProfile.loadout.secondary;
+        }
+        return res.json({ exists: true, profile: parsedProfile, username: row.username, updatedAt: row.updated_at });
+      } catch (e) {
+        return res.json({ exists: false, profile: null });
+      }
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to load profile' });
+    }
+  });
+
+
+  app.post('/api/user/profile/update', requireAuth, async (req, res) => {
+    try {
+      const { userId, username } = req.user;
+      const { updateNameplate } = await import('../services/profileService.js');
+      const result = await updateNameplate(userId, username, req.body || {});
+      if (!result.success) return res.status(400).json({ error: result.error });
+      res.json({ success: true, warning: result.warning || null });
+    } catch (e) {
+      console.error('❌ Error updating profile:', e);
+      res.status(500).json({ error: 'Failed to update profile' });
+    }
+  });
+
+
+  app.post('/api/user/vacation/start', requireAuth, async (req, res) => {
+    try {
+      const { userId, username } = req.user;
+      const { duration, reason = '', isPrivate = false } = req.body || {};
+      if (!duration) return res.status(400).json({ error: 'Missing vacation duration.' });
+      const { startVacation } = await import('../services/vacationService.js');
+      const result = await startVacation(userId, username, duration, reason, !!isPrivate);
+      res.json({ success: true, message: 'Vacation filed!', ...result });
+    } catch (e) {
+      console.error('❌ Error starting vacation:', e);
+      res.status(500).json({ error: 'Failed to start vacation' });
+    }
+  });
+
+
+  app.post('/api/user/vacation/end', requireAuth, async (req, res) => {
+    try {
+      const { userId, username } = req.user;
+      const { getProfile, clearVacationStatus } = await import('../database/db.js');
+      const profile = getProfile(userId);
+      if (!profile || !(profile.vacation?.on_vacation || profile.leave_status?.on_leave)) {
+        return res.status(400).json({ error: 'You are not currently on an active vacation.' });
+      }
+      clearVacationStatus(userId, username || 'Member');
+      const { botBridge } = await import('../services/botBridge.js');
+      await botBridge.syncMemberProfile(userId);
+      const { eventBus, Events } = await import('../services/eventBus.js');
+      eventBus.emit(Events.VACATION_ENDED, { userId });
+      res.json({ success: true, message: 'Vacation ended — welcome back!' });
+    } catch (e) {
+      console.error('❌ Error ending vacation:', e);
+      res.status(500).json({ error: 'Failed to end vacation' });
+    }
+  });
+
+
+  app.post('/api/user/vacation/extend', requireAuth, async (req, res) => {
+    try {
+      const { userId, username } = req.user;
+      const { duration } = req.body || {};
+      if (!duration) return res.status(400).json({ error: 'Missing extension duration.' });
+      const { extendVacation } = await import('../services/vacationService.js');
+      const result = await extendVacation(userId, username, duration);
+      if (!result.success) return res.status(400).json({ error: result.error });
+      res.json({ success: true, message: 'Vacation extended!', ...result });
+    } catch (e) {
+      console.error('❌ Error extending vacation:', e);
+      res.status(500).json({ error: 'Failed to extend vacation' });
+    }
+  });
+
+
+
+  app.get('/api/guild/:guildId/commands', requireGuildAccess, async (req, res) => {
+    try {
+      const { guildId } = req.params;
+      const limit = parseInt(req.query.limit) || 100;
+      const offset = parseInt(req.query.offset) || 0;
+      const search = (req.query.search || '').trim();
+
+      let queryStr = `
+        SELECT command_name, user_id, username, execution_time, success, error_message, timestamp
+        FROM command_history
+        WHERE guild_id = ?
+      `;
+      const args = [guildId];
+
+      if (search) {
+        queryStr += ` AND (command_name LIKE ? OR username LIKE ? OR user_id LIKE ?)`;
+        const wild = `%${search}%`;
+        args.push(wild, wild, wild);
+      }
+
+      queryStr += ` ORDER BY timestamp DESC LIMIT ? OFFSET ?`;
+      args.push(limit, offset);
+
+      const history = await memoryAll(queryStr, args);
+      res.json({ success: true, history });
+    } catch (e) {
+      console.error('❌ Get Guild Command Logs Error:', e);
+      res.status(500).json({ error: 'Failed to retrieve command logs.' });
+    }
+  });
+
+
+  app.post('/api/guild/:guildId/vacation/clear', requireGuildAccess, async (req, res) => {
+    try {
+      const { guildId } = req.params;
+      const { targetUserId } = req.body;
+
+      if (!targetUserId) return res.status(400).json({ error: 'Target user ID is required.' });
+
+      const { clearVacationStatus } = await import('../database/db.js');
+      const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
+
+
+      const updatedProfile = clearVacationStatus(targetUserId, req.user.username, true);
+
+
+      if (clientInstance) {
+        await botBridge.syncMemberProfile(targetUserId);
+        eventBus.emit(Events.VACATION_ENDED, { userId: targetUserId, guildId });
+      }
+
+      res.json({ success: true, message: `Successfully cleared vacation status for member.`, profile: updatedProfile });
+    } catch (e) {
+      console.error('❌ Admin Clear Vacation Error:', e);
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+
+
+  app.post('/api/user/chat', optionalAuth, async (req, res) => {
+    let clientGone = false;
+    let sseHeartbeat = null;
+    try {
+      const user = req.user || guestIdentity(req, res);
+      const { userId, username } = user;
+      const { message, model, image, mode } = req.body;
+      if (typeof image === 'string' && image.length > MAX_CHAT_IMAGE_CHARS) {
+        return res.status(413).json({
+          error: 'Image is too large. Please use an image under about 2 MB.'
+        });
+      }
+      const chatStartMs = Date.now();
+
+
+
+
+
+
+
+
+      const generationController = new AbortController();
+      const { trackClientGone } = await import('../utils/clientGone.js');
+      trackClientGone(req, res, () => { clientGone = true; generationController.abort(); });
+      const sseWrite = (payload) => {
+        if (clientGone || res.writableEnded) return false;
+        try {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+
+
+
+          if (typeof res.flush === 'function') res.flush();
+          return true;
+        } catch { clientGone = true; return false; }
+      };
+
+
+
+
+
+
+      const chatMode = mode === 'chat' ? 'chat' : 'wiki';
+
+      if ((!message || !message.trim()) && !image) {
+        return res.status(400).json({ error: 'Message or image required' });
+      }
+
+
+
+
+
+      const { resolveUserChatChannel } = await import('../utils/userChatChannel.js');
+      const [contributorKeys, channelId] = await Promise.all([
+        memoryGet("SELECT COUNT(*) as count FROM contributed_keys WHERE owner_id = ? AND status = 'ACTIVE'", [userId]),
+        resolveUserChatChannel(getClientInstance() || clientInstance, userId)
+      ]);
+      const isContributor = (userId === OWNER_ID) || (contributorKeys && contributorKeys.count > 0);
+
+
+      const requestedModel = (isContributor && model) ? model : null;
+
+      const historyRows = await memoryAll(`
+        SELECT role, content
+        FROM chat_history
+        WHERE channel_id = ?
+        ORDER BY timestamp DESC
+        LIMIT 10
+      `, [channelId]);
+      const history = historyRows.reverse().map(msg => ({
+        role: msg.role,
+        content: msg.content
+      }));
+
+
+
+
+
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders();
+
+
+
+
+      sseHeartbeat = setInterval(() => {
+        if (clientGone || res.writableEnded) return;
+        try {
+          res.write(`: ping\n\n`);
+          if (typeof res.flush === 'function') res.flush();
+        } catch {}
+      }, 15000);
+      if (sseHeartbeat.unref) sseHeartbeat.unref();
+
+      let effectiveMessage = message || '';
+      let imageDescription = '';
+
+
+      if (image && typeof image === 'string' && image.startsWith('data:image/')) {
+        sseWrite({ type: 'chunk', text: '📸 *Scanning game screenshot with Wuxia vision...*\n\n' });
+        try {
+          const { analyzeImage } = await import('../utils/mediaHandlers.js');
+          imageDescription = await analyzeImage(image);
+          if (imageDescription) {
+            effectiveMessage = effectiveMessage
+              ? `${effectiveMessage}\n\n[Attached Screenshot / Guide Analysis:\n${imageDescription}]`
+              : `[Attached Screenshot / Guide Analysis:\n${imageDescription}]\n\nPlease analyze this uploaded guide chart or game screenshot in detail, breaking down the gear slots, recommended affixes, and optimal combat tuning.`;
+          }
+        } catch (imgErr) {
+          console.warn('[Web Chat] Vision analysis error:', imgErr.message);
+          sseWrite({ type: 'chunk', text: '⚠️ *Vision analysis encountered an issue reading the image. Please describe the item or ask a question directly.*\n\n' });
+        }
+      }
+
+
+
+
+      let replyText = null;
+      let modelUsed = chatMode === 'chat' ? 'moonstomper-chatbot' : 'wiki-ai-synthesizer';
+      let wikiRecommendations = [];
+
+      if (chatMode === 'chat') {
+
+        try {
+          const chatResult = await generateChatStreamResponse(
+            userId,
+            username,
+            channelId,
+            effectiveMessage,
+            history,
+            'Web Dashboard',
+            null,
+            (delta) => {
+              if (delta) {
+                sseWrite({ type: 'chunk', text: delta });
+              }
+            },
+            requestedModel,
+            generationController.signal
+          );
+          replyText = chatResult.text;
+          modelUsed = chatResult.modelUsed || 'moonstomper-chatbot';
+        } catch (chatErr) {
+          if (generationController.signal.aborted || chatErr?.name === 'AbortError') {
+
+
+            replyText = null;
+          } else {
+            console.warn('[Web Chat] Chatbot pipeline error:', chatErr.message);
+            replyText = '⚔️ My inner energy is in turmoil. Please try again in a moment.';
+          }
+        }
+      } else {
+
+        try {
+          wikiRecommendations = await findWikiRecommendations(effectiveMessage, { limit: 5 });
+        } catch (rErr) {
+          console.warn('[Wiki Recommender] Search error:', rErr.message);
+        }
+
+        if (!wikiRecommendations || wikiRecommendations.length === 0) {
+          const fallbackRcmds = findCoreKnowledgeRecommendations(effectiveMessage.toLowerCase(), extractQueryTokens(effectiveMessage), 3);
+          if (fallbackRcmds && fallbackRcmds.length > 0) {
+            wikiRecommendations = fallbackRcmds;
+          }
+        }
+
+        try {
+          replyText = await synthesizeWikiAnswerWithAI(effectiveMessage, wikiRecommendations);
+        } catch (aiErr) {
+          console.warn('[Wiki AI Synthesis] Fallback:', aiErr.message);
+        }
+
+        if (!replyText) {
+          replyText = buildWikiGuideSynthesis(effectiveMessage, wikiRecommendations);
+          modelUsed = 'wiki-knowledge-engine';
+        }
+      }
+
+
+
+
+
+      if (chatMode !== 'chat') {
+        sseWrite({ type: 'chunk', text: replyText });
+      }
+      const response = { text: replyText, modelUsed, noWikiMatch: chatMode !== 'chat' && (!wikiRecommendations || wikiRecommendations.length === 0) };
+
+
+      if (imageDescription) {
+        (async () => {
+          try {
+            const factsMatch = imageDescription.match(/(?:Attack|Crit|Affinity|Momentum|Tier|Breakthrough|Rarity|Level)[^.,;\n]+/gi);
+            if (factsMatch && factsMatch.length > 0) {
+              const facts = factsMatch.map(f => {
+                const parts = f.split(/[:=]/);
+                return {
+                  entityName: 'Where Winds Meet Gear',
+                  fieldName: parts[0]?.trim() || 'Stat',
+                  observedValue: parts[1]?.trim() || f.trim(),
+                  confidence: 0.92,
+                  rawReason: `Discovered from web chat screenshot by @${username}`
+                };
+              });
+              await processKnowledgeDiscovery({
+                facts,
+                sourceMeta: {
+                  sourceType: 'screenshot',
+                  userId,
+                  username,
+                  channelId,
+                  imageUrl: 'web-upload'
+                }
+              });
+            }
+          } catch (dErr) {
+            console.warn('[Web Chat] Background discovery error:', dErr.message);
+          }
+        })();
+      }
+
+
+
+
+
+
+      const now = Date.now();
+      const rows = [
+        [channelId, userId, username, 'user', message, now - 1000, response.modelUsed || 'groq', response.category || 'general']
+      ];
+      if (response.text && response.text.trim() && !response.noWikiMatch) {
+        rows.push([channelId, userId, 'MoonStomper', 'assistant', response.text, now, response.modelUsed || 'groq', response.category || 'general']);
+      }
+      const placeholders = rows.map(() => '(?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+      await memoryRun(`
+        INSERT INTO chat_history (channel_id, user_id, username, role, content, timestamp, model_used, category)
+        VALUES ${placeholders}
+      `, rows.flat());
+
+      if (clientInstance) {
+        const { syncMemberProfileInAllGuilds } = await import('../utils/activeMemberSync.js');
+        syncMemberProfileInAllGuilds(clientInstance, userId).catch(err =>
+          console.error(`[Web Chat Profile Sync] Error for ${userId}:`, err.message)
+        );
+      }
+
+      if (sseHeartbeat) { clearInterval(sseHeartbeat); sseHeartbeat = null; }
+      if (!clientGone) {
+        sseWrite({ type: 'done', reply: response.text, modelUsed: response.modelUsed, recommendations: wikiRecommendations });
+      }
+      if (!clientGone && !res.writableEnded) {
+        try { res.end(); } catch {  }
+      }
+      if (!clientGone) {
+        console.log(`[Web Chat] ${chatMode} reply completed in ${Date.now() - chatStartMs}ms (model: ${response.modelUsed || 'unknown'}, replyChars: ${(response.text || '').length})`);
+      } else {
+        console.log(`[Web Chat] ${chatMode} reply abandoned by client after ${Date.now() - chatStartMs}ms`);
+      }
+    } catch (e) {
+      if (sseHeartbeat) { clearInterval(sseHeartbeat); sseHeartbeat = null; }
+      console.error('❌ Web Chat Stream Error:', e);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Operation failed' });
+      } else if (!clientGone && !res.writableEnded) {
+
+        try { res.write(`data: ${JSON.stringify({ type: 'error', error: 'Operation failed' })}\n\n`); } catch {  }
+        res.end();
+      }
+    }
+  });
+
+
+  app.get('/api/user/chat/history', optionalAuth, async (req, res) => {
+    try {
+      const user = req.user || guestIdentity(req, res);
+      const { userId } = user;
+      const { resolveUserChatChannel } = await import('../utils/userChatChannel.js');
+      const channelId = await resolveUserChatChannel(getClientInstance() || clientInstance, userId);
+
+
+
+      const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 500);
+      const before = parseInt(req.query.before, 10);
+      const history = Number.isFinite(before)
+        ? await memoryAll(`
+            SELECT role, content, timestamp, model_used
+            FROM chat_history
+            WHERE channel_id = ? AND timestamp < ?
+            ORDER BY timestamp DESC
+            LIMIT ?
+          `, [channelId, before, limit + 1])
+        : await memoryAll(`
+            SELECT role, content, timestamp, model_used
+            FROM chat_history
+            WHERE channel_id = ?
+            ORDER BY timestamp DESC
+            LIMIT ?
+          `, [channelId, limit + 1]);
+      const hasMore = history.length > limit;
+      const page = history.slice(0, limit).reverse();
+
+
+      const contributorKeys = await memoryGet("SELECT COUNT(*) as count FROM contributed_keys WHERE owner_id = ? AND status = 'ACTIVE'", [userId]);
+      const isContributor = (userId === OWNER_ID) || (contributorKeys && contributorKeys.count > 0);
+
+
+      let TEXT_MODEL_CHAIN = [];
+      try {
+        const groqModule = await import('../utils/groqChat.js');
+        TEXT_MODEL_CHAIN = groqModule.TEXT_MODEL_CHAIN || [];
+      } catch (importErr) {
+        console.warn('[Chat History] Could not import groqChat.js:', importErr.message);
+      }
+
+
+      const lowLimitModels = [
+        'groq/compound',
+        'groq/compound-mini'
+      ];
+      const dashboardModels = TEXT_MODEL_CHAIN.filter(m => !lowLimitModels.includes(m));
+
+      res.json({
+        success: true,
+        history: page,
+        hasMore,
+        isContributor,
+        models: dashboardModels
+      });
+    } catch (e) {
+      console.error('Error fetching chat history:', e);
+      res.status(500).json({ error: 'Failed to load chat history' });
+    }
+  });
+
+
+  app.post('/api/user/chat/clear', optionalAuth, async (req, res) => {
+    try {
+      const user = req.user || guestIdentity(req, res);
+      const { userId } = user;
+      const { resolveUserChatChannel } = await import('../utils/userChatChannel.js');
+      const channelId = await resolveUserChatChannel(getClientInstance() || clientInstance, userId);
+      await memoryRun('DELETE FROM chat_history WHERE channel_id = ?', [channelId]);
+      res.json({ success: true, message: 'Chat history cleared' });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to clear chat history' });
+    }
+  });
+
+  app.get('/api/user/memory', requireAuth, async (req, res) => {
+    try {
+      const { userId } = req.user;
+      const row = await memoryGet('SELECT facts, updated_at FROM user_memories WHERE user_id = ?', [userId]);
+      if (!row) return res.json({ memories: [], updatedAt: null });
+      let memories = [];
+      try { memories = JSON.parse(row.facts); } catch {}
+      res.json({ memories: Array.isArray(memories) ? memories : [], updatedAt: row.updated_at });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to load memories' });
+    }
+  });
+
+  app.get('/api/user/keys', requireAuth, async (req, res) => {
+    try {
+      const { userId } = req.user;
+      const keys = await memoryAll('SELECT key_id, provider, status, requests_helped, tokens_contributed, added_at FROM contributed_keys WHERE owner_id = ?', [userId]);
+
+
+      if (userId === OWNER_ID && process.env.GROQ_API_KEY && process.env.GROQ_API_KEY !== 'YOUR_GROQ_API_KEY_HERE') {
+        const envKeyExists = keys.some(k => k.key_id === 'DEFAULT');
+        if (!envKeyExists) {
+          keys.unshift({
+            key_id: 'DEFAULT',
+            provider: 'groq (System Env)',
+            status: 'ACTIVE',
+            requests_helped: 0,
+            tokens_contributed: 0,
+            added_at: Date.now()
+          });
+        }
+      }
+      res.json({ keys });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to load keys' });
+    }
+  });
+
+  app.post('/api/user/keys/submit', requireAuth, async (req, res) => {
+    try {
+      const { userId, username } = req.user;
+      const { apiKey, provider } = req.body;
+
+      const { validateAndSaveKey } = await import('../services/keyService.js');
+      const result = await validateAndSaveKey(userId, username, apiKey);
+      if (!result.success) {
+        return res.status(400).json({ error: result.error });
+      }
+
+      res.json({ success: true, keyId: result.keyId });
+    } catch (e) {
+      console.error('❌ Error submitting key:', e);
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+  app.post('/api/user/keys/toggle', requireAuth, async (req, res) => {
+    try {
+      const { userId } = req.user;
+      const { keyId, status } = req.body;
+
+      if (!keyId || !status) {
+        return res.status(400).json({ error: 'Missing keyId or status.' });
+      }
+
+      if (status !== 'ACTIVE' && status !== 'DISABLED') {
+        return res.status(400).json({ error: 'Invalid status value. Must be ACTIVE or DISABLED.' });
+      }
+
+      const result = await memoryRun('UPDATE contributed_keys SET status = ? WHERE key_id = ? AND owner_id = ?', [status, keyId, userId]);
+      if (result.changes > 0) {
+        invalidateTursoCache('contributed_keys');
+        res.json({ success: true });
+      } else {
+        res.status(400).json({ error: 'Failed to update key status. You might not be the owner.' });
+      }
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+  app.delete('/api/user/keys/:keyId', requireAuth, async (req, res) => {
+    try {
+      const { userId } = req.user;
+      const { keyId } = req.params;
+
+      if (!keyId) {
+        return res.status(400).json({ error: 'Missing keyId.' });
+      }
+
+      const result = await memoryRun('DELETE FROM contributed_keys WHERE key_id = ? AND owner_id = ?', [keyId, userId]);
+      if (result.changes > 0) {
+        invalidateTursoCache('contributed_keys');
+        res.json({ success: true });
+      } else {
+        res.status(400).json({ error: 'Failed to delete key. You might not be the owner.' });
+      }
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+  app.get('/api/user/commands', requireAuth, async (req, res) => {
+    try {
+      const { userId } = req.user;
+      const history = await memoryAll('SELECT command_name, execution_time, success, error_message, timestamp FROM command_history WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50', [userId]);
+      const totals = await memoryGet('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN success=1 THEN 1 ELSE 0 END), 0) as successes FROM command_history WHERE user_id = ?', [userId]);
+      const topCommands = await memoryAll('SELECT command_name, COUNT(*) as count FROM command_history WHERE user_id = ? GROUP BY command_name ORDER BY count DESC LIMIT 5', [userId]);
+      res.json({ history, totals, topCommands });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to load command history' });
+    }
+  });
+
+
+  app.get('/api/users/names', requireAuth, async (req, res) => {
+    try {
+      const ids = (req.query.ids || '').split(',').map(id => id.trim()).filter(Boolean);
+      if (ids.length === 0) return res.json({});
+
+      const mapping = {};
+      const missingIds = [];
+
+
+      const placeholders = ids.map(() => '?').join(',');
+      const rows = await memoryAll(`SELECT user_id, username FROM profiles WHERE user_id IN (${placeholders})`, ids);
+      for (const row of rows) {
+        mapping[row.user_id] = row.username;
+      }
+
+      for (const id of ids) {
+        if (!mapping[id]) {
+          missingIds.push(id);
+        }
+      }
+
+
+      if (clientInstance && missingIds.length > 0) {
+        for (const id of missingIds) {
+          try {
+            const cachedUser = clientInstance.users.cache.get(id);
+            if (cachedUser) {
+              mapping[id] = cachedUser.tag || cachedUser.username;
+            } else {
+              const fetchedUser = await clientInstance.users.fetch(id).catch(() => null);
+              if (fetchedUser) {
+                mapping[id] = fetchedUser.tag || fetchedUser.username;
+              }
+            }
+          } catch (err) {
+
+          }
+        }
+      }
+
+
+      for (const id of ids) {
+        if (!mapping[id]) {
+          mapping[id] = `User-${id.slice(-4)}`;
+        }
+      }
+
+      res.json(mapping);
+    } catch (e) {
+      console.error('❌ User Lookup Error:', e);
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+
+
+
+
+
+  function escapeLike(s) {
+    return String(s).replace(/[\\%_]/g, (c) => '\\' + c);
+  }
+
+  function levenshtein(a, b) {
+    if (a === b) return 0;
+    if (!a.length) return b.length;
+    if (!b.length) return a.length;
+    let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const curr = [i];
+      for (let j = 1; j <= b.length; j++) {
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = curr;
+    }
+    return prev[b.length];
+  }
+
+  function scoreField(cleanQuery, rawValue) {
+    if (!rawValue) return Infinity;
+    const val = String(rawValue).toLowerCase().replace(/\s+/g, '');
+    if (!val) return Infinity;
+    if (val === cleanQuery) return 0;
+    if (val.startsWith(cleanQuery)) return 1;
+    if (val.includes(cleanQuery)) return 2;
+
+    const maxDist = Math.max(1, Math.floor(cleanQuery.length / 4));
+    if (cleanQuery.length >= 3 && levenshtein(cleanQuery, val.slice(0, cleanQuery.length)) <= maxDist) return 3;
+    if (cleanQuery.length >= 4 && levenshtein(cleanQuery, val) <= maxDist) return 3;
+    return Infinity;
+  }
+
+  app.get('/api/player-search', requireAuth, async (req, res) => {
+    try {
+      const query = (req.query.q || '').trim().toLowerCase();
+      const limit = Math.min(parseInt(req.query.limit, 10) || 60, 200);
+      const cleanQuery = query.replace(/\s+/g, '');
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+      const fields = `
+        SELECT p.user_id, p.username,
+               d.avatar_url, d.ign AS du_ign, d.game_uid AS du_uid,
+               json_extract(p.profile_data, '$.game_username')  AS p_ign,
+               json_extract(p.profile_data, '$.game_uid')      AS p_uid,
+               json_extract(p.profile_data, '$.sect')          AS p_sect,
+               json_extract(p.profile_data, '$.vacation.on_vacation')  AS p_vac,
+               json_extract(p.profile_data, '$.leave_status.on_leave') AS p_leave
+        FROM profiles p
+        LEFT JOIN discord_users d ON d.user_id = p.user_id`;
+
+
+
+
+
+
+
+      const rows = cleanQuery
+        ? await memoryAll(
+            `${fields}
+             WHERE p.username LIKE ? ESCAPE '\\'
+                OR json_extract(p.profile_data, '$.game_username') LIKE ? ESCAPE '\\'
+                OR p.user_id LIKE ? ESCAPE '\\'
+             ORDER BY p.username COLLATE NOCASE ASC
+             LIMIT 2000`,
+            [`${escapeLike(cleanQuery)}%`, `%${escapeLike(cleanQuery)}%`, `${escapeLike(cleanQuery)}%`]
+          )
+        : await memoryAll(`${fields} ORDER BY p.username COLLATE NOCASE ASC LIMIT 2000`);
+
+      let entries = [];
+
+      for (const row of rows) {
+        const ign = row.p_ign || row.du_ign || '';
+        const entry = {
+          userId: row.user_id,
+          username: row.username || 'Unknown',
+          game_username: ign || null,
+          game_uid: row.p_uid || row.du_uid || null,
+          sect: row.p_sect && row.p_sect !== 'None' ? row.p_sect : null,
+          avatar: row.avatar_url || null,
+          onVacation: !!row.p_vac,
+          onLeave: !!row.p_leave
+        };
+
+        if (!cleanQuery) {
+          entries.push({ score: 10, entry });
+          continue;
+        }
+
+
+        const best = Math.min(
+          scoreField(cleanQuery, row.username),
+          scoreField(cleanQuery, ign),
+          scoreField(cleanQuery, row.user_id)
+        );
+        if (best !== Infinity) entries.push({ score: best, entry });
+      }
+
+      entries.sort((a, b) => a.score - b.score || a.entry.username.localeCompare(b.entry.username));
+      const results = entries.slice(0, limit).map(e => e.entry);
+
+      res.json({ results, total: entries.length, shown: results.length });
+    } catch (e) {
+      console.error('❌ Player Search Error:', e);
+      res.status(500).json({ error: 'Failed to search players' });
+    }
+  });
+
+
+
+  app.get('/api/my-guilds', requireServerAdmin, async (req, res) => {
+    try {
+      const { role, managedGuilds } = req.user;
+      const guildIds = role === 'owner'
+        ? (await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'")).map(r => r.guild_id)
+        : managedGuilds;
+
+
+
+
+      const { pooledMap } = await import('../utils/bounded.js');
+      const list = await pooledMap(guildIds, async (guildId) => {
+        const appRow = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]);
+        const guild = clientInstance?.guilds?.cache?.get(guildId);
+        return {
+          id: guildId,
+          name: guild ? guild.name : (appRow?.guild_name || 'Unknown'),
+          icon: guild?.iconURL() || appRow?.guild_icon || null,
+          memberCount: guild?.memberCount || 0,
+          status: appRow?.status || 'unknown',
+          modules: appRow ? JSON.parse(appRow.modules) : {},
+          joinedAt: guild?.joinedAt || null,
+          ownerId: guild?.ownerId || null
+        };
+      }, 6);
+
+      res.json(list);
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to retrieve guilds' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/overview', requireGuildAccess, async (req, res) => {
+    const { guildId } = req.params;
+    try {
+      const cacheKey = `overview_${guildId}`;
+      const cached = guildCache.get(cacheKey);
+      if (cached) return res.json(cached);
+
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
+      const appRow = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
+
+      const guildConfig = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
+      let config = {};
+      try { config = guildConfig ? JSON.parse(guildConfig.config_data) : {}; } catch {}
+
+      const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      const cmdStats = await memoryGet('SELECT COUNT(*) as total, SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successes FROM command_history WHERE guild_id = ? AND timestamp >= ?', [guildId, sevenDaysAgo]);
+
+      const vacationRows = await memoryAll("SELECT user_id FROM profiles WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1");
+      const vacationCount = guild ? vacationRows.filter(r => guild.members.cache.has(r.user_id)).length : vacationRows.length;
+      const memberCount = guild?.memberCount || 0;
+
+      const data = {
+        guild: {
+          id: guildId,
+          name: guild?.name || appRow.guild_name,
+          icon: guild?.iconURL() || appRow?.guild_icon || null,
+          memberCount: guild?.memberCount || 0,
+          ownerId: guild?.ownerId || null,
+          joinedAt: guild?.joinedAt || null
+        },
+        approval: {
+          status: appRow.status,
+          modules: JSON.parse(appRow.modules),
+          approvedBy: appRow.approved_by
+        },
+        config,
+        stats: {
+          commandsLast7d: cmdStats?.total || 0,
+          commandSuccessRate: cmdStats?.total ? Math.round((cmdStats.successes / cmdStats.total) * 100) : 100,
+          vacationingMembers: vacationCount?.cnt || 0,
+          registeredMembers: memberCount?.cnt || 0
+        }
+      };
+
+      guildCache.set(cacheKey, data);
+      res.json(data);
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Failed to load guild overview' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/settings', requireGuildAccess, async (req, res) => {
+    const { guildId } = req.params;
+    try {
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
+      const approval = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]) || { status: 'unapproved', modules: '{}', guild_name: guild?.name || 'Unknown' };
+      const confRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
+      let config = {};
+      try { config = confRow ? JSON.parse(confRow.config_data) : {}; } catch {}
+
+
+
+      const storedKey = typeof config.groq_api_key === 'string' ? config.groq_api_key.trim() : '';
+      res.json({
+        guildId,
+        status: approval.status,
+        modules: JSON.parse(approval.modules),
+        config: {
+          leave_channel_id: config.leave_channel_id || '',
+          prefix: config.prefix || '!',
+          language: config.language || 'en',
+          welcomeChannel: config.welcomeChannel || '',
+          logChannel: config.logChannel || '',
+          welcomeMessage: config.welcomeMessage || 'Welcome {user} to the server!',
+          groq_api_key_set: Boolean(storedKey),
+          groq_api_key_hint: storedKey ? maskSecret(storedKey) : '',
+          module_requests: config.module_requests || []
+        }
+      });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to load settings' });
+    }
+  });
+
+  app.post('/api/guild/:guildId/settings', requireGuildAccess, async (req, res) => {
+    const { guildId } = req.params;
+    const { modules, config, status } = req.body;
+    try {
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
+
+      if (status && req.user.role === 'owner') {
+        const current = await memoryGet('SELECT status, modules FROM guild_approval WHERE guild_id = ?', [guildId]);
+        if (current) {
+          await memoryRun('UPDATE guild_approval SET status = ?, updated_at = ? WHERE guild_id = ?', [status, Date.now(), guildId]);
+        } else {
+          await memoryRun('INSERT INTO guild_approval (guild_id, guild_name, status, modules, updated_at) VALUES (?, ?, ?, ?, ?)', [guildId, guild?.name || 'Unknown', status, '{}', Date.now()]);
+        }
+      }
+
+      if (modules) {
+        let finalModules = { ...modules };
+        if (req.user.role !== 'owner') {
+          const existingRow = await memoryGet('SELECT modules FROM guild_approval WHERE guild_id = ?', [guildId]);
+          let existingModules = {};
+          if (existingRow) {
+            try { existingModules = JSON.parse(existingRow.modules); } catch {}
+          }
+          finalModules = {
+            ...modules,
+            ai: existingModules.ai || false
+          };
+        } else {
+
+          const currentConfRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
+          let currentConf = {};
+          try { if (currentConfRow) currentConf = JSON.parse(currentConfRow.config_data); } catch {}
+
+          if (currentConf.module_requests && currentConf.module_requests.length > 0) {
+            currentConf.module_requests = [];
+            await memoryRun(`
+              INSERT INTO guild_config (guild_id, config_data, updated_at) VALUES (?, ?, ?)
+              ON CONFLICT(guild_id) DO UPDATE SET config_data = excluded.config_data, updated_at = excluded.updated_at
+            `, [guildId, JSON.stringify(currentConf), Date.now()]);
+            clearDbCaches();
+          }
+        }
+
+        const current = await memoryGet('SELECT modules FROM guild_approval WHERE guild_id = ?', [guildId]);
+        if (current) {
+          await memoryRun('UPDATE guild_approval SET modules = ?, updated_at = ? WHERE guild_id = ?', [JSON.stringify(finalModules), Date.now(), guildId]);
+        } else {
+          await memoryRun('INSERT INTO guild_approval (guild_id, guild_name, status, modules, updated_at) VALUES (?, ?, ?, ?, ?)', [guildId, guild?.name || 'Unknown', 'pending', JSON.stringify(finalModules), Date.now()]);
+        }
+      }
+      if (config) {
+
+
+
+
+
+        const incomingKey = typeof config.groq_api_key === 'string' ? config.groq_api_key.trim() : '';
+        const looksMasked = incomingKey.includes('•');
+        if (config.groq_api_key_clear === true) {
+          config.groq_api_key = '';
+          delete config.groq_api_key_clear;
+        } else if (!incomingKey || looksMasked) {
+          delete config.groq_api_key;
+        }
+        import('../services/guildService.js').then(({ updateGuildSettings }) => {
+          updateGuildSettings(guildId, config);
+        });
+      }
+      res.json({ success: true, message: 'Settings saved successfully!' });
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Failed to update settings' });
+    }
+  });
+
+  app.post('/api/guild/:guildId/request-module', requireGuildAccess, async (req, res) => {
+    const { guildId } = req.params;
+    const { moduleKey, moduleLabel } = req.body;
+    try {
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
+
+
+      const currentConfRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
+      let currentConf = {};
+      try { if (currentConfRow) currentConf = JSON.parse(currentConfRow.config_data); } catch {}
+
+      const moduleRequests = currentConf.module_requests || [];
+      if (!moduleRequests.includes(moduleKey)) {
+        moduleRequests.push(moduleKey);
+      }
+      currentConf.module_requests = moduleRequests;
+
+      await memoryRun(`
+        INSERT INTO guild_config (guild_id, config_data, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(guild_id) DO UPDATE SET config_data = excluded.config_data, updated_at = excluded.updated_at
+      `, [guildId, JSON.stringify(currentConf), Date.now()]);
+      clearDbCaches();
+
+      const ownerUser = clientInstance ? await clientInstance.users.fetch(OWNER_ID).catch(() => null) : null;
+
+      const requestMessage =
+        `🔔 **MODULE ACCESS REQUEST**\n\n` +
+        `**Server Admin:** <@${req.user.id}> (${req.user.username})\n` +
+        `**Server:** ${guild?.name || 'Unknown'}\n` +
+        `**Server ID:** \`${guildId}\`\n\n` +
+        `They are requesting access to the **${moduleLabel}** module for their server.\n` +
+        `You can approve this request directly from the Dashboard Modules page!`;
+
+      if (ownerUser) await ownerUser.send({ content: requestMessage }).catch(() => {});
+      res.json({ success: true, message: 'Request sent successfully!' });
+    } catch (e) {
+      console.error("Failed to send module request to owner:", e);
+      res.status(500).json({ error: 'Failed to send request' });
+    }
+  });
+
+  app.post('/api/guild/:guildId/resolve-module-request', requireGuildAccess, async (req, res) => {
+    const { guildId } = req.params;
+    const { moduleKey, approve } = req.body;
+
+    if (req.user.role !== 'owner') {
+      return res.status(403).json({ error: 'Unauthorized' });
+    }
+
+    try {
+
+      const currentConfRow = await memoryGet('SELECT config_data FROM guild_config WHERE guild_id = ?', [guildId]);
+      let currentConf = {};
+      try { if (currentConfRow) currentConf = JSON.parse(currentConfRow.config_data); } catch {}
+
+      if (currentConf.module_requests) {
+        currentConf.module_requests = currentConf.module_requests.filter(k => k !== moduleKey);
+        await memoryRun(`
+          INSERT INTO guild_config (guild_id, config_data, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT(guild_id) DO UPDATE SET config_data = excluded.config_data, updated_at = excluded.updated_at
+        `, [guildId, JSON.stringify(currentConf), Date.now()]);
+      }
+
+
+      const approval = await memoryGet('SELECT * FROM guild_approval WHERE guild_id = ?', [guildId]);
+      if (approval) {
+        const modules = JSON.parse(approval.modules);
+        modules[moduleKey] = approve;
+        await memoryRun('UPDATE guild_approval SET modules = ?, updated_at = ? WHERE guild_id = ?', [JSON.stringify(modules), Date.now(), guildId]);
+      }
+
+      clearDbCaches();
+      res.json({ success: true });
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Failed to resolve request' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/members', requireGuildAccess, async (req, res) => {
+    const { guildId } = req.params;
+    try {
+      const guild = clientInstance?.guilds?.cache?.get(guildId);
+      const vacRows = await memoryAll(`
+        SELECT user_id, username, profile_data, updated_at FROM profiles
+        WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1
+           OR json_extract(profile_data, '$.leave_status.on_leave') = 1
+      `);
+
+      const members = vacRows
+        .filter(row => !guild || guild.members.cache.has(row.user_id))
+        .map(row => {
+        let profile = {};
+        try { profile = JSON.parse(row.profile_data); } catch {}
+        return {
+          userId: row.user_id,
+          username: row.username,
+          avatar: guild?.members?.cache?.get(row.user_id)?.user?.displayAvatarURL() || null,
+          vacation: profile.vacation || {},
+          leaveStatus: profile.leave_status || {},
+          onVacation: profile.vacation?.on_vacation || false,
+          onLeave: profile.leave_status?.on_leave || false,
+          updatedAt: row.updated_at
+        };
+      });
+      res.json({ members });
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Failed to load members' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/analytics', requireGuildAccess, async (req, res) => {
+    const { guildId } = req.params;
+    try {
+      const totals = await memoryGet(`
+        SELECT COUNT(*) as total,
+               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successCount,
+               SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as failCount
+        FROM command_history WHERE guild_id = ?
+      `, [guildId]);
+
+      const todayStart = new Date().setHours(0, 0, 0, 0);
+      const todayTotal = await memoryGet('SELECT COUNT(*) as cnt FROM command_history WHERE guild_id = ? AND timestamp >= ?', [guildId, todayStart]);
+
+      const mostUsed = await memoryAll(`
+        SELECT command_name, COUNT(*) as count, AVG(execution_time) as avgTime,
+               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as successRate
+        FROM command_history WHERE guild_id = ?
+        GROUP BY command_name ORDER BY count DESC LIMIT 10
+      `, [guildId]);
+
+      const last7Days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        d.setHours(0, 0, 0, 0);
+        last7Days.push({
+          date: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+          timestampStart: d.getTime(),
+          timestampEnd: d.getTime() + 86400000
+        });
+      }
+
+      const dailyActivity = await Promise.all(last7Days.map(async day => {
+        const row = await memoryGet(`
+          SELECT COUNT(*) as total, SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as fails
+          FROM command_history WHERE guild_id = ? AND timestamp >= ? AND timestamp < ?
+        `, [guildId, day.timestampStart, day.timestampEnd]);
+        return { label: day.date, total: row?.total || 0, fails: row?.fails || 0 };
+      }));
+
+      const topUsers = await memoryAll(`
+        SELECT username, user_id, COUNT(*) as count, MAX(timestamp) as lastUsed
+        FROM command_history WHERE guild_id = ?
+        GROUP BY user_id ORDER BY count DESC LIMIT 10
+      `, [guildId]);
+
+      res.json({
+        total: totals?.total || 0,
+        successRate: totals?.total ? Math.round((totals.successCount / totals.total) * 100) : 100,
+        failures: totals?.failCount || 0,
+        today: todayTotal?.cnt || 0,
+        mostUsed,
+        dailyActivity,
+        topUsers
+      });
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Failed to retrieve analytics' });
+    }
+  });
+
+
+
+
+  app.get('/api/owner/keys', requireOwner, async (req, res) => {
+    try {
+      const keys = await memoryAll(`
+        SELECT key_id as id, owner_id, owner_username, provider, status,
+               requests_helped, added_at as created_at,
+               CASE WHEN LENGTH(api_key) > 8
+                 THEN SUBSTR(api_key, 1, 4) || '****' || SUBSTR(api_key, -4)
+                 ELSE '****'
+               END as key_hint
+        FROM contributed_keys
+        ORDER BY added_at DESC
+      `);
+      res.json({ success: true, keys });
+    } catch (e) {
+      console.error('Error fetching contributed keys:', e);
+      res.status(500).json({ error: 'Failed to fetch keys' });
+    }
+  });
+
+  app.post('/api/owner/keys/:keyId/revoke', requireOwner, async (req, res) => {
+    try {
+      const { keyId } = req.params;
+      await memoryRun("UPDATE contributed_keys SET status = 'REVOKED' WHERE key_id = ?", [keyId]);
+      res.json({ success: true, message: 'Key revoked successfully.' });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to revoke key' });
+    }
+  });
+
+  app.post('/api/owner/keys/:keyId/restore', requireOwner, async (req, res) => {
+    try {
+      const { keyId } = req.params;
+      await memoryRun("UPDATE contributed_keys SET status = 'ACTIVE' WHERE key_id = ?", [keyId]);
+      res.json({ success: true, message: 'Key restored successfully.' });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to restore key' });
+    }
+  });
+
+
+
+  app.get('/api/bot/status', requireOwner, async (req, res) => {
+    try {
+      const totalGuilds = clientInstance?.guilds?.cache?.size || 0;
+      const totalMembers = clientInstance?.guilds?.cache ? clientInstance.guilds.cache.reduce((acc, g) => acc + g.memberCount, 0) : 0;
+      const totalChannels = clientInstance?.channels?.cache?.size || 0;
+      let maintenanceMode = false;
+      try {
+        const mRow = await memoryGet("SELECT stat_value FROM system_stats WHERE stat_key = 'maintenance_mode'");
+        maintenanceMode = mRow ? mRow.stat_value === 'true' : false;
+      } catch {}
+      let silentMode = false;
+      try {
+        const sRow = await memoryGet("SELECT stat_value FROM system_stats WHERE stat_key = 'silent_mode'");
+        silentMode = sRow ? sRow.stat_value === 'true' : false;
+      } catch {}
+      res.json({
+        status: clientInstance ? 'online' : 'standalone',
+        botUser: clientInstance?.user ? {
+          username: clientInstance.user.username,
+          avatar: clientInstance.user.displayAvatarURL(),
+          id: clientInstance.user.id
+        } : { username: 'MoonStomper', avatar: null, id: '0' },
+        uptime: Math.round(process.uptime()),
+        ping: clientInstance?.ws?.ping != null ? Number(clientInstance.ws.ping) : 0,
+        version: PACKAGE_VERSION,
+        environment: process.env.NODE_ENV || 'production',
+        hosting: process.env.BOT_ROLE === 'PRIMARY' ? 'Render Primary' : 'Render Standby',
+        shards: { current: 0, total: 1 },
+        counts: { guilds: totalGuilds, members: totalMembers, channels: totalChannels },
+        state: getBotState(),
+        serverRole: getBotRole(),
+        lastHeartbeatTime: getLastHeartbeatTime(),
+        dbMode: getDbMode ? getDbMode() : 'sqlite',
+        githubDb: getGithubDbSyncStatus ? getGithubDbSyncStatus() : null,
+        standaloneTursoMode: isStandaloneTursoMode ? isStandaloneTursoMode() : false,
+        fullSync: getFullTursoUpdateStatus ? getFullTursoUpdateStatus() : { running: false },
+        renderHealth: await getRenderServiceHealth().catch(() => null),
+        clusterTelemetry: await fetchClusterTelemetry().catch(() => null),
+        maintenanceMode,
+        silentMode
+      });
+    } catch (err) {
+      console.error('[/api/bot/status] ERROR:', err);
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+
+
+
+  registerClusterRoutes(app, {
+    requireOwner,
+    fetchClusterTelemetry,
+    dbPath: path.resolve(__dirname, '../database/memory.db')
+  });
+
+
+
+  app.get('/api/bot/analytics', requireOwner, async (req, res) => {
+    try {
+      const totals = await memoryGet(`
+        SELECT COUNT(*) as total,
+               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successCount,
+               SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as failCount
+        FROM command_history
+      `);
+
+      const todayStart = new Date().setHours(0, 0, 0, 0);
+      const todayTotal = await memoryGet('SELECT COUNT(*) as cnt FROM command_history WHERE timestamp >= ?', [todayStart]);
+
+      const mostUsed = await memoryAll(`
+        SELECT command_name, COUNT(*) as count, AVG(execution_time) as avgTime,
+               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as successRate
+        FROM command_history GROUP BY command_name ORDER BY count DESC LIMIT 10
+      `);
+
+      const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const last7Days = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        d.setHours(0, 0, 0, 0);
+        const label = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+        last7Days.push({ date: label, timestampStart: d.getTime(), timestampEnd: d.getTime() + 86400000 });
+      }
+
+      const failuresHistory = await Promise.all(last7Days.map(async day => {
+        const row = await memoryGet(`
+          SELECT SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as fails, COUNT(*) as total
+          FROM command_history WHERE timestamp >= ? AND timestamp < ?
+        `, [day.timestampStart, day.timestampEnd]);
+        return { label: day.date, fails: row?.fails || 0, total: row?.total || 0 };
+      }));
+
+      const topUsers = await memoryAll(`
+        SELECT username, user_id, COUNT(*) as count, MAX(timestamp) as lastUsed
+        FROM command_history GROUP BY user_id ORDER BY count DESC LIMIT 10
+      `);
+
+      res.json({
+        total: totals?.total ? Number(totals.total) : 0,
+        successRate: totals?.total ? Math.round((Number(totals.successCount) / Number(totals.total)) * 100) : 100,
+        failures: totals?.failCount ? Number(totals.failCount) : 0,
+        today: todayTotal?.cnt ? Number(todayTotal.cnt) : 0,
+        mostUsed: mostUsed.map(c => ({ ...c, count: Number(c.count), avgTime: Number(c.avgTime), successRate: Number(c.successRate) })),
+        failuresHistory: failuresHistory.map(h => ({ ...h, fails: Number(h.fails), total: Number(h.total) })),
+        topUsers: topUsers.map(u => ({ ...u, count: Number(u.count), lastUsed: Number(u.lastUsed) }))
+      });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ error: 'Failed to retrieve analytics' });
+    }
+  });
+
+
+  app.get('/api/servers', requireOwner, async (req, res) => {
+    try {
+      const approved = await memoryAll('SELECT * FROM guild_approval');
+      const list = approved.map(appRow => {
+        const guild = clientInstance?.guilds?.cache?.get(appRow.guild_id);
+
+        let modulesObj = {};
+        try {
+          if (appRow.modules) modulesObj = JSON.parse(appRow.modules);
+        } catch (parseErr) {
+          console.error(`[API /api/servers] Failed to parse modules for guild ${appRow.guild_id}:`, parseErr.message);
+        }
+
+        return {
+          id: appRow.guild_id,
+          name: guild ? guild.name : appRow.guild_name,
+          icon: (guild && typeof guild.iconURL === 'function') ? guild.iconURL() : (appRow?.guild_icon || null),
+          memberCount: guild ? guild.memberCount : 0,
+          status: appRow.status,
+          modules: modulesObj,
+          joinedAt: guild ? guild.joinedAt : null,
+          ownerId: guild ? guild.ownerId : null
+        };
+      });
+      res.json(list);
+    } catch (e) {
+      console.error('[API /api/servers] Error retrieving servers list:', e);
+      res.status(500).json({ error: 'Failed to retrieve servers list' });
+    }
+  });
+
+
+
+
+  app.get('/api/database/stats', requireOwner, async (req, res) => {
+    if (isStandaloneTursoMode()) {
+      try {
+        const mClient = getMemoryClient();
+        if (!mClient) {
+          return res.status(500).json({ error: 'Turso client not available.' });
+        }
+        const memoryTablesResult = await mClient.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+        const memoryTables = memoryTablesResult.rows.map(row => row.name);
+        return res.json({
+          dbType: 'Turso Cloud',
+          connection: 'connected',
+          memory: { size: 0, sizeLabel: 'Turso Cloud', tables: memoryTables }
+        });
+      } catch (err) {
+        console.error("Failed to fetch Turso stats:", err.message);
+        return res.status(500).json({ error: 'Operation failed' });
+      }
+    }
+    let memorySize = 0;
+    try {
+      const isWeb = process.env.IS_WEB === 'true';
+      const memoryPath = path.resolve(__dirname, '../database/' + (isWeb ? 'memory.web.db' : 'memory.db'));
+      memorySize = fs.existsSync(memoryPath) ? fs.statSync(memoryPath).size : 0;
+    } catch {}
+    const memoryTables = (await memoryAll("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")).map(t => t.name);
+    res.json({ dbType: 'SQLite / Turso sync replica', connection: 'connected', memory: { size: memorySize, tables: memoryTables } });
+  });
+
+  app.get('/api/database/tables/:dbType/:tableName', requireOwner, async (req, res) => {
+    const { dbType, tableName } = req.params;
+    if (dbType !== 'memory') return res.status(400).json({ error: 'Invalid database' });
+
+    if (isStandaloneTursoMode()) {
+      try {
+        const client = getMemoryClient();
+        if (!client) return res.status(500).json({ error: 'Turso client not available.' });
+
+        const tablesResult = await client.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+        const tables = tablesResult.rows.map(row => row.name);
+        if (!tables.includes(tableName)) {
+          return res.status(400).json({ error: 'Invalid table name' });
+        }
+
+        const colRes = await client.execute(`SELECT * FROM ${tableName} LIMIT 0`);
+        const columns = colRes.columns;
+
+        const page = Math.max(1, parseInt(req.query.page) || 1);
+        const limit = Math.max(1, Math.min(100, parseInt(req.query.limit) || 10));
+        const offset = (page - 1) * limit;
+        const search = req.query.search || '';
+        const sortBy = req.query.sortBy || '';
+        const sortOrder = req.query.sortOrder === 'desc' ? 'DESC' : 'ASC';
+
+        let query = `SELECT * FROM ${tableName}`;
+        let countQuery = `SELECT COUNT(*) as cnt FROM ${tableName}`;
+        const params = [];
+
+        if (search && columns.length > 0) {
+          const likeClauses = columns.map(col => `${col} LIKE ?`).join(' OR ');
+          query += ` WHERE ${likeClauses}`;
+          countQuery += ` WHERE ${likeClauses}`;
+          for (let i = 0; i < columns.length; i++) params.push(`%${search}%`);
+        }
+
+        if (sortBy && columns.includes(sortBy)) {
+          query += ` ORDER BY ${sortBy} ${sortOrder}`;
+        }
+
+        query += ` LIMIT ${limit} OFFSET ${offset}`;
+
+        const rowsRes = await client.execute({ sql: query, args: params });
+        const countRes = await client.execute({ sql: countQuery, args: params });
+
+        const rows = rowsRes.rows;
+        const totalRows = countRes.rows[0]?.cnt || 0;
+
+        return res.json({
+          columns,
+          rows,
+          totalRows,
+          page,
+          totalPages: Math.ceil(totalRows / limit)
+        });
+      } catch (e) {
+        return res.status(500).json({ error: 'Operation failed' });
+      }
+    }
+
+    const activeDb = memoryDb;
+    try {
+      const tables = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
+      if (!tables.includes(tableName)) return res.status(400).json({ error: 'Invalid table name' });
+      const columns = activeDb.pragma(`table_info(${tableName})`).map(c => c.name);
+      const page = Math.max(1, parseInt(req.query.page) || 1);
+      const limit = Math.max(1, Math.min(100, parseInt(req.query.limit) || 10));
+      const offset = (page - 1) * limit;
+      const search = req.query.search || '';
+      const sortBy = req.query.sortBy || '';
+      const sortOrder = req.query.sortOrder === 'desc' ? 'DESC' : 'ASC';
+      let query = `SELECT * FROM ${tableName}`;
+      let countQuery = `SELECT COUNT(*) as cnt FROM ${tableName}`;
+      const params = [];
+      if (search && columns.length > 0) {
+        const likeClauses = columns.map(col => `${col} LIKE ?`).join(' OR ');
+        query += ` WHERE ${likeClauses}`;
+        countQuery += ` WHERE ${likeClauses}`;
+        for (let i = 0; i < columns.length; i++) params.push(`%${search}%`);
+      }
+      if (sortBy && columns.includes(sortBy)) query += ` ORDER BY ${sortBy} ${sortOrder}`;
+      query += ` LIMIT ${limit} OFFSET ${offset}`;
+      const rows = activeDb.prepare(query).all(...params);
+      const countResult = activeDb.prepare(countQuery).get(...params);
+      res.json({ columns, rows, totalRows: countResult?.cnt || 0, page, totalPages: Math.ceil((countResult?.cnt || 0) / limit) });
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+  app.get('/api/database/export/:dbType/:tableName', requireOwner, async (req, res) => {
+    const { dbType, tableName } = req.params;
+    const format = req.query.format === 'csv' ? 'csv' : 'json';
+    if (dbType !== 'memory') return res.status(400).send('Invalid db type');
+
+    if (isStandaloneTursoMode()) {
+      try {
+        const client = getMemoryClient();
+        if (!client) return res.status(500).send('Turso client not available.');
+
+        const tablesResult = await client.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+        const tables = tablesResult.rows.map(row => row.name);
+        if (!tables.includes(tableName)) {
+          return res.status(400).send('Invalid table name');
+        }
+
+        const rowsRes = await client.execute(`SELECT * FROM ${tableName}`);
+        const rows = rowsRes.rows;
+
+        if (format === 'json') {
+          res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.json`);
+          res.setHeader('Content-type', 'application/json');
+          return res.send(JSON.stringify(rows, null, 2));
+        }
+
+        const columns = rowsRes.columns;
+        let csv = columns.join(',') + '\n';
+        for (const row of rows) {
+          csv += columns.map(col => {
+            const val = row[col];
+            if (val === null || val === undefined) return '';
+            const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
+            return `"${strVal.replace(/"/g, '""')}"`;
+          }).join(',') + '\n';
+        }
+        res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.csv`);
+        res.setHeader('Content-type', 'text/csv');
+        return res.send(csv);
+      } catch (err) {
+        return res.status(500).send('Export failed');
+      }
+    }
+
+    const activeDb = memoryDb;
+    try {
+      const tables = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(t => t.name);
+      if (!tables.includes(tableName)) return res.status(400).send('Invalid table');
+      if (format === 'json') {
+        res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.json`);
+        res.setHeader('Content-type', 'application/json');
+        const stmt = activeDb.prepare(`SELECT * FROM ${tableName}`);
+        res.write('[\n');
+        let first = true;
+        for (const row of stmt.iterate()) {
+          if (!first) res.write(',\n');
+          res.write('  ' + JSON.stringify(row));
+          first = false;
+        }
+        res.write('\n]');
+        return res.end();
+      }
+      res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.csv`);
+      res.setHeader('Content-type', 'text/csv');
+      const columns = activeDb.pragma(`table_info(${tableName})`).map(c => c.name);
+      res.write(columns.join(',') + '\n');
+      const stmt = activeDb.prepare(`SELECT * FROM ${tableName}`);
+      for (const row of stmt.iterate()) {
+        const line = columns.map(col => {
+          const val = row[col];
+          if (val === null || val === undefined) return '';
+          const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
+          return `"${strVal.replace(/"/g, '""')}"`;
+        }).join(',') + '\n';
+        res.write(line);
+      }
+      return res.end();
+    } catch (e) {
+      res.status(500).send('Export failed');
+    }
+  });
+
+
+
+  registerOwnerRoutes(app, {
+    requireAuth,
+    requireOwner,
+    botBridge,
+    eventBus,
+    Events,
+    memoryRun,
+    memoryAll,
+    saveAllGithubTables,
+    restoreFromGithubStructured,
+    syncDatabases
+  });
+
+
+
+
+
+
+  const notificationEngine = createNotificationEngine({
+    memoryGet,
+    memoryAll,
+    memoryRun,
+    getClientInstance: () => getClientInstance() || clientInstance,
+    markTableDirty: (t) => { try { markTableDirty(t); } catch {} },
+    isUserActive
+  });
+
+  registerBetaRoutes(app, {
+    requireAuth,
+    optionalAuth,
+    memoryGet,
+    memoryAll,
+    memoryRun,
+    engine: notificationEngine,
+    getClientInstance: () => getClientInstance() || clientInstance,
+    markTableDirty: (t) => { try { markTableDirty(t); } catch {} }
+  });
+
+
+
+  registerBetaVoiceRoutes(app, {
+    requireAuth,
+    getClientInstance: () => getClientInstance() || clientInstance,
+
+    verifyToken: (token) => token ? jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) : null,
+  });
+
+
+  registerNotificationRoutes(app, {
+    requireAuth,
+    optionalAuth,
+    requireGuildAccess,
+    memoryGet,
+    memoryAll,
+    memoryRun,
+    engine: notificationEngine,
+    getClientInstance: () => getClientInstance() || clientInstance,
+    markTableDirty: (t) => { try { markTableDirty(t); } catch {} }
+  });
+
+
+  initGithubMediaStore({
+    memoryRun,
+    memoryAll,
+    memoryGet,
+    memoryBatch: memoryRun ? memoryBatch : null
+  });
+
+  registerOwnerStorageRoutes(app, {
+    memoryRun,
+    memoryAll,
+    memoryGet,
+    memoryBatch: memoryRun ? memoryBatch : null,
+    markTableDirty: (t) => { try { markTableDirty(t); } catch {} }
+  });
+
+
+  registerUpdateRoutes(app);
+
+
+
+
+
+
+
+  function getPcExePath(v) {
+    const pcDirs = [
+      path.resolve(__dirname, '../../beta/pc'),
+      path.resolve(__dirname, '../../moonstomper_app/dist')
+    ];
+    let allExes = [];
+    for (const d of pcDirs) {
+      if (fs.existsSync(d)) {
+        try {
+          const files = fs.readdirSync(d).filter(f => f.endsWith('.exe')).map(f => path.join(d, f));
+          allExes.push(...files);
+        } catch {}
+      }
+    }
+    const runnerDir = path.resolve(__dirname, '../../moonstomper_app/build/windows/x64/runner/Release');
+    if (fs.existsSync(runnerDir)) {
+      try {
+        const files = fs.readdirSync(runnerDir).filter(f => f.endsWith('.exe')).map(f => path.join(runnerDir, f));
+        allExes.push(...files);
+      } catch {}
+    }
+    allExes = [...new Set(allExes)];
+
+
+    const nativeSetups = allExes.filter(p => {
+      const bn = path.basename(p).toLowerCase();
+      return !bn.includes('webpage') && (bn.includes('setup') || bn.includes('installer'));
+    });
+    if (nativeSetups.length > 0) return nativeSetups[0];
+
+
+    const nativeExes = allExes.filter(p => !path.basename(p).toLowerCase().includes('webpage'));
+    if (nativeExes.length > 0) return nativeExes[0];
+
+
+    const webpageExes = allExes.filter(p => path.basename(p).toLowerCase().includes('webpage'));
+    if (webpageExes.length > 0) return webpageExes[0];
+
+    return path.resolve(__dirname, '../../beta/pc/MoonStomper-Setup.exe');
+  }
+
+  function getMobileApkPath(v) {
+    const mobileDirs = [
+      path.resolve(__dirname, '../../beta/mobile'),
+      path.resolve(__dirname, '../../moonstomper_app/build/app/outputs/flutter-apk')
+    ];
+    let allApks = [];
+    for (const d of mobileDirs) {
+      if (fs.existsSync(d)) {
+        try {
+          const files = fs.readdirSync(d).filter(f => f.endsWith('.apk')).map(f => path.join(d, f));
+          allApks.push(...files);
+        } catch {}
+      }
+    }
+    allApks = [...new Set(allApks)];
+
+
+    const nativeApks = allApks.filter(p => !path.basename(p).toLowerCase().includes('webpage'));
+    if (nativeApks.length > 0) {
+      if (v) {
+        const match = nativeApks.find(p => path.basename(p).includes(v));
+        if (match) return match;
+      }
+      return nativeApks[nativeApks.length - 1];
+    }
+
+
+    const webpageApks = allApks.filter(p => path.basename(p).toLowerCase().includes('webpage'));
+    if (webpageApks.length > 0) return webpageApks[webpageApks.length - 1];
+
+    return path.resolve(__dirname, '../../beta/mobile/MoonStomperChat-v0.1.34 (webpage based).apk');
+  }
+
+  function getLegacyPath(platform) {
+    if (platform === 'pc') {
+      const p = path.resolve(__dirname, '../../beta/pc/MoonStomperChat-Setup (webpage based).exe');
+      if (fs.existsSync(p)) return p;
+    } else {
+      const p = path.resolve(__dirname, '../../beta/mobile/MoonStomperChat-v0.1.34 (webpage based).apk');
+      if (fs.existsSync(p)) return p;
+    }
+    return null;
+  }
+
+  app.get('/api/downloads/info', (req, res) => {
+    const o = req.headers.origin;
+    if (o && /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|capacitor:\/\/localhost|ionic:\/\/localhost)$/.test(o)) {
+      res.setHeader('Access-Control-Allow-Origin', o);
+      res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    let versions = {};
+    try {
+      versions = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../beta/version.json'), 'utf8'));
+    } catch {}
+
+    const pcFile = getPcExePath(versions.pc);
+    const mobileFile = getMobileApkPath(versions.mobile);
+
+    const statSafe = (filePath, defaultName, version) => {
+      try {
+        const st = fs.statSync(filePath);
+        const isWebpage = path.basename(filePath).toLowerCase().includes('webpage');
+        return {
+          file: path.basename(filePath),
+          bytes: st.size,
+          mtime: st.mtimeMs,
+          version: version || '1.0.0',
+          isWebpageBased: isWebpage,
+          isNative: !isWebpage
+        };
+      } catch {
+        return {
+          file: defaultName,
+          bytes: 0,
+          missing: true,
+          version: version || '1.0.0',
+          isWebpageBased: false,
+          isNative: true
+        };
+      }
+    };
+
+    const info = {
+      pc: statSafe(pcFile, 'MoonStomper-Setup.exe', versions.pc || '1.0.0'),
+      mobile: statSafe(mobileFile, 'MoonStomper.apk', versions.mobile || '0.1.34')
+    };
+
+    const legacyPc = getLegacyPath('pc');
+    if (legacyPc) {
+      info.legacy_pc = statSafe(legacyPc, path.basename(legacyPc), versions.pc || '0.1.27');
+    }
+    const legacyMobile = getLegacyPath('mobile');
+    if (legacyMobile) {
+      info.legacy_mobile = statSafe(legacyMobile, path.basename(legacyMobile), versions.mobile || '0.1.34');
+    }
+
+    res.json(info);
+  });
+
+  function serveDownload(k, req, res) {
+    let versions = {};
+    try {
+      versions = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../beta/version.json'), 'utf8'));
+    } catch {}
+
+    let targetFile;
+    let contentType;
+    if (k === 'pc') {
+      targetFile = getPcExePath(versions.pc);
+      contentType = 'application/x-msdownload';
+    } else if (k === 'mobile') {
+      targetFile = getMobileApkPath(versions.mobile);
+      contentType = 'application/vnd.android.package-archive';
+    } else if (k === 'legacy-pc') {
+      targetFile = getLegacyPath('pc');
+      contentType = 'application/x-msdownload';
+    } else if (k === 'legacy-mobile') {
+      targetFile = getLegacyPath('mobile');
+      contentType = 'application/vnd.android.package-archive';
+    }
+
+    if (!targetFile || !fs.existsSync(targetFile)) {
+      return res.status(404).json({ error: 'Build not published yet' });
+    }
+
+    const downloadName = path.basename(targetFile);
+    try {
+      const st = fs.statSync(targetFile);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('Content-Length', st.size);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.setHeader('ETag', `"${Math.floor(st.mtimeMs).toString(16)}-${st.size.toString(16)}"`);
+    } catch {}
+    res.sendFile(targetFile, (err) => {
+      if (err && !res.headersSent) {
+        try { res.status(500).json({ error: 'Download failed' }); } catch {}
+      }
+    });
+  }
+
+  const CF_DOWNLOAD_BASE = 'https://moonstepdownload.voltz-01.workers.dev';
+
+  app.get('/downloads/pc', (req, res) => {
+    const localTarget = getPcExePath();
+    if (fs.existsSync(localTarget)) {
+      return serveDownload('pc', req, res);
+    }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    return res.redirect(302, `${CF_DOWNLOAD_BASE}/pc`);
+  });
+
+  app.get('/downloads/mobile', (req, res) => {
+    const localTarget = getMobileApkPath();
+    if (fs.existsSync(localTarget)) {
+      return serveDownload('mobile', req, res);
+    }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    return res.redirect(302, `${CF_DOWNLOAD_BASE}/mobile`);
+  });
+
+  app.get('/downloads/direct/:target', (req, res) => {
+    serveDownload(req.params.target, req, res);
+  });
+
+
+
+
+
+
+
+
+
+  function resolveDownloadTarget(root, name) {
+    if (typeof name !== 'string' || !name || name.includes('\0')) return null;
+
+
+    if (name.split(/[\\/]/).some((segment) => segment.startsWith('.'))) return null;
+    let absRoot;
+    try {
+      absRoot = fs.realpathSync(path.resolve(root));
+    } catch {
+      return null;
+    }
+    const candidate = path.resolve(absRoot, name);
+    const inside = (p) => p === absRoot || p.startsWith(absRoot + path.sep);
+    if (!inside(candidate)) return null;
+    try {
+      const real = fs.realpathSync(candidate);
+      if (!inside(real)) return null;
+      return fs.statSync(real).isFile() ? real : null;
+    } catch {
+      return null;
+    }
+  }
+
+
+  app.get('/downloads/:filename', (req, res, next) => {
+    const fn = req.params.filename;
+    if (fn === 'mobile' || fn === 'pc') return next();
+
+    const downloadRoots = [
+      path.resolve(__dirname, '../../beta/pc'),
+      path.resolve(__dirname, '../../beta/mobile')
+    ];
+    for (const root of downloadRoots) {
+      const target = resolveDownloadTarget(root, fn);
+      if (target) return res.download(target, path.basename(target));
+    }
+
+
+
+    const isPlainName = !fn.includes('/') && !fn.includes('\\');
+    if (isPlainName && fn.endsWith('.apk')) {
+      return res.redirect(302, `${CF_DOWNLOAD_BASE}/mobile`);
+    }
+    if (isPlainName && fn.endsWith('.exe')) {
+      return res.redirect(302, `${CF_DOWNLOAD_BASE}/pc`);
+    }
+
+
+    return res.status(404).json({ error: 'Not found' });
+  });
+
+
+
+  const BUILD_VERSION = Date.now();
+
+  function bustAssetCache(html) {
+    if (!html) return html;
+    const currentBuildTs = BUILD_VERSION;
+    return html.replace(/(href|src)=["'](?!\/\/|http|data:)([^"']+\.(?:css|js))(?:\?[^"']*)?["']/gi, (match, attr, filePath) => {
+      return `${attr}="${filePath}?v=${currentBuildTs}"`;
+    });
+  }
+
+  function sendIndexHtml(res) {
+    const htmlPath = path.join(__dirname, 'public', 'index.html');
+    let html = fs.readFileSync(htmlPath, 'utf8');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.type('html').send(html);
+  }
+
+
+
+
+
+
+
+
+
+
+  const REDIRECT_SKIP_PREFIXES = ['/api', '/auth', '/health', '/uploads', '/wiki-media', '/media', '/downloads'];
+  const ASSET_EXT_RE = /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|avif|woff2?|ttf|eot|json|map|txt|mp3|mp4|webm)(?:\?|$)/i;
+
+  function renderClusterInterstitial(target, originalUrl) {
+    const targetAttr = String(target + originalUrl).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MoonStomper — Redirecting…</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0e1013; color: #e8eaf0; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  .card { background: #171a20; border: 1px solid #262b33; border-radius: 14px; padding: 36px 40px; max-width: 460px; width: 90%; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+  .bolt { font-size: 40px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin-bottom: 10px; }
+  p { color: #9aa2af; font-size: 14px; line-height: 1.5; margin-bottom: 8px; }
+  .count { font-size: 34px; font-weight: 700; color: #4cc38a; margin: 12px 0 20px; }
+  .btns { display: flex; gap: 10px; justify-content: center; }
+  button { flex: 1; padding: 11px 14px; border: none; border-radius: 9px; font-size: 14px; font-weight: 600; cursor: pointer; transition: opacity .15s; }
+  button:hover { opacity: .85; }
+  .go { background: #4cc38a; color: #0e1013; }
+  .stay { background: #262b33; color: #c9cfd9; }
+</style>
+</head>
+<body data-cluster-target="${targetAttr}">
+<div class="card">
+  <div class="bolt">⚡</div>
+  <h1>A faster MoonStomper site is active</h1>
+  <p>Redirecting you to the primary instance…</p>
+  <div class="count" id="count">5</div>
+  <div class="btns">
+    <button class="go" id="go">Go now →</button>
+    <button class="stay" id="stay">Stay here</button>
+  </div>
+</div>
+<script src="/js/cluster-interstitial.js"></script>
+</body>
+</html>`;
+  }
+
+  app.use((req, res, next) => {
+    try {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      if (REDIRECT_SKIP_PREFIXES.some(p => req.path === p || req.path.startsWith(p + '/'))) return next();
+      if (ASSET_EXT_RE.test(req.path) && !req.path.endsWith('.html')) return next();
+      if (isSelfPrimary()) return next();
+      const host = req.get('host') || '';
+      if (host.includes('localhost') || host.includes('127.0.0.1') || process.env.DEV_MODE === 'true') {
+        return next();
+      }
+      const status = getCachedStatus();
+      if (!status.primaryAlive || !status.primaryUrl) return next();
+      const target = status.primaryUrl;
+      if (target.includes('://' + host) || target.includes('://www.' + host)) return next();
+
+
+      if (req.cookies?.cluster_skip === '1') return next();
+
+      if (req.query.skip_cluster === '1') {
+        res.setHeader('Set-Cookie', 'cluster_skip=1; Max-Age=604800; Path=/; SameSite=Lax');
+        return next();
+      }
+
+
+
+
+
+
+      if (req.method === 'GET' && req.get('sec-fetch-dest') === 'document' && !req.path.startsWith('/beta')) {
+        console.log(`[Cluster] Serving redirect interstitial for ${req.originalUrl} -> ${target}`);
+        res.status(200)
+          .setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+          .send(renderClusterInterstitial(target, req.originalUrl));
+        return;
+      }
+      console.log(`[Cluster] Redirecting ${req.originalUrl} to primary ${target}`);
+      res.redirect(302, target + req.originalUrl);
+    } catch (e) {
+      console.error('[Cluster] Redirect middleware error:', e.message);
+      next();
+    }
+  });
+
+
+
+
+
+
+
+
+  const BETA_DIR = path.resolve(__dirname, '../../beta/shared');
+  if (fs.existsSync(BETA_DIR)) {
+    app.use('/beta', express.static(BETA_DIR, {
+      etag: true,
+      lastModified: true,
+      maxAge: 0,
+      setHeaders(res, filePath) {
+
+
+
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0');
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        } else if (filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        } else if (filePath.endsWith('.css')) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          res.setHeader('Content-Type', 'text/css; charset=utf-8');
+        }
+      }
+    }));
+  }
+
+  app.get('/', (req, res) => {
+    sendIndexHtml(res);
+  });
+
+
+
+
+  app.use((req, res, next) => {
+    const isHtml = req.path.endsWith('.html');
+    const isSw = req.path === '/sw.js';
+    const isJs = req.path.endsWith('.js') && !isSw;
+    if (!isHtml && !isJs && !isSw) return next();
+
+
+
+
+    const publicRoot = path.resolve(__dirname, 'public');
+    const filePath = path.resolve(publicRoot, '.' + path.posix.normalize('/' + req.path));
+    if (filePath !== publicRoot && !filePath.startsWith(publicRoot + path.sep)) {
+      return next();
+    }
+    let src;
+    try {
+      src = fs.readFileSync(filePath, 'utf8');
+    } catch {
+      return next();
+    }
+    if (isSw) {
+
+
+
+
+      src = src.replace(/__BUILD_VERSION__/g, String(APP_CACHE_VERSION));
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0');
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      return res.send(src);
+    }
+    if (isHtml) {
+      src = bustAssetCache(src);
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0');
+    } else {
+
+
+
+
+
+
+      src = src.replace(
+        /((?:from\s+|import\s*\(\s*|import\s+))(['"])(\.{0,2}\/[^'"]+\.js)(['"])/g,
+        (match, prefix, q1, file, q2) => {
+          if (/\?/.test(file)) return match;
+          return `${prefix}${q1}${file}?v=${BUILD_VERSION}${q2}`;
+        }
+      );
+
+
+
+
+
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    }
+    res.setHeader('Content-Type', isHtml ? 'text/html; charset=utf-8' : 'application/javascript; charset=utf-8');
+    res.send(src);
+  });
+
+
+
+  app.use(express.static(path.join(__dirname, 'public'), {
+    etag: true,
+    lastModified: true,
+    maxAge: '7d',
+    setHeaders: function(res, filePath, stat) {
+      if (filePath.endsWith('sw.js') || filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      } else {
+
+        res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+        res.removeHeader('Pragma');
+        res.removeHeader('Expires');
+      }
+      if (filePath.endsWith('.html')) res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      else if (filePath.endsWith('.js')) res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      else if (filePath.endsWith('.css')) res.setHeader('Content-Type', 'text/css; charset=utf-8');
+      else if (filePath.endsWith('.svg')) res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      else if (filePath.endsWith('.json')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+
+
+
+
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      const uploadsRoot = path.join(__dirname, 'public', 'uploads') + path.sep;
+      if (filePath.startsWith(uploadsRoot)) {
+        const { mime, inline } = safeServingType({ filename: filePath });
+        res.setHeader('Content-Type', mime === 'text/plain' ? 'text/plain; charset=utf-8' : mime);
+        res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${path.basename(filePath)}"`);
+      }
+    }
+  }));
+
+
+
+  async function resolveWikiPage(slugOrId) {
+    if (!slugOrId) return null;
+    return await memoryGet('SELECT * FROM guide_pages WHERE id = ? OR slug = ? LIMIT 1', [slugOrId, slugOrId]);
+  }
+
+
+
+  app.get('/api/wiki/categories', async (req, res) => {
+    try {
+      const rows = await memoryAll('SELECT * FROM wiki_categories ORDER BY sort_order, name');
+      res.json(rows);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/categories', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
+    try {
+      const { name, description, icon } = req.body;
+      if (!name || !name.trim()) return res.status(400).json({error: 'Name is required'});
+      const id = globalThis.crypto.randomUUID();
+      await memoryRun('INSERT INTO wiki_categories (id, name, description, icon, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, name.trim(), description || '', icon || '', req.user.userId, Date.now()]);
+      res.json({ success: true, id });
+    } catch(e) {
+      if (e.message?.includes('UNIQUE')) return res.status(409).json({error: 'Category already exists'});
+      res.status(500).json({error: 'Operation failed'});
+    }
+  });
+
+  app.delete('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), async (req, res) => {
+    try {
+      await memoryRun('DELETE FROM wiki_categories WHERE id = ?', [req.params.id]);
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.put('/api/wiki/categories/:id', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
+    try {
+      const { name, description, icon, sort_order } = req.body;
+      await memoryRun('UPDATE wiki_categories SET name = COALESCE(?, name), description = COALESCE(?, description), icon = COALESCE(?, icon), sort_order = COALESCE(?, sort_order) WHERE id = ?', [name || null, description !== undefined ? description : null, icon !== undefined ? icon : null, sort_order !== undefined ? sort_order : null, req.params.id]);
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.put('/api/wiki/categories/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
+    try {
+      const { updates } = req.body;
+      if (!Array.isArray(updates)) return res.status(400).json({ error: 'updates must be an array' });
+      await memoryBatch(updates.map(item => ({ sql: 'UPDATE wiki_categories SET sort_order = ? WHERE id = ?', args: [item.sort_order, item.id] })));
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  function blocksToMarkdown(blocks) {
+    if (!Array.isArray(blocks)) return '';
+    return blocks.map(b => {
+      if (!b) return '';
+      const d = b.data || {};
+      switch (b.type) {
+        case 'heading': {
+          const hashes = '#'.repeat(Math.max(1, Math.min(6, d.level || 2)));
+          return `${hashes} ${d.text || ''}\n`;
+        }
+        case 'text':
+        case 'paragraph':
+          return `${d.content || d.text || ''}\n`;
+        case 'callout':
+          return `> ${d.content || d.text || ''}\n`;
+        case 'image':
+          return `![${d.caption || 'image'}](${d.url || ''})\n`;
+        case 'list': {
+          const items = Array.isArray(d.items) ? d.items : [];
+          return items.map(it => `• ${it}`).join('\n') + '\n';
+        }
+        default:
+          return `${d.content || d.text || ''}\n`;
+      }
+    }).join('\n').trim();
+  }
+
+  app.get('/api/wiki/pages', async (req, res) => {
+    try {
+      const { category, tag, status } = req.query;
+      let isModOrAdmin = false;
+      let currentUserId = null;
+      const sessionUser = readSessionUser(req);
+      if (sessionUser) {
+        currentUserId = sessionUser.userId;
+        if (sessionUser.role === 'owner') isModOrAdmin = true;
+        else {
+          const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [sessionUser.userId]);
+          if (cr && (cr.wiki_role === 'moderator' || cr.wiki_role === 'admin')) isModOrAdmin = true;
+        }
+      }
+
+      let sql = 'SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, is_pinned, locked, needs_update, patch_version, last_verified_at, created_by_name, created_at, updated_at, content_blocks FROM guide_pages WHERE 1=1';
+      const params = [];
+      if (category) { sql += ' AND category = ?'; params.push(category); }
+      if (tag) { sql += ' AND tags LIKE ?'; params.push(`%${tag}%`); }
+
+      if (status) {
+        if (status === 'draft' && !isModOrAdmin) {
+          if (currentUserId) {
+            sql += " AND status = 'draft' AND created_by = ?";
+            params.push(currentUserId);
+          } else {
+            return res.json([]);
+          }
+        } else {
+          sql += ' AND status = ?'; params.push(status);
+        }
+      } else if (!isModOrAdmin) {
+        if (currentUserId) {
+          sql += " AND (status = 'published' OR (status = 'draft' AND created_by = ?))";
+          params.push(currentUserId);
+        } else {
+          sql += " AND status = 'published'";
+        }
+      }
+
+      sql += ' ORDER BY category, is_pinned DESC, sort_order, title';
+      const rows = await memoryAll(sql, params);
+      rows.forEach(r => {
+        if ((!r.summary || r.summary.trim() === '') && r.content_blocks) {
+          try {
+            const parsed = typeof r.content_blocks === 'string' ? JSON.parse(r.content_blocks) : r.content_blocks;
+            if (Array.isArray(parsed)) {
+              const firstText = parsed.find(b => b.type === 'text' || b.type === 'paragraph');
+              if (firstText?.data?.content) {
+                r.summary = firstText.data.content.slice(0, 160).trim() + '...';
+              }
+            }
+          } catch {}
+        }
+        delete r.content_blocks;
+      });
+      res.json(rows);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.get('/api/wiki/pages/:slug', async (req, res) => {
+    try {
+      let isModOrAdmin = false;
+      let currentUserId = null;
+      const sessionUser = readSessionUser(req);
+      if (sessionUser) {
+        currentUserId = sessionUser.userId;
+        if (sessionUser.role === 'owner') isModOrAdmin = true;
+        else {
+          const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [sessionUser.userId]);
+          if (cr && (cr.wiki_role === 'moderator' || cr.wiki_role === 'admin')) isModOrAdmin = true;
+        }
+      }
+
+      const page = await resolveWikiPage(req.params.slug);
+      if (!page) return res.status(404).json({error: 'Not found'});
+      if (page.status === 'draft' && !isModOrAdmin && page.created_by !== currentUserId) return res.status(403).json({error: 'This page is a draft and pending approval.'});
+
+
+      if (page.content_blocks && typeof page.content_blocks === 'string') {
+        try { page.content_blocks = JSON.parse(page.content_blocks); } catch {}
+      }
+      if ((!page.content || page.content.trim() === '') && Array.isArray(page.content_blocks)) {
+        page.content = blocksToMarkdown(page.content_blocks);
+      }
+
+
+      page.contributor_count = (await memoryGet('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors WHERE page_id = ?', [page.id]))?.count || 0;
+
+
+      page.revision_count = (await memoryGet('SELECT COUNT(*) as count FROM guide_versions WHERE guide_id = ?', [page.id]))?.count || 0;
+
+      res.json(page);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages', requireAuth, express.json(), async (req, res) => {
+    try {
+      const { title, category, tags, game_version, summary, page_type, content_blocks, content, status } = req.body;
+      if (!title || !title.trim()) return res.status(400).json({error: 'Title is required'});
+
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'page-' + Date.now();
+      const id = globalThis.crypto.randomUUID();
+      const now = Date.now();
+
+
+      const existing = await memoryGet('SELECT id, title FROM guide_pages WHERE slug = ?', [slug]);
+      if (existing) return res.status(409).json({error: 'A page with this title already exists', slug, existingTitle: existing.title});
+
+      const blocksJson = content_blocks ? JSON.stringify(content_blocks) : null;
+      const normalizedTags = Array.isArray(tags) ? tags.join(', ') : (tags || '');
+
+      const isOwnerOrAdmin = req.user.role === 'owner' || req.user.role === 'server_admin';
+      let userRole = 'contributor';
+      if (!isOwnerOrAdmin) {
+        const cr = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ? ORDER BY granted_at DESC LIMIT 1', [req.user.userId]);
+        if (cr) userRole = cr.wiki_role;
+      }
+      const canPublishDirectly = isOwnerOrAdmin || userRole === 'admin' || userRole === 'moderator';
+      const initialStatus = (canPublishDirectly && (status === 'published' || !status)) ? 'published' : (status || 'draft');
+
+      const maxSortRow = await memoryGet('SELECT MAX(sort_order) as maxSort FROM guide_pages WHERE category = ?', [category || 'General']);
+      const newSortOrder = (maxSortRow?.maxSort || 0) + 10;
+
+      const createStatements = [
+        { sql: `
+          INSERT INTO guide_pages (id, slug, title, category, content, content_blocks, page_type, tags, game_version, summary, version, sort_order, status, created_by, created_by_name, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+        `, args: [id, slug, title.trim(), category || 'General', content || '', blocksJson, page_type || 'standard', normalizedTags, game_version || '', summary || '', newSortOrder, initialStatus, req.user.userId, req.user.username, now, now] },
+
+        { sql: `
+          INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, reason, created_at)
+          VALUES (?, ?, 1, ?, ?, ?, ?, 'Page created', ?)
+        `, args: [globalThis.crypto.randomUUID(), id, content || '', blocksJson, req.user.username, req.user.userId, now] },
+
+        { sql: `
+          INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
+          VALUES (?, ?, 1, 0, 0, ?)
+          ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, last_edit_time = ?
+        `, args: [req.user.userId, id, now, now] }
+      ];
+
+      let retries = 3;
+      while (retries > 0) {
+        try {
+          await memoryBatch(createStatements);
+          break;
+        } catch (dbErr) {
+          if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
+            retries--;
+            if (retries === 0) throw dbErr;
+            await new Promise(r => setTimeout(r, 1000));
+          } else {
+            throw dbErr;
+          }
+        }
+      }
+
+
+      invalidateTursoCache('guide_pages');
+      invalidateTursoCache('wiki_categories');
+
+
+      indexSingleWikiPage(id).catch(err => console.warn('[Wiki Sync] Error indexing new page:', err.message));
+
+      res.json({ success: true, id, slug });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.put('/api/wiki/pages/:id', requireAuth, requireWikiRole('trusted_editor'), async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      if (!page) return res.status(404).json({error: 'Not found'});
+      if (page.locked) return res.status(403).json({error: 'Page is locked'});
+
+      const { title, category, tags, game_version, summary, content, content_blocks, patch_version, reason, expected_version } = req.body;
+      const normalizedTags = tags !== undefined
+        ? (Array.isArray(tags) ? tags.join(', ') : (tags !== null ? String(tags) : null))
+        : null;
+
+
+
+      if (expected_version !== undefined && expected_version !== null && Number(expected_version) !== page.version) {
+        return res.status(409).json({ error: 'Page was modified by someone else. Reload and reapply your changes.', current_version: page.version });
+      }
+      const now = Date.now();
+      const newVersion = page.version + 1;
+      const blocksJson = content_blocks ? JSON.stringify(content_blocks) : null;
+      const finalContent = content || page.content;
+      const finalBlocks = content_blocks || page.content_blocks;
+
+      const updateStatements = [
+        { sql: `
+          UPDATE guide_pages SET title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags), game_version = COALESCE(?, game_version), summary = COALESCE(?, summary), content = COALESCE(?, content), content_blocks = COALESCE(?, content_blocks), patch_version = COALESCE(?, patch_version), version = ?, updated_at = ? WHERE id = ?
+        `, args: [title || null, category || null, normalizedTags, game_version !== undefined ? game_version : null,
+          summary !== undefined ? summary : null, content !== undefined ? content : null, blocksJson,
+          patch_version !== undefined ? patch_version : null, newVersion, now, page.id] },
+        { sql: `
+          INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, reason, game_version, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `, args: [globalThis.crypto.randomUUID(), page.id, newVersion, finalContent, finalBlocks ? JSON.stringify(finalBlocks) : null, req.user.username, req.user.userId, reason || 'Direct edit', game_version || '', now] },
+        { sql: `
+          INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
+          VALUES (?, ?, 1, 0, 1, ?)
+          ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, total_edits = total_edits + 1, last_edit_time = ?
+        `, args: [req.user.userId, page.id, now, now] }
+      ];
+
+      let retries = 3;
+      while (retries > 0) {
+        try {
+          await memoryBatch(updateStatements);
+          break;
+        } catch (dbErr) {
+          if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
+            retries--;
+            if (retries === 0) throw dbErr;
+            await new Promise(r => setTimeout(r, 1000));
+          } else {
+            throw dbErr;
+          }
+        }
+      }
+
+      invalidateTursoCache('guide_pages');
+
+      indexSingleWikiPage(page.id).catch(err => console.warn('[Wiki Sync] Error updating page index:', err.message));
+
+      res.json({ success: true, version: newVersion });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.post('/api/wiki/pages/:id/edit-request', requireAuth, express.json(), async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      if (!page) return res.status(404).json({error: 'Not found'});
+      if (page.locked) return res.status(403).json({error: 'Page is locked'});
+
+
+      const lastEdit = await memoryGet('SELECT MAX(created_at) as last FROM guide_changes WHERE user_id = ? AND status = \'PENDING\'', [req.user.userId]);
+      if (lastEdit?.last && (Date.now() - lastEdit.last) < 30000) {
+        return res.status(429).json({error: 'Please wait 30 seconds between edit requests.'});
+      }
+
+      const changeId = globalThis.crypto.randomUUID();
+      const blocksJson = req.body.new_content_blocks ? JSON.stringify(req.body.new_content_blocks) : null;
+      const normalizedNewTags = req.body.new_tags !== undefined
+        ? (Array.isArray(req.body.new_tags) ? req.body.new_tags.join(', ') : (req.body.new_tags !== null ? String(req.body.new_tags) : null))
+        : null;
+
+      await memoryRun(`
+        INSERT INTO guide_changes (id, guide_id, user_id, username, old_content, new_content, new_content_blocks, new_title, new_category, new_tags, new_game_version, new_summary, change_reason, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+      `, [changeId, page.id, req.user.userId, req.user.username, page.content, req.body.new_content || '', blocksJson, req.body.new_title || null, req.body.new_category || null, normalizedNewTags, req.body.new_game_version !== undefined ? req.body.new_game_version : null, req.body.new_summary !== undefined ? req.body.new_summary : null, req.body.reason || '', Date.now()]);
+
+      res.json({ success: true, message: 'Edit request submitted for review', change_id: changeId });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.get('/api/wiki/changes', requireAuth, async (req, res) => {
+    try {
+      const rows = await memoryAll(`
+        SELECT c.*, p.title as guide_title, p.slug as guide_slug, p.content_blocks as old_content_blocks
+        FROM guide_changes c
+        JOIN guide_pages p ON c.guide_id = p.id
+        WHERE c.status = 'PENDING'
+        ORDER BY c.created_at DESC
+      `);
+      res.json(rows);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/changes/:id/approve', requireAuth, requireWikiRole('moderator'), async (req, res) => {
+    try {
+      const change = await memoryGet('SELECT * FROM guide_changes WHERE id = ?', [req.params.id]);
+      if (!change) return res.status(404).json({error: 'Not found'});
+
+      const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [change.guide_id]);
+      const newVersion = page.version + 1;
+      const now = Date.now();
+
+      await memoryRun('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', ['APPROVED', req.user.username, now, change.id]);
+
+      const blocksJson = change.new_content_blocks || null;
+
+      await memoryRun(`UPDATE guide_pages SET
+        title = COALESCE(?, title), category = COALESCE(?, category), tags = COALESCE(?, tags),
+        game_version = COALESCE(?, game_version), summary = COALESCE(?, summary),
+        content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ?
+        WHERE id = ?`, [change.new_title || null, change.new_category || null,
+          change.new_tags || null, change.new_game_version || null,
+          change.new_summary || null,
+          change.new_content || page.content, blocksJson, newVersion, now, page.id]);
+
+      await memoryRun(`
+        INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [globalThis.crypto.randomUUID(), page.id, newVersion, change.new_content || page.content, blocksJson, change.username, change.user_id, req.user.username, change.change_reason, now]);
+
+
+      await memoryRun(`
+        INSERT INTO guide_contributors (user_id, page_id, approved_changes, rejected_changes, total_edits, last_edit_time)
+        VALUES (?, ?, 1, 0, 1, ?)
+        ON CONFLICT(user_id, page_id) DO UPDATE SET approved_changes = approved_changes + 1, total_edits = total_edits + 1, last_edit_time = ?
+      `, [change.user_id, page.id, now, now]);
+
+
+      indexSingleWikiPage(page.id).catch(err => console.warn('[Wiki Sync] Error indexing approved change:', err.message));
+
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/changes/:id/reject', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
+    try {
+      const now = Date.now();
+      await memoryRun('UPDATE guide_changes SET status = ?, reviewed_by = ?, reviewed_at = ?, moderator_notes = ? WHERE id = ?', ['REJECTED', req.user.username, now, req.body?.notes || '', req.params.id]);
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.get('/api/wiki/pages/:id/versions', async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      const guideId = page ? page.id : req.params.id;
+      const versions = await memoryAll(`
+        SELECT id, version, changed_by, approved_by, reason, game_version, created_at
+        FROM guide_versions WHERE guide_id = ? ORDER BY version DESC
+      `, [guideId]);
+      res.json(versions);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.get('/api/wiki/versions/:id', async (req, res) => {
+    try {
+      const version = await memoryGet('SELECT * FROM guide_versions WHERE id = ?', [req.params.id]);
+      if (!version) return res.status(404).json({error: 'Not found'});
+      if (version.snapshot_blocks && typeof version.snapshot_blocks === 'string') {
+        try { version.snapshot_blocks = JSON.parse(version.snapshot_blocks); } catch {}
+      }
+      res.json(version);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages/:id/rollback', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
+    try {
+      const { target_version } = req.body;
+      const page = await resolveWikiPage(req.params.id);
+      if (!page) return res.status(404).json({error: 'Not found'});
+
+      const target = await memoryGet('SELECT * FROM guide_versions WHERE guide_id = ? AND version = ?', [page.id, target_version]);
+      if (!target) return res.status(404).json({error: 'Version not found'});
+
+      const newVersion = page.version + 1;
+      const now = Date.now();
+      const blocksJson = target.snapshot_blocks || null;
+
+      await memoryRun('UPDATE guide_pages SET content = ?, content_blocks = COALESCE(?, content_blocks), version = ?, updated_at = ? WHERE id = ?', [target.snapshot, blocksJson, newVersion, now, page.id]);
+
+      await memoryRun(`
+        INSERT INTO guide_versions (id, guide_id, version, snapshot, snapshot_blocks, changed_by, changed_by_id, approved_by, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [globalThis.crypto.randomUUID(), page.id, newVersion, target.snapshot, blocksJson, req.user.username, req.user.userId, req.user.username, `Rollback to v${target_version}`, now]);
+
+
+      indexSingleWikiPage(page.id).catch(err => console.warn('[Wiki Sync] Error updating rollback index:', err.message));
+
+      res.json({ success: true, version: newVersion });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.get('/api/wiki/pages/:id/comments', async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      const after = parseInt(req.query.after || req.query.since || '0', 10) || 0;
+      const comments = after > 0
+        ? await memoryAll(`
+            SELECT id, user_id, username, content, parent_id, type, created_at
+            FROM wiki_comments WHERE page_id = ? AND created_at > ? ORDER BY created_at ASC
+          `, [pageId, after])
+        : await memoryAll(`
+            SELECT id, user_id, username, content, parent_id, type, created_at
+            FROM wiki_comments WHERE page_id = ? ORDER BY created_at ASC
+          `, [pageId]);
+
+      const lastTs = comments.length > 0 ? comments[comments.length - 1].created_at : 0;
+      const etag = `W/"wiki-comments-${pageId}-${comments.length}-${lastTs}"`;
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=5, must-revalidate');
+      res.json(comments);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages/:id/comments', requireAuth, express.json(), async (req, res) => {
+    try {
+      const { content, parent_id, type } = req.body;
+      if (!content || !content.trim()) return res.status(400).json({error: 'Comment cannot be empty'});
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+
+
+      const recent = await memoryGet('SELECT COUNT(*) as count FROM wiki_comments WHERE user_id = ? AND created_at > ?', [req.user.userId, Date.now() - 10000]);
+      if (recent?.count >= 5) return res.status(429).json({error: 'Too many comments. Please slow down.'});
+
+      const id = globalThis.crypto.randomUUID();
+      await memoryRun('INSERT INTO wiki_comments (id, page_id, user_id, username, content, parent_id, type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [id, pageId, req.user.userId, req.user.username, content.trim(), parent_id || null, type || 'comment', Date.now()]);
+      res.json({ success: true, id });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.delete('/api/wiki/comments/:id', requireAuth, async (req, res) => {
+    try {
+      const comment = await memoryGet('SELECT * FROM wiki_comments WHERE id = ?', [req.params.id]);
+      if (!comment) return res.status(404).json({error: 'Not found'});
+      if (comment.user_id !== req.user.userId && req.user.role !== 'owner') {
+        return res.status(403).json({error: 'Not authorized'});
+      }
+      await memoryRun('DELETE FROM wiki_comments WHERE id = ?', [req.params.id]);
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.get('/api/wiki/pages/:id/reactions', optionalAuth, async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      const counts = await memoryAll(`
+        SELECT reaction, COUNT(*) as count FROM wiki_page_reactions
+        WHERE page_id = ? GROUP BY reaction
+      `, [pageId]);
+      let userReactions = [];
+      if (req.user) {
+        userReactions = (await memoryAll('SELECT reaction FROM wiki_page_reactions WHERE page_id = ? AND user_id = ?', [pageId, req.user.userId])).map(r => r.reaction);
+      }
+      res.json({ counts, userReactions });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages/:id/reactions', requireAuth, express.json(), async (req, res) => {
+    try {
+      const { reaction } = req.body;
+      const allowed = ['like', 'dislike', 'heart'];
+      if (!allowed.includes(reaction)) return res.status(400).json({error: 'Invalid reaction'});
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      const existing = await memoryGet('SELECT id FROM wiki_page_reactions WHERE page_id = ? AND user_id = ? AND reaction = ?', [pageId, req.user.userId, reaction]);
+      if (existing) {
+        await memoryRun('DELETE FROM wiki_page_reactions WHERE id = ?', [existing.id]);
+        res.json({ success: true, action: 'removed' });
+      } else {
+        const id = globalThis.crypto.randomUUID();
+        await memoryRun('INSERT INTO wiki_page_reactions (id, page_id, user_id, reaction, created_at) VALUES (?, ?, ?, ?, ?)', [id, pageId, req.user.userId, reaction, Date.now()]);
+        res.json({ success: true, action: 'added' });
+      }
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.post('/api/wiki/pages/:id/lock', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      await memoryRun('UPDATE guide_pages SET locked = ? WHERE id = ?', [req.body.locked ? 1 : 0, pageId]);
+      if (req.body.locked) {
+        await memoryRun('INSERT OR REPLACE INTO wiki_page_locks (page_id, locked_by, locked_at, reason) VALUES (?, ?, ?, ?)', [pageId, req.user.userId, Date.now(), req.body.reason || '']);
+      } else {
+        await memoryRun('DELETE FROM wiki_page_locks WHERE page_id = ?', [pageId]);
+      }
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+  app.post('/api/wiki/pages/:id/request-approval', requireAuth, express.json(), async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      if (!page) return res.status(404).json({error: 'Page not found'});
+      if (page.status !== 'draft') return res.status(400).json({error: 'Page is not a draft'});
+
+
+      const pageAuthor = page.created_by || page.author_id;
+      if (!pageAuthor || pageAuthor !== req.user.userId) return res.status(403).json({error: 'Only the author can request approval'});
+
+      if (clientInstance && !clientInstance.isDummy) {
+        const ownerId = OWNER_ID;
+        const ownerUser = await clientInstance.users.fetch(ownerId).catch(() => null);
+        if (ownerUser) {
+          const baseUrl = getCachedPrimaryUrl().replace(/\/+$/, '');
+          const wikiUrl = baseUrl ? `${baseUrl}/wiki/?page=${encodeURIComponent(page.slug)}` : 'the dashboard wiki';
+          await ownerUser.send({
+            content: `📝 **Wiki Approval Requested**\n\n` +
+              `**Page:** ${page.title}\n` +
+              `**Author:** <@${req.user.userId}> (${req.user.username || 'Unknown'})\n` +
+              `**Category:** ${page.category || 'General'}\n\n` +
+              `➡️ Review: ${wikiUrl}`
+          }).catch(() => {});
+        }
+      }
+
+      res.json({ success: true, message: 'Approval request sent to admin' });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages/:id/status', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
+    try {
+      const { status } = req.body;
+      if (status !== 'published' && status !== 'draft') {
+        return res.status(400).json({error: 'Invalid status'});
+      }
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      await memoryRun('UPDATE guide_pages SET status = ? WHERE id = ?', [status, pageId]);
+      invalidateTursoCache('guide_pages');
+
+
+      indexSingleWikiPage(pageId).catch(err => console.warn('[Wiki Sync] Error updating status index:', err.message));
+
+      res.json({ success: true, status });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages/:id/pin', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      await memoryRun('UPDATE guide_pages SET is_pinned = ? WHERE id = ?', [req.body.pinned ? 1 : 0, pageId]);
+      invalidateTursoCache('guide_pages');
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages/:id/verify', requireAuth, requireWikiRole('trusted_editor'), async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      await memoryRun('UPDATE guide_pages SET last_verified_at = ?, last_verified_by = ?, needs_update = 0 WHERE id = ?', [Date.now(), req.user.username, pageId]);
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.post('/api/wiki/pages/:id/needs-update', requireAuth, express.json(), async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      const pageId = page ? page.id : req.params.id;
+      await memoryRun('UPDATE guide_pages SET needs_update = ? WHERE id = ?', [req.body.needs_update ? 1 : 0, pageId]);
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.put('/api/wiki/pages/bulk/reorder', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
+    try {
+      const { updates } = req.body;
+      if (!Array.isArray(updates)) return res.status(400).json({ error: 'updates must be an array' });
+      await memoryBatch(updates.map(item => item.category !== undefined
+        ? { sql: 'UPDATE guide_pages SET sort_order = ?, category = ? WHERE id = ?', args: [item.sort_order, item.category, item.id] }
+        : { sql: 'UPDATE guide_pages SET sort_order = ? WHERE id = ?', args: [item.sort_order, item.id] }
+      ));
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.delete('/api/wiki/pages/:id', requireAuth, async (req, res) => {
+    try {
+      const page = await resolveWikiPage(req.params.id);
+      if (!page) return res.status(404).json({error: 'Page not found'});
+
+      const isOwner = req.user.role === 'owner';
+      const isServerAdmin = req.user.role === 'server_admin';
+      const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [req.user.userId]);
+      const userWikiRole = customRole?.wiki_role || 'contributor';
+      const isAdmin = isOwner || isServerAdmin || userWikiRole === 'admin';
+
+
+
+      const pageAuthor = page.created_by || page.author_id;
+      if (!isAdmin && (!pageAuthor || pageAuthor !== req.user.userId)) {
+         return res.status(403).json({error: 'Forbidden. You can only delete your own pages.'});
+      }
+
+      const deleteStatements = [
+        { sql: 'DELETE FROM wiki_comments WHERE page_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM guide_versions WHERE guide_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM guide_contributors WHERE page_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM guide_changes WHERE guide_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM wiki_page_locks WHERE page_id = ?', args: [page.id] },
+        { sql: 'DELETE FROM wiki_page_relations WHERE from_page_id = ? OR to_page_id = ?', args: [page.id, page.id] },
+        { sql: 'DELETE FROM guide_pages WHERE id = ?', args: [page.id] }
+      ];
+
+      let retries = 3;
+      while (retries > 0) {
+        try {
+          await memoryBatch(deleteStatements);
+          break;
+        } catch (dbErr) {
+          if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
+            retries--;
+            if (retries === 0) throw dbErr;
+            await new Promise(r => setTimeout(r, 1000));
+          } else {
+            throw dbErr;
+          }
+        }
+      }
+
+      invalidateTursoCache('guide_pages');
+
+      unindexWikiPage(page.id).catch(err => console.warn('[Wiki Sync] Error unindexing deleted page:', err.message));
+
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.get('/api/wiki/admin/stats', requireAuth, requireWikiRole('moderator'), async (req, res) => {
+    try {
+      const totalPages = (await memoryGet('SELECT COUNT(*) as count FROM guide_pages'))?.count || 0;
+      const pendingEdits = (await memoryGet("SELECT COUNT(*) as count FROM guide_changes WHERE status = 'PENDING'"))?.count || 0;
+      const outdatedPages = (await memoryGet('SELECT COUNT(*) as count FROM guide_pages WHERE needs_update = 1'))?.count || 0;
+      const activeContributors = (await memoryGet('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors WHERE last_edit_time > ?', [Date.now() - 30 * 24 * 60 * 60 * 1000]))?.count || 0;
+      const totalContributors = (await memoryGet('SELECT COUNT(DISTINCT user_id) as count FROM guide_contributors'))?.count || 0;
+      const totalEdits = (await memoryGet('SELECT COUNT(*) as count FROM guide_versions'))?.count || 0;
+      const lockedPages = (await memoryGet('SELECT COUNT(*) as count FROM guide_pages WHERE locked = 1'))?.count || 0;
+      const categories = (await memoryGet('SELECT COUNT(*) as count FROM wiki_categories'))?.count || 0;
+
+      res.json({
+        totalPages, pendingEdits, outdatedPages, activeContributors, totalContributors,
+        totalEdits, lockedPages, categories,
+        recentChanges: await memoryAll(`
+          SELECT c.*, p.title as guide_title, p.slug as guide_slug
+          FROM guide_changes c JOIN guide_pages p ON c.guide_id = p.id
+          ORDER BY c.created_at DESC LIMIT 20
+        `),
+        pageBreakdown: await memoryAll('SELECT category, COUNT(*) as count FROM guide_pages GROUP BY category ORDER BY count DESC'),
+      });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.get('/api/wiki/ai/stats', requireAuth, requireWikiRole('moderator'), async (req, res) => {
+    try {
+      const totalEntities = (await memoryGet('SELECT COUNT(*) as count FROM wiki_knowledge_entities'))?.count || 0;
+      const totalObservations = (await memoryGet("SELECT COUNT(*) as count FROM wiki_knowledge_observations WHERE status = 'accumulating'"))?.count || 0;
+      const pendingProposals = (await memoryGet("SELECT COUNT(*) as count FROM wiki_knowledge_proposals WHERE status = 'PENDING'"))?.count || 0;
+      const approvedProposals = (await memoryGet("SELECT COUNT(*) as count FROM wiki_knowledge_proposals WHERE status = 'APPROVED'"))?.count || 0;
+
+      res.json({
+        success: true,
+        totalEntities,
+        totalObservations,
+        pendingProposals,
+        approvedProposals
+      });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch AI knowledge stats' });
+    }
+  });
+
+  app.get('/api/wiki/ai/proposals', requireAuth, requireWikiRole('moderator'), async (req, res) => {
+    try {
+      const status = req.query.status || 'PENDING';
+      const proposals = await memoryAll(`
+        SELECT p.*, g.title as guide_title, g.slug as guide_slug
+        FROM wiki_knowledge_proposals p
+        LEFT JOIN guide_pages g ON p.page_id = g.id
+        WHERE p.status = ?
+        ORDER BY p.created_at DESC
+        LIMIT 50
+      `, [status]);
+
+      res.json({ success: true, proposals });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch AI knowledge proposals' });
+    }
+  });
+
+  app.post('/api/wiki/ai/proposals/:id/approve', requireAuth, requireWikiRole('moderator'), async (req, res) => {
+    try {
+      const result = await approveProposal(req.params.id, {
+        userId: req.user.userId,
+        username: req.user.username
+      });
+      bumpAppCacheVersion();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message || 'Approval failed' });
+    }
+  });
+
+  app.post('/api/wiki/ai/proposals/:id/reject', requireAuth, requireWikiRole('moderator'), express.json(), async (req, res) => {
+    try {
+      const result = await rejectProposal(req.params.id, {
+        userId: req.user.userId,
+        username: req.user.username
+      }, req.body?.notes || '');
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message || 'Rejection failed' });
+    }
+  });
+
+  app.post('/api/wiki/ai/reindex', requireAuth, requireWikiRole('moderator'), async (req, res) => {
+    try {
+      const result = await reindexWikiKnowledge();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ error: e.message || 'Reindexing failed' });
+    }
+  });
+
+
+
+  app.get('/api/wiki/users/role', requireAuth, async (req, res) => {
+    try {
+      const customRole = await memoryGet('SELECT wiki_role FROM wiki_user_roles WHERE user_id = ?', [req.user.userId]);
+      const isOwner = req.user.role === 'owner';
+      const isServerAdmin = req.user.role === 'server_admin';
+      const defaultRole = (isOwner || isServerAdmin) ? 'admin' : 'contributor';
+      res.json({
+        role: customRole?.wiki_role || defaultRole,
+        isOwner: isOwner || isServerAdmin
+      });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+  app.put('/api/wiki/users/:userId/role', requireAuth, requireWikiRole('admin'), express.json(), async (req, res) => {
+    try {
+      const { wiki_role } = req.body;
+      if (!WIKI_ROLES.includes(wiki_role)) return res.status(400).json({error: 'Invalid role'});
+
+
+
+
+      await memoryBatch([
+        { sql: 'DELETE FROM wiki_user_roles WHERE user_id = ?', args: [req.params.userId] },
+        { sql: 'INSERT INTO wiki_user_roles (user_id, wiki_role, granted_by, granted_at) VALUES (?, ?, ?, ?)', args: [req.params.userId, wiki_role, req.user.userId, Date.now()] }
+      ]);
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  app.get('/api/wiki/search', async (req, res) => {
+    try {
+      const { q, category, tag, page_type, patch, contributor, pve, beginner } = req.query;
+      let sql = `SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, locked, needs_update, patch_version, created_by_name, created_at, updated_at FROM guide_pages WHERE 1=1`;
+      const params = [];
+
+      if (q) { sql += ' AND (title LIKE ? OR summary LIKE ? OR tags LIKE ?)'; params.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+      if (category) { sql += ' AND category = ?'; params.push(category); }
+      if (tag) { sql += ' AND tags LIKE ?'; params.push(`%${tag}%`); }
+      if (page_type) { sql += ' AND page_type = ?'; params.push(page_type); }
+      if (patch) { sql += ' AND patch_version = ?'; params.push(patch); }
+      if (contributor) { sql += ' AND created_by_name LIKE ?'; params.push(`%${contributor}%`); }
+      if (pve === '1') { sql += ' AND (tags LIKE ? OR category = ?)'; params.push('%PvE%', 'PvE'); }
+      if (beginner === '1') { sql += ' AND tags LIKE ?'; params.push('%Beginner%'); }
+
+      sql += ' ORDER BY updated_at DESC LIMIT 50';
+      const rows = await memoryAll(sql, params);
+      res.json(rows);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+
+  const MEDIA_DIR = path.join(__dirname, 'public', 'uploads');
+  if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
+
+
+
+
+
+
+
+
+
+
+
+
+  try {
+    const referenced = new Set();
+    for (const r of memoryDb.prepare('SELECT url FROM wiki_media').all()) if (r.url) referenced.add(path.basename(r.url));
+    for (const r of memoryDb.prepare('SELECT image_url FROM custom_stickers').all()) if (r.image_url) referenced.add(path.basename(r.image_url));
+    for (const f of fs.readdirSync(MEDIA_DIR)) {
+      if (!referenced.has(f)) {
+        try { fs.unlinkSync(path.join(MEDIA_DIR, f)); console.log('[Media] Removed orphan upload file:', f); } catch {  }
+      }
+    }
+  } catch (e) { console.error('[Media] Orphan sweep failed:', e.message); }
+
+
+
+
+
+
+  const EMBED_ENABLED = process.env.MOONSTOMPER_MEDIA_EMBED !== 'false';
+
+
+  const _embedMb = parseFloat(process.env.MOONSTOMPER_MEDIA_EMBED_MB || '3') || 0;
+  const EMBED_LIMIT_BYTES = Math.min(_embedMb * 1024 * 1024, 10 * 1024 * 1024);
+  if (_embedMb > 10) {
+    console.warn(`[Media] MOONSTOMPER_MEDIA_EMBED_MB=${_embedMb} exceeds the 10 MB safety ceiling; clamping to 10 MB.`);
+  }
+  const shouldEmbedMedia = (size) => EMBED_ENABLED && EMBED_LIMIT_BYTES > 0 && size > 0 && size <= EMBED_LIMIT_BYTES;
+
+
+
+
+
+
+  const CHUNK_BYTES = 2 * 1024 * 1024;
+
+
+
+  const CHUNK_MAX_BYTES = 15 * 1024 * 1024;
+
+  const mediaChunksTableCreated = new Set();
+  async function ensureMediaChunksTable() {
+    if (mediaChunksTableCreated.has('media_chunks')) return;
+    await memoryRun('CREATE TABLE IF NOT EXISTS media_chunks (media_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, chunk_data TEXT NOT NULL, PRIMARY KEY (media_id, chunk_index))');
+    mediaChunksTableCreated.add('media_chunks');
+  }
+
+  async function withRetryableWrite(fn) {
+    let retries = 3;
+    while (true) {
+      try {
+        return await fn();
+      } catch (dbErr) {
+        const isLock = dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied');
+        if (isLock && retries > 1) {
+          retries--;
+          await new Promise(r => setTimeout(r, 1000));
+        } else {
+          throw dbErr;
+        }
+      }
+    }
+  }
+
+
+
+
+
+
+
+  async function persistFileBytes({ id, buffer, size, diskPath }) {
+    if (shouldEmbedMedia(size) && buffer) return 'embedded';
+    if (EMBED_ENABLED && buffer && size > 0 && size <= CHUNK_MAX_BYTES) {
+      await ensureMediaChunksTable();
+      const statements = [];
+      for (let i = 0, offset = 0; offset < buffer.length; i++, offset += CHUNK_BYTES) {
+        statements.push({
+          sql: 'INSERT INTO media_chunks (media_id, chunk_index, chunk_data) VALUES (?, ?, ?)',
+          args: [id, i, buffer.subarray(offset, Math.min(offset + CHUNK_BYTES, buffer.length)).toString('base64')]
+        });
+      }
+      await withRetryableWrite(() => memoryBatch(statements));
+      return 'chunked';
+    }
+    if (buffer && diskPath && !fs.existsSync(diskPath)) fs.writeFileSync(diskPath, buffer);
+    return 'disk';
+  }
+
+
+  async function loadFileBytes(record) {
+    if (record.storage === 'embedded' && record.data) return Buffer.from(record.data, 'base64');
+    if (record.storage === 'chunked') {
+      const chunks = await memoryAll('SELECT chunk_data FROM media_chunks WHERE media_id = ? ORDER BY chunk_index', [record.id], { cacheable: false });
+
+
+      return Buffer.concat(chunks.map(c => Buffer.from(c.chunk_data, 'base64')));
+    }
+    return null;
+  }
+
+
+  async function deleteFileBytes(record) {
+    if (record.storage === 'chunked') {
+      await memoryRun('DELETE FROM media_chunks WHERE media_id = ?', [record.id]);
+    }
+    if (record.storage !== 'embedded') {
+      const filePath = path.join(__dirname, 'public', record.url || record.image_url);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    }
+  }
+
+
+
+
+  const _schemaCheckedTables = new Set();
+  async function ensureTableColumns(table, desired) {
+    if (_schemaCheckedTables.has(table)) return;
+    try {
+      const cols = await memoryAll(`PRAGMA table_info(${table})`, [], { cacheable: false });
+      const existing = new Set((cols || []).map(c => c.name));
+      for (const [name, type] of Object.entries(desired)) {
+        if (!existing.has(name)) {
+          try { await memoryRun(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`); } catch {  }
+        }
+      }
+      _schemaCheckedTables.add(table);
+    } catch (e) {
+      if (!String(e.message || e).includes('no such table')) {
+        console.error(`[Media] Schema check failed for ${table}:`, e.message);
+      }
+    }
+  }
+  const WIKI_MEDIA_COLUMNS = {
+    storage: "TEXT DEFAULT 'disk'",
+    data: 'TEXT',
+    width: 'INTEGER',
+    height: 'INTEGER',
+    duration_ms: 'INTEGER'
+  };
+  const STICKER_COLUMNS = {
+    storage: "TEXT DEFAULT 'disk'",
+    data: 'TEXT',
+    mime_type: "TEXT DEFAULT 'image/png'",
+    size_bytes: 'INTEGER DEFAULT 0',
+    discord_sticker_id: 'TEXT',
+
+    kind: "TEXT DEFAULT 'sticker'"
+  };
+  const ensureWikiMediaSchema = () => ensureTableColumns('wiki_media', WIKI_MEDIA_COLUMNS);
+
+  const uploadStorage = multer.diskStorage({
+    destination: function (req, file, cb) {
+      cb(null, MEDIA_DIR);
+    },
+    filename: function (req, file, cb) {
+
+      const ext = path.extname(file.originalname).toLowerCase() || '.bin';
+      cb(null, randomFilename(ext));
+    }
+  });
+
+  const uploadMiddleware = multer({
+    storage: uploadStorage,
+
+
+    limits: { fileSize: 15 * 1024 * 1024 },
+    fileFilter: function (req, file, cb) {
+      const ext = allowedExtension(file.originalname, ALLOWED_MEDIA_EXTS);
+      if (!ext) return cb(new Error('File type not allowed: ' + (file.originalname || 'unknown')));
+      cb(null, true);
+    }
+  }).single('file');
+
+
+  const EMOJI_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
+  const emojiUploadMiddleware = multer({
+    storage: uploadStorage,
+    limits: { fileSize: EMOJI_UPLOAD_MAX_BYTES },
+    fileFilter: function (req, file, cb) {
+      const ext = allowedExtension(file.originalname, ALLOWED_STICKER_EXTS);
+      if (!ext) return cb(new Error('File type not allowed. Please upload a PNG, JPG, GIF, WebP or AVIF image.'));
+      cb(null, true);
+    }
+  }).single('file');
+
+  app.post('/api/wiki/media/upload', requireAuth, async (req, res) => {
+    uploadMiddleware(req, res, async function (err) {
+      if (err instanceof multer.MulterError) return res.status(400).json({ error: 'Upload failed' });
+      else if (err) return res.status(400).json({ error: 'Upload failed' });
+
+
+
+
+
+
+      const persistMedia = async ({ id, filename, url, mimeType, buffer, size, diskPath }) => {
+        await ensureWikiMediaSchema();
+        const storage = await persistFileBytes({ id, buffer, size, diskPath });
+
+
+
+
+        const servingUrl = storage === 'disk' ? url : `/api/wiki/media/${id}/file`;
+        const meta = storage !== 'disk' ? await probeMediaMetadata(buffer, mimeType, filename) : {};
+        let retries = 3;
+        while (retries > 0) {
+          try {
+            await memoryRun(`
+              INSERT INTO wiki_media (id, filename, url, mime_type, size_bytes, uploaded_by, alt_text, storage, data, width, height, duration_ms, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?)
+            `, [
+              id, filename, servingUrl, mimeType, size, req.user?.userId || 'unknown',
+              storage,
+              storage === 'embedded' ? buffer.toString('base64') : null,
+              meta.width ?? null, meta.height ?? null, meta.duration_ms ?? null,
+              Date.now()
+            ]);
+            break;
+          } catch (dbErr) {
+            const isLock = dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied');
+            if (isLock && retries > 1) {
+              retries--;
+              await new Promise(r => setTimeout(r, 1000));
+            } else {
+              if (storage === 'chunked') await memoryRun('DELETE FROM media_chunks WHERE media_id = ?', [id]).catch(() => null);
+              if (storage === 'disk' && diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+              throw dbErr;
+            }
+          }
+        }
+
+        if (storage !== 'disk' && diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+
+
+
+        triggerAsyncTursoSync();
+        return servingUrl;
+      };
+
+
+
+
+
+
+
+      try {
+        const resolved = await resolveUploadedFile({
+          file: req.file || null,
+          body: req.body || {},
+          allowedExts: ALLOWED_MEDIA_EXTS,
+          maxBytes: 15 * 1024 * 1024,
+          label: 'File',
+          diskDir: MEDIA_DIR,
+          autoCompress: true
+        });
+
+        const mediaCfg = getMediaConfig();
+        if (mediaCfg.token) {
+          try {
+            const uploaded = await uploadMediaAsset({
+              buffer: resolved.buffer,
+              filename: resolved.originalName,
+              mimeType: resolved.mimeType,
+              uploadedBy: req.user?.userId || 'unknown',
+              context: 'wiki'
+            }, { memoryRun, memoryAll, memoryGet });
+            if (req.file && req.file.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+            if (resolved.diskPath && fs.existsSync(resolved.diskPath)) fs.unlinkSync(resolved.diskPath);
+            return res.json({
+              success: true,
+              url: uploaded.url,
+              id: uploaded.id,
+              filename: resolved.originalName,
+              size: resolved.buffer.length
+            });
+          } catch (uploadErr) {
+            console.error('❌ GitHub media upload error, falling back to local/turso:', uploadErr.message);
+          }
+        }
+
+        const id = req.file
+          ? path.basename(req.file.filename, path.extname(req.file.filename))
+          : crypto.randomBytes(8).toString('hex');
+        const url = req.file
+          ? '/uploads/' + req.file.filename
+          : '/uploads/' + path.basename(resolved.diskPath || (id + resolved.ext));
+        const finalUrl = await persistMedia({
+          id, filename: resolved.originalName, url,
+          mimeType: resolved.mimeType, buffer: resolved.buffer,
+          size: resolved.buffer.length, diskPath: resolved.diskPath
+        });
+        res.json({ success: true, url: finalUrl, id, filename: resolved.originalName, size: resolved.buffer.length });
+      } catch (e) {
+        if (e instanceof UploadValidationError) return res.status(e.status).json({ error: e.message });
+        if (req.file && req.file.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+        console.error('❌ Wiki media upload error:', e);
+        res.status(500).json({ error: 'Operation failed' });
+      }
+    });
+  });
+
+  app.get('/api/wiki/media', requireAuth, async (req, res) => {
+    try {
+      const search = req.query.search || '';
+      const page = Math.max(0, parseInt(req.query.page) || 0);
+
+
+
+
+      const limit = Math.min(Math.max(1, parseInt(req.query.limit) || 20), 100);
+      let sql = 'SELECT * FROM wiki_media';
+      const params = [];
+      if (search) { sql += ' WHERE filename LIKE ? OR alt_text LIKE ?'; params.push('%' + search + '%', '%' + search + '%'); }
+      sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
+      params.push(limit, page * limit);
+
+
+      const rows = await memoryAll(sql, params, { cacheable: false });
+
+
+
+      const items = rows.map(({ data, ...rest }) => {
+        if (rest.storage && rest.storage !== 'disk') rest.url = `/api/wiki/media/${rest.id}/file`;
+        return rest;
+      });
+      const total = (await memoryGet('SELECT COUNT(*) as count FROM wiki_media')).count;
+      res.json({ items, total, page, limit });
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+
+
+
+  app.get('/api/wiki/media/:id/file', async (req, res) => {
+    try {
+      const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id], { cacheable: false });
+      if (!media) return res.status(404).json({ error: 'Not found' });
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (media.storage === 'github' || media.storage === 'github_release') {
+        return await streamMediaAsset(media.id, req, res, { memoryRun, memoryAll, memoryGet });
+      }
+      if (media.storage === 'embedded' || media.storage === 'chunked') {
+        const bytes = await loadFileBytes(media);
+        if (!bytes) return res.status(404).json({ error: 'File missing' });
+
+
+
+
+        const headers = safeMediaHeaders({ storedMime: media.mime_type, filename: media.filename, buffer: bytes });
+        for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+        return res.send(bytes);
+      }
+      const filePath = path.join(__dirname, 'public', media.url);
+      if (fs.existsSync(filePath)) {
+        const headers = safeMediaHeaders({ storedMime: media.mime_type, filename: media.filename || media.url });
+        return res.sendFile(filePath, { headers });
+      }
+      res.status(404).json({ error: 'File missing' });
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+
+  app.get('/v1/media/:id', async (req, res) => {
+    try {
+      await streamMediaAsset(req.params.id, req, res, { memoryRun, memoryAll, memoryGet });
+    } catch (e) {
+      if (!res.headersSent) res.status(500).json({ error: 'Failed to stream media asset' });
+    }
+  });
+
+  app.get('/api/media/:id', async (req, res) => {
+    try {
+      await streamMediaAsset(req.params.id, req, res, { memoryRun, memoryAll, memoryGet });
+    } catch (e) {
+      if (!res.headersSent) res.status(500).json({ error: 'Failed to stream media asset' });
+    }
+  });
+
+
+  app.get('/api/wiki/sync', async (req, res) => {
+    try {
+      const since = parseInt(req.query.since || req.headers['if-modified-since'] || '0', 10) || 0;
+      let sql = 'SELECT id, slug, title, category, page_type, tags, game_version, summary, version, status, is_pinned, locked, needs_update, patch_version, last_verified_at, created_by_name, created_at, updated_at FROM guide_pages';
+      const params = [];
+      if (since > 0) {
+        sql += ' WHERE updated_at > ?';
+        params.push(since);
+      }
+      sql += ' ORDER BY updated_at ASC';
+      const pages = await memoryAll(sql, params);
+      res.json({
+        pages,
+        server_time: Date.now(),
+        count: pages.length
+      });
+    } catch (e) {
+      res.status(500).json({ error: 'Wiki sync failed' });
+    }
+  });
+
+  app.delete('/api/wiki/media/:id', requireAuth, async (req, res) => {
+    try {
+      const media = await memoryGet('SELECT * FROM wiki_media WHERE id = ?', [req.params.id], { cacheable: false });
+      if (!media) return res.status(404).json({ error: 'Not found' });
+
+
+
+
+      const isUploader = String(media.uploaded_by || '') === String(req.user.userId);
+      const isPrivileged = req.user.role === 'owner' || req.user.role === 'server_admin';
+      if (!isUploader && !isPrivileged) {
+        return res.status(403).json({ error: 'Not allowed to delete this media' });
+      }
+
+      if (media.storage === 'github' || media.storage === 'github_release') {
+        await deleteMediaAsset(req.params.id, { user: req.user }, { memoryRun, memoryAll, memoryGet });
+        return res.json({ success: true });
+      }
+
+
+      if (media.storage === 'chunked') {
+        await memoryRun('DELETE FROM media_chunks WHERE media_id = ?', [req.params.id]);
+      }
+      if (media.storage === 'disk') {
+        const filePath = path.join(__dirname, 'public', media.url);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
+
+      let retries = 3;
+      while (retries > 0) {
+        try {
+          await memoryRun('DELETE FROM wiki_media WHERE id = ?', [req.params.id]);
+          break;
+        } catch (dbErr) {
+          if (dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied')) {
+            retries--;
+            if (retries === 0) throw dbErr;
+            await new Promise(r => setTimeout(r, 1000));
+          } else {
+            throw dbErr;
+          }
+        }
+      }
+
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  app.get('/api/wiki/relations/:pageId', async (req, res) => {
+    try {
+      const relations = await memoryAll(`
+        SELECT r.*, p1.title as from_title, p2.title as to_title
+        FROM wiki_page_relations r
+        LEFT JOIN guide_pages p1 ON r.from_page_id = p1.id
+        LEFT JOIN guide_pages p2 ON r.to_page_id = p2.id
+        WHERE r.from_page_id = ? OR r.to_page_id = ?
+      `, [req.params.pageId, req.params.pageId]);
+      res.json(relations);
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  app.post('/api/wiki/relations', requireAuth, async (req, res) => {
+    try {
+      const { from_page_id, to_page_id, relation_type, metadata } = req.body;
+      if (!from_page_id || !to_page_id || !relation_type) {
+        return res.status(400).json({ error: 'from_page_id, to_page_id, and relation_type required' });
+      }
+      const id = `rel_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      await memoryRun(`
+        INSERT INTO wiki_page_relations (id, from_page_id, to_page_id, relation_type, metadata, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `, [id, from_page_id, to_page_id, relation_type, metadata || null, Date.now()]);
+      res.json({ id, success: true });
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  app.delete('/api/wiki/relations/:id', requireAuth, async (req, res) => {
+    try {
+      const result = await memoryRun('DELETE FROM wiki_page_relations WHERE id = ?', [req.params.id]);
+      if (result.changes === 0) return res.status(404).json({ error: 'Not found' });
+      res.json({ success: true });
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  app.get('/api/wiki/templates', async (req, res) => {
+    try {
+      const templates = await memoryAll('SELECT * FROM wiki_templates ORDER BY name');
+      res.json(templates);
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  app.post('/api/wiki/templates', requireAuth, requireWikiRole('admin'), async (req, res) => {
+    try {
+      const { name, layout } = req.body;
+      if (!name || !layout) return res.status(400).json({ error: 'name and layout required' });
+      const id = `tpl_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      await memoryRun(`
+        INSERT INTO wiki_templates (id, name, layout, created_by, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `, [id, name, layout, req.user.userId, Date.now()]);
+      res.json({ id, success: true });
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+  app.get('/api/wiki/templates/:name', async (req, res) => {
+    try {
+      const template = await memoryGet('SELECT * FROM wiki_templates WHERE name = ?', [req.params.name]);
+      if (!template) return res.status(404).json({ error: 'Not found' });
+      res.json(template);
+    } catch(e) { res.status(500).json({ error: 'Operation failed' }); }
+  });
+
+
+
+  app.get('/api/version', (req, res) => {
+    res.json({ version: BUILD_VERSION });
+  });
+
+
+
+  app.get('/api/wiki/guides', async (req, res) => {
+    const rows = await memoryAll(`
+      SELECT id, slug, title, category, metadata, version, updated_at
+      FROM guide_pages ORDER BY sort_order, title
+    `);
+    res.json(rows);
+  });
+
+  app.get('/api/wiki/guides/:slug', async (req, res) => {
+    const guide = await memoryGet('SELECT * FROM guide_pages WHERE slug = ?', [req.params.slug]);
+    if (!guide) return res.status(404).json({error: 'Not found'});
+    res.json(guide);
+  });
+
+
+  app.get('/api/wiki/inner-ways', (req, res) => {
+    try {
+      const rows = Object.entries(INNER_WAYS_DB).map(function([name, data]) {
+        return {
+          name: name,
+          type: data.type || '',
+          path: data.path || '',
+          weapons: data.weapons || [],
+          trigger_effect: data.trigger_effect || data.desc || '',
+          category: data.type === 'Universal' ? 'universal' : 'path_specific'
+        };
+      }).sort(function(a, b) { return a.name.localeCompare(b.name); });
+      res.json(rows);
+    } catch(e) { res.status(500).json({error: 'Operation failed'}); }
+  });
+
+
+  app.get('/api/dashboard/initial', requireAuth, async (req, res) => {
+    try {
+      const { userId, role, managedGuilds, sharedGuilds } = req.user;
+      const results = await Promise.all([
+
+        (async () => {
+          try {
+            if (isStandaloneTursoMode()) {
+              const mClient = getMemoryClient();
+              const r = await mClient.execute({ sql: 'SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', args: [userId] });
+              return r.rows[0] ? { exists: true, profile: JSON.parse(r.rows[0].profile_data), username: r.rows[0].username } : { exists: false };
+            }
+            const row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
+            return row ? { exists: true, profile: JSON.parse(row.profile_data), username: row.username } : { exists: false };
+          } catch(e) { return { exists: false }; }
+        })(),
+
+        (async () => {
+          try {
+            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_pages WHERE status = ?', ['published']);
+            return { count: count?.cnt || 0 };
+          } catch(e) { return { count: 0 }; }
+        })(),
+
+        (async () => {
+          try {
+            return await memoryAll('SELECT * FROM wiki_categories ORDER BY sort_order, name');
+          } catch(e) { return []; }
+        })(),
+
+        (async () => {
+          if (role !== 'owner' && role !== 'server_admin') return { count: 0 };
+          try {
+            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_changes WHERE status = ?', ['pending']);
+            return { count: count?.cnt || 0 };
+          } catch(e) { return { count: 0 }; }
+        })(),
+
+        (async () => {
+          if (role !== 'owner' && role !== 'server_admin') return null;
+          const allGuilds = [...new Set([...(sharedGuilds || []), ...(managedGuilds || [])])];
+          if (allGuilds.length === 0) return null;
+          try {
+            return await memoryAll('SELECT guild_id, guild_name, member_count FROM guild_approval WHERE guild_id IN (' + allGuilds.map(() => '?').join(',') + ')', allGuilds);
+          } catch(e) { return null; }
+        })()
+      ]);
+
+      res.json({
+        profile: results[0],
+        wiki: { pages: results[1].count, categories: results[2], pendingEdits: results[3].count },
+        guilds: results[4],
+        features: getUserFeatures(role, sharedGuilds, managedGuilds)
+      });
+    } catch(e) {
+      console.error('[Dashboard Initial] Error:', e.message);
+      res.status(500).json({ error: 'Failed to load dashboard data' });
+    }
+  });
+
+  app.get('/wiki-mobile', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public/wiki/mobile.html'));
+  });
+
+
+  app.get('/api/guild/:guildId/channels-and-roles', requireGuildAccess, async (req, res) => {
+    try {
+      const { getClientInstance } = await import('../utils/clientInstance.js');
+      const botClient = getClientInstance() || clientInstance;
+
+
+      if (botClient && !botClient.isDummy && botClient.guilds) {
+        const guild = botClient.guilds.cache.get(req.params.guildId) || await botClient.guilds.fetch(req.params.guildId).catch(() => null);
+        if (guild) {
+          const channelsList = (guild.channels?.cache?.size > 0)
+            ? Array.from(guild.channels.cache.values())
+            : Array.from((await guild.channels.fetch().catch(() => null) || new Map()).values());
+
+          const channels = channelsList
+            .filter(c => c && (typeof c.isTextBased === 'function' ? c.isTextBased() : c.isTextBased) && !(typeof c.isThread === 'function' ? c.isThread() : c.isThread))
+            .map(c => ({ id: c.id, name: c.name }));
+
+          const rolesList = (guild.roles?.cache?.size > 0)
+            ? Array.from(guild.roles.cache.values())
+            : Array.from((await guild.roles.fetch().catch(() => null) || new Map()).values());
+
+          const roles = rolesList
+            .filter(r => r && r.name !== '@everyone')
+            .map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
+
+          return res.json({ channels, roles });
+        }
+      }
+
+
+      if (process.env.DISCORD_TOKEN) {
+        const { REST, Routes } = await import('discord.js');
+        const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+
+        const channelsData = await rest.get(Routes.guildChannels(req.params.guildId)).catch(() => []);
+        const rolesData = await rest.get(Routes.guildRoles(req.params.guildId)).catch(() => []);
+
+        const channels = (channelsData || [])
+          .filter(c => [0, 5].includes(c.type))
+          .map(c => ({ id: c.id, name: c.name }));
+
+        const roles = (rolesData || [])
+          .filter(r => r && r.name !== '@everyone')
+          .map(r => ({ id: r.id, name: r.name, color: r.color ? `#${r.color.toString(16).padStart(6, '0')}` : '#99AAB5' }));
+
+        return res.json({ channels, roles });
+      }
+
+      res.json({ channels: [], roles: [] });
+    } catch (e) {
+      console.error('❌ Error fetching channels and roles:', e);
+      res.status(500).json({ error: 'Failed to fetch channels and roles' });
+    }
+  });
+
+
+  app.get('/api/events/:eventId/roster', async (req, res) => {
+    try {
+      const { getParticipants } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+
+      const participants = await getParticipants(req.params.eventId);
+      const eventRoles = await getEventRoles(req.params.eventId);
+
+
+      const safeParticipants = participants.map(p => ({
+        username: p.username,
+        status: p.status,
+        role_selected: p.role_selected || null,
+        approval_status: p.approval_status || 'approved',
+        check_in_time: p.check_in_time || null
+      }));
+
+      const safeEvent = {
+        id: event.id,
+        title: event.title,
+        description: event.description,
+        start_time: event.start_time || event.timestamp,
+        end_time: event.end_time || null,
+        status: event.status,
+        max_participants: event.max_participants,
+        guild_id: event.guild_id
+      };
+
+      res.json({ event: safeEvent, participants: safeParticipants, eventRoles });
+    } catch (e) {
+      console.error('❌ Error fetching public event roster:', e);
+      res.status(500).json({ error: 'Failed to fetch event roster' });
+    }
+  });
+
+
+  app.get('/api/user-events', requireAuth, async (req, res) => {
+    try {
+      const { getParticipants, getCustomFields, getFormResponsesForUser } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
+      const { pooledMap } = await import('../utils/bounded.js');
+      const userId = req.user.userId;
+
+
+      const rows = await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted')) ORDER BY start_time ASC, timestamp ASC");
+
+      const botClient = getClientInstance() || clientInstance;
+
+
+
+
+      const guildIds = [...new Set(rows.map(ev => ev.guild_id).filter(Boolean))];
+      const guildInfoCache = {};
+      if (guildIds.length) {
+        const placeholders = guildIds.map(() => '?').join(',');
+        const approvalRows = await memoryAll(`SELECT guild_id, guild_name, guild_icon FROM guild_approval WHERE guild_id IN (${placeholders})`, guildIds).catch(() => []);
+        for (const a of approvalRows) {
+          if (!guildInfoCache[a.guild_id]) guildInfoCache[a.guild_id] = { name: a.guild_name || null, icon: a.guild_icon || null };
+        }
+        const configRows = await memoryAll(`SELECT guild_id, config_data FROM guild_config WHERE guild_id IN (${placeholders})`, guildIds).catch(() => []);
+        for (const c of configRows) {
+          const entry = guildInfoCache[c.guild_id] || (guildInfoCache[c.guild_id] = { name: null, icon: null });
+          if (!entry.name) {
+            try {
+              const parsed = JSON.parse(c.config_data);
+              if (parsed.guild_name) entry.name = parsed.guild_name;
+            } catch {}
+          }
+        }
+        for (const gid of guildIds) {
+          const g = botClient?.guilds?.cache?.get(gid);
+          if (!g) continue;
+          const entry = guildInfoCache[gid] || (guildInfoCache[gid] = { name: null, icon: null });
+          if (g.name) entry.name = g.name;
+          if (g.iconURL) entry.icon = g.iconURL({ extension: 'png', size: 64 }) || entry.icon;
+        }
+      }
+
+
+
+
+
+
+
+      const events = pooledMap(rows, async (ev) => {
+        const participants = await getParticipants(ev.id);
+        const customFields = await getCustomFields(ev.id);
+        const eventRoles = await getEventRoles(ev.id);
+        const myParticipant = participants.find(p => String(p.user_id) === String(userId)) || null;
+        const myResponses = await getFormResponsesForUser(ev.id, userId);
+
+        const acceptedCount = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+        const waitlistCount = participants.filter(p => p.status === 'waitlist').length;
+
+        const enrichedRoles = eventRoles.map(r => {
+          const roleSignups = participants.filter(p => p.role_selected === r.name && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+          return {
+            ...r,
+            current_slots: roleSignups,
+            is_full: r.max_slots > 0 && roleSignups >= r.max_slots
+          };
+        });
+
+        const info = guildInfoCache[ev.guild_id] || { name: `Server (${ev.guild_id})`, icon: null };
+
+        return {
+          ...ev,
+          guild_name: info.name,
+          guild_icon: info.icon,
+          participant_count: acceptedCount,
+          waitlist_count: waitlistCount,
+          is_full: ev.max_participants > 0 && acceptedCount >= ev.max_participants,
+          my_registration: myParticipant ? {
+            status: myParticipant.status,
+            role_selected: myParticipant.role_selected,
+            approval_status: myParticipant.approval_status || 'approved',
+            timestamp: myParticipant.timestamp
+          } : null,
+          my_responses: myResponses.reduce((acc, r) => { acc[r.field_id] = r.response_value; return acc; }, {}),
+          event_roles: enrichedRoles,
+          custom_fields: customFields
+        };
+      }, 4);
+
+      res.json(await events);
+    } catch (e) {
+      console.error('❌ Error fetching user events:', e);
+      res.status(500).json({ error: 'Failed to fetch user events' });
+    }
+  });
+
+  app.post('/api/user-events/:eventId/register', requireAuth, async (req, res) => {
+    try {
+      const { eventId } = req.params;
+      const userId = req.user.userId;
+      const { getEvent, getParticipants, upsertParticipant, saveFormResponse } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
+      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+
+      const { getProfile } = await import('../database/db.js');
+      const profile = getProfile(userId);
+      const ign = profile?.game_username?.trim();
+      const { status = 'accepted', role_selected = null, form_responses = {} } = req.body;
+
+
+      const VALID_STATUSES = ['accepted', 'waitlist', 'tentative', 'declined', 'absent'];
+      if (!VALID_STATUSES.includes(status)) {
+        return res.status(400).json({ error: `Invalid status. Must be one of: ${VALID_STATUSES.join(', ')}` });
+      }
+
+      if (!ign && status !== 'absent') {
+        return res.status(400).json({
+          error: 'In-Game Name (IGN) Required',
+          requiresIgn: true,
+          message: 'You must set your In-Game Name (IGN) on your Player Card before registering for community events.'
+        });
+      }
+
+      const username = ign || req.user.username || req.user.tag || 'Member';
+
+      const event = await getEventWithPullRecovery(eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+      if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
+        return res.status(400).json({ error: `This event is ${event.status}. Registration is closed.` });
+      }
+
+
+
+
+      let finalStatus = status;
+      let approvalStatus = event.require_approval ? 'pending' : 'approved';
+
+      if (status === 'accepted') {
+        const participants = await getParticipants(eventId);
+        const existing = participants.find(p => String(p.user_id) === String(userId));
+        const acceptedCount = participants.filter(p => String(p.user_id) !== String(userId) && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+
+
+
+        if (event.event_type === 'tournament' && !(existing && existing.status === 'accepted')) {
+          const { getTournamentMatches } = await loadEventsDb();
+          const existingMatches = await getTournamentMatches(eventId);
+          const bracketStarted = (existingMatches || []).some(m =>
+            !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE'))
+          );
+          if (bracketStarted) {
+            return res.status(400).json({ error: 'Tournament has already started — the bracket is generated. New competitors can no longer join.' });
+          }
+        }
+
+        let isFull = event.max_participants > 0 && acceptedCount >= event.max_participants;
+
+        if (role_selected) {
+          const roles = await getEventRoles(eventId);
+          const targetRole = roles.find(r => r.name === role_selected);
+          if (targetRole && targetRole.max_slots > 0) {
+            const roleCount = participants.filter(p => String(p.user_id) !== String(userId) && p.role_selected === role_selected && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+            if (roleCount >= targetRole.max_slots) {
+              isFull = true;
+            }
+          }
+        }
+
+        if (isFull) {
+          if (event.allow_waitlist) {
+            finalStatus = 'waitlist';
+          } else {
+            return res.status(400).json({ error: 'Event capacity reached.' });
+          }
+        }
+      }
+
+      await upsertParticipant({
+        event_id: eventId,
+        user_id: userId,
+        username: username,
+        status: finalStatus,
+        role_selected: role_selected,
+        approval_status: approvalStatus
+      });
+
+      if (form_responses && typeof form_responses === 'object') {
+        for (const [fieldId, val] of Object.entries(form_responses)) {
+          await saveFormResponse({
+            event_id: eventId,
+            user_id: userId,
+            field_id: fieldId,
+            response_value: String(val)
+          });
+        }
+      }
+
+      if (event.auto_role_id && approvalStatus === 'approved' && finalStatus === 'accepted') {
+        handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, true);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({ success: true, status: finalStatus, approval_status: approvalStatus });
+    } catch (e) {
+      console.error('❌ Error registering for event:', e);
+      res.status(500).json({ error: 'Failed to register for event' });
+    }
+  });
+
+  app.post('/api/user-events/:eventId/cancel', requireAuth, async (req, res) => {
+    try {
+      const { removeParticipant, promoteFromWaitlist } = await loadEventsDb();
+      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      const { eventId } = req.params;
+      const userId = req.user.userId;
+
+      const event = await getEventWithPullRecovery(eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+
+      await removeParticipant(eventId, userId);
+
+      if (event.auto_role_id) {
+        handleAutoRoleAssignment(event.guild_id, userId, event.auto_role_id, false);
+      }
+
+      const promoted = await promoteFromWaitlist(eventId);
+      if (promoted && event.auto_role_id) {
+        handleAutoRoleAssignment(event.guild_id, promoted.user_id, event.auto_role_id, true);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({ success: true, promoted: promoted ? promoted.username : null });
+    } catch (e) {
+      console.error('❌ Error canceling event registration:', e);
+      res.status(500).json({ error: 'Failed to cancel registration' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
+    try {
+      const { getEventsForGuild, getParticipants, getCustomFields } = await loadEventsDb();
+      const events = await getEventsForGuild(req.params.guildId);
+      const enriched = events.map(async ev => {
+        const participants = await getParticipants(ev.id);
+        const customFields = await getCustomFields(ev.id);
+        const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
+        const waitlist = participants.filter(p => p.status === 'waitlist').length;
+        const pending = participants.filter(p => (p.approval_status || 'approved') === 'pending').length;
+        return {
+          ...ev,
+          participant_count: accepted,
+          waitlist_count: waitlist,
+          pending_count: pending,
+          custom_fields_count: customFields.length
+        };
+      });
+      res.json(await Promise.all(enriched));
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch events' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
+    try {
+      const { getParticipants, getCustomFields, getFormResponses, getTeams } = await loadEventsDb();
+      const { getEventRoles } = await loadEventRolesDb();
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+      const participants = await getParticipants(req.params.eventId);
+      const customFields = await getCustomFields(req.params.eventId);
+      const formResponses = await getFormResponses(req.params.eventId);
+      const teams = await getTeams(req.params.eventId);
+      const eventRoles = await getEventRoles(req.params.eventId);
+
+      res.json({ event, participants, customFields, formResponses, teams, eventRoles });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch event details' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/events/series/:seriesId/latest', requireGuildAccess, async (req, res) => {
+    try {
+      const { getEventsForGuild } = await loadEventsDb();
+      const events = await getEventsForGuild(req.params.guildId);
+      const seriesEvents = events.filter(e => e.series_id === req.params.seriesId || e.id === req.params.seriesId);
+      if (seriesEvents.length === 0) return res.status(404).json({ error: 'Series not found' });
+
+      seriesEvents.sort((a, b) => (b.start_time || b.timestamp) - (a.start_time || a.timestamp));
+      const activeEvent = seriesEvents.find(e => e.status === 'published' || e.status === 'paused') || seriesEvents[0];
+      res.json(activeEvent);
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch series latest event' });
+    }
+  });
+
+
+  app.get('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
+    try {
+      const { getGuildRoles } = await loadEventRolesDb();
+      res.json(await getGuildRoles(req.params.guildId));
+    } catch (e) { res.status(500).json({ error: 'Failed to fetch guild roles' }); }
+  });
+
+  app.post('/api/guild/:guildId/event-guild-roles', requireGuildAccess, async (req, res) => {
+    try {
+      if (!req.body?.name || !req.body.name.trim()) return res.status(400).json({ error: 'Role name is required' });
+      const { saveGuildRole } = await loadEventRolesDb();
+      const { randomUUID } = await import('crypto');
+      const id = randomUUID();
+      await saveGuildRole({ id, guild_id: req.params.guildId, name: req.body.name.trim(), emoji: req.body.emoji || null, color: req.body.color || null });
+      res.json({ success: true, id });
+    } catch (e) { res.status(500).json({ error: 'Failed to save guild role' }); }
+  });
+
+  app.delete('/api/guild/:guildId/event-guild-roles/:roleId', requireGuildAccess, async (req, res) => {
+    try {
+      const { deleteGuildRole } = await loadEventRolesDb();
+      await deleteGuildRole(req.params.roleId);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: 'Failed to delete guild role' }); }
+  });
+
+
+  app.get('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
+    try {
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+      const { getEventRoles } = await loadEventRolesDb();
+      res.json(await getEventRoles(req.params.eventId));
+    } catch (e) { res.status(500).json({ error: 'Failed to fetch event roles' }); }
+  });
+
+  app.put('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
+    try {
+      const existing = await loadEventForGuild(req, res);
+      if (!existing) return;
+      const { saveEventRolesBatch } = await loadEventRolesDb();
+      const { getEventsForGuild } = await loadEventsDb();
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const roles = req.body.roles || [];
+      await saveEventRolesBatch(req.params.eventId, roles);
+
+
+
+
+      const botClient = getClientInstance() || clientInstance;
+      const applyToAll = req.body.apply_to !== 'this';
+      if (applyToAll && existing && existing.recurrence_type && existing.recurrence_type !== 'none') {
+        const seriesId = existing.series_id || existing.id;
+        const siblings = (await getEventsForGuild(req.params.guildId))
+          .filter(e => e.id !== req.params.eventId && (e.series_id === seriesId || e.id === seriesId));
+        for (const sib of siblings) {
+          await saveEventRolesBatch(sib.id, roles);
+          if (sib.channel_id && sib.message_id) {
+            syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
+          }
+        }
+      }
+
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      res.json({ success: true });
+    } catch (e) {
+      console.error('❌ Error saving event roles:', e);
+      res.status(500).json({ error: 'Failed to save event roles' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
+    try {
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+      const { getTournamentJudges } = await loadEventsDb();
+      res.json(await getTournamentJudges(req.params.eventId));
+    } catch (e) { res.status(500).json({ error: 'Failed to fetch judges' }); }
+  });
+
+  app.post('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
+    try {
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+      const { addTournamentJudge } = await loadEventsDb();
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const userId = (req.body.userId || '').replace(/[^0-9]/g, '');
+      if (!userId) return res.status(400).json({ error: 'Valid User ID required' });
+      await addTournamentJudge(req.params.eventId, userId, req.user.userId);
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: 'Failed to add judge' }); }
+  });
+
+  app.delete('/api/guild/:guildId/events/:eventId/judges/:userId', requireGuildAccess, async (req, res) => {
+    try {
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+      const { removeTournamentJudge } = await loadEventsDb();
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      await removeTournamentJudge(req.params.eventId, req.params.userId);
+      const botClient = getClientInstance() || clientInstance;
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: 'Failed to remove judge' }); }
+  });
+
+
+  app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
+    try {
+      const { createEvent, saveCustomFieldsBatch } = await loadEventsDb();
+      const { syncEventDiscordEmbed, handleAutoChannelCreation } = await import('../services/eventSyncService.js');
+      const { randomUUID } = await import('crypto');
+      const eventId = randomUUID();
+
+      const parseEventTime = (val) => {
+        if (!val) return null;
+        if (typeof val === 'number') return val;
+        const str = String(val).trim();
+        const parsed = new Date(str).getTime();
+        return isNaN(parsed) ? null : parsed;
+      };
+
+      const startTime = parseEventTime(req.body.start_time) || parseEventTime(req.body.timestamp) || (Date.now() + 86400000);
+      const endTime = parseEventTime(req.body.end_time);
+      const regOpen = parseEventTime(req.body.reg_open_time);
+      const regClose = parseEventTime(req.body.reg_close_time);
+
+      const eventData = {
+        id: eventId,
+        guild_id: req.params.guildId,
+        channel_id: req.body.channel_id || '',
+        title: req.body.title || 'New Event',
+        description: req.body.description || '',
+        timestamp: startTime,
+        start_time: startTime,
+        end_time: endTime,
+        reg_open_time: regOpen,
+        reg_close_time: regClose,
+        max_participants: parseInt(req.body.max_participants || 0, 10),
+        allow_waitlist: req.body.allow_waitlist !== false,
+        require_approval: Boolean(req.body.require_approval),
+        auto_role_id: req.body.auto_role_id || null,
+        auto_channel_type: req.body.auto_channel_type || 'none',
+        template_id: req.body.template_id || null,
+        banner_url: req.body.banner_url || null,
+        ping_everyone: req.body.ping_everyone ? 1 : 0,
+        channel_config: req.body.channel_config || null,
+        recurrence_type: req.body.recurrence_type || 'none',
+        recurrence_days: req.body.recurrence_days || [],
+        recurrence_weeks: parseInt(req.body.recurrence_weeks || 0, 10),
+        event_type: req.body.event_type || 'standard',
+        reward: req.body.reward || null,
+        winner_count: parseInt(req.body.winner_count || 1, 10),
+        tournament_format: req.body.tournament_format || '1v1',
+        max_lives: parseInt(req.body.max_lives || 1, 10),
+        leader_id: req.user.userId,
+        status: 'published'
+      };
+
+      await createEvent(eventData);
+
+      if (Array.isArray(req.body.custom_fields) && req.body.custom_fields.length > 0) {
+        await saveCustomFieldsBatch(eventId, req.body.custom_fields);
+      }
+
+      if (eventData.channel_id) {
+        const botClient = getClientInstance() || clientInstance;
+        syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+        handleAutoChannelCreation(botClient, eventData).catch(err => console.error('❌ Async channel creation error:', err));
+
+
+
+
+
+      }
+
+      res.json({ success: true, id: eventId });
+    } catch (e) {
+      console.error('❌ Error in POST /api/guild/:guildId/events:', e);
+      res.status(500).json({ error: 'Failed to create event' });
+    }
+  });
+
+  app.put('/api/guild/:guildId/events/:eventId', requireAuth, async (req, res) => {
+    try {
+      const { updateEvent, saveCustomFieldsBatch, getEventsForGuild, getTournamentJudges } = await loadEventsDb();
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+
+      const existing = await loadEventForGuild(req, res);
+      if (!existing) return;
+
+      const isOwnerRole = req.user.role === 'owner';
+      const isServerManager = req.user.role === 'server_admin' &&
+        (Array.isArray(req.user.managedGuilds) ? req.user.managedGuilds : []).includes(req.params.guildId);
+      if (!isOwnerRole && !isServerManager) {
+        const judges = await getTournamentJudges(req.params.eventId);
+        if (!checkCanManageEvent(req.user, existing, judges)) {
+          return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can edit this event.' });
+        }
+      }
+
+      const parseEventTime = (val) => {
+        if (!val) return null;
+        if (typeof val === 'number') return val;
+        const str = String(val).trim();
+        const parsed = new Date(str).getTime();
+        return isNaN(parsed) ? null : parsed;
+      };
+
+      const updates = {};
+      if (req.body.title !== undefined) updates.title = req.body.title;
+      if (req.body.description !== undefined) updates.description = req.body.description;
+      if (req.body.channel_id !== undefined) updates.channel_id = req.body.channel_id;
+      if (req.body.banner_url !== undefined) updates.banner_url = req.body.banner_url;
+      if (req.body.embed_color !== undefined) updates.embed_color = req.body.embed_color;
+      if (req.body.max_participants !== undefined) updates.max_participants = parseInt(req.body.max_participants, 10);
+      if (req.body.allow_waitlist !== undefined) updates.allow_waitlist = req.body.allow_waitlist ? 1 : 0;
+      if (req.body.require_approval !== undefined) updates.require_approval = req.body.require_approval ? 1 : 0;
+      if (req.body.ping_everyone !== undefined) updates.ping_everyone = req.body.ping_everyone ? 1 : 0;
+      if (req.body.channel_config !== undefined) updates.channel_config = req.body.channel_config;
+      if (req.body.auto_role_id !== undefined) updates.auto_role_id = req.body.auto_role_id;
+      if (req.body.auto_channel_type !== undefined) updates.auto_channel_type = req.body.auto_channel_type;
+      if (req.body.template_id !== undefined) updates.template_id = req.body.template_id || null;
+      if (req.body.status !== undefined) updates.status = req.body.status;
+      if (req.body.recurrence_type !== undefined) updates.recurrence_type = req.body.recurrence_type;
+      if (req.body.recurrence_days !== undefined) updates.recurrence_days = req.body.recurrence_days;
+      if (req.body.recurrence_weeks !== undefined) updates.recurrence_weeks = parseInt(req.body.recurrence_weeks, 10) || 0;
+      if (req.body.event_type !== undefined) updates.event_type = req.body.event_type;
+      if (req.body.reward !== undefined) updates.reward = req.body.reward;
+      if (req.body.winner_count !== undefined) updates.winner_count = parseInt(req.body.winner_count, 10);
+      if (req.body.tournament_format !== undefined) updates.tournament_format = req.body.tournament_format;
+      if (req.body.placement_mode !== undefined) updates.placement_mode = req.body.placement_mode;
+      if (req.body.max_lives !== undefined) updates.max_lives = parseInt(req.body.max_lives, 10) || 1;
+
+      if (req.body.start_time !== undefined) {
+        const st = parseEventTime(req.body.start_time);
+        if (st !== null) { updates.start_time = st; updates.timestamp = st; }
+      }
+      if (req.body.end_time !== undefined) {
+        const et = parseEventTime(req.body.end_time);
+        if (et !== null) updates.end_time = et;
+      }
+
+      await updateEvent(req.params.eventId, updates);
+
+      if (Array.isArray(req.body.custom_fields)) {
+        await saveCustomFieldsBatch(req.params.eventId, req.body.custom_fields);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+
+
+
+
+
+
+
+      const applyToAll = req.body.apply_to !== 'this';
+      if (applyToAll && existing.recurrence_type && existing.recurrence_type !== 'none') {
+        const seriesId = existing.series_id || existing.id;
+        const siblings = (await getEventsForGuild(req.params.guildId))
+          .filter(e => e.id !== req.params.eventId && (e.series_id === seriesId || e.id === seriesId));
+        if (siblings.length > 0) {
+          const perSessionKeys = new Set(['status', 'start_time', 'end_time', 'timestamp', 'message_id', 'winners_json', 'podium_json', 'dm_15min_sent', 'announcement_9hr_sent', 'event_started_sent']);
+          const seriesUpdates = {};
+          for (const [k, v] of Object.entries(updates)) {
+            if (!perSessionKeys.has(k)) seriesUpdates[k] = v;
+          }
+          for (const sib of siblings) {
+            if (Object.keys(seriesUpdates).length > 0) {
+              await updateEvent(sib.id, seriesUpdates);
+            }
+            if (Array.isArray(req.body.custom_fields)) {
+
+              await saveCustomFieldsBatch(sib.id, req.body.custom_fields.map(f => ({ ...f, id: undefined })));
+            }
+            if (sib.channel_id && sib.message_id) {
+              syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
+            }
+          }
+        }
+      }
+
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({ success: true });
+    } catch (e) {
+      console.error('❌ Error in PUT /api/guild/:guildId/events/:eventId:', e);
+      res.status(500).json({ error: 'Failed to update event' });
+    }
+  });
+
+
+  app.get('/api/stickers', requireAuth, async (req, res) => {
+    try {
+
+
+
+
+      const stickers = await memoryAll('SELECT * FROM custom_stickers ORDER BY created_at DESC LIMIT 500', [], { cacheable: false });
+
+
+
+
+
+      res.json(stickers.map(({ data, ...rest }) => (
+        (rest.storage === 'embedded' || rest.storage === 'chunked')
+          ? { ...rest, image_url: `/api/stickers/${rest.id}/file` }
+          : rest
+      )));
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch stickers' });
+    }
+  });
+
+
+
+
+
+
+
+  const EMOJI_MAX_BYTES = 256 * 1024;
+  const EMOJI_OK_FORMATS = new Set(['png', 'jpeg', 'gif', 'webp']);
+
+  app.post('/api/emoji/upload', requireAuth, (req, res) => {
+    emojiUploadMiddleware(req, res, async function (err) {
+      const fail = (status, message) => res.status(status).json({ error: message });
+      try {
+        if (err instanceof multer.MulterError) {
+          return fail(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400,
+            err.code === 'LIMIT_FILE_SIZE'
+              ? `File too large. Emoji images are limited to ${Math.round(EMOJI_UPLOAD_MAX_BYTES / 1024 / 1024)} MB.`
+              : `Upload failed: ${err.message}`);
+        }
+        if (err) return fail(400, err.message || 'Upload failed');
+
+        const guildId = String(Array.isArray(req.body.guild_id) ? req.body.guild_id[0] : (req.body.guild_id || 'global')).trim();
+        if (guildId === 'global') return fail(400, 'Emoji must be uploaded to a specific Discord server.');
+
+        const isOwner = req.user.role === 'owner';
+        const isGuildAdmin = req.user.managedGuilds && req.user.managedGuilds.includes(guildId);
+        if (!isOwner && !isGuildAdmin) {
+          return fail(403, 'Only Server Owners / Admins or Bot Owner can upload emoji.');
+        }
+
+
+
+
+
+        let buffer, diskPath, meta, originalName;
+        try {
+          const resolved = await resolveUploadedFile({
+            file: req.file || null,
+            body: req.body || {},
+            allowedExts: ALLOWED_STICKER_EXTS,
+            maxBytes: EMOJI_UPLOAD_MAX_BYTES,
+            label: 'Emoji image',
+            requireImage: true
+          });
+          buffer = resolved.buffer;
+          diskPath = resolved.diskPath;
+          meta = resolved.meta;
+          originalName = resolved.originalName;
+        } catch (valErr) {
+          if (valErr instanceof UploadValidationError) return fail(valErr.status, valErr.message);
+          throw valErr;
+        }
+
+
+
+        let uploadBuffer = buffer;
+        let uploadMime = `image/${meta.format === 'jpeg' ? 'jpeg' : meta.format}`;
+        if (!EMOJI_OK_FORMATS.has(meta.format) || buffer.length > EMOJI_MAX_BYTES) {
+          const sharp = (await import('sharp')).default;
+          try { (await import('../utils/nativeMemory.js')).tuneSharp(sharp); } catch {}
+          const resizeOpts = { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } };
+          uploadBuffer = await sharp(buffer).resize(128, 128, resizeOpts).png().toBuffer();
+          uploadMime = 'image/png';
+          if (uploadBuffer.length > EMOJI_MAX_BYTES) {
+            uploadBuffer = await sharp(buffer).resize(128, 128, resizeOpts).webp({ quality: 90 }).toBuffer();
+            uploadMime = 'image/webp';
+          }
+          if (uploadBuffer.length > EMOJI_MAX_BYTES) {
+            if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+            return fail(400, 'Emoji image is still too large after conversion (max 256 KB).');
+          }
+        }
+
+
+
+
+        const rawName = sanitizeName(Array.isArray(req.body.name) ? req.body.name[0] : (req.body.name || ''), '', 30);
+        const base = (rawName || (originalName || 'emoji').replace(/\.[^.]+$/, ''))
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 28);
+        const emojiName = `ms_${base || 'emoji'}`;
+
+
+        if (diskPath && fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+
+        const { REST, Routes } = await import('discord.js');
+        const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+
+
+
+
+        let created;
+        const guildEmojis = await rest.get(Routes.guildEmojis(guildId));
+        const existing = Array.isArray(guildEmojis) ? guildEmojis.find(e => e.name === emojiName) : null;
+        if (existing) {
+          created = existing;
+        } else {
+          created = await rest.post(Routes.guildEmojis(guildId), {
+            body: { name: emojiName, image: `data:${uploadMime};base64,${uploadBuffer.toString('base64')}` }
+          });
+        }
+
+
+
+
+        const emojiId = crypto.randomUUID();
+        const emojiImageUrl = `https://cdn.discordapp.com/emojis/${created.id}.png`;
+
+
+
+
+        const existingRow = await memoryGet(
+          "SELECT id FROM custom_stickers WHERE kind = 'emoji' AND guild_id = ? AND (discord_sticker_id = ? OR name = ?) LIMIT 1",
+          [guildId, String(created.id), emojiName],
+          { cacheable: false }
+        );
+        if (existingRow) {
+          return res.json({
+            success: true,
+            reused: true,
+            emoji: {
+              id: String(created.id),
+              name: created.name,
+              image_url: emojiImageUrl,
+              animated: Boolean(created.animated)
+            }
+          });
+        }
+
+
+
+
+
+
+        await ensureTableColumns('custom_stickers', STICKER_COLUMNS);
+        let emojiInserted = false;
+        let dbRetries = 3;
+        while (!emojiInserted && dbRetries > 0) {
+          try {
+            await memoryRun(
+              'INSERT INTO custom_stickers (id, guild_id, uploaded_by, name, image_url, storage, data, mime_type, size_bytes, discord_sticker_id, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [
+                emojiId, guildId, req.user.userId, emojiName,
+                emojiImageUrl,
+                'embedded', uploadBuffer.toString('base64'), uploadMime, uploadBuffer.length, String(created.id), 'emoji', Date.now()
+              ]
+            );
+            emojiInserted = true;
+          } catch (dbErr) {
+            const isLock = dbErr.message.includes('WalConflict') || dbErr.message.includes('database is locked') || dbErr.code === 'SQLITE_BUSY' || dbErr.message.includes('atomic rename') || dbErr.message.includes('PermissionDenied');
+            if (isLock && dbRetries > 1) {
+              dbRetries--;
+              await new Promise(r => setTimeout(r, 1000));
+            } else {
+
+              try { await rest.delete(Routes.guildEmoji(guildId, String(created.id))); } catch {  }
+              throw dbErr;
+            }
+          }
+        }
+
+        triggerAsyncTursoSync();
+
+        res.json({
+          success: true,
+          emoji: {
+            id: String(created.id),
+            name: created.name,
+            image_url: emojiImageUrl,
+            animated: Boolean(created.animated)
+          }
+        });
+      } catch (uploadErr) {
+        console.error('❌ Emoji upload error:', uploadErr.message || uploadErr);
+        const status = uploadErr && uploadErr.status;
+        const body = uploadErr && (uploadErr.rawError || uploadErr.data);
+        const raw = (body && (body.message || body.errors)) || (uploadErr && uploadErr.message) || 'Unknown Discord API error';
+        if (status === 403) {
+          return fail(403, 'Discord permission denied: the bot needs Manage Expressions permission, or the server is out of emoji slots.');
+        }
+        if (status === 404) {
+          return fail(404, 'Discord could not find that server — make sure the bot has been invited to it.');
+        }
+        if (status === 400 || status === 422) {
+          const msg = typeof raw === 'string' ? raw : JSON.stringify(raw);
+          if (/emoji.*(limit|cap|full)|too many|maximum/i.test(msg)) {
+            return fail(400, 'Discord emoji slots are full (50 per server). Boost the server for more, or delete existing emoji.');
+          }
+          return fail(400, `Discord rejected the emoji image: ${msg}`);
+        }
+        res.status(status || 500).json({ error: 'Failed to create emoji. Please try again in a moment.' });
+      }
+    });
+  });
+
+
+
+
+
+
+
+  const MS_EMOJI_PREFIX = 'ms_';
+  const emojiCdnUrl = (id, animated) => `https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}`;
+
+  app.get('/api/emoji/list', requireAuth, async (req, res) => {
+    try {
+      const guildId = String(req.query.guild_id || '').trim();
+      if (!guildId || guildId === 'global' || !process.env.DISCORD_TOKEN) {
+        return res.json({ emojis: [] });
+      }
+
+      const { REST, Routes } = await import('discord.js');
+      const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+      const guildEmojis = await rest.get(Routes.guildEmojis(guildId));
+      if (!Array.isArray(guildEmojis)) return res.json({ emojis: [] });
+
+      const botEmojis = guildEmojis.filter(e => typeof e.name === 'string' && e.name.startsWith(MS_EMOJI_PREFIX));
+
+
+
+      const tracked = await memoryAll(
+        "SELECT discord_sticker_id FROM custom_stickers WHERE kind = 'emoji' AND discord_sticker_id IS NOT NULL AND guild_id = ?",
+        [guildId], { cacheable: false }
+      );
+      const trackedIds = new Set((tracked || []).map(r => String(r.discord_sticker_id)));
+
+      const untracked = botEmojis
+        .filter(e => !trackedIds.has(String(e.id)))
+        .map(e => ({
+          id: String(e.id),
+          name: e.name,
+          image_url: emojiCdnUrl(e.id, Boolean(e.animated)),
+          animated: Boolean(e.animated)
+        }));
+
+      res.json({ emojis: untracked });
+    } catch (e) {
+      console.error('❌ Emoji list error:', e.message || e);
+      res.status(500).json({ error: 'Failed to fetch Discord emojis' });
+    }
+  });
+
+  app.delete('/api/emoji/:emojiId', requireAuth, async (req, res) => {
+    try {
+      const guildId = String(req.query.guild_id || '').trim();
+      const emojiId = String(req.params.emojiId || '').trim();
+      if (!guildId || guildId === 'global' || !emojiId) {
+        return res.status(400).json({ error: 'guild_id and emoji id are required' });
+      }
+
+
+
+      const isOwner = req.user.role === 'owner';
+      const isGuildAdmin = req.user.managedGuilds && req.user.managedGuilds.includes(guildId);
+      if (!isOwner && !isGuildAdmin) {
+        return res.status(403).json({ error: 'Only Server Owners / Admins or Bot Owner can delete bot-managed emojis.' });
+      }
+      if (!process.env.DISCORD_TOKEN) {
+        return res.status(503).json({ error: 'Discord bot token is not configured.' });
+      }
+
+      const { REST, Routes } = await import('discord.js');
+      const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+      const guildEmojis = await rest.get(Routes.guildEmojis(guildId));
+      const target = Array.isArray(guildEmojis) ? guildEmojis.find(e => String(e.id) === emojiId) : null;
+      if (!target) return res.status(404).json({ error: 'Emoji not found in this server.' });
+      if (typeof target.name !== 'string' || !target.name.startsWith(MS_EMOJI_PREFIX)) {
+        return res.status(400).json({ error: 'Only bot-managed (ms_) emojis can be deleted here.' });
+      }
+
+      await rest.delete(Routes.guildEmoji(guildId, emojiId));
+
+      await memoryRun("DELETE FROM custom_stickers WHERE kind = 'emoji' AND discord_sticker_id = ?", [emojiId]).catch(() => null);
+      res.json({ success: true });
+    } catch (e) {
+      console.error('❌ Emoji delete error:', e.message || e);
+      res.status(500).json({ error: 'Failed to delete emoji from Discord.' });
+    }
+  });
+
+
+
+  app.get('/api/stickers/:stickerId/file', async (req, res) => {
+    try {
+      const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId], { cacheable: false });
+      if (!sticker) return res.status(404).json({ error: 'Not found' });
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      if (sticker.storage === 'embedded' || sticker.storage === 'chunked') {
+        const bytes = await loadFileBytes(sticker);
+        if (!bytes) return res.status(404).json({ error: 'File missing' });
+
+
+
+        const headers = safeMediaHeaders({ storedMime: sticker.mime_type, filename: sticker.name || sticker.image_url, buffer: bytes });
+        for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+        return res.send(bytes);
+      }
+
+      if (sticker.image_url && /^https?:\/\//.test(sticker.image_url)) {
+        return res.redirect(sticker.image_url);
+      }
+      const filePath = path.join(__dirname, 'public', sticker.image_url);
+      if (fs.existsSync(filePath)) {
+        const headers = safeMediaHeaders({ storedMime: sticker.mime_type, filename: sticker.name || sticker.image_url });
+        return res.sendFile(filePath, { headers });
+      }
+      res.status(404).json({ error: 'File missing' });
+    } catch (e) {
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+  app.delete('/api/stickers/:stickerId', requireAuth, async (req, res) => {
+    try {
+      const sticker = await memoryGet('SELECT * FROM custom_stickers WHERE id = ?', [req.params.stickerId], { cacheable: false });
+      if (!sticker) return res.status(404).json({ error: 'Sticker not found' });
+
+      const isOwner = req.user.role === 'owner';
+      const isUploader = String(sticker.uploaded_by) === String(req.user.userId);
+
+      if (!isOwner && !isUploader) {
+        return res.status(403).json({ error: 'Permission denied: Only the uploader or the Bot Owner can delete this sticker.' });
+      }
+
+
+
+      if (sticker.storage === 'chunked') {
+        await memoryRun('DELETE FROM media_chunks WHERE media_id = ?', [req.params.stickerId]);
+      }
+      if (sticker.storage === 'disk') {
+        const filePath = path.join(__dirname, 'public', sticker.image_url);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
+
+
+
+      if (sticker.discord_sticker_id) {
+        try {
+          const { REST, Routes } = await import('discord.js');
+          const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+          if (sticker.kind === 'emoji') {
+            await rest.delete(Routes.guildEmoji(sticker.guild_id, sticker.discord_sticker_id));
+          } else {
+            await rest.delete(Routes.guildSticker(sticker.guild_id, sticker.discord_sticker_id));
+          }
+        } catch (delErr) {
+          console.warn(`[Emoji/Sticker] Failed to delete Discord ${sticker.kind === 'emoji' ? 'emoji' : 'sticker'} ${sticker.discord_sticker_id} (best-effort, row still removed):`, delErr.message || delErr);
+        }
+      }
+
+      await memoryRun('DELETE FROM custom_stickers WHERE id = ?', [req.params.stickerId]);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to delete sticker' });
+    }
+  });
+
+  app.delete('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
+    try {
+      const { deleteEvent, updateEvent } = await loadEventsDb();
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+      if (event.channel_id && event.message_id) {
+        const botClient = getClientInstance() || clientInstance;
+        if (botClient && !botClient.isDummy) {
+          (async () => {
+            const ch = botClient.channels.cache.get(event.channel_id) || await botClient.channels.fetch(event.channel_id).catch(() => null);
+            if (ch) {
+              const msg = await ch.messages.fetch(event.message_id).catch(() => null);
+              if (msg) await msg.delete().catch(() => null);
+            }
+          })().catch(() => null);
+        }
+      }
+
+      if (req.query.permanent === 'true') {
+        await deleteEvent(req.params.eventId);
+      } else {
+
+        await updateEvent(req.params.eventId, { status: 'cancelled' });
+      }
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to delete event' });
+    }
+  });
+
+  app.put('/api/guild/:guildId/events/:eventId/participants/:userId', requireGuildAccess, async (req, res) => {
+    try {
+      if (!req.body?.approval_status && !req.body?.status) {
+        return res.status(400).json({ error: 'approval_status or status required' });
+      }
+      const { updateParticipantApproval, upsertParticipant } = await loadEventsDb();
+      const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
+      const { eventId, userId } = req.params;
+
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+
+      if (req.body.approval_status) {
+        await updateParticipantApproval(eventId, userId, req.body.approval_status, req.body.check_in_time || null);
+      } else if (req.body.status) {
+        await upsertParticipant({
+          event_id: eventId,
+          user_id: userId,
+          username: req.body.username || 'User',
+          status: req.body.status,
+          approval_status: req.body.approval_status || 'approved',
+          check_in_time: req.body.check_in_time || null
+        });
+      }
+
+      if (req.body.auto_role_id) {
+        const add = req.body.approval_status === 'approved' || req.body.status === 'accepted';
+        handleAutoRoleAssignment(req.params.guildId, userId, req.body.auto_role_id, add);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to update participant' });
+    }
+  });
+
+  app.get('/api/guild/:guildId/events/:eventId/export', requireGuildAccess, async (req, res) => {
+    try {
+      const { getParticipants, getCustomFields, getFormResponses } = await loadEventsDb();
+      const event = await loadEventForGuild(req, res);
+      if (!event) return;
+
+      const participants = await getParticipants(req.params.eventId);
+      const customFields = await getCustomFields(req.params.eventId);
+      const responses = await getFormResponses(req.params.eventId);
+
+      const fieldMap = {};
+      for (const r of responses) {
+        if (!fieldMap[r.user_id]) fieldMap[r.user_id] = {};
+        fieldMap[r.user_id][r.field_id] = r.response_value;
+      }
+
+      const format = req.query.format === 'json' ? 'json' : 'csv';
+
+      if (format === 'json') {
+        const exportData = participants.map(p => ({
+          user_id: p.user_id,
+          username: p.username,
+          status: p.status,
+          role_selected: p.role_selected || '',
+          approval_status: p.approval_status || 'approved',
+          checked_in: Boolean(p.check_in_time),
+          signup_time: new Date(p.timestamp).toISOString(),
+          custom_responses: customFields.reduce((acc, f) => {
+            acc[f.label] = fieldMap[p.user_id]?.[f.id] || '';
+            return acc;
+          }, {})
+        }));
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Content-Disposition', `attachment; filename="event_${event.id}_roster.json"`);
+        return res.send(JSON.stringify(exportData, null, 2));
+      }
+
+
+      const headers = ['User ID', 'Username', 'Status', 'Role Selected', 'Approval Status', 'Checked In', 'Signup Time', ...customFields.map(f => f.label)];
+      const csvRows = [headers.join(',')];
+
+      for (const p of participants) {
+        const row = [
+          `"${p.user_id}"`,
+          `"${(p.username || '').replace(/"/g, '""')}"`,
+          `"${p.status}"`,
+          `"${(p.role_selected || '').replace(/"/g, '""')}"`,
+          `"${p.approval_status || 'approved'}"`,
+          `"${p.check_in_time ? 'Yes' : 'No'}"`,
+          `"${new Date(p.timestamp).toLocaleString()}"`,
+          ...customFields.map(f => `"${(fieldMap[p.user_id]?.[f.id] || '').replace(/"/g, '""')}"`)
+        ];
+        csvRows.push(row.join(','));
+      }
+
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="event_${event.id}_roster.csv"`);
+      res.send(csvRows.join('\n'));
+    } catch (e) {
+      res.status(500).send('Failed to generate export');
+    }
+  });
+
+  app.get('/api/guild/:guildId/event-templates', requireGuildAccess, async (req, res) => {
+    try {
+      const { getTemplates } = await loadEventsDb();
+      const templates = await getTemplates(req.params.guildId);
+      res.json(templates);
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to fetch templates' });
+    }
+  });
+
+  app.post('/api/guild/:guildId/event-templates', requireGuildAccess, async (req, res) => {
+    try {
+      const { saveTemplate } = await loadEventsDb();
+      const { randomUUID } = await import('crypto');
+      const templateData = {
+        id: req.body.id || randomUUID(),
+        guild_id: req.params.guildId,
+        name: req.body.name || 'New Template',
+        roles: req.body.roles || [],
+        layout_config: req.body.layout_config || {},
+        created_by: req.user.userId
+      };
+      await saveTemplate(templateData);
+      res.json({ success: true, id: templateData.id });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to save template' });
+    }
+  });
+
+  app.put('/api/guild/:guildId/event-templates/:templateId', requireGuildAccess, async (req, res) => {
+    try {
+      const { getTemplate, saveTemplate } = await loadEventsDb();
+      const existing = await getTemplate(req.params.templateId);
+      if (!existing) return res.status(404).json({ error: 'Template not found' });
+      await saveTemplate({
+        id: req.params.templateId,
+        guild_id: req.params.guildId,
+        name: req.body.name || existing.name,
+        roles: req.body.roles !== undefined ? req.body.roles : existing.roles,
+        layout_config: req.body.layout_config || existing.layout_config || {},
+        created_by: existing.created_by || req.user.userId
+      });
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to update template' });
+    }
+  });
+
+  app.delete('/api/guild/:guildId/event-templates/:templateId', requireGuildAccess, async (req, res) => {
+    try {
+      await memoryRun(`DELETE FROM event_templates WHERE id = ? AND guild_id = ?`, [req.params.templateId, req.params.guildId]);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to delete template' });
+    }
+  });
+
+
+  app.get('/roster/:eventId', (req, res) => {
+    const rosterPath = path.join(__dirname, 'public', 'roster.html');
+    let html = fs.readFileSync(rosterPath, 'utf8');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.type('html').send(html);
+  });
+
+
+  app.get('/tournament/:eventId', (req, res) => {
+    const tourneyPath = path.join(__dirname, 'public', 'tournament.html');
+    let html = fs.readFileSync(tourneyPath, 'utf8');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.type('html').send(html);
+  });
+
+  function checkCanManageEvent(user, event, judges = []) {
+    if (!user || !user.userId || !event) return false;
+
+    const userId = String(user.userId);
+    const botOwnerId = String(OWNER_ID);
+
+
+    if (userId === botOwnerId || user.role === 'owner') return true;
+
+
+    if (event.leader_id && userId === String(event.leader_id)) return true;
+
+
+    const judgeList = (judges || []).map(String);
+    if (judgeList.includes(userId)) return true;
+
+
+    if (event.guild_id) {
+      const eventGuildId = String(event.guild_id);
+      const managedGuilds = Array.isArray(user.managedGuilds) ? user.managedGuilds.map(String) : [];
+      if (managedGuilds.includes(eventGuildId)) return true;
+
+      if (user.guilds && Array.isArray(user.guilds)) {
+        const g = user.guilds.find(item => String(item.id) === eventGuildId);
+        if (g && (g.owner || (g.permissions & 0x8) === 0x8 || (g.permissions & 0x20) === 0x20)) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  app.get('/api/tournaments', optionalAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    try {
+      const { getEvents, getParticipants, getTournamentMatches } = await loadEventsDb();
+      const allEvents = await getEvents();
+      const tournaments = allEvents.filter(e => e.event_type === 'tournament');
+      const result = await Promise.all(tournaments.map(async t => {
+        let participantCount = 0;
+        let matchCount = 0;
+        try {
+          const parts = await getParticipants(t.id);
+          participantCount = parts.length;
+          const matches = await getTournamentMatches(t.id);
+          matchCount = matches.length;
+        } catch {}
+        return {
+          id: t.id,
+          title: t.title,
+          description: t.description,
+          event_type: t.event_type || 'tournament',
+          tournament_format: t.tournament_format || '1v1',
+          placement_mode: t.placement_mode || 'podium_only',
+          max_lives: t.max_lives ? parseInt(t.max_lives, 10) : 1,
+          reward: t.reward,
+          status: t.status,
+          start_time: t.start_time || t.timestamp,
+          end_time: t.end_time,
+          banner_url: t.banner_url,
+          leader_id: t.leader_id,
+          participant_count: participantCount,
+          match_count: matchCount,
+          winners: t.winners || [],
+          podium: t.podium || {}
+        };
+      }));
+      result.sort((a, b) => (b.start_time || 0) - (a.start_time || 0));
+      res.json(result);
+    } catch (err) {
+      console.error('Error fetching tournaments:', err);
+      res.status(500).json({ error: 'Failed to fetch tournaments' });
+    }
+  });
+
+  app.get('/api/tournament/:eventId', optionalAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    try {
+      const { getParticipants, getTournamentJudges, getTournamentMatches, getDiscordUsersMap, getEvents } = await loadEventsDb();
+      let targetEventId = req.params.eventId;
+      if (targetEventId === 'active' || targetEventId === 'latest') {
+        const allEvents = await getEvents();
+        const tournaments = allEvents.filter(e => e.event_type === 'tournament');
+        const active = tournaments.find(t => t.status === 'in_progress' || t.status === 'open' || t.status === 'published')
+          || [...tournaments].sort((a, b) => (b.start_time || b.timestamp || 0) - (a.start_time || a.timestamp || 0))[0];
+        if (active) {
+          targetEventId = active.id;
+        }
+      }
+      const event = await getEventWithPullRecovery(targetEventId);
+      if (!event || event.event_type !== 'tournament') return res.status(404).json({ error: 'Tournament not found' });
+
+      const matches = await getTournamentMatches(targetEventId);
+
+
+      const maxMatchTs = matches.reduce((max, m) => Math.max(max, m.updated_at || m.created_at || 0), 0);
+      const etag = `W/"t-${event.id}-${event.updated_at || event.timestamp}-${matches.length}-${maxMatchTs}"`;
+      res.setHeader('ETag', etag);
+
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
+
+      const participants = await getParticipants(targetEventId);
+      const judges = await getTournamentJudges(targetEventId);
+
+      const userId = req.user ? req.user.userId : null;
+      const canManage = checkCanManageEvent(req.user, event, judges);
+
+
+      const allPlayerKeys = matches.flatMap(m => [...(m.player_ids || []), m.winner_id].filter(Boolean));
+      const rawUserIds = new Set([
+        ...participants.map(p => p.user_id),
+        ...judges,
+        event.leader_id,
+        ...allPlayerKeys.map(k => {
+          if (!k || String(k).startsWith('BYE')) return null;
+          const parts = String(k).split('§');
+          return parts.length === 3 ? parts[0] : (/^\d{17,20}$/.test(k) ? k : null);
+        }).filter(Boolean)
+      ].filter(Boolean));
+
+
+      const discordUsersMap = await getDiscordUsersMap([...rawUserIds]);
+
+
+      function resolveUserId(uid) {
+        const cached = discordUsersMap.get(String(uid));
+        if (cached) {
+          const label = cached.ign && cached.ign !== cached.username
+            ? `${cached.ign} (${cached.username})`
+            : (cached.username || `User ${uid}`);
+          return { discordName: cached.username, ign: cached.ign, label };
+        }
+
+        const participant = participants.find(p => String(p.user_id) === String(uid));
+        const discordName = participant?.username || `User ${uid}`;
+        return { discordName, ign: discordName, label: discordName };
+      }
+
+
+      function parsePlayerKey(key) {
+        if (!key) return { key: '', userId: null, discordName: '', ign: '', isBye: false, label: '' };
+        const keyStr = String(key);
+        if (keyStr.startsWith('BYE')) return { key: keyStr, userId: null, discordName: 'BYE', ign: 'BYE', isBye: true, label: 'BYE (Auto-Advance)' };
+
+        const parts = keyStr.split('§');
+        if (parts.length === 3) {
+          const [uid, discord, ign] = parts;
+
+          const cached = discordUsersMap.get(uid);
+          const freshIgn = (cached?.ign && cached.ign !== '') ? cached.ign : ign;
+          const freshDiscord = (cached?.username && cached.username !== '') ? cached.username : discord;
+          const label = freshIgn && freshIgn !== freshDiscord ? `${freshIgn} (${freshDiscord})` : freshDiscord;
+          return { key: keyStr, userId: uid, discordName: freshDiscord, ign: freshIgn, isBye: false, label };
+        }
+
+
+        if (/^\d{17,20}$/.test(keyStr)) {
+          const resolved = resolveUserId(keyStr);
+          return { key: keyStr, userId: keyStr, discordName: resolved.discordName, ign: resolved.ign, isBye: false, label: resolved.label };
+        }
+
+        return { key: keyStr, userId: null, discordName: keyStr, ign: keyStr, isBye: false, label: keyStr };
+      }
+
+
+      const pStats = new Map();
+      for (const p of participants) {
+        pStats.set(String(p.user_id), { wins: 0, losses: 0 });
+      }
+      for (const m of matches) {
+        if (m.status !== 'completed' || !m.winner_id) continue;
+        const winnerUid = String(m.winner_id).split('§')[0];
+        const playerUids = (m.player_ids || []).map(k => String(k).split('§')[0]).filter(k => !k.startsWith('BYE'));
+        if (pStats.has(winnerUid)) {
+          pStats.get(winnerUid).wins += 1;
+        }
+        for (const pUid of playerUids) {
+          if (pUid !== winnerUid && pStats.has(pUid)) {
+            pStats.get(pUid).losses += 1;
+          }
+        }
+      }
+
+
+      const enrichedParticipants = participants.map(p => {
+        const cached = discordUsersMap.get(String(p.user_id));
+        const ign = (cached?.ign && cached.ign !== '') ? cached.ign : p.username;
+        const display = ign !== p.username ? `${ign} (${p.username})` : p.username;
+        const uid = (cached?.game_uid || '').trim();
+        const stats = pStats.get(String(p.user_id)) || { wins: 0, losses: 0 };
+        return {
+          user_id: p.user_id,
+          username: p.username,
+          ign,
+          display,
+          uid: /^\d{10}$/.test(uid) ? uid : null,
+          status: p.status,
+          check_in_time: p.check_in_time,
+          final_placement: p.final_placement || 0,
+          wins: stats.wins,
+          losses: stats.losses
+        };
+      });
+
+
+
+
+      enrichedParticipants.sort((a, b) => {
+        if (a.final_placement > 0 && b.final_placement > 0) return a.final_placement - b.final_placement;
+        if (a.final_placement > 0) return -1;
+        if (b.final_placement > 0) return 1;
+        if (b.wins !== a.wins) return b.wins - a.wins;
+        return a.losses - b.losses;
+      });
+
+
+      const enrichedMatches = matches.map(m => ({
+        ...m,
+        players: (m.player_ids || []).map(parsePlayerKey),
+        winner: m.winner_id ? parsePlayerKey(m.winner_id) : null
+      }));
+
+
+      let rawPodium = {};
+      try {
+        rawPodium = typeof event.podium_json === 'string' ? JSON.parse(event.podium_json || '{}') : (event.podium || {});
+      } catch {}
+
+      const cleanPodium = {};
+      for (const [rank, val] of Object.entries(rawPodium)) {
+        if (val) {
+          const lbl = parsePlayerKey(val).label;
+          cleanPodium[rank] = lbl;
+          if (rank === '1st') cleanPodium['1'] = lbl;
+          if (rank === '2nd') cleanPodium['2'] = lbl;
+          if (rank === '3rd') cleanPodium['3'] = lbl;
+          if (rank === '1') cleanPodium['1st'] = lbl;
+          if (rank === '2') cleanPodium['2nd'] = lbl;
+          if (rank === '3') cleanPodium['3rd'] = lbl;
+        }
+      }
+
+
+      const enrichedJudges = (judges || []).map(jId => parsePlayerKey(jId).label);
+
+
+      const leaderDisplay = parsePlayerKey(event.leader_id).label;
+
+      const isOwner = Boolean(userId && (String(userId) === String(OWNER_ID) || (req.user && req.user.role === 'owner')));
+
+      const { getRoleAuditLogs } = await loadEventsDb();
+      const auditLogs = canManage ? await getRoleAuditLogs(targetEventId) : [];
+
+      res.json({
+        canManage,
+        isOwner,
+        event: {
+          id: event.id,
+          title: event.title,
+          description: event.description,
+          event_type: event.event_type,
+          tournament_format: event.tournament_format || '1v1',
+          placement_mode: event.placement_mode || 'podium_only',
+          max_lives: event.max_lives ? parseInt(event.max_lives, 10) : 1,
+          reward: event.reward,
+          status: event.status,
+          start_time: event.start_time || event.timestamp,
+          banner_url: event.banner_url,
+          leader_id: event.leader_id,
+          leader_display: leaderDisplay,
+          podium: cleanPodium,
+          winners: event.winners || []
+        },
+        participants: enrichedParticipants,
+        judges: enrichedJudges,
+        matches: enrichedMatches,
+        audit_logs: canManage ? auditLogs : []
+      });
+    } catch (err) {
+      console.error('Error fetching tournament API:', err);
+      res.status(500).json({ error: 'Failed to fetch tournament' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/3v3/confirm-roles', optionalAuth, async (req, res) => {
+    try {
+      const { getTournamentJudges, getParticipants, upsertParticipant, logRoleChange, getRoleAuditLogs } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized to manage roles.' });
+      }
+
+      const updates = req.body?.participants || [];
+      const changedBy = req.user ? (req.user.username || req.user.id) : 'Host/Admin';
+      const existing = await getParticipants(req.params.eventId);
+
+      for (const p of updates) {
+        if (!p.user_id) continue;
+        const currentP = existing.find(x => x.user_id === p.user_id);
+        const origHealer = currentP ? (currentP.is_healer || 0) : 0;
+        const newHealer = p.is_healer ? 1 : 0;
+
+        if (origHealer !== newHealer) {
+          await logRoleChange(req.params.eventId, p.user_id, origHealer ? 'Healer' : 'Non-Healer', newHealer ? 'Healer' : 'Non-Healer', changedBy);
+        }
+
+        await upsertParticipant({
+          event_id: req.params.eventId,
+          user_id: p.user_id,
+          username: p.username || (currentP ? currentP.username : 'User'),
+          status: p.status || (currentP ? currentP.status : 'accepted'),
+          is_healer: newHealer,
+          role_confirmed: 1,
+          checked_in: p.checked_in !== undefined ? (p.checked_in ? 1 : 0) : 1
+        });
+      }
+
+      res.json({ success: true, audit_logs: await getRoleAuditLogs(req.params.eventId) });
+    } catch (err) {
+      console.error('Error confirming 3v3 roles:', err);
+      res.status(500).json({ error: 'Failed to confirm 3v3 roles' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/3v3/generate-teams', optionalAuth, async (req, res) => {
+    try {
+      const { getTournamentJudges, getParticipants, clearTournamentMatches, createTournamentMatch } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized to generate 3v3 teams.' });
+      }
+
+      const { generateBalanced3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const participants = await getParticipants(req.params.eventId);
+      const teamResult = generateBalanced3v3Teams(participants);
+
+      const force = Boolean(req.body?.force);
+
+      if (teamResult.hasImbalance && !force) {
+        return res.json({
+          success: true,
+          preview_only: true,
+          imbalance_warning: teamResult.imbalanceMessage,
+          preview: teamResult
+        });
+      }
+
+
+      await clearTournamentMatches(req.params.eventId);
+      const BYE = 'BYE§BYE§BYE (Auto-Advance)';
+      let matchNum = 1;
+      const teamEntities = teamResult.teams.map(t => t.compound_id);
+
+      for (let i = 0; i < teamEntities.length; i += 2) {
+        const t1 = teamEntities[i];
+        const t2 = teamEntities[i + 1] || null;
+        if (!t2) {
+          await createTournamentMatch({
+            id: `match_${req.params.eventId}_1_${matchNum}`,
+            event_id: req.params.eventId,
+            match_number: matchNum,
+            round: 1,
+            player_ids: [t1, BYE],
+            winner_id: t1,
+            status: 'completed',
+            declared_by: 'System (BYE)'
+          });
+        } else {
+          await createTournamentMatch({
+            id: `match_${req.params.eventId}_1_${matchNum}`,
+            event_id: req.params.eventId,
+            match_number: matchNum,
+            round: 1,
+            player_ids: [t1, t2],
+            status: 'pending'
+          });
+        }
+        matchNum++;
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({
+        success: true,
+        preview_only: false,
+        teams: teamResult.teams,
+        unassigned: teamResult.unassigned
+      });
+    } catch (err) {
+      console.error('Error generating 3v3 teams:', err);
+      res.status(500).json({ error: 'Failed to generate 3v3 teams' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/generate-matches', optionalAuth, async (req, res) => {
+    try {
+      const { getTournamentJudges } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can manage matches.' });
+      }
+
+      const { generateInitialTournamentMatches } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await generateInitialTournamentMatches(botClient, req.params.eventId);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error generating matches:', err);
+      res.status(500).json({ error: 'Failed to generate matches' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/declare-winner', optionalAuth, async (req, res) => {
+    const _t0 = Date.now();
+    try {
+      const { matchId, skipCooldown } = req.body || {};
+      const winnerId = (req.body && (req.body.winnerId || req.body.winnerKey));
+      if (!matchId || !winnerId) return res.status(400).json({ error: 'matchId and winnerId required' });
+
+      const { getTournamentJudges, getTournamentMatches } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can declare match winners.' });
+      }
+
+
+      const matches = await getTournamentMatches(req.params.eventId);
+      const matchObj = matches.find(m => m.id === matchId);
+      if (matchObj && matchObj.cooldown_until && matchObj.cooldown_until > Date.now() && !skipCooldown) {
+        const remMs = matchObj.cooldown_until - Date.now();
+        const remMin = Math.floor(remMs / 60000);
+        const remSec = Math.floor((remMs % 60000) / 1000);
+        return res.status(400).json({
+          error: `⏱️ Match is in mandatory preparation cooldown (${remMin}m ${remSec}s remaining). Use 'Skip Cooldown' if both competitors are ready.`,
+          cooldown_until: matchObj.cooldown_until
+        });
+      }
+
+      const { setAndAdvanceMatchWinner } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const declaredBy = req.user ? req.user.username : 'Judge / Host';
+      const result = await setAndAdvanceMatchWinner(botClient, req.params.eventId, matchId, winnerId, declaredBy);
+
+      const elapsed = Date.now() - _t0;
+      if (elapsed > 500) console.warn(`[Perf] declare-winner slow: ${elapsed}ms (event=${req.params.eventId} match=${matchId})`);
+      else console.log(`[Perf] declare-winner: ${elapsed}ms (event=${req.params.eventId})`);
+
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error(`[Perf] declare-winner failed after ${Date.now() - _t0}ms:`, err.message);
+      res.status(500).json({ error: 'Failed to declare winner' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/skip-cooldown', optionalAuth, async (req, res) => {
+    try {
+      const { matchId } = req.body || {};
+      if (!matchId) return res.status(400).json({ error: 'matchId required' });
+
+      const { getTournamentJudges, updateMatchCooldown } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can skip cooldowns.' });
+      }
+
+      await updateMatchCooldown(matchId, 0);
+
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error skipping cooldown:', err);
+      res.status(500).json({ error: 'Failed to skip cooldown' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/cancel-match', optionalAuth, async (req, res) => {
+    try {
+      const { matchId } = req.body || {};
+      if (!matchId) return res.status(400).json({ error: 'matchId required' });
+
+      const { getTournamentJudges } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can cancel matches.' });
+      }
+
+      const { cancelTournamentMatchById } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const declaredBy = req.user ? req.user.username : 'Judge / Host';
+      const result = await cancelTournamentMatchById(botClient, req.params.eventId, matchId, declaredBy);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error cancelling match:', err);
+      res.status(500).json({ error: 'Failed to cancel match' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/end', optionalAuth, async (req, res) => {
+    try {
+      const { getTournamentJudges } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can end the tournament.' });
+      }
+
+      const { endTournament } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await endTournament(botClient, req.params.eventId);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true, podium: result.podium });
+    } catch (err) {
+      console.error('Error ending tournament:', err);
+      res.status(500).json({ error: 'Failed to end tournament' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/restart', optionalAuth, async (req, res) => {
+    try {
+      const { targetRound = 'all' } = req.body || {};
+      const { getTournamentJudges } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can restart tournament rounds.' });
+      }
+
+      const { restartTournamentRound } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await restartTournamentRound(botClient, req.params.eventId, targetRound);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error restarting tournament round:', err);
+      res.status(500).json({ error: 'Failed to restart tournament round' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/reopen-match', optionalAuth, async (req, res) => {
+    try {
+      const { matchId, newWinnerId } = req.body || {};
+      if (!matchId) return res.status(400).json({ error: 'matchId required' });
+
+      const { getTournamentJudges } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can re-open or change match winners.' });
+      }
+
+      const { reopenOrChangeMatchWinner } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const declaredBy = req.user ? req.user.username : 'Judge / Host';
+      const result = await reopenOrChangeMatchWinner(botClient, req.params.eventId, matchId, newWinnerId, declaredBy);
+      if (result && result.error) return res.status(400).json({ error: result.error });
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error re-opening match:', err);
+      res.status(500).json({ error: 'Failed to re-open match' });
+    }
+  });
+
+  app.post('/api/tournament/:eventId/judges', optionalAuth, async (req, res) => {
+    try {
+      const { targetUserId } = req.body || {};
+      const cleanUserId = String(targetUserId || '').replace(/[^0-9]/g, '');
+      if (!cleanUserId) return res.status(400).json({ error: 'Valid User ID required' });
+
+      const { getEvent, getTournamentJudges, addTournamentJudge } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can assign judges.' });
+      }
+
+      const userId = req.user ? req.user.userId : null;
+      await addTournamentJudge(req.params.eventId, cleanUserId, userId || 'Host/Admin');
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error adding judge:', err);
+      res.status(500).json({ error: 'Failed to add judge' });
+    }
+  });
+
+  app.delete('/api/tournament/:eventId/judges/:judgeUserId', optionalAuth, async (req, res) => {
+    try {
+      const { judgeUserId } = req.params;
+      const { getEvent, getTournamentJudges, removeTournamentJudge } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Tournament not found' });
+
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!checkCanManageEvent(req.user, event, judges)) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can remove judges.' });
+      }
+
+      await removeTournamentJudge(req.params.eventId, judgeUserId);
+      const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Error removing judge:', err);
+      res.status(500).json({ error: 'Failed to remove judge' });
+    }
+  });
+
+
+  app.get('/api/system/sync-status', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user ? String(req.user.userId) : null;
+      const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner' || req.user.isAdmin);
+      if (!isOwner) return res.status(403).json({ error: '❌ Unauthorized.' });
+      const { getSyncStatus } = await import('../database/turso.js');
+      const { getMemorySyncStats } = await import('../database/memoryDb.js');
+      res.json({
+        process: process.env.IS_WEB === 'true' ? 'moon-web' : 'moon-bot',
+        turso: getSyncStatus(),
+        memoryDb: getMemorySyncStats(),
+        timestamp: Date.now()
+      });
+    } catch (err) {
+      console.error('Error fetching sync status:', err);
+      res.status(500).json({ error: 'Failed to get sync status' });
+    }
+  });
+
+
+  app.get('/api/system/version', (req, res) => {
+    res.json({ version: BUILD_VERSION, timestamp: Date.now() });
+  });
+
+  app.post('/api/system/bump-cache-version', optionalAuth, (req, res) => {
+    try {
+      const userId = req.user ? String(req.user.userId) : null;
+      const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner' || req.user.isAdmin);
+
+      if (!isOwner) {
+        return res.status(403).json({ error: '❌ Unauthorized. Only the Bot Owner can bump the web cache version.' });
+      }
+
+      const newVersion = bumpAppCacheVersion();
+      res.json({
+        success: true,
+        version: newVersion,
+        message: `🚀 Web cache version bumped to ${newVersion}! All connected client browsers will automatically reload.`
+      });
+    } catch (err) {
+      console.error('Error bumping web cache version:', err);
+      res.status(500).json({ error: 'Failed to bump web cache version' });
+    }
+  });
+
+  app.get('/api/admin/db-health', optionalAuth, async (req, res) => {
+    try {
+      const userId = req.user ? req.user.userId : null;
+      const isOwner = userId && (req.user.role === 'owner' || String(userId) === String(OWNER_ID));
+      if (!isOwner) return res.status(403).json({ error: '❌ Bot Owner access required' });
+
+      const { getDbMode, getMonthlyWriteCount } = await import('../database/turso.js');
+
+      const tables = ['events', 'event_participants', 'tournament_matches', 'tournament_judges', 'discord_users', 'profiles'];
+      const counts = {};
+
+      for (const t of tables) {
+        try {
+          const row = await memoryGet(`SELECT COUNT(*) as cnt FROM ${t}`);
+          counts[t] = row ? row.cnt : 0;
+        } catch (e) {
+          counts[t] = `Error: ${e.message}`;
+        }
+      }
+
+      res.json({
+        dbMode: getDbMode(),
+        tursoConfigured: Boolean(process.env.TURSO_MEMORY_DATABASE_URL),
+        embeddedReplicaActive: process.env.IS_WEB !== 'true' && Boolean(process.env.TURSO_MEMORY_DATABASE_URL),
+        monthlyWriteCount: getMonthlyWriteCount(),
+        tableRowCounts: counts,
+        timestamp: new Date().toISOString()
+      });
+    } catch (err) {
+      console.error('Error fetching DB health:', err);
+      res.status(500).json({ error: 'Failed to check DB health' });
+    }
+  });
+
+
+
+
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
+    sendIndexHtml(res);
+  });
+
+
+  app.use('/api', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.status(404).json({ error: `API endpoint not found: ${req.method} ${req.originalUrl}`, status: 404 });
+  });
+
+  app.use('/auth', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.status(404).json({ error: `Auth endpoint not found: ${req.method} ${req.originalUrl}`, status: 404 });
+  });
+
+
+
+
+
+
+  app.use((err, req, res, next) => {
+    console.error('[Server Error] Unhandled route error:', err);
+    if (res.headersSent) {
+      try { res.end(); } catch {  }
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const wantsJson = req.path.startsWith('/api') || req.path.startsWith('/auth') ||
+      String(req.headers.accept || '').includes('application/json');
+    if (!wantsJson) {
+      res.status(500).type('text').send('Internal server error');
+      return;
+    }
+    res.status(err.status || err.statusCode || 500).json({ error: 'Internal server error' });
+  });
+
+
+  const HOST = '0.0.0.0';
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.warn(`⚠️ [Dashboard] Port ${PORT} is already in use. Running without web dashboard on this failover instance.`);
+    } else {
+      console.error(`❌ [Dashboard] Server error:`, err);
+    }
+  });
+
+
+
+  try {
+    const memMb = Math.round(process.memoryUsage().rss / 1048576);
+    const limitMb = parseInt(process.env.RENDER_MEMORY_MB || '512', 10);
+    if (limitMb <= 512) {
+      import('sharp').then(m => {
+        try {
+          m.default.cache(false);
+          m.default.concurrency(1);
+          console.log(`[Media] Low-memory mode (limit ${limitMb}MB, boot RSS ${memMb}MB): sharp cache off, concurrency 1`);
+        } catch {}
+      }).catch(() => {});
+    }
+  } catch {}
+
+  server.listen(PORT, HOST, () => {
+    console.log(`📡 [Dashboard] Production web server listening at http://${HOST}:${PORT}`);
+
+
+
+    setTimeout(async () => {
+      try {
+        const { default: resourceManager } = await import('../utils/resourceManager.js');
+        if (resourceManager.isHigh || resourceManager.isEmergency) {
+          console.log('[Boot] AI Knowledge auto-index skipped (memory pressure). It runs on demand.');
+          return;
+        }
+      } catch {}
+      reindexWikiKnowledge().catch(err => console.warn('[Boot] AI Knowledge auto-index error:', err.message));
+    }, 30000);
+  });
+
+
+
+
+
+
+  getClusterConfig();
+  startClusterMonitor();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  let _shuttingDown = false;
+  const gracefulShutdown = (signal) => {
+    if (_shuttingDown) process.exit(0);
+    _shuttingDown = true;
+    console.log(`[Dashboard] Received ${signal} — closing HTTP server...`);
+    try { wss?.close(); } catch {}
+    try { closeVoiceSignaling(); } catch {}
+
+
+    if (globalThis.__shutdownInProgress) return;
+    globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
+    globalThis.__shutdownInProgress = true;
+
+
+    const hardExit = setTimeout(() => process.exit(0), 5000);
+    hardExit.unref?.();
+    try {
+      server.close(() => { clearTimeout(hardExit); process.exit(0); });
+    } catch {
+      clearTimeout(hardExit);
+    }
+  };
+  process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+}

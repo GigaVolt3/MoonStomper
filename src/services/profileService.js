@@ -1,0 +1,158 @@
+import { saveProfile, getProfile } from '../database/db.js';
+import { botBridge } from './botBridge.js';
+import { eventBus, Events } from './eventBus.js';
+import { sendPartnerInvite, sendDiscipleInvite } from './inviteService.js';
+import { getClient } from '../utils/clientInstance.js';
+
+const SNOWFLAKE_REGEX = /^\d{17,20}$/;
+
+
+
+
+
+
+export async function updateNameplate(userId, username, updatesPayload) {
+  const updates = {};
+  const currentProfile = getProfile(userId) || {};
+
+  if (typeof updatesPayload.game_username === 'string') {
+    const ign = updatesPayload.game_username.trim();
+    if (ign.length === 0) return { success: false, error: 'In-Game Username (IGN) cannot be empty.' };
+    if (ign.length > 30) return { success: false, error: 'In-Game Username cannot exceed 30 characters.' };
+    updates.game_username = ign;
+  }
+
+  if (typeof updatesPayload.game_uid === 'string') {
+    const uid = updatesPayload.game_uid.trim();
+    if (uid.length === 0) {
+      updates.game_uid = '';
+    } else if (!/^\d{10}$/.test(uid)) {
+      return { success: false, error: 'In-Game UID must be exactly 10 digits.' };
+    } else {
+      updates.game_uid = uid;
+    }
+  }
+
+  if (typeof updatesPayload.bio === 'string') {
+    updates.bio = updatesPayload.bio.trim().substring(0, 1000);
+  }
+
+  if (typeof updatesPayload.sect === 'string') {
+    updates.sect = updatesPayload.sect.trim();
+  }
+
+  const primaryWeapon = updatesPayload.loadout?.primary ?? updatesPayload.primary_weapon ?? updatesPayload.primaryWeapon;
+  const secondaryWeapon = updatesPayload.loadout?.secondary ?? updatesPayload.secondary_weapon ?? updatesPayload.secondaryWeapon;
+  if (primaryWeapon !== undefined || secondaryWeapon !== undefined) {
+    updates.loadout = {
+      primary: primaryWeapon || currentProfile.loadout?.primary || 'None',
+      secondary: secondaryWeapon || currentProfile.loadout?.secondary || 'None'
+    };
+  }
+
+  if (updatesPayload.inner_ways) {
+    if (Array.isArray(updatesPayload.inner_ways)) {
+      updates.inner_ways = {
+        slot_1: { name: (typeof updatesPayload.inner_ways[0] === 'object' ? updatesPayload.inner_ways[0]?.name : updatesPayload.inner_ways[0]) || 'None', tier: updatesPayload.inner_ways[0]?.tier || 'T0' },
+        slot_2: { name: (typeof updatesPayload.inner_ways[1] === 'object' ? updatesPayload.inner_ways[1]?.name : updatesPayload.inner_ways[1]) || 'None', tier: updatesPayload.inner_ways[1]?.tier || 'T0' },
+        slot_3: { name: (typeof updatesPayload.inner_ways[2] === 'object' ? updatesPayload.inner_ways[2]?.name : updatesPayload.inner_ways[2]) || 'None', tier: updatesPayload.inner_ways[2]?.tier || 'T0' },
+        slot_4: { name: (typeof updatesPayload.inner_ways[3] === 'object' ? updatesPayload.inner_ways[3]?.name : updatesPayload.inner_ways[3]) || 'None', tier: updatesPayload.inner_ways[3]?.tier || 'T0' }
+      };
+    } else if (typeof updatesPayload.inner_ways === 'object') {
+      updates.inner_ways = {
+        slot_1: { name: updatesPayload.inner_ways.slot_1?.name || 'None', tier: updatesPayload.inner_ways.slot_1?.tier || 'T0' },
+        slot_2: { name: updatesPayload.inner_ways.slot_2?.name || 'None', tier: updatesPayload.inner_ways.slot_2?.tier || 'T0' },
+        slot_3: { name: updatesPayload.inner_ways.slot_3?.name || 'None', tier: updatesPayload.inner_ways.slot_3?.tier || 'T0' },
+        slot_4: { name: updatesPayload.inner_ways.slot_4?.name || 'None', tier: updatesPayload.inner_ways.slot_4?.tier || 'T0' }
+      };
+    }
+  }
+
+  let inviteErrors = [];
+
+  if (Array.isArray(updatesPayload.partners)) {
+    const payloadPartners = updatesPayload.partners.map(p => p.trim()).filter(p => p.length > 0 && SNOWFLAKE_REGEX.test(p));
+    const currentPartners = currentProfile.partners || [];
+
+
+    const newPartners = payloadPartners.filter(p => !currentPartners.includes(p));
+
+    const removedPartners = currentPartners.filter(p => !payloadPartners.includes(p));
+
+
+    for (const p of newPartners) {
+      const res = await sendPartnerInvite(userId, p);
+      if (!res.success) {
+        inviteErrors.push(res.error);
+      }
+    }
+
+
+    for (const p of removedPartners) {
+      const partnerProfile = getProfile(p);
+      if (partnerProfile && partnerProfile.partners) {
+        const partnerUpdatedPartners = partnerProfile.partners.filter(id => id !== userId);
+        saveProfile(p, { partners: partnerUpdatedPartners }, partnerProfile.username || '');
+
+
+        const client = getClient();
+        if (client) {
+          const partnerUser = await client.users.fetch(p).catch(() => null);
+          if (partnerUser) {
+            await partnerUser.send(`ℹ️ **MoonStomper Update**: **${username}** has removed you as their partner on their profile nameplate.`).catch(() => null);
+          }
+        }
+      }
+    }
+
+
+
+    updates.partners = currentPartners.filter(p => !removedPartners.includes(p));
+  }
+
+  if (Array.isArray(updatesPayload.disciples)) {
+    const payloadDisciples = updatesPayload.disciples.map(d => d.trim()).filter(d => d.length > 0 && SNOWFLAKE_REGEX.test(d));
+    const currentDisciples = currentProfile.disciples || [];
+
+
+    const newDisciples = payloadDisciples.filter(d => !currentDisciples.includes(d));
+
+    const removedDisciples = currentDisciples.filter(d => !payloadDisciples.includes(d));
+
+
+    for (const d of newDisciples) {
+      const res = await sendDiscipleInvite(userId, d);
+      if (!res.success) {
+        inviteErrors.push(res.error);
+      }
+    }
+
+
+
+    for (const d of removedDisciples) {
+      const client = getClient();
+      if (client) {
+        const discipleUser = await client.users.fetch(d).catch(() => null);
+        if (discipleUser) {
+          await discipleUser.send(`ℹ️ **MoonStomper Update**: **${username}** has removed you as their disciple on their profile nameplate.`).catch(() => null);
+        }
+      }
+    }
+
+
+    updates.disciples = currentDisciples.filter(d => !removedDisciples.includes(d));
+  }
+
+
+  saveProfile(userId, updates, username);
+
+
+  await botBridge.syncMemberProfile(userId);
+  eventBus.emit(Events.PROFILE_UPDATED, { userId });
+
+  if (inviteErrors.length > 0) {
+    return { success: true, warning: inviteErrors.join('\n') };
+  }
+
+  return { success: true };
+}

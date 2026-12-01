@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>MoonStomper Chat</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #0d1117; color: #e6edf3;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center; }
+  .card { text-align: center; padding: 24px; max-width: 360px; width: 100%; }
+  .moon { font-size: 48px; margin-bottom: 12px; animation: bob 2s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-6px); } }
+  h1 { font-size: 20px; margin-bottom: 6px; }
+  p { color: #8b949e; font-size: 14px; margin-bottom: 14px; line-height: 1.4; }
+  .btn-primary { background: #fbbf24; color: #111; border: 0; border-radius: 10px;
+    padding: 12px 24px; font-size: 15px; font-weight: 700; min-height: 46px; cursor: pointer; width: 100%; }
+  .btn-secondary { background: transparent; color: #8b949e; border: 1px solid #30363d; border-radius: 10px;
+    padding: 10px 20px; font-size: 14px; font-weight: 600; min-height: 42px; cursor: pointer; width: 100%; margin-top: 10px; }
+  #err { display: none; }
+  .btn-group { display: flex; flex-direction: column; align-items: center; width: 100%; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="moon">🌙</div>
+  <h1>MoonStomper Chat</h1>
+  <p id="status">Connecting…</p>
+  <div id="err">
+    <p id="err-text">No host reachable. Check connection.</p>
+    <div class="btn-group">
+      <button class="btn-primary" id="retry">Retry</button>
+      <button class="btn-secondary" id="skip-btn" style="display:none;">Continue to Chat</button>
+    </div>
+  </div>
+</div>
+<script>
+
+
+
+
+
+var HOSTS = [
+  'https://moonstomper.onrender.com',
+  'https://moonstomper2.onrender.com',
+  'https://moonstomper3.onrender.com',
+  'https://moonstomper4.onrender.com',
+  'https://moonstomper5.onrender.com',
+  'https://moonstomper6.onrender.com'
+];
+var PATH = '/beta/shell.html';
+var TIMEOUT = 5000;
+
+function alive(base) {
+  return new Promise(function (resolve) {
+    var done = false;
+    var timer = setTimeout(function () { if (!done) { done = true; resolve(false); } }, TIMEOUT);
+    fetch(base + '/health', { cache: 'no-store', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (h) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(Boolean(h) && typeof h === 'object' && h.status !== 'error');
+      }, function () {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(false);
+      });
+  });
+}
+
+function candidates() {
+  var list = [];
+  try {
+    var q = new URLSearchParams(location.search).get('site');
+    if (q && /^https?:\/\/[^/]+$/.test(q)) list.push(q.replace(/\/+$/, ''));
+    var saved = localStorage.getItem('moonstomper_beta_host');
+    if (saved && /^https?:\/\/[^/]+$/.test(saved)) list.push(saved);
+  } catch (e) {}
+  for (var i = 0; i < HOSTS.length; i++) {
+    if (list.indexOf(HOSTS[i]) === -1) list.push(HOSTS[i]);
+  }
+  return list;
+}
+
+function boot() {
+  var errEl = document.getElementById('err');
+  var skipEl = document.getElementById('skip-btn');
+  if (errEl) errEl.style.display = 'none';
+  if (skipEl) skipEl.style.display = 'none';
+  document.getElementById('status').textContent = 'Connecting…';
+  var list = candidates();
+  var i = 0;
+  (function next() {
+    if (i >= list.length) {
+      document.getElementById('status').textContent = 'Offline';
+      if (errEl) errEl.style.display = 'block';
+      document.getElementById('err-text').textContent = 'No host reachable. Check connection.';
+      var btn = document.getElementById('retry');
+      btn.textContent = 'Retry';
+      btn.onclick = boot;
+      return;
+    }
+    var host = list[i++];
+    document.getElementById('status').textContent = 'Trying ' + host.replace('https://', '') + '…';
+    alive(host).then(function (ok) {
+      if (ok) {
+        try { localStorage.setItem('moonstomper_beta_host', host); } catch (e) {}
+        checkUpdate(host);
+      } else {
+        next();
+      }
+    });
+  })();
+}
+
+
+
+function cmpVer(a, b) {
+  var pa = String(a || '0').split('.'), pb = String(b || '0').split('.');
+  for (var i = 0; i < 3; i++) {
+    var d = (parseInt(pa[i] || '0', 10) || 0) - (parseInt(pb[i] || '0', 10) || 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+function installedVersion() {
+  try {
+    if (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App && Capacitor.Plugins.App.getInfo) {
+      return Capacitor.Plugins.App.getInfo().then(function (info) { return info.version || '0.0.0'; });
+    }
+  } catch (e) {}
+  return Promise.resolve(null);
+}
+
+function checkUpdate(host) {
+  installedVersion().then(function (local) {
+    if (local === null) { go(host); return; }
+    fetch(host + '/api/downloads/info', { cache: 'no-store' }).then(function (r) {
+      return r.ok ? r.json() : {};
+    }).then(function (info) {
+      var remote = (info.mobile && info.mobile.version) || '0.0.0';
+      if (cmpVer(remote, local) > 0) {
+        var apkFile = (info.mobile && info.mobile.file) || ('MoonStomperChat-v' + remote + '.apk');
+        showUpdate(host + '/downloads/' + encodeURIComponent(apkFile) + '?t=' + Date.now(), remote, host);
+      } else {
+        go(host);
+      }
+    }).catch(function () { go(host); });
+  });
+}
+
+function go(host) {
+  location.replace(host + PATH);
+}
+
+function showUpdate(apkUrl, remoteVer, host) {
+  document.getElementById('status').textContent = 'Update available (v' + (remoteVer || 'new') + ')';
+  var openStore = function () {
+    document.getElementById('status').textContent = 'Opening download…';
+    try {
+      if (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Browser) {
+        Capacitor.Plugins.Browser.open({ url: apkUrl });
+      } else {
+        window.open(apkUrl, '_blank') || (location.href = apkUrl);
+      }
+    } catch (e) { location.href = apkUrl; }
+  };
+
+  var err = document.getElementById('err');
+  err.style.display = 'block';
+  document.getElementById('err-text').textContent = 'MoonStomper Chat v' + (remoteVer || '') + ' is ready to download.';
+
+  var btn = document.getElementById('retry');
+  btn.textContent = 'Download Update (APK)';
+  btn.onclick = openStore;
+
+  var skipBtn = document.getElementById('skip-btn');
+  if (skipBtn) {
+    skipBtn.style.display = 'block';
+    skipBtn.textContent = 'Continue to Chat';
+    skipBtn.onclick = function () {
+      go(host);
+    };
+  }
+}
+
+document.getElementById('retry').addEventListener('click', boot);
+boot();
+</script>
+</body>
+</html>

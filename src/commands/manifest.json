@@ -1,0 +1,516 @@
+[
+  {
+    "name": "profile",
+    "file": "src/commands/profile.js",
+    "json": {
+      "options": [
+        {
+          "name": "member",
+          "description": "Select a guild member to view (defaults to yourself)",
+          "required": false,
+          "type": 6
+        }
+      ],
+      "name": "profile",
+      "description": "View a player's Wanderer Nameplate",
+      "type": 1
+    }
+  },
+  {
+    "name": "vacation",
+    "file": "src/commands/vacation.js",
+    "json": {
+      "options": [],
+      "name": "vacation",
+      "description": "File a vacation / leave of absence",
+      "type": 1
+    }
+  },
+  {
+    "name": "admin",
+    "file": "src/commands/admin.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "set-leave-channel",
+          "description": "Set the channel where leave notifications are posted",
+          "options": [
+            {
+              "name": "channel",
+              "description": "The channel to send LOA notifications to",
+              "required": true,
+              "type": 7
+            }
+          ]
+        },
+        {
+          "type": 1,
+          "name": "vacationers",
+          "description": "View all members currently on vacation (private reasons shown to Leaders)",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "leaves",
+          "description": "View all members currently on leave of absence (private reasons shown to Leaders)",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "clear-vacation",
+          "description": "Force-clear a stuck vacation for a member who is not responding",
+          "options": [
+            {
+              "name": "member",
+              "description": "The member to clear vacation for",
+              "required": true,
+              "type": 6
+            }
+          ]
+        },
+        {
+          "type": 1,
+          "name": "file-leave",
+          "description": "Force-file a leave of absence for a member",
+          "options": [
+            {
+              "name": "member",
+              "description": "The member to file leave for",
+              "required": true,
+              "type": 6
+            },
+            {
+              "type": 3,
+              "name": "duration",
+              "description": "Duration or return date (e.g. \"5 days\", \"June 25th\")",
+              "required": true
+            },
+            {
+              "type": 3,
+              "name": "reason",
+              "description": "Reason for the leave",
+              "required": false
+            },
+            {
+              "name": "private",
+              "description": "Whether the leave reason should be private (only leaders can see reason)",
+              "required": false,
+              "type": 5
+            }
+          ]
+        },
+        {
+          "type": 1,
+          "name": "addprofile",
+          "description": "Checklist of unregistered members to send live nameplate DMs",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "addprofilemanual",
+          "description": "Manually pick specific member(s) by tag to send them the nameplate registration DM",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "sync",
+          "description": "Manually trigger a full active-member and vacation channel re-sync",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "db-status",
+          "description": "View GitHub Database persistence and SQLite synchronization status",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "bump-web-version",
+          "description": "Owner Only: Bump website cache version so all client browsers auto-reload fresh code",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "db-sync",
+          "description": "Manually push database changes to GitHub Database repository",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "db-pull",
+          "description": "Manually pull and restore latest database tables from GitHub Database repository",
+          "options": []
+        }
+      ],
+      "name": "admin",
+      "description": "Leader-only server management panel",
+      "default_member_permissions": "8",
+      "type": 1
+    }
+  },
+  {
+    "name": "lookup",
+    "file": "src/commands/lookup.js",
+    "json": {
+      "options": [
+        {
+          "type": 3,
+          "name": "name",
+          "description": "Part of the member's name or username to search for",
+          "required": false,
+          "min_length": 2
+        },
+        {
+          "type": 3,
+          "name": "sect",
+          "description": "Filter by player Sect",
+          "required": false
+        },
+        {
+          "type": 3,
+          "name": "weapon",
+          "description": "Filter by equipped Weapon (primary or secondary)",
+          "required": false
+        },
+        {
+          "type": 3,
+          "name": "inner_way",
+          "description": "Filter by slotted Inner Way",
+          "required": false
+        }
+      ],
+      "name": "lookup",
+      "description": "Search for a Wanderer nameplate with custom filters",
+      "type": 1
+    }
+  },
+  {
+    "name": "stats",
+    "file": "src/commands/stats.js",
+    "json": {
+      "options": [],
+      "name": "stats",
+      "description": "View guild-wide build statistics — sect distribution, top weapons & martial arts paths",
+      "type": 1
+    }
+  },
+  {
+    "name": "help",
+    "file": "src/commands/help.js",
+    "json": {
+      "options": [],
+      "name": "help",
+      "description": "View all MoonStomper bot commands you have access to",
+      "type": 1
+    }
+  },
+  {
+    "name": "invite",
+    "file": "src/commands/invite.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "vc",
+          "description": "Send a VC invite to members currently playing Where Winds Meet",
+          "options": []
+        }
+      ],
+      "name": "invite",
+      "description": "Invite other guild members to join you",
+      "type": 1
+    }
+  },
+  {
+    "name": "key",
+    "file": "src/commands/key.js",
+    "json": {
+      "options": [],
+      "name": "key",
+      "description": "Contribute or manage contributed Groq API keys to help the community AI network",
+      "type": 1
+    }
+  },
+  {
+    "name": "status",
+    "file": "src/commands/status.js",
+    "json": {
+      "options": [],
+      "name": "status",
+      "description": "View the community AI network capacity, health, and top supporters",
+      "type": 1
+    }
+  },
+  {
+    "name": "register",
+    "file": "src/commands/register.js",
+    "json": {
+      "options": [],
+      "name": "register",
+      "description": "Request access for this server to use MoonStomper bot",
+      "default_member_permissions": "8",
+      "type": 1
+    }
+  },
+  {
+    "name": "server",
+    "file": "src/commands/server.js",
+    "json": {
+      "options": [],
+      "name": "server",
+      "description": "Manage server approval whitelist (Bot Owner Only)",
+      "default_member_permissions": "8",
+      "type": 1
+    }
+  },
+  {
+    "name": "playercard",
+    "file": "src/commands/playercard.js",
+    "json": {
+      "options": [
+        {
+          "autocomplete": true,
+          "type": 3,
+          "name": "ign",
+          "description": "Type part of a player's IGN to search — case-insensitive, spaces ignored",
+          "required": true
+        }
+      ],
+      "name": "playercard",
+      "description": "🎮 View a Wanderer's player card by their In-Game Name (IGN)",
+      "type": 1
+    }
+  },
+  {
+    "name": "wiki",
+    "file": "src/commands/wiki.js",
+    "json": {
+      "options": [],
+      "name": "wiki",
+      "description": "Open the game wiki in your browser",
+      "type": 1
+    }
+  },
+  {
+    "name": "mystats",
+    "file": "src/commands/mystats.js",
+    "json": {
+      "options": [],
+      "name": "mystats",
+      "description": "View your personal command usage and activity stats",
+      "type": 1
+    }
+  },
+  {
+    "name": "memories",
+    "file": "src/commands/memories.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "view",
+          "description": "View your AI memories",
+          "options": []
+        }
+      ],
+      "name": "memories",
+      "description": "View what the AI has learned about you",
+      "type": 1
+    }
+  },
+  {
+    "name": "event",
+    "file": "src/commands/event.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "create",
+          "description": "Create a new event using the interactive wizard",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "manage",
+          "description": "Get a link to manage events via the Web Dashboard",
+          "options": []
+        }
+      ],
+      "name": "event",
+      "description": "Manage events and signups",
+      "type": 1
+    }
+  },
+  {
+    "name": "giveaway",
+    "file": "src/commands/giveaway.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "create",
+          "description": "Create a new random winner giveaway",
+          "options": [
+            {
+              "type": 3,
+              "name": "title",
+              "description": "Giveaway title",
+              "required": true
+            },
+            {
+              "type": 3,
+              "name": "reward",
+              "description": "Prize/Reward description",
+              "required": true
+            },
+            {
+              "type": 4,
+              "name": "winner_count",
+              "description": "Number of winners (default: 1)",
+              "required": false
+            },
+            {
+              "type": 3,
+              "name": "description",
+              "description": "Giveaway details/rules",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "name": "giveaway",
+      "description": "Create and manage giveaway events (Open to all members)",
+      "type": 1
+    }
+  },
+  {
+    "name": "tournament",
+    "file": "src/commands/tournament.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "create",
+          "description": "Create a new tournament (1v1, 1v1v1, 3v3)",
+          "options": [
+            {
+              "type": 3,
+              "name": "title",
+              "description": "Tournament title",
+              "required": true
+            },
+            {
+              "type": 3,
+              "choices": [
+                {
+                  "name": "1v1 (Pairs)",
+                  "value": "1v1"
+                },
+                {
+                  "name": "1v1v1 (3-way FFA)",
+                  "value": "1v1v1"
+                },
+                {
+                  "name": "3v3 (Teams of 3)",
+                  "value": "3v3"
+                }
+              ],
+              "name": "format",
+              "description": "Tournament format",
+              "required": true
+            },
+            {
+              "type": 3,
+              "name": "reward",
+              "description": "Prize/Reward description",
+              "required": false
+            },
+            {
+              "type": 3,
+              "name": "description",
+              "description": "Tournament details/rules",
+              "required": false
+            }
+          ]
+        },
+        {
+          "type": 1,
+          "name": "judge",
+          "description": "Assign or remove a tournament judge",
+          "options": [
+            {
+              "type": 3,
+              "choices": [
+                {
+                  "name": "Add Judge",
+                  "value": "add"
+                },
+                {
+                  "name": "Remove Judge",
+                  "value": "remove"
+                }
+              ],
+              "name": "action",
+              "description": "Add or remove judge",
+              "required": true
+            },
+            {
+              "name": "user",
+              "description": "Target member",
+              "required": true,
+              "type": 6
+            },
+            {
+              "type": 3,
+              "name": "event_id",
+              "description": "Tournament Event ID",
+              "required": true
+            }
+          ]
+        }
+      ],
+      "name": "tournament",
+      "description": "Create and manage tournament events (Open to all members)",
+      "type": 1
+    }
+  },
+  {
+    "name": "cluster",
+    "file": "src/commands/cluster.js",
+    "json": {
+      "options": [],
+      "name": "cluster",
+      "description": "Live telemetry & Render API status for all cluster servers (Bot Owner Only)",
+      "default_member_permissions": "8",
+      "type": 1
+    }
+  },
+  {
+    "name": "set",
+    "file": "src/commands/set.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "voice",
+          "description": "Place the bot in a Discord voice channel (app voice ↔ Discord bridge)",
+          "options": [
+            {
+              "channel_types": [
+                2
+              ],
+              "name": "channel",
+              "description": "Voice channel the bot should sit in",
+              "required": true,
+              "type": 7
+            }
+          ]
+        }
+      ],
+      "name": "set",
+      "description": "Configure MoonStomper integrations",
+      "type": 1
+    }
+  }
+]

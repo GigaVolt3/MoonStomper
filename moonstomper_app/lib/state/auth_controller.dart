@@ -1,0 +1,482 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../core/api/api_client.dart';
+import '../core/api/api_endpoints.dart';
+import '../core/cache/cache_database.dart';
+import '../core/notifications/push_notification_service.dart';
+import '../core/services/voice_call_service.dart';
+import '../core/storage/local_storage.dart';
+import '../models/user_model.dart';
+
+class AuthController extends ChangeNotifier {
+  static AuthController? _instance;
+  static AuthController get instance => _instance ??= AuthController._();
+
+
+  static const MethodChannel _deepLinkChannel =
+      MethodChannel('com.moonstomper.chat/deeplink');
+  String? _lastHandledDeepLinkCode;
+
+  AuthController._();
+
+  UserModel? _user;
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  UserModel? get user => _user;
+  bool get isAuthenticated => _user != null;
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+
+  String get currentBaseUrl => ApiClient.instance.baseUrl;
+  String get browserLoginUrl => '$currentBaseUrl${ApiEndpoints.authAppLogin}';
+
+
+
+  void _setUser(UserModel? user) {
+    _user = user;
+    ApiClient.instance.setUserScope(user?.userId);
+  }
+
+
+
+  void initDeepLinkListener() {
+    if (!Platform.isAndroid) return;
+    _deepLinkChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onDeepLink' && call.arguments is String) {
+        await handleDeepLink(call.arguments as String);
+      }
+    });
+  }
+
+  Future<void> handleDeepLink(String link) async {
+    final Uri uri = Uri.tryParse(link) ?? Uri();
+
+
+
+    if (uri.scheme != 'moonstomper' || uri.host != 'auth') return;
+    final String? code = uri.queryParameters['code'];
+    if (code == null || code.isEmpty || code == _lastHandledDeepLinkCode) {
+      return;
+    }
+    _lastHandledDeepLinkCode = code;
+    await redeemDeviceCode(code);
+  }
+
+  void switchServer(String newUrl) {
+    ApiClient.instance.setBaseUrl(newUrl);
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  Future<void> initSession() async {
+    ApiClient.instance.onSessionExpired = handleSessionExpired;
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final String? token = LocalStorage.instance.getSecureToken('auth_token');
+      if (token != null && token.isNotEmpty) {
+        ApiClient.instance.setAuthToken(token);
+        await refreshUser();
+      }
+    } catch (_) {
+
+      _setUser(null);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> refreshUser() async {
+    try {
+      final dynamic res = await ApiClient.instance.get(ApiEndpoints.authUser, useCache: false);
+      if (res != null && res is Map<String, dynamic> && res['loggedIn'] == true && res['user'] != null) {
+        _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
+        _errorMessage = null;
+        PushNotificationService.instance.registerTokenWithBackend();
+        notifyListeners();
+        return true;
+      } else {
+        _setUser(null);
+        notifyListeners();
+        return false;
+      }
+    } catch (e) {
+      _setUser(null);
+      notifyListeners();
+      return false;
+    }
+  }
+
+
+
+  Future<bool> loginWithDiscord() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    HttpServer? loopbackServer;
+    StreamSubscription<HttpRequest>? sub;
+    Timer? clipPoller;
+
+    try {
+      int? port;
+      try {
+        loopbackServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        port = loopbackServer.port;
+      } catch (_) {
+
+      }
+
+      final String baseUrl = ApiClient.instance.baseUrl;
+      final String loginUrl = port != null
+          ? '$baseUrl${ApiEndpoints.authAppLogin}?port=$port'
+          : '$baseUrl${ApiEndpoints.authAppLogin}';
+
+      await openUrlInBrowser(loginUrl);
+
+      final Completer<String?> codeCompleter = Completer<String?>();
+
+      if (loopbackServer != null) {
+        sub = loopbackServer.listen((HttpRequest request) async {
+          final Uri uri = request.uri;
+          final String? code = uri.queryParameters['code'];
+
+          request.response.headers.add('Access-Control-Allow-Origin', '*');
+          request.response.headers.add('Access-Control-Allow-Methods', 'GET, OPTIONS');
+          request.response.headers.add('Access-Control-Allow-Headers', '*');
+
+          if (request.method == 'OPTIONS') {
+            request.response.statusCode = HttpStatus.ok;
+            await request.response.close();
+            return;
+          }
+
+          request.response.headers.contentType = ContentType.html;
+          request.response.write('''<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>MoonStomper Login</title>
+<style>
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0d1117; color: #e6edf3; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+  .box { text-align: center; padding: 2.5rem; background: #161b22; border: 1px solid #30363d; border-radius: 16px; max-width: 440px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+  h2 { color: #58a6ff; margin-bottom: 0.5rem; }
+  p { color: #8b949e; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🌙</div>
+    <h2>Authentication Successful!</h2>
+    <p>You have signed in via Discord. Returning you to the MoonStomper app...</p>
+  </div>
+  <script>setTimeout(function(){ try { window.close(); } catch(e){} }, 1500);</script>
+</body>
+</html>''');
+          await request.response.close();
+
+          if (code != null && code.isNotEmpty && !codeCompleter.isCompleted) {
+            codeCompleter.complete(code);
+          }
+        });
+      }
+
+
+      int pollCount = 0;
+      clipPoller = Timer.periodic(const Duration(milliseconds: 1000), (Timer t) async {
+        pollCount++;
+        if (codeCompleter.isCompleted || pollCount > 60) {
+          t.cancel();
+          return;
+        }
+        try {
+          final ClipboardData? data = await Clipboard.getData('text/plain');
+          final String? text = data?.text?.trim();
+          if (text != null && text.isNotEmpty) {
+            final RegExp regex = RegExp(r'\b\d{12}\b');
+            final Match? match = regex.firstMatch(text);
+            if (match != null && !codeCompleter.isCompleted) {
+              codeCompleter.complete(match.group(0)!);
+              t.cancel();
+            }
+          }
+        } catch (_) {}
+      });
+
+
+      final String? receivedCode = await codeCompleter.future.timeout(
+        const Duration(seconds: 120),
+        onTimeout: () => null,
+      );
+
+      if (receivedCode != null) {
+        return await redeemDeviceCode(receivedCode);
+      }
+      return false;
+    } catch (e) {
+      _errorMessage = 'Discord authorization failed: $e';
+      return false;
+    } finally {
+      clipPoller?.cancel();
+      if (sub != null) {
+        await sub.cancel();
+      }
+      if (loopbackServer != null) {
+        final serverToClose = loopbackServer;
+        Future.delayed(const Duration(seconds: 15), () {
+          try {
+            serverToClose.close(force: true);
+          } catch (_) {}
+        });
+      }
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+
+  Future<bool> demoLogin() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.authTestLogin,
+        body: <String, dynamic>{},
+      );
+
+      String? token;
+      if (res is Map<String, dynamic>) {
+        token = res['token']?.toString() ?? res['_extracted_token']?.toString();
+      }
+
+      if (token != null && token.isNotEmpty) {
+        await LocalStorage.instance.saveSecureToken('auth_token', token);
+        ApiClient.instance.setAuthToken(token);
+        if (res is Map<String, dynamic> && res['user'] != null && res['user'] is Map<String, dynamic>) {
+          _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
+          _errorMessage = null;
+          notifyListeners();
+        }
+        await refreshUser();
+        return _user != null;
+      } else if (res is Map<String, dynamic> && res['user'] != null) {
+        _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
+        notifyListeners();
+        return true;
+      }
+      _errorMessage = 'Demo login failed: no token received from server';
+      return false;
+    } catch (e) {
+      _errorMessage = 'Demo login failed: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+
+  Future<bool> redeemDeviceCode(String rawCode) async {
+    final RegExp regex = RegExp(r'\b\d{12}\b');
+    final Match? match = regex.firstMatch(rawCode);
+    final String code = match != null ? match.group(0)! : rawCode.trim();
+
+    if (code.isEmpty) {
+      _errorMessage = 'Please enter a valid 12-digit code';
+      notifyListeners();
+      return false;
+    }
+
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final dynamic res = await ApiClient.instance.get(
+        '${ApiEndpoints.authDevice}?code=$code&format=json',
+        useCache: false,
+        followRedirects: false,
+      );
+
+      String? token;
+      if (res is Map<String, dynamic>) {
+        token = res['token']?.toString() ?? res['_extracted_token']?.toString();
+        final String? location = res['location']?.toString();
+        if (location != null && location.contains('login=expired')) {
+          _errorMessage = 'Sign-in code expired. Please click Login with Discord to sign in.';
+          return false;
+        }
+      }
+
+      if (token != null && token.isNotEmpty) {
+        await LocalStorage.instance.saveSecureToken('auth_token', token);
+        ApiClient.instance.setAuthToken(token);
+        if (res is Map<String, dynamic> && res['user'] != null && res['user'] is Map<String, dynamic>) {
+          _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
+          _errorMessage = null;
+          notifyListeners();
+        }
+        return await refreshUser();
+      }
+      _errorMessage = 'Invalid or expired pairing code. Please try again.';
+      return false;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401) {
+        _errorMessage = 'The pairing code is invalid or has expired (codes expire after 60 seconds). Please click Login with Discord to generate a fresh code.';
+      } else {
+        _errorMessage = 'Sign-in failed: ${e.message}';
+      }
+      return false;
+    } catch (e) {
+      _errorMessage = 'Sign-in failed: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+
+  Future<bool> checkClipboardForCode() async {
+    try {
+      final ClipboardData? data = await Clipboard.getData('text/plain');
+      final String? text = data?.text?.trim();
+      if (text != null && text.isNotEmpty) {
+        final RegExp regex = RegExp(r'\b\d{12}\b');
+        final Match? match = regex.firstMatch(text);
+        if (match != null) {
+          final String code = match.group(0)!;
+          return await redeemDeviceCode(code);
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+
+  Future<bool> devLogin(String role) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.devLogin,
+        body: <String, String>{'role': role},
+      );
+
+      String? token;
+      if (res is Map<String, dynamic>) {
+        token = res['token']?.toString() ?? res['_extracted_token']?.toString();
+      }
+
+      if (token != null && token.isNotEmpty) {
+        await LocalStorage.instance.saveSecureToken('auth_token', token);
+        ApiClient.instance.setAuthToken(token);
+        if (res is Map<String, dynamic> && res['user'] != null && res['user'] is Map<String, dynamic>) {
+          _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
+          _errorMessage = null;
+          notifyListeners();
+        }
+        final bool success = await refreshUser();
+        return success;
+      } else if (res is Map<String, dynamic> && res['user'] != null) {
+        _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
+        notifyListeners();
+        return true;
+      }
+      _errorMessage = 'Dev login returned unexpected format';
+      return false;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void handleSessionExpired([String? message]) {
+    _setUser(null);
+    ApiClient.instance.setAuthToken(null);
+    unawaited(_purgeSessionStorage());
+    _errorMessage = message ?? 'Your session has expired. Please sign in again.';
+    notifyListeners();
+  }
+
+
+
+
+
+  Future<void> logout() async {
+    _leaveVoice();
+    try {
+      await PushNotificationService.instance.unregisterTokenWithBackend();
+    } catch (_) {}
+
+    try {
+      await ApiClient.instance.get(ApiEndpoints.authLogout, useCache: false);
+    } catch (_) {}
+
+    await _purgeSessionStorage();
+    ApiClient.instance.setAuthToken(null);
+    _setUser(null);
+    notifyListeners();
+  }
+
+
+
+  void _leaveVoice() {
+    try {
+      if (VoiceCallService.instance.isConnected) {
+        unawaited(VoiceCallService.instance.leave());
+      }
+    } catch (_) {
+
+    }
+  }
+
+  Future<void> _purgeSessionStorage() async {
+    await LocalStorage.instance.remove('sec_auth_token');
+    await LocalStorage.instance.remove('active_guild_id');
+    await LocalStorage.instance.remove('fcm_device_id');
+    await CacheDatabase.instance.clearAllCache();
+  }
+
+  void setUserForTesting(UserModel? user) {
+    _setUser(user);
+    notifyListeners();
+  }
+
+  void setErrorForTesting(String? message) {
+    _errorMessage = message;
+    notifyListeners();
+  }
+
+
+  static Future<void> openUrlInBrowser(String url) async {
+    try {
+      if (Platform.isWindows) {
+        final ProcessResult res = await Process.run('explorer.exe', <String>[url]);
+        if (res.exitCode != 0) {
+          await Process.run('cmd', <String>['/c', 'start', '', url]);
+        }
+      } else if (Platform.isMacOS) {
+        await Process.run('open', <String>[url]);
+      } else if (Platform.isLinux) {
+        await Process.run('xdg-open', <String>[url]);
+      }
+    } catch (_) {
+      try {
+        if (Platform.isWindows) {
+          await Process.run('cmd', <String>['/c', 'start', '', url]);
+        }
+      } catch (_) {}
+    }
+  }
+}

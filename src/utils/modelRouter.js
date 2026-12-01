@@ -1,0 +1,1130 @@
+import { getActiveKeys, getModelPerformanceScores, incrementKeyUsage, incrementKeyTokens, incrementRequestsServed, disableKeyAutomatically, incrementDailyModelUsage } from '../database/memoryDb.js';
+import { getGuildConfig } from '../database/db.js';
+import dns from 'node:dns';
+
+
+
+
+try { dns.setDefaultResultOrder?.('ipv4first'); } catch {}
+
+let loggedDedup = false;
+
+export const GROQ_BASE_URL = (process.env.GROQ_BASE_URL || process.env.GROQ_API_BASE || 'https://api.groq.com/openai/v1').replace(/\/+$/, '');
+export const GROQ_URL = `${GROQ_BASE_URL}/chat/completions`;
+
+
+
+
+
+
+
+export const PRIMARY_MODEL  = process.env.GROQ_MODEL    || 'openai/gpt-oss-20b';
+export const FALLBACK_MODEL = process.env.GROQ_MODEL_F1 || 'qwen/qwen3.6-27b';
+export const FALLBACK_MODEL2= process.env.GROQ_MODEL_F2 || 'openai/gpt-oss-120b';
+
+
+export const TEXT_MODEL_CHAIN = [
+  PRIMARY_MODEL,
+  process.env.GROQ_MODEL_F1 || 'qwen/qwen3.6-27b',
+  process.env.GROQ_MODEL_F2 || 'openai/gpt-oss-120b',
+  process.env.GROQ_MODEL_F3 || 'groq/compound-mini',
+  process.env.GROQ_MODEL_F4 || 'groq/compound',
+  process.env.GROQ_MODEL_F5 || 'allam-2-7b',
+  process.env.GROQ_MODEL_F6 || '',
+  process.env.GROQ_MODEL_F7 || '',
+].filter((m, i, a) => m && a.indexOf(m) === i);
+
+
+
+
+const RAW_VISION = process.env.GROQ_VISION_MODEL || '';
+const KNOWN_VISION_MODELS = [
+  'qwen/qwen3.6-27b'
+];
+export const VISION_MODEL = KNOWN_VISION_MODELS.includes(RAW_VISION)
+  ? RAW_VISION
+  : 'qwen/qwen3.6-27b';
+
+
+export const AUDIO_MODEL    = process.env.GROQ_AUDIO_MODEL    || 'whisper-large-v3-turbo';
+export const AUDIO_FALLBACK = process.env.GROQ_AUDIO_FALLBACK || 'whisper-large-v3';
+
+
+export const MEMORY_MODEL = process.env.GROQ_MEMORY_MODEL || 'allam-2-7b';
+
+
+export const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+
+
+
+
+
+
+  const controller = new AbortController();
+  const callerSignal = options.signal;
+  const onCallerAbort = () => controller.abort();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort();
+    } else {
+
+
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
+  const defaultHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 MoonStomperBot/1.0',
+    'Accept': 'application/json, text/plain, */*'
+  };
+
+  const mergedHeaders = { ...defaultHeaders, ...(options.headers || {}) };
+
+  try {
+    return await fetch(url, { ...options, headers: mergedHeaders, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+    if (callerSignal) {
+      try { callerSignal.removeEventListener('abort', onCallerAbort); } catch {}
+    }
+  }
+}
+
+
+
+
+
+
+
+export const BODY_READ_TIMEOUT_MS = 20000;
+
+export async function withBodyDeadline(promise, response, timeoutMs = BODY_READ_TIMEOUT_MS, label = 'Response body read') {
+  let timerId;
+  const timeout = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+
+      try { response?.body?.cancel?.(); } catch {}
+    }, timeoutMs);
+    if (typeof timerId?.unref === 'function') timerId.unref();
+  });
+
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timerId);
+  }
+}
+
+export function readJsonWithDeadline(response, timeoutMs = BODY_READ_TIMEOUT_MS) {
+  return withBodyDeadline(response.json(), response, timeoutMs, 'Response JSON read');
+}
+
+export function readTextWithDeadline(response, timeoutMs = BODY_READ_TIMEOUT_MS) {
+  return withBodyDeadline(response.text(), response, timeoutMs, 'Response text read');
+}
+
+
+export const MODEL_LIMITS = {
+  'allam-2-7b':                                  { tpm: 6000,  rpd: 7000,  rpm: 30 },
+  'qwen/qwen3.6-27b':                            { tpm: 8000,  rpd: 1000,  rpm: 30 },
+  'openai/gpt-oss-20b':                          { tpm: 8000,  rpd: 1000,  rpm: 30 },
+  'openai/gpt-oss-120b':                         { tpm: 8000,  rpd: 1000,  rpm: 30 },
+  'openai/gpt-oss-safeguard-20b':                { tpm: 8000,  rpd: 1000,  rpm: 30 },
+  'meta-llama/llama-prompt-guard-2-22m':         { tpm: 15000, rpd: 14400, rpm: 30 },
+  'meta-llama/llama-prompt-guard-2-86m':         { tpm: 15000, rpd: 14400, rpm: 30 },
+  'groq/compound-mini':                          { tpm: 70000, rpd: 250,   rpm: 30 },
+  'groq/compound':                               { tpm: 70000, rpd: 250,   rpm: 30 },
+};
+
+
+export function getModelTPM(model) {
+  return MODEL_LIMITS[model]?.tpm ?? 6000;
+}
+
+export function getPromptBudget(model) {
+  return Math.floor(getModelTPM(model) * 0.60);
+}
+
+
+const modelTokenUsage = new Map();
+let activeRequestsCount = 0;
+
+export function getActiveRequestsCount() { return activeRequestsCount; }
+export function incrementActiveRequests() { activeRequestsCount++; }
+export function decrementActiveRequests() { activeRequestsCount = Math.max(0, activeRequestsCount - 1); }
+
+export function isPeakUsage() {
+  if (process.env.TESTING === 'true' || process.env.NODE_ENV === 'test') {
+    return false;
+  }
+  const hour = new Date().getHours();
+  return hour >= 14 && hour < 22;
+}
+
+export function recordTokenUsage(model, tokens) {
+  const now = Date.now();
+  const entry = modelTokenUsage.get(model) || { count: 0, windowStart: now };
+  if (now - entry.windowStart >= 60000) {
+    entry.count = 0;
+    entry.windowStart = now;
+  }
+  entry.count += tokens;
+  modelTokenUsage.set(model, entry);
+  console.log(`📊 [Token Tracker] "${model}": ~${entry.count} tok/min used (TPM limit: ${getModelTPM(model)})`);
+}
+
+export function getTokensUsed(model) {
+  const entry = modelTokenUsage.get(model);
+  if (!entry) return 0;
+  const now = Date.now();
+  if (now - entry.windowStart >= 60000) return 0;
+  return entry.count;
+}
+
+export function getTokensRemaining(model) {
+  return Math.max(0, getModelTPM(model) - getTokensUsed(model));
+}
+
+export function isModelNearLimit(model) {
+  const used = getTokensUsed(model);
+  const threshold = Math.floor(getModelTPM(model) * 0.80);
+  return used >= threshold;
+}
+
+
+
+export const ROUTING_OUTPUT_RESERVE = 500;
+
+function messageTokenCost(message) {
+  const content = message?.content;
+  if (typeof content === 'string') return estimateTokens(content);
+  try { return estimateTokens(JSON.stringify(content || '')); } catch { return 0; }
+}
+
+export function estimateMessagesTokens(messages) {
+  if (!Array.isArray(messages)) return 0;
+  return messages.reduce((sum, msg) => sum + messageTokenCost(msg), 0);
+}
+
+
+
+
+
+
+
+export function fitMessagesToTokenBudget(messages, maxInputTokens) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    return { messages: messages || [], estimatedTokens: 0, trimmedMessages: 0 };
+  }
+
+  const working = messages.slice();
+  let estimatedTokens = estimateMessagesTokens(working);
+  let trimmedMessages = 0;
+
+  while (estimatedTokens > maxInputTokens) {
+
+    let dropIdx = -1;
+    for (let i = 0; i < working.length - 1; i++) {
+      if (working[i]?.role !== 'system') { dropIdx = i; break; }
+    }
+    if (dropIdx === -1) break;
+    working.splice(dropIdx, 1);
+    trimmedMessages++;
+    estimatedTokens = estimateMessagesTokens(working);
+  }
+
+  return { messages: working, estimatedTokens, trimmedMessages };
+}
+
+export function selectAndSortModels(modelChain, estimatedInputTokens, category = 'general', messages = null) {
+  const categoryScores = getModelPerformanceScores(category);
+
+  return [...modelChain]
+    .map(model => {
+      const limits = MODEL_LIMITS[model] || { tpm: 6000, rpd: 1000 };
+      const tokensRemaining = getTokensRemaining(model);
+      const isNearLimit = isModelNearLimit(model);
+
+
+
+      const fit = messages
+        ? fitMessagesToTokenBudget(messages, Math.max(1, limits.tpm - ROUTING_OUTPUT_RESERVE))
+        : null;
+      const effectiveTokens = fit ? fit.estimatedTokens : (estimatedInputTokens || 0);
+      const requiredTPM = effectiveTokens + ROUTING_OUTPUT_RESERVE;
+      const tpmFits = limits.tpm >= requiredTPM;
+
+      const perfEntry = categoryScores.find(p => p.model_name === model);
+      const perfScore = perfEntry ? perfEntry.score : 80.0;
+
+      return {
+        model,
+        rpd: limits.rpd,
+        tpmFits,
+        isCompound: model.includes('compound'),
+        tokensRemaining,
+        isNearLimit,
+        perfScore
+      };
+    })
+    .sort((a, b) => {
+      if (a.tpmFits !== b.tpmFits) {
+        return a.tpmFits ? -1 : 1;
+      }
+
+
+      if (a.isCompound !== b.isCompound) {
+        return a.isCompound ? 1 : -1;
+      }
+      if (a.isNearLimit !== b.isNearLimit) {
+        return a.isNearLimit ? 1 : -1;
+      }
+      if (a.perfScore !== b.perfScore) {
+        return b.perfScore - a.perfScore;
+      }
+      const indexA = TEXT_MODEL_CHAIN.indexOf(a.model);
+      const indexB = TEXT_MODEL_CHAIN.indexOf(b.model);
+      if (indexA !== -1 && indexB !== -1 && indexA !== indexB) {
+        return indexA - indexB;
+      }
+      if (a.rpd !== b.rpd) {
+        return b.rpd - a.rpd;
+      }
+      return b.tokensRemaining - a.tokensRemaining;
+    })
+    .map(item => item.model);
+}
+
+export function sortByMostRemaining(modelChain) {
+  return selectAndSortModels(modelChain, 0, 'general');
+}
+
+export function getAPIKeysPool(guildId = null) {
+  const defaultKey = process.env.GROQ_API_KEY;
+  const contributedKeys = getActiveKeys('groq');
+
+  const seenKeyValues = new Set();
+  const pool = [];
+
+  if (guildId) {
+    try {
+      const config = getGuildConfig(guildId);
+      if (config && config.groq_api_key && config.groq_api_key.trim().startsWith('gsk_')) {
+        const sKey = config.groq_api_key.trim();
+        seenKeyValues.add(sKey);
+        pool.push({
+          id: 'GUILD_SPECIFIC',
+          key: sKey,
+          owner: 'Server Admin',
+          isDefault: true,
+          failureCount: 0,
+          lastUsedMs: 0
+        });
+      }
+    } catch (err) {
+      console.warn(`[Key Pool] Failed to fetch config for guild ${guildId}:`, err.message);
+    }
+  }
+
+  for (const row of contributedKeys) {
+    if (!seenKeyValues.has(row.api_key)) {
+      seenKeyValues.add(row.api_key);
+      pool.push({
+        id: row.key_id,
+        key: row.api_key,
+        owner: row.owner_username,
+        isDefault: false,
+        failureCount: 0,
+        lastUsedMs: 0
+      });
+    }
+  }
+
+  if (defaultKey && defaultKey !== 'YOUR_GROQ_API_KEY_HERE' && !seenKeyValues.has(defaultKey)) {
+    pool.unshift({
+      id: 'DEFAULT',
+      key: defaultKey,
+      owner: 'System',
+      isDefault: true,
+      failureCount: 0,
+      lastUsedMs: 0
+    });
+  } else if (defaultKey && seenKeyValues.has(defaultKey)) {
+    if (!loggedDedup) {
+      loggedDedup = true;
+      console.log(`🔑 [Key Pool] GROQ_API_KEY matches a contributed key — skipping duplicate DEFAULT entry.`);
+    }
+  }
+
+  return pool;
+}
+
+
+const keyFailureCounts = new Map();
+const keyLastUsedMs    = new Map();
+const keyRateLimitedUntil = new Map();
+
+
+
+const KEY_STATS_MAX_ENTRIES = 500;
+function pruneKeyStats() {
+  for (const m of [keyFailureCounts, keyLastUsedMs, keyRateLimitedUntil]) {
+    while (m.size > KEY_STATS_MAX_ENTRIES) {
+      const oldest = m.keys().next().value;
+      m.delete(oldest);
+    }
+  }
+}
+
+export function markKeyFailure(keyId) {
+  keyFailureCounts.set(keyId, (keyFailureCounts.get(keyId) || 0) + 1);
+  pruneKeyStats();
+}
+
+export function markKeyRateLimited(keyId, cooldownMs = 60000) {
+  keyRateLimitedUntil.set(keyId, Date.now() + cooldownMs);
+  pruneKeyStats();
+}
+
+export function isKeyRateLimited(keyId) {
+  const until = keyRateLimitedUntil.get(keyId);
+  return until && Date.now() < until;
+}
+
+export function selectBestKey(keysPool, purpose = 'main', excludeIds = new Set()) {
+  const available = keysPool.filter(k => !excludeIds.has(k.id));
+  if (available.length === 0) {
+    return keysPool[0];
+  }
+
+  const scored = available.map(k => {
+    const failures  = keyFailureCounts.get(k.id) || 0;
+    const lastUsed  = keyLastUsedMs.get(k.id)    || 0;
+    const rateLimited = isKeyRateLimited(k.id) ? 1 : 0;
+
+    const score = (rateLimited * 1000) + (failures * 10) + (lastUsed / 1000000);
+    return { keyObj: k, score };
+  });
+
+  scored.sort((a, b) => a.score - b.score);
+  if (!scored[0]) {
+    console.warn(`⚠️ [Key Select] No valid keys available for purpose="${purpose}" (pool=${keysPool?.length ?? 0}, after exclude=${available.length})`);
+    return null;
+  }
+  const best = scored[0].keyObj;
+  keyLastUsedMs.set(best.id, Date.now());
+  pruneKeyStats();
+  console.log(`🔑 [Key Select] Purpose="${purpose}" → key from ${best.owner} (${best.id}) | score=${scored[0].score.toFixed(2)}`);
+  return best;
+}
+
+
+
+
+export function parseResetMs(resetStr) {
+  if (!resetStr) return 2000;
+  let ms = 0;
+  const minutes = resetStr.match(/(\d+)m(?!s)/);
+  const seconds = resetStr.match(/(\d+)s/);
+  const millis  = resetStr.match(/(\d+)ms/);
+  if (minutes) ms += parseInt(minutes[1]) * 60000;
+  if (seconds) ms += parseInt(seconds[1]) * 1000;
+  if (millis)  ms += parseInt(millis[1]);
+  return ms > 0 ? ms : 2000;
+}
+
+export class Semaphore {
+  constructor(max, maxQueueSize = 100) {
+    this.max = max;
+    this.current = 0;
+    this.queue = [];
+    this.maxQueueSize = maxQueueSize;
+  }
+
+  async acquire() {
+    if (this.current < this.max) {
+      this.current++;
+      return;
+    }
+    if (this.queue.length >= this.maxQueueSize) {
+      throw new Error('Semaphore queue full; request rejected');
+    }
+    return new Promise(resolve => {
+      this.queue.push(resolve);
+    });
+  }
+
+  release() {
+    this.current--;
+    if (this.queue.length > 0) {
+      this.current++;
+      const next = this.queue.shift();
+      next();
+    }
+  }
+}
+
+
+
+
+const AI_MAX = Math.max(1, parseInt(process.env.AI_MAX_CONCURRENT || '', 10) ||
+  (parseInt(process.env.RENDER_MEMORY_MB || '512', 10) <= 512 ? 3 : 5));
+export const requestSemaphore = new Semaphore(AI_MAX);
+
+
+
+
+
+
+
+
+const TOKEN_WEIGHT_ASCII_WORD   = 0.25;
+const TOKEN_WEIGHT_ASCII_SYMBOL = 0.5;
+const TOKEN_WEIGHT_NARROW       = 0.5;
+const TOKEN_WEIGHT_WIDE         = 1;
+
+function isZeroWidthCodePoint(cp) {
+
+  return cp === 0x200D ||
+    (cp >= 0x0300 && cp <= 0x036F) ||
+    (cp >= 0xFE00 && cp <= 0xFE0F) ||
+    (cp >= 0x1F3FB && cp <= 0x1F3FF);
+}
+
+function isWideCodePoint(cp) {
+  return (cp >= 0x1100 && cp <= 0x11FF) ||
+    (cp >= 0x2E80 && cp <= 0x303F) ||
+    (cp >= 0x3040 && cp <= 0x30FF) ||
+    (cp >= 0x3400 && cp <= 0x4DBF) ||
+    (cp >= 0x4E00 && cp <= 0x9FFF) ||
+    (cp >= 0xAC00 && cp <= 0xD7AF) ||
+    (cp >= 0xF900 && cp <= 0xFAFF) ||
+    (cp >= 0xFF00 && cp <= 0xFFEF) ||
+    (cp >= 0x1F000 && cp <= 0x1FAFF) ||
+    (cp >= 0x2600 && cp <= 0x27BF) ||
+    (cp >= 0x2B00 && cp <= 0x2BFF);
+}
+
+
+
+
+
+
+
+
+
+export function estimateTokens(text) {
+  if (!text) return 0;
+  const str = typeof text === 'string' ? text : String(text);
+  let weighted = 0;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0);
+    if (isZeroWidthCodePoint(cp)) continue;
+    if (cp < 0x80) {
+      weighted += /[A-Za-z0-9 ]/.test(ch) ? TOKEN_WEIGHT_ASCII_WORD : TOKEN_WEIGHT_ASCII_SYMBOL;
+    } else if (isWideCodePoint(cp)) {
+      weighted += TOKEN_WEIGHT_WIDE;
+    } else {
+      weighted += TOKEN_WEIGHT_NARROW;
+    }
+  }
+  return Math.ceil(weighted);
+}
+
+
+
+
+
+
+export function cleanResponse(text) {
+  if (!text) return text;
+  let out = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*/gi, '')
+    .replace(/^(?:Here(?:'s| is) (?:a )?thinking process:?|Thinking Process:|Thought Process:|Analyze User Input:)[\s\S]*?(?=\n\n(?:[1-9]\.|\#{1,4}\s|[A-Z][a-z]+:)|\n\n[A-Z0-9]|\n\n---|\Z)/i, '')
+    .trim();
+  out = out
+    .replace(/^\(MoonStomper\)\s*/i, '')
+    .replace(/^MoonStomper\s*(?:\(Bot\))?\s*:\s*/i, '')
+    .trim();
+  out = out.replace(/@+<@(\d+)>/g, '<@$1>');
+  return out;
+}
+
+
+
+
+
+
+export const STREAM_CHUNK_TIMEOUT_MS = 15000;
+
+
+
+
+
+
+export function readStreamChunkWithTimeout(reader, timeoutMs = STREAM_CHUNK_TIMEOUT_MS) {
+  let timerId;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      reject(new Error(`Stream chunk activity timeout after ${timeoutMs / 1000}s`));
+    }, timeoutMs);
+  });
+  return Promise.race([
+    reader.read(),
+    timeoutPromise
+  ]).finally(() => {
+    clearTimeout(timerId);
+  });
+}
+
+
+
+
+export async function executeRequest(messages, model, apiKey, estimatedInputTokens = 0, abortSignal = null, maxTokens = 1200, bodyTimeoutMs = BODY_READ_TIMEOUT_MS) {
+  await requestSemaphore.acquire();
+  try {
+    if (estimatedInputTokens > 0) {
+      recordTokenUsage(model, estimatedInputTokens);
+    }
+
+    let requestMessages = messages;
+    if (model === 'groq/compound' || model === 'groq/compound-mini') {
+      requestMessages = messages.map(msg => {
+        if (msg.role === 'system') {
+          let content = msg.content;
+          const contextMarker = '--- CURRENT CONTEXT ---';
+          if (content.includes(contextMarker)) {
+            const parts = content.split(contextMarker);
+
+            const shortInstructions = `You are "MoonStomper", a witty Discord bot for a Where Winds Meet RPG server.
+  Analyze the user message and respond with this XML format:
+  <should_reply>true|false</should_reply>
+  <required_action>NONE|TEXT_ONLY|TEXT_AND_IMAGE|IMAGE_ONLY</required_action>
+  <image_prompt>[image prompt or blank]</image_prompt>
+  <self_reflection>[planning/reasoning]</self_reflection>
+  <memory_updates>[memory commands: ADD_USER_FACT: <fact> or ADD_SERVER_FACT: <fact>]</memory_updates>
+  <reply>[your response text]</reply>
+
+  Rules: Keep replies short and conversational. Cite search sources if routing is SEARCH.`;
+
+            let dynamicContext = parts[1];
+
+            dynamicContext = dynamicContext.replace(/Registered players:[\s\S]*$/, '');
+
+            dynamicContext = dynamicContext.replace(/(Conversation summary[\s\S]*?\n)/, (match) => {
+              return match.length > 300 ? match.slice(0, 300) + '...\n' : match;
+            });
+
+            return {
+              role: 'system',
+              content: `${shortInstructions}\n\n${contextMarker}\n${dynamicContext.trim()}`
+            };
+          }
+        }
+        return msg;
+      });
+    }
+
+    const bodyObj = {
+      model: model,
+      messages: requestMessages,
+      temperature: 0.7,
+      max_tokens: maxTokens || 1200
+    };
+
+    if (model === 'groq/compound' || model === 'groq/compound-mini') {
+
+      console.log(`[Compound Debug] model=${model} bodyChars=${JSON.stringify(bodyObj).length} messages=${requestMessages.length}`);
+    }
+
+    const response = await fetchWithTimeout(GROQ_URL, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(bodyObj),
+      signal: abortSignal || undefined
+    });
+
+    const remainingTokens = parseInt(response.headers.get('x-ratelimit-remaining-tokens') || '-1');
+    const resetTokensHeader = response.headers.get('x-ratelimit-reset-tokens');
+    response._remainingTokens = remainingTokens;
+    response._resetTokensMs   = parseResetMs(resetTokensHeader);
+
+    if (!response.ok) {
+      const errText = await readTextWithDeadline(response, bodyTimeoutMs);
+      const err = new Error(`Groq API returned HTTP ${response.status}: ${errText}`);
+      err._resetTokensMs = response._resetTokensMs;
+      throw err;
+    }
+
+    const data = await readJsonWithDeadline(response, bodyTimeoutMs);
+    const msgObj = data.choices?.[0]?.message || {};
+    const content = msgObj.content;
+
+
+    const reasoning = msgObj.reasoning || msgObj.reasoning_content || data.choices?.[0]?.reasoning || data.choices?.[0]?.reasoning_content || null;
+
+    if (!content || !content.trim()) {
+      throw new Error(`Groq API returned empty or missing content.`);
+    }
+
+    const actualTokens = data.usage?.total_tokens;
+    if (actualTokens && actualTokens > 0) {
+      const entry = modelTokenUsage.get(model);
+      if (entry) {
+        entry.count = Math.max(0, entry.count - estimatedInputTokens) + actualTokens;
+      }
+    }
+
+    if (remainingTokens >= 0) {
+      const limit = getModelTPM(model);
+      const usedByGroq = limit - remainingTokens;
+      const entry = modelTokenUsage.get(model);
+      if (entry) {
+        entry.count = Math.max(entry.count, usedByGroq);
+      }
+    }
+
+    const cacheHit = data.usage?.prompt_tokens_details?.cache_read_input_tokens;
+    if (cacheHit && cacheHit > 0) {
+      console.log(`💾 [Prompt Cache] "${model}": ${cacheHit} tokens served from cache (50% discount applied by Groq).`);
+    }
+
+    try {
+      incrementDailyModelUsage(model);
+    } catch (err) {
+      console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for ${model}:`, err.message);
+    }
+
+    return { content, reasoning, actualTokens: actualTokens || estimatedInputTokens || 100, originalContent: msgObj.content };
+  } finally {
+    requestSemaphore.release();
+  }
+}
+
+
+let lastSuccessfulModel = null;
+
+export function getLastSuccessfulModel() { return lastSuccessfulModel; }
+export function setLastSuccessfulModel(m) { lastSuccessfulModel = m; }
+
+export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHAIN, estimatedInputTokens = 0, category = 'general', abortSignal = null, guildId = null, maxTokens = 1200) {
+  const keysPool = getAPIKeysPool(guildId);
+  if (keysPool.length === 0) {
+    throw new Error('No Groq API Keys are configured (neither env key nor contributed keys).');
+  }
+
+  const isVisionRequest = messages.some(msg =>
+    Array.isArray(msg.content) &&
+    msg.content.some(item => item.type === 'image_url')
+  );
+
+  let orderedChain;
+  const isSearchRequest = messages.some(msg =>
+    msg.role === 'system' &&
+    (msg.content.includes('Routing: SEARCH') || msg.content.includes('[SEARCH Mode]'))
+  );
+
+  if (isVisionRequest) {
+    const [visionModel, ...rest] = modelChain;
+    orderedChain = [visionModel, ...selectAndSortModels(rest, estimatedInputTokens, category, messages)];
+  } else if (isSearchRequest) {
+    const compoundModels = ['groq/compound', 'groq/compound-mini'].filter(m => modelChain.includes(m));
+    const rest = modelChain.filter(m => !compoundModels.includes(m));
+    orderedChain = [...compoundModels, ...selectAndSortModels(rest, estimatedInputTokens, category, messages)];
+  } else {
+    orderedChain = selectAndSortModels(modelChain, estimatedInputTokens, category, messages);
+  }
+
+  const chainSummary = orderedChain
+    .map(m => {
+      const modelName = m.split('/').pop();
+      const limits = MODEL_LIMITS[m] || { tpm: 6000, rpd: 1000 };
+      return `${modelName}(RPD:${limits.rpd}|TPM:${limits.tpm})`;
+    })
+    .join(' → ');
+  const nearLimitCount = orderedChain.filter(m => isModelNearLimit(m)).length;
+  console.log(`🔀 [Model Rotation] Smart Selection Order: ${chainSummary}${nearLimitCount > 0 ? ` | ⚠️ ${nearLimitCount} near-limit` : ''}`);
+
+  let lastErr = null;
+
+  const availableModels = orderedChain.filter(m => !isModelNearLimit(m));
+  const nearLimitModels = orderedChain.filter(m => isModelNearLimit(m));
+
+  const tryOrder = availableModels.length > 0
+    ? availableModels
+    : (() => {
+        console.warn(`⚠️ [Model Rotation] All models near TPM limit — attempting best-remaining fallback...`);
+        return orderedChain;
+      })();
+
+  for (const model of tryOrder) {
+    if (isModelNearLimit(model)) {
+      console.warn(`⏩ [Token Tracker] Skipping "${model}" — near TPM limit. Trying next model...`);
+      continue;
+    }
+
+    const triedKeyIds = new Set();
+    while (triedKeyIds.size < keysPool.length) {
+      const keyObj = selectBestKey(keysPool, 'chain', triedKeyIds);
+      triedKeyIds.add(keyObj.id);
+
+      try {
+        console.log(`📡 [Key Rotation] Trying model "${model}" with key from ${keyObj.owner} (${keyObj.id})...`);
+        const fitted = fitMessagesToTokenBudget(messages, Math.max(1, getModelTPM(model) - ROUTING_OUTPUT_RESERVE));
+        if (fitted.trimmedMessages > 0) {
+          console.log(`✂️ [Budget Fit] Trimmed ${fitted.trimmedMessages} message(s) for "${model}" (${fitted.estimatedTokens}/${getModelTPM(model)} TPM).`);
+        }
+        const fittedInputTokens = fitted.trimmedMessages > 0 ? fitted.estimatedTokens : estimatedInputTokens;
+        const { content, reasoning, actualTokens, originalContent } = await executeRequest(fitted.messages, model, keyObj.key, fittedInputTokens, abortSignal, maxTokens);
+
+        if (!keyObj.isDefault) {
+          incrementKeyUsage(keyObj.id);
+          incrementKeyTokens(keyObj.id, actualTokens);
+        }
+        incrementRequestsServed();
+
+        if (model !== orderedChain[0]) {
+          console.log(`✅ [Model Rotation] Succeeded with "${model}" using key ${keyObj.id}`);
+        }
+        lastSuccessfulModel = model;
+        return { content, reasoning, actualTokens, model, keyId: keyObj.id, originalContent };
+      } catch (err) {
+        if (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted')) {
+          console.log(`🛑 [Key Rotation] Request aborted for model "${model}".`);
+          throw err;
+        }
+        lastErr = err;
+        const msg = err.message;
+        const lowerMsg = msg.toLowerCase();
+        const isRateLimit    = msg.includes('429') || lowerMsg.includes('rate limit');
+        const isBlocked      = msg.includes('403') || lowerMsg.includes('blocked') || lowerMsg.includes('permission');
+        const isUnauthorized = msg.includes('401') || lowerMsg.includes('unauthorized') || lowerMsg.includes('invalid api key');
+        const isTcpError     = lowerMsg.includes('tcp connect error') || lowerMsg.includes('connection timed out') || lowerMsg.includes('etimedout') || lowerMsg.includes('econnrefused') || lowerMsg.includes('econnreset') || lowerMsg.includes('fetch failed');
+
+        if (!isTcpError) markKeyFailure(keyObj.id);
+
+        if (isUnauthorized) {
+          console.error(`🚫 [Key Rotation] Key from ${keyObj.owner} (${keyObj.id}) returned 401 Unauthorized. Disabling...`);
+          if (!keyObj.isDefault) disableKeyAutomatically(keyObj.id);
+        }
+
+        if (isRateLimit) {
+          const resetMs = err._resetTokensMs || 2000;
+          markKeyRateLimited(keyObj.id, Math.min(resetMs + 5000, 65000));
+          console.warn(`⚠️ [Rate Limit] Model "${model}" hit rate limit with key ${keyObj.id}. Waiting ${resetMs}ms then trying next key...`);
+          await sleep(Math.min(resetMs, 3000));
+        } else if (isBlocked) {
+          markKeyRateLimited(keyObj.id, 120000);
+          console.warn(`🚫 [Key Rotation] Model "${model}" failed with key ${keyObj.id}: Access Denied (HTTP 403). Check network settings/region/API key permissions. Trying next key...`);
+        } else if (isTcpError) {
+          console.warn(`🌐 [Network Error] Model "${model}" TCP error with key ${keyObj.id}: ${err.message}. Key not penalized, trying next...`);
+          await sleep(2000);
+        } else {
+          console.warn(`❌ [API Error] Model "${model}" failed with key ${keyObj.id}: ${err.message}. Trying next key...`);
+        }
+      }
+    }
+  }
+
+  if (availableModels.length > 0 && nearLimitModels.length > 0) {
+    console.warn(`⚠️ [Model Rotation] Available models exhausted — trying near-limit models as last resort...`);
+    for (const model of nearLimitModels) {
+      const triedKeyIds = new Set();
+      while (triedKeyIds.size < keysPool.length) {
+        const keyObj = selectBestKey(keysPool, 'last-resort', triedKeyIds);
+        triedKeyIds.add(keyObj.id);
+        try {
+          console.log(`📡 [Key Rotation] Last Resort: Trying near-limit "${model}" with key ${keyObj.id}...`);
+          const fitted = fitMessagesToTokenBudget(messages, Math.max(1, getModelTPM(model) - ROUTING_OUTPUT_RESERVE));
+          if (fitted.trimmedMessages > 0) {
+            console.log(`✂️ [Budget Fit] Trimmed ${fitted.trimmedMessages} message(s) for "${model}" (${fitted.estimatedTokens}/${getModelTPM(model)} TPM).`);
+          }
+          const fittedInputTokens = fitted.trimmedMessages > 0 ? fitted.estimatedTokens : estimatedInputTokens;
+        const { content, reasoning, actualTokens, originalContent } = await executeRequest(fitted.messages, model, keyObj.key, fittedInputTokens, abortSignal, maxTokens);
+          if (!keyObj.isDefault) {
+            incrementKeyUsage(keyObj.id);
+            incrementKeyTokens(keyObj.id, actualTokens);
+          }
+          incrementRequestsServed();
+          lastSuccessfulModel = model;
+          console.log(`✅ [Model Rotation] Last-resort success with near-limit model "${model}" using key ${keyObj.id}`);
+          return { content, reasoning, actualTokens, model, originalContent };
+        } catch (err) {
+          if (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted')) {
+            console.log(`🛑 [Key Rotation] Last Resort: Request aborted for model "${model}".`);
+            throw err;
+          }
+          lastErr = err;
+          const lowerMsg = err.message.toLowerCase();
+          const isTcpError = lowerMsg.includes('tcp connect error') || lowerMsg.includes('connection timed out') || lowerMsg.includes('etimedout') || lowerMsg.includes('econnrefused') || lowerMsg.includes('econnreset') || lowerMsg.includes('fetch failed');
+          if (!isTcpError) markKeyFailure(keyObj.id);
+          const isUnauthorized = err.message.includes('401') || err.message.toLowerCase().includes('unauthorized') || err.message.toLowerCase().includes('invalid api key');
+          if (isUnauthorized && !keyObj.isDefault) disableKeyAutomatically(keyObj.id);
+          if (isTcpError) {
+            console.warn(`🌐 [Last Resort] Model "${model}" TCP error with key ${keyObj.id}: ${err.message}. Key not penalized.`);
+            await sleep(2000);
+          } else {
+            console.warn(`❌ [Last Resort] Model "${model}" failed with key ${keyObj.id}: ${err.message}`);
+          }
+        }
+      }
+    }
+  }
+
+  throw new Error(`All models and API keys in rotation exhausted. Last error: ${lastErr?.message}`);
+}
+
+
+
+
+export async function executeStreamRequest(messages, model, apiKey, onChunk, estimatedInputTokens = 0, abortSignal = null) {
+  await requestSemaphore.acquire();
+  try {
+    if (estimatedInputTokens > 0) {
+      recordTokenUsage(model, estimatedInputTokens);
+    }
+
+    let requestMessages = messages;
+    if (model === 'groq/compound' || model === 'groq/compound-mini') {
+      requestMessages = messages.map(msg => {
+        if (msg.role === 'system' && msg.content.includes('--- CURRENT CONTEXT ---')) {
+          const parts = msg.content.split('--- CURRENT CONTEXT ---');
+          const shortInstructions = `You are "MoonStomper", a witty Discord bot for a Where Winds Meet RPG server. Keep replies short and conversational.`;
+          return { role: 'system', content: `${shortInstructions}\n\n--- CURRENT CONTEXT ---\n${parts[1].trim()}` };
+        }
+        return msg;
+      });
+    }
+
+    const bodyObj = {
+      model: model,
+      messages: requestMessages,
+      temperature: 0.7,
+      max_tokens: 1000,
+      stream: true
+    };
+
+    const response = await fetchWithTimeout(GROQ_URL, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(bodyObj),
+      signal: abortSignal || undefined
+    }, 60000);
+
+    const remainingTokens = parseInt(response.headers.get('x-ratelimit-remaining-tokens') || '-1');
+    const resetTokensHeader = response.headers.get('x-ratelimit-reset-tokens');
+    response._remainingTokens = remainingTokens;
+    response._resetTokensMs = parseResetMs(resetTokensHeader);
+
+    if (!response.ok) {
+      const errText = await readTextWithDeadline(response, BODY_READ_TIMEOUT_MS);
+      const err = new Error(`Groq API returned HTTP ${response.status}: ${errText}`);
+      err._resetTokensMs = response._resetTokensMs;
+      throw err;
+    }
+
+    let fullText = '';
+
+    if (response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      try {
+        while (true) {
+          const { done, value } = await readStreamChunkWithTimeout(reader);
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
+            if (trimmed.startsWith('data: ')) {
+              try {
+                const parsed = JSON.parse(trimmed.slice(6));
+                const delta = parsed.choices?.[0]?.delta?.content;
+                if (delta) {
+                  fullText += delta;
+                  if (typeof onChunk === 'function') {
+                    onChunk(delta);
+                  }
+                }
+              } catch {}
+            }
+          }
+        }
+
+        if (buffer.trim().startsWith('data: ') && buffer.trim() !== 'data: [DONE]') {
+          try {
+            const parsed = JSON.parse(buffer.trim().slice(6));
+            const delta = parsed.choices?.[0]?.delta?.content;
+            if (delta) {
+              fullText += delta;
+              if (typeof onChunk === 'function') {
+                onChunk(delta);
+              }
+            }
+          } catch {}
+        }
+      } finally {
+        try { await reader.cancel(); } catch {}
+      }
+    } else if (response.body && typeof response.body[Symbol.asyncIterator] === 'function') {
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
+          if (trimmed.startsWith('data: ')) {
+            try {
+              const parsed = JSON.parse(trimmed.slice(6));
+              const delta = parsed.choices?.[0]?.delta?.content;
+              if (delta) {
+                fullText += delta;
+                if (typeof onChunk === 'function') {
+                  onChunk(delta);
+                }
+              }
+            } catch {}
+          }
+        }
+      }
+    } else {
+      const text = await readTextWithDeadline(response, BODY_READ_TIMEOUT_MS);
+      const lines = text.split('\n');
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith(':') || trimmed === 'data: [DONE]') continue;
+        if (trimmed.startsWith('data: ')) {
+          try {
+            const parsed = JSON.parse(trimmed.slice(6));
+            const delta = parsed.choices?.[0]?.delta?.content;
+            if (delta) {
+              fullText += delta;
+              if (typeof onChunk === 'function') {
+                onChunk(delta);
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+
+    if (!fullText || !fullText.trim()) {
+      throw new Error(`Groq API returned empty stream content.`);
+    }
+
+    try {
+      incrementDailyModelUsage(model);
+    } catch {}
+
+    return { content: fullText, actualTokens: Math.ceil(fullText.length / 4) };
+  } finally {
+    requestSemaphore.release();
+  }
+}
+
+export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChain = TEXT_MODEL_CHAIN, estimatedInputTokens = 0, category = 'general', abortSignal = null, guildId = null, streamOptions = {}) {
+  const keysPool = getAPIKeysPool(guildId);
+  if (keysPool.length === 0) {
+    throw new Error('No Groq API Keys are configured (neither env key nor contributed keys).');
+  }
+
+  const onRetryReset = typeof streamOptions?.onRetryReset === 'function' ? streamOptions.onRetryReset : null;
+
+  const orderedChain = selectAndSortModels(modelChain, estimatedInputTokens, category, messages);
+  let lastErr = null;
+
+  for (const model of orderedChain) {
+    if (isModelNearLimit(model)) continue;
+
+    const triedKeyIds = new Set();
+    while (triedKeyIds.size < keysPool.length) {
+      const keyObj = selectBestKey(keysPool, 'chain', triedKeyIds);
+      triedKeyIds.add(keyObj.id);
+
+
+
+
+
+
+      const pendingDeltas = [];
+      const bufferOnChunk = (delta) => {
+        if (delta) pendingDeltas.push(delta);
+      };
+
+      try {
+        console.log(`📡 [Key Rotation Stream] Trying model "${model}" with key from ${keyObj.owner} (${keyObj.id})...`);
+        const fitted = fitMessagesToTokenBudget(messages, Math.max(1, getModelTPM(model) - ROUTING_OUTPUT_RESERVE));
+        if (fitted.trimmedMessages > 0) {
+          console.log(`✂️ [Budget Fit] Trimmed ${fitted.trimmedMessages} message(s) for "${model}" (${fitted.estimatedTokens}/${getModelTPM(model)} TPM).`);
+        }
+        const fittedInputTokens = fitted.trimmedMessages > 0 ? fitted.estimatedTokens : estimatedInputTokens;
+        const { content, actualTokens } = await executeStreamRequest(fitted.messages, model, keyObj.key, bufferOnChunk, fittedInputTokens, abortSignal);
+
+        if (!keyObj.isDefault) {
+          incrementKeyUsage(keyObj.id);
+          incrementKeyTokens(keyObj.id, actualTokens);
+        }
+        incrementRequestsServed();
+        lastSuccessfulModel = model;
+
+
+        if (typeof onChunk === 'function') {
+          for (const delta of pendingDeltas) onChunk(delta);
+        }
+        return { content, actualTokens, model, keyId: keyObj.id };
+      } catch (err) {
+        if (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted')) {
+          throw err;
+        }
+        lastErr = err;
+
+
+        if (pendingDeltas.length > 0 && onRetryReset) {
+          try { onRetryReset({ model, error: err }); } catch {}
+        }
+        const msg = err.message;
+        const lowerMsg = msg.toLowerCase();
+        const isRateLimit = msg.includes('429') || lowerMsg.includes('rate limit');
+        const isUnauthorized = msg.includes('401') || lowerMsg.includes('unauthorized');
+
+        if (!lowerMsg.includes('tcp connect error')) markKeyFailure(keyObj.id);
+        if (isUnauthorized && !keyObj.isDefault) disableKeyAutomatically(keyObj.id);
+        if (isRateLimit) {
+          markKeyRateLimited(keyObj.id, 10000);
+        }
+      }
+    }
+  }
+
+  throw lastErr || new Error('All model and key attempts failed for streaming request.');
+}
+
+
+
+
+export async function callGroqAPIWithFallback(messages, primaryModel, fallbackModel = FALLBACK_MODEL, estimatedInputTokens = 0) {
+  const chain = [...new Set([primaryModel, fallbackModel, ...TEXT_MODEL_CHAIN])];
+  const res = await callGroqAPIWithChain(messages, chain, estimatedInputTokens, 'general');
+  return res.content;
+}

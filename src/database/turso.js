@@ -1,0 +1,201 @@
+import { LRUCache } from "lru-cache";
+
+
+let _triggerAsyncTursoSync = null;
+async function triggerMemorySync() {
+  if (!_triggerAsyncTursoSync) {
+    const mod = await import('./memoryDb.js');
+    _triggerAsyncTursoSync = mod.triggerAsyncTursoSync;
+  }
+  if (_triggerAsyncTursoSync) _triggerAsyncTursoSync();
+}
+
+
+const queryReadCache = new LRUCache({ max: 500, ttl: 1000 * 60 * 5 });
+
+export function invalidateTursoCache(pattern) {
+  if (!pattern) { queryReadCache.clear(); return; }
+  for (const key of queryReadCache.keys()) {
+    if (key.includes(pattern)) queryReadCache.delete(key);
+  }
+}
+
+export function markTursoBlocked() {}
+export function unmarkTursoBlocked() {}
+export function isTursoBlocked() { return false; }
+
+let localMemoryDb = null;
+let localGameDb = null;
+
+export function registerLocalDbs(memoryDb, gameDb) {
+  if (memoryDb) localMemoryDb = memoryDb;
+  if (gameDb) localGameDb = gameDb;
+}
+
+export function registerMemoryDb(memoryDb) {
+  if (memoryDb) localMemoryDb = memoryDb;
+}
+
+export function registerGameDb(gameDb) {
+  if (gameDb) localGameDb = gameDb;
+}
+
+export function getDbMode() {
+  return 'sqlite';
+}
+
+export function setDbMode() {
+  return 'sqlite';
+}
+
+export function getMonthlyWriteCount() {
+  return 0;
+}
+
+export function getMemoryClient() {
+  return null;
+}
+
+export function getGameClient() {
+  return null;
+}
+
+export async function tursoCachedQuery(dbType, sql, args = [], cacheKey = null, ttl = 0) {
+  const key = cacheKey || dbType + ':' + sql + ':' + JSON.stringify(args);
+  const cached = queryReadCache.get(key);
+  if (cached) return cached;
+
+  const localDb = dbType === 'game' ? localGameDb : localMemoryDb;
+  if (localDb) {
+    const rows = localDb.prepare(sql).all(...args);
+    const res = { rows, rowsAffected: 0 };
+    queryReadCache.set(key, res, ttl > 0 ? { ttl } : undefined);
+    return res;
+  }
+  return { rows: [], rowsAffected: 0 };
+}
+
+export function closeClients() {
+  queryReadCache.clear();
+}
+
+
+let _memorySyncDb = null;
+let _gameSyncDb = null;
+
+export function registerSyncDbs(memDb, gameDb) {
+  if (memDb) { _memorySyncDb = memDb; localMemoryDb = memDb; }
+  if (gameDb) { _gameSyncDb = gameDb; localGameDb = gameDb; }
+}
+
+const syncStatus = {
+  memory: { lastSync: null, status: 'idle', error: null, inFlight: false },
+  game:   { lastSync: null, status: 'idle', error: null, inFlight: false }
+};
+
+export function recordMemorySync(status, error) {
+  syncStatus.memory.lastSync = new Date().toISOString();
+  syncStatus.memory.status = status;
+  syncStatus.memory.error = error || null;
+}
+
+export function recordGameSync(status, error) {
+  syncStatus.game.lastSync = new Date().toISOString();
+  syncStatus.game.status = status;
+  syncStatus.game.error = error || null;
+}
+
+export function getSyncStatus() {
+  return syncStatus;
+}
+
+
+
+
+export async function syncDatabases() {
+  try {
+    const { isGithubDbConfigured, saveAllGithubTables, getGithubDbSyncStatus } = await import('./githubDbSync.js');
+    if (isGithubDbConfigured()) {
+      const status = getGithubDbSyncStatus();
+      if (status && status.lastSyncTime && (Date.now() - status.lastSyncTime < 45000)) {
+        recordMemorySync('success');
+        return;
+      }
+      const res = await saveAllGithubTables(localMemoryDb);
+      if (res && res.success) {
+        recordMemorySync('success');
+        return;
+      }
+    }
+  } catch (ghErr) {
+    recordMemorySync('error', ghErr.message);
+  }
+}
+
+export function isStandaloneTursoMode() {
+  return false;
+}
+
+
+
+export async function memoryGet(sql, args = [], opts = {}) {
+  const db = localMemoryDb || (await import('./memoryDb.js')).rawDb;
+  if (!db) throw new Error('Memory database not initialized');
+  return db.prepare(sql).get(...args);
+}
+
+export async function memoryAll(sql, args = [], opts = {}) {
+  const db = localMemoryDb || (await import('./memoryDb.js')).rawDb;
+  if (!db) throw new Error('Memory database not initialized');
+  return db.prepare(sql).all(...args);
+}
+
+export async function memoryRun(sql, args = [], opts = {}) {
+  const db = localMemoryDb || (await import('./memoryDb.js')).rawDb;
+  if (!db) throw new Error('Memory database not initialized');
+  const res = db.prepare(sql).run(...args);
+  if (res && res.changes > 0) triggerMemorySync().catch(() => null);
+  return { rowsAffected: res.changes, lastInsertRowid: BigInt(res.lastInsertRowid || 0) };
+}
+
+export async function gameGet(sql, args = [], opts = {}) {
+  const db = localGameDb || localMemoryDb || (await import('./memoryDb.js')).rawDb;
+  if (!db) throw new Error('Game database not initialized');
+  return db.prepare(sql).get(...args);
+}
+
+export async function gameAll(sql, args = [], opts = {}) {
+  const db = localGameDb || localMemoryDb || (await import('./memoryDb.js')).rawDb;
+  if (!db) throw new Error('Game database not initialized');
+  return db.prepare(sql).all(...args);
+}
+
+export async function gameRun(sql, args = [], opts = {}) {
+  const db = localGameDb || localMemoryDb || (await import('./memoryDb.js')).rawDb;
+  if (!db) throw new Error('Game database not initialized');
+  const res = db.prepare(sql).run(...args);
+  return { rowsAffected: res.changes, lastInsertRowid: BigInt(res.lastInsertRowid || 0) };
+}
+
+export async function memoryBatch(statements, opts = {}) {
+  const db = localMemoryDb || (await import('./memoryDb.js')).rawDb;
+  if (!db) throw new Error('Memory database not initialized');
+
+  const tx = db.transaction((stmts) => {
+    for (const stmt of stmts) {
+      if (typeof stmt === 'string') {
+        db.prepare(stmt).run();
+      } else if (stmt && stmt.sql) {
+        db.prepare(stmt.sql).run(...(stmt.args || []));
+      }
+    }
+  });
+
+  tx(statements);
+  triggerMemorySync().catch(() => null);
+  return { success: true };
+}
+
+export function getFullTursoUpdateStatus() {
+  return { running: false, progress: null, error: null };
+}

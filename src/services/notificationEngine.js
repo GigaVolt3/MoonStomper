@@ -1,0 +1,1240 @@
+import { EventEmitter } from 'events';
+import crypto from 'crypto';
+import { PermissionFlagsBits } from '../utils/discordConstants.js';
+import {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  DEFAULT_SERVER_NOTIFICATION_SETTINGS,
+  DEFAULT_SERVER_NOTIFICATION_POLICY,
+  mergeSettings
+} from './notificationDefaults.js';
+import { sendFcmPush, isFcmConfigured } from './fcmSender.js';
+
+const FRESH_WINDOW_MS = 10 * 60 * 1000;
+let lastNoTokenWarnedAt = 0;
+const MAX_RECIPIENTS = 1000;
+const HISTORY_PREVIEW_LIMIT = 20;
+
+const SUBTYPE_PRIORITY = { mention: 3, reply: 2, everyone: 1, here: 1, dm: 3, announcement: 1, message: 0 };
+
+export const DEFAULT_CHANNEL_LEVEL = 'all';
+export const CHANNEL_LEVELS = new Set(['all', 'mentions', 'none']);
+
+function escapeRegex(s) {
+  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function mentionsRegex(name) {
+
+  return new RegExp('(^|[^\\w-])@' + escapeRegex(name) + '($|[^\\w-])', 'i');
+}
+
+
+export function categoryKeyFor(subType, fallback = 'mention') {
+  if (subType === 'reply') return 'reply';
+  if (subType === 'dm') return 'dm';
+  if (subType === 'announcement') return 'announcement';
+  if (subType === 'message') return 'message';
+  if (subType === 'events' || subType === 'event') return 'events';
+  if (subType === 'tournaments' || subType === 'tournament') return 'tournaments';
+  if (subType === 'wiki') return 'wiki';
+  if (subType === 'membership_requests' || subType === 'server_join_request') return 'membership_requests';
+  if (subType === 'join_request_decisions' || subType === 'join_request_decision') return 'join_request_decisions';
+  if (subType === 'system' || subType === 'system_alert') return 'system';
+  if (subType === 'app_updates' || subType === 'update') return 'app_updates';
+  if (subType === 'everyone' || subType === 'here' || subType === 'mention') return 'mention';
+  return fallback;
+}
+
+function quietHoursActive(smartRules, now) {
+  const q = smartRules?.quietHours;
+  if (!q?.enabled) return false;
+  try {
+    const curMinutes = now.getHours() * 60 + now.getMinutes();
+    const [sh, sm] = String(q.start || '22:00').split(':').map(Number);
+    const [eh, em] = String(q.end || '08:00').split(':').map(Number);
+    const startMin = sh * 60 + sm;
+    const endMin = eh * 60 + em;
+    if (startMin <= endMin) return curMinutes >= startMin && curMinutes < endMin;
+    return curMinutes >= startMin || curMinutes < endMin;
+  } catch { return false; }
+}
+
+/**
+ * Decide whether a notification should ALERT (toast/sound/native) for a
+ * given user's settings, enforcing strict 4-layer precedence:
+ * 1. Server Administrative Policy (determines if category is enabled server-wide)
+ * 2. Global User Notification Preferences (user's application-wide opt-outs)
+ * 3. User-Specific Server Preferences (per-server mute or category filters)
+ * 4. Critical security/account alerts bypass server mutes but respect global opt-out
+ *
+ * Pure function — unit tested directly.
+ * Returns { alert, reason, inApp, sound, native }.
+ */
+export function evaluateDelivery(settings, {
+  subType = 'mention',
+  priority = 'normal',
+  now = new Date(),
+  serverPolicy = null,
+  serverPreferences = null
+} = {}) {
+  const s = settings || DEFAULT_NOTIFICATION_SETTINGS;
+  const catKey = categoryKeyFor(subType);
+  const catCfg = s.categories?.[catKey] || {};
+  const isCritical = priority === 'critical' || priority === 'urgent';
+
+  const out = {
+    alert: true,
+    reason: 'ok',
+    inApp: catCfg.inApp !== false && s.inAppEnabled !== false,
+    sound: catCfg.sound !== false && s.soundEnabled !== false,
+    native: catCfg.native !== false && (s.desktopNativeEnabled !== false || s.mobilePushEnabled !== false)
+  };
+
+
+  if (serverPolicy && typeof serverPolicy === 'object') {
+    if (catKey === 'events' && serverPolicy.events_enabled === false) {
+      return { ...out, alert: false, reason: 'server_policy_events_disabled' };
+    }
+    if (catKey === 'tournaments' && serverPolicy.tournaments_enabled === false) {
+      return { ...out, alert: false, reason: 'server_policy_tournaments_disabled' };
+    }
+    if (catKey === 'announcement' && serverPolicy.announcements_enabled === false) {
+      return { ...out, alert: false, reason: 'server_policy_announcements_disabled' };
+    }
+    if (catKey === 'membership_requests' && serverPolicy.membership_requests_enabled === false) {
+      return { ...out, alert: false, reason: 'server_policy_membership_requests_disabled' };
+    }
+  }
+
+  // ── Layer 2: Global User Notification Preferences ──
+  if (s.masterEnabled === false && !isCritical) {
+    return { ...out, alert: false, reason: 'master_disabled' };
+  }
+  if (catCfg.enabled === false && !isCritical) {
+    return { ...out, alert: false, reason: 'category_disabled' };
+  }
+
+
+  if (serverPreferences && typeof serverPreferences === 'object') {
+    if (serverPreferences.muted === true && !isCritical) {
+      return { ...out, alert: false, reason: 'server_muted' };
+    }
+    if (serverPreferences.categories && typeof serverPreferences.categories === 'object') {
+      const serverCatVal = serverPreferences.categories[catKey] ?? serverPreferences.categories[subType];
+      if (serverCatVal === false && !isCritical) {
+        return { ...out, alert: false, reason: 'server_category_disabled' };
+      }
+    }
+  }
+
+
+  if (s.smartRules?.dnd && !isCritical) {
+    return { ...out, alert: false, reason: 'dnd_active' };
+  }
+  if (quietHoursActive(s.smartRules, now) && !isCritical) {
+    return { ...out, alert: false, reason: 'quiet_hours' };
+  }
+
+  return out;
+}
+
+export function createNotificationEngine({
+  memoryGet,
+  memoryAll,
+  memoryRun,
+  getClientInstance,
+  markTableDirty,
+  now = () => new Date(),
+  pushSend = sendFcmPush,
+
+
+
+  defaultChannelLevel = DEFAULT_CHANNEL_LEVEL,
+
+
+
+
+  isUserActive = () => false
+} = {}) {
+  const bus = new EventEmitter();
+  bus.setMaxListeners(1000);
+  let schemaReady = false;
+  let lastSchemaCheck = 0;
+
+  function dirty(table) {
+    try { markTableDirty?.(table); } catch {}
+  }
+
+  async function ensureSchema() {
+
+
+
+    const now = Date.now();
+    if (schemaReady && now - lastSchemaCheck < 30000) return;
+    lastSchemaCheck = now;
+
+
+
+    try {
+      await memoryRun(`CREATE TABLE IF NOT EXISTS user_notification_settings (
+        user_id TEXT PRIMARY KEY,
+        settings_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`);
+      await memoryRun(`CREATE TABLE IF NOT EXISTS user_notifications (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        category TEXT NOT NULL,
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        is_read INTEGER DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        guild_id TEXT,
+        channel_id TEXT,
+        message_id TEXT
+      )`);
+      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_user_notifications_uid ON user_notifications (user_id, created_at DESC)`);
+
+
+      const cols = await memoryAll(`PRAGMA table_info(user_notifications)`);
+      if (cols && cols.length) {
+        const names = new Set(cols.map((c) => c.name));
+        for (const col of ['guild_id', 'channel_id', 'message_id']) {
+          if (!names.has(col)) {
+            try { await memoryRun(`ALTER TABLE user_notifications ADD COLUMN ${col} TEXT`); } catch {}
+          }
+        }
+        schemaReady = true;
+      }
+    } catch {}
+    try {
+      await memoryRun(`CREATE TABLE IF NOT EXISTS beta_channel_reads (
+        user_id TEXT NOT NULL,
+        guild_id TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        last_read_id TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, guild_id, channel_id)
+      )`);
+      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_beta_channel_reads_user
+        ON beta_channel_reads (user_id, guild_id, channel_id)`);
+      await memoryRun(`CREATE TABLE IF NOT EXISTS user_channel_mutes (
+        user_id TEXT NOT NULL,
+        guild_id TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        muted_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, guild_id, channel_id)
+      )`);
+
+
+      await memoryRun(`CREATE TABLE IF NOT EXISTS user_channel_levels (
+        user_id TEXT NOT NULL,
+        guild_id TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        level TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, guild_id, channel_id)
+      )`);
+      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_user_channel_levels_scope
+        ON user_channel_levels (guild_id, channel_id)`);
+      await memoryRun(`CREATE TABLE IF NOT EXISTS user_push_tokens (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        token TEXT NOT NULL,
+        device_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`);
+      await memoryRun(`CREATE TABLE IF NOT EXISTS user_server_notification_settings (
+        user_id TEXT NOT NULL,
+        guild_id TEXT NOT NULL,
+        settings_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, guild_id)
+      )`);
+      await memoryRun(`CREATE TABLE IF NOT EXISTS guild_notification_policy (
+        guild_id TEXT PRIMARY KEY,
+        policy_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`);
+      await memoryRun(`CREATE TABLE IF NOT EXISTS guild_joining_policy (
+        guild_id TEXT PRIMARY KEY,
+        policy TEXT NOT NULL DEFAULT 'request_to_join',
+        rules_text TEXT DEFAULT '',
+        auto_invite_channel_id TEXT DEFAULT '',
+        updated_at INTEGER NOT NULL
+      )`);
+      await memoryRun(`CREATE TABLE IF NOT EXISTS server_join_requests (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        reason TEXT DEFAULT '',
+        decision_by TEXT,
+        decision_reason TEXT,
+        invite_url TEXT,
+        invite_expires_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`);
+      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_join_requests_guild ON server_join_requests (guild_id, status)`);
+      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_join_requests_user ON server_join_requests (user_id, status)`);
+      schemaReady = true;
+    } catch (err) {
+      console.warn('[NotificationEngine] ensureSchema failed:', err.message);
+    }
+  }
+
+
+  function subscribe(userId, listener) {
+    const ev = String(userId);
+    bus.on(ev, listener);
+    return () => bus.off(ev, listener);
+  }
+  function emitToUser(userId, event) {
+    try { bus.emit(String(userId), event); } catch {}
+  }
+
+
+
+
+
+
+
+  const openChannels = new Map();
+  const OPEN_CHANNEL_MAX_USERS = 5000;
+  function openKey(guildId, channelId) {
+    return `${String(guildId)}:${String(channelId)}`;
+  }
+  function isChannelOpen(userId, guildId, channelId) {
+    const set = openChannels.get(String(userId));
+    return !!set && set.has(openKey(guildId, channelId));
+  }
+  function markChannelClosed(userId, guildId, channelId) {
+    const set = openChannels.get(String(userId));
+    if (!set) return { open: false };
+    set.delete(openKey(guildId, channelId));
+    if (!set.size) openChannels.delete(String(userId));
+    return { open: false };
+  }
+  async function markChannelOpen(userId, guildId, channelId) {
+    await ensureSchema();
+    const uid = String(userId);
+    const gid = String(guildId);
+    const cid = String(channelId);
+
+    let set = openChannels.get(uid);
+    if (!set) {
+      if (openChannels.size >= OPEN_CHANNEL_MAX_USERS) {
+        openChannels.delete(openChannels.keys().next().value);
+      }
+      set = new Set();
+      openChannels.set(uid, set);
+    }
+    set.add(openKey(gid, cid));
+    let marked = 0;
+    try {
+      const r = await memoryRun(
+        `UPDATE user_notifications SET is_read = 1
+          WHERE user_id = ? AND guild_id = ? AND channel_id = ? AND is_read = 0`,
+        [uid, gid, cid]
+      );
+      marked = Number(r?.changes ?? r?.rowsAffected ?? 0);
+    } catch (err) {
+      console.warn('[NotificationEngine] markChannelOpen failed:', err.message);
+    }
+    if (marked > 0) dirty('user_notifications');
+    const total = (await getUnreadCounts([uid])).get(uid) || 0;
+    emitToUser(uid, { type: 'state', unread: total, marked });
+    return { marked, unread: total, open: true };
+  }
+
+
+  async function settingsFor(userIds) {
+    const map = new Map();
+    if (!userIds.length) return map;
+    const placeholders = userIds.map(() => '?').join(',');
+    let rows = [];
+    try {
+      rows = await memoryAll(
+        `SELECT user_id, settings_json FROM user_notification_settings WHERE user_id IN (${placeholders})`,
+        userIds
+      );
+    } catch {}
+    for (const r of rows || []) {
+      let parsed = {};
+      try { parsed = JSON.parse(r.settings_json || '{}'); } catch {}
+      map.set(r.user_id, mergeSettings(DEFAULT_NOTIFICATION_SETTINGS, parsed));
+    }
+    return map;
+  }
+
+  function canViewChannel(ch, member) {
+    if (!ch) return true;
+    try { return !!ch.permissionsFor(member)?.has(PermissionFlagsBits.ViewChannel); }
+    catch { return true; }
+  }
+
+
+  async function resolveGuild(guildId) {
+    try {
+      const client = getClientInstance?.();
+      if (!client) return null;
+      const cached = client.guilds?.cache?.get(guildId);
+      if (cached) return cached;
+      if (client.guilds?.fetch) return await client.guilds.fetch(guildId).catch(() => null);
+    } catch {}
+    return null;
+  }
+
+
+
+
+
+
+
+
+  async function resolveRecipients({ guildId, channelId, text, authorId, replyAuthorId }) {
+    const out = new Map();
+    const add = (userId, subType) => {
+      const uid = String(userId || '');
+      if (!uid || uid === String(authorId || '')) return;
+      const prio = SUBTYPE_PRIORITY[subType] ?? 1;
+      const prev = out.get(uid);
+      if (!prev || prio > prev.priority) out.set(uid, { userId: uid, subType, priority: prio });
+    };
+    if (!guildId) return [];
+    const guild = await resolveGuild(guildId);
+    if (!guild) return [];
+    const channel = guild.channels?.cache?.get(channelId) || null;
+    const members = guild.members?.cache;
+    if (!members || !members.size) return [];
+    const body = String(text || '');
+    const hasEveryone = body.includes('@everyone');
+    const hasHere = body.includes('@here');
+
+    if (replyAuthorId) add(replyAuthorId, 'reply');
+
+    if (hasEveryone || hasHere) {
+      const subType = hasEveryone ? 'everyone' : 'here';
+      for (const [mid, member] of members) {
+        if (!canViewChannel(channel, member)) continue;
+        if (subType === 'here' && member.presence && member.presence.status === 'offline') continue;
+        add(member.id || mid, subType);
+      }
+    }
+
+
+    if (body.includes('@')) {
+      for (const [mid, member] of members) {
+        if (!canViewChannel(channel, member)) continue;
+        const names = [member.displayName, member.user?.username].filter(Boolean);
+        if (names.some((n) => mentionsRegex(n).test(body))) add(member.id || mid, 'mention');
+      }
+      const roles = guild.roles?.cache;
+      if (roles) {
+        for (const [rid, role] of roles) {
+          if (!role?.name || role.name === '@everyone') continue;
+          if (!mentionsRegex(role.name).test(body)) continue;
+          for (const [mid, member] of members) {
+            if (!canViewChannel(channel, member)) continue;
+            if (member.roles?.cache?.has(rid)) add(member.id || mid, 'mention');
+          }
+        }
+      }
+    }
+
+
+
+
+    try {
+      const lv = await channelLevelMaps(guildId, channelId);
+      for (const [mid, member] of members) {
+        if (!canViewChannel(channel, member)) continue;
+        const uid = String(member.id || mid);
+        if (!uid || uid === String(authorId || '')) continue;
+        const lvl = lv.chan.get(uid) || lv.guild.get(uid) || lv.global.get(uid) || defaultChannelLevel;
+        if (lvl === 'none') { out.delete(uid); continue; }
+        if (lvl === 'all') add(uid, 'message');
+      }
+    } catch {}
+
+    return [...out.values()].slice(0, MAX_RECIPIENTS);
+  }
+
+  function titleFor(subType, channelName) {
+    const chan = `#${channelName || 'chat'}`;
+    if (subType === 'reply') return `Reply in ${chan}`;
+    if (subType === 'message') return `New message in ${chan}`;
+    return `Mention in ${chan}`;
+  }
+
+
+  async function onStoredMessage({ guildId, channelId, messageRow, replyAuthorId = null }) {
+    const created = [];
+    if (!messageRow?.message_id) return created;
+    await ensureSchema();
+    const createdAt = Number(messageRow.created_at || 0);
+    if (!createdAt || createdAt < Date.now() - FRESH_WINDOW_MS) return created;
+    const authorId = String(messageRow.author_id || '');
+    const text = String(messageRow.content || '');
+    if (!text) return created;
+
+    let recipients = [];
+    try {
+      recipients = await resolveRecipients({ guildId, channelId, text, authorId, replyAuthorId });
+    } catch (err) {
+      console.warn('[NotificationEngine] recipient resolve failed:', err.message);
+      return created;
+    }
+    if (!recipients.length) return created;
+
+
+    let mutedRows = [];
+    try {
+      mutedRows = await memoryAll(
+        'SELECT user_id FROM user_channel_mutes WHERE guild_id = ? AND channel_id = ?',
+        [String(guildId), String(channelId)]
+      );
+    } catch {}
+    const muted = new Set((mutedRows || []).map((r) => r.user_id));
+    const targets = recipients.filter((r) => !muted.has(r.userId));
+    if (!targets.length) return created;
+
+    const settingsMap = await settingsFor(targets.map((t) => t.userId));
+    let guild = null, channel = null;
+    try { guild = await resolveGuild(guildId); channel = guild?.channels?.cache?.get(channelId); } catch {}
+    const channelName = channel?.name || 'chat';
+    const guildName = guild?.name || null;
+    const body = text.length > 200 ? text.slice(0, 200) + '…' : text;
+    const ts = Date.now();
+    const messageId = String(messageRow.message_id);
+
+
+    const unreadBefore = await getUnreadCounts(targets.map((t) => String(t.userId)));
+
+    for (const t of targets) {
+      const uid = String(t.userId);
+      const settings = settingsMap.get(t.userId) || DEFAULT_NOTIFICATION_SETTINGS;
+      const priority = t.subType === 'mention' || t.subType === 'reply' ? 'high' : 'normal';
+      const delivery = evaluateDelivery(settings, { subType: t.subType, priority, now: now() });
+      const sr = settings.smartRules || {};
+
+
+      let notify = delivery.alert !== false;
+      let suppressed = delivery.alert === false ? 'muted' : null;
+      let storeRead = false;
+      if (notify && channelId && priority !== 'urgent') {
+        if (isChannelOpen(uid, guildId, channelId)) {
+
+          notify = false;
+          suppressed = 'channel-open';
+          storeRead = true;
+        } else if (bus.listenerCount(uid) > 0 && sr.suppressWhenDiscordActive !== false) {
+
+
+
+          try {
+            if (await isUserActive(uid)) { notify = false; suppressed = 'discord-active'; }
+          } catch {}
+        }
+        if (notify) {
+          const cap = Number(sr.pushBacklogCap ?? 5);
+          if (cap > 0 && (unreadBefore.get(uid) || 0) >= cap) {
+            notify = false;
+            suppressed = suppressed || 'backlog';
+          }
+        }
+      }
+      const id = `n_${guildId}_${channelId}_${messageId}_${t.userId}`;
+      const data = {
+        subType: t.subType,
+        priority,
+        sender: {
+          id: authorId || null,
+          username: messageRow.username || 'Member',
+          avatar: messageRow.avatar || null
+        },
+        guild: { id: String(guildId), name: guildName },
+        channel: { id: String(channelId), name: channelName },
+        messageId,
+        deepLink: { view: 'chat', guildId: String(guildId), channelId: String(channelId), messageId },
+        delivery: { ...delivery, alert: notify, suppressed }
+      };
+      try {
+        const res = await memoryRun(
+          `INSERT OR IGNORE INTO user_notifications
+            (id, user_id, category, title, message, data_json, is_read, created_at, guild_id, channel_id, message_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            t.userId,
+            categoryKeyFor(t.subType),
+            titleFor(t.subType, channelName),
+            `${messageRow.username || 'Member'}: ${body}`,
+            JSON.stringify(data),
+            storeRead ? 1 : 0,
+            ts,
+            String(guildId),
+            String(channelId),
+            messageId
+          ]
+        );
+        if (res && Number(res.changes ?? res.rowsAffected ?? 0) > 0) {
+          created.push(id);
+          dirty('user_notifications');
+          const clientRow = buildClientRow({
+            id, user_id: t.userId, category: categoryKeyFor(t.subType),
+            title: titleFor(t.subType, channelName),
+            message: `${messageRow.username || 'Member'}: ${body}`,
+            data_json: JSON.stringify(data), is_read: storeRead ? 1 : 0, created_at: ts,
+            guild_id: String(guildId), channel_id: String(channelId), message_id: messageId
+          });
+
+
+          if (notify) emitToUser(t.userId, { type: 'notif', notification: clientRow });
+          pushDeliver(t.userId, clientRow).catch(() => {});
+        }
+      } catch (err) {
+        console.warn('[NotificationEngine] insert failed:', err.message);
+      }
+    }
+    if (created.length) {
+      const totals = await getUnreadCounts(targets.map((t) => t.userId));
+      for (const [uid, total] of totals) emitToUser(uid, { type: 'state', unread: total });
+    }
+    return created;
+  }
+
+
+  async function getUnreadCounts(userIds) {
+    const map = new Map();
+    if (!userIds.length) return map;
+    const placeholders = userIds.map(() => '?').join(',');
+    let rows = [];
+    try {
+      rows = await memoryAll(
+        `SELECT user_id, COUNT(*) AS count FROM user_notifications
+         WHERE user_id IN (${placeholders}) AND is_read = 0 GROUP BY user_id`,
+        userIds
+      );
+    } catch {}
+    for (const r of rows || []) map.set(r.user_id, Number(r.count));
+    for (const uid of userIds) if (!map.has(uid)) map.set(uid, 0);
+    return map;
+  }
+
+  function buildClientRow(r) {
+    let extra = {};
+    try { extra = JSON.parse(r.data_json || '{}'); } catch {}
+    return {
+      id: r.id,
+      guildId: r.guild_id || null,
+      channelId: r.channel_id || null,
+      category: r.category,
+      subType: extra.subType || r.category,
+      title: r.title,
+      message: r.message,
+      isRead: Boolean(r.is_read),
+      createdAt: Number(r.created_at),
+      timestamp: Number(r.created_at),
+      priority: extra.priority || 'normal',
+      sender: extra.sender || null,
+      guild: extra.guild || null,
+      channel: extra.channel || null,
+      messageId: extra.messageId || r.message_id || null,
+      deepLink: extra.deepLink || null,
+      delivery: extra.delivery || { alert: true }
+    };
+  }
+
+  async function getUnread(userId) {
+    await ensureSchema();
+    const total = (await getUnreadCounts([String(userId)])).get(String(userId)) || 0;
+    let rows = [];
+    try {
+      rows = await memoryAll(
+        `SELECT id, category, title, message, data_json, is_read, created_at, guild_id, channel_id, message_id
+         FROM user_notifications WHERE user_id = ? AND is_read = 0 ORDER BY created_at DESC LIMIT ?`,
+        [String(userId), HISTORY_PREVIEW_LIMIT]
+      );
+    } catch {}
+    return { total, notifications: (rows || []).map(buildClientRow) };
+  }
+
+  async function markRead(userId, { id = null, ids = null, all = false } = {}) {
+    await ensureSchema();
+    const uid = String(userId);
+    let marked = 0;
+    try {
+      if (all) {
+        const r = await memoryRun('UPDATE user_notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0', [uid]);
+        marked = Number(r?.changes ?? r?.rowsAffected ?? 0);
+      } else if (Array.isArray(ids) && ids.length) {
+        const placeholders = ids.map(() => '?').join(',');
+        const r = await memoryRun(
+          `UPDATE user_notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0 AND id IN (${placeholders})`,
+          [uid, ...ids.map(String)]
+        );
+        marked = Number(r?.changes ?? r?.rowsAffected ?? 0);
+      } else if (id) {
+        const r = await memoryRun(
+          'UPDATE user_notifications SET is_read = 1 WHERE user_id = ? AND id = ? AND is_read = 0',
+          [uid, String(id)]
+        );
+        marked = Number(r?.changes ?? r?.rowsAffected ?? 0);
+      }
+    } catch (err) {
+      console.warn('[NotificationEngine] markRead failed:', err.message);
+    }
+    if (marked > 0 || all) dirty('user_notifications');
+    const total = (await getUnreadCounts([uid])).get(uid) || 0;
+    emitToUser(uid, { type: 'state', unread: total, marked });
+    return { marked, unread: total };
+  }
+
+
+
+
+
+
+
+
+
+
+
+  async function markChannelRead(userId, { guildId, channelId, lastReadId }) {
+    await ensureSchema();
+    const uid = String(userId);
+    const lastStr = String(lastReadId ?? '').trim();
+    if (!/^\d+$/.test(lastStr)) return { marked: 0, lastReadId: '0' };
+    try {
+      await memoryRun(
+        `INSERT INTO beta_channel_reads (user_id, guild_id, channel_id, last_read_id, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, guild_id, channel_id) DO UPDATE SET
+           last_read_id = CASE
+             WHEN CAST(excluded.last_read_id AS INTEGER) > CAST(beta_channel_reads.last_read_id AS INTEGER)
+             THEN excluded.last_read_id ELSE beta_channel_reads.last_read_id END,
+           updated_at = excluded.updated_at`,
+        [uid, String(guildId), String(channelId), lastStr, Date.now()]
+      );
+      dirty('beta_channel_reads');
+
+
+      const effective = (await memoryGet(
+        'SELECT last_read_id FROM beta_channel_reads WHERE user_id = ? AND guild_id = ? AND channel_id = ?',
+        [uid, String(guildId), String(channelId)]
+      ));
+      const storedStr = effective ? String(effective.last_read_id) : lastStr;
+      const r = await memoryRun(
+        `UPDATE user_notifications SET is_read = 1
+         WHERE user_id = ? AND guild_id = ? AND channel_id = ? AND is_read = 0
+           AND message_id IS NOT NULL AND CAST(message_id AS INTEGER) <= CAST(? AS INTEGER)`,
+        [uid, String(guildId), String(channelId), storedStr]
+      );
+      const marked = Number(r?.changes ?? r?.rowsAffected ?? 0);
+      if (marked > 0) dirty('user_notifications');
+      const total = (await getUnreadCounts([uid])).get(uid) || 0;
+      emitToUser(uid, { type: 'state', unread: total, marked });
+      return { marked, unread: total, lastReadId: storedStr };
+    } catch (err) {
+      console.warn('[NotificationEngine] markChannelRead failed:', err.message);
+      return { marked: 0, lastReadId: lastStr };
+    }
+  }
+
+  async function getChannelRead(userId, guildId, channelId) {
+    await ensureSchema();
+    try {
+      const row = await memoryGet(
+        'SELECT last_read_id FROM beta_channel_reads WHERE user_id = ? AND guild_id = ? AND channel_id = ?',
+        [String(userId), String(guildId), String(channelId)]
+      );
+      return row ? String(row.last_read_id) : '0';
+    } catch { return '0'; }
+  }
+
+
+  async function setChannelMute(userId, { guildId, channelId, muted }) {
+    await ensureSchema();
+    try {
+      if (muted) {
+        await memoryRun(
+          `INSERT INTO user_channel_mutes (user_id, guild_id, channel_id, muted_at)
+           VALUES (?, ?, ?, ?) ON CONFLICT(user_id, guild_id, channel_id) DO NOTHING`,
+          [String(userId), String(guildId), String(channelId), Date.now()]
+        );
+      } else {
+        await memoryRun(
+          'DELETE FROM user_channel_mutes WHERE user_id = ? AND guild_id = ? AND channel_id = ?',
+          [String(userId), String(guildId), String(channelId)]
+        );
+      }
+      dirty('user_channel_mutes');
+      return { muted: !!muted };
+    } catch (err) {
+      console.warn('[NotificationEngine] setChannelMute failed:', err.message);
+      return { muted: !!muted, error: true };
+    }
+  }
+
+  async function listChannelMutes(userId, guildId) {
+    await ensureSchema();
+    try {
+      const rows = await memoryAll(
+        guildId
+          ? 'SELECT guild_id, channel_id, muted_at FROM user_channel_mutes WHERE user_id = ? AND guild_id = ?'
+          : 'SELECT guild_id, channel_id, muted_at FROM user_channel_mutes WHERE user_id = ?',
+        guildId ? [String(userId), String(guildId)] : [String(userId)]
+      );
+      return (rows || []).map((r) => ({ guildId: r.guild_id, channelId: r.channel_id, mutedAt: Number(r.muted_at) }));
+    } catch { return []; }
+  }
+
+
+
+
+
+
+
+  async function setChannelLevel(userId, { guildId = '*', channelId = '*', level }) {
+    await ensureSchema();
+    const uid = String(userId);
+    const gid = String(guildId || '*');
+    const cid = String(channelId || '*');
+    try {
+      if (!CHANNEL_LEVELS.has(level)) {
+        await memoryRun(
+          'DELETE FROM user_channel_levels WHERE user_id = ? AND guild_id = ? AND channel_id = ?',
+          [uid, gid, cid]
+        );
+        dirty('user_channel_levels');
+        return { level: null };
+      }
+      await memoryRun(
+        `INSERT INTO user_channel_levels (user_id, guild_id, channel_id, level, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, guild_id, channel_id)
+         DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at`,
+        [uid, gid, cid, String(level), Date.now()]
+      );
+      dirty('user_channel_levels');
+      return { level: String(level) };
+    } catch (err) {
+      console.warn('[NotificationEngine] setChannelLevel failed:', err.message);
+      return { level: String(level), error: true };
+    }
+  }
+
+
+  async function getChannelLevel(userId, guildId, channelId) {
+    await ensureSchema();
+    try {
+      const rows = await memoryAll(
+        `SELECT guild_id, channel_id, level FROM user_channel_levels
+         WHERE user_id = ? AND (
+           (guild_id = ? AND channel_id = ?) OR
+           (guild_id = ? AND channel_id = '*') OR
+           (guild_id = '*' AND channel_id = '*')
+         )`,
+        [String(userId), String(guildId), String(channelId), String(guildId)]
+      );
+      let chan = null, serv = null, glob = null;
+      for (const r of rows || []) {
+        if (r.guild_id === '*') glob = r.level;
+        else if (r.channel_id === '*') serv = r.level;
+        else chan = r.level;
+      }
+      return { level: chan || serv || glob || defaultChannelLevel, scope: chan ? 'channel' : (serv ? 'server' : (glob ? 'global' : 'default')) };
+    } catch { return { level: defaultChannelLevel, scope: 'default' }; }
+  }
+
+
+  async function listChannelLevels(userId, guildId) {
+    await ensureSchema();
+    try {
+      const rows = await memoryAll(
+        guildId
+          ? 'SELECT guild_id, channel_id, level, updated_at FROM user_channel_levels WHERE user_id = ? AND guild_id = ?'
+          : 'SELECT guild_id, channel_id, level, updated_at FROM user_channel_levels WHERE user_id = ?',
+        guildId ? [String(userId), String(guildId)] : [String(userId)]
+      );
+      return (rows || []).map((r) => ({
+        guildId: r.guild_id, channelId: r.channel_id, level: r.level, updatedAt: Number(r.updated_at)
+      }));
+    } catch { return []; }
+  }
+
+
+  async function channelLevelMaps(guildId, channelId) {
+    await ensureSchema();
+    const maps = { chan: new Map(), guild: new Map(), global: new Map() };
+    try {
+      const rows = await memoryAll(
+        `SELECT guild_id, channel_id, user_id, level FROM user_channel_levels
+         WHERE (guild_id = ? AND channel_id = ?)
+            OR (guild_id = ? AND channel_id = '*')
+            OR (guild_id = '*' AND channel_id = '*')`,
+        [String(guildId), String(channelId), String(guildId)]
+      );
+      for (const r of rows || []) {
+        if (!CHANNEL_LEVELS.has(r.level)) continue;
+        const uid = String(r.user_id);
+        if (r.guild_id === '*') maps.global.set(uid, r.level);
+        else if (r.channel_id === '*') maps.guild.set(uid, r.level);
+        else maps.chan.set(uid, r.level);
+      }
+    } catch {}
+    return maps;
+  }
+
+
+  async function registerToken({ userId, platform, token, deviceId = null }) {
+    await ensureSchema();
+    if (!token || typeof token !== 'string' || token.length < 6 || token.length > 4096) {
+      return { ok: false, error: 'invalid_token' };
+    }
+    const uid = String(userId);
+    const plat = String(platform || 'android').slice(0, 32);
+    const devId = deviceId ? String(deviceId).slice(0, 128) : null;
+    const ts = Date.now();
+
+
+
+    try {
+      await memoryRun(
+        'DELETE FROM user_push_tokens WHERE token = ? AND user_id != ?',
+        [String(token), uid]
+      );
+      if (devId) {
+        await memoryRun(
+          'DELETE FROM user_push_tokens WHERE device_id = ? AND user_id != ?',
+          [devId, uid]
+        );
+      }
+    } catch {}
+
+    const id = `tok_${uid}_${plat}_${String(token).slice(0, 48)}`;
+    await memoryRun(
+      `INSERT INTO user_push_tokens (id, user_id, platform, token, device_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET device_id = excluded.device_id, updated_at = excluded.updated_at`,
+      [id, uid, plat, String(token), devId, ts, ts]
+    );
+    dirty('user_push_tokens');
+    const preview = token.length > 14 ? `${token.slice(0, 6)}…${token.slice(-4)}` : '***';
+    console.log(`[Notifications] push token registered user=${uid} platform=${plat} token=${preview}`);
+    return { ok: true };
+  }
+
+  async function unregisterToken({ userId, token = null, deviceId = null }) {
+    await ensureSchema();
+    const uid = String(userId);
+    try {
+      if (token) {
+        await memoryRun('DELETE FROM user_push_tokens WHERE user_id = ? AND token = ?', [uid, String(token)]);
+      }
+      if (deviceId) {
+        await memoryRun('DELETE FROM user_push_tokens WHERE user_id = ? AND device_id = ?', [uid, String(deviceId)]);
+      }
+      dirty('user_push_tokens');
+    } catch {}
+    return { ok: true };
+  }
+
+
+  async function listTokens(userId) {
+    await ensureSchema();
+    try {
+      const rs = await memoryAll(
+        'SELECT token, platform, device_id, created_at, updated_at FROM user_push_tokens WHERE user_id = ? ORDER BY updated_at DESC',
+        [String(userId)]
+      );
+      return (rs || []).map((r) => ({
+        platform: r.platform,
+        deviceId: r.device_id,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+        tokenPreview: r.token ? `${String(r.token).slice(0, 8)}…${String(r.token).slice(-6)}` : null
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+
+  async function pruneTokens(maxAgeMs = 60 * 24 * 60 * 60 * 1000) {
+    try {
+      const r = await memoryRun('DELETE FROM user_push_tokens WHERE updated_at < ?', [Date.now() - maxAgeMs]);
+      if (Number(r?.changes ?? r?.rowsAffected ?? 0) > 0) dirty('user_push_tokens');
+    } catch {}
+  }
+
+
+
+
+
+
+  async function pushDeliver(userId, row) {
+    try {
+      if (!row?.id || !row.message) return;
+      if (row.delivery && row.delivery.alert === false) return;
+
+
+
+      if (row.delivery && row.delivery.native === false) return;
+      const uid = String(userId);
+
+
+      let userSettings = null;
+      try {
+        const sm = await settingsFor([uid]);
+        userSettings = sm.get(uid) || DEFAULT_NOTIFICATION_SETTINGS;
+      } catch {}
+      if (userSettings) {
+        if (userSettings.mobilePushEnabled === false) return;
+        const sr = userSettings.smartRules || {};
+
+        if (row.channelId && row.guildId && isChannelOpen(uid, row.guildId, row.channelId)) return;
+
+
+        if (row.priority !== 'urgent') {
+          const cap = Number(sr.pushBacklogCap ?? 5);
+          if (cap > 0) {
+            try {
+              const u = await getUnreadCounts([uid]);
+              if ((u.get(uid) || 0) > cap) return;
+            } catch {}
+          }
+        }
+
+
+        if (sr.suppressWhenDiscordActive !== false && row.channelId && row.priority !== 'urgent') {
+          try {
+            if (await isUserActive(uid)) return;
+          } catch {}
+        }
+      }
+      let tokens = [];
+      try {
+        const rs = await memoryAll(
+          'SELECT token, platform FROM user_push_tokens WHERE user_id = ?',
+          [uid]
+        );
+      tokens = (rs || []).filter((r) => r.platform === 'android');
+    } catch { return; }
+    if (!tokens.length) {
+
+
+      const nowTs = Date.now();
+      if (nowTs - lastNoTokenWarnedAt > 5 * 60 * 1000) {
+        lastNoTokenWarnedAt = nowTs;
+        console.warn(`[FCM] no android push token for user ${uid} — push skipped (device not registered)`);
+      }
+      return;
+    }
+
+
+
+
+      const data = {
+        payload: JSON.stringify(row),
+        notificationId: String(row.id || ''),
+        guildId: String(row.guildId || ''),
+        channelId: String(row.channelId || ''),
+        messageId: String(row.messageId || ''),
+        deepLink: JSON.stringify(row.deepLink || null),
+        subType: String(row.subType || row.category || ''),
+        priority: String(row.priority || 'normal')
+      };
+      for (const t of tokens) {
+        const res = await pushSend({ token: t.token, title: row.title, message: row.message, data });
+        if (res && res.invalid) {
+          try { await unregisterToken({ userId: uid, token: t.token }); } catch {}
+        }
+      }
+    } catch (err) {
+      console.warn('[NotificationEngine] push failed:', err.message);
+    }
+  }
+
+
+
+
+
+
+  async function dispatchNotification({
+    userId,
+    category = 'system',
+    subType = null,
+    title = 'Notification',
+    message = '',
+    data = {},
+    priority = 'normal',
+    guildId = null,
+    channelId = null
+  }) {
+    await ensureSchema();
+    const uid = String(userId);
+    const effectiveSubType = subType || category;
+
+
+    const globalRow = await memoryGet(
+      'SELECT settings_json FROM user_notification_settings WHERE user_id = ?',
+      [uid]
+    );
+    let userSettings = DEFAULT_NOTIFICATION_SETTINGS;
+    if (globalRow?.settings_json) {
+      try { userSettings = mergeSettings(DEFAULT_NOTIFICATION_SETTINGS, JSON.parse(globalRow.settings_json)); } catch {}
+    }
+
+
+    let serverPolicy = null;
+    if (guildId) {
+      const polRow = await memoryGet(
+        'SELECT policy_json FROM guild_notification_policy WHERE guild_id = ?',
+        [String(guildId)]
+      );
+      if (polRow?.policy_json) {
+        try { serverPolicy = mergeSettings(DEFAULT_SERVER_NOTIFICATION_POLICY, JSON.parse(polRow.policy_json)); } catch {}
+      }
+    }
+
+
+    let serverPreferences = null;
+    if (guildId) {
+      const prefRow = await memoryGet(
+        'SELECT settings_json FROM user_server_notification_settings WHERE user_id = ? AND guild_id = ?',
+        [uid, String(guildId)]
+      );
+      if (prefRow?.settings_json) {
+        try { serverPreferences = mergeSettings(DEFAULT_SERVER_NOTIFICATION_SETTINGS, JSON.parse(prefRow.settings_json)); } catch {}
+      }
+    }
+
+
+    const delivery = evaluateDelivery(userSettings, {
+      subType: effectiveSubType,
+      priority,
+      now: now(),
+      serverPolicy,
+      serverPreferences
+    });
+
+
+    const notifId = `n_${uid}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const nowTs = Date.now();
+    const dataStr = JSON.stringify({ ...data, priority, subType: effectiveSubType, delivery });
+
+    await memoryRun(
+      `INSERT INTO user_notifications (id, user_id, category, title, message, data_json, is_read, created_at, guild_id, channel_id)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+      [notifId, uid, category, title, message, dataStr, nowTs, guildId, channelId]
+    );
+    dirty('user_notifications');
+
+    const notifRow = {
+      id: notifId,
+      user_id: uid,
+      category,
+      title,
+      message,
+      data_json: dataStr,
+      is_read: 0,
+      created_at: nowTs,
+      guild_id: guildId,
+      channel_id: channelId,
+      delivery
+    };
+
+    if (delivery.alert) {
+      announce(uid, notifRow).catch(() => {});
+    } else {
+
+      emitToUser(uid, { type: 'quiet_notif', notification: notifRow });
+      const total = (await getUnreadCounts([uid])).get(uid) || 0;
+      emitToUser(uid, { type: 'state', unread: total });
+    }
+
+    return { notifId, delivery };
+  }
+
+
+
+  async function announce(userId, row) {
+    const uid = String(userId);
+    emitToUser(uid, { type: 'notif', notification: row });
+    const total = (await getUnreadCounts([uid])).get(uid) || 0;
+    emitToUser(uid, { type: 'state', unread: total });
+    pushDeliver(uid, row).catch(() => {});
+  }
+
+
+
+
+
+
+  const NOTIF_MAX_AGE_MS = (parseInt(process.env.NOTIF_MAX_AGE_DAYS || '14', 10) || 14) * 24 * 60 * 60 * 1000;
+  const NOTIF_KEEP_PER_USER = parseInt(process.env.NOTIF_KEEP_PER_USER || '100', 10) || 100;
+  const NOTIF_RETENTION_OFF = process.env.NOTIF_RETENTION_OFF === '1';
+  async function pruneNotifications(maxAgeMs = NOTIF_MAX_AGE_MS, keepPerUser = NOTIF_KEEP_PER_USER) {
+    if (NOTIF_RETENTION_OFF) return { pruned: 0, disabled: true };
+    await ensureSchema();
+    let pruned = 0;
+    try {
+      const r = await memoryRun('DELETE FROM user_notifications WHERE created_at < ?', [Date.now() - maxAgeMs]);
+      pruned += Number(r?.changes ?? r?.rowsAffected ?? 0);
+    } catch {}
+    try {
+      const users = await memoryAll('SELECT DISTINCT user_id FROM user_notifications LIMIT 5000');
+      for (const u of users || []) {
+        const r = await memoryRun(
+          `DELETE FROM user_notifications WHERE id IN (
+             SELECT id FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT -1 OFFSET ?
+           )`,
+          [u.user_id, keepPerUser]
+        );
+        pruned += Number(r?.changes ?? r?.rowsAffected ?? 0);
+      }
+    } catch {}
+    if (pruned > 0) dirty('user_notifications');
+    return { pruned };
+  }
+
+  const pruneTimer = setInterval(() => { pruneNotifications().catch(() => {}); }, 60 * 60 * 1000);
+  pruneTimer.unref?.();
+
+  return {
+    ensureSchema,
+    subscribe,
+    emitToUser,
+    markChannelOpen,
+    markChannelClosed,
+    isChannelOpen,
+    announce,
+    dispatchNotification,
+    evaluateDelivery: (settings, opts) => evaluateDelivery(settings, { ...opts, now: now() }),
+    resolveRecipients,
+    onStoredMessage,
+    getUnread,
+    getUnreadCounts,
+    markRead,
+    markChannelRead,
+    getChannelRead,
+    setChannelMute,
+    listChannelMutes,
+    setChannelLevel,
+    getChannelLevel,
+    listChannelLevels,
+    pruneNotifications,
+    registerToken,
+    unregisterToken,
+    listTokens,
+    pruneTokens,
+    isFcmConfigured: () => isFcmConfigured(),
+    buildClientRow
+  };
+}

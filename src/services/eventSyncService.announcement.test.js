@@ -1,0 +1,137 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+
+
+const h = vi.hoisted(() => ({ state: { event: null, updated: [] } }));
+
+vi.mock('../database/eventsDb.js', () => ({
+  getEvent: vi.fn(() => h.state.event),
+  updateEvent: vi.fn((id, patch) => { h.state.updated.push([id, patch]); }),
+  getParticipants: vi.fn(() => []),
+  getCustomFields: vi.fn(() => []),
+  getTemplate: vi.fn(() => null),
+  getEventRoles: vi.fn(() => []),
+  getRecentParticipantsForEvent: vi.fn(() => []),
+  getEvents: vi.fn(() => []),
+  getPendingReminders: vi.fn(() => []),
+  markReminderSent: vi.fn(),
+  createEvent: vi.fn(),
+  createTournamentMatch: vi.fn(),
+  getTournamentMatches: vi.fn(() => []),
+  updateMatchWinner: vi.fn(),
+  cancelTournamentMatch: vi.fn(),
+  clearTournamentMatches: vi.fn(),
+  clearTournamentMatchesFromRound: vi.fn(),
+  clearPlacementMatches: vi.fn(),
+  resetMatchWinner: vi.fn(),
+  updateParticipantPlacement: vi.fn(),
+  updateParticipantStatus: vi.fn(),
+}));
+
+vi.mock('../database/eventRolesDb.js', () => ({
+  getEventRoles: vi.fn(() => []),
+  saveEventRolesBatch: vi.fn(),
+}));
+vi.mock('../database/db.js', () => ({ getProfile: vi.fn(() => ({})) }));
+vi.mock('../utils/emojiManager.js', () => ({
+  isImageEmoji: vi.fn(() => false),
+  ensureGuildEmoji: vi.fn(async () => null),
+}));
+vi.mock('../utils/instanceRegistry.js', () => ({
+  getCachedPrimaryUrl: vi.fn(() => 'https://example.test'),
+}));
+vi.mock('../utils/syncManager.js', () => ({ isBotActive: vi.fn(() => true) }));
+
+function makeClient({ existingMessage = null } = {}) {
+  const send = vi.fn(async () => ({ id: 'new-message' }));
+  const edit = vi.fn(async () => ({}));
+  const fetchMessage = vi.fn(async () => existingMessage);
+  const channel = {
+    isTextBased: () => true,
+    send,
+    messages: { fetch: fetchMessage },
+  };
+  const client = {
+    isDummy: false,
+    channels: { fetch: vi.fn(async () => channel) },
+    guilds: { cache: { get: () => null } },
+    users: { fetch: vi.fn(async () => null) },
+  };
+  return { client, send, edit, fetchMessage };
+}
+
+function baseEvent(overrides = {}) {
+  return {
+    id: 'evt-1',
+    title: 'GVG',
+    guild_id: 'g1',
+    channel_id: 'c1',
+    status: 'published',
+    start_time: Date.now() + 86400000,
+    ping_everyone: 1,
+    message_id: null,
+    ...overrides,
+  };
+}
+
+describe('sendRecurringEventNotifications idempotency', () => {
+  let mod;
+
+  beforeEach(async () => {
+    h.state.event = null;
+    h.state.updated.length = 0;
+    mod = await import('./eventSyncService.js');
+  });
+
+  it('posts exactly one channel message for a new session', async () => {
+    h.state.event = baseEvent();
+    const { client, send, fetchMessage } = makeClient();
+
+    await mod.sendRecurringEventNotifications(client, h.state.event);
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(fetchMessage).not.toHaveBeenCalled();
+    expect(h.state.updated).toContainEqual(['evt-1', { message_id: 'new-message' }]);
+
+
+    expect(send.mock.calls[0][0].content.startsWith('@everyone ')).toBe(true);
+  });
+
+  it('edits the existing announcement instead of posting a second copy', async () => {
+    h.state.event = baseEvent({ message_id: 'old-message' });
+    const edit = vi.fn(async () => ({}));
+    const { client, send, fetchMessage } = makeClient({
+      existingMessage: { id: 'old-message', edit },
+    });
+
+    await mod.sendRecurringEventNotifications(client, h.state.event);
+
+    expect(fetchMessage).toHaveBeenCalledWith('old-message');
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    expect(h.state.updated).toEqual([]);
+  });
+
+  it('re-posts when the stored message no longer exists', async () => {
+    h.state.event = baseEvent({ message_id: 'deleted-message' });
+    const { client, send, fetchMessage } = makeClient({ existingMessage: null });
+
+    await mod.sendRecurringEventNotifications(client, h.state.event);
+
+    expect(fetchMessage).toHaveBeenCalledWith('deleted-message');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(h.state.updated).toContainEqual(['evt-1', { message_id: 'new-message' }]);
+  });
+
+  it('uses the durable DB marker when the caller has a stale null snapshot', async () => {
+    h.state.event = baseEvent({ message_id: 'saved-message' });
+    const edit = vi.fn(async () => ({}));
+    const { client, send } = makeClient({ existingMessage: { id: 'saved-message', edit } });
+    const staleSnapshot = baseEvent({ message_id: null });
+
+    await mod.sendRecurringEventNotifications(client, staleSnapshot);
+
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+  });
+});

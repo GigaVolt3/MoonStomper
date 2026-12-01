@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1035777365736",
+    "project_id": "moonstep-c8169",
+    "storage_bucket": "moonstep-c8169.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1035777365736:android:28079e86807c408789db5d",
+        "android_client_info": {
+          "package_name": "com.moonstomper.chat"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDI7bgD3SDWCKAv830A4vylUQKH8avV1FA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

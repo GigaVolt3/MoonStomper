@@ -1,0 +1,14 @@
+{
+  "name": "moonstomper-chat-pc",
+  "version": "0.1.24",
+  "private": true,
+  "description": "MoonStomper community chat — lite PC app (Tauri 2 + WebView2 Chromium)",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

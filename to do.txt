@@ -1,0 +1,32 @@
+Fix list (remaining backlog)
+Chat — high value
+1. DONE — per-channel unread dots: channel list now shows a dot + bold name
+   (chat.js read-tracking via local marks + live lastMessageId; notifications
+   subscription lights dots live for other channels).
+2. DONE — own-message styling: .msg.mine tint + accent name color.
+3. DONE — composer multiline: textarea autogrow, Shift+Enter newline,
+   Enter sends on fine-pointer devices only (touch keeps newline).
+4. DONE — delete/edit messages: DELETE + PATCH endpoints (own messages;
+   managers/bot owner may moderate), inline edit UI, live remote edit/delete
+   via SSE type markers (updateMessageFromDom/deleteMessageFromDom wired).
+5. Reactions — no reaction UI/API at all. (OPEN, P3: needs Discord +
+   mirror + UI; deferred.)
+6. DONE — scroll-top load: IntersectionObserver sentinel auto-loads older
+   messages; button kept as fallback.
+Chat — correctness
+7. DONE — message paging now uses Discord snowflake cursors (stable across
+   retention pruning; pruned cursors fall back to a native Discord fetch);
+   loadMore dedupes overlaps; legacy row-id cursors still accepted.
+8. DONE — verified malformed JSON already returns 400; message clarified to
+   "Malformed JSON in request body." (server.js global handler).
+Voice
+9. DONE — mic-hint buttons now gate the "update the app" text on the PC exe;
+   plain browsers get browser-permission guidance instead.
+10. Multi-user voice untested — second session join/mix/SSE never exercised.
+    (OPEN: needs two live clients; not attempted.)
+11. PC mic join untestable — Chromium lacks fake-audio; document or add launch
+    flag if playwright ever needs it. (OPEN.)
+A11y
+12. DONE — aria-pressed on mute/deafen toggles (initial + synced).
+13. DONE — blocked-mic card moves keyboard focus to its first action button
+    whenever it appears.

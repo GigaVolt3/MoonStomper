@@ -1,0 +1,32 @@
+{
+  "appId": "com.moonstomper.chat",
+  "appName": "MoonStomper Chat",
+  "webDir": "www",
+  "backgroundColor": "#0d1117",
+  "server": {
+    "allowNavigation": [
+      "moonstomper.onrender.com",
+      "*.onrender.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "appendUserAgent": "MoonStomperApp/0.1.34"
+  },
+  "ios": {
+    "contentInset": "automatic",
+    "allowsLinkPreview": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_moon",
+      "iconColor": "#FBBF24"
+    },
+    "Keyboard": {
+      "resize": "body",
+      "resizeOnFullScreen": true
+    }
+  }
+}

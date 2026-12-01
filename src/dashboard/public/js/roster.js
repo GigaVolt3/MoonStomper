@@ -1,0 +1,189 @@
+document.addEventListener('DOMContentLoaded', function () {
+  function enable(link) {
+    if (link.dataset.mediaOnload) link.media = link.dataset.mediaOnload;
+  }
+  document.querySelectorAll('link[data-media-onload]').forEach(function (link) {
+    if (link.sheet) {
+      enable(link);
+    } else {
+      link.addEventListener('load', function () { enable(link); });
+    }
+  });
+});
+
+
+
+document.addEventListener('click', function (ev) {
+  const target = ev.target;
+  if (!target || typeof target.closest !== 'function') return;
+  const el = target.closest('[data-click]');
+  if (el && el.getAttribute('data-click') === 'roster.retry') location.reload();
+}, false);
+
+(async function() {
+
+  const pathParts = window.location.pathname.split('/').filter(Boolean);
+  const urlParams = new URLSearchParams(window.location.search);
+  const eventId = pathParts[1] || urlParams.get('id');
+
+  const root = document.getElementById('roster-root');
+
+  if (!eventId) {
+    root.innerHTML = `<div class="state-card"><div class="icon">❓</div><h2>No Event Specified</h2><p>No event ID found in the URL.</p></div>`;
+    return;
+  }
+
+  let data;
+  let retries = 0;
+  while (!data && retries < 15) {
+    try {
+      const res = await fetch(`/api/events/${encodeURIComponent(eventId)}/roster?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
+      });
+      if (res.status === 404) {
+
+
+        root.innerHTML = `<div class="state-card"><div class="icon">🔍</div><h2>Event Not Found</h2><p>This event no longer exists or has been deleted, so this roster link is outdated.</p></div>`;
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('application/json')) throw new Error('Invalid content type');
+      data = await res.json();
+    } catch (err) {
+      retries++;
+      if (retries < 15) {
+        root.innerHTML = `<div class="state-card"><div class="icon">⚡</div><h2>Server Restarting...</h2><p>Connecting to the roster server (attempt ${retries}/15)...</p></div>`;
+        await new Promise(r => setTimeout(r, 2000));
+      } else {
+        root.innerHTML = `<div class="state-card"><div class="icon">⚠️</div><h2>Could Not Load Roster</h2><p>The roster server didn't respond. Please try again in a moment.</p><button class="btn btn-primary" style="margin-top:12px;" data-click="roster.retry">↻ Retry</button></div>`;
+        return;
+      }
+    }
+  }
+
+  const { event, participants = [], eventRoles = [] } = data;
+
+
+  document.title = `${event.title} — Event Roster`;
+
+  const accepted  = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+  const waitlist  = participants.filter(p => p.status === 'waitlist');
+  const tentative = participants.filter(p => p.status === 'tentative');
+
+
+  function fmtTime(ts) {
+    if (!ts) return 'TBD';
+    const d = new Date(ts);
+    if (isNaN(d)) return 'TBD';
+    const base = d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    let tz = '';
+    try {
+      const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(d);
+      const tzPart = parts.find(p => p.type === 'timeZoneName');
+      if (tzPart) tz = ` (${tzPart.value})`;
+    } catch (_) {}
+    return base + tz;
+  }
+
+  function esc(s) {
+    return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+
+  const statusClass = event.status === 'paused' ? 'status-chip paused' : 'status-chip';
+  const statusLabel = { published: '🟢 Live', paused: '⏸ Paused', draft: '📝 Draft', completed: '✅ Completed' }[event.status] || esc(event.status);
+
+
+  const slotsChip = event.max_participants > 0
+    ? `<span class="meta-chip">👥 ${accepted.length} / ${event.max_participants} slots</span>`
+    : `<span class="meta-chip">👥 ${accepted.length} registered</span>`;
+
+
+  const eventCardHtml = `
+    <div class="event-card">
+      <div class="event-server">🏰 Community Event</div>
+      <div class="event-title">${esc(event.title)}</div>
+      ${event.description ? `<div class="event-desc">${esc(event.description)}</div>` : ''}
+      <div class="event-meta">
+        <span class="${statusClass}">${statusLabel}</span>
+        ${event.start_time ? `<span class="meta-chip">📅 ${esc(fmtTime(event.start_time))}</span>` : ''}
+        ${slotsChip}
+      </div>
+    </div>
+  `;
+
+
+  const statsHtml = `
+    <div class="stats-row">
+      <div class="stat-box stat-accepted"><div class="stat-num">${accepted.length}</div><div class="stat-label">Accepted</div></div>
+      <div class="stat-box stat-waitlist"><div class="stat-num">${waitlist.length}</div><div class="stat-label">Waitlist</div></div>
+      <div class="stat-box stat-tentative"><div class="stat-num">${tentative.length}</div><div class="stat-label">Tentative</div></div>
+    </div>
+  `;
+
+
+  let rosterHtml = '';
+  if (eventRoles.length > 0) {
+    rosterHtml += `<div class="section-title">🎭 Signed-Up Classes &amp; Roles</div>`;
+    for (const role of eventRoles) {
+      const roleParticipants = accepted.filter(p => p.role_selected === role.name);
+      const maxStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
+      const isFull = role.max_slots > 0 && roleParticipants.length >= role.max_slots;
+      const roleIconHtml = role.emoji && (role.emoji.startsWith('http') || role.emoji.startsWith('/uploads') || role.emoji.startsWith('data:'))
+        ? `<img src="${esc(role.emoji)}" alt="Icon" />`
+        : `<span class="emoji">${esc(role.emoji || '🎭')}</span>`;
+      const chips = roleParticipants.map(p => `
+        <span class="p-chip ${p.check_in_time ? 'checked-in' : ''}">
+          👤 ${esc(p.username)}${p.check_in_time ? ' 📍' : ''}
+        </span>
+      `).join('');
+      rosterHtml += `
+        <div class="role-block">
+          <div class="role-header">
+            <div class="role-name">${roleIconHtml}<span>${esc(role.name)}</span></div>
+            <span class="role-slots ${isFull ? 'full' : ''}">${maxStr} slots${isFull ? ' · Full' : ''}</span>
+          </div>
+          <div class="participants">
+            ${roleParticipants.length > 0 ? chips : '<span class="empty-msg">No participants for this role yet.</span>'}
+          </div>
+        </div>
+      `;
+    }
+  } else if (accepted.length > 0 || participants.length > 0) {
+    rosterHtml += `<div class="section-title">👥 Registered Members</div>`;
+    rosterHtml += `<div class="role-block"><div class="participants">`;
+    if (accepted.length > 0) {
+      rosterHtml += accepted.map(p => `
+        <span class="p-chip ${p.check_in_time ? 'checked-in' : ''}">👤 ${esc(p.username)}${p.check_in_time ? ' 📍' : ''}</span>
+      `).join('');
+    } else {
+      rosterHtml += `<span class="empty-msg">No signups yet.</span>`;
+    }
+    rosterHtml += `</div></div>`;
+  } else {
+    rosterHtml += `<div class="role-block"><span class="empty-msg" style="display:block; padding:4px 0;">No signups yet — be the first to register!</span></div>`;
+  }
+
+
+  if (waitlist.length > 0) {
+    rosterHtml += `<div class="section-title" style="margin-top:20px;">⏳ Waitlist</div>`;
+    rosterHtml += `<div class="role-block"><div class="participants">`;
+    rosterHtml += waitlist.map(p => `<span class="p-chip">👤 ${esc(p.username)}</span>`).join('');
+    rosterHtml += `</div></div>`;
+  }
+
+
+  const ctaHtml = `
+    <div class="cta-banner">
+      <div class="cta-text">
+        <h3>Want to join this event?</h3>
+        <p>Log in to the MoonStomper Dashboard to register, pick your role, and manage your signup.</p>
+      </div>
+      <a class="btn-primary" href="/user-events">Sign Up on Dashboard →</a>
+    </div>
+  `;
+
+  root.innerHTML = eventCardHtml + statsHtml + rosterHtml + ctaHtml;
+})();

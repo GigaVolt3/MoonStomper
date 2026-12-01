@@ -1,0 +1,353 @@
+import { execFile } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+export function registerOwnerRoutes(app, ctx) {
+  const {
+    requireAuth,
+    requireOwner,
+    botBridge,
+    eventBus,
+    Events,
+    memoryRun,
+    memoryAll,
+    saveAllGithubTables,
+    restoreFromGithubStructured,
+    syncDatabases
+  } = ctx;
+
+
+
+
+  const pendingOps = new Set();
+  const withOpLock = (name) => {
+    if (pendingOps.has(name)) return false;
+    pendingOps.add(name);
+    return true;
+  };
+  const releaseOpLock = (name) => pendingOps.delete(name);
+
+
+
+  app.post('/api/bot/control/:action', requireOwner, async (req, res) => {
+    const { action } = req.params;
+    try {
+      if (action === 'restart') {
+        if (!withOpLock('restart')) return res.status(409).json({ error: 'A restart is already in progress.' });
+        res.json({ success: true, message: 'Restarting the service...' });
+        console.log('[Dashboard] Administrator requested service restart.');
+        setTimeout(() => {
+          globalThis.__setExitReason?.('owner-restart-request');
+
+
+          process.exit(0);
+        }, 500);
+        setTimeout(() => releaseOpLock('restart'), 30000).unref?.();
+        return;
+      }
+      if (action === 'update-bot') {
+        if (!withOpLock('update-bot')) return res.status(409).json({ error: 'An update is already in progress.' });
+        console.log('[Dashboard] Administrator requested bot update. Pulling from Git...');
+        const cwd = process.cwd();
+        const gitOpts = { cwd, windowsHide: true, timeout: 120000 };
+        const finish = () => releaseOpLock('update-bot');
+        execFile('git', ['reset', '--hard'], gitOpts, (err1) => {
+          if (err1) { console.error(`[Dashboard] git reset failed: ${err1.message}`); finish(); return; }
+          execFile('git', ['pull', '--rebase', 'origin', 'main'], gitOpts, (err2) => {
+            if (err2) { console.error(`[Dashboard] git pull failed: ${err2.message}`); finish(); return; }
+            execFile('npm', ['install'], { cwd, windowsHide: true, timeout: 300000 }, (err3) => {
+              finish();
+              if (err3) { console.error(`[Dashboard] npm install failed: ${err3.message}`); return; }
+              console.log('[Dashboard] Update complete. Exiting so the orchestrator starts the updated service...');
+              globalThis.__setExitReason?.('owner-update-bot');
+              process.exit(0);
+            });
+          });
+        });
+        return res.json({ success: true, message: 'Bot updating and installing dependencies. Restarting soon...' });
+      }
+      if (action === 'npm-audit-fix') {
+
+
+
+        console.log('[Dashboard] Administrator requested npm audit report. Running read-only audit...');
+        execFile('npm', ['audit', '--omit=dev', '--json'], { cwd: process.cwd(), windowsHide: true, timeout: 60000 }, (error, stdout) => {
+          if (error && !stdout) {
+            console.error(`[Dashboard] npm audit failed: ${error.message}`);
+            return;
+          }
+          try {
+            const report = JSON.parse(stdout || '{}');
+            const vulns = report?.metadata?.vulnerabilities || {};
+            const total = Object.values(vulns).reduce((a, n) => a + (Number(n) || 0), 0);
+            console.log(`[Dashboard] npm audit complete: ${total} known vulnerabilities (no changes made).`);
+          } catch {
+            console.log('[Dashboard] npm audit complete (report unparseable, no changes made).');
+          }
+        });
+        return res.json({ success: true, message: 'Audit report running (read-only — no dependencies changed). Check server logs for the summary.' });
+      }
+      if (action === 'reload-commands') {
+        const ok = await botBridge.reloadCommands();
+        if (!ok) return res.status(503).json({ error: 'Discord Client is not active in this process. Use the combined bot process or restart the bot.' });
+        return res.json({ success: true, message: 'All commands reloaded!' });
+      }
+      if (action === 'reload-config') {
+        await botBridge.reloadConfig();
+        return res.json({ success: true, message: 'Config reloaded from .env!' });
+      }
+      if (action === 'clear-cache') {
+        botBridge.clearCaches();
+        return res.json({ success: true, message: 'Bot memory cache cleared!' });
+      }
+      if (action === 'maintenance') {
+        const { enable } = req.body;
+        await memoryRun(`
+          INSERT INTO system_stats (stat_key, stat_value) VALUES ('maintenance_mode', ?)
+          ON CONFLICT(stat_key) DO UPDATE SET stat_value = excluded.stat_value
+        `, [enable ? 'true' : 'false']);
+        eventBus.emit(Events.MAINTENANCE_TOGGLED, { enabled: enable });
+        return res.json({ success: true, message: `Maintenance mode ${enable ? 'ENABLED' : 'DISABLED'}!` });
+      }
+      if (action === 'silent') {
+        const { enable } = req.body;
+        await memoryRun(`
+          INSERT INTO system_stats (stat_key, stat_value) VALUES ('silent_mode', ?)
+          ON CONFLICT(stat_key) DO UPDATE SET stat_value = excluded.stat_value
+        `, [enable ? 'true' : 'false']);
+        const { writeBotControlFile } = await import('../../utils/botSilence.js');
+        writeBotControlFile(Boolean(enable));
+        saveAllGithubTables().catch((e) => console.error('[Dashboard] Silent-mode GitHub sync failed:', e && e.message));
+        console.log(`[Dashboard] Silent mode ${enable ? 'ENABLED' : 'DISABLED'} - bot outbound messages ${enable ? 'suppressed' : 'restored'}.`);
+        return res.json({ success: true, message: `Bot messages ${enable ? 'SILENCED (no messages will be sent until resumed)' : 'RESUMED'}!` });
+      }
+      if (action === 'status') {
+        const { statusType, activityText } = req.body;
+        const ok = botBridge.updatePresence(statusType, activityText);
+        if (!ok) return res.status(503).json({ error: 'Discord Client is not active in this process. Use the combined bot process or restart the bot.' });
+        return res.json({ success: true, message: 'Bot presence updated!' });
+      }
+      if (action === 'announcement') {
+        const { messageText } = req.body;
+        if (!messageText) return res.status(400).json({ error: 'Message content is empty' });
+        if (messageText.length > 2000) return res.status(400).json({ error: 'Message exceeds the 2000-character Discord limit' });
+        const approvedGuilds = await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'");
+        const guildIds = approvedGuilds.map(g => g.guild_id);
+        const result = await botBridge.sendAnnouncement(messageText, guildIds);
+        if (!result.success) return res.status(503).json({ error: result.error || 'Discord Client is not active in this process.' });
+        return res.json({ success: true, message: `Announcement dispatched to ${result.count} servers!` });
+      }
+      if (action === 'backup' || action === 'github-sync') {
+
+
+        const syncResult = await saveAllGithubTables();
+        if (syncResult && syncResult.success) {
+          return res.json({ success: true, message: `Database synced to GitHub (${syncResult.tablesCount} tables, ${syncResult.rowsCount} rows, SHA: ${syncResult.commitSha?.substring(0, 7)})!` });
+        }
+        await syncDatabases();
+        return res.json({ success: true, message: 'Database replication triggered!' });
+      }
+      if (action === 'github-restore') {
+        const restoreResult = await restoreFromGithubStructured();
+        if (restoreResult && restoreResult.success) {
+
+
+
+          if (restoreResult.partial) {
+            return res.json({
+              success: false,
+              partial: true,
+              message: `Restore PARTIAL: ${restoreResult.tablesRestored} tables / ${restoreResult.totalRows} rows restored, ${(restoreResult.failedTables || []).length} FAILED (${(restoreResult.failedTables || []).slice(0, 5).join('; ')})`,
+              failedTables: restoreResult.failedTables,
+            });
+          }
+          return res.json({ success: true, message: `Database restored from GitHub (${restoreResult.tablesRestored} tables, ${restoreResult.totalRows} rows)!` });
+        }
+        return res.status(500).json({ error: restoreResult.error || restoreResult.reason || 'GitHub restore failed' });
+      }
+      if (action === 'download-backup') {
+
+        const { createDatabaseZipFile } = await import('../../utils/syncManager.js');
+        const zipPath = await createDatabaseZipFile();
+        res.setHeader('Content-disposition', `attachment; filename=moonstomper_db_backup_${Date.now()}.zip`);
+        res.setHeader('Content-type', 'application/zip');
+        const stream = fs.createReadStream(zipPath);
+        stream.on('close', () => { try { fs.unlinkSync(zipPath); } catch {} });
+        stream.on('error', () => { try { fs.unlinkSync(zipPath); } catch {} try { res.end(); } catch {} });
+        return stream.pipe(res);
+      }
+      res.status(400).json({ error: 'Unknown action requested' });
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Operation failed' });
+    }
+  });
+
+
+
+
+
+
+
+
+
+
+
+
+
+  const ALLOWED_GIT_SUBCOMMANDS = new Set([
+    'log', 'status', 'diff', 'show', 'branch', 'remote', 'rev-parse',
+    'describe', 'ls-files', 'shortlog', 'blame', 'tag', 'stash',
+  ]);
+
+  const FORBIDDEN_GIT_ARGS = /^-{1,2}(c|upload-pack|exec-path|config|exec|pager|template|git-dir|namespace|receive-pack)$/;
+
+  function gitArgs(args) {
+    const sub = args.find(a => !a.startsWith('-'));
+    if (!sub || !ALLOWED_GIT_SUBCOMMANDS.has(sub)) {
+      throw new Error('git subcommand not allowed');
+    }
+    for (const a of args) {
+      if (FORBIDDEN_GIT_ARGS.test(a)) {
+        throw new Error('git option not allowed');
+      }
+    }
+    return args;
+  }
+
+
+  function catArgs(args) {
+    if (!args.length) throw new Error('cat requires a file path');
+    const root = path.resolve(process.cwd());
+    for (const a of args) {
+      const p = path.resolve(root, a);
+      if (p !== root && !p.startsWith(root + path.sep)) {
+        throw new Error('path outside the project directory');
+      }
+    }
+    return args;
+  }
+
+  const ALLOWED_COMMANDS = {
+    git:   { cmd: 'git',   args: gitArgs },
+    ls:    { cmd: 'ls',    args: _ => [] },
+    ps:    { cmd: 'ps',    args: _ => [] },
+    cat:   { cmd: 'cat',   args: catArgs },
+    echo:  { cmd: 'echo',  args: args => args },
+    whoami:{ cmd: 'whoami',args: _ => [] }
+  };
+
+
+
+
+  const isOwnerConsoleEnabled = () =>
+    process.env.ENABLE_OWNER_CONSOLE === 'true' && process.env.NODE_ENV !== 'production';
+
+  app.post('/api/owner/console/exec', requireAuth, requireOwner, (req, res) => {
+    if (!isOwnerConsoleEnabled()) {
+      return res.status(403).json({ error: 'Command execution is disabled. Set ENABLE_OWNER_CONSOLE=true on a non-production host to enable it.' });
+    }
+    const { command } = req.body;
+    if (!command || typeof command !== 'string') return res.status(400).json({ error: 'Command required' });
+    const parts = command.trim().split(/\s+/);
+    const cmdPrefix = parts[0];
+    const allowed = ALLOWED_COMMANDS[cmdPrefix];
+    if (!allowed) {
+      return res.status(403).json({ error: `Command '${cmdPrefix}' is not in the allowed list.` });
+    }
+
+
+    let finalArgs;
+    try {
+      finalArgs = allowed.args(parts.slice(1));
+    } catch (argErr) {
+      return res.status(403).json({ error: argErr.message });
+    }
+    execFile(allowed.cmd, finalArgs, { timeout: 30000, cwd: process.cwd(), windowsHide: true }, (error, stdout, stderr) => {
+      if (error) {
+        const status = error.killed ? 504 : 500;
+        return res.status(status).json({
+          success: false,
+          stdout: stdout ? stdout.trim() : '',
+          stderr: stderr ? stderr.trim() : error.message
+        });
+      }
+      res.json({
+        success: true,
+        stdout: stdout ? stdout.trim() : '',
+        stderr: stderr ? stderr.trim() : ''
+      });
+    });
+  });
+
+
+
+
+
+
+
+  let _versionCache = null;
+  let _versionCacheAt = 0;
+  const getRunningVersion = () => new Promise((resolve) => {
+    if (_versionCache && Date.now() - _versionCacheAt < 5 * 60 * 1000) return resolve(_versionCache);
+    execFile('git', ['log', '-1', '--format=%H|%h|%ad|%D|%s', '--date=iso-strict'], { cwd: process.cwd(), windowsHide: true, timeout: 10000 }, (error, stdout) => {
+      if (!error && stdout) {
+        const [hash = '', short = '', date = '', refs = '', subject = ''] = stdout.trim().split('|');
+        const branch = (refs.split(',').map(s => s.trim()).find(s => s.startsWith('HEAD -> ')) || '').replace('HEAD -> ', '') || null;
+        _versionCache = { hash, short, date, timestamp: date ? Date.parse(date) : null, branch, subject, source: 'git' };
+      } else {
+        _versionCache = { hash: null, short: null, date: null, timestamp: null, branch: null, subject: null, source: 'unavailable' };
+      }
+      _versionCacheAt = Date.now();
+      resolve(_versionCache);
+    });
+  });
+
+  app.get('/api/system/stats', requireOwner, async (req, res) => {
+    try {
+      const systemStats = await memoryAll('SELECT stat_key, stat_value FROM system_stats');
+      const statsMap = {};
+      for (const s of systemStats) statsMap[s.stat_key] = s.stat_value;
+      const modelPerf = await memoryAll('SELECT * FROM model_performance ORDER BY score DESC LIMIT 20');
+      const contributedKeys = await memoryAll('SELECT key_id, owner_username, provider, status, requests_helped, tokens_contributed, added_at FROM contributed_keys');
+      const { getDbMode } = await import('../../database/turso.js');
+      const mem = process.memoryUsage();
+      res.json({
+        systemStats: statsMap,
+        modelPerf,
+        keys: { total: contributedKeys.length, active: contributedKeys.filter(k => k.status === 'active').length, list: contributedKeys },
+        nodeVersion: process.version,
+        platform: process.platform,
+        arch: process.arch,
+        hostname: os.hostname(),
+        version: await getRunningVersion(),
+        runtime: {
+          uptimeSec: Math.round(process.uptime()),
+          heapUsedMB: Math.round(mem.heapUsed / 1048576),
+          heapTotalMB: Math.round(mem.heapTotal / 1048576),
+          rssMB: Math.round(mem.rss / 1048576),
+          env: process.env.NODE_ENV || 'production',
+          dbMode: typeof getDbMode === 'function' ? getDbMode() : 'sqlite',
+          startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString()
+        }
+      });
+    } catch (e) {
+      res.status(500).json({ error: 'Failed to load system stats' });
+    }
+  });
+}

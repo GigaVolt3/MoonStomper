@@ -1,0 +1,51 @@
+services:
+  - type: web
+    name: moonstomper
+
+
+
+
+
+
+
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/index.js
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+
+
+
+
+      - key: MEMORY_LIMIT_MB
+        value: "450"
+
+
+
+
+
+
+
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=256
+
+
+
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+
+
+      - key: UV_THREADPOOL_SIZE
+        value: "4"
+      - key: NODE_ENV
+        value: production
+      - key: INSTANCE_PRIORITY
+        value: 1
+      - key: RM_OOM_MARGIN_MB
+        value: "50"
+      - key: PORT
+        sync: false

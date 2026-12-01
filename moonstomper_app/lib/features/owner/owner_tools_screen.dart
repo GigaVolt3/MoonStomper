@@ -1,0 +1,594 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/api/api_endpoints.dart';
+import '../../core/theme/app_colors.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_card.dart';
+import 'owner_tools_parsers.dart';
+
+
+
+class OwnerToolsScreen extends StatefulWidget {
+  const OwnerToolsScreen({super.key});
+
+  @override
+  State<OwnerToolsScreen> createState() => _OwnerToolsScreenState();
+}
+
+class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
+  final TextEditingController _commandController = TextEditingController();
+  final TextEditingController _tableController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
+
+  List<String> _columns = <String>[];
+  List<Map<String, dynamic>> _rows = <Map<String, dynamic>>[];
+  int _page = 1;
+  int _totalPages = 1;
+  List<String> _nodes = <String>[];
+  bool _loadingTable = false;
+  bool _loadingCluster = false;
+  bool _runningCommand = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCluster();
+    _loadTable();
+  }
+
+  @override
+  void dispose() {
+    _commandController.dispose();
+    _tableController.dispose();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _toast(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? AppColors.crimson : AppColors.jade,
+      ),
+    );
+  }
+
+  Future<void> _loadTable({String? table, int? page}) async {
+    final String name = (table ?? _tableController.text).trim();
+    if (name.isEmpty) return;
+    if (!mounted) return;
+    setState(() {
+      _loadingTable = true;
+      _error = null;
+    });
+    try {
+      String path = ApiEndpoints.databaseTable('memory', name);
+      final String search = _searchController.text.trim();
+      final int targetPage = page ?? 1;
+      final List<String> query = <String>[
+        'page=$targetPage',
+        'limit=15',
+        if (search.isNotEmpty) 'search=${Uri.encodeComponent(search)}',
+      ];
+      path += '?${query.join('&')}';
+      final dynamic res =
+          await ApiClient.instance.get(path, useCache: false);
+      if (!mounted) return;
+      setState(() {
+        _columns = OwnerToolsParsers.columns(res);
+        _rows = OwnerToolsParsers.rows(res);
+        _page = OwnerToolsParsers.page(res);
+        _totalPages = OwnerToolsParsers.totalPages(res);
+        _tableController.text = name;
+        _loadingTable = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _loadingTable = false;
+      });
+    }
+  }
+
+  Future<void> _loadCluster() async {
+    if (!mounted) return;
+    setState(() => _loadingCluster = true);
+    try {
+      final dynamic res = await ApiClient.instance.get(
+        ApiEndpoints.clusterTelemetry,
+        useCache: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _nodes = OwnerToolsParsers.nodeIds(res);
+        _loadingCluster = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingCluster = false);
+      _toast('Cluster telemetry unavailable: $e', isError: true);
+    }
+  }
+
+  Future<void> _runCommand() async {
+    final String command = _commandController.text.trim();
+    if (command.isEmpty) return;
+    if (!mounted) return;
+    setState(() => _runningCommand = true);
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.ownerConsoleExec,
+        body: <String, dynamic>{'command': command},
+      );
+      if (!mounted) return;
+      await _showResultDialog('Command output', res);
+    } catch (e) {
+      _toast('Command failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _runningCommand = false);
+    }
+  }
+
+  Future<void> _export(String format) async {
+    final String table = _tableController.text.trim();
+    if (table.isEmpty) return;
+    try {
+      final dynamic res = await ApiClient.instance.get(
+        ApiEndpoints.databaseExport('memory', table, format),
+        useCache: false,
+      );
+      if (!mounted) return;
+      await _showResultDialog('$table export ($format)', res);
+    } catch (e) {
+      _toast('Export failed: $e', isError: true);
+    }
+  }
+
+  Future<void> _showResultDialog(String title, dynamic res) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 460,
+          height: 380,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              res?.toString() ?? 'No output.',
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: res?.toString() ?? ''));
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Copy & close'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _powerAction(String nodeId, String action) async {
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('${action.toUpperCase()} $nodeId?'),
+        content: Text(
+          action == 'restart'
+              ? 'Brief outage while the node redeploys its current commit.'
+              : 'This changes the node lifecycle state.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      await ApiClient.instance.post(ApiEndpoints.clusterPower(action, nodeId));
+      _toast('$action requested for $nodeId.');
+      await _loadCluster();
+    } catch (e) {
+      _toast('Failed to $action node: $e', isError: true);
+    }
+  }
+
+  Future<void> _nodeDetails(String nodeId) async {
+    try {
+      final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
+        ApiClient.instance.get(ApiEndpoints.clusterNodeDetails(nodeId)),
+        ApiClient.instance.get(ApiEndpoints.clusterNodeLogs(nodeId)),
+      ]);
+      if (!mounted) return;
+      final List<String> logs = OwnerToolsParsers.logLines(results[1]);
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Node $nodeId'),
+          content: SizedBox(
+            width: 520,
+            height: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  SelectableText(
+                    results[0]?.toString() ?? 'No details.',
+                    style: const TextStyle(
+                        fontFamily: 'monospace', fontSize: 12),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Recent logs',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    logs.isEmpty ? 'No log lines in range.' : logs.join('\n'),
+                    style: const TextStyle(
+                        fontFamily: 'monospace', fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _toast('Failed to load node details: $e', isError: true);
+    }
+  }
+
+  Future<void> _gitHubAction(bool restore) async {
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(restore ? 'Restore from GitHub?' : 'Sync to GitHub?'),
+        content: Text(restore
+            ? 'This can overwrite local data. Continue only with a verified backup.'
+            : 'Push the current database snapshot to the configured GitHub store.'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.botControl(restore ? 'github-restore' : 'github-sync'),
+      );
+      _toast((res is Map && res['error'] != null)
+          ? res['error'].toString()
+          : (restore ? 'Restore dispatched.' : 'Sync dispatched.'));
+    } catch (e) {
+      _toast('GitHub action failed: $e', isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 3,
+      child: SafeArea(
+        child: Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              child: Text(
+                'Owner Tools',
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
+            ),
+            const TabBar(
+              isScrollable: true,
+              tabs: <Widget>[
+                Tab(text: 'Console', icon: Icon(Icons.terminal, size: 18)),
+                Tab(text: 'Database', icon: Icon(Icons.table_chart, size: 18)),
+                Tab(text: 'Cluster', icon: Icon(Icons.cloud, size: 18)),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                children: <Widget>[
+                  _consoleTab(),
+                  _databaseTab(),
+                  _clusterTab(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _consoleTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text('Owner Console',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 6),
+              const Text(
+                'Backend allowlist: git, ls, ps, cat, echo, whoami. Destructive shell commands are rejected by the server.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _commandController,
+                decoration: const InputDecoration(
+                  labelText: 'Command',
+                  hintText: 'git status',
+                ),
+                onSubmitted: (_) => _runCommand(),
+              ),
+              const SizedBox(height: 12),
+              AppButton(
+                label: 'Execute',
+                icon: Icons.play_arrow,
+                isLoading: _runningCommand,
+                onPressed: _runCommand,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text('GitHub Persistence',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: <Widget>[
+                  AppButton(
+                    label: 'Sync to GitHub',
+                    icon: Icons.cloud_upload,
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () => _gitHubAction(false),
+                  ),
+                  AppButton(
+                    label: 'Restore from GitHub',
+                    icon: Icons.cloud_download,
+                    variant: AppButtonVariant.danger,
+                    onPressed: () => _gitHubAction(true),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _databaseTab() {
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _tableController,
+                  decoration: const InputDecoration(
+                    labelText: 'Table name',
+                    hintText: 'events',
+                  ),
+                  onSubmitted: (String value) => _loadTable(table: value),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                icon: const Icon(Icons.search),
+                onPressed: () => _loadTable(table: _tableController.text),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  decoration: const InputDecoration(
+                    labelText: 'Search rows',
+                  ),
+                  onSubmitted: (_) => _loadTable(),
+                ),
+              ),
+              const SizedBox(width: 8),
+              AppButton(
+                label: 'JSON',
+                icon: Icons.download,
+                variant: AppButtonVariant.outline,
+                onPressed: () => _export('json'),
+              ),
+              const SizedBox(width: 8),
+              AppButton(
+                label: 'CSV',
+                icon: Icons.download,
+                variant: AppButtonVariant.outline,
+                onPressed: () => _export('csv'),
+              ),
+            ],
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(_error!, style: const TextStyle(color: AppColors.crimson)),
+          ),
+        if (_loadingTable)
+          const Expanded(child: Center(child: CircularProgressIndicator()))
+        else
+          Expanded(
+            child: _columns.isEmpty
+                ? const Center(child: Text('Enter a table name to browse rows.'))
+                : ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: <Widget>[
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          columns: _columns
+                              .map((String c) => DataColumn(label: Text(c)))
+                              .toList(),
+                          rows: _rows
+                              .map(
+                                (Map<String, dynamic> row) => DataRow(
+                                  cells: _columns
+                                      .map(
+                                        (String col) => DataCell(
+                                          SizedBox(
+                                            width: 180,
+                                            child: Text(
+                                              row[col]?.toString() ?? '—',
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          IconButton(
+                            icon: const Icon(Icons.chevron_left),
+                            onPressed: _page > 1
+                                ? () => _loadTable(page: _page - 1)
+                                : null,
+                          ),
+                          Text('Page $_page / $_totalPages'),
+                          IconButton(
+                            icon: const Icon(Icons.chevron_right),
+                            onPressed: _page < _totalPages
+                                ? () => _loadTable(page: _page + 1)
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+          ),
+      ],
+    );
+  }
+
+  Widget _clusterTab() {
+    if (_loadingCluster) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_nodes.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _loadCluster,
+        child: ListView(
+          children: const <Widget>[
+            Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('No cluster nodes reported.'),
+            ),
+          ],
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _loadCluster,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _nodes.length,
+        itemBuilder: (BuildContext context, int index) {
+          final String nodeId = _nodes[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(nodeId,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    children: <Widget>[
+                      AppButton(
+                        label: 'Details',
+                        icon: Icons.info_outline,
+                        variant: AppButtonVariant.outline,
+                        onPressed: () => _nodeDetails(nodeId),
+                      ),
+                      for (final String action in <String>[
+                        'wake',
+                        'resume',
+                        'suspend',
+                        'restart'
+                      ])
+                        AppButton(
+                          label: action,
+                          icon: Icons.power_settings_new,
+                          variant: action == 'suspend' || action == 'restart'
+                              ? AppButtonVariant.danger
+                              : AppButtonVariant.secondary,
+                          onPressed: () => _powerAction(nodeId, action),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}

@@ -1,0 +1,433 @@
+Resolving dependencies...
+Downloading packages...
+  clock 1.1.2 (1.1.3 available)
+  code_assets 1.2.1 (2.2.0 available)
+  dart_webrtc 1.8.2 (1.9.0 available)
+  flutter_lints 5.0.0 (6.0.0 available)
+  go_router 14.8.1 (18.1.4 available)
+  hooks 2.0.2 (2.2.0 available)
+  js 0.6.7 (0.7.2 available)
+  lints 5.1.1 (6.1.0 available)
+  matcher 0.12.19 (0.12.20 available)
+  material_color_utilities 0.13.0 (0.13.1 available)
+  meta 1.17.0 (1.19.0 available)
+  objective_c 9.5.0 (9.6.4 available)
+  permission_handler 11.3.0 (13.0.2 available)
+  permission_handler_android 12.1.0 (14.1.1 available)
+  platform 3.1.6 (3.2.0 available)
+  record_use 0.6.0 (1.1.1 available)
+  screen_retriever 0.2.2 (0.4.1 available)
+  stack_trace 1.12.1 (1.12.2 available)
+  synchronized 3.4.0+1 (3.6.1+1 available)
+  test_api 0.7.10 (0.7.15 available)
+  vector_math 2.2.0 (2.4.4 available)
+  web 1.1.1 (1.1.2 available)
+  webrtc_interface 1.5.1 (1.6.0 available)
+  window_manager 0.5.2 (0.7.1 available)
+Got dependencies!
+24 packages have newer versions incompatible with dependency constraints.
+Try `flutter pub outdated` for more information.
+00:00 +0: loading C:/discordbot/moonstomper_app/test/api_client_test.dart
+00:00 +0: C:/discordbot/moonstomper_app/test/api_client_test.dart: ApiClient Token Extraction & Decompression Tests extractToken extracts token from decoded JSON map
+00:00 +1: C:/discordbot/moonstomper_app/test/api_client_test.dart: ApiClient Token Extraction & Decompression Tests extractToken extracts jwt_token from Set-Cookie header
+00:00 +2: C:/discordbot/moonstomper_app/test/api_client_test.dart: ApiClient Token Extraction & Decompression Tests extractToken extracts standard token from Set-Cookie header
+00:00 +3: C:/discordbot/moonstomper_app/test/api_client_test.dart: ApiClient Token Extraction & Decompression Tests Safely decodes Gzip-compressed byte payloads without Missing extension byte exception
+00:00 +4: C:/discordbot/moonstomper_app/test/api_client_test.dart: ApiClient Token Extraction & Decompression Tests Safely decodes Deflate-compressed byte payloads
+00:00 +5: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Tournament Cross-Platform Deserialization & Sync Tests TournamentModel extracts participantCount, matchCount and total getters from list response
+00:00 +6: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Tournament Cross-Platform Deserialization & Sync Tests TournamentModel supports numeric podium keys ("1", "2", "3")
+00:00 +7: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Tournament Cross-Platform Deserialization & Sync Tests TournamentPlayerModel matches handles compound keys and snowflake IDs
+00:00 +8: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests ProfileModel parses nested loadout primary and secondary weapons
+00:00 +9: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests ProfileModel maps flat onVacation from player-search
+00:00 +10: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests ProfileModel computes highestTier, cultivation realm name and tierColor correctly
+00:00 +11: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests WuxiaNameplateCard renders player card, realm badge and inner ways
+00:00 +12: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests WuxiaNameplateCard renders player card, realm badge and inner ways
+00:00 +13: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests WuxiaNameplateCard renders player card, realm badge and inner ways
+00:00 +14: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests WuxiaNameplateCard renders player card, realm badge and inner ways
+00:00 +15: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests WuxiaNameplateCard renders player card, realm badge and inner ways
+00:00 +16: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests WuxiaNameplateCard renders player card, realm badge and inner ways
+00:00 +17: C:/discordbot/moonstomper_app/test/cross_platform_sync_test.dart: Profile Cross-Platform Consistency Tests WuxiaNameplateCard renders player card, realm badge and inner ways
+00:00 +18: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +19: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +20: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +21: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +22: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +23: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +24: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +25: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components AppTextField accepts input and clears correctly
+00:00 +26: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components SkeletonLoader renders animated shimmer placeholder
+00:00 +27: C:/discordbot/moonstomper_app/test/push_notification_service_test.dart: PushNotificationService Architecture & Platform Guard Tests PushNotificationService is a singleton instance
+00:00 +28: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components EmptyState displays icon, title, message, and action button
+00:00 +29: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components EmptyState displays icon, title, message, and action button
+00:00 +30: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components EmptyState displays icon, title, message, and action button
+00:00 +31: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components EmptyState displays icon, title, message, and action button
+00:00 +32: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Interactive UI Components EmptyState displays icon, title, message, and action button
+00:01 +33: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: State Controllers ThemeController toggles between dark and light themes cleanly
+00:01 +34: C:/discordbot/moonstomper_app/test/feature_screens_test.dart: Feature Screen Widget Rendering LoginScreen renders header, quick logins, and device code entry
+00:01 +35: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +36: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +37: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell: AUDIT phone_320/login
+00:01 +38: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +39: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +40: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/login_long_error
+Shell:   ..pumped
+Shell: AUDIT phone_320/events
+Shell:   ..pumped
+Shell: AUDIT phone_320/tournaments
+Shell:   ..pumped
+Shell: AUDIT phone_320/wiki
+00:01 +41: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +42: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +43: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +44: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +45: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +46: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +47: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +48: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +49: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +50: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +51: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +52: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +53: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +54: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:01 +55: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +56: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/search
+00:02 +57: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +58: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +59: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +60: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +61: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +62: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/profile
+00:02 +63: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +64: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +65: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +66: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +67: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +68: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/ai_chat
+00:02 +69: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +70: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +71: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +72: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +73: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +74: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/community_chat
+00:02 +75: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/notifications
+00:02 +76: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +77: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +78: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +79: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +80: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +81: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +82: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +83: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +84: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +85: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +86: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +87: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +88: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/guild_admin
+Shell:   ..pumped
+Shell: AUDIT phone_320/owner
+00:02 +89: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_320/settings
+00:02 +90: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +91: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +92: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +93: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:02 +94: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_360/login
+Shell:   ..pumped
+Shell: AUDIT phone_360/login_long_error
+Shell:   ..pumped
+Shell: AUDIT phone_360/events
+Shell:   ..pumped
+Shell: AUDIT phone_360/tournaments
+Shell:   ..pumped
+Shell: AUDIT phone_360/wiki
+Shell:   ..pumped
+Shell: AUDIT phone_360/search
+Shell:   ..pumped
+Shell: AUDIT phone_360/profile
+Shell:   ..pumped
+Shell: AUDIT phone_360/ai_chat
+Shell:   ..pumped
+Shell: AUDIT phone_360/community_chat
+Shell:   ..pumped
+Shell: AUDIT phone_360/notifications
+Shell:   ..pumped
+Shell: AUDIT phone_360/guild_admin
+Shell:   ..pumped
+Shell: AUDIT phone_360/owner
+Shell:   ..pumped
+Shell: AUDIT phone_360/settings
+Shell:   ..pumped
+Shell: AUDIT phone_375/login
+00:03 +95: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_375/login_long_error
+Shell:   ..pumped
+Shell: AUDIT phone_375/events
+Shell:   ..pumped
+Shell: AUDIT phone_375/tournaments
+Shell:   ..pumped
+Shell: AUDIT phone_375/wiki
+Shell:   ..pumped
+Shell: AUDIT phone_375/search
+Shell:   ..pumped
+Shell: AUDIT phone_375/profile
+00:03 +96: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:03 +97: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_375/ai_chat
+Shell:   ..pumped
+Shell: AUDIT phone_375/community_chat
+00:03 +98: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_375/notifications
+00:03 +99: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:03 +100: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:03 +101: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+00:03 +102: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_375/guild_admin
+00:03 +103: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_375/owner
+Shell:   ..pumped
+Shell: AUDIT phone_375/settings
+Shell:   ..pumped
+Shell: AUDIT phone_390/login
+Shell:   ..pumped
+Shell: AUDIT phone_390/login_long_error
+Shell:   ..pumped
+Shell: AUDIT phone_390/events
+00:03 +104: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_390/tournaments
+Shell:   ..pumped
+Shell: AUDIT phone_390/wiki
+Shell:   ..pumped
+Shell: AUDIT phone_390/search
+00:03 +104: C:/discordbot/moonstomper_app/test/voice_ui_test.dart: join shows active bar, participant speaking and controls
+[Voice] focus: loss
+[Voice] focus: gain
+00:03 +105: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_390/profile
+Shell:   ..pumped
+Shell: AUDIT phone_390/ai_chat
+Shell:   ..pumped
+Shell: AUDIT phone_390/community_chat
+00:04 +106: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_390/notifications
+Shell:   ..pumped
+Shell: AUDIT phone_390/guild_admin
+Shell:   ..pumped
+Shell: AUDIT phone_390/owner
+Shell:   ..pumped
+Shell: AUDIT phone_390/settings
+Shell:   ..pumped
+Shell: AUDIT phone_412/login
+Shell:   ..pumped
+Shell: AUDIT phone_412/login_long_error
+Shell:   ..pumped
+Shell: AUDIT phone_412/events
+Shell:   ..pumped
+Shell: AUDIT phone_412/tournaments
+Shell:   ..pumped
+Shell: AUDIT phone_412/wiki
+Shell:   ..pumped
+Shell: AUDIT phone_412/search
+Shell:   ..pumped
+Shell: AUDIT phone_412/profile
+Shell:   ..pumped
+Shell: AUDIT phone_412/ai_chat
+Shell:   ..pumped
+Shell: AUDIT phone_412/community_chat
+Shell:   ..pumped
+Shell: AUDIT phone_412/notifications
+Shell:   ..pumped
+Shell: AUDIT phone_412/guild_admin
+Shell:   ..pumped
+Shell: AUDIT phone_412/owner
+Shell:   ..pumped
+Shell: AUDIT phone_412/settings
+Shell:   ..pumped
+Shell: AUDIT phone_430/login
+Shell:   ..pumped
+Shell: AUDIT phone_430/login_long_error
+Shell:   ..pumped
+Shell: AUDIT phone_430/events
+Shell:   ..pumped
+Shell: AUDIT phone_430/tournaments
+Shell:   ..pumped
+Shell: AUDIT phone_430/wiki
+Shell:   ..pumped
+Shell: AUDIT phone_430/search
+Shell: SCREENSHOTS C:/discordbot/moonstomper_app/build/qa/screenshots
+Shell:   ..pumped
+Shell: AUDIT phone_430/profile
+00:04 +107: C:/discordbot/moonstomper_app/test/responsive_audit_test.dart: responsive audit - all screens at all viewports
+Shell:   ..pumped
+Shell: AUDIT phone_430/ai_chat
+Shell:   ..pumped
+Shell: AUDIT phone_430/community_chat
+Shell:   ..pumped
+Shell: AUDIT phone_430/notifications
+Shell:   ..pumped
+Shell: AUDIT phone_430/guild_admin
+Shell:   ..pumped
+Shell: AUDIT phone_430/owner
+Shell:   ..pumped
+Shell: AUDIT phone_430/settings
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/login
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/login_long_error
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/events
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/tournaments
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/wiki
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/search
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/profile
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/ai_chat
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/community_chat
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/notifications
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/guild_admin
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/owner
+Shell:   ..pumped
+Shell: AUDIT phone_landscape/settings
+Shell:   ..pumped
+Shell: AUDIT medium_600/login
+Shell:   ..pumped
+Shell: AUDIT medium_600/login_long_error
+Shell:   ..pumped
+Shell: AUDIT medium_600/events
+Shell:   ..pumped
+Shell: AUDIT medium_600/tournaments
+Shell:   ..pumped
+Shell: AUDIT medium_600/wiki
+Shell:   ..pumped
+Shell: AUDIT medium_600/search
+Shell:   ..pumped
+Shell: AUDIT medium_600/profile
+Shell:   ..pumped
+Shell: AUDIT medium_600/ai_chat
+Shell:   ..pumped
+Shell: AUDIT medium_600/community_chat
+Shell:   ..pumped
+Shell: AUDIT medium_600/notifications
+Shell:   ..pumped
+Shell: AUDIT medium_600/guild_admin
+Shell:   ..pumped
+Shell: AUDIT medium_600/owner
+Shell:   ..pumped
+Shell: AUDIT medium_600/settings
+Shell:   ..pumped
+Shell: AUDIT tablet_768/login
+Shell:   ..pumped
+Shell: AUDIT tablet_768/login_long_error
+Shell:   ..pumped
+Shell: AUDIT tablet_768/events
+Shell:   ..pumped
+Shell: AUDIT tablet_768/tournaments
+Shell:   ..pumped
+Shell: AUDIT tablet_768/wiki
+Shell:   ..pumped
+Shell: AUDIT tablet_768/search
+Shell:   ..pumped
+Shell: AUDIT tablet_768/profile
+Shell:   ..pumped
+Shell: AUDIT tablet_768/ai_chat
+Shell:   ..pumped
+Shell: AUDIT tablet_768/community_chat
+Shell:   ..pumped
+Shell: AUDIT tablet_768/notifications
+Shell:   ..pumped
+Shell: AUDIT tablet_768/guild_admin
+Shell:   ..pumped
+Shell: AUDIT tablet_768/owner
+Shell:   ..pumped
+Shell: AUDIT tablet_768/settings
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/login
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/login_long_error
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/events
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/tournaments
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/wiki
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/search
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/profile
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/ai_chat
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/community_chat
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/notifications
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/guild_admin
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/owner
+Shell:   ..pumped
+Shell: AUDIT desktop_1024/settings
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/login
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/login_long_error
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/events
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/tournaments
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/wiki
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/search
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/profile
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/ai_chat
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/community_chat
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/notifications
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/guild_admin
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/owner
+Shell:   ..pumped
+Shell: AUDIT desktop_1440/settings
+Shell:   ..pumped
+Shell: AUDIT loops done, findings=143
+Shell: AUDIT report built, chars=379
+Shell: AUDIT report written
+Shell: AUDIT TOTAL=0 report=C:/discordbot/moonstomper_app/build/qa/responsive_audit.txt
+00:06 +108: All tests passed!

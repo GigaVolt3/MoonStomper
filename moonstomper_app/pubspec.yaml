@@ -1,0 +1,45 @@
+name: moonstomper_app
+description: "MoonStomper - Where Winds Meet Native Client"
+publish_to: 'none'
+version: 1.0.23+10151
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+
+  go_router: ^14.8.0
+
+
+  http: ^1.2.2
+
+
+  web_socket_channel: ^3.0.1
+
+
+  intl: ^0.20.2
+
+
+  crypto: ^3.0.6
+
+  flutter_secure_storage: ^9.2.4
+  flutter_webrtc: ^1.6.3
+  permission_handler: 11.3.0
+  path_provider: ^2.1.6
+  local_notifier: ^0.1.6
+  window_manager: ^0.5.2
+  opus_flutter: ^3.0.3
+  opus_dart: ^3.0.1
+  url_launcher: 6.3.1
+  image_picker: ^1.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

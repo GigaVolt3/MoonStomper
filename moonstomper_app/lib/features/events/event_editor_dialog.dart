@@ -1,0 +1,914 @@
+import 'package:flutter/material.dart';
+import '../../core/api/api_client.dart';
+import '../../core/theme/app_colors.dart';
+import '../../models/event_model.dart';
+import '../../state/guild_controller.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_text_field.dart';
+
+class EventEditorDialog extends StatefulWidget {
+  final EventModel? editEvent;
+
+  const EventEditorDialog({super.key, this.editEvent});
+
+  @override
+  State<EventEditorDialog> createState() => _EventEditorDialogState();
+}
+
+class _EventEditorDialogState extends State<EventEditorDialog> {
+  final GuildController _guildCtrl = GuildController.instance;
+
+  late TextEditingController _titleCtrl;
+  late TextEditingController _descCtrl;
+  late TextEditingController _rewardCtrl;
+  late TextEditingController _winnerCountCtrl;
+  late TextEditingController _capacityCtrl;
+  late TextEditingController _bannerCtrl;
+
+  String _selectedGuildId = '';
+  String _eventType = 'standard';
+  String _tournamentFormat = '1v1';
+  int _maxLives = 1;
+
+  DateTime _startDate = DateTime.now().add(const Duration(hours: 2));
+  TimeOfDay _startTime = const TimeOfDay(hour: 20, minute: 0);
+
+  DateTime? _endDate;
+  TimeOfDay? _endTime;
+
+  bool _allowWaitlist = true;
+  bool _requireApproval = false;
+  bool _pingEveryone = false;
+  String _recurrenceType = 'none';
+
+
+  List<Map<String, dynamic>> _guildChannels = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _guildRoles = <Map<String, dynamic>>[];
+  String? _selectedChannelId;
+  String? _selectedAutoRoleId;
+
+
+  List<Map<String, dynamic>> _eventRoles = <Map<String, dynamic>>[];
+
+  bool _isLoading = false;
+  bool _isSaving = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    final EventModel? ev = widget.editEvent;
+
+    _titleCtrl = TextEditingController(text: ev?.title ?? '');
+    _descCtrl = TextEditingController(text: ev?.description ?? '');
+    _rewardCtrl = TextEditingController(text: ev?.reward ?? '');
+    _winnerCountCtrl = TextEditingController(
+        text: (ev?.winners.isNotEmpty == true ? ev!.winners.length : 1)
+            .toString());
+    _capacityCtrl =
+        TextEditingController(text: (ev?.maxParticipants ?? 10).toString());
+    _bannerCtrl = TextEditingController(text: ev?.bannerUrl ?? '');
+
+    if (ev != null) {
+      _selectedGuildId = ev.guildId;
+      _eventType = ev.eventType;
+      _tournamentFormat = ev.tournamentFormat ?? '1v1';
+      if (ev.startTime != null) {
+        _startDate = ev.startTime!;
+        _startTime =
+            TimeOfDay(hour: ev.startTime!.hour, minute: ev.startTime!.minute);
+      }
+      _recurrenceType = ev.recurrenceType ?? 'none';
+      if (ev.eventRoles.isNotEmpty) {
+        _eventRoles = ev.eventRoles
+            .map((r) => <String, dynamic>{
+                  'name': r.name,
+                  'emoji': r.emoji ?? '',
+                  'max_slots': r.maxSlots,
+                })
+            .toList();
+      }
+    } else {
+      if (_guildCtrl.currentGuild != null) {
+        _selectedGuildId = _guildCtrl.currentGuild!.id;
+      } else if (_guildCtrl.guilds.isNotEmpty) {
+        _selectedGuildId = _guildCtrl.guilds.first.id;
+      }
+
+      _eventRoles = <Map<String, dynamic>>[
+        <String, dynamic>{'name': 'Tank', 'emoji': '🛡️', 'max_slots': 2},
+        <String, dynamic>{'name': 'DPS', 'emoji': '⚔️', 'max_slots': 6},
+        <String, dynamic>{'name': 'Healer', 'emoji': '🌿', 'max_slots': 2},
+      ];
+    }
+
+    _loadGuildMeta();
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    _rewardCtrl.dispose();
+    _winnerCountCtrl.dispose();
+    _capacityCtrl.dispose();
+    _bannerCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadGuildMeta() async {
+    if (_selectedGuildId.isEmpty) return;
+    setState(() => _isLoading = true);
+    try {
+      final dynamic res = await ApiClient.instance.get(
+        '/api/guild/$_selectedGuildId/channels-and-roles',
+        useCache: false,
+      );
+      if (res is Map<String, dynamic> && mounted) {
+        setState(() {
+          if (res['channels'] is List) {
+            _guildChannels = (res['channels'] as List)
+                .whereType<Map<String, dynamic>>()
+                .toList();
+          }
+          if (res['roles'] is List) {
+            _guildRoles = (res['roles'] as List)
+                .whereType<Map<String, dynamic>>()
+                .toList();
+          }
+          _isLoading = false;
+        });
+        return;
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _isLoading = false);
+  }
+
+  DateTime _combineDateTime(DateTime date, TimeOfDay time) {
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  }
+
+  Future<void> _pickDate(bool isStart) async {
+    final DateTime initial = isStart
+        ? _startDate
+        : (_endDate ?? _startDate.add(const Duration(hours: 2)));
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: AppColors.gold,
+            surface: AppColors.darkCard,
+            onSurface: AppColors.textPrimaryDark,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        if (isStart) {
+          _startDate = picked;
+        } else {
+          _endDate = picked;
+        }
+      });
+    }
+  }
+
+  Future<void> _pickTime(bool isStart) async {
+    final TimeOfDay initial = isStart
+        ? _startTime
+        : (_endTime ?? const TimeOfDay(hour: 22, minute: 0));
+    final TimeOfDay? picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: AppColors.gold,
+            surface: AppColors.darkCard,
+            onSurface: AppColors.textPrimaryDark,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        if (isStart) {
+          _startTime = picked;
+        } else {
+          _endTime = picked;
+        }
+      });
+    }
+  }
+
+  void _addRoleSlot() {
+    final TextEditingController nameCtrl = TextEditingController();
+    final TextEditingController emojiCtrl = TextEditingController(text: '⚔️');
+    final TextEditingController slotsCtrl = TextEditingController(text: '2');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.darkCard,
+        title: const Text('Add Registration Role Slot',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppTextField(
+                    label: 'Role Name (e.g. Tank / Striker)',
+                    controller: nameCtrl),
+                const SizedBox(height: 10),
+                AppTextField(label: 'Emoji or Icon URL', controller: emojiCtrl),
+                const SizedBox(height: 10),
+                AppTextField(
+                    label: 'Max Slot Capacity',
+                    controller: slotsCtrl,
+                    keyboardType: TextInputType.number),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+            onPressed: () {
+              final String name = nameCtrl.text.trim();
+              if (name.isNotEmpty) {
+                setState(() {
+                  _eventRoles.add(<String, dynamic>{
+                    'name': name,
+                    'emoji': emojiCtrl.text.trim(),
+                    'max_slots': int.tryParse(slotsCtrl.text.trim()) ?? 2,
+                  });
+                });
+                Navigator.pop(ctx);
+              }
+            },
+            child: const Text('Add Role'),
+          ),
+        ],
+      ),
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      emojiCtrl.dispose();
+      slotsCtrl.dispose();
+    });
+  }
+
+  Future<void> _submit() async {
+    final String title = _titleCtrl.text.trim();
+    if (title.isEmpty) {
+      setState(() => _errorMessage = 'Event Title is required.');
+      return;
+    }
+    if (_selectedGuildId.isEmpty) {
+      setState(() =>
+          _errorMessage = 'Please select a Server / Guild for this event.');
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+
+    final DateTime startDt = _combineDateTime(_startDate, _startTime);
+    final DateTime? endDt = (_endDate != null && _endTime != null)
+        ? _combineDateTime(_endDate!, _endTime!)
+        : null;
+
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'title': title,
+      'description': _descCtrl.text.trim(),
+      'event_type': _eventType,
+      'start_time': startDt.toIso8601String(),
+      'end_time': endDt?.toIso8601String(),
+      'channel_id': _selectedChannelId ?? '',
+      'auto_role_id': _selectedAutoRoleId ?? '',
+      'max_participants': int.tryParse(_capacityCtrl.text.trim()) ?? 10,
+      'banner_url':
+          _bannerCtrl.text.trim().isNotEmpty ? _bannerCtrl.text.trim() : null,
+      'allow_waitlist': _allowWaitlist,
+      'require_approval': _requireApproval,
+      'ping_everyone': _pingEveryone ? 1 : 0,
+      'recurrence_type': _recurrenceType,
+    };
+
+    if (_eventType == 'giveaway') {
+      payload['reward'] = _rewardCtrl.text.trim().isNotEmpty
+          ? _rewardCtrl.text.trim()
+          : 'Server Giveaway Prize';
+      payload['winner_count'] = int.tryParse(_winnerCountCtrl.text.trim()) ?? 1;
+    } else if (_eventType == 'tournament') {
+      payload['tournament_format'] = _tournamentFormat;
+      payload['max_lives'] = _maxLives;
+      payload['reward'] = _rewardCtrl.text.trim().isNotEmpty
+          ? _rewardCtrl.text.trim()
+          : 'Grand Jianghu Championship Prize';
+    }
+
+    try {
+      String savedEventId = widget.editEvent?.id ?? '';
+      if (widget.editEvent != null) {
+
+        final dynamic res = await ApiClient.instance.put(
+          '/api/guild/$_selectedGuildId/events/$savedEventId',
+          body: payload,
+        );
+        if (res is Map && res['error'] != null) {
+          throw Exception(res['error']);
+        }
+      } else {
+
+        final dynamic res = await ApiClient.instance.post(
+          '/api/guild/$_selectedGuildId/events',
+          body: payload,
+        );
+        if (res is Map && res['error'] != null) {
+          throw Exception(res['error']);
+        }
+        if (res is Map && res['id'] != null) {
+          savedEventId = res['id'].toString();
+        }
+      }
+
+
+      if (savedEventId.isNotEmpty && _eventRoles.isNotEmpty) {
+        final dynamic roleRes = await ApiClient.instance.put(
+          '/api/guild/$_selectedGuildId/events/$savedEventId/roles',
+          body: <String, dynamic>{'roles': _eventRoles},
+        );
+
+        if (roleRes is Map && roleRes['error'] != null) {
+          throw Exception('Roles were not saved: ${roleRes['error']}');
+        }
+      }
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(widget.editEvent != null
+                ? 'Event updated successfully!'
+                : 'Event created & published!'),
+            backgroundColor: AppColors.jade,
+          ),
+        );
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+          _isSaving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isEdit = widget.editEvent != null;
+
+    return Dialog(
+      backgroundColor: AppColors.darkBackground,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.darkBorder),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+
+              Row(
+                children: [
+                  Icon(isEdit ? Icons.edit_calendar : Icons.add_circle,
+                      color: AppColors.gold, size: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      isEdit
+                          ? 'Edit Event Configuration'
+                          : 'Create New Community Event',
+                      style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimaryDark),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 20),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              if (_errorMessage != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: AppColors.crimson.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                        color: AppColors.crimson.withValues(alpha: 0.4)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error_outline,
+                          size: 18, color: AppColors.crimson),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(_errorMessage!,
+                            style: const TextStyle(
+                                color: AppColors.crimson, fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+
+                      if (_guildCtrl.guilds.length > 1) ...[
+                        const Text('Target Server *',
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondaryDark)),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          initialValue: _selectedGuildId.isNotEmpty
+                              ? _selectedGuildId
+                              : _guildCtrl.guilds.first.id,
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: const Color(0xFF161A22),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                          ),
+                          dropdownColor: AppColors.darkCard,
+                          items: _guildCtrl.guilds.map((g) {
+                            return DropdownMenuItem<String>(
+                              value: g.id,
+                              child: Text('🏰 ${g.name} (${g.id})'),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() => _selectedGuildId = val);
+                              _loadGuildMeta();
+                            }
+                          },
+                        ),
+                        if (_isLoading) ...[
+                          const SizedBox(height: 6),
+                          const LinearProgressIndicator(
+                              minHeight: 2, color: AppColors.gold),
+                        ],
+                        const SizedBox(height: 16),
+                      ],
+
+
+                      AppTextField(
+                        label: 'Event Title *',
+                        hint: 'e.g. Weekly Server Raid / Community Night',
+                        controller: _titleCtrl,
+                      ),
+                      const SizedBox(height: 14),
+                      AppTextField(
+                        label: 'Description',
+                        hint:
+                            'Provide details, rules, requirements, or voice instructions...',
+                        controller: _descCtrl,
+                        maxLines: 3,
+                      ),
+                      const SizedBox(height: 16),
+
+
+                      const Text('Event Type *',
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondaryDark)),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        initialValue: _eventType,
+                        decoration: InputDecoration(
+                          filled: true,
+                          fillColor: const Color(0xFF161A22),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                        ),
+                        dropdownColor: AppColors.darkCard,
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'standard',
+                              child: Text('📅 Standard Guild Event / Raid')),
+                          DropdownMenuItem(
+                              value: 'giveaway',
+                              child: Text(
+                                  '🎉 Giveaway (Random Winner Selection)')),
+                          DropdownMenuItem(
+                              value: 'tournament',
+                              child: Text(
+                                  '⚔️ Martial Tournament (PvP Matchmaking)')),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) setState(() => _eventType = val);
+                        },
+                      ),
+                      const SizedBox(height: 16),
+
+
+                      if (_eventType == 'giveaway') ...[
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: AppColors.gold.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: AppColors.gold.withValues(alpha: 0.3)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('🎉 Giveaway Settings',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: AppColors.gold)),
+                              const SizedBox(height: 10),
+                              AppTextField(
+                                  label: 'Prize / Reward Description',
+                                  hint: 'e.g. 500 Gold / Discord Nitro',
+                                  controller: _rewardCtrl),
+                              const SizedBox(height: 10),
+                              AppTextField(
+                                  label: 'Number of Winners',
+                                  controller: _winnerCountCtrl,
+                                  keyboardType: TextInputType.number),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ] else if (_eventType == 'tournament') ...[
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFFE74C3C).withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: const Color(0xFFE74C3C)
+                                    .withValues(alpha: 0.3)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('⚔️ Martial Tournament Settings',
+                                  style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFFFF6B6B))),
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<String>(
+                                initialValue: _tournamentFormat,
+                                decoration: const InputDecoration(
+                                    labelText: 'Tournament Format (PvP)'),
+                                dropdownColor: AppColors.darkCard,
+                                items: const [
+                                  DropdownMenuItem(
+                                      value: '1v1',
+                                      child: Text('1v1 (Single Duel)')),
+                                  DropdownMenuItem(
+                                      value: '1v1v1',
+                                      child:
+                                          Text('1v1v1 (3-way Free-For-All)')),
+                                  DropdownMenuItem(
+                                      value: '3v3',
+                                      child: Text('3v3 (Squad Match)')),
+                                ],
+                                onChanged: (val) {
+                                  if (val != null)
+                                    setState(() => _tournamentFormat = val);
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<int>(
+                                initialValue: _maxLives,
+                                decoration: const InputDecoration(
+                                    labelText: 'Lives & Elimination Mode'),
+                                dropdownColor: AppColors.darkCard,
+                                items: const [
+                                  DropdownMenuItem(
+                                      value: 1,
+                                      child: Text(
+                                          '1 Life (Single Elimination — Knockout on 1st Loss)')),
+                                  DropdownMenuItem(
+                                      value: 2,
+                                      child:
+                                          Text('2 Lives (Double Elimination)')),
+                                  DropdownMenuItem(
+                                      value: 3,
+                                      child:
+                                          Text('3 Lives (Triple Elimination)')),
+                                ],
+                                onChanged: (val) {
+                                  if (val != null)
+                                    setState(() => _maxLives = val);
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              AppTextField(
+                                  label: 'Championship Reward',
+                                  hint: 'e.g. 3k echo bead + Champion Title',
+                                  controller: _rewardCtrl),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF161A22),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.darkBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('📅 Schedule & Timing',
+                                style: TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    icon: const Icon(Icons.calendar_today,
+                                        size: 16),
+                                    label: Text(
+                                        '${_startDate.year}-${_startDate.month.toString().padLeft(2, '0')}-${_startDate.day.toString().padLeft(2, '0')}'),
+                                    onPressed: () => _pickDate(true),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    icon:
+                                        const Icon(Icons.access_time, size: 16),
+                                    label: Text(
+                                        '${_startTime.hour.toString().padLeft(2, '0')}:${_startTime.minute.toString().padLeft(2, '0')}'),
+                                    onPressed: () => _pickTime(true),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('Recurrence:',
+                                    style: TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.textSecondaryDark)),
+                                DropdownButton<String>(
+                                  value: _recurrenceType,
+                                  dropdownColor: AppColors.darkCard,
+                                  items: const [
+                                    DropdownMenuItem(
+                                        value: 'none',
+                                        child: Text('One-time Event')),
+                                    DropdownMenuItem(
+                                        value: 'daily',
+                                        child: Text('Daily Recurrence')),
+                                    DropdownMenuItem(
+                                        value: 'weekly',
+                                        child: Text('Weekly Recurrence')),
+                                    DropdownMenuItem(
+                                        value: 'biweekly',
+                                        child: Text('Bi-Weekly Recurrence')),
+                                  ],
+                                  onChanged: (val) {
+                                    if (val != null)
+                                      setState(() => _recurrenceType = val);
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AppTextField(
+                              label: 'Max Participants (0 = ∞)',
+                              controller: _capacityCtrl,
+                              keyboardType: TextInputType.number,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: AppTextField(
+                              label: 'Banner Image URL',
+                              hint: 'https://...',
+                              controller: _bannerCtrl,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+
+                      if (_guildChannels.isNotEmpty) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: _selectedChannelId,
+                          decoration: const InputDecoration(
+                              labelText: 'Discord Announcement Channel'),
+                          dropdownColor: AppColors.darkCard,
+                          items: [
+                            const DropdownMenuItem(
+                                value: null,
+                                child: Text('(Default or No Discord Sync)')),
+                            ..._guildChannels.map((c) => DropdownMenuItem(
+                                  value: c['id']?.toString(),
+                                  child: Text('#${c['name']}'),
+                                )),
+                          ],
+                          onChanged: (val) =>
+                              setState(() => _selectedChannelId = val),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+
+                      if (_guildRoles.isNotEmpty) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: _selectedAutoRoleId,
+                          decoration: const InputDecoration(
+                              labelText: 'Discord Auto-Role on Registration'),
+                          dropdownColor: AppColors.darkCard,
+                          items: [
+                            const DropdownMenuItem(
+                                value: null, child: Text('(None)')),
+                            ..._guildRoles.map((r) => DropdownMenuItem(
+                                  value: r['id']?.toString(),
+                                  child: Text('@${r['name']}'),
+                                )),
+                          ],
+                          onChanged: (val) =>
+                              setState(() => _selectedAutoRoleId = val),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+
+
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Allow Waitlist when Full',
+                            style: TextStyle(fontSize: 13)),
+                        value: _allowWaitlist,
+                        onChanged: (v) =>
+                            setState(() => _allowWaitlist = v ?? true),
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Require Host Approval for Signups',
+                            style: TextStyle(fontSize: 13)),
+                        value: _requireApproval,
+                        onChanged: (v) =>
+                            setState(() => _requireApproval = v ?? false),
+                      ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Ping @everyone on Discord',
+                            style: TextStyle(fontSize: 13)),
+                        value: _pingEveryone,
+                        onChanged: (v) =>
+                            setState(() => _pingEveryone = v ?? false),
+                      ),
+                      const SizedBox(height: 16),
+
+
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('👥 Role Slots & Squad Composition',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 14)),
+                          TextButton.icon(
+                            icon: const Icon(Icons.add,
+                                size: 16, color: AppColors.gold),
+                            label: const Text('Add Role Slot',
+                                style: TextStyle(
+                                    color: AppColors.gold, fontSize: 12)),
+                            onPressed: _addRoleSlot,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+
+                      if (_eventRoles.isEmpty)
+                        const Text(
+                            'No specific roles configured (open registration).',
+                            style: TextStyle(
+                                fontSize: 12, color: AppColors.textMutedDark))
+                      else
+                        Column(
+                          children: _eventRoles.asMap().entries.map((entry) {
+                            final int idx = entry.key;
+                            final Map<String, dynamic> r = entry.value;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF161A22),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppColors.darkBorder),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(r['emoji']?.toString() ?? '🛡️',
+                                      style: const TextStyle(fontSize: 18)),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      '${r['name']} • Max ${r['max_slots']} slots',
+                                      style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline,
+                                        size: 18, color: AppColors.crimson),
+                                    onPressed: () {
+                                      setState(() => _eventRoles.removeAt(idx));
+                                    },
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: _isSaving ? null : () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                  const SizedBox(width: 12),
+                  AppButton(
+                    label: _isSaving
+                        ? 'Saving...'
+                        : (isEdit ? 'Update Event' : 'Create & Publish'),
+                    icon: isEdit ? Icons.save : Icons.send,
+                    isLoading: _isSaving,
+                    variant: AppButtonVariant.primary,
+                    onPressed: _isSaving ? null : _submit,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

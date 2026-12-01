@@ -1,0 +1,135 @@
+import { $, el, fmt, badge, api } from '../core.js';
+import { delegate } from '../js/delegated.js';
+
+const AVATAR_FALLBACK = 'https://cdn.discordapp.com/embed/avatars/0.png';
+
+delegate('error', {
+  'player.search.avatar-fallback': (element) => { element.src = AVATAR_FALLBACK; },
+});
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+let _searchTimer = null;
+let _lastQuery = null;
+
+async function fetchAndRender(query) {
+  const grid = $('ps-results');
+  const countEl = $('ps-count');
+  if (!grid) return;
+
+  const q = query.trim();
+  if (q === _lastQuery) return;
+  _lastQuery = q;
+
+  grid.innerHTML = '<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Searching…</div></div>';
+
+  const data = await api(`/api/player-search?q=${encodeURIComponent(q)}`);
+  if (!data) {
+    grid.innerHTML = '<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Search failed — try again</div></div>';
+    return;
+  }
+
+  const { results = [], total = 0, shown = 0 } = data;
+  if (countEl) {
+    countEl.textContent = q
+      ? `${total} match${total === 1 ? '' : 'es'}${shown < total ? ` · showing top ${shown}` : ''}`
+      : `${total} registered member${total === 1 ? '' : 's'}`;
+  }
+
+  if (!results.length) {
+    grid.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🕵️</div>
+        <div class="empty-title">No players found</div>
+        <p class="text-secondary" style="font-size:.85rem">No member matches “${esc(q)}”. Try fewer letters — typos are forgiven up to a point.</p>
+      </div>`;
+    return;
+  }
+
+  grid.innerHTML = results.map(r => {
+    const avatar = r.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png';
+    const statusBadges = [
+      r.onVacation ? badge('🏝️ Vacation', 'cyan') : '',
+      r.onLeave ? badge('🌙 Leave', 'purple') : ''
+    ].filter(Boolean).join(' ');
+    return `
+      <div class="ps-card">
+        <div class="ps-card-top">
+          <img class="ps-avatar" src="${esc(avatar)}" alt="" loading="lazy"
+               data-error="player.search.avatar-fallback" />
+          <div class="ps-id-block">
+            <div class="ps-ign">${esc(r.game_username || '—')}</div>
+            <div class="ps-discord">@${esc(r.username)}</div>
+          </div>
+        </div>
+        <div class="ps-meta">
+          ${r.sect ? `<span class="ps-chip">⛩️ ${esc(r.sect)}</span>` : ''}
+          ${r.game_uid ? `<span class="ps-chip mono">UID ${esc(r.game_uid)}</span>` : ''}
+          ${statusBadges}
+        </div>
+        <div class="ps-uid mono" title="Member">${esc(r.game_username ? `${r.game_username} (@${r.username})` : `@${r.username}`)}</div>
+      </div>`;
+  }).join('');
+}
+
+function ensurePsStyles() {
+  if (document.getElementById('ps-styles')) return;
+  const s = document.createElement('style');
+  s.id = 'ps-styles';
+  s.textContent = `
+      .ps-searchbar { display:flex; gap:.6rem; align-items:center; }
+      .ps-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap:.9rem; }
+      .ps-card { background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-lg); padding:1rem; transition: transform .15s, border-color .15s, box-shadow .15s; }
+      .ps-card:hover { transform:translateY(-2px); border-color:var(--border-light); box-shadow:0 8px 24px rgba(0,0,0,.35); }
+      .ps-card-top { display:flex; align-items:center; gap:.75rem; margin-bottom:.7rem; }
+      .ps-avatar { width:48px; height:48px; border-radius:50%; object-fit:cover; border:2px solid var(--border-light); background:var(--bg-raised); flex-shrink:0; }
+      .ps-id-block { min-width:0; }
+      .ps-ign { font-family:'Outfit',sans-serif; font-size:1.05rem; font-weight:800; color:var(--text-primary); line-height:1.2; word-break:break-word; }
+      .ps-discord { font-size:.78rem; color:var(--text-muted); margin-top:.15rem; word-break:break-all; }
+      .ps-meta { display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.5rem; }
+      .ps-chip { display:inline-flex; align-items:center; gap:.25rem; font-size:.7rem; font-weight:600; padding:.18rem .55rem; border-radius:20px; background:var(--accent-glow); border:1px solid var(--border-light); color:var(--text-secondary); }
+      .ps-uid { font-size:.65rem; color:var(--text-muted); opacity:.7; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }`;
+  document.head.appendChild(s);
+}
+
+async function renderPlayerSearch() {
+  ensurePsStyles();
+
+  $('page-content').innerHTML = `
+    <div class="page-header mb-2">
+      <div>
+        <div class="page-header-title">\uD83D\uDD0D Player Search</div>
+        <p class="page-header-sub">Find any member by In-Game Name or Discord username — case doesn't matter and small typos are forgiven.</p>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="ps-searchbar">
+        <input type="text" id="ps-input" class="input" placeholder="Type an IGN or Discord username… (leave empty to browse everyone)" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="text-secondary" id="ps-count" style="font-size:.78rem;margin-top:.5rem"></div>
+    </div>
+
+    <div class="ps-grid" id="ps-results"></div>
+  `;
+
+  const input = $('ps-input');
+  input.addEventListener('input', () => {
+    clearTimeout(_searchTimer);
+    _searchTimer = setTimeout(() => fetchAndRender(input.value), 250);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { clearTimeout(_searchTimer); fetchAndRender(input.value); }
+  });
+
+
+  _lastQuery = null;
+  await fetchAndRender('');
+
+  try { input.focus(); } catch {}
+}
+
+export { renderPlayerSearch };

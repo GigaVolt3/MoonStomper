@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MoonStomper Chat",
+  "version": "0.1.0",
+  "identifier": "com.moonstomper.chat",
+  "build": {
+    "frontendDist": "../shared",
+    "devUrl": "http://localhost:9303",
+    "beforeDevCommand": "",
+    "beforeBuildCommand": ""
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "MoonStomper Chat (Beta)",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' https://moonstomper.onrender.com https://moonstomper2.onrender.com https://moonstomper3.onrender.com https://moonstomper4.onrender.com https://moonstomper5.onrender.com https://moonstomper6.onrender.com; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' blob: https:; connect-src 'self' https: wss:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": ["icons/icon.ico"],
+    "resources": []
+  }
+}
