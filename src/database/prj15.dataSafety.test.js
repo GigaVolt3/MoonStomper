@@ -47,6 +47,7 @@ const {
   LOCAL_STORE_DIR
 } = await import('./githubDbSync.js');
 const { BETA_TABLE, getBetaDb } = await import('./betaChatDb.js');
+const { isDbLocked } = await import('../utils/dbLock.js');
 const { createLocalDbGzipBuffer, applyDbGzipBuffer } = await import('./p2pSync.js');
 
 function makeTableFile(rows, name = 'rows.json') {
@@ -276,6 +277,7 @@ describe('PRJ-36 — app_link_codes is schema-only in the GitHub export', () => 
     expect(res.guardedTables).toBeUndefined();
     expect(res.tablesCount).toBe(1);
     expect(res.rowsCount).toBe(1);
+    expect(isDbLocked()).toBe(false);
     expect(gitState.staged.has('tables/app_link_codes.json')).toBe(false);
     expect(gitState.staged.has('tables/profiles.json')).toBe(true);
     expect(fs.readFileSync(remote, 'utf8')).toBe(before);
@@ -294,6 +296,7 @@ describe('PRJ-46 — export writers do not rewrite the remote tip', () => {
     db.close();
 
     expect(res.success).toBe(true);
+    expect(isDbLocked()).toBe(false);
     expect(gitState.commits).toBe(1);
     expect(gitState.rawCalls.some(args => [].concat(args).includes('--amend'))).toBe(false);
     const lastPush = gitState.pushArgs[gitState.pushArgs.length - 1] || [];

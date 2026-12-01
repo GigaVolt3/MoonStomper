@@ -5,7 +5,7 @@ import fs from 'fs';
 import { randomBytes } from 'crypto';
 import { encryptApiKey, decryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
 import { logSecurityAlert } from '../utils/clientInstance.js';
-import { getDbMode, getMonthlyWriteCount, registerMemoryDb, registerSyncDbs, recordMemorySync } from './turso.js';
+import { getMonthlyWriteCount, registerMemoryDb, registerSyncDbs, recordMemorySync } from './turso.js';
 import dotenv from 'dotenv';
 import { initializeGuideSchemas } from './guideSchemas.js';
 import resourceManager from '../utils/resourceManager.js';
@@ -279,18 +279,7 @@ let dbOptions = { timeout: 5000 };
 
 
 
-if (process.env.IS_WEB === 'true' && process.env.MOONSTOMPER_STANDALONE_TURSO === 'true') {
-  console.log('[SQLite] Web process in Standalone Turso Mode — opening plain local memory.db (no replica, no sync).');
-} else if (getDbMode() === 'turso' && process.env.TURSO_MEMORY_DATABASE_URL && process.env.TURSO_MEMORY_AUTH_TOKEN) {
-  console.log('[Turso] Initializing memory database with Embedded Replica.');
-  dbOptions = {
-    syncUrl: process.env.TURSO_MEMORY_DATABASE_URL.replace(/^libsql:\/\//, 'https://').replace(/^wss:\/\//, 'https://'),
-    authToken: process.env.TURSO_MEMORY_AUTH_TOKEN,
-    timeout: 5000
-  };
-} else {
-  console.log('[SQLite] Initializing local-only memory database (or disabled sync).');
-}
+console.log('[SQLite] Initializing local-only memory database.');
 
 let rawDb;
 let tursoSyncInterval = null;

@@ -71,16 +71,7 @@ fs.writeFileSync(SPAWN_LEDGER_FILE + '.tmp', JSON.stringify([...spawnLedger]), '
 
 
 
-let httpEventsDbPromise = null;
-function getHttpEventsDb() {
-  if (!httpEventsDbPromise) httpEventsDbPromise = import('../database/eventsDbHttp.js');
-  return httpEventsDbPromise;
-}
 async function tdb(fnName, ...args) {
-  if (process.env.MOONSTOMPER_STANDALONE_TURSO === 'true') {
-    const mod = await getHttpEventsDb();
-    return mod[fnName](...args);
-  }
   return eventsDb[fnName](...args);
 }
 
