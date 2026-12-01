@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import fs from 'fs';
 import path from 'path';
+import { beginShutdown, armHardExit } from './utils/shutdown.js';
 
 const SERVER_SRC = fs.readFileSync(
   path.resolve(__dirname, 'dashboard/server.js'), 'utf8'
@@ -10,32 +11,66 @@ const INDEX_SRC = fs.readFileSync(
 );
 
 
-function extractDashboardShutdown() {
-  const start = SERVER_SRC.indexOf('const gracefulShutdown = (signal) => {');
-  expect(start, 'gracefulShutdown must exist').toBeGreaterThan(-1);
-  const end = SERVER_SRC.indexOf('\n  };', start);
-  expect(end).toBeGreaterThan(start);
-  return SERVER_SRC.slice(start, end + 5);
-}
-
-describe('shutdown ownership contract (static analysis on real sources)', () => {
-  it('the dashboard handler defers when another handler owns the shutdown', () => {
-    const body = extractDashboardShutdown();
-    expect(body).toMatch(/if \(globalThis\.__shutdownInProgress\) return;/);
-
-    expect(body).toMatch(/globalThis\.__shutdownInProgress = true;/);
-
-    expect(body.indexOf('__shutdownInProgress) return'))
-      .toBeLessThan(body.indexOf('__shutdownInProgress = true'));
+describe('shutdown decision helpers', () => {
+  it('claims the shutdown flag exactly once', () => {
+    const state = {};
+    expect(beginShutdown(state)).toBe(true);
+    expect(state.__shutdownInProgress).toBe(true);
+    expect(beginShutdown(state)).toBe(false);
   });
 
-  it('the dashboard hard-exit timer is clearable (not a bare setTimeout)', () => {
-    const body = extractDashboardShutdown();
-    expect(body).toMatch(/const hardExit = setTimeout\(/);
-    expect(body).toMatch(/clearTimeout\(hardExit\)/);
-    expect(body).not.toMatch(/setTimeout\(\(\) => process\.exit\(0\), 5000\)\.unref/);
+  it('keeps independent gates (no shared module state)', () => {
+    const a = {};
+    const b = {};
+    expect(beginShutdown(a)).toBe(true);
+    expect(beginShutdown(b)).toBe(true);
+    expect(a.__shutdownInProgress).toBe(true);
+    expect(b.__shutdownInProgress).toBe(true);
   });
 
+  it('defaults to globalThis and defers a second handler', () => {
+    const previous = globalThis.__shutdownInProgress;
+    delete globalThis.__shutdownInProgress;
+    try {
+      expect(beginShutdown()).toBe(true);
+      expect(globalThis.__shutdownInProgress).toBe(true);
+      expect(beginShutdown()).toBe(false);
+    } finally {
+      if (previous === undefined) delete globalThis.__shutdownInProgress;
+      else globalThis.__shutdownInProgress = previous;
+    }
+  });
+
+  it('arms a 5 s hard-exit timer and returns a cancel function', () => {
+    const timer = { unref: vi.fn() };
+    const scheduled = [];
+    const cleared = [];
+    const cancel = armHardExit({
+      setTimeoutFn: (fn, ms) => { scheduled.push({ fn, ms }); return timer; },
+      clearTimeoutFn: (t) => cleared.push(t)
+    });
+
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0].ms).toBe(5000);
+    expect(timer.unref).toHaveBeenCalledTimes(1);
+    cancel();
+    expect(cleared).toEqual([timer]);
+  });
+
+  it('exits 0 when the hard-exit timer fires', () => {
+    let fire;
+    let exited = null;
+    armHardExit({
+      setTimeoutFn: (fn) => { fire = fn; return { unref: () => {} }; },
+      clearTimeoutFn: () => {},
+      exit: (code) => { exited = code; }
+    });
+    fire();
+    expect(exited).toBe(0);
+  });
+});
+
+describe('shutdown ownership contract (static checks for index.js paths)', () => {
   it('index.js sets the shared shutdown flag so the dashboard can defer', () => {
     expect(INDEX_SRC).toMatch(/globalThis\.__shutdownInProgress = true;/);
   });

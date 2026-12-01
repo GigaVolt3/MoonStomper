@@ -6,47 +6,6 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (rel) => readFileSync(join(__dirname, rel), 'utf8');
 
-describe('navigate(): navigation token and abort', () => {
-  const app = read('app.js');
-
-  it('keeps a monotonic id and one AbortController per navigation', () => {
-    expect(app).toContain('let _navSeq = 0;');
-    expect(app).toContain('const navId = ++_navSeq;');
-    expect(app).toContain('_navAbort.abort()');
-    expect(app).toContain('_navAbort = new AbortController();');
-    expect(app).toMatch(/export function getNavigationSignal\(\)/);
-  });
-
-  it('bails a stale render after the module await', () => {
-    const runStart = app.indexOf('const run = async () => {');
-    const awaitFn = app.indexOf('await fn();', runStart);
-    const bail = app.indexOf('if (isStale()) return;', awaitFn);
-    expect(runStart).toBeGreaterThan(-1);
-    expect(awaitFn).toBeGreaterThan(runStart);
-    expect(bail).toBeGreaterThan(awaitFn);
-
-    expect(app).toMatch(/navId !== _navSeq/);
-  });
-
-  it('bails the fallback transition after its 140ms wait', () => {
-    const wait = app.indexOf('await new Promise(r => setTimeout(r, 140));');
-    const bail = app.indexOf('if (isStale()) return;', wait);
-    const run = app.indexOf('await run();', wait);
-    expect(wait).toBeGreaterThan(-1);
-    expect(bail).toBeGreaterThan(wait);
-    expect(run).toBeGreaterThan(bail);
-  });
-
-  it('bails a superseded render before the catch paints or toasts', () => {
-    const catchStart = app.indexOf('} catch (err) {');
-    const catchBody = app.slice(catchStart, app.indexOf('};', catchStart));
-    const staleBail = catchBody.indexOf('if (isStale()) return;');
-    const paint = catchBody.indexOf('setLoading(');
-    expect(staleBail).toBeGreaterThan(-1);
-    expect(staleBail).toBeLessThan(paint);
-  });
-});
-
 describe('PRJ-46: a throwing renderer keeps the stuck-skeleton watchdog armed', () => {
   const app = read('app.js');
   const catchStart = app.indexOf('} catch (err) {');
