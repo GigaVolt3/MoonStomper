@@ -1,5 +1,5 @@
 import { isKeyRateLimited, isModelNearLimit, TEXT_MODEL_CHAIN, PRIMARY_MODEL, MODEL_LIMITS, fetchWithTimeout, readJsonWithDeadline, readTextWithDeadline, selectBestKey, GROQ_URL, markKeyFailure, markKeyRateLimited, classifyGroqError } from './modelRouter.js';
-import { getDailyModelUsage, disableKeyAutomatically } from '../database/memoryDb.js';
+import { getDailyModelUsage, disableKeyAutomatically, incrementDailyModelUsage } from '../database/memoryDb.js';
 
 export function classifyComplexity(userPrompt) {
   const prompt = userPrompt.trim().toLowerCase();
@@ -245,6 +245,7 @@ Respond with a JSON object in this format (no explanation or extra text):
 
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await readJsonWithDeadline(response);
+    try { incrementDailyModelUsage('openai/gpt-oss-20b'); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for openai/gpt-oss-20b:`, usageErr.message); }
     const parsed = JSON.parse(data.choices?.[0]?.message?.content?.trim() || '{}');
 
     return {
@@ -356,6 +357,7 @@ Decision:`;
       }
 
       const data = await readJsonWithDeadline(response);
+      try { incrementDailyModelUsage('openai/gpt-oss-20b'); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for openai/gpt-oss-20b:`, usageErr.message); }
       const rawResult = data.choices?.[0]?.message?.content?.trim() || '';
       const verdict = parseJudgeVerdict(rawResult);
 
