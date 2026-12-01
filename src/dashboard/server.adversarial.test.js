@@ -111,7 +111,6 @@ vi.mock('../utils/uploadUtils.js', () => ({
     constructor(message, status = 400) { super(message); this.status = status; }
   }
 }));
-vi.mock('../database/mediaCache.js', () => ({}));
 
 const JWT_SECRET = 'adversarial-test-secret-0123456789abcdef';
 let baseUrl;

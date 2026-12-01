@@ -13,6 +13,7 @@ const CRITICAL = [
   'pending_conversations',
   'system_stats',
   'tournament_round_claims',
+  'media_chunks',
 ];
 
 describe('memoryDb schema self-heal', () => {
@@ -22,5 +23,9 @@ describe('memoryDb schema self-heal', () => {
       const row = db.prepare('SELECT name FROM sqlite_master WHERE type=? AND name=?').get('table', t);
       expect(row?.name, `critical table ${t} must exist after schema init`).toBe(t);
     }
+
+    const cols = db.prepare('PRAGMA table_info(media_chunks)').all();
+    expect(cols.map(c => c.name)).toEqual(['media_id', 'chunk_index', 'chunk_data']);
+    expect(cols.find(c => c.name === 'chunk_data')?.type).toBe('TEXT');
   });
 });
