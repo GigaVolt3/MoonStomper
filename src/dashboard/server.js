@@ -46,8 +46,7 @@ import { eventBus, Events } from '../services/eventBus.js';
 
 
 import { db as memoryDb, triggerAsyncTursoSync } from '../database/memoryDb.js';
-import { writeMediaChunks, readMediaChunks, deleteMediaChunks } from '../database/mediaDb.js';
-import { getDbMode, setDbMode, syncDatabases, isStandaloneTursoMode, getMemoryClient, invalidateTursoCache, memoryGet, memoryAll, memoryRun, memoryBatch, getSyncStatus, getFullTursoUpdateStatus } from '../database/turso.js';
+import { getDbMode, syncDatabases, invalidateTursoCache, memoryGet, memoryAll, memoryRun, memoryBatch, getSyncStatus } from '../database/turso.js';
 import { getGithubDbSyncStatus, saveAllGithubTables, restoreFromGithubStructured, markTableDirty } from '../database/githubDbSync.js';
 import { getRenderServiceHealth } from '../utils/renderApi.js';
 import { fetchClusterTelemetry } from '../utils/clusterStatusTelemetry.js';
@@ -60,10 +59,10 @@ import { getClientInstance } from '../utils/clientInstance.js';
 
 
 function loadEventsDb() {
-  return isStandaloneTursoMode() ? import('../database/eventsDbHttp.js') : import('../database/eventsDb.js');
+  return import('../database/eventsDb.js');
 }
 function loadEventRolesDb() {
-  return isStandaloneTursoMode() ? import('../database/eventRolesDbHttp.js') : import('../database/eventRolesDb.js');
+  return import('../database/eventRolesDb.js');
 }
 
 
@@ -1678,18 +1677,7 @@ a:hover{background:#2ea043}
   app.get('/api/user/profile', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
-      let row;
-      if (isStandaloneTursoMode()) {
-        const mClient = getMemoryClient();
-        if (!mClient) return res.status(500).json({ error: 'Turso client not available.' });
-        const resProfile = await mClient.execute({
-          sql: 'SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?',
-          args: [userId]
-        });
-        row = resProfile.rows[0];
-      } else {
-        row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
-      }
+      const row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
       if (!row) return res.json({ exists: false, profile: null });
       try {
         const parsedProfile = JSON.parse(row.profile_data);
@@ -2924,8 +2912,8 @@ a:hover{background:#2ea043}
         lastHeartbeatTime: getLastHeartbeatTime(),
         dbMode: getDbMode ? getDbMode() : 'sqlite',
         githubDb: getGithubDbSyncStatus ? getGithubDbSyncStatus() : null,
-        standaloneTursoMode: isStandaloneTursoMode ? isStandaloneTursoMode() : false,
-        fullSync: getFullTursoUpdateStatus ? getFullTursoUpdateStatus() : { running: false },
+        standaloneTursoMode: false,
+        fullSync: { running: false },
         renderHealth: await getRenderServiceHealth().catch(() => null),
         clusterTelemetry: await fetchClusterTelemetry().catch(() => null),
         maintenanceMode,
@@ -3040,24 +3028,6 @@ a:hover{background:#2ea043}
 
 
   app.get('/api/database/stats', requireOwner, async (req, res) => {
-    if (isStandaloneTursoMode()) {
-      try {
-        const mClient = getMemoryClient();
-        if (!mClient) {
-          return res.status(500).json({ error: 'Turso client not available.' });
-        }
-        const memoryTablesResult = await mClient.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
-        const memoryTables = memoryTablesResult.rows.map(row => row.name);
-        return res.json({
-          dbType: 'Turso Cloud',
-          connection: 'connected',
-          memory: { size: 0, sizeLabel: 'Turso Cloud', tables: memoryTables }
-        });
-      } catch (err) {
-        console.error("Failed to fetch Turso stats:", err.message);
-        return res.status(500).json({ error: 'Operation failed' });
-      }
-    }
     let memorySize = 0;
     try {
       const isWeb = process.env.IS_WEB === 'true';
@@ -3071,62 +3041,6 @@ a:hover{background:#2ea043}
   app.get('/api/database/tables/:dbType/:tableName', requireOwner, async (req, res) => {
     const { dbType, tableName } = req.params;
     if (dbType !== 'memory') return res.status(400).json({ error: 'Invalid database' });
-
-    if (isStandaloneTursoMode()) {
-      try {
-        const client = getMemoryClient();
-        if (!client) return res.status(500).json({ error: 'Turso client not available.' });
-
-        const tablesResult = await client.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
-        const tables = tablesResult.rows.map(row => row.name);
-        if (!tables.includes(tableName)) {
-          return res.status(400).json({ error: 'Invalid table name' });
-        }
-
-        const colRes = await client.execute(`SELECT * FROM ${tableName} LIMIT 0`);
-        const columns = colRes.columns;
-
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.max(1, Math.min(100, parseInt(req.query.limit) || 10));
-        const offset = (page - 1) * limit;
-        const search = req.query.search || '';
-        const sortBy = req.query.sortBy || '';
-        const sortOrder = req.query.sortOrder === 'desc' ? 'DESC' : 'ASC';
-
-        let query = `SELECT * FROM ${tableName}`;
-        let countQuery = `SELECT COUNT(*) as cnt FROM ${tableName}`;
-        const params = [];
-
-        if (search && columns.length > 0) {
-          const likeClauses = columns.map(col => `${col} LIKE ?`).join(' OR ');
-          query += ` WHERE ${likeClauses}`;
-          countQuery += ` WHERE ${likeClauses}`;
-          for (let i = 0; i < columns.length; i++) params.push(`%${search}%`);
-        }
-
-        if (sortBy && columns.includes(sortBy)) {
-          query += ` ORDER BY ${sortBy} ${sortOrder}`;
-        }
-
-        query += ` LIMIT ${limit} OFFSET ${offset}`;
-
-        const rowsRes = await client.execute({ sql: query, args: params });
-        const countRes = await client.execute({ sql: countQuery, args: params });
-
-        const rows = rowsRes.rows;
-        const totalRows = countRes.rows[0]?.cnt || 0;
-
-        return res.json({
-          columns,
-          rows,
-          totalRows,
-          page,
-          totalPages: Math.ceil(totalRows / limit)
-        });
-      } catch (e) {
-        return res.status(500).json({ error: 'Operation failed' });
-      }
-    }
 
     const activeDb = memoryDb;
     try {
@@ -3162,44 +3076,6 @@ a:hover{background:#2ea043}
     const { dbType, tableName } = req.params;
     const format = req.query.format === 'csv' ? 'csv' : 'json';
     if (dbType !== 'memory') return res.status(400).send('Invalid db type');
-
-    if (isStandaloneTursoMode()) {
-      try {
-        const client = getMemoryClient();
-        if (!client) return res.status(500).send('Turso client not available.');
-
-        const tablesResult = await client.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
-        const tables = tablesResult.rows.map(row => row.name);
-        if (!tables.includes(tableName)) {
-          return res.status(400).send('Invalid table name');
-        }
-
-        const rowsRes = await client.execute(`SELECT * FROM ${tableName}`);
-        const rows = rowsRes.rows;
-
-        if (format === 'json') {
-          res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.json`);
-          res.setHeader('Content-type', 'application/json');
-          return res.send(JSON.stringify(rows, null, 2));
-        }
-
-        const columns = rowsRes.columns;
-        let csv = columns.join(',') + '\n';
-        for (const row of rows) {
-          csv += columns.map(col => {
-            const val = row[col];
-            if (val === null || val === undefined) return '';
-            const strVal = typeof val === 'object' ? JSON.stringify(val) : String(val);
-            return `"${strVal.replace(/"/g, '""')}"`;
-          }).join(',') + '\n';
-        }
-        res.setHeader('Content-disposition', `attachment; filename=${tableName}_export_${Date.now()}.csv`);
-        res.setHeader('Content-type', 'text/csv');
-        return res.send(csv);
-      } catch (err) {
-        return res.status(500).send('Export failed');
-      }
-    }
 
     const activeDb = memoryDb;
     try {
@@ -5286,11 +5162,6 @@ a:hover{background:#2ea043}
 
         (async () => {
           try {
-            if (isStandaloneTursoMode()) {
-              const mClient = getMemoryClient();
-              const r = await mClient.execute({ sql: 'SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', args: [userId] });
-              return r.rows[0] ? { exists: true, profile: JSON.parse(r.rows[0].profile_data), username: r.rows[0].username } : { exists: false };
-            }
             const row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
             return row ? { exists: true, profile: JSON.parse(row.profile_data), username: row.username } : { exists: false };
           } catch(e) { return { exists: false }; }

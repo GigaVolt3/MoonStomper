@@ -44,20 +44,8 @@ export function getDbMode() {
   return 'sqlite';
 }
 
-export function setDbMode() {
-  return 'sqlite';
-}
-
 export function getMonthlyWriteCount() {
   return 0;
-}
-
-export function getMemoryClient() {
-  return null;
-}
-
-export function getGameClient() {
-  return null;
 }
 
 export async function tursoCachedQuery(dbType, sql, args = [], cacheKey = null, ttl = 0) {
@@ -132,10 +120,6 @@ export async function syncDatabases() {
   }
 }
 
-export function isStandaloneTursoMode() {
-  return false;
-}
-
 
 
 export async function memoryGet(sql, args = [], opts = {}) {
@@ -196,6 +180,4 @@ export async function memoryBatch(statements, opts = {}) {
   return { success: true };
 }
 
-export function getFullTursoUpdateStatus() {
-  return { running: false, progress: null, error: null };
-}
+

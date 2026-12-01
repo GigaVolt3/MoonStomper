@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import simpleGit from 'simple-git';
 import Database from 'libsql';
 import { BETA_TABLE, getBetaDb, syncBetaTable, pruneBetaTable } from './betaChatDb.js';
+import { acquireDbLock, releaseDbLock, waitForDb } from '../utils/dbLock.js';
 import { memCheckpoint } from '../utils/resourceManager.js';
 
 
@@ -1631,6 +1632,7 @@ export async function saveAllGithubTables(dbInstance = null) {
   if (!activeDb) return { success: false, reason: 'no_db' };
 
   isFullSyncing = true;
+  let lockHeld = false;
   const start = Date.now();
   console.log(`[GithubDbSync] 🚀 Starting structured database export to GitHub repo: ${config.repo}...`);
   try { memCheckpoint('github:export:start'); } catch {}
@@ -1651,6 +1653,10 @@ export async function saveAllGithubTables(dbInstance = null) {
   } catch {}
 
   try {
+    await waitForDb();
+    lockHeld = acquireDbLock();
+    if (!lockHeld) return { success: false, reason: 'db_locked' };
+
     let commitSha = null;
     let totalSyncedRows = 0;
     let tablesCount = 0;
@@ -1959,6 +1965,7 @@ export async function saveAllGithubTables(dbInstance = null) {
     try {
       if (fs.existsSync(lockFile)) fs.unlinkSync(lockFile);
     } catch {}
+    if (lockHeld) releaseDbLock();
     isFullSyncing = false;
   }
 }
@@ -2055,7 +2062,12 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
     return { success: false, reason: 'no_db' };
   }
 
+  let lockHeld = false;
   try {
+    await waitForDb();
+    lockHeld = acquireDbLock();
+    if (!lockHeld) return { success: false, reason: 'db_locked' };
+
     let schemaSql = null;
     let tableFilesMap = new Map();
 
@@ -2303,8 +2315,7 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
     console.error('[GithubDbSync] Structured database restore error:', err.message);
     return { success: false, error: err.message };
   } finally {
-
-
+    if (lockHeld) releaseDbLock();
     structuredRestoreInFlight = false;
   }
 }
