@@ -52,6 +52,30 @@ export const RASTER_IMAGE_MIME = /^image\/(png|jpe?g|gif|webp|avif|bmp|tiff|ico|
 export const RASTER_IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|tiff|ico|heic|heif)$/;
 
 
+export const MAX_IMAGE_PIXELS = 40 * 1024 * 1024;
+export const MAX_IMAGE_DIMENSION = 8192;
+export const MAX_ANIMATION_FRAMES = 256;
+
+const SHARP_INPUT_OPTIONS = Object.freeze({ limitInputPixels: MAX_IMAGE_PIXELS });
+
+
+export function imageLimitError(meta = {}) {
+  const width = Number(meta.width) || 0;
+  const height = Number(meta.height) || 0;
+  const frames = Math.max(1, Number(meta.pages) || 1);
+  if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
+    return `Image dimensions must not exceed ${MAX_IMAGE_DIMENSION}px per side.`;
+  }
+  if (width > 0 && height > 0 && width * height > MAX_IMAGE_PIXELS) {
+    return `Image must not exceed ${Math.round(MAX_IMAGE_PIXELS / (1024 * 1024))} megapixels.`;
+  }
+  if (frames > MAX_ANIMATION_FRAMES) {
+    return `Animated images must not exceed ${MAX_ANIMATION_FRAMES} frames.`;
+  }
+  return null;
+}
+
+
 
 
 
@@ -362,6 +386,11 @@ export async function resolveUploadedFile({
 
     let meta = null;
     if (requireImage || RASTER_IMAGE_MIME.test(sniffed) || RASTER_IMAGE_EXT.test(String(ext || ''))) {
+      // Header-only gate first: reject decompression bombs without asking sharp
+      // to allocate their pixels (magicProbe reads dimensions, not image data).
+      const quick = magicProbe(buffer);
+      const quickLimit = quick ? imageLimitError(quick) : null;
+      if (quickLimit) throw new UploadValidationError(quickLimit, 413);
       meta = await probeImage(buffer);
       if (!meta) throw new UploadValidationError('Uploaded file is not a valid image.');
 
@@ -422,8 +451,10 @@ export async function compressImage(buffer, { quality = 80, maxWidth = 2560, max
   }
 
   try {
-    const meta = await sharp(buffer).metadata();
+    const meta = await sharp(buffer, SHARP_INPUT_OPTIONS).metadata();
     if (!meta.format) return { buffer, mimeType: 'application/octet-stream', format: 'unknown' };
+    const limitError = imageLimitError(meta);
+    if (limitError) throw new UploadValidationError(limitError, 413);
 
     const format = String(meta.format).toLowerCase();
     const isAnim = format === 'png' ? isAnimatedPng(buffer) : Boolean(meta.pages && meta.pages > 1);
@@ -431,13 +462,13 @@ export async function compressImage(buffer, { quality = 80, maxWidth = 2560, max
 
     if (isAnim) {
       try {
-        const pipeline = sharp(buffer, { animated: true });
+        const pipeline = sharp(buffer, { animated: true, ...SHARP_INPUT_OPTIONS });
         if ((meta.width && meta.width > maxWidth) || (meta.height && meta.height > maxHeight)) {
           pipeline.resize({ width: maxWidth, height: maxHeight, fit: 'inside', withoutEnlargement: true });
         }
         const webpBuf = await pipeline.webp({ quality, effort: 4 }).toBuffer();
         if (webpBuf.length < buffer.length) {
-          const newMeta = await sharp(webpBuf, { animated: true }).metadata().catch(() => ({}));
+          const newMeta = await sharp(webpBuf, { animated: true, ...SHARP_INPUT_OPTIONS }).metadata().catch(() => ({}));
           return { buffer: webpBuf, mimeType: 'image/webp', format: 'webp', width: newMeta.width || meta.width, height: newMeta.height || meta.height };
         }
       } catch {
@@ -447,7 +478,7 @@ export async function compressImage(buffer, { quality = 80, maxWidth = 2560, max
     }
 
 
-    const pipeline = sharp(buffer);
+    const pipeline = sharp(buffer, SHARP_INPUT_OPTIONS);
     if ((meta.width && meta.width > maxWidth) || (meta.height && meta.height > maxHeight)) {
       pipeline.resize({ width: maxWidth, height: maxHeight, fit: 'inside', withoutEnlargement: true });
     }
@@ -455,7 +486,7 @@ export async function compressImage(buffer, { quality = 80, maxWidth = 2560, max
     const compressed = await pipeline.webp({ quality, effort: 4 }).toBuffer();
 
     if (compressed.length < buffer.length || format === 'bmp' || format === 'tiff') {
-      const newMeta = await sharp(compressed).metadata().catch(() => ({}));
+      const newMeta = await sharp(compressed, SHARP_INPUT_OPTIONS).metadata().catch(() => ({}));
       return {
         buffer: compressed,
         mimeType: 'image/webp',
@@ -472,7 +503,8 @@ export async function compressImage(buffer, { quality = 80, maxWidth = 2560, max
       width: meta.width,
       height: meta.height
     };
-  } catch {
+  } catch (e) {
+    if (e instanceof UploadValidationError) throw e;
     return { buffer, mimeType: 'application/octet-stream', format: 'unknown' };
   }
 }
@@ -501,6 +533,10 @@ export function sanitizeName(name, fallback = 'Untitled', maxLen = 60) {
 
 export async function probeImage(buffer) {
   if (!buffer || buffer.length < 16) return null;
+  // Header-only gate first: a decompression bomb is rejected on its dimensions
+  // before sharp is asked to allocate the pixels.
+  const quick = magicProbe(buffer);
+  if (quick && imageLimitError(quick)) return null;
   let sharp = null;
   try {
     sharp = (await import('sharp')).default;
@@ -508,8 +544,9 @@ export async function probeImage(buffer) {
   if (sharp) {
     try { tuneSharp(sharp); } catch {}
     try {
-      const meta = await sharp(buffer).metadata();
+      const meta = await sharp(buffer, SHARP_INPUT_OPTIONS).metadata();
       if (!meta.format || !meta.width || !meta.height) return null;
+      if (imageLimitError(meta)) return null;
       const format = String(meta.format).toLowerCase();
       return {
         format,
@@ -521,7 +558,9 @@ export async function probeImage(buffer) {
           ? isAnimatedPng(buffer)
           : Boolean(meta.pages && meta.pages > 1)
       };
-    } catch {  }
+    } catch (e) {
+      if (/pixel limit|Input image exceeds/i.test(String(e && e.message || ''))) return null;
+    }
   }
   return magicProbe(buffer);
 }
