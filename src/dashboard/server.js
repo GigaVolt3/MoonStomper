@@ -644,6 +644,9 @@ export function startDashboardServer(clientInstanceParam) {
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     keyGenerator: rateLimitKey,
+    // Session checks and logout run on every page load; limiting them logs out
+    // users with a valid JWT. Keep the limiter on credential-bearing endpoints.
+    skip: (req) => req.path === '/user' || req.path === '/logout',
     message: { error: 'Too many authentication attempts. Please try again later.' }
   });
   app.use('/auth/', authLimiter);

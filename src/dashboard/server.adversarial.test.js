@@ -1178,3 +1178,14 @@ describe('trusted client identity', () => {
     expect((res.headers.get('set-cookie') || '')).toContain('ms_guest=');
   }, 30000);
 });
+
+describe('auth limiter scope', () => {
+  it('does not rate-limit the /auth/user session check', async () => {
+    // The SPA calls this on every page load; the login limiter used to 429 a
+    // valid JWT after ~30 loads and the client dropped to the login screen.
+    for (let i = 0; i < 40; i++) {
+      const res = await fetch(`${baseUrl}/auth/user`);
+      expect(res.status, `attempt ${i + 1}`).toBe(200);
+    }
+  }, 30000);
+});
