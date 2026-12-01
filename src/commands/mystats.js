@@ -12,28 +12,19 @@ export async function execute(interaction) {
   const userId = interaction.user.id;
 
   try {
-    const totalRow = db.prepare(`
-      SELECT COUNT(*) as total, SUM(success) as success_count
-      FROM command_history WHERE user_id = ?
-    `).get(userId);
+    const { getCommandTotals, getTopCommands, getRecentCommands } = await import('../utils/commandMetrics.js');
+    const one = (sql, args = []) => db.prepare(sql).get(...args);
+    const many = (sql, args = []) => db.prepare(sql).all(...args);
 
-    const topCommands = db.prepare(`
-      SELECT command_name, COUNT(*) as count, AVG(execution_time) as avg_time
-      FROM command_history WHERE user_id = ?
-      GROUP BY command_name ORDER BY count DESC LIMIT 5
-    `).all(userId);
+    const totals = await getCommandTotals(one, { userId, window: 'all' });
+    const topCommands = await getTopCommands(many, { userId, window: 'all', limit: 5 });
+    const recentCommands = await getRecentCommands(many, { userId, window: 'all', limit: 10 });
 
-    const recentCommands = db.prepare(`
-      SELECT command_name, execution_time, success, timestamp
-      FROM command_history WHERE user_id = ?
-      ORDER BY timestamp DESC LIMIT 10
-    `).all(userId);
-
-    if (!totalRow || totalRow.total === 0) {
+    if (!totals || totals.total === 0) {
       return interaction.editReply({ content: '📊 No command history found yet. Use some commands first!' });
     }
 
-    const successRate = totalRow.total > 0 ? Math.round((totalRow.success_count / totalRow.total) * 100) : 0;
+    const successRate = totals.total > 0 ? Math.round((totals.successCount / totals.total) * 100) : 0;
     const favoriteCmd = topCommands.length > 0 ? topCommands[0].command_name : 'None';
 
     const embed = new EmbedBuilder()
@@ -41,7 +32,7 @@ export async function execute(interaction) {
       .setTitle(`📊 ${interaction.user.username}'s Activity Stats`)
       .setThumbnail(interaction.user.displayAvatarURL())
       .addFields(
-        { name: '📈 Total Commands', value: `${totalRow.total}`, inline: true },
+        { name: '📈 Total Commands', value: `${totals.total}`, inline: true },
         { name: '✅ Success Rate', value: `${successRate}%`, inline: true },
         { name: '⭐ Favorite Command', value: `/${favoriteCmd}`, inline: true }
       );
@@ -51,7 +42,7 @@ export async function execute(interaction) {
         name: '🏆 Top 5 Commands',
         value: topCommands.map((c, i) => {
           const medal = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'][i];
-          return `${medal} **/${c.command_name}** — ${c.count} uses (${Math.round(c.avg_time)}ms avg)`;
+          return `${medal} **/${c.command_name}** — ${c.count} uses (${Math.round(c.avgTime)}ms avg)`;
         }).join('\n')
       });
     }
