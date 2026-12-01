@@ -33,7 +33,7 @@ async function renderUserActivity() {
       <div class="stat-card purple">
         <div class="stat-label">Top 5 Commands</div>
         <div style="margin-top:.5rem">
-          ${topCommands.map(c => `
+          ${topCommands.length === 0 ? '<div class="text-muted" style="font-size:.78rem;">No commands yet</div>' : topCommands.map(c => `
             <div class="flex justify-between" style="font-size:.78rem;margin-bottom:.2rem">
               <span class="text-secondary">${escHtml(c.command_name)}</span>
               <strong>${c.count}</strong>

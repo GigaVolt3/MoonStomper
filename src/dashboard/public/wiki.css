@@ -1720,7 +1720,7 @@
 .wiki-empty-changes p { font-size: 0.85rem; }
 
 
-@media (max-width: 768px), (max-height: 500px) and (max-width: 950px) {
+@media (max-width: 1024px), (max-height: 500px) and (max-width: 950px) {
   .sidebar {
     transform: translateX(-100%);
     width: 260px;

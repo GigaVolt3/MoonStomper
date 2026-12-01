@@ -652,3 +652,31 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
     grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   }
 }
+
+/* The login canvas is always dark, so keep its text light even when the
+   rest of the app is in the light theme. Download cards keep their own
+   light-theme surface/token colours. */
+.login-screen {
+  color: #f8fafc;
+}
+.login-screen .hero-title,
+.login-screen .feature-text strong,
+.login-screen .card-title,
+.login-screen .dev-login-member {
+  color: #f8fafc;
+}
+.login-screen .feature-text span,
+.login-screen .card-subtitle,
+.login-screen .login-note,
+.login-screen .security-chip,
+.login-screen .hero-status-pill,
+.login-screen .auth-divider span,
+.login-screen .login-footer-meta p {
+  color: #cbd5e1;
+}
+.login-screen .dev-login-admin {
+  color: #a5b4fc;
+}
+.login-screen .dev-login-owner {
+  color: #fca5a5;
+}

@@ -40,6 +40,14 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     }
   }).catch(function () {});
+
+  fetch('/api/version').then(function (r) { return r.json(); }).then(function (v) {
+    if (!v || !v.version) return;
+    var hero = document.getElementById('hero-version');
+    if (hero) hero.textContent = 'v' + String(v.version).slice(0, 10);
+    var dev = document.getElementById('dev-mode-version');
+    if (dev) dev.textContent = 'v' + String(v.version).slice(0, 10);
+  }).catch(function () {});
 });
 
 document.addEventListener('click', function (e) {

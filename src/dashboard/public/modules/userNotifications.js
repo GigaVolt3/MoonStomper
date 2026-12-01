@@ -1,5 +1,6 @@
 import { State, $, el, fmt, ago, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, initIcons } from '../core.js';
 import { escHtml } from '../app.js';
+import { releaseNotesHtml } from '../js/render-safe.js';
 
 export async function renderUserNotifications() {
   setLoading();
@@ -230,7 +231,7 @@ export async function renderUserNotifications() {
           <div style="font-weight: 700; color: var(--color-gold); margin-bottom: 0.5rem; font-size: 1rem;">
             v${escHtml(manifest.history[0].version)} (Latest${manifest.history[0].date ? ' &middot; ' + escHtml(manifest.history[0].date) : ''})
           </div>
-          <div style="white-space: pre-wrap;" class="text-secondary">${escHtml(manifest.history[0].notes)}</div>
+          <div class="text-secondary">${releaseNotesHtml(manifest.history[0].notes)}</div>
         </div>
 
         <!-- Previous Releases (Collapsed Accordions) -->
@@ -242,8 +243,8 @@ export async function renderUserNotifications() {
                 <summary style="cursor: pointer; font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">
                   v${escHtml(h.version)} &middot; <span class="text-secondary" style="font-weight: normal;">${escHtml(h.date || '')}</span>
                 </summary>
-                <div style="margin-top: 0.5rem; white-space: pre-wrap; font-size: 0.85rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.5rem;" class="text-secondary">
-                  ${escHtml(h.notes)}
+                <div style="margin-top: 0.5rem; font-size: 0.85rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 0.5rem;" class="text-secondary">
+                  ${releaseNotesHtml(h.notes)}
                 </div>
               </details>
             `).join('')}
@@ -252,7 +253,7 @@ export async function renderUserNotifications() {
       ` : `
         <div class="card mb-3" style="background: rgba(0,0,0,0.2); font-size: 0.9rem; padding: 0.75rem 1rem;">
           <strong>Latest Release Notes:</strong>
-          <div style="margin-top: 0.25rem; white-space: pre-wrap;" class="text-secondary">${escHtml(manifest.releaseNotes || 'No release notes provided.')}</div>
+          <div style="margin-top: 0.25rem;" class="text-secondary">${releaseNotesHtml(manifest.releaseNotes || 'No release notes provided.')}</div>
         </div>
       `}
 

@@ -211,7 +211,13 @@ async function renderOwnerAnalytics() {
       </div>
       <div class="card">
         <div class="card-title mb-2"><i data-lucide="award"></i> Top Users (Global)</div>
-        ${(data.topUsers || []).slice(0, 8).map((u, i) => `
+        ${(data.topUsers || []).length === 0 ? `
+          <div class="empty-state" style="padding:1rem 0;">
+            <div class="empty-icon">👤</div>
+            <div class="empty-title">No user activity yet</div>
+            <div class="empty-sub">Command usage will appear here once members start using the bot.</div>
+          </div>
+        ` : (data.topUsers || []).slice(0, 8).map((u, i) => `
           <div class="flex justify-between items-center mb-1">
             <div class="flex items-center gap-1">
               <span class="text-muted" style="font-size:.8rem;width:16px">#${i+1}</span>
@@ -229,7 +235,9 @@ async function renderOwnerAnalytics() {
         <table>
           <thead><tr><th>Command</th><th>Uses</th><th>Avg Time</th><th>Success</th><th>Progress</th></tr></thead>
           <tbody>
-            ${(data.mostUsed || []).map(c => `
+            ${(data.mostUsed || []).length === 0 ? `
+              <tr><td colspan="5" class="text-center text-muted" style="padding:1.25rem;">No command activity yet</td></tr>
+            ` : (data.mostUsed || []).map(c => `
               <tr>
                 <td data-label="Command" class="mono">/${escHtml(c.command_name)}</td>
                 <td data-label="Uses">${fmt(c.count)}</td>
@@ -251,6 +259,23 @@ async function renderOwnerServers() {
   setLoading();
   const servers = await api('/api/servers');
   if (!servers) return;
+
+  if (servers.length === 0) {
+    $('page-content').innerHTML = `
+      <div class="page-header mb-4">
+        <div><div class="page-header-title"><i data-lucide="server" class="icon-sm" style="vertical-align:middle;margin-right:8px"></i> All Servers</div><p class="page-header-sub">0 servers registered</p></div>
+      </div>
+      <div class="card">
+        <div class="empty-state">
+          <div class="empty-icon">🏰</div>
+          <div class="empty-title">No Servers Yet</div>
+          <div class="empty-sub">The bot is not registered in any approved servers. Invite it to a server to get started.</div>
+        </div>
+      </div>
+    `;
+    initIcons();
+    return;
+  }
 
   $('page-content').innerHTML = `
     <div class="page-header mb-4">

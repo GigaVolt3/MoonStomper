@@ -5,6 +5,7 @@ import {
   eventRowHtml,
   wikiNavItemHtml,
   uploadedFileRowHtml,
+  releaseNotesHtml,
 } from './js/render-safe.js';
 
 const PAYLOAD = '<img src=x onerror=alert(1)>';
@@ -24,6 +25,32 @@ describe('escapeHtml', () => {
     expect(escapeHtml("it's")).toBe('it&#39;s');
     expect(escapeHtml(null)).toBe('');
     expect(escapeHtml(undefined)).toBe('');
+  });
+});
+
+describe('release notes', () => {
+  it('escapes raw HTML and script payloads', () => {
+    const html = releaseNotesHtml('<img src=x onerror=alert(1)>\n<script>alert(1)</script>');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<script');
+    expect(html).toContain('&lt;img');
+    expect(html).toContain('&lt;script');
+  });
+
+  it('renders a safe Markdown subset without attributes', () => {
+    const html = releaseNotesHtml('### Fixed\n- **Bold** and `code`\n- plain');
+    expect(html).toContain('Fixed');
+    expect(html).toContain('<strong>Bold</strong>');
+    expect(html).toContain('<code>code</code>');
+    expect(html).toContain('<ul');
+    expect(html).toContain('<li>');
+    expect(html).not.toMatch(/<a\s/i);
+  });
+
+  it('does not allow attribute injection through Markdown markers', () => {
+    const html = releaseNotesHtml('**x" onmouseover="alert(1)**');
+    expect(html).not.toContain('onmouseover="alert(1)"');
+    expect(html).toContain('&quot;');
   });
 });
 
