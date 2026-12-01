@@ -34,46 +34,60 @@ const renderAccounts = [
   {
     name: 'moonstomper',
     priority: 1,
-    serviceId: 'srv-d9vfhfu7bikc73dbt4kg',
-    apiKey: 'REMOVED-SECRET',
+    serviceId: baseEnv.RENDER_SERVICE_ID || baseEnv.RENDER_MOONSTOMPER_SERVICE_ID || baseEnv.RENDER_SERVICE_ID_1 || null,
+    apiKey: baseEnv.RENDER_API_KEY || baseEnv.RENDER_API_KEY_1 || null,
     url: 'https://moonstomper.onrender.com'
   },
   {
     name: 'moonstomper2',
     priority: 2,
-    serviceId: 'srv-da0m24u1egvs7392bnrg',
-    apiKey: 'REMOVED-SECRET',
+    serviceId: baseEnv.RENDER_SERVICE_ID_2 || baseEnv.RENDER_MOONSTOMPER2_SERVICE_ID || null,
+    apiKey: baseEnv.RENDER_API_KEY_2 || null,
     url: 'https://moonstomper2.onrender.com'
   },
   {
     name: 'moonstomper3',
     priority: 3,
-    serviceId: 'srv-da0m4jbl550s73dq7aag',
-    apiKey: 'REMOVED-SECRET',
+    serviceId: baseEnv.RENDER_SERVICE_ID_3 || baseEnv.RENDER_MOONSTOMPER3_SERVICE_ID || null,
+    apiKey: baseEnv.RENDER_API_KEY_3 || null,
     url: 'https://moonstomper3.onrender.com'
   },
   {
     name: 'moonstomper4',
     priority: 4,
-    serviceId: 'srv-da0m5r9t0dsc73a0gth0',
-    apiKey: 'REMOVED-SECRET',
+    serviceId: baseEnv.RENDER_SERVICE_ID_4 || baseEnv.RENDER_MOONSTOMPER4_SERVICE_ID || null,
+    apiKey: baseEnv.RENDER_API_KEY_4 || null,
     url: 'https://moonstomper4.onrender.com'
   },
   {
     name: 'moonstomper5',
     priority: 5,
-    serviceId: 'srv-da0m705bedkc73b3ckc0',
-    apiKey: 'REMOVED-SECRET',
+    serviceId: baseEnv.RENDER_SERVICE_ID_5 || baseEnv.RENDER_MOONSTOMPER5_SERVICE_ID || null,
+    apiKey: baseEnv.RENDER_API_KEY_5 || null,
     url: 'https://moonstomper5.onrender.com'
   },
   {
     name: 'moonstomper6',
     priority: 6,
-    serviceId: 'srv-da0m7n5bedkc73b3e63g',
-    apiKey: 'REMOVED-SECRET',
+    serviceId: baseEnv.RENDER_SERVICE_ID_6 || baseEnv.RENDER_MOONSTOMPER6_SERVICE_ID || null,
+    apiKey: baseEnv.RENDER_API_KEY_6 || null,
     url: 'https://moonstomper6.onrender.com'
   }
 ];
+
+const missingAccounts = renderAccounts.filter(a => !a.apiKey || !a.serviceId);
+if (missingAccounts.length) {
+  console.error('[CONFIG] Refusing to sync: Render credentials missing from .env for:');
+  for (const a of missingAccounts) {
+    const keyVar = a.priority === 1 ? 'RENDER_API_KEY (or RENDER_API_KEY_1)' : `RENDER_API_KEY_${a.priority}`;
+    const svcVar = a.priority === 1
+      ? 'RENDER_SERVICE_ID (or RENDER_MOONSTOMPER_SERVICE_ID / RENDER_SERVICE_ID_1)'
+      : `RENDER_SERVICE_ID_${a.priority} (or RENDER_MOONSTOMPER${a.priority}_SERVICE_ID)`;
+    console.error(`  - ${a.name} (priority ${a.priority}): needs ${keyVar} and ${svcVar}`);
+  }
+  console.error('Committed fallback keys were removed; set the real values in .env to run this script.');
+  process.exit(1);
+}
 
 
 const EXCLUDED_LOCAL_KEYS = new Set([

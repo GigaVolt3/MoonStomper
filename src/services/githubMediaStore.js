@@ -18,7 +18,7 @@ export function getMediaConfig(env = process.env) {
   const repo = env.GITHUB_MEDIA_REPO || 'MoonStomper-Media';
   const token = env.GITHUB_MEDIA_TOKEN || env.GITHUB_DB_TOKEN || '';
   const workerBaseUrl = (env.MEDIA_WORKER_BASE_URL || '').replace(/\/+$/, '');
-  const signingSecret = env.MEDIA_PROXY_SIGNING_SECRET || env.JWT_SECRET || 'REMOVED-SECRET';
+  const signingSecret = env.MEDIA_PROXY_SIGNING_SECRET || '';
   const maxStorageBytes = parseInt(env.GITHUB_MEDIA_MAX_STORAGE_BYTES || '8000000000', 10) || 8_000_000_000;
   return { owner, repo, token, workerBaseUrl, signingSecret, maxStorageBytes };
 }
@@ -219,6 +219,9 @@ export async function getActiveMediaRelease(config = getMediaConfig()) {
 
 export function createMediaAccessToken(mediaId, { userId = 'anonymous', expiresInSeconds = 3600 } = {}) {
   const { signingSecret } = getMediaConfig();
+  if (!signingSecret) {
+    throw new Error('MEDIA_PROXY_SIGNING_SECRET is not set — refusing to sign media access tokens. Set it to the same value as the Cloudflare worker secret.');
+  }
   const exp = Math.floor(Date.now() / 1000) + expiresInSeconds;
   const payload = `${mediaId}:${userId}:${exp}`;
   const hmac = crypto.createHmac('sha256', signingSecret).update(payload).digest('hex');
@@ -230,8 +233,9 @@ export function createMediaAccessToken(mediaId, { userId = 'anonymous', expiresI
 
 export function verifyMediaAccessToken(mediaId, token) {
   if (!token) return false;
+  const { signingSecret } = getMediaConfig();
+  if (!signingSecret) return false;
   try {
-    const { signingSecret } = getMediaConfig();
     const decoded = Buffer.from(token, 'base64url').toString('utf8');
     const [tMediaId, tUserId, tExp, tHmac] = decoded.split(':');
     if (tMediaId !== mediaId) return false;

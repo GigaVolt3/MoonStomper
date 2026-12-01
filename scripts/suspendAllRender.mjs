@@ -28,35 +28,46 @@ const localEnv = loadLocalEnv();
 const accounts = [
   {
     name: 'MoonStomper (Render 1)',
-    apiKey: localEnv.RENDER_API_KEY || localEnv.RENDER_API_KEY_1 || 'REMOVED-SECRET',
-    fallbackServiceId: localEnv.RENDER_SERVICE_ID || localEnv.RENDER_MOONSTOMPER_SERVICE_ID || localEnv.RENDER_SERVICE_ID_1 || 'srv-d9vfhfu7bikc73dbt4kg'
+    apiKey: localEnv.RENDER_API_KEY || localEnv.RENDER_API_KEY_1 || null,
+    fallbackServiceId: localEnv.RENDER_SERVICE_ID || localEnv.RENDER_MOONSTOMPER_SERVICE_ID || localEnv.RENDER_SERVICE_ID_1 || null
   },
   {
     name: 'MoonStomper2 (Render 2)',
-    apiKey: localEnv.RENDER_API_KEY_2 || 'REMOVED-SECRET',
-    fallbackServiceId: localEnv.RENDER_SERVICE_ID_2 || localEnv.RENDER_MOONSTOMPER2_SERVICE_ID || 'srv-da0m24u1egvs7392bnrg'
+    apiKey: localEnv.RENDER_API_KEY_2 || null,
+    fallbackServiceId: localEnv.RENDER_SERVICE_ID_2 || localEnv.RENDER_MOONSTOMPER2_SERVICE_ID || null
   },
   {
     name: 'MoonStomper3 (Render 3)',
-    apiKey: localEnv.RENDER_API_KEY_3 || 'REMOVED-SECRET',
-    fallbackServiceId: localEnv.RENDER_SERVICE_ID_3 || localEnv.RENDER_MOONSTOMPER3_SERVICE_ID || 'srv-da0m4jbl550s73dq7aag'
+    apiKey: localEnv.RENDER_API_KEY_3 || null,
+    fallbackServiceId: localEnv.RENDER_SERVICE_ID_3 || localEnv.RENDER_MOONSTOMPER3_SERVICE_ID || null
   },
   {
     name: 'MoonStomper4 (Render 4)',
-    apiKey: localEnv.RENDER_API_KEY_4 || 'REMOVED-SECRET',
-    fallbackServiceId: localEnv.RENDER_SERVICE_ID_4 || localEnv.RENDER_MOONSTOMPER4_SERVICE_ID || 'srv-da0m5r9t0dsc73a0gth0'
+    apiKey: localEnv.RENDER_API_KEY_4 || null,
+    fallbackServiceId: localEnv.RENDER_SERVICE_ID_4 || localEnv.RENDER_MOONSTOMPER4_SERVICE_ID || null
   },
   {
     name: 'MoonStomper5 (Render 5)',
-    apiKey: localEnv.RENDER_API_KEY_5 || 'REMOVED-SECRET',
-    fallbackServiceId: localEnv.RENDER_SERVICE_ID_5 || localEnv.RENDER_MOONSTOMPER5_SERVICE_ID || 'srv-da0m705bedkc73b3ckc0'
+    apiKey: localEnv.RENDER_API_KEY_5 || null,
+    fallbackServiceId: localEnv.RENDER_SERVICE_ID_5 || localEnv.RENDER_MOONSTOMPER5_SERVICE_ID || null
   },
   {
     name: 'MoonStomper6 (Render 6)',
-    apiKey: localEnv.RENDER_API_KEY_6 || 'REMOVED-SECRET',
-    fallbackServiceId: localEnv.RENDER_SERVICE_ID_6 || localEnv.RENDER_MOONSTOMPER6_SERVICE_ID || 'srv-da0m7n5bedkc73b3e63g'
+    apiKey: localEnv.RENDER_API_KEY_6 || null,
+    fallbackServiceId: localEnv.RENDER_SERVICE_ID_6 || localEnv.RENDER_MOONSTOMPER6_SERVICE_ID || null
   }
 ];
+
+const missingAccounts = accounts.filter(a => !a.apiKey);
+if (missingAccounts.length) {
+  console.error('[CONFIG] Refusing to suspend: Render API keys missing from .env for:');
+  for (const a of missingAccounts) {
+    const keyVar = a.name.includes('(Render 1)') ? 'RENDER_API_KEY (or RENDER_API_KEY_1)' : `RENDER_API_KEY_${a.name.match(/\(Render (\d)\)/)?.[1] ?? ''}`;
+    console.error(`  - ${a.name}: needs ${keyVar}`);
+  }
+  console.error('Committed fallback keys were removed; set the real values in .env to run this script.');
+  process.exit(1);
+}
 
 async function suspendAll() {
   console.log('🛑 Initiating full suspension for all Render services across all accounts...\n');
