@@ -440,7 +440,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                   borderRadius:
                       const BorderRadius.vertical(top: Radius.circular(8)),
                   child: Container(
-                    color: const Color(0xFF0C0F14),
+                    color: AppColors.wikiMediaBackdrop,
                     child: Image.network(
                       url,
                       fit: BoxFit.cover,

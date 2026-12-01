@@ -370,7 +370,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                                 )
                               : null,
                           filled: true,
-                          fillColor: const Color(0xFF161A22),
+                          fillColor: AppColors.panelInk,
                           contentPadding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 10),
                           border: OutlineInputBorder(
@@ -491,7 +491,7 @@ class _TournamentScreenState extends State<TournamentScreen>
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? AppColors.gold : const Color(0xFF161A22),
+          color: isSelected ? AppColors.gold : AppColors.panelInk,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
               color: isSelected ? AppColors.gold : AppColors.darkBorder),
@@ -540,7 +540,7 @@ class _TournamentScreenState extends State<TournamentScreen>
               height: 120,
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [Color(0xFF8B2525), Color(0xFF1E1C15)],
+                  colors: [AppColors.tournamentAccent, AppColors.bracketInk],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
@@ -556,7 +556,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                       gradient: LinearGradient(
                         colors: [
                           Colors.black.withValues(alpha: 0.25),
-                          const Color(0xFF0D1117).withValues(alpha: 0.9),
+                          AppColors.scrimInk.withValues(alpha: 0.9),
                         ],
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
@@ -629,7 +629,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF161A22),
+                      color: AppColors.panelInk,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                           color: AppColors.darkBorder.withValues(alpha: 0.5)),
@@ -661,7 +661,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                               child: _buildCardStatItem(
                                 Icons.favorite,
                                 '${t.maxLives} Lives Mode',
-                                const Color(0xFFFF6B6B),
+                                AppColors.coral,
                               ),
                             ),
                             Expanded(
@@ -794,7 +794,7 @@ class _TournamentScreenState extends State<TournamentScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF161A22),
+        color: AppColors.panelInk,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppColors.darkBorder),
       ),
@@ -953,14 +953,14 @@ class _TournamentScreenState extends State<TournamentScreen>
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           colors: [
-            Color(0xFF2E1719),
-            Color(0xFF1E1C15),
+            AppColors.bracketInkWarm,
+            AppColors.bracketInk,
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         border: Border.all(
-            color: const Color(0xFFE74C3C).withValues(alpha: 0.35), width: 1.2),
+            color: AppColors.alizarin.withValues(alpha: 0.35), width: 1.2),
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -979,7 +979,7 @@ class _TournamentScreenState extends State<TournamentScreen>
             height: 140,
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xFF8B2525), Color(0xFF38151D)],
+                colors: [AppColors.tournamentAccent, AppColors.tournamentMaroon],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
@@ -1017,11 +1017,11 @@ class _TournamentScreenState extends State<TournamentScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE74C3C).withValues(alpha: 0.25),
+                        color: AppColors.alizarin.withValues(alpha: 0.25),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                             color:
-                                const Color(0xFFE74C3C).withValues(alpha: 0.5)),
+                                AppColors.alizarin.withValues(alpha: 0.5)),
                       ),
                       child: Text(
                         (tourney.format.isNotEmpty
@@ -1032,7 +1032,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                           letterSpacing: 1,
-                          color: Color(0xFFFF6B6B),
+                          color: AppColors.coral,
                         ),
                       ),
                     ),
@@ -1091,7 +1091,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                         _buildMetaItem(
                             'REWARD',
                             tourney.reward ?? '50,000 Coins',
-                            const Color(0xFFFF6B6B)),
+                            AppColors.coral),
                         _buildMetaItem(
                             'LEADER / HOST',
                             tourney.leaderDisplay ?? 'Guild Master',
@@ -1180,11 +1180,11 @@ class _TournamentScreenState extends State<TournamentScreen>
 
         final List<Widget> cards = [
           _buildPodiumCard('🥇', '1ST PLACE CHAMPION', first,
-              const Color(0xFFF1C40F), const Color(0xFF2F2810)),
+              AppColors.podiumGold, AppColors.podiumGoldDeep),
           _buildPodiumCard('🥈', '2ND PLACE RUNNER-UP', second,
-              const Color(0xFFBDC3C7), const Color(0xFF24272D)),
+              AppColors.podiumSilver, AppColors.podiumSilverDeep),
           _buildPodiumCard('🥉', '3RD PLACE BRONZE', third,
-              const Color(0xFFE67E22), const Color(0xFF2C1D13)),
+              AppColors.podiumBronze, AppColors.podiumBronzeDeep),
         ];
 
         if (isCompact) {
@@ -1333,7 +1333,7 @@ class _TournamentScreenState extends State<TournamentScreen>
               roundColor = AppColors.gold;
             } else if (round == maxRound - 1 && maxRound > 2) {
               roundLabel = '⚔️ SEMIFINALS';
-              roundColor = const Color(0xFFFF6B6B);
+              roundColor = AppColors.coral;
             } else if (round == maxRound - 2 && maxRound > 3) {
               roundLabel = 'QUARTERFINALS';
               roundColor = AppColors.cyan;
@@ -1520,7 +1520,7 @@ class _TournamentScreenState extends State<TournamentScreen>
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF1C2028),
+        color: AppColors.sectionInk,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isCompleted
@@ -1548,7 +1548,7 @@ class _TournamentScreenState extends State<TournamentScreen>
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.3),
               border:
-                  const Border(bottom: BorderSide(color: Color(0xFF282E39))),
+                  const Border(bottom: BorderSide(color: AppColors.slateDivider)),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1559,7 +1559,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.8,
-                    color: Color(0xFFFF6B6B),
+                    color: AppColors.coral,
                   ),
                 ),
                 Container(
@@ -1629,8 +1629,8 @@ class _TournamentScreenState extends State<TournamentScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: const BoxDecoration(
-                color: Color(0xFF141820),
-                border: Border(top: BorderSide(color: Color(0xFF282E39))),
+                color: AppColors.mediaInk,
+                border: Border(top: BorderSide(color: AppColors.slateDivider)),
               ),
               child: Row(
                 children: [
@@ -1699,11 +1699,11 @@ class _TournamentScreenState extends State<TournamentScreen>
     Border? leftBorder;
 
     if (isWinner) {
-      slotBg = const Color(0xFF2ECC71).withValues(alpha: 0.12);
+      slotBg = AppColors.emerald.withValues(alpha: 0.12);
       leftBorder =
-          const Border(left: BorderSide(color: Color(0xFF2ECC71), width: 3.5));
+          const Border(left: BorderSide(color: AppColors.emerald, width: 3.5));
     } else if (isLoser) {
-      slotBg = const Color(0xFFE74C3C).withValues(alpha: 0.06);
+      slotBg = AppColors.alizarin.withValues(alpha: 0.06);
     }
 
     final String displayName = player?.display ?? (player?.ign ?? 'BYE / TBD');
@@ -1747,18 +1747,18 @@ class _TournamentScreenState extends State<TournamentScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: const Color(0xFF2ECC71).withValues(alpha: 0.2),
+                color: AppColors.emerald.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: const Row(
                 children: [
-                  Icon(Icons.emoji_events, size: 12, color: Color(0xFF2ECC71)),
+                  Icon(Icons.emoji_events, size: 12, color: AppColors.emerald),
                   SizedBox(width: 3),
                   Text('WIN',
                       style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF2ECC71))),
+                          color: AppColors.emerald)),
                 ],
               ),
             ),

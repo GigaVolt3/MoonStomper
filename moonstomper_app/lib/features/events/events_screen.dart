@@ -653,13 +653,13 @@ class _EventsScreenState extends State<EventsScreen> {
     Color cardBorder = AppColors.darkBorder;
 
     if (isPaused) {
-      cardBg = const Color(0xFF281115);
+      cardBg = AppColors.eventPausedBg;
       cardBorder = AppColors.crimson.withValues(alpha: 0.5);
     } else if (isAccepted) {
-      cardBg = const Color(0xFF0D251D);
+      cardBg = AppColors.eventAcceptedBg;
       cardBorder = AppColors.jade.withValues(alpha: 0.5);
     } else if (isHistory && !ev.isRegistered) {
-      cardBg = const Color(0xFF241D0E);
+      cardBg = AppColors.eventHistoryBg;
       cardBorder = AppColors.gold.withValues(alpha: 0.4);
     }
 
@@ -721,11 +721,11 @@ class _EventsScreenState extends State<EventsScreen> {
                 gradient: LinearGradient(
                   colors: [
                     ev.isTournament
-                        ? const Color(0xFF8B2525)
-                        : const Color(0xFF2B3A4A),
+                        ? AppColors.tournamentAccent
+                        : AppColors.eventNeutralBg,
                     ev.isTournament
-                        ? const Color(0xFF4A1A25)
-                        : const Color(0xFF1B2330),
+                        ? AppColors.tournamentAccentDeep
+                        : AppColors.eventNeutralDeep,
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -765,7 +765,7 @@ class _EventsScreenState extends State<EventsScreen> {
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.5,
                               color: ev.isTournament
-                                  ? const Color(0xFFFF6B6B)
+                                  ? AppColors.coral
                                   : AppColors.gold,
                             ),
                           ),
@@ -1707,7 +1707,7 @@ class _EventsScreenState extends State<EventsScreen> {
                               label: 'ACCEPTED',
                               count: accepted,
                               color: AppColors.jade,
-                              bg: const Color(0xFF0D251D),
+                              bg: AppColors.eventAcceptedBg,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1716,7 +1716,7 @@ class _EventsScreenState extends State<EventsScreen> {
                               label: 'WAITLIST',
                               count: waitlist,
                               color: AppColors.gold,
-                              bg: const Color(0xFF261F0E),
+                              bg: AppColors.eventOngoingBg,
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -1725,7 +1725,7 @@ class _EventsScreenState extends State<EventsScreen> {
                               label: 'TENTATIVE',
                               count: tentative,
                               color: AppColors.cyan,
-                              bg: const Color(0xFF0E222A),
+                              bg: AppColors.eventScheduledBg,
                             ),
                           ),
                         ],

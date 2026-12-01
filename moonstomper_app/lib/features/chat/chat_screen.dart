@@ -1413,7 +1413,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   decoration: const BoxDecoration(
                     border: Border(
-                      bottom: BorderSide(color: Color(0xFF1F2023), width: 1.5),
+                      bottom: BorderSide(color: AppColors.chatSurface, width: 1.5),
                     ),
                   ),
                   child: Row(
@@ -1502,7 +1502,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: const BoxDecoration(
-                    color: Color(0xFF1F2023),
+                    color: AppColors.chatSurface,
                     border: Border(
                         top: BorderSide(
                             color: AppColors.discordGreen, width: 2)),
@@ -1858,7 +1858,7 @@ class _ChatScreenState extends State<ChatScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: const BoxDecoration(
-        color: Color(0xFF1F2023),
+        color: AppColors.chatSurface,
         border: Border(top: BorderSide(color: AppColors.jade, width: 2)),
       ),
       child: Row(
@@ -2654,7 +2654,7 @@ class _ChatScreenState extends State<ChatScreen> {
             decoration: const BoxDecoration(
               color: AppColors.discordChat,
               border: Border(
-                bottom: BorderSide(color: Color(0xFF1F2023), width: 1.5),
+                bottom: BorderSide(color: AppColors.chatSurface, width: 1.5),
               ),
             ),
             child: Row(
@@ -2748,7 +2748,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               width: 68,
                               height: 68,
                               decoration: const BoxDecoration(
-                                color: Color(0xFF3F4147),
+                                color: AppColors.chatBadge,
                                 shape: BoxShape.circle,
                               ),
                               child: const Center(

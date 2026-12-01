@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/services/user_resolver_service.dart';
+import '../core/theme/app_colors.dart';
 
 class InnerWaySlotModel {
   final String name;
@@ -183,19 +184,19 @@ class ProfileModel {
   Color get tierColor {
     switch (highestTier) {
       case 6:
-        return const Color(0xFFEF4444);
+        return AppColors.crimson;
       case 5:
-        return const Color(0xFFF97316);
+        return AppColors.orange;
       case 4:
-        return const Color(0xFFF59E0B);
+        return AppColors.gold;
       case 3:
-        return const Color(0xFF8B5CF6);
+        return AppColors.violet;
       case 2:
-        return const Color(0xFF3B82F6);
+        return AppColors.azure;
       case 1:
-        return const Color(0xFF10B981);
+        return AppColors.jade;
       default:
-        return const Color(0xFF6B7280);
+        return AppColors.textMutedDark;
     }
   }
 

@@ -537,7 +537,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                     border: Border(
                       bottom: BorderSide(
                         color: isServerMode
-                            ? const Color(0xFF1F2023)
+                            ? AppColors.chatSurface
                             : (isDark
                                 ? AppColors.darkBorder
                                 : AppColors.lightBorder),

@@ -171,20 +171,20 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String variant = data['variant']?.toString() ?? (isWarning ? 'warning' : 'info');
 
     Color borderColor = AppColors.azure;
-    Color bgColor = const Color(0xFF0F1E2E);
+    Color bgColor = AppColors.wikiCalloutInfoBg;
     IconData icon = Icons.info_outline;
 
     if (variant == 'warning' || isWarning) {
       borderColor = AppColors.crimson;
-      bgColor = const Color(0xFF2B1313);
+      bgColor = AppColors.wikiCalloutWarnBg;
       icon = Icons.warning_amber_rounded;
     } else if (variant == 'tip') {
       borderColor = AppColors.gold;
-      bgColor = const Color(0xFF261E0A);
+      bgColor = AppColors.wikiCalloutTipBg;
       icon = Icons.lightbulb_outline;
     } else if (variant == 'success') {
       borderColor = AppColors.jade;
-      bgColor = const Color(0xFF0D251A);
+      bgColor = AppColors.wikiCalloutOkBg;
       icon = Icons.check_circle_outline;
     }
 
@@ -275,7 +275,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF090C10),
+        color: AppColors.wikiCodeBg,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.darkBorder),
       ),
@@ -285,7 +285,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: const BoxDecoration(
-              color: Color(0xFF131720),
+              color: AppColors.wikiBlockBar,
               border: Border(bottom: BorderSide(color: AppColors.darkBorder)),
             ),
             child: Row(
@@ -335,7 +335,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   fontFamily: 'Courier',
                   fontSize: 13,
                   height: 1.5,
-                  color: Color(0xFFE2E8F0),
+                  color: AppColors.lightBorder,
                 ),
               ),
             ),
@@ -458,7 +458,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           final Widget prosBox = Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF0D251A).withValues(alpha: 0.6),
+              color: AppColors.wikiCalloutOkBg.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: AppColors.jade.withValues(alpha: 0.4)),
             ),
@@ -490,7 +490,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           final Widget consBox = Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFF2C1414).withValues(alpha: 0.6),
+              color: AppColors.wikiRemovedBg.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: AppColors.crimson.withValues(alpha: 0.4)),
             ),
@@ -771,7 +771,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF10141D),
+                color: AppColors.slotInk,
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: AppColors.darkBorder),
               ),
