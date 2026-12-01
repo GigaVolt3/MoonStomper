@@ -1,4 +1,4 @@
-import { TEXT_MODEL_CHAIN, PRIMARY_MODEL, FALLBACK_MODEL, FALLBACK_MODEL2, fetchWithTimeout, selectBestKey, GROQ_URL, callGroqAPIWithChain, executeRequest, cleanResponse, estimateTokens } from './modelRouter.js';
+import { TEXT_MODEL_CHAIN, PRIMARY_MODEL, fetchWithTimeout, selectBestKey, GROQ_URL, callGroqAPIWithChain, executeRequest, cleanResponse, estimateTokens, readJsonWithDeadline } from './modelRouter.js';
 
 const TAGGED_PICK = /<pick>\s*([AB])\s*<\/pick>/i;
 
@@ -64,18 +64,6 @@ export function extractCritique(judgeOutput) {
   return { text: 'OK', missing: true };
 }
 
-export function getJudgeCriticModel() {
-  const preferred = ['openai/gpt-oss-120b', 'qwen/qwen3.6-27b'];
-  for (const model of preferred) {
-    if (TEXT_MODEL_CHAIN.includes(model)) {
-      return model;
-    }
-  }
-  if (TEXT_MODEL_CHAIN.includes(FALLBACK_MODEL)) return FALLBACK_MODEL;
-  if (TEXT_MODEL_CHAIN.includes(FALLBACK_MODEL2)) return FALLBACK_MODEL2;
-  return PRIMARY_MODEL;
-}
-
 export function getArchitectModel() {
   const preferred = ['openai/gpt-oss-120b', 'qwen/qwen3.6-27b'];
   for (const m of preferred) {
@@ -137,7 +125,7 @@ Do NOT rewrite the reply. Only critique.`;
       console.warn(`⚠️ [Critic Pass] HTTP ${response.status} — skipping critique, keeping draft.`);
       return 'OK';
     }
-    const data = await response.json();
+    const data = await readJsonWithDeadline(response);
     const critique = cleanResponse(data.choices?.[0]?.message?.content?.trim() || 'OK');
     console.log(`🔍 [Critic Pass] Result via "${modelToUse}": "${critique.slice(0, 120)}"`);
     return critique;
@@ -264,7 +252,7 @@ Example:
     });
 
     if (judgeResp.ok) {
-      const judgeData = await judgeResp.json();
+      const judgeData = await readJsonWithDeadline(judgeResp);
       const judgeOutput = judgeData.choices?.[0]?.message?.content?.trim() || '';
       console.log(`⚖️ [Debate Mode] Judge/Critic output via "${judgeModel}":\n${judgeOutput}`);
 

@@ -5,6 +5,7 @@
   getAPIKeysPool,
   selectBestKey,
   fetchWithTimeout,
+  readJsonWithDeadline,
 } from './modelRouter.js';
 import { memoryAll, memoryRun } from '../database/turso.js';
 
@@ -577,7 +578,7 @@ async function fetchGroqModelList(apiKey) {
     cache: 'no-store',
   }, 20000);
   if (!response.ok) throw new Error(`Groq models API returned HTTP ${response.status}`);
-  return normalizeApiModels(await response.json());
+  return normalizeApiModels(await readJsonWithDeadline(response));
 }
 
 function getCatalogKey() {
@@ -607,7 +608,7 @@ async function callCatalogModel(modelId, messages, apiKey, maxTokens) {
     }),
   }, 30000);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const payload = await response.json();
+  const payload = await readJsonWithDeadline(response);
   return payload?.choices?.[0]?.message?.content || '';
 }
 

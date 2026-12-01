@@ -9,7 +9,7 @@ import {
   MODEL_LIMITS, GROQ_URL,
   sleep, fetchWithTimeout, getModelTPM, getPromptBudget, isPeakUsage,
   recordTokenUsage, getTokensUsed, getTokensRemaining, isModelNearLimit,
-  selectAndSortModels, sortByMostRemaining, getAPIKeysPool,
+  selectAndSortModels, getAPIKeysPool,
   markKeyFailure, markKeyRateLimited, isKeyRateLimited, selectBestKey,
   Semaphore, requestSemaphore, parseResetMs,
   executeRequest, callGroqAPIWithChain, callGroqAPIWithChainStreaming, callGroqAPIWithFallback,
@@ -18,14 +18,14 @@ import {
 } from './modelRouter.js';
 
 import {
-  classifyComplexity, analyzeMessageIntent, needsContextHistory, routeMessage,
+  classifyComplexity, analyzeMessageIntent,
   getUniqueAccountsCount, getModelDailyUsagePercent, getHealthyModelsCount,
   getModelHealthScore, shouldDisableRacing, calculateCapacity,
   determineIntelligenceTier, judgeMessageTrigger, clampContextBudget
 } from './messageClassifier.js';
 
 import {
-  getJudgeCriticModel, getArchitectModel, getCriticModel,
+  getArchitectModel, getCriticModel,
   getAlternativeThinkerModel, getSpeedRunnerModel,
   runCriticPass, runFinalizerPass, runDebateMode
 } from './criticPasses.js';
@@ -60,16 +60,16 @@ export {
   MODEL_LIMITS, GROQ_URL,
   sleep, fetchWithTimeout, getModelTPM, getPromptBudget, isPeakUsage,
   recordTokenUsage, getTokensUsed, getTokensRemaining, isModelNearLimit,
-  selectAndSortModels, sortByMostRemaining, getAPIKeysPool,
+  selectAndSortModels, getAPIKeysPool,
   markKeyFailure, markKeyRateLimited, isKeyRateLimited, selectBestKey,
   Semaphore, requestSemaphore, parseResetMs,
   executeRequest, callGroqAPIWithChain, callGroqAPIWithFallback,
   cleanResponse, estimateTokens,
-  classifyComplexity, analyzeMessageIntent, needsContextHistory, routeMessage,
+  classifyComplexity, analyzeMessageIntent,
   getUniqueAccountsCount, getModelDailyUsagePercent, getHealthyModelsCount,
   getModelHealthScore, shouldDisableRacing, calculateCapacity,
   determineIntelligenceTier, judgeMessageTrigger,
-  getJudgeCriticModel, getArchitectModel, getCriticModel,
+  getArchitectModel, getCriticModel,
   getAlternativeThinkerModel, getSpeedRunnerModel,
   runCriticPass, runFinalizerPass, runDebateMode,
   transcribeAudio, analyzeImage, getOrAnalyzeImage, generateImageBuffer
