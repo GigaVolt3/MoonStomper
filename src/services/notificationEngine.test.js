@@ -533,7 +533,8 @@ describe('notificationEngine FCM push delivery', () => {
   let pushSend;
   let ctx;
 
-  const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const waitPush = () => vi.waitFor(() => expect(pushSend).toHaveBeenCalledTimes(1));
 
   function addToken(userId, token = 'tok-1', platform = 'android') {
     ctx.mem.prepare(
@@ -562,7 +563,7 @@ describe('notificationEngine FCM push delivery', () => {
   it('announce pushes to registered android tokens', async () => {
     addToken('u_mage');
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await waitPush();
     expect(pushSend).toHaveBeenCalledTimes(1);
     const arg = pushSend.mock.calls[0][0];
     expect(arg.token).toBe('tok-1');
@@ -573,7 +574,7 @@ describe('notificationEngine FCM push delivery', () => {
   it('push data carries flat deep-link extras for the native tray intent', async () => {
     addToken('u_mage');
     await ctx.engine.announce('u_mage', row({ guildId: 'g1', channelId: 'c1', messageId: 'm42' }));
-    await tick();
+    await waitPush();
     const { data } = pushSend.mock.calls[0][0];
     expect(data.notificationId).toBe('n_1');
     expect(data.guildId).toBe('g1');
@@ -586,20 +587,20 @@ describe('notificationEngine FCM push delivery', () => {
   it('announce skips when delivery.alert === false (DND/quiet/category)', async () => {
     addToken('u_mage');
     await ctx.engine.announce('u_mage', row({ delivery: { alert: false, reason: 'dnd_active' } }));
-    await tick();
+    await flush();
     expect(pushSend).not.toHaveBeenCalled();
   });
 
   it('announce skips when user has no tokens', async () => {
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await flush();
     expect(pushSend).not.toHaveBeenCalled();
   });
 
   it('ignores non-android platforms', async () => {
     addToken('u_mage', 'web-tok', 'web');
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await flush();
     expect(pushSend).not.toHaveBeenCalled();
   });
 
@@ -607,7 +608,7 @@ describe('notificationEngine FCM push delivery', () => {
     addToken('u_mage');
     pushSend.mockImplementationOnce(async () => ({ ok: false, reason: 'unregistered', invalid: true }));
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await vi.waitFor(() => expect(Number(ctx.mem.prepare('SELECT COUNT(*) AS c FROM user_push_tokens').get().c)).toBe(0));
     const left = ctx.mem.prepare('SELECT COUNT(*) AS c FROM user_push_tokens').get();
     expect(Number(left.c)).toBe(0);
   });
@@ -618,7 +619,7 @@ describe('notificationEngine FCM push delivery', () => {
     await ctx.engine.onStoredMessage({
       guildId: 'g1', channelId: 'c1', messageRow: msg({ content: '@Mage hi' })
     });
-    await tick();
+    await waitPush();
     expect(pushSend).toHaveBeenCalledTimes(1);
     expect(pushSend.mock.calls[0][0].token).toBe('tok-1');
   });
@@ -632,7 +633,7 @@ describe('notificationEngine FCM push delivery', () => {
       guildId: 'g1', channelId: 'c1', messageRow: msg({ content: '@Mage hi' })
     });
     expect(created).toHaveLength(1);
-    await tick();
+    await flush();
     expect(pushSend).not.toHaveBeenCalled();
   });
 
@@ -640,7 +641,7 @@ describe('notificationEngine FCM push delivery', () => {
     addToken('u_mage');
     pushSend.mockImplementationOnce(async () => { throw new Error('boom'); });
     await expect(ctx.engine.announce('u_mage', row())).resolves.toBeUndefined();
-    await tick();
+    await waitPush();
   });
 });
 
@@ -649,7 +650,8 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
   let ctx;
   let isUserActive;
 
-  const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const waitPush = () => vi.waitFor(() => expect(pushSend).toHaveBeenCalledTimes(1));
 
   function addToken(userId, token = 'tok-1', platform = 'android') {
     ctx.mem.prepare(
@@ -687,7 +689,7 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
     addToken('u_mage');
     isUserActive.mockResolvedValueOnce(true);
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await flush();
     expect(isUserActive).toHaveBeenCalledWith('u_mage');
     expect(pushSend).not.toHaveBeenCalled();
   });
@@ -695,7 +697,7 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
   it('pushes when user is NOT on Discord (control)', async () => {
     addToken('u_mage');
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await waitPush();
     expect(pushSend).toHaveBeenCalledTimes(1);
   });
 
@@ -704,7 +706,7 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
     saveSettings('u_mage', { smartRules: { suppressWhenDiscordActive: false } });
     isUserActive.mockResolvedValueOnce(true);
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await waitPush();
     expect(pushSend).toHaveBeenCalledTimes(1);
   });
 
@@ -712,7 +714,7 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
     addToken('u_mage');
     isUserActive.mockResolvedValueOnce(true);
     await ctx.engine.announce('u_mage', row({ priority: 'urgent' }));
-    await tick();
+    await waitPush();
     expect(pushSend).toHaveBeenCalledTimes(1);
   });
 
@@ -720,14 +722,14 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
     addToken('u_mage');
     isUserActive.mockResolvedValueOnce(true);
     await ctx.engine.announce('u_mage', row({ channelId: '', guildId: '' }));
-    await tick();
+    await waitPush();
     expect(pushSend).toHaveBeenCalledTimes(1);
   });
 
   it('skips when delivery.native === false (category native off)', async () => {
     addToken('u_mage');
     await ctx.engine.announce('u_mage', row({ delivery: { alert: true, native: false } }));
-    await tick();
+    await flush();
     expect(isUserActive).not.toHaveBeenCalled();
     expect(pushSend).not.toHaveBeenCalled();
   });
@@ -735,7 +737,7 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
   it('pushes when delivery.native is undefined (legacy rows fail open)', async () => {
     addToken('u_mage');
     await ctx.engine.announce('u_mage', row({ delivery: { alert: true } }));
-    await tick();
+    await waitPush();
     expect(pushSend).toHaveBeenCalledTimes(1);
   });
 
@@ -743,7 +745,7 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
     addToken('u_mage');
     saveSettings('u_mage', { mobilePushEnabled: false });
     await ctx.engine.announce('u_mage', row());
-    await tick();
+    await flush();
     expect(pushSend).not.toHaveBeenCalled();
   });
 
@@ -759,7 +761,7 @@ describe('notificationEngine push gates (Discord presence / native toggle / phon
        VALUES ('pt', 'u_mage', 'android', 'tok-x', NULL, ?, ?)`
     ).run(Date.now(), Date.now());
     await localCtx.engine.announce('u_mage', row());
-    await tick();
+    await vi.waitFor(() => expect(localPush).toHaveBeenCalledTimes(1));
     expect(localPush).toHaveBeenCalledTimes(1);
   });
 });

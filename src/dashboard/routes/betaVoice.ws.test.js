@@ -62,13 +62,13 @@ async function connect(token) {
 }
 function send(ws, event, data) { ws.send(JSON.stringify({ event, data })); }
 async function waitFor(messages, event, timeoutMs = 2000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  return vi.waitFor(() => {
     const found = messages.find((m) => m.event === event);
-    if (found) return found;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error(`timeout waiting for ${event}; saw ${JSON.stringify(messages.map((m) => m.event))}`);
+    if (!found) {
+      throw new Error(`waiting for ${event}; saw ${JSON.stringify(messages.map((m) => m.event))}`);
+    }
+    return found;
+  }, { timeout: timeoutMs });
 }
 
 describe('voice:* WebSocket signaling protocol', () => {
@@ -110,12 +110,10 @@ describe('voice:* WebSocket signaling protocol', () => {
 
     const before = b.messages.length;
     b.ws.terminate();
-    const deadline = Date.now() + 2000;
-    while (Date.now() < deadline && __testOnly.rooms.get('vc-beta')?.peers.size) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
+    await vi.waitFor(() => {
+      expect(__testOnly.rooms.get('vc-beta')?.peers.size || 0).toBe(0);
+    }, { timeout: 2000 });
     expect(before).toBeGreaterThan(0);
-    expect(__testOnly.rooms.get('vc-beta')?.peers.size || 0).toBe(0);
     a.ws.close();
   });
 
@@ -141,11 +139,9 @@ describe('voice:* WebSocket signaling protocol', () => {
     session.alive = false;
     session.misses = 1;
     __testOnly.heartbeatVoiceSockets();
-    const deadline = Date.now() + 2000;
-    while (Date.now() < deadline && [...__testOnly.wsSessions.values()].some((s) => s.userId === 'u1')) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    expect([...__testOnly.wsSessions.values()].some((s) => s.userId === 'u1')).toBe(false);
+    await vi.waitFor(() => {
+      expect([...__testOnly.wsSessions.values()].some((s) => s.userId === 'u1')).toBe(false);
+    }, { timeout: 2000 });
     expect(__testOnly.rooms.get('vc-beta')?.peers.size || 0).toBe(0);
   });
 
@@ -191,11 +187,9 @@ describe('voice:* WebSocket signaling protocol', () => {
     expect(session?.heartbeat).toBeTruthy();
     closeVoiceSignaling();
     expect(__testOnly.wsSessions.size).toBe(0);
-    const deadline = Date.now() + 1000;
-    while (Date.now() < deadline && (__testOnly.rooms.get('vc-beta')?.peers.size || 0) > 0) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    expect(__testOnly.rooms.get('vc-beta')?.peers.size || 0).toBe(0);
+    await vi.waitFor(() => {
+      expect(__testOnly.rooms.get('vc-beta')?.peers.size || 0).toBe(0);
+    });
   });
 
   it('rejects unauthenticated upgrades and forged peer ids', async () => {
