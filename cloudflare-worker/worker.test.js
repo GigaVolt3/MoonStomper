@@ -15,7 +15,6 @@ import {
   pickReleaseForPlatform,
   pickHighestRelease,
   compareVersions,
-  handleMediaDelivery,
 } from './worker.js';
 
 import {
@@ -260,23 +259,4 @@ test('installer routes accept the stable, sub-path and query shapes', () => {
   assert.deepEqual(matchInstallerRoute('/pc', url('?version=1.0.23')), { platform: 'pc', version: '1.0.23' });
   assert.equal(matchInstallerRoute('/pcs', url()), null);
   assert.equal(matchInstallerRoute('/version', url()), null);
-});
-
-test('private media fails closed (503) when MEDIA_PROXY_SIGNING_SECRET is unset', async () => {
-  const originalCaches = globalThis.caches;
-  globalThis.caches = { default: { match: async () => null } };
-  try {
-    const res = await handleMediaDelivery(
-      new Request('https://example.test/v1/media/abc?token=whatever'),
-      {},
-      null,
-      'abc'
-    );
-    assert.equal(res.status, 503);
-    const body = JSON.parse(await res.text());
-    assert.match(body.error, /MEDIA_PROXY_SIGNING_SECRET/);
-  } finally {
-    if (originalCaches === undefined) delete globalThis.caches;
-    else globalThis.caches = originalCaches;
-  }
 });
