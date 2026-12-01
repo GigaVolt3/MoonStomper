@@ -3443,17 +3443,6 @@ a:hover{background:#2ea043}
     return path.resolve(__dirname, '../../beta/mobile/MoonStomperChat-v0.1.34 (webpage based).apk');
   }
 
-  function getLegacyPath(platform) {
-    if (platform === 'pc') {
-      const p = path.resolve(__dirname, '../../beta/pc/MoonStomperChat-Setup (webpage based).exe');
-      if (fs.existsSync(p)) return p;
-    } else {
-      const p = path.resolve(__dirname, '../../beta/mobile/MoonStomperChat-v0.1.34 (webpage based).apk');
-      if (fs.existsSync(p)) return p;
-    }
-    return null;
-  }
-
   app.get('/api/downloads/info', (req, res) => {
     const o = req.headers.origin;
     if (o && /^(https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?|capacitor:\/\/localhost|ionic:\/\/localhost)$/.test(o)) {
@@ -3500,15 +3489,6 @@ a:hover{background:#2ea043}
       mobile: statSafe(mobileFile, 'MoonStomper.apk', versions.mobile || '0.1.34')
     };
 
-    const legacyPc = getLegacyPath('pc');
-    if (legacyPc) {
-      info.legacy_pc = statSafe(legacyPc, path.basename(legacyPc), versions.pc || '0.1.27');
-    }
-    const legacyMobile = getLegacyPath('mobile');
-    if (legacyMobile) {
-      info.legacy_mobile = statSafe(legacyMobile, path.basename(legacyMobile), versions.mobile || '0.1.34');
-    }
-
     res.json(info);
   });
 
@@ -3525,12 +3505,6 @@ a:hover{background:#2ea043}
       contentType = 'application/x-msdownload';
     } else if (k === 'mobile') {
       targetFile = getMobileApkPath(versions.mobile);
-      contentType = 'application/vnd.android.package-archive';
-    } else if (k === 'legacy-pc') {
-      targetFile = getLegacyPath('pc');
-      contentType = 'application/x-msdownload';
-    } else if (k === 'legacy-mobile') {
-      targetFile = getLegacyPath('mobile');
       contentType = 'application/vnd.android.package-archive';
     }
 
@@ -3675,7 +3649,7 @@ a:hover{background:#2ea043}
 
 
 
-  const REDIRECT_SKIP_PREFIXES = ['/api', '/auth', '/health', '/uploads', '/wiki-media', '/media', '/downloads'];
+  const REDIRECT_SKIP_PREFIXES = ['/api', '/auth', '/health', '/downloads'];
   const ASSET_EXT_RE = /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|avif|woff2?|ttf|eot|json|map|txt|mp3|mp4|webm)(?:\?|$)/i;
 
   function renderClusterInterstitial(target, originalUrl) {

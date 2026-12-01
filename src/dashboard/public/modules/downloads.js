@@ -70,12 +70,6 @@ export async function renderDownloads() {
           <li>Run <strong>${escHtml(pc.file) || 'MoonStomper-Setup.exe'}</strong> (per-user install, no admin prompt needed).</li>
           <li>Launch <strong>MoonStomper</strong> directly from your Start Menu or Desktop.</li>
         </ol>
-        ${info.legacy_pc ? `
-          <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border); font-size:0.8rem;">
-            <span class="text-secondary">Legacy version:</span>
-            <a href="/downloads/direct/legacy-pc" class="text-muted" style="text-decoration:underline;">${escHtml(info.legacy_pc.file)}</a>
-          </div>
-        ` : ''}
       </div>
 
       <div class="card" style="flex: 1 1 280px;">
