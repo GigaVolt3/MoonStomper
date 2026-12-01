@@ -2,6 +2,7 @@ import { ChannelType, PermissionFlagsBits } from '../../utils/discordConstants.j
 import { WebSocketServer, WebSocket } from 'ws';
 import { rejectUpgrade } from './voiceUpgrade.js';
 import { applyBetaCors } from './betaCors.js';
+import { deny, denyInternal } from './routeHelpers.js';
 let _vb = null; async function vb() { return _vb ??= await import('../../services/voiceBridge.js'); }
 
 const ROOM_RE = /^[a-z0-9-]{1,32}$/;
@@ -855,7 +856,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
       const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
       if (!guild) return res.status(404).json({ error: 'Server not found' });
       const member = guild.members.cache.get(req.user.userId) || await guild.members.fetch(req.user.userId).catch(() => null);
-      if (!member && req.user.role !== 'owner') return res.status(403).json({ error: 'No access to this server' });
+      if (!member && req.user.role !== 'owner') return deny(res, 403, 'No access to this server');
       const bot = guild.members.me || guild.members.cache.get(client.user?.id);
       if (!bot) return res.status(503).json({ error: 'Bot not ready in server' });
 
@@ -907,12 +908,12 @@ export function registerBetaVoiceRoutes(app, ctx) {
       const guild = client.guilds.cache.get(guildId) || await client.guilds.fetch(guildId).catch(() => null);
       if (!guild) return res.status(404).json({ error: 'Server not found' });
       const member = guild.members.cache.get(req.user.userId) || await guild.members.fetch(req.user.userId).catch(() => null);
-      if (!member && req.user.role !== 'owner') return res.status(403).json({ error: 'No access to this server' });
+      if (!member && req.user.role !== 'owner') return deny(res, 403, 'No access to this server');
       const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null);
       if (!channel) return res.status(404).json({ error: 'Voice channel not found' });
       const bot = guild.members.me || guild.members.cache.get(client.user?.id);
       if (bot && !channel.permissionsFor(bot)?.has([PermissionFlagsBits.Connect, PermissionFlagsBits.Speak])) {
-        return res.status(403).json({ error: `Bot lacks Connect or Speak permissions in #${channel.name}` });
+        return deny(res, 403, `Bot lacks Connect or Speak permissions in #${channel.name}`);
       }
       const binding = await (await vb()).bindVoiceChannel(guild, channelId);
       res.json({
@@ -922,7 +923,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
         channelName: channel.name,
       });
     } catch (err) {
-      res.status(500).json({ error: err.message || 'Failed to connect to voice channel' });
+      denyInternal(res, 500, 'Failed to connect to voice channel', err);
     }
   });
 
@@ -938,7 +939,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
       const ok = (await vb()).scheduleVoiceDisconnect(guildId);
       res.json({ success: true, disconnected: ok, graceMs: 10000 });
     } catch (err) {
-      res.status(500).json({ error: err.message || 'Failed to disconnect from voice channel' });
+      denyInternal(res, 500, 'Failed to disconnect from voice channel', err);
     }
   });
 
@@ -1006,7 +1007,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
 
 
       if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
-        return res.status(403).json({ error: 'Peer does not belong to you.' });
+        return deny(res, 403, 'Peer does not belong to you.');
       purgePeer(roomName, peerId);
       sseRoster(roomName);
     }
@@ -1026,7 +1027,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
     if (!room || !peerId || !room.peers.has(peerId))
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
-      return res.status(403).json({ error: 'Peer does not belong to you.' });
+      return deny(res, 403, 'Peer does not belong to you.');
     if (!to || !SIGNAL_TYPES.has(type))
       return res.status(400).json({ error: 'to + valid type required.' });
     if (to !== '*' && !room.peers.has(to)) {
@@ -1065,7 +1066,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
     if (!room || !peerId || !room.peers.has(peerId))
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
-      return res.status(403).json({ error: 'Peer does not belong to you.' });
+      return deny(res, 403, 'Peer does not belong to you.');
     const me = room.peers.get(peerId);
     me.lastSeen = Date.now();
     const signals = room.signals.filter(
@@ -1089,7 +1090,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
     if (!room || !peerId || !room.peers.has(peerId))
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
-      return res.status(403).json({ error: 'Peer does not belong to you.' });
+      return deny(res, 403, 'Peer does not belong to you.');
     const me = room.peers.get(peerId);
     me.lastSeen = Date.now();
 
@@ -1181,7 +1182,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
     if (!room || !peerId || !room.peers.has(peerId))
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
-      return res.status(403).json({ error: 'Peer does not belong to you.' });
+      return deny(res, 403, 'Peer does not belong to you.');
     const o = roomOverrides(roomName);
     if (requestedParent == null) {
       o.delete(peerId);
@@ -1213,7 +1214,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
     if (!room || !peerId || !room.peers.has(peerId))
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
-      return res.status(403).json({ error: 'Peer does not belong to you.' });
+      return deny(res, 403, 'Peer does not belong to you.');
     const s = stats || {};
     peerMetrics.set(`${roomName}:${peerId}`, {
       ts: Date.now(),
@@ -1246,7 +1247,7 @@ export function registerBetaVoiceRoutes(app, ctx) {
     if (!room || !peerId || !room.peers.has(peerId))
       return res.status(404).json({ error: 'Not in room. Re-join.' });
     if (!peerOwnedBy(room.peers.get(peerId), req.user.userId))
-      return res.status(403).json({ error: 'Peer does not belong to you.' });
+      return deny(res, 403, 'Peer does not belong to you.');
     const tree = computeTree(room, roomOverrides(roomName));
     const { proposals, health } = computeProposals(roomName, room, tree);
     res.json({ peers: peerList(room), tree, proposals, health });

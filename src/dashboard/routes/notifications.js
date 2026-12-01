@@ -1,3 +1,4 @@
+import { deny } from './routeHelpers.js';
 /**
  * notifications.js — Centralized Notification, Discovery & Overlay API Routes
  *
@@ -428,7 +429,7 @@ export function registerNotificationRoutes(app, deps) {
       const policy = polRow?.policy || DEFAULT_JOINING_POLICY;
 
       if (policy === 'disable_joining') {
-        return res.status(403).json({ error: 'This server is currently not accepting new members.' });
+        return deny(res, 403, 'This server is currently not accepting new members.');
       }
 
 
@@ -946,7 +947,7 @@ export function registerNotificationRoutes(app, deps) {
 
       const recipientId = targetUserId ? String(targetUserId) : req.user.userId;
       if (recipientId !== String(req.user.userId) && req.user.role !== 'owner' && req.user.role !== 'server_admin') {
-        return res.status(403).json({ error: 'Cannot send notifications to other users' });
+        return deny(res, 403, 'Cannot send notifications to other users');
       }
       const timestamp = Date.now();
 

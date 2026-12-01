@@ -1,3 +1,4 @@
+import { deny, denyInternal } from './routeHelpers.js';
 import {
   getStorageOverview,
   reconcileStorage,
@@ -10,10 +11,10 @@ import { storageQuota } from '../../services/storageQuota.js';
 export function registerOwnerStorageRoutes(app, deps) {
   const requireOwner = (req, res, next) => {
     const checkOwner = () => {
-      if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+      if (!req.user) return deny(res, 401, 'Authentication required');
       const isOwner = req.user.role === 'owner' || String(req.user.userId) === String(process.env.BOT_OWNER_ID);
       if (!isOwner) {
-        return res.status(403).json({ error: 'Access restricted: Bot owner authorization required' });
+        return deny(res, 403, 'Access restricted: Bot owner authorization required');
       }
       next();
     };
@@ -143,7 +144,7 @@ export function registerOwnerStorageRoutes(app, deps) {
       res.json({ success: true, ...result });
     } catch (err) {
       console.error('[OwnerStorage] Delete error:', err.message);
-      res.status(err.status || 500).json({ error: err.message || 'Failed to delete media asset' });
+      denyInternal(res, err.status || 500, 'Failed to delete media asset', err);
     }
   });
 
@@ -197,7 +198,7 @@ export function registerOwnerStorageRoutes(app, deps) {
       res.json({ success: true, ...result });
     } catch (err) {
       console.error('[OwnerStorage] Reconciliation error:', err.message);
-      res.status(500).json({ error: err.message || 'Storage reconciliation failed' });
+      denyInternal(res, 500, 'Storage reconciliation failed', err);
     }
   });
 }

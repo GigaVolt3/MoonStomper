@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
+import { deny, denyInternal } from './routeHelpers.js';
 
 
 
@@ -14,7 +15,7 @@ export function registerClusterRoutes(app, ctx) {
       const data = await fetchClusterTelemetry();
       res.json(data);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to fetch cluster telemetry', err);
     }
   });
 
@@ -31,7 +32,7 @@ export function registerClusterRoutes(app, ctx) {
 
       res.json({ success: true, message: `Wake ping sent to ${target.name}` });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to send wake ping', err);
     }
   });
 
@@ -41,7 +42,7 @@ export function registerClusterRoutes(app, ctx) {
       const result = await manualSuspendNode(req.params.nodeId);
       res.json({ success: true, result });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to suspend node', err);
     }
   });
 
@@ -51,7 +52,7 @@ export function registerClusterRoutes(app, ctx) {
       const result = await manualResumeNode(req.params.nodeId);
       res.json({ success: true, result });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to resume node', err);
     }
   });
 
@@ -61,7 +62,7 @@ export function registerClusterRoutes(app, ctx) {
       const result = await handleMonthRolloverClusterReset();
       res.json({ success: true, result });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to reset cluster month', err);
     }
   });
 
@@ -87,7 +88,7 @@ export function registerClusterRoutes(app, ctx) {
       ]);
       res.json({ success: true, node: { id: account.id, name: account.name, priority: account.priority, url: account.url }, details, lastDeploy });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to fetch node details', err);
     }
   });
 
@@ -102,7 +103,7 @@ export function registerClusterRoutes(app, ctx) {
       });
       res.json({ success: true, nodeId: account.id, count: logs.length, logs });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to fetch node logs', err);
     }
   });
 
@@ -115,7 +116,7 @@ export function registerClusterRoutes(app, ctx) {
       console.log(`[Dashboard] Administrator restarted Render node ${account.name}.`);
       res.json({ success: true, message: `${account.name} restart requested.`, result });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to restart node', err);
     }
   });
 
@@ -139,7 +140,7 @@ export function registerClusterRoutes(app, ctx) {
       const expected = Buffer.from(String(expectedSecret));
       const authorized = provided.length === expected.length && crypto.timingSafeEqual(provided, expected);
       if (!authorized) {
-        return res.status(403).json({ error: 'Unauthorized cluster request' });
+        return deny(res, 403, 'Unauthorized cluster request');
       }
 
       if (!fs.existsSync(dbPath)) {
@@ -153,7 +154,7 @@ export function registerClusterRoutes(app, ctx) {
       res.send(gzipBuffer);
     } catch (err) {
       console.error('[Cluster] Failed to create DB snapshot:', err.message);
-      res.status(500).json({ error: err.message });
+      denyInternal(res, 500, 'Failed to create DB snapshot', err);
     }
   });
 }

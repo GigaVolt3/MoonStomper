@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { deny } from './routeHelpers.js';
 
 
 
@@ -260,7 +261,7 @@ export function registerOwnerRoutes(app, ctx) {
 
   app.post('/api/owner/console/exec', requireAuth, requireOwner, (req, res) => {
     if (!isOwnerConsoleEnabled()) {
-      return res.status(403).json({ error: 'Command execution is disabled. Set ENABLE_OWNER_CONSOLE=true on a non-production host to enable it.' });
+      return deny(res, 403, 'Command execution is disabled. Set ENABLE_OWNER_CONSOLE=true on a non-production host to enable it.');
     }
     const { command } = req.body;
     if (!command || typeof command !== 'string') return res.status(400).json({ error: 'Command required' });
@@ -268,7 +269,7 @@ export function registerOwnerRoutes(app, ctx) {
     const cmdPrefix = parts[0];
     const allowed = ALLOWED_COMMANDS[cmdPrefix];
     if (!allowed) {
-      return res.status(403).json({ error: `Command '${cmdPrefix}' is not in the allowed list.` });
+      return deny(res, 403, `Command '${cmdPrefix}' is not in the allowed list.`);
     }
 
 
