@@ -61,4 +61,78 @@ describe('eventsDb.deleteEvent on a fresh schema', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('cascades through every registered child table and the registry matches the live schema', () => {
+    const registryScript = `
+const { initializeMemorySchemas, db } = await import('./src/database/memoryDb.js');
+initializeMemorySchemas();
+
+const { createEvent, deleteEvent, EVENT_CHILD_TABLES } = await import('./src/database/eventsDb.js');
+
+// Anti-miss contract: every schema table with an event_id column must be
+// registered, so a newly added event table cannot silently escape the cascade.
+const registry = EVENT_CHILD_TABLES.map(e => e.table).sort();
+const schemaTables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()
+  .map(r => r.name)
+  .filter(name => db.prepare('PRAGMA table_info(' + JSON.stringify(name) + ')').all().some(c => c.name === 'event_id'))
+  .sort();
+if (JSON.stringify(schemaTables) !== JSON.stringify(registry)) {
+  console.error('schema/registry mismatch: ' + JSON.stringify({ schemaTables, registry }));
+  process.exit(10);
+}
+
+// Seed one probe row in every child table (required columns only), then
+// delete the event and assert every table is emptied for it.
+const eventId = 'registry_cascade_' + Date.now();
+createEvent({
+  id: eventId,
+  guild_id: 'test_guild',
+  title: 'Registry cascade',
+  leader_id: 'test_leader',
+  event_type: 'tournament',
+  status: 'published'
+});
+for (const { table } of EVENT_CHILD_TABLES) {
+  const cols = db.prepare('PRAGMA table_info(' + JSON.stringify(table) + ')').all();
+  const names = ['event_id'];
+  const marks = ['?'];
+  const values = [eventId];
+  for (const c of cols) {
+    if (c.name === 'event_id') continue;
+    if (!c.pk && !c.notnull) continue;
+    const type = String(c.type).toUpperCase();
+    names.push(c.name);
+    marks.push('?');
+    values.push(type.includes('INT') ? 1 : (type.includes('REAL') || type.includes('NUM') || type.includes('FLOA') || type.includes('DOUB')) ? 0.5 : 'probe_' + c.name);
+  }
+  db.prepare('INSERT INTO ' + JSON.stringify(table) + ' (' + names.join(', ') + ') VALUES (' + marks.join(', ') + ')').run(...values);
+}
+
+deleteEvent(eventId);
+
+if (db.prepare('SELECT id FROM events WHERE id = ?').get(eventId)) process.exit(11);
+for (const { table } of EVENT_CHILD_TABLES) {
+  const left = db.prepare('SELECT COUNT(*) AS c FROM ' + JSON.stringify(table) + ' WHERE event_id = ?').get(eventId).c;
+  if (left !== 0) { console.error('leftover rows in ' + table); process.exit(12); }
+}
+process.exit(0);
+`;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-delete-event-'));
+    try {
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', registryScript], {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          MEM_DB_PATH: path.join(tmpDir, 'memory.db'),
+          GITHUB_DB_LOCAL_DIR: path.join(tmpDir, 'ghdb')
+        },
+        encoding: 'utf8',
+        timeout: 60000
+      });
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

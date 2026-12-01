@@ -278,28 +278,39 @@ export function getEventsForGuild(guildId) {
   return parseEventRows(stmt.all(guildId));
 }
 
+// Every event-scoped child table, in cascade order. A new table with an
+// event_id column must be added here once: deleteEvent then cascades and
+// dirty-marks it automatically, and eventsDb.deleteEvent.test.js fails until
+// it is registered (that test compares this list against the live schema).
+//   tolerant: deletion is best-effort (older deployments may lack the table)
+//   dirty: false skips the GitHub-sync dirty mark (not a synced table)
+export const EVENT_CHILD_TABLES = [
+  { table: 'event_form_responses' },
+  { table: 'event_custom_fields' },
+  { table: 'event_teams' },
+  { table: 'event_reminders' },
+  { table: 'event_participants' },
+  { table: 'event_event_roles' },
+  { table: 'event_role_audit_logs', tolerant: true, dirty: false },
+  { table: 'tournament_matches' },
+  { table: 'tournament_judges' },
+  { table: 'tournament_round_claims' }
+];
+
 export function deleteEvent(eventId) {
   markTableDirty('events');
-  markTableDirty('event_form_responses');
-  markTableDirty('event_custom_fields');
-  markTableDirty('event_teams');
-  markTableDirty('event_reminders');
-  markTableDirty('event_participants');
-  markTableDirty('event_event_roles');
-  markTableDirty('tournament_matches');
-  markTableDirty('tournament_judges');
-  markTableDirty('tournament_round_claims');
+  for (const { table, dirty = true } of EVENT_CHILD_TABLES) {
+    if (dirty) markTableDirty(table);
+  }
   db.transaction(() => {
-    db.prepare(`DELETE FROM event_form_responses WHERE event_id = ?`).run(eventId);
-    db.prepare(`DELETE FROM event_custom_fields WHERE event_id = ?`).run(eventId);
-    db.prepare(`DELETE FROM event_teams WHERE event_id = ?`).run(eventId);
-    db.prepare(`DELETE FROM event_reminders WHERE event_id = ?`).run(eventId);
-    db.prepare(`DELETE FROM event_participants WHERE event_id = ?`).run(eventId);
-    db.prepare(`DELETE FROM event_event_roles WHERE event_id = ?`).run(eventId);
-    try { db.prepare(`DELETE FROM event_role_audit_logs WHERE event_id = ?`).run(eventId); } catch {}
-    db.prepare(`DELETE FROM tournament_matches WHERE event_id = ?`).run(eventId);
-    db.prepare(`DELETE FROM tournament_judges WHERE event_id = ?`).run(eventId);
-    db.prepare(`DELETE FROM tournament_round_claims WHERE event_id = ?`).run(eventId);
+    for (const { table, tolerant } of EVENT_CHILD_TABLES) {
+      const stmt = db.prepare(`DELETE FROM ${table} WHERE event_id = ?`);
+      if (tolerant) {
+        try { stmt.run(eventId); } catch {}
+      } else {
+        stmt.run(eventId);
+      }
+    }
     db.prepare(`DELETE FROM events WHERE id = ?`).run(eventId);
   })();
 }
