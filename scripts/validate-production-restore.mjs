@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 
 const MB = 1048576;
-const TARGET_MB = Number((process.argv.find((a, i) => process.argv[i - 1] === '--mb') && null) || 45);
+const TARGET_MB = Number(process.argv.find((a, i) => process.argv[i - 1] === '--mb') || 45);
 const rss = () => Math.round(process.memoryUsage().rss / MB);
 const heap = () => Math.round(process.memoryUsage().heapUsed / MB);
 const ext = () => Math.round(process.memoryUsage().external / MB);

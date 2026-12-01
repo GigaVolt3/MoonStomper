@@ -246,7 +246,7 @@ export function parseReleaseTag(tag) {
   if (!match) return null;
   return {
     platform: match[1] ? match[1].toLowerCase() : null,
-    version: match[2],
+    version: match[2]
   };
 }
 
@@ -259,8 +259,8 @@ export function isTagApplicable(parsed, platform) {
 export function assetForPlatform(release, platform) {
   const ext = normalizePlatform(platform) === 'mobile' ? '.apk' : '.exe';
   const assets = (release && Array.isArray(release.assets)) ? release.assets : [];
-  const matching = assets.filter((a) => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith(ext));
-  return matching.find((a) => !a.name.toLowerCase().includes('webpage')) || matching[0] || null;
+  const matching = assets.filter(a => a && typeof a.name === 'string' && a.name.toLowerCase().endsWith(ext));
+  return matching.find(a => !a.name.toLowerCase().includes('webpage')) || matching[0] || null;
 }
 
 
@@ -301,10 +301,10 @@ export function compareVersions(v1, v2) {
   const p1 = numbers(v1);
   const p2 = numbers(v2);
   for (let i = 0; i < Math.max(p1.length, p2.length); i++) {
-    const num1 = p1[i] || 0;
-    const num2 = p2[i] || 0;
-    if (num1 > num2) return 1;
-    if (num1 < num2) return -1;
+    const a = p1[i] || 0;
+    const b = p2[i] || 0;
+    if (a > b) return 1;
+    if (a < b) return -1;
   }
   return 0;
 }

@@ -21,7 +21,7 @@
     "test": "vitest run",
     "eval:ai": "node eval/ai/run.mjs",
     "test:worker": "node --test cloudflare-worker/worker.test.js",
-    "lint": "eslint src/",
+    "lint": "eslint src/ scripts/ cloudflare-worker/ eval/",
     "check:css": "node scripts/check-css-tokens.mjs",
     "verify": "npm run version:check && npm run lint && npm run check:css && npm test && npm run test:worker",
     "memory:bench": "node scripts/memory-benchmark.mjs",
