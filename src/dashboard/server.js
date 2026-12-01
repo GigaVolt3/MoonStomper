@@ -583,15 +583,21 @@ export function startDashboardServer(clientInstanceParam) {
     const hits = (rumLimiter.get(ip) || 0) + 1;
     if (hits > 120) return res.status(429).json({ error: 'Too many beacons' });
     rumLimiter.set(ip, hits);
-    const sample = req.body || {};
-    if (!sample.metric || typeof sample.value !== 'number') return res.status(400).json({ error: 'bad sample' });
-    tracingRecord({
-      name: 'rum.' + String(sample.metric),
-      kind: 'client',
-      value: sample.value,
-      path: String(sample.path || '').slice(0, 200),
-      ua: req.headers['user-agent'] || ''
-    });
+    const rawBody = req.body || {};
+    const samples = Array.isArray(rawBody) ? rawBody.slice(0, 20) : [rawBody];
+    let accepted = 0;
+    for (const sample of samples) {
+      if (!sample || typeof sample !== 'object' || !sample.metric || typeof sample.value !== 'number') continue;
+      tracingRecord({
+        name: 'rum.' + String(sample.metric).slice(0, 64),
+        kind: 'client',
+        value: sample.value,
+        path: String(sample.path || '').slice(0, 200),
+        ua: req.headers['user-agent'] || ''
+      });
+      accepted++;
+    }
+    if (!accepted) return res.status(400).json({ error: 'bad sample' });
     res.status(204).end();
   });
 
@@ -644,6 +650,9 @@ export function startDashboardServer(clientInstanceParam) {
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     keyGenerator: rateLimitKey,
+    // Session checks and logout run on every page load; limiting them logs out
+    // users with a valid JWT. Keep the limiter on credential-bearing endpoints.
+    skip: (req) => req.path === '/user' || req.path === '/logout',
     message: { error: 'Too many authentication attempts. Please try again later.' }
   });
   app.use('/auth/', authLimiter);
@@ -3310,6 +3319,7 @@ a:hover{background:#2ea043}
   });
 
   registerOwnerStorageRoutes(app, {
+    requireAuth,
     memoryRun,
     memoryAll,
     memoryGet,

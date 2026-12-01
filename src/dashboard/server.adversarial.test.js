@@ -1186,3 +1186,44 @@ describe('trusted client identity', () => {
     expect((res.headers.get('set-cookie') || '')).toContain('ms_guest=');
   }, 30000);
 });
+
+describe('auth limiter scope', () => {
+  it('does not rate-limit the /auth/user session check', async () => {
+    // The SPA calls this on every page load; the login limiter used to 429 a
+    // valid JWT after ~30 loads and the client dropped to the login screen.
+    for (let i = 0; i < 40; i++) {
+      const res = await fetch(`${baseUrl}/auth/user`);
+      expect(res.status, `attempt ${i + 1}`).toBe(200);
+    }
+  }, 30000);
+});
+
+describe('/api/rum payload shape', () => {
+  it('accepts the sample array the SPA beacons', async () => {
+    const res = await fetch(`${baseUrl}/api/rum`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([
+        { metric: 'lcp', value: 1234, path: '/' },
+        { metric: 'inp', value: 12, path: '/' }
+      ])
+    });
+    expect(res.status).toBe(204);
+  });
+
+  it('still accepts a single sample and rejects empty or malformed beacons', async () => {
+    const single = await fetch(`${baseUrl}/api/rum`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ metric: 'lcp', value: 99, path: '/' })
+    });
+    expect(single.status).toBe(204);
+
+    const bad = await fetch(`${baseUrl}/api/rum`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify([{ metric: 'lcp', value: 'not-a-number' }])
+    });
+    expect(bad.status).toBe(400);
+  });
+});
