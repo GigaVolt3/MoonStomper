@@ -8,6 +8,7 @@
   readJsonWithDeadline,
 } from './modelRouter.js';
 import { memoryAll, memoryRun } from '../database/turso.js';
+import { incrementDailyModelUsage } from '../database/memoryDb.js';
 
 const BASE_TEXT_MODEL_CHAIN = [...TEXT_MODEL_CHAIN];
 const SCHEDULER_TICK_MS = 60 * 60 * 1000;
@@ -609,6 +610,7 @@ async function callCatalogModel(modelId, messages, apiKey, maxTokens) {
   }, 30000);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const payload = await readJsonWithDeadline(response);
+  try { incrementDailyModelUsage(modelId); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for ${modelId}:`, usageErr.message); }
   return payload?.choices?.[0]?.message?.content || '';
 }
 
@@ -651,7 +653,9 @@ async function smokeTestModel(modelId, apiKey) {
         max_tokens: 32,
       }),
     }, 25000);
-    return response.ok;
+    if (!response.ok) return false;
+    try { incrementDailyModelUsage(modelId); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for ${modelId}:`, usageErr.message); }
+    return true;
   } catch {
     return false;
   }

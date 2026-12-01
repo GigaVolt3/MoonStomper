@@ -1,4 +1,5 @@
 import { TEXT_MODEL_CHAIN, PRIMARY_MODEL, fetchWithTimeout, selectBestKey, GROQ_URL, callGroqAPIWithChain, executeRequest, cleanResponse, estimateTokens, readJsonWithDeadline } from './modelRouter.js';
+import { incrementDailyModelUsage } from '../database/memoryDb.js';
 
 const TAGGED_PICK = /<pick>\s*([AB])\s*<\/pick>/i;
 
@@ -126,6 +127,7 @@ Do NOT rewrite the reply. Only critique.`;
       return 'OK';
     }
     const data = await readJsonWithDeadline(response);
+    try { incrementDailyModelUsage(modelToUse); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for ${modelToUse}:`, usageErr.message); }
     const critique = cleanResponse(data.choices?.[0]?.message?.content?.trim() || 'OK');
     console.log(`🔍 [Critic Pass] Result via "${modelToUse}": "${critique.slice(0, 120)}"`);
     return critique;
@@ -253,6 +255,7 @@ Example:
 
     if (judgeResp.ok) {
       const judgeData = await readJsonWithDeadline(judgeResp);
+      try { incrementDailyModelUsage(judgeModel); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for ${judgeModel}:`, usageErr.message); }
       const judgeOutput = judgeData.choices?.[0]?.message?.content?.trim() || '';
       console.log(`⚖️ [Debate Mode] Judge/Critic output via "${judgeModel}":\n${judgeOutput}`);
 

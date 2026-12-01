@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getUserMemoryObjects, getServerMemoryObjects, saveUserMemoryList, getUserMemoryFormatted, applyMemoryUpdates, cleanFact, updateModelScore, getLastAssistantMessage, recordMemoryUsage, recordServerMemoryUsage, applyPersonalityPatch, formatPersonalityForPrompt, getChannelSummary, parseFactLine } from '../database/memoryDb.js';
+import { getUserMemoryObjects, getServerMemoryObjects, saveUserMemoryList, getUserMemoryFormatted, applyMemoryUpdates, cleanFact, updateModelScore, getLastAssistantMessage, recordMemoryUsage, recordServerMemoryUsage, applyPersonalityPatch, formatPersonalityForPrompt, getChannelSummary, parseFactLine, incrementDailyModelUsage } from '../database/memoryDb.js';
 import { getProfile, hasProfile } from '../database/db.js';
 
 import {
@@ -662,6 +662,7 @@ Format template (do not output these literal strings for numbers, insert the act
   }
 
   const data = await readJsonWithDeadline(response);
+  try { incrementDailyModelUsage('openai/gpt-oss-20b'); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for openai/gpt-oss-20b:`, usageErr.message); }
   const text = data.choices?.[0]?.message?.content?.trim() || '';
   const parsed = JSON.parse(text);
 
@@ -1653,6 +1654,7 @@ Output ONLY valid JSON. If nothing to extract, output {}.`;
 
     if (!patchResponse.ok) return;
     const patchData = await readJsonWithDeadline(patchResponse);
+    try { incrementDailyModelUsage('openai/gpt-oss-20b'); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for openai/gpt-oss-20b:`, usageErr.message); }
     const rawPatch = patchData.choices?.[0]?.message?.content?.trim() || '{}';
     const patch = JSON.parse(rawPatch);
 

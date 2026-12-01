@@ -1,5 +1,5 @@
 import { AUDIO_MODEL, AUDIO_FALLBACK, VISION_MODEL, fetchWithTimeout, callGroqAPIWithChain, GROQ_BASE_URL, readJsonWithDeadline } from './modelRouter.js';
-import { getImageDescription, saveImageDescription } from '../database/memoryDb.js';
+import { getImageDescription, saveImageDescription, incrementDailyModelUsage } from '../database/memoryDb.js';
 
 
 
@@ -39,7 +39,9 @@ async function runWhisperTranscription(audioUrl, contentType, model, apiKey) {
     throw new Error(`Groq Audio API returned HTTP ${groqRes.status}: ${errText}`);
   }
 
-  return (await readJsonWithDeadline(groqRes)).text || '';
+  const transcript = (await readJsonWithDeadline(groqRes)).text || '';
+  try { incrementDailyModelUsage(model); } catch (usageErr) { console.error(`⚠️ [Daily Model Usage Error] Failed to log usage for ${model}:`, usageErr.message); }
+  return transcript;
 }
 
 
