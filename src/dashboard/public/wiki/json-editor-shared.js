@@ -5,13 +5,10 @@ export const MEDIA_FIELDS = {
   gallery: 'src'
 };
 
+export { escapeHtml as esc } from '../js/render-safe.js';
+
 export function getMediaField(type) {
   return MEDIA_FIELDS[type] || 'url';
-}
-
-export function esc(s) {
-  if (!s) return '';
-  return s.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
 export function validateJsonContent(data, callbacks) {

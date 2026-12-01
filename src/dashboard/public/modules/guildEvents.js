@@ -1,6 +1,6 @@
 import { $, el, api, State, toast, showPromptDialog, closeBackdrop, initIcons, formatBrowserLocalTime } from '../core.js';
 import { navigate } from '../app.js';
-import { eventRowHtml } from '../js/render-safe.js';
+import { escapeHtml, eventRowHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
 import { listErrorHtml } from '../js/list-state.js';
 
@@ -442,7 +442,7 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
 
 async function openEventEditorModal(guildId, eventId) {
   let event = {
-    title: '', description: '', channel_id: '', banner_url: '', embed_color: '#5865F2',
+    title: '', description: '', channel_id: '', banner_url: '', embed_color: 'var(--color-discord-500)',
     start_time: formatDateTimeLocal(Date.now() + 86400000),
     end_time: '', max_participants: 0, allow_waitlist: true, require_approval: false,
     auto_role_id: '', auto_channel_type: 'none', custom_fields: []
@@ -1425,10 +1425,6 @@ async function openTemplateEditorModal(guildId, tpl) {
 }
 
 
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
 
 async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
   const backdrop = el('div', 'modal-backdrop');

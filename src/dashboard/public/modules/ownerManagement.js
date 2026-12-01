@@ -737,7 +737,7 @@ async function renderOwnerControls() {
       <div class="table-responsive">
         <table class="table" style="width:100%; font-size:13px;">
           <thead>
-            <tr style="border-bottom: 2px solid var(--border-color, #262b33); color: var(--text-muted, #9aa2af); text-align:left;">
+            <tr style="border-bottom: 2px solid var(--border-color, var(--color-owner-surface)); color: var(--text-muted, var(--color-owner-muted)); text-align:left;">
               <th style="padding: 8px;">Node / Priority</th>
               <th style="padding: 8px; text-align:center;">Live Status</th>
               <th style="padding: 8px;">Bandwidth & Quota</th>
@@ -779,7 +779,7 @@ async function renderOwnerControls() {
               const isPrimaryTarget = (status.clusterTelemetry?.primaryUrl || '').replace(/\/+$/, '') === (n.url || '').replace(/\/+$/, '');
 
               return `
-                <tr style="border-bottom: 1px solid var(--border-color, #262b33);">
+                <tr style="border-bottom: 1px solid var(--border-color, var(--color-owner-surface));">
                   <td style="padding: 10px 8px;">
                     <div style="font-weight:600; display:flex; align-items:center; gap:6px;">
                       ${n.priority === 1 ? '👑' : n.priority <= 6 ? '⚡' : '🛡️'} ${escHtml(n.name)}

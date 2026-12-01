@@ -24,7 +24,7 @@ registry.register('container', {
     return html + '</div>';
   },
   editFields(d) {
-    return '<label>Padding<input id="wiki-ed-padding" class="wiki-input" value="' + wikiEscape(d.padding || '16px') + '"></label><label>Background<input id="wiki-ed-background" class="wiki-input" value="' + wikiEscape(d.background || '') + '" placeholder="e.g. rgba(0,0,0,0.1)"></label><label>Border Radius<input id="wiki-ed-border-radius" class="wiki-input" value="' + wikiEscape(d.borderRadius || '8px') + '"></label><label>Max Width<input id="wiki-ed-max-width" class="wiki-input" value="' + wikiEscape(d.maxWidth || '') + '" placeholder="e.g. 800px"></label>';
+    return '<label>Padding<input id="wiki-ed-padding" class="wiki-input" value="' + wikiEscape(d.padding || '16px') + '"></label><label>Background<input id="wiki-ed-background" class="wiki-input" value="' + wikiEscape(d.background || '') + '" placeholder="e.g. rgba(var(--rgb-black), 0.1)"></label><label>Border Radius<input id="wiki-ed-border-radius" class="wiki-input" value="' + wikiEscape(d.borderRadius || '8px') + '"></label><label>Max Width<input id="wiki-ed-max-width" class="wiki-input" value="' + wikiEscape(d.maxWidth || '') + '" placeholder="e.g. 800px"></label>';
   },
   save(d, h) {
     return {

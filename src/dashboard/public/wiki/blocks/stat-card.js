@@ -12,7 +12,7 @@ registry.register('stat_card', {
       '<div class="wiki-stat-card-content"><span class="wiki-stat-card-label">' + wikiEscape(d.label || '') + '</span><span class="wiki-stat-card-value">' + wikiEscape(d.value || '') + '</span></div></div>';
   },
   editFields(d) {
-    return '<label>Label<input id="wiki-ed-label" class="wiki-input" value="' + wikiEscape(d.label||'') + '"></label><label>Value<input id="wiki-ed-value" class="wiki-input" value="' + wikiEscape(d.value||'') + '"></label><label>Icon<input id="wiki-ed-icon" class="wiki-input" value="' + wikiEscape(d.icon||'') + '" placeholder="e.g. sword, shield"></label><label>Color<input id="wiki-ed-color" class="wiki-input" value="' + wikiEscape(d.color||'') + '" placeholder="#818cf8"></label>';
+    return '<label>Label<input id="wiki-ed-label" class="wiki-input" value="' + wikiEscape(d.label||'') + '"></label><label>Value<input id="wiki-ed-value" class="wiki-input" value="' + wikiEscape(d.value||'') + '"></label><label>Icon<input id="wiki-ed-icon" class="wiki-input" value="' + wikiEscape(d.icon||'') + '" placeholder="e.g. sword, shield"></label><label>Color<input id="wiki-ed-color" class="wiki-input" value="' + wikiEscape(d.color||'') + '" placeholder="var(--color-indigo-400)"></label>';
   },
   save(d, h) {
     return { label: h.gl('wiki-ed-label'), value: h.gl('wiki-ed-value'), icon: h.gl('wiki-ed-icon'), color: h.gl('wiki-ed-color') };

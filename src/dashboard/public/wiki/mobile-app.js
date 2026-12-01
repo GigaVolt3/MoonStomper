@@ -32,7 +32,8 @@ import './blocks/timeline.js';
 
 import './blocks/markdown.js';
 import './blocks/spoiler.js';
-import { esc as sharedEsc, validateJsonContent as sharedValidate, generateDiff, getMediaField } from './json-editor-shared.js';
+import { validateJsonContent as sharedValidate, generateDiff, getMediaField } from './json-editor-shared.js';
+import { escapeHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
 
 delegate('click', {
@@ -124,7 +125,7 @@ function updateUndoRedo() {
   $('#btn-redo').disabled = historyIdx >= history.length - 1;
 }
 
-function esc(s) { return sharedEsc(s); }
+const esc = escapeHtml;
 
 var ICON_MAP = {
   heading: '#', type: 'T', 'file-text': '\uD83D\uDCC4', quote: '\uD83D\uDCAC', minus: '\u2014',
@@ -853,7 +854,7 @@ function toggleJsonMode() {
     $('#json-editor-view').style.display = 'flex';
     $('#btn-edit').style.display = 'none';
     $('#btn-edit-json').textContent = 'Visual';
-    $('#btn-edit-json').style.color = '#fff';
+    $('#btn-edit-json').style.color = 'var(--color-white)';
     $('#btn-add').style.display = 'none';
     $('#btn-save').style.display = '';
 

@@ -1,3 +1,5 @@
+import { escapeHtml } from '../js/render-safe.js';
+
 function formatTimestamp(ts) {
   if (!ts) return '';
   var d = new Date(ts);
@@ -26,11 +28,6 @@ function countBlocksChanged(version) {
   }
 }
 
-function escapeHtml(text) {
-  var div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
 
 var timelineVersionData = [];
 

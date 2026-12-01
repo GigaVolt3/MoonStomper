@@ -7,9 +7,9 @@ delegate('error', {
   'player.search.avatar-fallback': (element) => { element.src = AVATAR_FALLBACK; },
 });
 
-function esc(s) {
-  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+import { escapeHtml } from '../js/render-safe.js';
+
+const esc = escapeHtml;
 
 let _searchTimer = null;
 let _lastQuery = null;
@@ -82,7 +82,7 @@ function ensurePsStyles() {
       .ps-searchbar { display:flex; gap:.6rem; align-items:center; }
       .ps-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap:.9rem; }
       .ps-card { background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-lg); padding:1rem; transition: transform .15s, border-color .15s, box-shadow .15s; }
-      .ps-card:hover { transform:translateY(-2px); border-color:var(--border-light); box-shadow:0 8px 24px rgba(0,0,0,.35); }
+      .ps-card:hover { transform:translateY(-2px); border-color:var(--border-light); box-shadow:0 8px 24px rgba(var(--rgb-black), .35); }
       .ps-card-top { display:flex; align-items:center; gap:.75rem; margin-bottom:.7rem; }
       .ps-avatar { width:48px; height:48px; border-radius:50%; object-fit:cover; border:2px solid var(--border-light); background:var(--bg-raised); flex-shrink:0; }
       .ps-id-block { min-width:0; }

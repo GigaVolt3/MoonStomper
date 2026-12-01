@@ -74,7 +74,7 @@ export function wikiRenderHub(pages, categories) {
         '<div class="wiki-hub-eyebrow"><span class="wiki-hub-eyebrow-badge">Community Wiki</span></div>' +
         '<div class="wiki-hub-title">Game Wiki</div>' +
         '<div class="wiki-hub-subtitle">The community-driven knowledge base. Find builds, guides, weapon stats, boss strategies, and more.</div>' +
-        '<button class="wiki-hub-search" data-click="wiki.hub.search" style="background:none;border:1px solid rgba(255,255,255,0.12);display:flex;align-items:center;gap:10px;padding:10px 16px;max-width:520px;border-radius:12px;cursor:pointer;width:100%;transition:all 0.2s;">' +
+        '<button class="wiki-hub-search" data-click="wiki.hub.search" style="background:none;border:1px solid rgba(var(--rgb-white), 0.12);display:flex;align-items:center;gap:10px;padding:10px 16px;max-width:520px;border-radius:12px;cursor:pointer;width:100%;transition:all 0.2s;">' +
           '<svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>' +
           '<span class="wiki-hub-search-label">Search the wiki...</span>' +
           '<span class="wiki-hub-search-kbd">\u2318K</span>' +

@@ -137,18 +137,18 @@ function renderTournamentCards() {
     const isLive = t.status === 'in_progress' || t.status === 'open';
     const isDone = t.status === 'completed' || t.status === 'ended';
     const statusColor = isLive ? 'var(--green)' : (isDone ? 'var(--text-muted)' : 'var(--yellow)');
-    const statusBg = isLive ? 'var(--green-bg)' : (isDone ? 'rgba(255,255,255,0.06)' : 'var(--yellow-bg)');
+    const statusBg = isLive ? 'var(--green-bg)' : (isDone ? 'rgba(var(--rgb-white), 0.06)' : 'var(--yellow-bg)');
     const statusLabel = isLive ? 'LIVE' : (isDone ? 'COMPLETED' : escHtml((t.status || 'UPCOMING').toUpperCase()));
 
     const startDate = t.start_time ? formatBrowserLocalTime(t.start_time) : 'Date TBA';
     const bannerStyle = t.banner_url
       ? `background-image: url('${escHtml(t.banner_url)}'); background-size: cover; background-position: center;`
-      : `background: linear-gradient(135deg, rgba(157, 78, 221, 0.25) 0%, rgba(0, 245, 212, 0.15) 100%);`;
+      : `background: linear-gradient(135deg, rgba(var(--rgb-purple-500), 0.25) 0%, rgba(var(--rgb-cyan-300), 0.15) 100%);`;
 
     return `
       <div class="card tournament-card" style="display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--border); transition: transform 0.2s, box-shadow 0.2s;">
         <div style="height:120px; position:relative; ${bannerStyle}">
-          <div style="position:absolute; inset:0; background:linear-gradient(to bottom, rgba(0,0,0,0.2) 0%, rgba(10,10,15,0.85) 100%);"></div>
+          <div style="position:absolute; inset:0; background:linear-gradient(to bottom, rgba(var(--rgb-black), 0.2) 0%, rgba(var(--rgb-bg-overlay), 0.85) 100%);"></div>
           <div style="position:absolute; top:12px; right:12px;">
             <span style="background:${statusBg}; color:${statusColor}; border:1px solid ${statusColor}; font-size:0.75rem; font-weight:800; padding:3px 10px; border-radius:20px; letter-spacing:0.5px;">
               ${statusLabel}
@@ -158,7 +158,7 @@ function renderTournamentCards() {
             <span style="font-size:0.75rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px;">
               ${escHtml(t.tournament_format || '1v1')} TOURNAMENT
             </span>
-            <h3 style="font-size:1.2rem; font-weight:800; color:#fff; text-shadow:0 2px 4px rgba(0,0,0,0.6); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            <h3 style="font-size:1.2rem; font-weight:800; color:var(--color-white); text-shadow:0 2px 4px rgba(var(--rgb-black), 0.6); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
               ${escHtml(t.title || 'Tournament')}
             </h3>
           </div>
@@ -188,7 +188,7 @@ function renderTournamentCards() {
             </div>
 
             ${t.reward ? `
-              <div style="background:rgba(254, 228, 64, 0.08); border:1px solid rgba(254, 228, 64, 0.25); border-radius:8px; padding:6px 10px; font-size:0.82rem; color:var(--yellow); display:flex; align-items:center; gap:6px; margin-top:8px;">
+              <div style="background:rgba(var(--rgb-yellow-300), 0.08); border:1px solid rgba(var(--rgb-yellow-300), 0.25); border-radius:8px; padding:6px 10px; font-size:0.82rem; color:var(--yellow); display:flex; align-items:center; gap:6px; margin-top:8px;">
                 <i data-lucide="award" style="width:14px; height:14px;"></i>
                 <span style="font-weight:600;">Reward:</span> ${escHtml(t.reward)}
               </div>

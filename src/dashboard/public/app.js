@@ -6,6 +6,8 @@ import { delegate } from './js/delegated.js';
 import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 
+if (typeof window !== 'undefined') window.escapeHtml = escHtml;
+
 
 
 delegate('click', {
