@@ -10,7 +10,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'prj15-'));
 process.env.MOONSTOMPER_BETA_CHAT_DB = path.join(tmpRoot, 'beta-chat.db');
 
 
-const gitState = { staged: new Set(), pushes: 0, commits: 0 };
+const gitState = { staged: new Set(), pushes: 0, commits: 0, rawCalls: [], pushArgs: [] };
 vi.mock('simple-git', () => {
   const git = {
     fetch: async () => ({}),
@@ -19,9 +19,9 @@ vi.mock('simple-git', () => {
     add: async (paths) => { for (const p of [].concat(paths)) gitState.staged.add(String(p)); },
     status: async () => ({ files: [...gitState.staged], staged: [...gitState.staged] }),
     commit: async () => { gitState.commits++; },
-    push: async () => { gitState.pushes++; },
+    push: async (...args) => { gitState.pushes++; gitState.pushArgs.push(args); },
     revparse: async () => 'prj15sha',
-    raw: async () => ({}),
+    raw: async (args) => { gitState.rawCalls.push(args); return {}; },
     clone: async () => ({}),
     init: async () => ({}),
     addRemote: async () => ({}),
@@ -41,6 +41,7 @@ const {
   shouldReconcileTable,
   markTablesRestoreFailed,
   resetExportGuardState,
+  pushTablesToGithub,
   saveAllGithubTables,
   EXPORT_GUARD,
   LOCAL_STORE_DIR
@@ -79,6 +80,8 @@ beforeEach(() => {
   gitState.staged.clear();
   gitState.pushes = 0;
   gitState.commits = 0;
+  gitState.rawCalls = [];
+  gitState.pushArgs = [];
   resetExportGuardState();
 
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('network disabled in tests'); }));
@@ -278,6 +281,45 @@ describe('PRJ-36 — app_link_codes is schema-only in the GitHub export', () => 
     expect(fs.readFileSync(remote, 'utf8')).toBe(before);
     const schema = fs.readFileSync(path.join(LOCAL_STORE_DIR, 'schema.sql'), 'utf8');
     expect(schema).toContain('CREATE TABLE app_link_codes');
+  });
+});
+
+describe('PRJ-46 — export writers do not rewrite the remote tip', () => {
+  it('priority flush commits on top and pushes without force or amend', async () => {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE prj46_race (id TEXT PRIMARY KEY, v TEXT)`);
+    db.prepare('INSERT INTO prj46_race (id, v) VALUES (?, ?)').run('a', '1');
+
+    const res = await pushTablesToGithub(['prj46_race'], db);
+    db.close();
+
+    expect(res.success).toBe(true);
+    expect(gitState.commits).toBe(1);
+    expect(gitState.rawCalls.some(args => [].concat(args).includes('--amend'))).toBe(false);
+    const lastPush = gitState.pushArgs[gitState.pushArgs.length - 1] || [];
+    expect([].concat(...lastPush).includes('--force')).toBe(false);
+  });
+});
+
+describe('PRJ-46 — beta mirror retention does not trip the export guard', () => {
+  it('exports an empty sidecar over a non-empty remote snapshot', async () => {
+    const betaDb = getBetaDb();
+    betaDb.prepare(`DELETE FROM ${BETA_TABLE}`).run();
+    const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
+    fs.mkdirSync(tablesDir, { recursive: true });
+    const fp = path.join(tablesDir, `${BETA_TABLE}.json`);
+    fs.writeFileSync(fp, JSON.stringify([{
+      id: 1, guild_id: 'g1', channel_id: 'c1', message_id: 'm1',
+      author_id: 'u1', username: 'alice', avatar: null, color: null,
+      content: 'hello', reply_to: null, created_at: 1
+    }], null, 2), 'utf8');
+
+    const res = await pushTablesToGithub([BETA_TABLE], betaDb);
+
+    expect(res.success).toBe(true);
+    expect(res.results[0]).toMatchObject({ table: BETA_TABLE, success: true });
+    expect(JSON.parse(fs.readFileSync(fp, 'utf8'))).toEqual([]);
+    expect(gitState.pushes).toBe(1);
   });
 });
 
