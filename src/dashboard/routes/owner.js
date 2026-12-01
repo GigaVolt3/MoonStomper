@@ -331,7 +331,7 @@ export function registerOwnerRoutes(app, ctx) {
       res.json({
         systemStats: statsMap,
         modelPerf,
-        keys: { total: contributedKeys.length, active: contributedKeys.filter(k => k.status === 'active').length, list: contributedKeys },
+        keys: { total: contributedKeys.length, active: contributedKeys.filter(k => k.status === 'ACTIVE').length, list: contributedKeys },
         nodeVersion: process.version,
         platform: process.platform,
         arch: process.arch,

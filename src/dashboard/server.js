@@ -3,6 +3,7 @@ import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import cookieParser from 'cookie-parser';
 import { signAuthToken, verifyAuthToken } from './authTokens.js';
+import { commandHistoryConditions, getCommandCount, getCommandDailyActivity, getRecentCommands, getCommandTotals, getTopCommands, getTopUsers } from '../utils/commandMetrics.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { LRUCache } from 'lru-cache';
 import path from 'path';
@@ -1823,18 +1824,18 @@ a:hover{background:#2ea043}
       const offset = parseInt(req.query.offset) || 0;
       const search = (req.query.search || '').trim();
 
+      const { conditions, args } = commandHistoryConditions({ guildId, window: 'all' });
+
       let queryStr = `
         SELECT command_name, user_id, username, execution_time, success, error_message, timestamp
         FROM command_history
-        WHERE guild_id = ?
       `;
-      const args = [guildId];
-
       if (search) {
-        queryStr += ` AND (command_name LIKE ? OR username LIKE ? OR user_id LIKE ?)`;
+        conditions.push(`(command_name LIKE ? OR username LIKE ? OR user_id LIKE ?)`);
         const wild = `%${search}%`;
         args.push(wild, wild, wild);
       }
+      if (conditions.length) queryStr += ` WHERE ${conditions.join(' AND ')}`;
 
       queryStr += ` ORDER BY timestamp DESC LIMIT ? OFFSET ?`;
       args.push(limit, offset);
@@ -2330,10 +2331,14 @@ a:hover{background:#2ea043}
   app.get('/api/user/commands', requireAuth, async (req, res) => {
     try {
       const { userId } = req.user;
-      const history = await memoryAll('SELECT command_name, execution_time, success, error_message, timestamp FROM command_history WHERE user_id = ? ORDER BY timestamp DESC LIMIT 50', [userId]);
-      const totals = await memoryGet('SELECT COUNT(*) as total, COALESCE(SUM(CASE WHEN success=1 THEN 1 ELSE 0 END), 0) as successes FROM command_history WHERE user_id = ?', [userId]);
-      const topCommands = await memoryAll('SELECT command_name, COUNT(*) as count FROM command_history WHERE user_id = ? GROUP BY command_name ORDER BY count DESC LIMIT 5', [userId]);
-      res.json({ history, totals, topCommands });
+      const history = await getRecentCommands(memoryAll, { userId, window: 'all', limit: 50 });
+      const { total, successCount } = await getCommandTotals(memoryGet, { userId, window: 'all' });
+      const top = await getTopCommands(memoryAll, { userId, window: 'all', limit: 5 });
+      res.json({
+        history,
+        totals: { total, successes: successCount },
+        topCommands: top.map(({ command_name, count }) => ({ command_name, count }))
+      });
     } catch (e) {
       res.status(500).json({ error: 'Failed to load command history' });
     }
@@ -2569,8 +2574,7 @@ a:hover{background:#2ea043}
       let config = {};
       try { config = guildConfig ? JSON.parse(guildConfig.config_data) : {}; } catch {}
 
-      const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      const cmdStats = await memoryGet('SELECT COUNT(*) as total, SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successes FROM command_history WHERE guild_id = ? AND timestamp >= ?', [guildId, sevenDaysAgo]);
+      const cmdStats = await getCommandTotals(memoryGet, { guildId, window: '7d' });
 
       const vacationRows = await memoryAll("SELECT user_id FROM profiles WHERE json_extract(profile_data, '$.vacation.on_vacation') = 1");
       const vacationCount = guild ? vacationRows.filter(r => guild.members.cache.has(r.user_id)).length : vacationRows.length;
@@ -2592,8 +2596,8 @@ a:hover{background:#2ea043}
         },
         config,
         stats: {
-          commandsLast7d: cmdStats?.total || 0,
-          commandSuccessRate: cmdStats?.total ? Math.round((cmdStats.successes / cmdStats.total) * 100) : 100,
+          commandsLast7d: cmdStats.total,
+          commandSuccessRate: cmdStats.total ? Math.round((cmdStats.successCount / cmdStats.total) * 100) : 100,
           vacationingMembers: vacationCount?.cnt || 0,
           registeredMembers: memberCount?.cnt || 0
         }
@@ -2830,54 +2834,21 @@ a:hover{background:#2ea043}
   app.get('/api/guild/:guildId/analytics', requireGuildAccess, async (req, res) => {
     const { guildId } = req.params;
     try {
-      const totals = await memoryGet(`
-        SELECT COUNT(*) as total,
-               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successCount,
-               SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as failCount
-        FROM command_history WHERE guild_id = ?
-      `, [guildId]);
-
-      const todayStart = new Date().setHours(0, 0, 0, 0);
-      const todayTotal = await memoryGet('SELECT COUNT(*) as cnt FROM command_history WHERE guild_id = ? AND timestamp >= ?', [guildId, todayStart]);
-
-      const mostUsed = await memoryAll(`
-        SELECT command_name, COUNT(*) as count, AVG(execution_time) as avgTime,
-               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as successRate
-        FROM command_history WHERE guild_id = ?
-        GROUP BY command_name ORDER BY count DESC LIMIT 10
-      `, [guildId]);
-
-      const last7Days = [];
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        d.setHours(0, 0, 0, 0);
-        last7Days.push({
-          date: d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-          timestampStart: d.getTime(),
-          timestampEnd: d.getTime() + 86400000
-        });
-      }
-
-      const dailyActivity = await Promise.all(last7Days.map(async day => {
-        const row = await memoryGet(`
-          SELECT COUNT(*) as total, SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as fails
-          FROM command_history WHERE guild_id = ? AND timestamp >= ? AND timestamp < ?
-        `, [guildId, day.timestampStart, day.timestampEnd]);
-        return { label: day.date, total: row?.total || 0, fails: row?.fails || 0 };
+      const totals = await getCommandTotals(memoryGet, { guildId, window: 'all' });
+      const today = await getCommandCount(memoryGet, { guildId, window: 'today' });
+      const mostUsed = await getTopCommands(memoryAll, { guildId, window: 'all', limit: 10 });
+      const topUsers = await getTopUsers(memoryAll, { guildId, window: 'all', limit: 10 });
+      const dailyActivity = (await getCommandDailyActivity(memoryGet, { guildId, days: 7 })).map(b => ({
+        label: new Date(b.timestampStart).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        total: b.total,
+        fails: b.fails
       }));
 
-      const topUsers = await memoryAll(`
-        SELECT username, user_id, COUNT(*) as count, MAX(timestamp) as lastUsed
-        FROM command_history WHERE guild_id = ?
-        GROUP BY user_id ORDER BY count DESC LIMIT 10
-      `, [guildId]);
-
       res.json({
-        total: totals?.total || 0,
-        successRate: totals?.total ? Math.round((totals.successCount / totals.total) * 100) : 100,
-        failures: totals?.failCount || 0,
-        today: todayTotal?.cnt || 0,
+        total: totals.total,
+        successRate: totals.total ? Math.round((totals.successCount / totals.total) * 100) : 100,
+        failures: totals.failCount,
+        today,
         mostUsed,
         dailyActivity,
         topUsers
@@ -2992,52 +2963,24 @@ a:hover{background:#2ea043}
 
   app.get('/api/bot/analytics', requireOwner, async (req, res) => {
     try {
-      const totals = await memoryGet(`
-        SELECT COUNT(*) as total,
-               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) as successCount,
-               SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as failCount
-        FROM command_history
-      `);
-
-      const todayStart = new Date().setHours(0, 0, 0, 0);
-      const todayTotal = await memoryGet('SELECT COUNT(*) as cnt FROM command_history WHERE timestamp >= ?', [todayStart]);
-
-      const mostUsed = await memoryAll(`
-        SELECT command_name, COUNT(*) as count, AVG(execution_time) as avgTime,
-               SUM(CASE WHEN success=1 THEN 1 ELSE 0 END) * 100.0 / COUNT(*) as successRate
-        FROM command_history GROUP BY command_name ORDER BY count DESC LIMIT 10
-      `);
+      const totals = await getCommandTotals(memoryGet, { window: 'all' });
+      const today = await getCommandCount(memoryGet, { window: 'today' });
+      const mostUsed = await getTopCommands(memoryAll, { window: 'all', limit: 10 });
+      const topUsers = await getTopUsers(memoryAll, { window: 'all', limit: 10 });
 
       const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-      const last7Days = [];
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        d.setHours(0, 0, 0, 0);
-        const label = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
-        last7Days.push({ date: label, timestampStart: d.getTime(), timestampEnd: d.getTime() + 86400000 });
-      }
-
-      const failuresHistory = await Promise.all(last7Days.map(async day => {
-        const row = await memoryGet(`
-          SELECT SUM(CASE WHEN success=0 THEN 1 ELSE 0 END) as fails, COUNT(*) as total
-          FROM command_history WHERE timestamp >= ? AND timestamp < ?
-        `, [day.timestampStart, day.timestampEnd]);
-        return { label: day.date, fails: row?.fails || 0, total: row?.total || 0 };
-      }));
-
-      const topUsers = await memoryAll(`
-        SELECT username, user_id, COUNT(*) as count, MAX(timestamp) as lastUsed
-        FROM command_history GROUP BY user_id ORDER BY count DESC LIMIT 10
-      `);
+      const failuresHistory = (await getCommandDailyActivity(memoryGet, { days: 7 })).map(b => {
+        const d = new Date(b.timestampStart);
+        return { label: `${MONTHS[d.getMonth()]} ${d.getDate()}`, fails: Number(b.fails), total: Number(b.total) };
+      });
 
       res.json({
-        total: totals?.total ? Number(totals.total) : 0,
-        successRate: totals?.total ? Math.round((Number(totals.successCount) / Number(totals.total)) * 100) : 100,
-        failures: totals?.failCount ? Number(totals.failCount) : 0,
-        today: todayTotal?.cnt ? Number(todayTotal.cnt) : 0,
+        total: totals.total ? Number(totals.total) : 0,
+        successRate: totals.total ? Math.round((Number(totals.successCount) / Number(totals.total)) * 100) : 100,
+        failures: totals.failCount ? Number(totals.failCount) : 0,
+        today: today ? Number(today) : 0,
         mostUsed: mostUsed.map(c => ({ ...c, count: Number(c.count), avgTime: Number(c.avgTime), successRate: Number(c.successRate) })),
-        failuresHistory: failuresHistory.map(h => ({ ...h, fails: Number(h.fails), total: Number(h.total) })),
+        failuresHistory,
         topUsers: topUsers.map(u => ({ ...u, count: Number(u.count), lastUsed: Number(u.lastUsed) }))
       });
     } catch (err) {
@@ -5297,66 +5240,6 @@ a:hover{background:#2ea043}
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
-
-  app.get('/api/dashboard/initial', requireAuth, async (req, res) => {
-    try {
-      const { userId, role, managedGuilds, sharedGuilds } = req.user;
-      const results = await Promise.all([
-
-        (async () => {
-          try {
-            if (isStandaloneTursoMode()) {
-              const mClient = getMemoryClient();
-              const r = await mClient.execute({ sql: 'SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', args: [userId] });
-              return r.rows[0] ? { exists: true, profile: JSON.parse(r.rows[0].profile_data), username: r.rows[0].username } : { exists: false };
-            }
-            const row = await memoryGet('SELECT profile_data, username, updated_at FROM profiles WHERE user_id = ?', [userId]);
-            return row ? { exists: true, profile: JSON.parse(row.profile_data), username: row.username } : { exists: false };
-          } catch(e) { return { exists: false }; }
-        })(),
-
-        (async () => {
-          try {
-            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_pages WHERE status = ?', ['published']);
-            return { count: count?.cnt || 0 };
-          } catch(e) { return { count: 0 }; }
-        })(),
-
-        (async () => {
-          try {
-            return await memoryAll('SELECT * FROM wiki_categories ORDER BY sort_order, name');
-          } catch(e) { return []; }
-        })(),
-
-        (async () => {
-          if (role !== 'owner' && role !== 'server_admin') return { count: 0 };
-          try {
-            const count = await memoryGet('SELECT COUNT(*) as cnt FROM guide_changes WHERE status = ?', ['pending']);
-            return { count: count?.cnt || 0 };
-          } catch(e) { return { count: 0 }; }
-        })(),
-
-        (async () => {
-          if (role !== 'owner' && role !== 'server_admin') return null;
-          const allGuilds = [...new Set([...(sharedGuilds || []), ...(managedGuilds || [])])];
-          if (allGuilds.length === 0) return null;
-          try {
-            return await memoryAll('SELECT guild_id, guild_name, member_count FROM guild_approval WHERE guild_id IN (' + allGuilds.map(() => '?').join(',') + ')', allGuilds);
-          } catch(e) { return null; }
-        })()
-      ]);
-
-      res.json({
-        profile: results[0],
-        wiki: { pages: results[1].count, categories: results[2], pendingEdits: results[3].count },
-        guilds: results[4],
-        features: getUserFeatures(role, sharedGuilds, managedGuilds)
-      });
-    } catch(e) {
-      console.error('[Dashboard Initial] Error:', e.message);
-      res.status(500).json({ error: 'Failed to load dashboard data' });
-    }
-  });
 
   app.get('/wiki-mobile', (req, res) => {
     res.sendFile(path.join(__dirname, 'public/wiki/mobile.html'));
