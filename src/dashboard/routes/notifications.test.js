@@ -287,7 +287,7 @@ describe('Notification API & Settings', () => {
       const histRes = await invoke('get', '/api/notifications/history');
       expect(histRes.statusCode).toBe(200);
       expect(histRes.body.notifications.length).toBe(1);
-      expect(histRes.body.unreadCount).toBe(1);
+      expect(histRes.body.unread).toBe(1);
       expect(histRes.body.notifications[0].title).toContain('Voice Call');
     });
 
@@ -304,7 +304,7 @@ describe('Notification API & Settings', () => {
       expect(readRes.statusCode).toBe(200);
 
       const histRes = await invoke('get', '/api/notifications/history');
-      expect(histRes.body.unreadCount).toBe(0);
+      expect(histRes.body.unread).toBe(0);
 
 
       const delRes = await invoke('delete', '/api/notifications/history', {

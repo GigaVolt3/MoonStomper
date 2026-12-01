@@ -972,6 +972,7 @@ export function createNotificationEngine({
 
   async function dispatchNotification({
     userId,
+    id = null,
     category = 'system',
     subType = null,
     title = 'Notification',
@@ -1029,7 +1030,7 @@ export function createNotificationEngine({
     });
 
 
-    const notifId = `n_${uid}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+    const notifId = id || `n_${uid}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const nowTs = Date.now();
     const dataStr = JSON.stringify({ ...data, priority, subType: effectiveSubType, delivery });
 

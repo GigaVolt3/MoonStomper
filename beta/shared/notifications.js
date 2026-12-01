@@ -798,7 +798,7 @@ async function fetchHistoryFromServer() {
     if (!res.ok) return;
     const data = await res.json();
     if (data && Array.isArray(data.notifications)) mergeHistory(data.notifications);
-    if (data && typeof data.unreadCount === 'number') serverUnread = data.unreadCount;
+    if (data && typeof data.unread === 'number') serverUnread = data.unread;
     updateBellBadge();
   } catch {}
 }
