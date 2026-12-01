@@ -2,7 +2,7 @@ import { initContext } from './context.js';
 import { $ } from './context.js';
 import { api, toast } from './context.js';
 import { getState } from './context.js';
-import { wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiJsArg, wikiAvatarColor, wikiAvatarInitials } from './helpers.js';
+import { ensureWikiV2Css, wikiEscape, wikiInlineText, wikiDate, wikiRelativeTime, wikiJsArg, wikiAvatarColor, wikiAvatarInitials } from './helpers.js';
 import { wikiNavItemHtml } from '../js/render-safe.js';
 import { wikiCategoryIcon } from './hub.js';
 import { toggleTheme, getTheme } from './theme.js';
@@ -68,14 +68,6 @@ delegate('click', {
   'wiki.index.search': function () { window.wikiShowSearch(); },
   'wiki.index.toggle-theme': function () { window.wikiToggleTheme(); }
 });
-
-function ensureWikiV2Css() {
-  if (document.querySelector('link[href*="wiki-v2.css"]')) return;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = '/wiki-v2.css';
-  document.head.appendChild(link);
-}
 
 export async function renderWiki() {
   ensureWikiV2Css();

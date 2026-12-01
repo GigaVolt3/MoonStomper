@@ -1,14 +1,6 @@
 import { $, api, toast, showConfirmDialog, showPromptDialog } from './context.js';
-import { wikiEscape, wikiDate } from './helpers.js';
+import { ensureWikiV2Css, wikiEscape, wikiDate } from './helpers.js';
 import { delegate } from '../js/delegated.js';
-
-function ensureWikiV2Css() {
-  if (document.querySelector('link[href*="wiki-v2.css"]')) return;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = '/wiki-v2.css?v=' + Date.now();
-  document.head.appendChild(link);
-}
 
 export async function renderWikiAdmin() {
   ensureWikiV2Css();
