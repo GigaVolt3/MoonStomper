@@ -122,7 +122,6 @@ vi.mock('../utils/uploadUtils.js', () => ({
 
 
 
-vi.mock('../database/mediaCache.js', () => ({}));
 
 const JWT_SECRET = 'test-secret-0123456789abcdef0123456789abcdef';
 let baseUrl;

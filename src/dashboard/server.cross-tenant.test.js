@@ -121,7 +121,6 @@ vi.mock('../utils/uploadUtils.js', () => ({
     constructor(message, status = 400) { super(message); this.status = status; }
   }
 }));
-vi.mock('../database/mediaCache.js', () => ({}));
 
 const JWT_SECRET = 'cross-tenant-test-secret-0123456789';
 let baseUrl;

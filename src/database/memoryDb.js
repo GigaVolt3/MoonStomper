@@ -1158,6 +1158,13 @@ export function initializeMemorySchemas() {
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS media_chunks (
+      media_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      chunk_data TEXT NOT NULL,
+      PRIMARY KEY (media_id, chunk_index)
+    );
+
     CREATE TABLE IF NOT EXISTS user_notification_settings (
       user_id TEXT PRIMARY KEY,
       settings_json TEXT NOT NULL,
