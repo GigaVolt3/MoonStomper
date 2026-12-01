@@ -15,7 +15,7 @@ export function getFreePort() {
   });
 }
 
-export async function startTestDashboard({ jwtSecret, env = {}, deleteEnv = [] } = {}) {
+export async function startTestDashboard({ jwtSecret, env = {}, deleteEnv = [], client } = {}) {
   const port = await getFreePort();
   process.env.JWT_SECRET = jwtSecret;
   process.env.DASHBOARD_PORT = String(port);
@@ -28,6 +28,7 @@ export async function startTestDashboard({ jwtSecret, env = {}, deleteEnv = [] }
 
   const serverModule = await import('../../dashboard/server.js');
   serverModule.startDashboardServer();
+  if (client) serverModule.setDashboardClient(client);
   const baseUrl = `http://127.0.0.1:${port}`;
 
   await vi.waitFor(async () => {

@@ -129,7 +129,8 @@ let baseUrl;
 beforeAll(async () => {
   ({ baseUrl } = await startTestDashboard({
     jwtSecret: JWT_SECRET,
-    env: { DISCORD_ADMIN_AUTH: 'allow-unverified' }
+    env: { DISCORD_ADMIN_AUTH: 'allow-unverified' },
+    client: fakeClient
   }));
 }, 30000);
 

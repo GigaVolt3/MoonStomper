@@ -133,7 +133,8 @@ let strangerToken;
 beforeAll(async () => {
   ({ baseUrl } = await startTestDashboard({
     jwtSecret: JWT_SECRET,
-    env: { DISCORD_ADMIN_AUTH: 'allow-unverified' }
+    env: { DISCORD_ADMIN_AUTH: 'allow-unverified' },
+    client: fakeClient
   }));
 
   ownerToken = jwt.sign({ userId: 'owner-1', role: 'owner', managedGuilds: [] }, JWT_SECRET);
