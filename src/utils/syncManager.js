@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFile } from 'child_process';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import { getRenderServiceHealth, isRenderApiConfigured } from './renderApi.js';
 
 const __filename = fileURLToPath(import.meta.url);

@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import Database from 'libsql';
 import { BETA_TABLE, getBetaDb, syncBetaTable, pruneBetaTable } from './betaChatDb.js';
 import { memCheckpoint } from '../utils/resourceManager.js';
