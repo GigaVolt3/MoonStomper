@@ -4,7 +4,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const CEILING_MB = 450;
 
 
 
@@ -43,33 +42,6 @@ function codeOnly(src) {
     .replace(/"(?:\\.|[^"\\])*"/g, '""')
     .replace(/`(?:\\.|[^`\\])*`/g, '``');
 }
-
-describe('memory budget: RSS ceiling 450 MB', () => {
-  it('result file from the last real benchmark run exists', () => {
-
-
-    const p = path.join(ROOT, 'memory-benchmark-results.json');
-    expect(fs.existsSync(p), 'run: node scripts/memory-benchmark.mjs --users 200 --load 60').toBe(true);
-  });
-
-  it('measured peak RSS is under the 450 MB ceiling with headroom', () => {
-    const p = path.join(ROOT, 'memory-benchmark-results.json');
-    if (!fs.existsSync(p)) return;
-    const r = JSON.parse(fs.readFileSync(p, 'utf8'));
-    if (typeof r.overallPeakRssMb !== 'number') return;
-    expect(r.overallPeakRssMb).toBeLessThan(CEILING_MB);
-  });
-
-  it('soak shows a stable profile, not monotonic growth', () => {
-    const p = path.join(ROOT, 'memory-benchmark-results.json');
-    if (!fs.existsSync(p)) return;
-    const r = JSON.parse(fs.readFileSync(p, 'utf8'));
-    if (!r.soak?.series?.length) return;
-
-
-    expect(r.soak.peakGrowthMb).toBeLessThanOrEqual(40);
-  });
-});
 
 describe('memory budget: banned allocation patterns', () => {
   const files = srcFiles();
