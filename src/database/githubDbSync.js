@@ -1005,12 +1005,9 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
       const status = await git.status();
       if (status.files.length > 0) {
         const commitMsg = `update(db): sync ${tableName} (${rowCount} rows) [${new Date().toISOString()}]`;
-        try {
-          await git.raw(['commit', '--amend', '-m', commitMsg]);
-        } catch {
-          await git.commit(commitMsg);
-        }
-        await git.push('origin', config.branch, ['--force']);
+        // Same rule as the batched flusher: never rewrite/force the tip.
+        await git.commit(commitMsg);
+        await git.push('origin', config.branch);
       }
       return { success: true, table: tableName, rows: rowCount };
     } catch (gitErr) {
@@ -1124,7 +1121,10 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
 
         let remoteBytes = 0;
         try { remoteBytes = fs.statSync(tableFilePath).size; } catch {}
-        const guard = evaluateExportGuard(tableName, rowCount, remoteBytes);
+        // beta_discord_messages is a mirror with a 4h retention prune. Its
+        // legitimate empty/shrunk state must not be treated as destructive,
+        // or the priority flush requeues it forever (PRJ-46).
+        const guard = tableName === BETA_TABLE ? null : evaluateExportGuard(tableName, rowCount, remoteBytes);
         if (guard) {
           try { fs.unlinkSync(tableFilePath + '.tmp'); } catch {}
           console.error(`[GithubDbSync] PRIORITY EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
@@ -1156,12 +1156,12 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       const status = await git.status();
       if (status.files.length > 0) {
         const commitMsg = `update(db): sync ${targets.length} table(s) (${totalRows} rows) [${new Date().toISOString()}]`;
-        try {
-          await git.raw(['commit', '--amend', '-m', commitMsg]);
-        } catch {
-          await git.commit(commitMsg);
-        }
-        await git.push('origin', config.branch, ['--force']);
+        // Never amend/force here: a full export or another host may have
+        // committed since our fetch. Amending rewrites that tip and orphans
+        // the other writer (PRJ-46). A normal commit + push fast-forwards;
+        // a rejected push is retried on the next 30s tick.
+        await git.commit(commitMsg);
+        await git.push('origin', config.branch);
       }
     }
     return { success: true, results };
@@ -1758,7 +1758,7 @@ export async function saveAllGithubTables(dbInstance = null) {
 
 
 
-            console.warn('[GithubDbSync] Concurrent remote update detected, resetting to tip + restreaming + force-push (no rebase)...');
+            console.warn('[GithubDbSync] Concurrent remote update detected, resetting to tip + restreaming + re-push (no force, no rebase)...');
             await git.fetch('origin', config.branch, { '--depth': '2' }).catch(() => null);
             await git.reset(['hard', `origin/${config.branch}`]).catch(() => null);
 
@@ -1782,7 +1782,9 @@ export async function saveAllGithubTables(dbInstance = null) {
             if (retryStatus.staged && retryStatus.staged.length > 0) {
               await git.commit(`chore(db): structured sync retry ${tablesCount} tables [${new Date().toISOString()}]`);
             }
-            await git.push('origin', config.branch, ['--force']);
+            // No force: if another writer landed while we restreamed, the
+            // push is rejected and the outer catch falls back to REST.
+            await git.push('origin', config.branch);
           }
           commitSha = (await git.revparse(['HEAD'])).trim();
         } else {
