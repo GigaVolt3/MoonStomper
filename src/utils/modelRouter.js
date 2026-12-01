@@ -196,6 +196,95 @@ export function isModelNearLimit(model) {
   return used >= threshold;
 }
 
+// ── Reserved-key usage ledger (PRJ-60) ──────────────────────────────────────
+// memoryDb.incrementKeyUsage/incrementKeyTokens UPDATE contributed_keys by
+// key_id, and the default/env key has no row there — recording it under its id
+// would be a silent no-op. This ledger gives the reserved ids a real,
+// queryable record without inventing rows in a user-facing table.
+const reservedKeyUsage = new Map();
+
+export function recordReservedKeyUsage(keyId, tokens) {
+  const id = keyId || 'DEFAULT';
+  const entry = reservedKeyUsage.get(id) || { requests: 0, tokens: 0, lastUsedMs: 0 };
+  entry.requests += 1;
+  entry.tokens += tokens || 0;
+  entry.lastUsedMs = Date.now();
+  reservedKeyUsage.set(id, entry);
+}
+
+export function getReservedKeyUsage(keyId = null) {
+  if (keyId) {
+    const entry = reservedKeyUsage.get(keyId);
+    return entry ? { ...entry } : null;
+  }
+  return [...reservedKeyUsage.entries()].map(([id, entry]) => ({ id, ...entry }));
+}
+
+export function resetReservedKeyUsage() {
+  reservedKeyUsage.clear();
+}
+
+// ── Model prices and cost (PRJ-60) ──────────────────────────────────────────
+// Prices are already scraped and persisted by groqModelCatalog into
+// groq_model_catalog (price_input_per_m / price_output_per_m, USD per million
+// tokens). costOf() turns a token pair into USD, or null when the model's
+// price is unknown — it never guesses.
+const MODEL_PRICES = new Map();
+const PRICE_REFRESH_MS = 5 * 60 * 1000;
+let pricesLoadedAt = 0;
+
+// A missing price must stay missing: Number(null) is 0, which would silently
+// price a model's input as free. Prices are nullable in the catalog, so any
+// non-finite value is stored as null and costOf() refuses to guess.
+function toPrice(input, output) {
+  const inputPerM = input == null ? NaN : Number(input);
+  const outputPerM = output == null ? NaN : Number(output);
+  return {
+    input: Number.isFinite(inputPerM) ? inputPerM : null,
+    output: Number.isFinite(outputPerM) ? outputPerM : null,
+  };
+}
+
+export function registerModelPrices(entries) {
+  for (const entry of entries ?? []) {
+    if (!entry?.modelId) continue;
+    MODEL_PRICES.set(entry.modelId, toPrice(entry.inputPerM, entry.outputPerM));
+  }
+  pricesLoadedAt = Date.now();
+  return MODEL_PRICES.size;
+}
+
+export function getModelPrices() {
+  return Object.fromEntries(MODEL_PRICES.entries());
+}
+
+async function refreshModelPrices() {
+  try {
+    const { memoryAll } = await import('../database/turso.js');
+    const rows = await memoryAll(
+      'SELECT model_id, price_input_per_m, price_output_per_m FROM groq_model_catalog'
+    );
+    for (const row of rows ?? []) {
+      MODEL_PRICES.set(row.model_id, toPrice(row.price_input_per_m, row.price_output_per_m));
+    }
+  } catch (err) {
+    console.warn(`⚠️ [Model Prices] Refresh failed — keeping ${MODEL_PRICES.size} cached entries:`, err.message);
+  }
+  pricesLoadedAt = Date.now();
+}
+
+export async function costOf(model, inputTokens = 0, outputTokens = 0) {
+  if (Date.now() - pricesLoadedAt > PRICE_REFRESH_MS) {
+    await refreshModelPrices();
+  }
+  const price = MODEL_PRICES.get(model);
+  if (!price || !Number.isFinite(price.input) || !Number.isFinite(price.output)) {
+    return null;
+  }
+  const usd = (inputTokens / 1e6) * price.input + (outputTokens / 1e6) * price.output;
+  return Number.isFinite(usd) ? Math.round(usd * 1e6) / 1e6 : null;
+}
+
 
 
 export const ROUTING_OUTPUT_RESERVE = 500;
@@ -789,6 +878,8 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
         if (!keyObj.isDefault) {
           incrementKeyUsage(keyObj.id);
           incrementKeyTokens(keyObj.id, actualTokens);
+        } else {
+          recordReservedKeyUsage(keyObj.id || 'DEFAULT', actualTokens);
         }
         incrementRequestsServed();
 
@@ -853,6 +944,8 @@ export async function callGroqAPIWithChain(messages, modelChain = TEXT_MODEL_CHA
           if (!keyObj.isDefault) {
             incrementKeyUsage(keyObj.id);
             incrementKeyTokens(keyObj.id, actualTokens);
+          } else {
+            recordReservedKeyUsage(keyObj.id || 'DEFAULT', actualTokens);
           }
           incrementRequestsServed();
           lastSuccessfulModel = model;
@@ -1084,6 +1177,8 @@ export async function callGroqAPIWithChainStreaming(messages, onChunk, modelChai
         if (!keyObj.isDefault) {
           incrementKeyUsage(keyObj.id);
           incrementKeyTokens(keyObj.id, actualTokens);
+        } else {
+          recordReservedKeyUsage(keyObj.id || 'DEFAULT', actualTokens);
         }
         incrementRequestsServed();
         lastSuccessfulModel = model;
