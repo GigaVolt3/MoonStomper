@@ -126,6 +126,26 @@ vi.mock('../database/mediaCache.js', () => ({}));
 const JWT_SECRET = 'cross-tenant-test-secret-0123456789';
 let baseUrl;
 
+// The suite's fake client is attached to the dashboard so fresh-admin checks
+// can resolve guild membership instead of failing closed on a missing client.
+const fakeClient = {
+  isDummy: false,
+  user: { id: 'bot-1' },
+  guilds: {
+    cache: new Map([
+      ['guild-a', {
+        id: 'guild-a',
+        members: {
+          fetch: async (userId) => ({
+            id: userId,
+            permissions: { has: () => true }
+          })
+        }
+      }]
+    ])
+  }
+};
+
 beforeAll(async () => {
   ({ baseUrl } = await startTestDashboard({
     jwtSecret: JWT_SECRET,
