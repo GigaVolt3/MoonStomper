@@ -619,7 +619,7 @@ export async function handleMediaDelivery(request, env, ctx, mediaId) {
 
 
 
-async function verifyMediaSignature(mediaId, token, secret) {
+export async function verifyMediaSignature(mediaId, token, secret) {
   if (!token) return false;
   try {
     const raw = atob(token.replace(/-/g, '+').replace(/_/g, '/'));
@@ -641,7 +641,12 @@ async function verifyMediaSignature(mediaId, token, secret) {
     );
     const signature = await crypto.subtle.sign('HMAC', key, enc.encode(payload));
     const hex = Array.from(new Uint8Array(signature)).map(b => b.toString(16).padStart(2, '0')).join('');
-    return hex === tHmac;
+    if (hex.length !== tHmac.length) return false;
+    let diff = 0;
+    for (let i = 0; i < hex.length; i++) {
+      diff |= hex.charCodeAt(i) ^ tHmac.charCodeAt(i);
+    }
+    return diff === 0;
   } catch {
     return false;
   }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import nodeCrypto from 'node:crypto';
 
 import {
   parseReleaseTag,
@@ -16,6 +17,7 @@ import {
   pickHighestRelease,
   compareVersions,
   handleMediaDelivery,
+  verifyMediaSignature,
 } from './worker.js';
 
 import {
@@ -279,4 +281,32 @@ test('private media fails closed (503) when MEDIA_PROXY_SIGNING_SECRET is unset'
     if (originalCaches === undefined) delete globalThis.caches;
     else globalThis.caches = originalCaches;
   }
+});
+
+test('verifyMediaSignature: valid token passes; wrong-length, malformed and wrong-secret tokens fail', async () => {
+  const secret = 'test-signing-secret';
+  const mediaId = 'media-abc';
+  const userId = 'user-1';
+  const exp = String(Math.floor(Date.now() / 1000) + 3600);
+  const payload = `${mediaId}:${userId}:${exp}`;
+  const hmac = nodeCrypto.createHmac('sha256', secret).update(payload).digest('hex');
+  const token = Buffer.from(`${payload}:${hmac}`).toString('base64url');
+
+  assert.equal(await verifyMediaSignature(mediaId, token, secret), true);
+  assert.equal(await verifyMediaSignature('other-media', token, secret), false);
+
+  const shortHmac = Buffer.from(`${payload}:${hmac.slice(0, 32)}`).toString('base64url');
+  assert.equal(await verifyMediaSignature(mediaId, shortHmac, secret), false);
+
+  const longHmac = Buffer.from(`${payload}:${hmac}ff`).toString('base64url');
+  assert.equal(await verifyMediaSignature(mediaId, longHmac, secret), false);
+
+  assert.equal(await verifyMediaSignature(mediaId, Buffer.from('a:b:c').toString('base64url'), secret), false);
+  assert.equal(await verifyMediaSignature(mediaId, '!!!not-base64!!!', secret), false);
+  assert.equal(await verifyMediaSignature(mediaId, '', secret), false);
+  assert.equal(await verifyMediaSignature(mediaId, null, secret), false);
+
+  const otherHmac = nodeCrypto.createHmac('sha256', 'a-different-secret').update(payload).digest('hex');
+  const otherToken = Buffer.from(`${payload}:${otherHmac}`).toString('base64url');
+  assert.equal(await verifyMediaSignature(mediaId, otherToken, secret), false);
 });
