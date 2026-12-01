@@ -1,4 +1,6 @@
 import { memoryRun, memoryAll } from '../database/turso.js';
+import { PRESENCE_SCHEMA_SQL } from '../database/schema/features.js';
+import { splitSqlStatements } from '../database/schema/runner.js';
 
 const ACTIVE_STATUSES = new Set(['online', 'idle', 'dnd']);
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
@@ -41,13 +43,9 @@ function dbAll(sql, params) {
 
 async function ensureSchema() {
   if (schemaReady) return;
-  await dbRun(
-    `CREATE TABLE IF NOT EXISTS user_presence (
-      user_id TEXT PRIMARY KEY,
-      status TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
-    )`
-  );
+  for (const statement of splitSqlStatements(PRESENCE_SCHEMA_SQL)) {
+    await dbRun(statement);
+  }
   schemaReady = true;
 }
 

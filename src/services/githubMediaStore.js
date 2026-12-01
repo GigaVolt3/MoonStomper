@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { URL } from 'node:url';
 import { storageQuota } from './storageQuota.js';
 import { safeMediaHeaders } from '../utils/uploadUtils.js';
+import { MEDIA_ASSETS_SCHEMA_STATEMENTS } from '../database/schema/features.js';
 
 let _deps = null;
 let _cachedRelease = null;
@@ -28,36 +29,9 @@ export function getMediaConfig(env = process.env) {
 
 export async function ensureMediaSchema(deps = _deps) {
   if (!deps || !deps.memoryRun) return;
-  await deps.memoryRun(`
-    CREATE TABLE IF NOT EXISTS media_assets (
-      id TEXT PRIMARY KEY,
-      provider TEXT NOT NULL DEFAULT 'github_release',
-      github_owner TEXT NOT NULL,
-      github_repo TEXT NOT NULL,
-      release_id INTEGER NOT NULL,
-      release_tag TEXT NOT NULL,
-      asset_id INTEGER NOT NULL,
-      asset_filename TEXT NOT NULL,
-      original_filename TEXT NOT NULL,
-      logical_folder TEXT NOT NULL DEFAULT 'Other',
-      file_size INTEGER NOT NULL,
-      mime_type TEXT NOT NULL,
-      sha256 TEXT,
-      uploaded_by TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      visibility TEXT NOT NULL DEFAULT 'public',
-      ref_count INTEGER NOT NULL DEFAULT 1,
-      associated_resource_type TEXT,
-      associated_resource_id TEXT,
-      status TEXT NOT NULL DEFAULT 'active'
-    )
-  `);
-
-  await deps.memoryRun(`CREATE INDEX IF NOT EXISTS idx_media_folder ON media_assets(logical_folder)`);
-  await deps.memoryRun(`CREATE INDEX IF NOT EXISTS idx_media_uploader ON media_assets(uploaded_by)`);
-  await deps.memoryRun(`CREATE INDEX IF NOT EXISTS idx_media_status ON media_assets(status)`);
-  await deps.memoryRun(`CREATE INDEX IF NOT EXISTS idx_media_asset_id ON media_assets(asset_id)`);
+  for (const statement of MEDIA_ASSETS_SCHEMA_STATEMENTS) {
+    await deps.memoryRun(statement);
+  }
 
 
   try {
