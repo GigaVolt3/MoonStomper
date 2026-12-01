@@ -8,6 +8,7 @@ import {
   mergeSettings
 } from './notificationDefaults.js';
 import { sendFcmPush, isFcmConfigured } from './fcmSender.js';
+import { NOTIFICATION_SCHEMA_STATEMENTS, NOTIFICATION_COLUMN_MIGRATIONS } from '../database/schema/features.js';
 
 const FRESH_WINDOW_MS = 10 * 60 * 1000;
 let lastNoTokenWarnedAt = 0;
@@ -166,125 +167,28 @@ export function createNotificationEngine({
   }
 
   async function ensureSchema() {
-
-
-
     const now = Date.now();
     if (schemaReady && now - lastSchemaCheck < 30000) return;
     lastSchemaCheck = now;
 
-
-
-    try {
-      await memoryRun(`CREATE TABLE IF NOT EXISTS user_notification_settings (
-        user_id TEXT PRIMARY KEY,
-        settings_json TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      )`);
-      await memoryRun(`CREATE TABLE IF NOT EXISTS user_notifications (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        category TEXT NOT NULL,
-        title TEXT NOT NULL,
-        message TEXT NOT NULL,
-        data_json TEXT NOT NULL,
-        is_read INTEGER DEFAULT 0,
-        created_at INTEGER NOT NULL,
-        guild_id TEXT,
-        channel_id TEXT,
-        message_id TEXT
-      )`);
-      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_user_notifications_uid ON user_notifications (user_id, created_at DESC)`);
-
-
-      const cols = await memoryAll(`PRAGMA table_info(user_notifications)`);
-      if (cols && cols.length) {
-        const names = new Set(cols.map((c) => c.name));
-        for (const col of ['guild_id', 'channel_id', 'message_id']) {
-          if (!names.has(col)) {
-            try { await memoryRun(`ALTER TABLE user_notifications ADD COLUMN ${col} TEXT`); } catch {}
-          }
-        }
-        schemaReady = true;
-      }
-    } catch {}
-    try {
-      await memoryRun(`CREATE TABLE IF NOT EXISTS beta_channel_reads (
-        user_id TEXT NOT NULL,
-        guild_id TEXT NOT NULL,
-        channel_id TEXT NOT NULL,
-        last_read_id TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (user_id, guild_id, channel_id)
-      )`);
-      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_beta_channel_reads_user
-        ON beta_channel_reads (user_id, guild_id, channel_id)`);
-      await memoryRun(`CREATE TABLE IF NOT EXISTS user_channel_mutes (
-        user_id TEXT NOT NULL,
-        guild_id TEXT NOT NULL,
-        channel_id TEXT NOT NULL,
-        muted_at INTEGER NOT NULL,
-        PRIMARY KEY (user_id, guild_id, channel_id)
-      )`);
-
-
-      await memoryRun(`CREATE TABLE IF NOT EXISTS user_channel_levels (
-        user_id TEXT NOT NULL,
-        guild_id TEXT NOT NULL,
-        channel_id TEXT NOT NULL,
-        level TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (user_id, guild_id, channel_id)
-      )`);
-      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_user_channel_levels_scope
-        ON user_channel_levels (guild_id, channel_id)`);
-      await memoryRun(`CREATE TABLE IF NOT EXISTS user_push_tokens (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        platform TEXT NOT NULL,
-        token TEXT NOT NULL,
-        device_id TEXT,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      )`);
-      await memoryRun(`CREATE TABLE IF NOT EXISTS user_server_notification_settings (
-        user_id TEXT NOT NULL,
-        guild_id TEXT NOT NULL,
-        settings_json TEXT NOT NULL,
-        updated_at INTEGER NOT NULL,
-        PRIMARY KEY (user_id, guild_id)
-      )`);
-      await memoryRun(`CREATE TABLE IF NOT EXISTS guild_notification_policy (
-        guild_id TEXT PRIMARY KEY,
-        policy_json TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      )`);
-      await memoryRun(`CREATE TABLE IF NOT EXISTS guild_joining_policy (
-        guild_id TEXT PRIMARY KEY,
-        policy TEXT NOT NULL DEFAULT 'request_to_join',
-        rules_text TEXT DEFAULT '',
-        auto_invite_channel_id TEXT DEFAULT '',
-        updated_at INTEGER NOT NULL
-      )`);
-      await memoryRun(`CREATE TABLE IF NOT EXISTS server_join_requests (
-        id TEXT PRIMARY KEY,
-        guild_id TEXT NOT NULL,
-        user_id TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        reason TEXT DEFAULT '',
-        decision_by TEXT,
-        decision_reason TEXT,
-        invite_url TEXT,
-        invite_expires_at INTEGER,
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      )`);
-      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_join_requests_guild ON server_join_requests (guild_id, status)`);
-      await memoryRun(`CREATE INDEX IF NOT EXISTS idx_join_requests_user ON server_join_requests (user_id, status)`);
-      schemaReady = true;
-    } catch (err) {
-      console.warn('[NotificationEngine] ensureSchema failed:', err.message);
+    for (const statement of NOTIFICATION_SCHEMA_STATEMENTS) {
+      await memoryRun(statement);
     }
+
+    const cols = await memoryAll('PRAGMA table_info(user_notifications)');
+    if (!cols || !cols.length) {
+      throw new Error('[NotificationEngine] user_notifications is missing after schema migration');
+    }
+    const names = new Set(cols.map((c) => c.name));
+    for (const migration of NOTIFICATION_COLUMN_MIGRATIONS) {
+      if (names.has(migration.col)) continue;
+      try {
+        await memoryRun(migration.sql);
+      } catch (e) {
+        if (!/duplicate column name/i.test(String(e.message || e))) throw e;
+      }
+    }
+    schemaReady = true;
   }
 
 

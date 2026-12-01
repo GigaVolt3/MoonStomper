@@ -9,6 +9,8 @@
 } from './modelRouter.js';
 import { memoryAll, memoryRun } from '../database/turso.js';
 import { incrementDailyModelUsage } from '../database/memoryDb.js';
+import { GROQ_CATALOG_SCHEMA_SQL } from '../database/schema/features.js';
+import { splitSqlStatements } from '../database/schema/runner.js';
 
 const BASE_TEXT_MODEL_CHAIN = [...TEXT_MODEL_CHAIN];
 const SCHEDULER_TICK_MS = 60 * 60 * 1000;
@@ -39,39 +41,9 @@ export function isCatalogDiscoveryDisabled() {
 }
 
 export async function ensureCatalogSchema() {
-  await memoryRun(`
-    CREATE TABLE IF NOT EXISTS groq_model_catalog (
-      model_id TEXT PRIMARY KEY,
-      display_name TEXT,
-      owned_by TEXT,
-      source TEXT,
-      active INTEGER DEFAULT 1,
-      chat_capable INTEGER DEFAULT 1,
-      context_window INTEGER,
-      max_completion_tokens INTEGER,
-      tpm INTEGER,
-      rpm INTEGER,
-      rpd INTEGER,
-      speed_tps REAL,
-      price_input_per_m REAL,
-      price_output_per_m REAL,
-      max_file_size TEXT,
-      priority REAL DEFAULT 0,
-      tier TEXT,
-      reason TEXT,
-      evaluation_json TEXT,
-      first_seen_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      evaluated_at INTEGER
-    )
-  `);
-  await memoryRun(`
-    CREATE TABLE IF NOT EXISTS groq_model_catalog_meta (
-      meta_key TEXT PRIMARY KEY,
-      meta_value TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
-    )
-  `);
+  for (const statement of splitSqlStatements(GROQ_CATALOG_SCHEMA_SQL)) {
+    await memoryRun(statement);
+  }
 }
 
 export function getDiscoveryIntervalMs() {

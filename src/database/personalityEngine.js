@@ -1,3 +1,5 @@
+import { PERSONALITY_SCHEMA_SQL } from './schema/features.js';
+
 const DEFAULT_PERSONALITY = {
   communication: {
     tone: null,
@@ -19,13 +21,7 @@ const DEFAULT_PERSONALITY = {
 };
 
 export function initializePersonalitySchema(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS user_personality (
-      user_id TEXT PRIMARY KEY,
-      personality_data TEXT NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-  `);
+  db.exec(PERSONALITY_SCHEMA_SQL);
 }
 
 export function getUserPersonality(db, userId) {

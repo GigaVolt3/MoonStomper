@@ -29,6 +29,7 @@ import { initGithubMediaStore, uploadMediaAsset, streamMediaAsset, deleteMediaAs
 import { createNotificationEngine } from '../services/notificationEngine.js';
 import { isUserActive } from '../services/discordPresence.js';
 import { createTracingMiddleware, tracingRecord } from '../utils/tracer.js';
+import { APP_LINK_CODES_SCHEMA_SQL, APP_LINK_CODE_COLUMN_MIGRATIONS, MEDIA_CHUNKS_SCHEMA_SQL, WIKI_MEDIA_COLUMNS, CUSTOM_STICKER_COLUMNS } from '../database/schema/features.js';
 import { createCompression } from '../utils/compression.js';
 
 
@@ -1295,23 +1296,17 @@ a:hover{background:#2ea043}
 
 
   async function ensureAppLinkSchema() {
-    try {
-      await memoryRun(`CREATE TABLE IF NOT EXISTS app_link_codes (
-        code TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        username TEXT NOT NULL,
-        avatar TEXT,
-        role TEXT NOT NULL,
-        managed TEXT NOT NULL DEFAULT '[]',
-        shared TEXT NOT NULL DEFAULT '[]',
-        created_at INTEGER NOT NULL,
-        device_id TEXT,
-        host TEXT
-      )`);
-    } catch {}
-
-    try { await memoryRun('ALTER TABLE app_link_codes ADD COLUMN device_id TEXT'); } catch {}
-    try { await memoryRun('ALTER TABLE app_link_codes ADD COLUMN host TEXT'); } catch {}
+    await memoryRun(APP_LINK_CODES_SCHEMA_SQL);
+    const cols = await memoryAll('PRAGMA table_info(app_link_codes)', [], { cacheable: false });
+    const names = new Set((cols || []).map(c => c.name));
+    for (const migration of APP_LINK_CODE_COLUMN_MIGRATIONS) {
+      if (names.has(migration.col)) continue;
+      try {
+        await memoryRun(migration.sql);
+      } catch (e) {
+        if (!/duplicate column name/i.test(String(e.message || e))) throw e;
+      }
+    }
   }
 
 
@@ -4690,7 +4685,7 @@ a:hover{background:#2ea043}
   const mediaChunksTableCreated = new Set();
   async function ensureMediaChunksTable() {
     if (mediaChunksTableCreated.has('media_chunks')) return;
-    await memoryRun('CREATE TABLE IF NOT EXISTS media_chunks (media_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, chunk_data TEXT NOT NULL, PRIMARY KEY (media_id, chunk_index))');
+    await memoryRun(MEDIA_CHUNKS_SCHEMA_SQL);
     mediaChunksTableCreated.add('media_chunks');
   }
 
@@ -4769,32 +4764,23 @@ a:hover{background:#2ea043}
       const existing = new Set((cols || []).map(c => c.name));
       for (const [name, type] of Object.entries(desired)) {
         if (!existing.has(name)) {
-          try { await memoryRun(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`); } catch {  }
+          try {
+            await memoryRun(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+          } catch (e) {
+            if (/duplicate column name/i.test(String(e.message || e))) continue;
+            console.error(`[Media] Schema migration failed for ${table}.${name}:`, e.message);
+            throw e;
+          }
         }
       }
       _schemaCheckedTables.add(table);
     } catch (e) {
       if (!String(e.message || e).includes('no such table')) {
         console.error(`[Media] Schema check failed for ${table}:`, e.message);
+        throw e;
       }
     }
   }
-  const WIKI_MEDIA_COLUMNS = {
-    storage: "TEXT DEFAULT 'disk'",
-    data: 'TEXT',
-    width: 'INTEGER',
-    height: 'INTEGER',
-    duration_ms: 'INTEGER'
-  };
-  const STICKER_COLUMNS = {
-    storage: "TEXT DEFAULT 'disk'",
-    data: 'TEXT',
-    mime_type: "TEXT DEFAULT 'image/png'",
-    size_bytes: 'INTEGER DEFAULT 0',
-    discord_sticker_id: 'TEXT',
-
-    kind: "TEXT DEFAULT 'sticker'"
-  };
   const ensureWikiMediaSchema = () => ensureTableColumns('wiki_media', WIKI_MEDIA_COLUMNS);
 
   const uploadStorage = multer.diskStorage({
@@ -6114,7 +6100,7 @@ a:hover{background:#2ea043}
 
 
 
-        await ensureTableColumns('custom_stickers', STICKER_COLUMNS);
+        await ensureTableColumns('custom_stickers', CUSTOM_STICKER_COLUMNS);
         let emojiInserted = false;
         let dbRetries = 3;
         while (!emojiInserted && dbRetries > 0) {
