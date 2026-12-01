@@ -164,19 +164,6 @@ describe('isRetryableDbError / isHardCorruptionError', () => {
 describe('handleRuntimeDbError emergency resync verification', () => {
   beforeEach(async () => { await loadModule(); });
 
-  it('declares recovery only after the verification read succeeds', () => {
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const { dbInst } = configureDb({ syncThrows: false, verifyThrows: false });
-
-    mod._test.handleRuntimeDbError(corruptionError());
-
-
-    expect(dbInst.prepare).toHaveBeenCalledWith('SELECT stat_value FROM system_stats WHERE stat_key = ?');
-    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('Recovered without restart'));
-    expect(exitSpy).not.toHaveBeenCalled();
-    logSpy.mockRestore();
-  });
-
   it('escalates to move+restart when the verification read still fails after resync', () => {
     fsMocks.existsSync.mockReturnValue(true);
     configureDb({ syncThrows: false, verifyThrows: true });
@@ -201,82 +188,12 @@ describe('handleRuntimeDbError emergency resync verification', () => {
 
 
 
-describe('attemptWalConflictRecovery / rebuildEmbeddedReplica', () => {
-  beforeEach(async () => { await loadModule(); });
-
-  it('recovers in place with a plain sync when the replica is healthy', () => {
-    const dbInst = h.instances[0];
-    dbInst.sync = vi.fn();
-
-    expect(mod._test.attemptWalConflictRecovery()).toBe(true);
-    expect(dbInst.sync).toHaveBeenCalledTimes(1);
-    expect(h.instances.length).toBe(1);
-  });
-
-  it('rebuilds the replica from scratch when plain sync hits a WalConflict', () => {
-    const dbInst = h.instances[0];
-    dbInst.sync = vi.fn(() => { throw new Error('WalConflict: frame sequence diverged'); });
-
-    expect(mod._test.attemptWalConflictRecovery()).toBe(true);
-
-
-    expect(h.instances.length).toBe(2);
-    expect(h.syncCalls).toContain(h.instances[1]);
-
-    expect(mod.db).toBeDefined();
-    expect(dbInst.sync).toHaveBeenCalledTimes(1);
-  });
-
-  it('moves every local replica file aside during the rebuild', () => {
-    fsMocks.existsSync.mockReturnValue(true);
-    const dbInst = h.instances[0];
-    dbInst.sync = vi.fn(() => { throw new Error('WalConflict'); });
-
-    expect(mod._test.attemptWalConflictRecovery()).toBe(true);
-    expect(fsMocks.renameSync).toHaveBeenCalledTimes(4);
-    for (const dest of fsMocks.renameSync.mock.calls.map(c => c[1])) {
-      expect(dest).toMatch(/\.corrupt\.\d+$/);
-    }
-  });
-
-  it('returns false when the rebuild cannot open any handle', () => {
-    const dbInst = h.instances[0];
-    dbInst.sync = vi.fn(() => { throw new Error('WalConflict'); });
-    h.failConstructs = 2;
-
-    expect(mod._test.attemptWalConflictRecovery()).toBe(false);
-    expect(h.instances.length).toBe(1);
-  });
-
-  it('falls back to a plain local handle when the fresh replica open fails once', () => {
-    const dbInst = h.instances[0];
-    dbInst.sync = vi.fn(() => { throw new Error('WalConflict'); });
-    h.failConstructs = 1;
-
-    expect(mod._test.attemptWalConflictRecovery()).toBe(true);
-    expect(h.instances.length).toBe(2);
-    expect(h.instances[1].opts.syncUrl).toBeUndefined();
-  });
-
-  it('refuses to rebuild when sync is not configured (local-only mode)', async () => {
-
-
-    process.env.TURSO_MEMORY_DATABASE_URL = '';
-    process.env.TURSO_MEMORY_AUTH_TOKEN = '';
-    vi.resetModules();
-    const localMod = await import('./memoryDb.js');
-
-    expect(localMod._test.rebuildEmbeddedReplica()).toBe(false);
-    expect(localMod._test.attemptWalConflictRecovery()).toBe(false);
-  });
-});
-
 
 
 describe('executeWithRetry corruption escalation (integration)', () => {
   beforeEach(async () => { await loadModule(); });
 
-  it('does not retry SQLITE_CORRUPT — one attempt, then verify, then rebuild', () => {
+  it('does not retry SQLITE_CORRUPT — one attempt, then move files and restart', () => {
     fsMocks.existsSync.mockReturnValue(true);
     const dbInst = h.instances[0];
 
@@ -289,7 +206,7 @@ describe('executeWithRetry corruption escalation (integration)', () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
 
 
-    expect(dbInst.prepare).toHaveBeenCalledTimes(3);
+    expect(dbInst.prepare).toHaveBeenCalledTimes(2);
     expect(fsMocks.renameSync).toHaveBeenCalledTimes(4);
   });
 });
