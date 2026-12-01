@@ -5,6 +5,9 @@ import '../../core/theme/app_colors.dart';
 import '../../models/profile_model.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import 'edit_nameplate_constants.dart';
+import 'edit_nameplate_validation.dart';
+import 'edit_nameplate_widgets.dart';
 
 class EditNameplateDialog extends StatefulWidget {
   final ProfileModel profile;
@@ -43,43 +46,9 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
   late List<String> _partners;
   late List<String> _disciples;
 
-  List<String> _weaponsList = <String>[
-    'None',
-    'Sword',
-    'Spear',
-    'Dual Blades',
-    'Umbrella',
-    'Fan',
-    'Mo Blade'
-  ];
-  List<String> _innerWaysList = <String>[
-    'None',
-    'Nine Mortal Ways',
-    'Silver Needle Flow',
-    'Iron Mountain Guard',
-    'Dragon Breath Art',
-    'Moon Reflection'
-  ];
+  List<String> _weaponsList = List<String>.from(defaultNameplateWeapons);
+  List<String> _innerWaysList = List<String>.from(defaultNameplateInnerWays);
   List<Map<String, dynamic>> _registeredUsers = <Map<String, dynamic>>[];
-
-  static const List<String> _tiers = <String>[
-    'T0',
-    'T1',
-    'T2',
-    'T3',
-    'T4',
-    'T5',
-    'T6'
-  ];
-  static const List<String> _sects = <String>[
-    'Sectless Wanderer',
-    'Wudang',
-    'Shaolin',
-    'Tang Clan',
-    'Beggars',
-    'Emei',
-    'Nine Mortal Sect'
-  ];
 
   bool _isLoadingMeta = true;
   bool _isSaving = false;
@@ -94,7 +63,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     _uidCtrl = TextEditingController(text: p.gameUid);
     _bioCtrl = TextEditingController(text: p.bio);
 
-    _selectedSect = _sects.contains(p.sect) ? p.sect : _sects.first;
+    _selectedSect =
+        nameplateSects.contains(p.sect) ? p.sect : nameplateSects.first;
     _selectedPrimary = p.primaryWeapon.isNotEmpty ? p.primaryWeapon : 'Sword';
     _selectedSecondary =
         p.secondaryWeapon.isNotEmpty ? p.secondaryWeapon : 'Spear';
@@ -131,22 +101,14 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
       if (res is Map && mounted) {
         setState(() {
           if (res['weapons'] is List) {
-            final List<String> w =
-                (res['weapons'] as List).map((e) => e.toString()).toList();
-            if (!w.contains('None')) w.insert(0, 'None');
-            _weaponsList = w;
+            _weaponsList = parseNameplateMetadataList(res['weapons'] as List);
           }
           if (res['inner_ways'] is List) {
-            final List<String> iw =
-                (res['inner_ways'] as List).map((e) => e.toString()).toList();
-            if (!iw.contains('None')) iw.insert(0, 'None');
-            _innerWaysList = iw;
+            _innerWaysList =
+                parseNameplateMetadataList(res['inner_ways'] as List);
           }
           if (res['users'] is List) {
-            _registeredUsers = (res['users'] as List)
-                .whereType<Map>()
-                .map((u) => Map<String, dynamic>.from(u))
-                .toList();
+            _registeredUsers = parseRegisteredUsers(res['users'] as List);
           }
           _isLoadingMeta = false;
         });
@@ -158,32 +120,17 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     }
   }
 
-  String _getUserDisplayName(String userId) {
-    for (final Map<String, dynamic> u in _registeredUsers) {
-      if (u['id'] == userId) {
-        final String ign = u['game_username']?.toString() ?? '';
-        final String name = u['username']?.toString() ?? '';
-        return ign.isNotEmpty ? '$ign (@$name)' : '@$name';
-      }
-    }
-    return userId;
-  }
+  String _getUserDisplayName(String userId) =>
+      nameplateUserDisplayName(userId, _registeredUsers);
 
   Future<void> _handleSave() async {
     final String ign = _ignCtrl.text.trim();
     final String uid = _uidCtrl.text.trim();
     final String bio = _bioCtrl.text.trim();
 
-    if (ign.isEmpty) {
-      setState(() => _dialogError = 'In-Game Name (IGN) cannot be empty');
-      return;
-    }
-    if (ign.length > 30) {
-      setState(() => _dialogError = 'IGN cannot exceed 30 characters');
-      return;
-    }
-    if (uid.isNotEmpty && !RegExp(r'^\d{10}$').hasMatch(uid)) {
-      setState(() => _dialogError = 'In-Game UID must be exactly 10 digits');
+    final String? inputError = validateNameplateInput(ign: ign, uid: uid);
+    if (inputError != null) {
+      setState(() => _dialogError = inputError);
       return;
     }
 
@@ -195,24 +142,24 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     try {
       final dynamic res = await ApiClient.instance.post(
         ApiEndpoints.userProfileUpdate,
-        body: <String, dynamic>{
-          'game_username': ign,
-          'game_uid': uid,
-          'bio': bio,
-          'sect': _selectedSect,
-          'loadout': <String, dynamic>{
-            'primary': _selectedPrimary,
-            'secondary': _selectedSecondary,
-          },
-          'inner_ways': <String, dynamic>{
-            'slot_1': <String, dynamic>{'name': _slot1Name, 'tier': _slot1Tier},
-            'slot_2': <String, dynamic>{'name': _slot2Name, 'tier': _slot2Tier},
-            'slot_3': <String, dynamic>{'name': _slot3Name, 'tier': _slot3Tier},
-            'slot_4': <String, dynamic>{'name': _slot4Name, 'tier': _slot4Tier},
-          },
-          'partners': _partners,
-          'disciples': _disciples,
-        },
+        body: buildNameplateUpdatePayload(
+          ign: ign,
+          uid: uid,
+          bio: bio,
+          sect: _selectedSect,
+          primaryWeapon: _selectedPrimary,
+          secondaryWeapon: _selectedSecondary,
+          slot1Name: _slot1Name,
+          slot1Tier: _slot1Tier,
+          slot2Name: _slot2Name,
+          slot2Tier: _slot2Tier,
+          slot3Name: _slot3Name,
+          slot3Tier: _slot3Tier,
+          slot4Name: _slot4Name,
+          slot4Tier: _slot4Tier,
+          partners: _partners,
+          disciples: _disciples,
+        ),
       );
 
       if (mounted) {
@@ -355,7 +302,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                           filled: true,
                                           fillColor: AppColors.darkSurface,
                                         ),
-                                        items: _sects
+                                        items: nameplateSects
                                             .map((s) => DropdownMenuItem(
                                                 value: s,
                                                 child: Text(s,
@@ -421,7 +368,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                 fillColor:
                                                     AppColors.darkSurface,
                                               ),
-                                              items: _sects
+                                              items: nameplateSects
                                                   .map((s) => DropdownMenuItem(
                                                       value: s,
                                                       child: Text(s,
@@ -665,37 +612,49 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                   ),
                                   child: Column(
                                     children: [
-                                      _buildInnerWayRow(
-                                          'Slot 1 (Primary Art)',
-                                          _slot1Name,
-                                          _slot1Tier,
-                                          (n) => setState(() => _slot1Name = n),
-                                          (t) =>
-                                              setState(() => _slot1Tier = t)),
+                                      EditNameplateInnerWayRow(
+                                        label: 'Slot 1 (Primary Art)',
+                                        currentName: _slot1Name,
+                                        currentTier: _slot1Tier,
+                                        onNameChanged: (n) =>
+                                            setState(() => _slot1Name = n),
+                                        onTierChanged: (t) =>
+                                            setState(() => _slot1Tier = t),
+                                        innerWays: _innerWaysList,
+                                      ),
                                       const SizedBox(height: 8),
-                                      _buildInnerWayRow(
-                                          'Slot 2 (Secondary Art)',
-                                          _slot2Name,
-                                          _slot2Tier,
-                                          (n) => setState(() => _slot2Name = n),
-                                          (t) =>
-                                              setState(() => _slot2Tier = t)),
+                                      EditNameplateInnerWayRow(
+                                        label: 'Slot 2 (Secondary Art)',
+                                        currentName: _slot2Name,
+                                        currentTier: _slot2Tier,
+                                        onNameChanged: (n) =>
+                                            setState(() => _slot2Name = n),
+                                        onTierChanged: (t) =>
+                                            setState(() => _slot2Tier = t),
+                                        innerWays: _innerWaysList,
+                                      ),
                                       const SizedBox(height: 8),
-                                      _buildInnerWayRow(
-                                          'Slot 3 (Auxiliary Art)',
-                                          _slot3Name,
-                                          _slot3Tier,
-                                          (n) => setState(() => _slot3Name = n),
-                                          (t) =>
-                                              setState(() => _slot3Tier = t)),
+                                      EditNameplateInnerWayRow(
+                                        label: 'Slot 3 (Auxiliary Art)',
+                                        currentName: _slot3Name,
+                                        currentTier: _slot3Tier,
+                                        onNameChanged: (n) =>
+                                            setState(() => _slot3Name = n),
+                                        onTierChanged: (t) =>
+                                            setState(() => _slot3Tier = t),
+                                        innerWays: _innerWaysList,
+                                      ),
                                       const SizedBox(height: 8),
-                                      _buildInnerWayRow(
-                                          'Slot 4 (Cultivation Art)',
-                                          _slot4Name,
-                                          _slot4Tier,
-                                          (n) => setState(() => _slot4Name = n),
-                                          (t) =>
-                                              setState(() => _slot4Tier = t)),
+                                      EditNameplateInnerWayRow(
+                                        label: 'Slot 4 (Cultivation Art)',
+                                        currentName: _slot4Name,
+                                        currentTier: _slot4Tier,
+                                        onNameChanged: (n) =>
+                                            setState(() => _slot4Name = n),
+                                        onTierChanged: (t) =>
+                                            setState(() => _slot4Tier = t),
+                                        innerWays: _innerWaysList,
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -703,7 +662,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
 
 
                                 if (isNarrow) ...[
-                                  _buildTagPicker(
+                                  EditNameplateTagPicker(
                                     title: 'Daoist Partners',
                                     icon: Icons.favorite_border,
                                     color: AppColors.crimson,
@@ -713,9 +672,11 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         setState(() => _partners.add(id)),
                                     onRemove: (id) =>
                                         setState(() => _partners.remove(id)),
+                                    registeredUsers: _registeredUsers,
+                                    displayNameFor: _getUserDisplayName,
                                   ),
                                   const SizedBox(height: 12),
-                                  _buildTagPicker(
+                                  EditNameplateTagPicker(
                                     title: 'Disciples',
                                     icon: Icons.school_outlined,
                                     color: AppColors.azure,
@@ -725,6 +686,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         setState(() => _disciples.add(id)),
                                     onRemove: (id) =>
                                         setState(() => _disciples.remove(id)),
+                                    registeredUsers: _registeredUsers,
+                                    displayNameFor: _getUserDisplayName,
                                   ),
                                 ] else ...[
                                   Row(
@@ -733,22 +696,24 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                     children: [
 
                                       Expanded(
-                                        child: _buildTagPicker(
+                                        child: EditNameplateTagPicker(
                                           title: 'Daoist Partners',
                                           icon: Icons.favorite_border,
                                           color: AppColors.crimson,
                                           tags: _partners,
                                           searchCtrl: _partnerSearchCtrl,
-                                          onAdd: (id) =>
-                                              setState(() => _partners.add(id)),
+                                          onAdd: (id) => setState(
+                                              () => _partners.add(id)),
                                           onRemove: (id) => setState(
                                               () => _partners.remove(id)),
+                                          registeredUsers: _registeredUsers,
+                                          displayNameFor: _getUserDisplayName,
                                         ),
                                       ),
                                       const SizedBox(width: 12),
 
                                       Expanded(
-                                        child: _buildTagPicker(
+                                        child: EditNameplateTagPicker(
                                           title: 'Disciples',
                                           icon: Icons.school_outlined,
                                           color: AppColors.azure,
@@ -758,6 +723,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                               () => _disciples.add(id)),
                                           onRemove: (id) => setState(
                                               () => _disciples.remove(id)),
+                                          registeredUsers: _registeredUsers,
+                                          displayNameFor: _getUserDisplayName,
                                         ),
                                       ),
                                     ],
@@ -795,254 +762,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildInnerWayRow(
-    String label,
-    String currentName,
-    String currentTier,
-    ValueChanged<String> onNameChanged,
-    ValueChanged<String> onTierChanged,
-  ) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final bool isNarrowRow = constraints.maxWidth < 450;
-        if (isNarrowRow) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label,
-                  style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textSecondaryDark)),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _innerWaysList.contains(currentName)
-                          ? currentName
-                          : _innerWaysList.first,
-                      dropdownColor: AppColors.darkSurface,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(6)),
-                        filled: true,
-                        fillColor: AppColors.darkCard,
-                      ),
-                      items: _innerWaysList
-                          .map((iw) => DropdownMenuItem(
-                              value: iw,
-                              child: Text(iw,
-                                  style: const TextStyle(fontSize: 12))))
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) onNameChanged(val);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 75,
-                    child: DropdownButtonFormField<String>(
-                      initialValue:
-                          _tiers.contains(currentTier) ? currentTier : 'T0',
-                      dropdownColor: AppColors.darkSurface,
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 8),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(6)),
-                        filled: true,
-                        fillColor: AppColors.darkCard,
-                      ),
-                      items: _tiers
-                          .map((t) => DropdownMenuItem(
-                              value: t,
-                              child: Text(t,
-                                  style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.bold))))
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) onTierChanged(val);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            SizedBox(
-              width: 160,
-              child: Text(label,
-                  style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textSecondaryDark)),
-            ),
-            Expanded(
-              flex: 3,
-              child: DropdownButtonFormField<String>(
-                initialValue: _innerWaysList.contains(currentName)
-                    ? currentName
-                    : _innerWaysList.first,
-                dropdownColor: AppColors.darkSurface,
-                decoration: InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6)),
-                  filled: true,
-                  fillColor: AppColors.darkCard,
-                ),
-                items: _innerWaysList
-                    .map((iw) => DropdownMenuItem(
-                        value: iw,
-                        child: Text(iw, style: const TextStyle(fontSize: 12))))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) onNameChanged(val);
-                },
-              ),
-            ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 80,
-              child: DropdownButtonFormField<String>(
-                initialValue: _tiers.contains(currentTier) ? currentTier : 'T0',
-                dropdownColor: AppColors.darkSurface,
-                decoration: InputDecoration(
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6)),
-                  filled: true,
-                  fillColor: AppColors.darkCard,
-                ),
-                items: _tiers
-                    .map((t) => DropdownMenuItem(
-                        value: t,
-                        child: Text(t,
-                            style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold))))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) onTierChanged(val);
-                },
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildTagPicker({
-    required String title,
-    required IconData icon,
-    required Color color,
-    required List<String> tags,
-    required TextEditingController searchCtrl,
-    required ValueChanged<String> onAdd,
-    required ValueChanged<String> onRemove,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.darkSurface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: color),
-              const SizedBox(width: 6),
-              Text(title,
-                  style: TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.bold, color: color)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (tags.isNotEmpty) ...[
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: tags.map((id) {
-                return Chip(
-                  backgroundColor: color.withValues(alpha: 0.15),
-                  side: BorderSide(color: color.withValues(alpha: 0.4)),
-                  label: Text(_getUserDisplayName(id),
-                      style: TextStyle(fontSize: 11, color: color)),
-                  deleteIcon: const Icon(Icons.close, size: 12),
-                  deleteIconColor: color,
-                  onDeleted: () => onRemove(id),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 8),
-          ],
-
-          Autocomplete<Map<String, dynamic>>(
-            optionsBuilder: (TextEditingValue textEditingValue) {
-              final String q = textEditingValue.text.trim().toLowerCase();
-              if (q.isEmpty)
-                return const Iterable<Map<String, dynamic>>.empty();
-              return _registeredUsers.where((u) {
-                final String id = u['id']?.toString() ?? '';
-                if (tags.contains(id)) return false;
-                final String ign =
-                    (u['game_username'] ?? '').toString().toLowerCase();
-                final String username =
-                    (u['username'] ?? '').toString().toLowerCase();
-                return ign.contains(q) || username.contains(q);
-              });
-            },
-            displayStringForOption: (option) =>
-                _getUserDisplayName(option['id']?.toString() ?? ''),
-            onSelected: (option) {
-              final String? id = option['id']?.toString();
-              if (id != null && id.isNotEmpty && !tags.contains(id)) {
-                onAdd(id);
-              }
-              searchCtrl.clear();
-            },
-            fieldViewBuilder:
-                (context, controller, focusNode, onFieldSubmitted) {
-              return TextField(
-                controller: controller,
-                focusNode: focusNode,
-                decoration: InputDecoration(
-                  hintText: 'Search player to add...',
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6)),
-                  filled: true,
-                  fillColor: AppColors.darkCard,
-                  prefixIcon: const Icon(Icons.search, size: 16),
-                ),
-              );
-            },
-          ),
-        ],
       ),
     );
   }
