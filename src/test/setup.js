@@ -31,6 +31,9 @@ process.env.MEM_DB_PATH = path.join(tmpStore, 'memory.db');
 
 process.env.GITHUB_DB_TOKEN = process.env.GITHUB_DB_TOKEN || 'ghp_test_token_not_real';
 process.env.GITHUB_DB_REPO = process.env.GITHUB_DB_REPO || 'test-owner/test-repo';
+// PRJ-26 made BOT_OWNER_ID a fail-closed requirement at use sites. Unit tests
+// import modules that resolve it eagerly, so give them a stable test owner.
+process.env.BOT_OWNER_ID = process.env.BOT_OWNER_ID || 'owner-1';
 process.env.NODE_ENV = 'test';
 
 
