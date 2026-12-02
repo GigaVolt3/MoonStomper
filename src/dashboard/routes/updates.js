@@ -96,9 +96,9 @@ export function registerUpdateRoutes(app) {
         releaseInfo.releaseDate = picked.release.published_at || releaseInfo.releaseDate;
         releaseInfo.fileSize = picked.asset.size;
 
-        const shaMatch = (picked.release.body || '').match(/SHA-?256:\s*`?([a-fA-F0-9]{64})`?/i);
-        if (shaMatch) {
-          releaseInfo.sha256 = shaMatch[1].toLowerCase();
+        const sha = shaForAsset(picked.release.body, picked.asset.name);
+        if (sha) {
+          releaseInfo.sha256 = sha;
         }
       } else {
 
@@ -118,10 +118,10 @@ export function registerUpdateRoutes(app) {
             releaseInfo.releaseNotes = workerData.release_notes || workerData.body || releaseInfo.releaseNotes;
             releaseInfo.releaseDate = workerData.published_at || releaseInfo.releaseDate;
             const asset = assetForPlatform({ assets: workerData.assets }, releasePlatform);
-            if (asset) releaseInfo.fileSize = asset.size;
-            const shaMatch = (releaseInfo.releaseNotes || '').match(/SHA-?256:\s*`?([a-fA-F0-9]{64})`?/i);
-            if (shaMatch) {
-              releaseInfo.sha256 = shaMatch[1].toLowerCase();
+            if (asset) {
+              releaseInfo.fileSize = asset.size;
+              const sha = shaForAsset(releaseInfo.releaseNotes, asset.name);
+              if (sha) releaseInfo.sha256 = sha;
             }
           }
         } catch (_) {}
@@ -255,6 +255,33 @@ export function isTagApplicable(parsed, platform) {
   return parsed.platform === null || parsed.platform === normalizePlatform(platform);
 }
 
+
+const SHA_LINE = /SHA-?256:\s*`?([a-fA-F0-9]{64})`?/i;
+
+/**
+ * Return the SHA-256 that belongs to `assetName` in a release body.
+ *
+ * A release body lists every asset with its own digest, so taking the first
+ * match gives the wrong hash whenever a release ships more than one platform
+ * (desktop EXE + Android APK). Match inside the asset's own bullet instead.
+ * Falls back to the single digest when the body only carries one.
+ */
+export function shaForAsset(body, assetName) {
+  if (!body || !assetName) return null;
+  const text = String(body);
+  const blocks = text.split(/\n(?=- )/);
+  const block = blocks.find((entry) => entry.includes('`' + assetName + '`'));
+  if (block) {
+    const match = block.match(SHA_LINE);
+    if (match) return match[1].toLowerCase();
+  }
+  const all = text.match(new RegExp(SHA_LINE.source, 'gi')) || [];
+  if (all.length === 1) {
+    const match = text.match(SHA_LINE);
+    return match ? match[1].toLowerCase() : null;
+  }
+  return null;
+}
 
 export function assetForPlatform(release, platform) {
   const ext = normalizePlatform(platform) === 'mobile' ? '.apk' : '.exe';

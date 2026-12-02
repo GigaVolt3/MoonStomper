@@ -14,6 +14,7 @@ const {
   isTagApplicable,
   pickReleaseForPlatform,
   compareVersions,
+  shaForAsset,
 } = await import('./updates.js');
 
 const exe = (size = 111) => ({ name: 'MoonStomper-Setup.exe', size });
@@ -86,6 +87,35 @@ describe('platform applicability', () => {
     expect(normalizePlatform('win32')).toBe('pc');
     expect(normalizePlatform('android')).toBe('mobile');
     expect(normalizePlatform(undefined)).toBe('pc');
+  });
+});
+
+describe('shaForAsset', () => {
+  const APK_SHA = 'b13d4b9bc2d604787155d65093453cbd846ff85f32675ed5e1def40439dec6ad';
+  const EXE_SHA = '36b9d8aa83dcfda6e22fa8a62bb33fe074d877e63141869a3523a4b2369cd8bb';
+  const multiBody = [
+    '**Platform:** Desktop (Windows) + Mobile (Android)',
+    '',
+    '**Assets**',
+    '- `MoonStomper-1.0.25.apk` (96.5 MB)',
+    `  SHA-256: \`${APK_SHA}\``,
+    '- `MoonStomper-Setup-1.0.25.exe` (24.4 MB)',
+    `  SHA-256: \`${EXE_SHA}\``,
+  ].join('\n');
+
+  it('returns the digest that belongs to the requested asset, not the first one listed', () => {
+    expect(shaForAsset(multiBody, 'MoonStomper-Setup-1.0.25.exe')).toBe(EXE_SHA);
+    expect(shaForAsset(multiBody, 'MoonStomper-1.0.25.apk')).toBe(APK_SHA);
+  });
+
+  it('still resolves a body that carries only one digest', () => {
+    expect(shaForAsset(`- \`MoonStomper-1.0.25.apk\` (96.5 MB)\n  SHA-256: \`${APK_SHA}\``, 'MoonStomper-1.0.25.apk')).toBe(APK_SHA);
+  });
+
+  it('refuses to guess when several digests exist and none match the asset', () => {
+    expect(shaForAsset(multiBody, 'MoonStomper-9.9.9.apk')).toBeNull();
+    expect(shaForAsset('', 'MoonStomper-1.0.25.apk')).toBeNull();
+    expect(shaForAsset(multiBody, undefined)).toBeNull();
   });
 });
 
@@ -171,5 +201,28 @@ describe('GET /api/version/check', () => {
     expect(payload.latestVersion).toBe('1.0.25');
     expect(payload.fileSize).toBe(250);
     expect(payload.downloadUrl).toMatch(/\/mobile$/);
+  });
+
+  it('reports the digest of the asset each platform actually downloads', async () => {
+    const apkSha = 'a'.repeat(64);
+    const exeSha = 'b'.repeat(64);
+    const body = [
+      '**Assets**',
+      '- `MoonStomper.apk` (222 MB)',
+      `  SHA-256: \`${apkSha}\``,
+      '- `MoonStomper-Setup.exe` (111 MB)',
+      `  SHA-256: \`${exeSha}\``,
+    ].join('\n');
+    answerWith([release('v1.0.25', [apk(222), exe(111)], { body })]);
+
+    const handler = bootRoute();
+
+    const desktop = { json: vi.fn() };
+    await handler({ query: { platform: 'windows', currentVersion: '1.0.24', force: '1' } }, desktop);
+    expect(desktop.json.mock.calls[0][0].sha256).toBe(exeSha);
+
+    const mobile = { json: vi.fn() };
+    await handler({ query: { platform: 'android', currentVersion: '1.0.24', force: '1' } }, mobile);
+    expect(mobile.json.mock.calls[0][0].sha256).toBe(apkSha);
   });
 });
