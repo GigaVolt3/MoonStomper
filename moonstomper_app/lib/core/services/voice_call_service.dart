@@ -15,6 +15,7 @@ import 'voice_api_client.dart';
 import 'voice_protocol.dart';
 import 'voice_settings.dart';
 import 'voice_call_device_helpers.dart';
+import 'voice_session_recovery.dart';
 import 'voice_signaling.dart';
 
 part 'voice_call_service_models.dart';
@@ -36,13 +37,16 @@ class VoiceCallService with WidgetsBindingObserver {
         _peerConnectionFactory = peerConnectionFactory ?? createPeerConnection,
         _enumerateDevicesFn =
             enumerateDevices ?? (() => navigator.mediaDevices.enumerateDevices()),
-        _getUserMediaFn =
-            getUserMedia ?? navigator.mediaDevices.getUserMedia,
+        _getUserMediaFn = getUserMedia ??
+            ((Map<String, dynamic> constraints) =>
+                navigator.mediaDevices.getUserMedia(constraints)),
         _selectAudioInputFn = selectAudioInput ?? Helper.selectAudioInput,
         _selectAudioOutputFn = selectAudioOutput ?? Helper.selectAudioOutput,
         _iceServersFn = iceServersProvider,
-        _disconnectRetryDelay = disconnectRetryDelay,
-        _recoveryRecheckDelay = recoveryRecheckDelay;
+        _recovery = VoiceSessionRecovery(
+          disconnectRetryDelay: disconnectRetryDelay,
+          recoveryRecheckDelay: recoveryRecheckDelay,
+        );
 
   static final VoiceCallService instance = VoiceCallService._();
 
@@ -93,8 +97,7 @@ class VoiceCallService with WidgetsBindingObserver {
   final Future<void> Function(String) _selectAudioInputFn;
   final Future<void> Function(String) _selectAudioOutputFn;
   final Future<List<dynamic>> Function()? _iceServersFn;
-  final Duration _disconnectRetryDelay;
-  final Duration _recoveryRecheckDelay;
+  final VoiceSessionRecovery _recovery;
   VoiceSignalingClient? _sig;
 
   final Map<String, _Peer> _peers = <String, _Peer>{};
@@ -109,18 +112,11 @@ class VoiceCallService with WidgetsBindingObserver {
   final Map<String, RTCVideoRenderer> _renderers = <String, RTCVideoRenderer>{};
   final Set<String> _initializedRenderers = <String>{};
   final Map<String, VoiceParticipant> _participants = <String, VoiceParticipant>{};
-  final Map<String, Future<void>> _negotiation = <String, Future<void>>{};
   final Map<String, String> _trackOrigin = <String, String>{};
 
 
   final Map<String, String> _trackIdOrigin = <String, String>{};
   final Map<String, DateTime> _remoteSpeakingUntil = <String, DateTime>{};
-  final Map<String, int> _iceRestartBudget = <String, int>{};
-  Future<void>? _rejoinTask;
-
-
-  int _rejoinAbort = 0;
-  bool _inRejoin = false;
   VoiceSessionScope? _sessionScope;
 
   MediaStream? _localStream;
@@ -130,9 +126,7 @@ class VoiceCallService with WidgetsBindingObserver {
   bool _focusLost = false;
   Timer? _statsTimer;
   Timer? _localLevelTimer;
-  final Set<Timer> _recoveryTimers = <Timer>{};
   bool _levelPolling = false;
-  int _epoch = 0;
   bool _inputLevelAvailable = false;
   String? _room;
   String? _guildId;
@@ -157,7 +151,6 @@ class VoiceCallService with WidgetsBindingObserver {
   String? _resolvedInputId;
 
   bool _observingLifecycle = false;
-  bool _disposed = false;
 
   final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
@@ -173,16 +166,16 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
   @visibleForTesting
-  int get activeRecoveryTimerCount => _recoveryTimers.length;
+  int get activeRecoveryTimerCount => _recovery.activeTimerCount;
 
   @visibleForTesting
-  bool get isDisposedForTesting => _disposed;
+  bool get isDisposedForTesting => _recovery.isDisposed;
 
   @visibleForTesting
   int get peerCountForTesting => _peers.length;
 
   @visibleForTesting
-  int get epochForTesting => _epoch;
+  int get epochForTesting => _recovery.epoch;
 
   @visibleForTesting
   String? get localTrackIdForTesting => _localTrack?.id;
@@ -211,7 +204,7 @@ class VoiceCallService with WidgetsBindingObserver {
     required String peerId,
     VoiceSignalingClient? sig,
   }) {
-    _epoch++;
+    _recovery.advanceEpoch();
     _room = room;
     _peerId = peerId;
     _sig = sig;
@@ -227,7 +220,7 @@ class VoiceCallService with WidgetsBindingObserver {
   void _t(String message) => trace?.call(message);
 
   void _changed() {
-    if (_disposed) return;
+    if (_recovery.isDisposed) return;
     revision.value++;
   }
 
@@ -395,7 +388,7 @@ class VoiceCallService with WidgetsBindingObserver {
     }
     _t('join: begin');
     if (_peerId != null) return;
-    final int epoch = ++_epoch;
+    final int epoch = _recovery.advanceEpoch();
     final String room = roomName(guildId, channelId);
     final VoiceApi voiceApi = _customVoiceApi ?? VoiceApiClient();
     _voiceApi = voiceApi;
@@ -446,22 +439,22 @@ class VoiceCallService with WidgetsBindingObserver {
         api: voiceApi,
         room: room,
         onRoster: (List<VoiceParticipant> peers, VoiceTree tree) {
-          if (epoch == _epoch && !_disposed) _onRoster(peers, tree);
+          if (_recovery.isCurrent(epoch)) _onRoster(peers, tree);
         },
         onSignal: (VoiceSignal s) {
-          if (epoch != _epoch || _disposed) return;
+          if (!_recovery.isCurrent(epoch)) return;
 
 
           unawaited(Future<void>.sync(() => _handleSignal(s)).then((dynamic _) {},
               onError: (Object e) => _t('signal ${s.type} failed: $e')));
         },
         onStatus: (VoiceLinkStatus s) {
-          if (epoch != _epoch || _disposed) return;
+          if (!_recovery.isCurrent(epoch)) return;
           _quality = s.name;
           _changed();
         },
         onSessionLost: (String oldPeerId) {
-          if (epoch == _epoch && !_disposed) {
+          if (_recovery.isCurrent(epoch)) {
             unawaited(Future<void>.sync(() => _rejoin(oldPeerId)).then((dynamic _) {},
                 onError: (Object e) => _t('rejoin failed: $e')));
           }
@@ -479,7 +472,7 @@ class VoiceCallService with WidgetsBindingObserver {
         channelId: channelId,
         prevPeerId: prevPeerId,
       );
-      if (epoch != _epoch) {
+      if (epoch != _recovery.epoch) {
 
         await sig.leave();
         return;
@@ -516,7 +509,7 @@ class VoiceCallService with WidgetsBindingObserver {
     } catch (e) {
 
 
-      if (epoch == _epoch) await leave();
+      if (epoch == _recovery.epoch) await leave();
       rethrow;
     }
   }
@@ -726,9 +719,9 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
   Future<void> _replacePeerCaptures({String? deviceId}) async {
-    final int epoch = _epoch;
+    final int epoch = _recovery.epoch;
     for (final _Peer peer in _peers.values.toList(growable: false)) {
-      if (peer.closed || _disposed) continue;
+      if (peer.closed || _recovery.isDisposed) continue;
       MediaStream? fresh;
       List<MediaStreamTrack>? tracks;
       bool committed = false;
@@ -736,7 +729,7 @@ class VoiceCallService with WidgetsBindingObserver {
         fresh = await _openMic(deviceId: deviceId);
         tracks = fresh.getAudioTracks();
 
-        if (epoch != _epoch || _disposed || peer.closed || _peers[peer.id] != peer ||
+        if (!_recovery.isCurrent(epoch) || peer.closed || _peers[peer.id] != peer ||
             tracks.isEmpty) {
           continue;
         }
@@ -744,9 +737,9 @@ class VoiceCallService with WidgetsBindingObserver {
 
         final String? localTrackId = _localClones[peer.id]?.id;
         final List<RTCRtpSender> senders = await peer.pc.getSenders();
-        if (epoch != _epoch || _disposed || peer.closed || _peers[peer.id] != peer) continue;
+        if (!_recovery.isCurrent(epoch) || peer.closed || _peers[peer.id] != peer) continue;
         for (final RTCRtpSender sender in senders) {
-          if (epoch != _epoch || _disposed || peer.closed || _peers[peer.id] != peer) break;
+          if (!_recovery.isCurrent(epoch) || peer.closed || _peers[peer.id] != peer) break;
           if (sender.track == null ||
               localTrackId == null ||
               sender.track!.id != localTrackId) {
@@ -754,7 +747,7 @@ class VoiceCallService with WidgetsBindingObserver {
           }
           await sender.replaceTrack(tracks.first);
         }
-        if (epoch != _epoch || _disposed || peer.closed || _peers[peer.id] != peer) continue;
+        if (!_recovery.isCurrent(epoch) || peer.closed || _peers[peer.id] != peer) continue;
         final MediaStream? oldStream = _peerStreams[peer.id];
         final MediaStreamTrack? oldTrack = _localClones[peer.id];
         _peerStreams[peer.id] = fresh;
@@ -857,11 +850,11 @@ class VoiceCallService with WidgetsBindingObserver {
   Future<void> _peerSetupLock = Future<void>.value();
 
   Future<_Peer?> _ensurePeer(String id) async {
-    final int epoch = _epoch;
+    final int epoch = _recovery.epoch;
     final _Peer? existing = _peers[id];
     if (existing != null && !existing.closed) {
       await existing.ready.future;
-      if (epoch != _epoch || _disposed || existing.closed || _peers[id] != existing) return null;
+      if (!_recovery.isCurrent(epoch) || existing.closed || _peers[id] != existing) return null;
       return existing;
     }
 
@@ -893,12 +886,12 @@ class VoiceCallService with WidgetsBindingObserver {
     final _Peer? existing = _peers[id];
     if (existing != null && !existing.closed) {
       await existing.ready.future;
-      if (_disposed || existing.closed || _peers[id] != existing) return null;
+      if (_recovery.isDisposed || existing.closed || _peers[id] != existing) return null;
       return existing;
     }
-    final int epoch = _epoch;
+    final int epoch = _recovery.epoch;
     final RTCPeerConnection pc = await _peerConnectionFactory(_peerConfig);
-    if (epoch != _epoch || _disposed || _room == null) {
+    if (!_recovery.isCurrent(epoch) || _room == null) {
       try { await pc.close(); } catch (_) {}
       return null;
     }
@@ -907,7 +900,7 @@ class VoiceCallService with WidgetsBindingObserver {
     _peers[id] = peer;
 
     pc.onIceCandidate = (RTCIceCandidate c) {
-      if (epoch != _epoch || peer.closed || _sig == null) return;
+      if (epoch != _recovery.epoch || peer.closed || _sig == null) return;
       unawaited((_sig ?? _noopApi()).send(
         type: 'candidate',
         to: id,
@@ -915,13 +908,13 @@ class VoiceCallService with WidgetsBindingObserver {
       ));
     };
     pc.onTrack = (RTCTrackEvent ev) {
-      if (epoch != _epoch || peer.closed) return;
+      if (epoch != _recovery.epoch || peer.closed) return;
       unawaited(_onTrack(peer, ev).then((dynamic _) {},
           onError: (Object e) => _t('onTrack $id failed: $e')));
     };
     pc.onDataChannel = (RTCDataChannel dc) => _bindDataChannel(peer, dc);
     pc.onIceConnectionState = (RTCIceConnectionState state) {
-      if (epoch != _epoch || _disposed || peer.closed || _room == null) return;
+      if (!_recovery.isCurrent(epoch) || peer.closed || _room == null) return;
       if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
           state == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         _quality = 'reconnecting';
@@ -931,32 +924,31 @@ class VoiceCallService with WidgetsBindingObserver {
         if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
           unawaited(_recoverPeer(peer));
         } else {
-          _cancelTimer(peer.iceDisconnectTimer);
+          _recovery.cancelTimer(peer.iceDisconnectTimer);
           late final Timer timer;
-          timer = Timer(_disconnectRetryDelay, () {
-            _recoveryTimers.remove(timer);
-            if (identical(peer.iceDisconnectTimer, timer)) {
-              peer.iceDisconnectTimer = null;
-            }
-            if (epoch == _epoch &&
-                !_disposed &&
+          timer = _recovery.scheduleDisconnectRetry(
+            expectedEpoch: epoch,
+            shouldRetry: () =>
                 !peer.closed &&
                 _room != null &&
                 (peer.pc.iceConnectionState ==
                         RTCIceConnectionState
                             .RTCIceConnectionStateDisconnected ||
                     peer.pc.iceConnectionState ==
-                        RTCIceConnectionState.RTCIceConnectionStateFailed)) {
-              unawaited(_recoverPeer(peer));
-            }
-          });
+                        RTCIceConnectionState.RTCIceConnectionStateFailed),
+            onRetry: () => _recoverPeer(peer),
+            onExpired: (Timer t) {
+              if (identical(peer.iceDisconnectTimer, t)) {
+                peer.iceDisconnectTimer = null;
+              }
+            },
+          );
           peer.iceDisconnectTimer = timer;
-          _recoveryTimers.add(timer);
         }
       } else if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _cancelPeerRecoveryTimers(peer);
-        _iceRestartBudget.remove(id);
+        _recovery.clearRestartBudget(id);
         _quality = 'connected';
         _changed();
       }
@@ -978,7 +970,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
 
-      if (epoch != _epoch || _disposed || _room == null || peer.closed ||
+      if (!_recovery.isCurrent(epoch) || _room == null || peer.closed ||
           _peers[id] != peer || tracks.isEmpty) {
         await _abortPeerSetup(peer, id, fresh: fresh, tracks: tracks);
         return null;
@@ -996,7 +988,7 @@ class VoiceCallService with WidgetsBindingObserver {
         await _abortPeerSetup(peer, id, fresh: fresh, tracks: tracks);
         return null;
       }
-      if (epoch != _epoch || _disposed || peer.closed || _peers[id] != peer) {
+      if (!_recovery.isCurrent(epoch) || peer.closed || _peers[id] != peer) {
         await _abortPeerSetup(peer, id, fresh: fresh, tracks: tracks);
         return null;
       }
@@ -1008,11 +1000,11 @@ class VoiceCallService with WidgetsBindingObserver {
     try {
       final RTCDataChannel dc =
           await pc.createDataChannel('vc-ctrl', RTCDataChannelInit());
-      if (epoch == _epoch && !_disposed && !peer.closed && _peers[id] == peer) {
+      if (_recovery.isCurrent(epoch) && !peer.closed && _peers[id] == peer) {
         _bindDataChannel(peer, dc);
       }
     } catch (_) {}
-    if (epoch != _epoch || _disposed || peer.closed || _peers[id] != peer) {
+    if (!_recovery.isCurrent(epoch) || peer.closed || _peers[id] != peer) {
       await _abortPeerSetup(peer, id);
       return null;
     }
@@ -1020,13 +1012,13 @@ class VoiceCallService with WidgetsBindingObserver {
 
     if (VoiceProtocol.shouldDial(_peerId ?? '', id)) {
       await _negotiate(peer, () async {
-        if (peer.closed || epoch != _epoch || _disposed) return;
+        if (peer.closed || !_recovery.isCurrent(epoch)) return;
         final RTCSessionDescription offer = await pc.createOffer();
-        if (peer.closed || epoch != _epoch || _disposed) return;
+        if (peer.closed || !_recovery.isCurrent(epoch)) return;
         final RTCSessionDescription local = _munge(offer);
         _t('peer $id: offer ${(local.sdp ?? '').split('\n').where((String l) => l.startsWith('m=audio') || l.startsWith('a=send') || l.startsWith('a=recv')).join(' ')}');
         await pc.setLocalDescription(local);
-        if (peer.closed || epoch != _epoch || _disposed) return;
+        if (peer.closed || !_recovery.isCurrent(epoch)) return;
         await _sendPc(peer, 'offer', local);
       });
     }
@@ -1036,34 +1028,18 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
 
-  void _cancelTimer(Timer? timer) {
-    if (timer == null) return;
-    timer.cancel();
-    _recoveryTimers.remove(timer);
-  }
-
   void _cancelPeerRecoveryTimers(_Peer peer) {
-    _cancelTimer(peer.iceDisconnectTimer);
+    _recovery.cancelTimer(peer.iceDisconnectTimer);
     peer.iceDisconnectTimer = null;
-    _cancelTimer(peer.recoveryRecheckTimer);
+    _recovery.cancelTimer(peer.recoveryRecheckTimer);
     peer.recoveryRecheckTimer = null;
   }
 
-  void _cancelAllRecoveryTimers() {
-    for (final _Peer peer in _peers.values) {
-      _cancelPeerRecoveryTimers(peer);
-    }
-    for (final Timer t in _recoveryTimers.toList(growable: false)) {
-      t.cancel();
-    }
-    _recoveryTimers.clear();
-  }
-
   Future<void> _recoverPeer(_Peer peer) async {
-    final int epoch = _epoch;
-    if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
-    final int attempt = (_iceRestartBudget[peer.id] ?? 0) + 1;
-    if (attempt > 2) {
+    final int epoch = _recovery.epoch;
+    if (peer.closed || !_recovery.isCurrent(epoch) || _room == null) return;
+    final int? attempt = _recovery.claimRestartAttempt(peer.id);
+    if (attempt == null) {
       _t('ice recovery ${peer.id}: budget exhausted, rebuilding');
       _disposePeer(peer.id);
 
@@ -1072,40 +1048,41 @@ class VoiceCallService with WidgetsBindingObserver {
           .toList(growable: false), _tree);
       return;
     }
-    _iceRestartBudget[peer.id] = attempt;
     _t('ice recovery ${peer.id}: restart $attempt/2');
     try {
       await _negotiate(peer, () async {
-        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
+        if (peer.closed || !_recovery.isCurrent(epoch) || _room == null) return;
         await peer.pc.restartIce();
-        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
+        if (peer.closed || !_recovery.isCurrent(epoch) || _room == null) return;
         final RTCSessionDescription offer = await peer.pc.createOffer();
-        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
+        if (peer.closed || !_recovery.isCurrent(epoch) || _room == null) return;
         final RTCSessionDescription local = _munge(offer);
         await peer.pc.setLocalDescription(local);
-        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
+        if (peer.closed || !_recovery.isCurrent(epoch) || _room == null) return;
         await _sendPc(peer, 'offer', local);
       });
     } catch (e) {
       _t('ice recovery ${peer.id} failed: $e');
     }
-    if (epoch != _epoch || _disposed || peer.closed || _room == null) return;
-    _cancelTimer(peer.recoveryRecheckTimer);
+    if (!_recovery.isCurrent(epoch) || peer.closed || _room == null) return;
+    _recovery.cancelTimer(peer.recoveryRecheckTimer);
     late final Timer timer;
-    timer = Timer(_recoveryRecheckDelay, () {
-      _recoveryTimers.remove(timer);
-      if (identical(peer.recoveryRecheckTimer, timer)) {
-        peer.recoveryRecheckTimer = null;
-      }
-      if (epoch != _epoch || _disposed || peer.closed || _room == null) return;
-      final RTCIceConnectionState? state = peer.pc.iceConnectionState;
-      if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
-          state == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
-        unawaited(_recoverPeer(peer));
-      }
-    });
+    timer = _recovery.scheduleRecoveryRecheck(
+      expectedEpoch: epoch,
+      shouldRecheck: () {
+        if (peer.closed || _room == null) return false;
+        final RTCIceConnectionState? state = peer.pc.iceConnectionState;
+        return state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
+            state == RTCIceConnectionState.RTCIceConnectionStateDisconnected;
+      },
+      onRecheck: () => _recoverPeer(peer),
+      onExpired: (Timer t) {
+        if (identical(peer.recoveryRecheckTimer, t)) {
+          peer.recoveryRecheckTimer = null;
+        }
+      },
+    );
     peer.recoveryRecheckTimer = timer;
-    _recoveryTimers.add(timer);
   }
 
   VoiceSignalingClient _noopApi() =>
@@ -1122,7 +1099,7 @@ class VoiceCallService with WidgetsBindingObserver {
       );
 
   Future<void> _sendPc(_Peer peer, String type, RTCSessionDescription? sd) async {
-    if (sd == null || _disposed || peer.closed || _room == null) return;
+    if (sd == null || _recovery.isDisposed || peer.closed || _room == null) return;
     await (_sig ?? _noopApi()).send(
       type: type,
       to: peer.id,
@@ -1132,20 +1109,8 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
 
-  Future<void> _negotiate(_Peer peer, Future<void> Function() body) async {
-    final Future<void> prev = _negotiation[peer.id] ?? Future<void>.value();
-    final Future<void> next =
-        prev.then((dynamic _) {}, onError: (dynamic _) {}).then((_) async {
-      if (peer.closed) return;
-      try {
-        await body();
-      } catch (e) {
-        debugPrint('[Voice] negotiate ${peer.id}: $e');
-      }
-    });
-    _negotiation[peer.id] = next;
-    await next;
-  }
+  Future<void> _negotiate(_Peer peer, Future<void> Function() body) =>
+      _recovery.negotiate(peer.id, () => peer.closed, body);
 
   void _bindDataChannel(_Peer peer, RTCDataChannel dc) {
     peer.dc = dc;
@@ -1370,7 +1335,7 @@ class VoiceCallService with WidgetsBindingObserver {
   Future<void> _handleSignal(VoiceSignal sig) async {
     final String type = sig.type;
     _t('handle signal ${sig.type} from=${sig.from} to=${sig.to} '
-        'self=$_peerId epoch=$_epoch');
+        'self=$_peerId epoch=${_recovery.epoch}');
     if (type == 'bye') {
       _disposePeer(sig.from);
       _participants.remove(sig.from);
@@ -1450,7 +1415,7 @@ class VoiceCallService with WidgetsBindingObserver {
     final MediaStream? peerStream = _peerStreams.remove(id);
     if (peerStream != null) _safeNative(peerStream.dispose(), 'peer stream');
     _safeNative(peer.pc.close(), 'peer pc');
-    _negotiation.remove(id);
+    _recovery.clearNegotiation(id);
     for (final String key in _trackOrigin.keys.toList(growable: false)) {
       if (key.startsWith('$id:')) _trackOrigin.remove(key);
     }
@@ -1474,73 +1439,32 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
   Future<void> _rejoin(String oldPeerId) async {
-
-
-
-
     final VoiceSessionScope? scope = _sessionScope;
     final bool wasMuted = _muted;
     final bool wasDeafened = _deafened;
     if (scope == null) return;
 
-    final Future<void>? pending = _rejoinTask;
-    if (pending != null) return pending;
-    final Future<void> task = _doRejoin(
-      scope: scope,
-      oldPeerId: oldPeerId,
-      wasMuted: wasMuted,
-      wasDeafened: wasDeafened,
-    );
-    _rejoinTask = task;
-    try {
-      await task;
-    } finally {
-      if (identical(_rejoinTask, task)) _rejoinTask = null;
-    }
-  }
-
-  Future<void> _doRejoin({
-    required VoiceSessionScope scope,
-    required String oldPeerId,
-    required bool wasMuted,
-    required bool wasDeafened,
-  }) async {
-    final int token = _rejoinAbort;
-    for (int attempt = 1; attempt <= 5; attempt++) {
-
-
-      if (token != _rejoinAbort) return;
-      try {
-
-
-
-        _inRejoin = true;
-        await leave();
-        _inRejoin = false;
-        if (token != _rejoinAbort) return;
-        await join(
-          guildId: scope.guildId,
-          channelId: scope.channelId,
-          username: scope.username,
-          userId: scope.userId,
-
-
-          prevPeerId: attempt == 1 ? oldPeerId : null,
-        );
-        if (token != _rejoinAbort) return;
+    await _recovery.runRejoin(
+      leaveSession: leave,
+      joinSession: ({required bool usePrevPeer}) => join(
+        guildId: scope.guildId,
+        channelId: scope.channelId,
+        username: scope.username,
+        userId: scope.userId,
+        prevPeerId: usePrevPeer ? oldPeerId : null,
+      ),
+      restoreAudioState: () async {
         await setMuted(wasMuted);
         await setDeafened(wasDeafened);
         _t('rejoin: ok room=${scope.room} peerId=$peerId');
-        return;
-      } catch (e) {
-        _inRejoin = false;
-        _t('rejoin $attempt failed: $e');
-        await Future<void>.delayed(Duration(seconds: attempt));
-      }
-    }
-    if (token != _rejoinAbort) return;
-    _quality = 'offline';
-    _changed();
+      },
+      onAttemptFailed: (int attempt, Object error) =>
+          _t('rejoin $attempt failed: $error'),
+      onOffline: () {
+        _quality = 'offline';
+        _changed();
+      },
+    );
   }
 
 
@@ -1832,21 +1756,21 @@ class VoiceCallService with WidgetsBindingObserver {
 
   void _startStats() {
     _statsTimer?.cancel();
-    final int epoch = _epoch;
+    final int epoch = _recovery.epoch;
     int tick = 0;
     _statsTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
-      if (epoch != _epoch || _disposed || _statsTimer == null || _sig == null) return;
+      if (!_recovery.isCurrent(epoch) || _statsTimer == null || _sig == null) return;
       _t('stats tick begin');
       double rtt = 0;
       int rttN = 0;
       for (final _Peer peer in _peers.values.toList(growable: false)) {
-        if (peer.closed || epoch != _epoch || _disposed || _sig == null) break;
+        if (peer.closed || !_recovery.isCurrent(epoch) || _sig == null) break;
         try {
 
           await peer.ready.future;
-          if (epoch != _epoch || _disposed || _sig == null || peer.closed || _peers[peer.id] != peer) break;
+          if (!_recovery.isCurrent(epoch) || _sig == null || peer.closed || _peers[peer.id] != peer) break;
           final List<StatsReport> reports = await peer.pc.getStats();
-          if (epoch != _epoch || _disposed || _sig == null || peer.closed || _peers[peer.id] != peer) break;
+          if (!_recovery.isCurrent(epoch) || _sig == null || peer.closed || _peers[peer.id] != peer) break;
           for (final StatsReport r in reports) {
             if (r.type == 'inbound-rtp') {
               final double level =
@@ -1878,7 +1802,7 @@ class VoiceCallService with WidgetsBindingObserver {
       }
 
 
-      if (epoch != _epoch || _disposed || _statsTimer == null || _sig == null) return;
+      if (!_recovery.isCurrent(epoch) || _statsTimer == null || _sig == null) return;
 
       final DateTime now = DateTime.now();
       for (final String origin in _originTracks.keys.toList(growable: false)) {
@@ -1903,7 +1827,7 @@ class VoiceCallService with WidgetsBindingObserver {
           : (rttN > 0
               ? 'connected · ${(rtt / rttN).round()}ms'
               : (_peers.isEmpty ? 'waiting' : 'connected'));
-      if (++tick % 3 == 0 && epoch == _epoch && _sig != null) {
+      if (++tick % 3 == 0 && epoch == _recovery.epoch && _sig != null) {
         unawaited(_sig!.reportMetrics(<String, dynamic>{
           'rttMs': rttN > 0 ? rtt / rttN : 0,
           'loss': 0,
@@ -1986,20 +1910,19 @@ class VoiceCallService with WidgetsBindingObserver {
 
   Future<void> leave() async {
     leaveCalls++;
-    if (!_inRejoin) _rejoinAbort++;
+    _recovery.abortRejoinIfExternal();
 
 
 
-    _epoch++;
-    final int epoch = _epoch;
+    final int epoch = _recovery.advanceEpoch();
 
-    _cancelAllRecoveryTimers();
+    _recovery.cancelAllTimers();
     _statsTimer?.cancel();
     _statsTimer = null;
 
     DiscordVoiceBridge.instance.onOpusFrame = null;
     await DiscordVoiceBridge.instance.disconnect();
-    if (epoch != _epoch) return;
+    if (epoch != _recovery.epoch) return;
     if (testMode) {
       _peerId = null;
       _participants.clear();
@@ -2021,7 +1944,7 @@ class VoiceCallService with WidgetsBindingObserver {
     } catch (e) {
       _t('leave: signaling leave failed ($e); cleaning up locally');
     }
-    if (epoch != _epoch) return;
+    if (epoch != _recovery.epoch) return;
     _statsTimer?.cancel();
     _statsTimer = null;
     _localLevelTimer?.cancel();
@@ -2047,11 +1970,11 @@ class VoiceCallService with WidgetsBindingObserver {
     for (final String id in _peers.keys.toList(growable: false)) {
       _disposePeer(id);
     }
-    _cancelAllRecoveryTimers();
+    _recovery.cancelAllTimers();
     _trackOrigin.clear();
     _trackIdOrigin.clear();
     _remoteSpeakingUntil.clear();
-    _iceRestartBudget.clear();
+    _recovery.clearSessionState();
     for (final RTCVideoRenderer r in _renderers.values) {
       _safeNative(r.dispose(), 'renderer');
     }
@@ -2081,10 +2004,9 @@ class VoiceCallService with WidgetsBindingObserver {
       _settings.removeListener(_onSettingsChanged);
       _observingLifecycle = false;
     }
-    if (epoch != _epoch) return;
+    if (epoch != _recovery.epoch) return;
 
 
-    _rejoinTask = null;
     _peerSetupLock = Future<void>.value();
     _peerId = null;
     _room = null;
@@ -2104,10 +2026,8 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
   Future<void> disposeService() async {
-    if (_disposed) return;
-    _disposed = true;
-    _epoch++;
-    _cancelAllRecoveryTimers();
+    if (_recovery.isDisposed) return;
+    _recovery.markDisposed();
     _statsTimer?.cancel();
     _statsTimer = null;
     _localLevelTimer?.cancel();
