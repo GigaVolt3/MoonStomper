@@ -118,6 +118,8 @@ class VoiceCallService with WidgetsBindingObserver {
   VoiceSessionScope? _sessionScope;
 
   Timer? _statsTimer;
+  Timer? _deviceRefreshDebounce;
+  bool _deviceListenerAttached = false;
   String? _room;
   String? _guildId;
   String? _channelId;
@@ -392,6 +394,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
 
+      _attachDeviceChangeListener();
       await _enumerateDevices();
       _t('join: acquiring mic');
       await _acquireMic(deviceId: _settings.inputDeviceId);
@@ -631,6 +634,46 @@ class VoiceCallService with WidgetsBindingObserver {
   Future<void> _enumerateDevices() =>
       _capture.enumerateDevices(onTrace: _t, onChanged: _changed);
 
+  /// Re-read the microphone and output device lists.
+  ///
+  /// The output list only exists once the audio session is running, and
+  /// Bluetooth/wired headsets can be plugged or unplugged mid-call, so callers
+  /// need a way to ask again without rejoining.
+  Future<void> refreshDevices() async {
+    await _enumerateDevices();
+    _changed();
+  }
+
+  void _attachDeviceChangeListener() {
+    if (_deviceListenerAttached) return;
+    try {
+      navigator.mediaDevices.ondevicechange = (dynamic _) =>
+          _scheduleDeviceRefresh();
+      _deviceListenerAttached = true;
+    } catch (e) {
+      _t('devicechange subscribe failed: $e');
+    }
+  }
+
+  void _detachDeviceChangeListener() {
+    if (!_deviceListenerAttached) return;
+    try {
+      navigator.mediaDevices.ondevicechange = null;
+    } catch (_) {}
+    _deviceListenerAttached = false;
+    _deviceRefreshDebounce?.cancel();
+    _deviceRefreshDebounce = null;
+  }
+
+  void _scheduleDeviceRefresh() {
+    _deviceRefreshDebounce?.cancel();
+    _deviceRefreshDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (_peerId == null) return;
+      _t('devicechange: re-enumerating');
+      unawaited(refreshDevices());
+    });
+  }
+
   Future<void> switchAudioInput(String deviceId) async {
     _capture.selectInputDevice(_settings, deviceId);
     await _acquireMic(deviceId: deviceId);
@@ -639,7 +682,7 @@ class VoiceCallService with WidgetsBindingObserver {
     _changed();
   }
 
-  Future<void> switchAudioOutput(String deviceId) =>
+  Future<bool> switchAudioOutput(String deviceId) =>
       _capture.switchAudioOutput(_settings, deviceId, onChanged: _changed);
 
 
@@ -1730,6 +1773,7 @@ class VoiceCallService with WidgetsBindingObserver {
   Future<void> disposeService() async {
     if (_recovery.isDisposed) return;
     _recovery.markDisposed();
+    _detachDeviceChangeListener();
     _statsTimer?.cancel();
     _statsTimer = null;
     await _meter.stopStreams();

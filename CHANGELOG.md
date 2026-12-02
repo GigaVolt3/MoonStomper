@@ -1,5 +1,21 @@
 # MoonStomper Changelog
 
+## [1.0.26] - 2026-12-02
+
+### 🔊 Audio output switching
+- **Bluetooth and headsets now appear mid-call.** The app re-reads the audio device list when the system reports a change, so plugging in a headset or connecting Bluetooth during a call adds it to the picker without rejoining.
+- **Quick output switch in the call bar.** A speaker button next to mute/deafen lists every output the platform exposes — speaker, earpiece, Bluetooth headset and wired headset — and marks the active one.
+- **Refresh button** in the voice settings sheet for when the list goes stale.
+- **Failures are visible.** A rejected switch now shows a message instead of silently keeping the old route, which previously only reached the debug log.
+
+### 🐛 Web
+- Site theme now always applies an explicit light/dark choice and defaults to dark instead of following the OS preference, and the roster page gained a light palette.
+
+### 🧪 Verification
+- Flutter: 195/195 tests, `responsive_audit_test` total 0, `flutter analyze` 0 errors and 0 warnings.
+
+---
+
 ## [1.0.25] - 2026-12-02
 
 ### 🐛 Client fixes

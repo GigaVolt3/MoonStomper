@@ -236,7 +236,7 @@ class VoiceDeviceCaptureManager {
     } catch (_) {}
   }
 
-  Future<void> switchAudioOutput(
+  Future<bool> switchAudioOutput(
     VoiceSettings settings,
     String deviceId, {
     required VoidCallback onChanged,
@@ -245,8 +245,10 @@ class VoiceDeviceCaptureManager {
       await _selectAudioOutputFn(deviceId);
       settings.outputDeviceId = deviceId;
       onChanged();
+      return true;
     } catch (e) {
-      debugPrint('[Voice] output switch unsupported: $e');
+      debugPrint('[Voice] output switch failed: $e');
+      return false;
     }
   }
 

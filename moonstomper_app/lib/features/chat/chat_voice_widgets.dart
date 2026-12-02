@@ -35,6 +35,9 @@ class ChatVoiceStage extends StatelessWidget {
     required this.onToggleMic,
     required this.onToggleDeafen,
     required this.onShowAudioSettings,
+    required this.outputDevices,
+    required this.selectedOutputDeviceId,
+    required this.onSelectOutput,
     required this.onSummonBot,
     required this.onDisconnectBot,
   });
@@ -59,6 +62,9 @@ class ChatVoiceStage extends StatelessWidget {
   final VoidCallback onShowAudioSettings;
   final void Function(ChannelModel) onSummonBot;
   final VoidCallback onDisconnectBot;
+  final List<MediaDeviceInfo> outputDevices;
+  final String? selectedOutputDeviceId;
+  final void Function(String deviceId) onSelectOutput;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +142,39 @@ class ChatVoiceStage extends StatelessWidget {
                     tooltip: deafened ? 'Undeafen' : 'Deafen',
                     onPressed: onToggleDeafen,
                   ),
+                  if (outputDevices.isNotEmpty)
+                    PopupMenuButton<String>(
+                      tooltip: 'Audio output',
+                      icon: Icon(_outputIcon(selectedOutputDeviceId),
+                          size: 18, color: AppColors.textPrimaryDark),
+                      onSelected: onSelectOutput,
+                      itemBuilder: (BuildContext ctx) => outputDevices
+                          .map((MediaDeviceInfo d) => PopupMenuItem<String>(
+                                value: d.deviceId,
+                                child: Row(
+                                  children: [
+                                    Icon(_outputIcon(d.deviceId),
+                                        size: 16,
+                                        color: AppColors.textPrimaryDark),
+                                    const SizedBox(width: 10),
+                                    Flexible(
+                                      child: Text(
+                                        _outputLabel(d),
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTypography.body13,
+                                      ),
+                                    ),
+                                    if (d.deviceId == selectedOutputDeviceId)
+                                      const Padding(
+                                        padding: EdgeInsets.only(left: 8),
+                                        child: Icon(Icons.check,
+                                            size: 16, color: AppColors.jade),
+                                      ),
+                                  ],
+                                ),
+                              ))
+                          .toList(),
+                    ),
                   if (wide)
                     IconButton(
                       icon: const Icon(Icons.tune, size: 18),
@@ -549,5 +588,38 @@ class ChatVoiceStage extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Icon for an Android audio route id ("speaker", "earpiece",
+/// "bluetooth", "wired-headset"), matching what AudioSwitch reports.
+IconData _outputIcon(String? deviceId) {
+  switch (deviceId) {
+    case 'earpiece':
+      return Icons.phone_in_talk;
+    case 'bluetooth':
+      return Icons.bluetooth_audio;
+    case 'wired-headset':
+      return Icons.headset;
+    case 'speaker':
+      return Icons.volume_up;
+    default:
+      return Icons.volume_up;
+  }
+}
+
+String _outputLabel(MediaDeviceInfo device) {
+  if (device.label.trim().isNotEmpty) return device.label;
+  switch (device.deviceId) {
+    case 'earpiece':
+      return 'Phone earpiece';
+    case 'bluetooth':
+      return 'Bluetooth headset';
+    case 'wired-headset':
+      return 'Wired headset';
+    case 'speaker':
+      return 'Speaker';
+    default:
+      return 'Audio output';
   }
 }

@@ -978,6 +978,27 @@ class _ChatScreenState extends State<ChatScreen> {
     _onVoiceStateChanged();
   }
 
+  /// Switch the audio route (speaker / earpiece / Bluetooth / wired headset).
+  ///
+  /// The switch can legitimately fail: a saved route may vanish when a headset
+  /// is unplugged, and some platforms do not allow routing at all. Say so
+  /// instead of silently leaving the old route in place.
+  Future<void> _selectVoiceOutput(String deviceId) async {
+    final bool ok =
+        await VoiceCallService.instance.switchAudioOutput(deviceId);
+    if (!mounted) return;
+    _onVoiceStateChanged();
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'Could not switch audio output. Reconnect the device and try again.'),
+          backgroundColor: AppColors.crimson,
+        ),
+      );
+    }
+  }
+
 
 
   Future<void> _showVoiceAudioSettings() async {
@@ -1007,6 +1028,21 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Devices', style: AppTypography.label13SemiBold),
+                        TextButton.icon(
+                          onPressed: () async {
+                            await voice.refreshDevices();
+                            if (!mounted) return;
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: const Text('Refresh'),
+                        ),
+                      ],
+                    ),
                     toggle('Push to talk (hold PTT)', s.pttEnabled,
                         (v) => s.pttEnabled = v),
                     if (defaultTargetPlatform != TargetPlatform.windows)
@@ -1084,10 +1120,20 @@ class _ChatScreenState extends State<ChatScreen> {
                                     : d.label,
                                     overflow: TextOverflow.ellipsis)))
                             .toList(),
-                        onChanged: (String? id) {
+                        onChanged: (String? id) async {
                           if (id == null) return;
-                          voice.switchAudioOutput(id);
+                          final bool ok = await voice.switchAudioOutput(id);
+                          if (!mounted || !context.mounted) return;
                           setState(() {});
+                          if (!ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                    'Could not switch audio output. Reconnect the device and try again.'),
+                                backgroundColor: AppColors.crimson,
+                              ),
+                            );
+                          }
                         },
                       ),
                   ],
@@ -1172,6 +1218,10 @@ class _ChatScreenState extends State<ChatScreen> {
         onToggleMic: _toggleMicMute,
         onToggleDeafen: _toggleDeafen,
         onShowAudioSettings: _showVoiceAudioSettings,
+        outputDevices: VoiceCallService.instance.snapshot.outputDevices,
+        selectedOutputDeviceId:
+            VoiceCallService.instance.settings.outputDeviceId,
+        onSelectOutput: _selectVoiceOutput,
         onSummonBot: (ChannelModel vc) => _summonBotToVoice(vc.id),
         onDisconnectBot: _disconnectBotFromVoice,
       );
