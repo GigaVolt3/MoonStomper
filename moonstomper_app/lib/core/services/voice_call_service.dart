@@ -24,10 +24,23 @@ class VoiceCallService with WidgetsBindingObserver {
     VoiceApi? voiceApi,
     Future<RTCPeerConnection> Function(Map<String, dynamic>)?
         peerConnectionFactory,
+    Future<List<MediaDeviceInfo>> Function()? enumerateDevices,
+    Future<MediaStream> Function(Map<String, dynamic>)? getUserMedia,
+    Future<void> Function(String)? selectAudioInput,
+    Future<void> Function(String)? selectAudioOutput,
+    Future<List<dynamic>> Function()? iceServersProvider,
     Duration disconnectRetryDelay = const Duration(seconds: 5),
     Duration recoveryRecheckDelay = const Duration(seconds: 8),
-  })  : _voiceApi = voiceApi ?? VoiceApiClient(),
+  })  : _customVoiceApi = voiceApi,
+        _voiceApi = voiceApi,
         _peerConnectionFactory = peerConnectionFactory ?? createPeerConnection,
+        _enumerateDevicesFn =
+            enumerateDevices ?? (() => navigator.mediaDevices.enumerateDevices()),
+        _getUserMediaFn =
+            getUserMedia ?? navigator.mediaDevices.getUserMedia,
+        _selectAudioInputFn = selectAudioInput ?? Helper.selectAudioInput,
+        _selectAudioOutputFn = selectAudioOutput ?? Helper.selectAudioOutput,
+        _iceServersFn = iceServersProvider,
         _disconnectRetryDelay = disconnectRetryDelay,
         _recoveryRecheckDelay = recoveryRecheckDelay;
 
@@ -38,12 +51,22 @@ class VoiceCallService with WidgetsBindingObserver {
     VoiceApi? voiceApi,
     Future<RTCPeerConnection> Function(Map<String, dynamic>)?
         peerConnectionFactory,
+    Future<List<MediaDeviceInfo>> Function()? enumerateDevices,
+    Future<MediaStream> Function(Map<String, dynamic>)? getUserMedia,
+    Future<void> Function(String)? selectAudioInput,
+    Future<void> Function(String)? selectAudioOutput,
+    Future<List<dynamic>> Function()? iceServersProvider,
     Duration disconnectRetryDelay = const Duration(seconds: 5),
     Duration recoveryRecheckDelay = const Duration(seconds: 8),
   }) =>
       VoiceCallService._(
         voiceApi: voiceApi,
         peerConnectionFactory: peerConnectionFactory,
+        enumerateDevices: enumerateDevices,
+        getUserMedia: getUserMedia,
+        selectAudioInput: selectAudioInput,
+        selectAudioOutput: selectAudioOutput,
+        iceServersProvider: iceServersProvider,
         disconnectRetryDelay: disconnectRetryDelay,
         recoveryRecheckDelay: recoveryRecheckDelay,
       );
@@ -61,9 +84,15 @@ class VoiceCallService with WidgetsBindingObserver {
 
   final ApiClient _api = ApiClient.instance;
   final VoiceSettings _settings = VoiceSettings.instance;
-  VoiceApi _voiceApi;
+  final VoiceApi? _customVoiceApi;
+  VoiceApi? _voiceApi;
   final Future<RTCPeerConnection> Function(Map<String, dynamic>)
       _peerConnectionFactory;
+  final Future<List<MediaDeviceInfo>> Function() _enumerateDevicesFn;
+  final Future<MediaStream> Function(Map<String, dynamic>) _getUserMediaFn;
+  final Future<void> Function(String) _selectAudioInputFn;
+  final Future<void> Function(String) _selectAudioOutputFn;
+  final Future<List<dynamic>> Function()? _iceServersFn;
   final Duration _disconnectRetryDelay;
   final Duration _recoveryRecheckDelay;
   VoiceSignalingClient? _sig;
@@ -151,6 +180,30 @@ class VoiceCallService with WidgetsBindingObserver {
 
   @visibleForTesting
   int get peerCountForTesting => _peers.length;
+
+  @visibleForTesting
+  int get epochForTesting => _epoch;
+
+  @visibleForTesting
+  String? get localTrackIdForTesting => _localTrack?.id;
+
+  @visibleForTesting
+  Map<String, String> get peerCloneTrackIdsForTesting =>
+      <String, String>{
+        for (final MapEntry<String, MediaStreamTrack> e in _localClones.entries)
+          e.key: e.value.id ?? '',
+      };
+
+  @visibleForTesting
+  void applyRosterForTesting(
+    List<VoiceParticipant> peers, [
+    VoiceTree tree = const VoiceTree(),
+  ]) =>
+      _onRoster(peers, tree);
+
+  @visibleForTesting
+  Future<void> handleSignalForTesting(VoiceSignal signal) =>
+      _handleSignal(signal);
 
   @visibleForTesting
   void seedSessionForTesting({
@@ -344,7 +397,8 @@ class VoiceCallService with WidgetsBindingObserver {
     if (_peerId != null) return;
     final int epoch = ++_epoch;
     final String room = roomName(guildId, channelId);
-    _voiceApi = VoiceApiClient();
+    final VoiceApi voiceApi = _customVoiceApi ?? VoiceApiClient();
+    _voiceApi = voiceApi;
     _guildId = guildId;
     _channelId = channelId;
     _username = username;
@@ -389,7 +443,7 @@ class VoiceCallService with WidgetsBindingObserver {
       _peerConfig = <String, dynamic>{'iceServers': servers};
 
       final VoiceSignalingClient sig = VoiceSignalingClient(
-        api: _voiceApi,
+        api: voiceApi,
         room: room,
         onRoster: (List<VoiceParticipant> peers, VoiceTree tree) {
           if (epoch == _epoch && !_disposed) _onRoster(peers, tree);
@@ -514,6 +568,10 @@ class VoiceCallService with WidgetsBindingObserver {
   }
 
   Future<List<dynamic>> _iceServers() async {
+    final Future<List<dynamic>> Function()? iceFn = _iceServersFn;
+    if (iceFn != null) {
+      return iceFn();
+    }
     try {
       final dynamic res = await _api.get(ApiEndpoints.voiceIceServers,
           useCache: false);
@@ -604,7 +662,7 @@ class VoiceCallService with WidgetsBindingObserver {
     final String? resolved = await _resolveInputDeviceId(preferred: deviceId);
     Future<MediaStream> grab(String? id) async {
       final MediaStream stream =
-          await navigator.mediaDevices.getUserMedia(<String, dynamic>{
+          await _getUserMediaFn(<String, dynamic>{
         'audio': _audioConstraints(deviceId: id),
         'video': false,
       });
@@ -616,7 +674,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
     if (resolved != null && resolved.isNotEmpty) {
       try {
-        await Helper.selectAudioInput(resolved);
+        await _selectAudioInputFn(resolved);
       } catch (e) {
         _t('selectAudioInput($resolved) failed: $e');
       }
@@ -634,7 +692,7 @@ class VoiceCallService with WidgetsBindingObserver {
           await _resolveInputDeviceId(forceRefresh: true);
       if (fallback != null && fallback.isNotEmpty && fallback != resolved) {
         try {
-          await Helper.selectAudioInput(fallback);
+          await _selectAudioInputFn(fallback);
         } catch (_) {}
         return grab(fallback);
       }
@@ -721,8 +779,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
   Future<void> _enumerateDevices() async {
     try {
-      final List<MediaDeviceInfo> all =
-          await navigator.mediaDevices.enumerateDevices();
+      final List<MediaDeviceInfo> all = await _enumerateDevicesFn();
       _inputs = all.where((MediaDeviceInfo d) => d.kind == 'audioinput').toList();
       _outputs = all
           .where((MediaDeviceInfo d) => d.kind == 'audiooutput')
@@ -746,7 +803,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
   Future<void> switchAudioOutput(String deviceId) async {
     try {
-      await Helper.selectAudioOutput(deviceId);
+      await _selectAudioOutputFn(deviceId);
       _settings.outputDeviceId = deviceId;
       _changed();
     } catch (e) {
@@ -1052,7 +1109,11 @@ class VoiceCallService with WidgetsBindingObserver {
   }
 
   VoiceSignalingClient _noopApi() =>
-      _sig ?? VoiceSignalingClient(api: _voiceApi, room: _room ?? kVoiceRoom);
+      _sig ??
+      VoiceSignalingClient(
+        api: _voiceApi ?? _customVoiceApi ?? VoiceApiClient(),
+        room: _room ?? kVoiceRoom,
+      );
 
   RTCSessionDescription _munge(RTCSessionDescription sd) =>
       RTCSessionDescription(
