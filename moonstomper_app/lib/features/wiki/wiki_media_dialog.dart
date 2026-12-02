@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/responsive.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../core/theme/app_typography.dart';
 
 class WikiMediaDialog extends StatefulWidget {
   final void Function(String mediaUrl, String filename)? onSelectMedia;
@@ -108,8 +110,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
               if (localError != null) ...[
                 const SizedBox(height: 8),
                 Text(localError!,
-                    style: const TextStyle(
-                        color: AppColors.crimson, fontSize: 12)),
+                    style: AppTypography.caption12Crimson),
               ],
             ],
           ),
@@ -198,7 +199,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
         title: Text('Delete $filename?'),
         content: const Text(
           'Are you sure you want to delete this media asset? Any articles referencing this URL may display broken images.',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+          style: AppTypography.body13Secondary,
         ),
         actions: [
           TextButton(
@@ -258,7 +259,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 680),
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -272,7 +273,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                     child: Text(
                       'Wiki Media & Asset Library',
                       style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          AppTypography.heading18Bold,
                     ),
                   ),
 
@@ -308,8 +309,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                             size: 18, color: AppColors.textSecondaryDark),
                         filled: true,
                         fillColor: AppColors.darkCard,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
+                        contentPadding: AppSpacing.h14v10,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8),
                           borderSide:
@@ -370,7 +370,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
             const Icon(Icons.error_outline, color: AppColors.crimson, size: 36),
             const SizedBox(height: 8),
             Text(_errorMessage!,
-                style: const TextStyle(color: AppColors.crimson, fontSize: 13)),
+                style: AppTypography.body13Crimson),
             const SizedBox(height: 12),
             AppButton(
                 label: 'Retry',
@@ -455,7 +455,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
 
               Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    AppSpacing.h10v8,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

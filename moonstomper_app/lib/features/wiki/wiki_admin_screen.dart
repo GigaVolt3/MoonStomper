@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../models/wiki_model.dart';
 import 'wiki_admin_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -273,7 +275,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
     if (_error != null) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: AppSpacing.all24,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -295,7 +297,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
         child: Column(
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              padding: AppSpacing.sectionHeader,
               child: Text(
                 'Wiki Moderation',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -345,7 +347,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
           WikiAdminParsers.stat(_stats, key),
         )).toList();
     return GridView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 220,
         mainAxisExtent: 110,
@@ -377,20 +379,20 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       return const Center(child: Text('All caught up. No pending edits.'));
     }
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       itemCount: _changes.length,
       itemBuilder: (BuildContext context, int index) {
         final Map<String, dynamic> change = _changes[index];
         final String id = WikiAdminParsers.text(change, 'id');
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: AppSpacing.bottom10,
           child: AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
                   WikiAdminParsers.text(change, 'guide_title', 'Untitled guide'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  style: AppTypography.bold,
                 ),
                 const SizedBox(height: 4),
                 Text('by ${WikiAdminParsers.text(change, 'username', 'unknown')}'),
@@ -429,7 +431,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
           WikiAdminParsers.stat(_aiStats, key),
         )).toList();
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       children: <Widget>[
         Wrap(
           spacing: 10,
@@ -473,7 +475,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
         else
           ..._proposals.map(
             (Map<String, dynamic> proposal) => Padding(
-              padding: const EdgeInsets.only(bottom: 10),
+              padding: AppSpacing.bottom10,
               child: AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -481,7 +483,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
                     Text(
                       '${WikiAdminParsers.text(proposal, 'guide_title', 'Unknown guide')} -> '
                       '${WikiAdminParsers.text(proposal, 'field_target')}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      style: AppTypography.bold,
                     ),
                     const SizedBox(height: 6),
                     Text('Current: ${WikiAdminParsers.text(proposal, 'current_value')}'),
@@ -523,7 +525,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
 
   Widget _reorderTab() {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       children: <Widget>[
         Text('Categories', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
@@ -597,7 +599,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
   Widget _versionTab() {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: AppSpacing.all24,
         child: AppCard(
           child: Column(
             mainAxisSize: MainAxisSize.min,

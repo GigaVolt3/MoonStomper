@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
 import 'wiki_media_dialog.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Editor header: title, template menu and close action.
 ///
@@ -38,7 +40,7 @@ class WikiEditorHeader extends StatelessWidget {
             isNew
                 ? 'Author Wuxia Guide (Block Editor)'
                 : 'Edit Guide: $editPageTitle',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            style: AppTypography.heading18Bold,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -120,7 +122,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: AppSpacing.all12,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(10),
@@ -146,7 +148,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
                   dropdownColor: AppColors.darkSurface,
                   decoration: InputDecoration(
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        AppSpacing.h10v8,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8)),
                     filled: true,
@@ -156,7 +158,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
                       .map((cat) => DropdownMenuItem(
                           value: cat,
                           child: Text(cat,
-                              style: const TextStyle(fontSize: 12.5))))
+                              style: AppTypography.body125)))
                       .toList(),
                   onChanged: (val) {
                     if (val != null) onCategoryChanged(val);
@@ -171,7 +173,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
                   dropdownColor: AppColors.darkSurface,
                   decoration: InputDecoration(
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        AppSpacing.h10v8,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8)),
                     filled: true,
@@ -181,10 +183,10 @@ class WikiEditorMetadataBar extends StatelessWidget {
                     DropdownMenuItem(
                         value: 'published',
                         child: Text('Published',
-                            style: TextStyle(fontSize: 12.5))),
+                            style: AppTypography.body125)),
                     DropdownMenuItem(
                         value: 'draft',
-                        child: Text('Draft', style: TextStyle(fontSize: 12.5))),
+                        child: Text('Draft', style: AppTypography.body125)),
                   ],
                   onChanged: (val) {
                     if (val != null) onStatusChanged(val);
@@ -287,7 +289,7 @@ class WikiEditorTabBar extends StatelessWidget {
       onTap: () => onTabSelected(index),
       borderRadius: BorderRadius.circular(6),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: AppSpacing.h14v8,
         decoration: BoxDecoration(
           color: isSelected ? AppColors.darkCard : AppColors.darkSurface,
           borderRadius: BorderRadius.circular(6),

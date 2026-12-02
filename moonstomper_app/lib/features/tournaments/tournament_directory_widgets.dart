@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../widgets/app_badge.dart';
 import 'tournament_logic.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Tournament directory: title, filter pills, search and card grid.
 ///
@@ -51,7 +53,7 @@ class TournamentDirectoryView extends StatelessWidget {
       onRefresh: onRefresh,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        padding: AppSpacing.h24v20,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1180),
@@ -126,8 +128,7 @@ class TournamentDirectoryView extends StatelessWidget {
                       child: TextField(
                         controller: searchController,
                         onChanged: (_) => onSearchChanged(),
-                        style: const TextStyle(
-                            fontSize: 13, color: AppColors.textPrimaryDark),
+                        style: AppTypography.body13Primary,
                         decoration: InputDecoration(
                           hintText: 'Search tournaments...',
                           hintStyle: const TextStyle(
@@ -146,8 +147,7 @@ class TournamentDirectoryView extends StatelessWidget {
                               : null,
                           filled: true,
                           fillColor: AppColors.panelInk,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
+                          contentPadding: AppSpacing.h14v10,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                             borderSide:
@@ -260,7 +260,7 @@ class TournamentDirectoryView extends StatelessWidget {
       onTap: () => onFilterSelected(filterKey),
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: AppSpacing.h14v8,
         decoration: BoxDecoration(
           color: isSelected ? AppColors.gold : AppColors.panelInk,
           borderRadius: BorderRadius.circular(8),
@@ -378,7 +378,7 @@ class TournamentDirectoryView extends StatelessWidget {
 
 
             Padding(
-              padding: const EdgeInsets.all(14),
+              padding: AppSpacing.all14,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -398,7 +398,7 @@ class TournamentDirectoryView extends StatelessWidget {
 
 
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: AppSpacing.all10,
                     decoration: BoxDecoration(
                       color: AppColors.panelInk,
                       borderRadius: BorderRadius.circular(8),
@@ -452,8 +452,7 @@ class TournamentDirectoryView extends StatelessWidget {
                   if (t.reward != null && t.reward!.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
+                      padding: AppSpacing.h10v6,
                       decoration: BoxDecoration(
                         color: AppColors.gold.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
@@ -486,8 +485,7 @@ class TournamentDirectoryView extends StatelessWidget {
                   if (t.firstPlace != null && t.firstPlace!.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
+                      padding: AppSpacing.h10v6,
                       decoration: BoxDecoration(
                         color: AppColors.jade.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(6),
@@ -496,7 +494,7 @@ class TournamentDirectoryView extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Text('🏆', style: TextStyle(fontSize: 13)),
+                          const Text('🏆', style: AppTypography.body13),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
@@ -526,7 +524,7 @@ class TournamentDirectoryView extends StatelessWidget {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.gold,
                       foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      padding: AppSpacing.v10,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8)),
                     ),

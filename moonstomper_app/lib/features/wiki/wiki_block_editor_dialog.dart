@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_text_field.dart';
 import 'wiki_block_editor_canvas.dart';
 import 'wiki_block_editor_widgets.dart';
 import 'wiki_media_dialog.dart';
+import '../../core/theme/app_typography.dart';
 
 class WikiBlockEditorDialog extends StatefulWidget {
   final WikiPageModel? editPage;
@@ -198,7 +200,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     Row(
                       children: [
                         const Text('Level:  ',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
+                            style: AppTypography.bold),
                         ...<int>[1, 2, 3, 4].map((l) {
                           return Padding(
                             padding: const EdgeInsets.only(right: 8.0),
@@ -265,14 +267,14 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                     Row(
                       children: [
                         const Text('Variant: ',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
+                            style: AppTypography.bold),
                         ...<String>['info', 'tip', 'success', 'warning']
                             .map((v) {
                           return Padding(
                             padding: const EdgeInsets.only(right: 6.0),
                             child: ChoiceChip(
                               label: Text(v.toUpperCase(),
-                                  style: const TextStyle(fontSize: 11)),
+                                  style: AppTypography.caption11),
                               selected: variant == v,
                               onSelected: (_) {
                                 setSubState(() {
@@ -555,7 +557,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                           ),
                           Expanded(
                             child: Text(item['text']?.toString() ?? '',
-                                style: const TextStyle(fontSize: 13)),
+                                style: AppTypography.body13),
                           ),
                           IconButton(
                             icon: const Icon(Icons.delete_outline,
@@ -826,8 +828,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
               if (_dialogError != null) ...[
                 Container(
-                  padding: const EdgeInsets.all(10),
-                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: AppSpacing.all10,
+                  margin: AppSpacing.bottom10,
                   decoration: BoxDecoration(
                     color: AppColors.crimson.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),
@@ -841,8 +843,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                       Expanded(
                         child: Text(
                           _dialogError!,
-                          style: const TextStyle(
-                              color: AppColors.crimson, fontSize: 13),
+                          style: AppTypography.body13Crimson,
                         ),
                       ),
                     ],

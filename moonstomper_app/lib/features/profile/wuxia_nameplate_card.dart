@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../core/services/user_resolver_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../widgets/app_badge.dart';
+import '../../core/theme/app_typography.dart';
 
 class WuxiaNameplateCard extends StatelessWidget {
   final ProfileModel profile;
@@ -65,7 +67,7 @@ class WuxiaNameplateCard extends StatelessWidget {
               bottom: 6, right: 6, child: _buildCornerOrnament(tierColor, 3)),
 
           Padding(
-            padding: const EdgeInsets.all(24.0),
+            padding: AppSpacing.all24,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -192,8 +194,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
+                          padding: AppSpacing.h10v4,
                           decoration: BoxDecoration(
                             color: tierColor.withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(20),
@@ -271,7 +272,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                     final bool isNarrow = constraints.maxWidth < 650;
 
                     final Widget bioSection = Container(
-                      padding: const EdgeInsets.all(14),
+                      padding: AppSpacing.all14,
                       decoration: BoxDecoration(
                         color: AppColors.darkSurface.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(10),
@@ -314,7 +315,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                     );
 
                     final Widget loadoutSection = Container(
-                      padding: const EdgeInsets.all(14),
+                      padding: AppSpacing.all14,
                       decoration: BoxDecoration(
                         color: AppColors.darkSurface.withValues(alpha: 0.7),
                         borderRadius: BorderRadius.circular(10),
@@ -394,7 +395,7 @@ class WuxiaNameplateCard extends StatelessWidget {
 
 
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: AppSpacing.all14,
                   decoration: BoxDecoration(
                     color: AppColors.darkSurface.withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(10),
@@ -454,7 +455,7 @@ class WuxiaNameplateCard extends StatelessWidget {
 
 
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: AppSpacing.all14,
                   decoration: BoxDecoration(
                     color: AppColors.darkSurface.withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(10),
@@ -529,7 +530,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                     profile.leaveStatus.isOnLeave) ...[
                   const SizedBox(height: 16),
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: AppSpacing.all14,
                     decoration: BoxDecoration(
                       color: AppColors.wuxiaSealBg,
                       borderRadius: BorderRadius.circular(10),
@@ -559,9 +560,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                                 profile.vacation.isOnVacation
                                     ? 'Ends: ${profile.vacation.endDate != null ? profile.vacation.endDate!.toLocal().toString().split(' ')[0] : (profile.vacation.durationRaw.isNotEmpty ? profile.vacation.durationRaw : 'Active')} — Reason: ${profile.vacation.isPrivate ? 'Private' : (profile.vacation.reason.isNotEmpty ? profile.vacation.reason : 'None')}'
                                     : 'Return Date: ${profile.leaveStatus.returnDate.isNotEmpty ? profile.leaveStatus.returnDate : 'N/A'} — Reason: ${profile.leaveStatus.reason.isNotEmpty ? profile.leaveStatus.reason : 'None'}',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondaryDark),
+                                style: AppTypography.caption12Secondary,
                               ),
                             ],
                           ),
@@ -618,7 +617,7 @@ class WuxiaNameplateCard extends StatelessWidget {
 
   Widget _buildWeaponTile(IconData icon, String label, String value) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: AppSpacing.h10v8,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(6),
@@ -657,7 +656,7 @@ class WuxiaNameplateCard extends StatelessWidget {
         slot == null || slot.name.isEmpty || slot.name == 'None';
 
     return Container(
-      padding: const EdgeInsets.all(8),
+      padding: AppSpacing.all8,
       decoration: BoxDecoration(
         color: isEmpty ? AppColors.slotInk : AppColors.darkCard,
         borderRadius: BorderRadius.circular(6),
@@ -716,7 +715,7 @@ class WuxiaNameplateCard extends StatelessWidget {
   Widget _buildRelationshipBlock(String title, List<String> ids,
       String emptyLabel, IconData icon, Color color) {
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: AppSpacing.all10,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(6),
@@ -755,7 +754,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                     resolvedNames?[id] ?? UserResolverService.resolve(id);
                 return Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      AppSpacing.h6v2,
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(4),

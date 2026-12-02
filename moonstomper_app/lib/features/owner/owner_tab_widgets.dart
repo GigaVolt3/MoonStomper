@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import 'owner_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Metric card used by the cluster and database tabs.
 ///
@@ -25,7 +27,7 @@ class OwnerMetric extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+          Text(title, style: AppTypography.caption12Secondary),
           const SizedBox(height: 8),
           Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color)),
         ],
@@ -56,7 +58,7 @@ class OwnerClusterTab extends StatelessWidget {
     final int uptimeSecs = (health?['uptime'] as num?)?.toInt() ?? 0;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -102,10 +104,7 @@ class OwnerClusterTab extends StatelessWidget {
                     const SizedBox(height: 12),
                     const Text(
                       '6 Render Web Services configured in descending priority. Heartbeat monitored via private Discord synchronization channel.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondaryDark,
-                          height: 1.4),
+                      style: AppTypography.body13SecondaryHeight,
                     ),
                     const SizedBox(height: 16),
                     Wrap(
@@ -149,7 +148,7 @@ class OwnerServersTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -161,8 +160,7 @@ class OwnerServersTab extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text('Authorized Guild Clusters',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     AppBadge(
                         label: '${servers.length} SERVERS',
                         variant: AppBadgeVariant.gold),
@@ -194,11 +192,9 @@ class OwnerServersTab extends StatelessWidget {
                               Icon(Icons.dns, color: AppColors.gold, size: 20),
                         ),
                         title: Text(name,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14)),
+                            style: AppTypography.label14SemiBold),
                         subtitle: Text('Guild ID: $id',
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.textMutedDark)),
+                            style: AppTypography.caption12Muted),
                         trailing: isApproved
                             ? AppButton(
                                 label: 'Block',
@@ -245,7 +241,7 @@ class OwnerDatabaseTab extends StatelessWidget {
     final int tables = (dbStats?['tables'] as num?)?.toInt() ?? 0;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -277,15 +273,11 @@ class OwnerDatabaseTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('GitHub Database Cloud Persistence',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 12),
                     const Text(
                       'Primary cloud persistence operates via atomic GitHub Tree API commits to the dedicated database repository. Automatic snapshot backups occur on a 4-hour schedule.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondaryDark,
-                          height: 1.4),
+                      style: AppTypography.body13SecondaryHeight,
                     ),
                     const SizedBox(height: 16),
                     Row(
@@ -325,7 +317,7 @@ class OwnerControlsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -337,8 +329,7 @@ class OwnerControlsTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Cluster Process Controls',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     ListTile(
                       leading: const Icon(Icons.refresh, color: AppColors.gold),
@@ -384,8 +375,7 @@ Widget _statCard(String title, String value, Color color) {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-              fontSize: 12, color: AppColors.textSecondaryDark),
+          style: AppTypography.caption12Secondary,
         ),
         const SizedBox(height: 8),
         Text(
@@ -448,7 +438,7 @@ class OwnerInsightsTab extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: AppSpacing.all24,
         children: <Widget>[
           Center(
             child: ConstrainedBox(
@@ -461,8 +451,7 @@ class OwnerInsightsTab extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         const Text('Bot & System Status',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         const SizedBox(height: 12),
                         Wrap(
                           spacing: 10,
@@ -489,8 +478,7 @@ class OwnerInsightsTab extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         const Text('Sync & Analytics',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         const SizedBox(height: 8),
                         Text(
                           'Sync state: ${OwnerParsers.text(syncStatus, 'status', 'unknown')}',
@@ -521,8 +509,7 @@ class OwnerInsightsTab extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         const Text('Contributed API Keys',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         const SizedBox(height: 8),
                         if (ownerKeys.isEmpty)
                           const Text('No contributed keys yet.')

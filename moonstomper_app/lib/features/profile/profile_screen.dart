@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
@@ -10,6 +11,7 @@ import '../../widgets/app_text_field.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'edit_nameplate_dialog.dart';
 import 'wuxia_nameplate_card.dart';
+import '../../core/theme/app_typography.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -114,7 +116,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               SizedBox(width: 10),
               Text(
                 'Set your IGN first',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                style: AppTypography.heading18Bold,
               ),
             ],
           ),
@@ -125,7 +127,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const Text(
                 'You must have an In-Game Name before you can access your Wanderer Nameplate.',
                 style:
-                    TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+                    AppTypography.body13Secondary,
               ),
               const SizedBox(height: 18),
               ElevatedButton.icon(
@@ -134,7 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.gold,
                   foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: AppSpacing.v12,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8)),
                 ),
@@ -150,7 +152,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     Expanded(child: Divider(color: AppColors.darkBorder)),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      padding: AppSpacing.h12,
                       child: Text('OR',
                           style: TextStyle(
                               fontSize: 11,
@@ -172,7 +174,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Later',
-                  style: TextStyle(color: AppColors.textMutedDark)),
+                  style: AppTypography.mutedText),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -294,7 +296,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const Text(
               'How much longer do you need?',
               style:
-                  TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+                  AppTypography.body13Secondary,
             ),
             const SizedBox(height: 12),
             AppTextField(
@@ -429,9 +431,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 if (_errorMessage != null) ...[
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: AppSpacing.h14v10,
+                    margin: AppSpacing.bottom16,
                     decoration: BoxDecoration(
                       color: AppColors.goldGlow,
                       borderRadius: BorderRadius.circular(10),
@@ -453,7 +454,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         TextButton(
                           onPressed: _fetchProfile,
                           child: const Text('Retry Sync',
-                              style: TextStyle(fontSize: 12)),
+                              style: AppTypography.caption12),
                         ),
                       ],
                     ),
@@ -496,7 +497,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       if (vac.isOnVacation) ...[
 
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: AppSpacing.all16,
                           decoration: BoxDecoration(
                             color: AppColors.crimsonGlow,
                             borderRadius: BorderRadius.circular(10),
@@ -524,9 +525,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const SizedBox(height: 8),
                               Text(
                                 'Ends: ${vac.endDateFormatted}  •  ${vac.durationRaw.isNotEmpty ? vac.durationRaw : ""}',
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.textPrimaryDark),
+                                style: AppTypography.body13Primary,
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -554,8 +553,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.crimson,
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 12),
+                                padding: AppSpacing.h16v12,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8)),
                               ),
@@ -567,8 +565,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppColors.gold,
                                 side: const BorderSide(color: AppColors.gold),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 12),
+                                padding: AppSpacing.h16v12,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8)),
                               ),
@@ -579,7 +576,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ] else if (leave.isOnLeave) ...[
 
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: AppSpacing.all16,
                           decoration: BoxDecoration(
                             color: AppColors.azureGlow,
                             borderRadius: BorderRadius.circular(10),
@@ -606,9 +603,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const SizedBox(height: 8),
                               Text(
                                 'Scheduled Return: ${leave.returnDate.isNotEmpty ? leave.returnDate : "—"}',
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.textPrimaryDark),
+                                style: AppTypography.body13Primary,
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -639,8 +634,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 border: OutlineInputBorder(),
                               ),
                               hint: const Text('Select duration...',
-                                  style: TextStyle(
-                                      color: AppColors.textMutedDark)),
+                                  style: AppTypography.mutedText),
                               items: _durationOptions
                                   .map((d) => DropdownMenuItem(
                                       value: d, child: Text(d)))

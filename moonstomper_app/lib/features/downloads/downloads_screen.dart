@@ -4,10 +4,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'downloads_repository.dart';
+import '../../core/theme/app_typography.dart';
 
 
 class DownloadsScreen extends StatefulWidget {
@@ -79,7 +81,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: AppSpacing.all16,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -92,7 +94,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             const SizedBox(height: 4),
             const Text(
               'Native community client for desktop and mobile.',
-              style: TextStyle(color: AppColors.textSecondaryDark),
+              style: AppTypography.secondaryText,
             ),
             const SizedBox(height: 20),
             if (_loading)
@@ -178,7 +180,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                               const SizedBox(height: 12),
                               const Text(
                                 '1. Open the link above.\n2. Log in with Discord or your MoonStomper account.',
-                                style: TextStyle(fontSize: 12),
+                                style: AppTypography.caption12,
                               ),
                             ],
                           ),
@@ -256,8 +258,8 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           const SizedBox(height: 12),
           ...steps.map(
             (String step) => Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text('• $step', style: const TextStyle(fontSize: 12)),
+              padding: AppSpacing.bottom4,
+              child: Text('• $step', style: AppTypography.caption12),
             ),
           ),
           if (legacyFile != null && legacyFile.isNotEmpty) ...<Widget>[
@@ -274,7 +276,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   Widget _chip(String label, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: AppSpacing.h8v3,
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),

@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
 import 'edit_nameplate_constants.dart';
 import 'edit_nameplate_validation.dart';
 import 'edit_nameplate_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 class EditNameplateDialog extends StatefulWidget {
   final ProfileModel profile;
@@ -203,7 +205,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
         constraints:
             BoxConstraints(maxWidth: 780, maxHeight: screenHeight * 0.9),
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -216,7 +218,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                     child: Text(
                       'Edit Wanderer Nameplate',
                       style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                          AppTypography.heading18Bold,
                     ),
                   ),
                   IconButton(
@@ -229,7 +231,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
 
               if (_dialogError != null) ...[
                 Container(
-                  padding: const EdgeInsets.all(10),
+                  padding: AppSpacing.all10,
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
                     color: AppColors.crimson.withValues(alpha: 0.15),
@@ -243,8 +245,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(_dialogError!,
-                            style: const TextStyle(
-                                color: AppColors.crimson, fontSize: 13)),
+                            style: AppTypography.body13Crimson),
                       ),
                     ],
                   ),
@@ -294,8 +295,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         dropdownColor: AppColors.darkSurface,
                                         decoration: InputDecoration(
                                           contentPadding:
-                                              const EdgeInsets.symmetric(
-                                                  horizontal: 10, vertical: 8),
+                                              AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
@@ -306,8 +306,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                             .map((s) => DropdownMenuItem(
                                                 value: s,
                                                 child: Text(s,
-                                                    style: const TextStyle(
-                                                        fontSize: 12.5))))
+                                                    style: AppTypography.body125)))
                                             .toList(),
                                         onChanged: (val) {
                                           if (val != null)
@@ -357,9 +356,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                   AppColors.darkSurface,
                                               decoration: InputDecoration(
                                                 contentPadding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 8),
+                                                    AppSpacing.h10v8,
                                                 border: OutlineInputBorder(
                                                     borderRadius:
                                                         BorderRadius.circular(
@@ -373,9 +370,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                       value: s,
                                                       child: Text(s,
                                                           style:
-                                                              const TextStyle(
-                                                                  fontSize:
-                                                                      12.5))))
+                                                              AppTypography.body125)))
                                                   .toList(),
                                               onChanged: (val) {
                                                 if (val != null)
@@ -427,8 +422,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         dropdownColor: AppColors.darkSurface,
                                         decoration: InputDecoration(
                                           contentPadding:
-                                              const EdgeInsets.symmetric(
-                                                  horizontal: 10, vertical: 8),
+                                              AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
@@ -439,8 +433,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                             .map((w) => DropdownMenuItem(
                                                 value: w,
                                                 child: Text(w,
-                                                    style: const TextStyle(
-                                                        fontSize: 12.5))))
+                                                    style: AppTypography.body125)))
                                             .toList(),
                                         onChanged: (val) {
                                           if (val != null)
@@ -463,8 +456,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         dropdownColor: AppColors.darkSurface,
                                         decoration: InputDecoration(
                                           contentPadding:
-                                              const EdgeInsets.symmetric(
-                                                  horizontal: 10, vertical: 8),
+                                              AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
@@ -475,8 +467,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                             .map((w) => DropdownMenuItem(
                                                 value: w,
                                                 child: Text(w,
-                                                    style: const TextStyle(
-                                                        fontSize: 12.5))))
+                                                    style: AppTypography.body125)))
                                             .toList(),
                                         onChanged: (val) {
                                           if (val != null)
@@ -510,9 +501,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                   AppColors.darkSurface,
                                               decoration: InputDecoration(
                                                 contentPadding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 8),
+                                                    AppSpacing.h10v8,
                                                 border: OutlineInputBorder(
                                                     borderRadius:
                                                         BorderRadius.circular(
@@ -526,9 +515,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                       value: w,
                                                       child: Text(w,
                                                           style:
-                                                              const TextStyle(
-                                                                  fontSize:
-                                                                      12.5))))
+                                                              AppTypography.body125)))
                                                   .toList(),
                                               onChanged: (val) {
                                                 if (val != null)
@@ -561,9 +548,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                   AppColors.darkSurface,
                                               decoration: InputDecoration(
                                                 contentPadding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 8),
+                                                    AppSpacing.h10v8,
                                                 border: OutlineInputBorder(
                                                     borderRadius:
                                                         BorderRadius.circular(
@@ -577,9 +562,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                       value: w,
                                                       child: Text(w,
                                                           style:
-                                                              const TextStyle(
-                                                                  fontSize:
-                                                                      12.5))))
+                                                              AppTypography.body125)))
                                                   .toList(),
                                               onChanged: (val) {
                                                 if (val != null)
@@ -603,7 +586,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         color: AppColors.violet)),
                                 const SizedBox(height: 6),
                                 Container(
-                                  padding: const EdgeInsets.all(12),
+                                  padding: AppSpacing.all12,
                                   decoration: BoxDecoration(
                                     color: AppColors.darkSurface,
                                     borderRadius: BorderRadius.circular(8),

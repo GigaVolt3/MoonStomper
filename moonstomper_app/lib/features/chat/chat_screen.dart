@@ -11,6 +11,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/services/voice_call_service.dart';
 import '../../core/services/voice_protocol.dart';
 import '../../core/services/voice_settings.dart';
@@ -25,6 +26,7 @@ import 'chat_message_widgets.dart';
 import 'chat_parsers.dart';
 import 'chat_sidebar_widgets.dart';
 import 'chat_voice_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -310,7 +312,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       color: AppColors.textSecondaryDark),
                   title: const Text('Copy Server ID'),
                   subtitle:
-                      Text(guild.id, style: const TextStyle(fontSize: 11)),
+                      Text(guild.id, style: AppTypography.caption11),
                   onTap: () {
                     Clipboard.setData(ClipboardData(text: guild.id));
                     Navigator.of(ctx).pop();
@@ -639,7 +641,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Flexible(
             child: matches.isEmpty
                 ? const Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: AppSpacing.all24,
                     child: Text('No members found.'),
                   )
                 : ListView.builder(
@@ -988,7 +990,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Widget toggle(String label, bool value, ValueChanged<bool> onChanged) {
             return SwitchListTile(
               dense: true,
-              title: Text(label, style: const TextStyle(fontSize: 13)),
+              title: Text(label, style: AppTypography.body13),
               value: value,
               onChanged: (bool v) {
                 setState(() => onChanged(v));
@@ -1012,7 +1014,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           (v) => s.vadEnabled = v),
                     if (defaultTargetPlatform != TargetPlatform.windows) ...[
                       Text('Input sensitivity ${(s.sensitivity * 100).round()}%',
-                          style: const TextStyle(fontSize: 12)),
+                          style: AppTypography.caption12),
                       Slider(
                         value: s.sensitivity,
                         min: 0.002,
@@ -1022,7 +1024,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                     ],
                     Text('Output volume ${(s.outputVolume * 100).round()}%',
-                        style: const TextStyle(fontSize: 12)),
+                        style: AppTypography.caption12),
                     Slider(
                       value: s.outputVolume,
                       min: 0,

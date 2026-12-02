@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/event_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../core/theme/app_typography.dart';
 
 class EventEditorDialog extends StatefulWidget {
   final EventModel? editEvent;
@@ -218,7 +220,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.darkCard,
         title: const Text('Add Registration Role Slot',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            style: AppTypography.heading16Bold),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
@@ -392,7 +394,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -423,7 +425,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
               if (_errorMessage != null) ...[
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: AppSpacing.all12,
                   margin: const EdgeInsets.only(bottom: 14),
                   decoration: BoxDecoration(
                     color: AppColors.crimson.withValues(alpha: 0.15),
@@ -438,8 +440,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(_errorMessage!,
-                            style: const TextStyle(
-                                color: AppColors.crimson, fontSize: 13)),
+                            style: AppTypography.body13Crimson),
                       ),
                     ],
                   ),
@@ -546,7 +547,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
                       if (_eventType == 'giveaway') ...[
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: AppSpacing.all14,
                           decoration: BoxDecoration(
                             color: AppColors.gold.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
@@ -576,7 +577,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         const SizedBox(height: 16),
                       ] else if (_eventType == 'tournament') ...[
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: AppSpacing.all14,
                           decoration: BoxDecoration(
                             color:
                                 AppColors.alizarin.withValues(alpha: 0.08),
@@ -653,7 +654,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
 
                       Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: AppSpacing.all14,
                         decoration: BoxDecoration(
                           color: AppColors.panelInk,
                           borderRadius: BorderRadius.circular(10),
@@ -663,7 +664,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text('📅 Schedule & Timing',
-                                style: TextStyle(fontWeight: FontWeight.bold)),
+                                style: AppTypography.bold),
                             const SizedBox(height: 12),
                             Row(
                               children: [
@@ -693,9 +694,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 const Text('Recurrence:',
-                                    style: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.textSecondaryDark)),
+                                    style: AppTypography.body13Secondary),
                                 DropdownButton<String>(
                                   value: _recurrenceType,
                                   dropdownColor: AppColors.darkCard,
@@ -792,7 +791,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Allow Waitlist when Full',
-                            style: TextStyle(fontSize: 13)),
+                            style: AppTypography.body13),
                         value: _allowWaitlist,
                         onChanged: (v) =>
                             setState(() => _allowWaitlist = v ?? true),
@@ -800,7 +799,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Require Host Approval for Signups',
-                            style: TextStyle(fontSize: 13)),
+                            style: AppTypography.body13),
                         value: _requireApproval,
                         onChanged: (v) =>
                             setState(() => _requireApproval = v ?? false),
@@ -808,7 +807,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Ping @everyone on Discord',
-                            style: TextStyle(fontSize: 13)),
+                            style: AppTypography.body13),
                         value: _pingEveryone,
                         onChanged: (v) =>
                             setState(() => _pingEveryone = v ?? false),
@@ -837,17 +836,15 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       if (_eventRoles.isEmpty)
                         const Text(
                             'No specific roles configured (open registration).',
-                            style: TextStyle(
-                                fontSize: 12, color: AppColors.textMutedDark))
+                            style: AppTypography.caption12Muted)
                       else
                         Column(
                           children: _eventRoles.asMap().entries.map((entry) {
                             final int idx = entry.key;
                             final Map<String, dynamic> r = entry.value;
                             return Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
+                              margin: AppSpacing.bottom8,
+                              padding: AppSpacing.h12v8,
                               decoration: BoxDecoration(
                                 color: AppColors.panelInk,
                                 borderRadius: BorderRadius.circular(8),
@@ -861,9 +858,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                   Expanded(
                                     child: Text(
                                       '${r['name']} • Max ${r['max_slots']} slots',
-                                      style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600),
+                                      style: AppTypography.label13SemiBold,
                                     ),
                                   ),
                                   IconButton(

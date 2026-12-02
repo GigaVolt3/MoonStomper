@@ -7,11 +7,13 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'event_admin_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -517,7 +519,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       child: Column(
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+            padding: AppSpacing.sectionHeader,
             child: Row(
               children: <Widget>[
                 Text(
@@ -597,7 +599,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       return const Center(child: Text('No guild events found.'));
     }
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       itemCount: _events.length,
       itemBuilder: (BuildContext context, int index) {
         final Map<String, dynamic> event = _events[index];
@@ -607,7 +609,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
             _participants[eventId] ?? <Map<String, dynamic>>[];
         final List<String> judges = _judges[eventId] ?? <String>[];
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: AppSpacing.bottom10,
           child: AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -617,7 +619,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                     Expanded(
                       child: Text(
                         EventAdminParsers.text(event, 'title'),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                        style: AppTypography.bold,
                       ),
                     ),
                     Text(EventAdminParsers.text(event, 'status', 'published')),
@@ -733,7 +735,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         Align(
           alignment: Alignment.centerRight,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: AppSpacing.all16,
             child: AppButton(
               label: 'New template',
               icon: Icons.add,
@@ -745,12 +747,12 @@ class _EventAdminScreenState extends State<EventAdminScreen>
           child: _templates.isEmpty
               ? const Center(child: Text('No event templates yet.'))
               : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: AppSpacing.h16,
                   itemCount: _templates.length,
                   itemBuilder: (BuildContext context, int index) {
                     final Map<String, dynamic> template = _templates[index];
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: AppSpacing.bottom8,
                       child: AppCard(
                         child: Row(
                           children: <Widget>[
@@ -788,7 +790,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     return RefreshIndicator(
       onRefresh: _loadAssets,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: AppSpacing.all16,
         children: <Widget>[
           AppCard(
             child: Column(

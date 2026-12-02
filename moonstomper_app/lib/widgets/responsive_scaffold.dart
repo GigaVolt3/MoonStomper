@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/app_spacing.dart';
 import '../core/utils/responsive.dart';
 import '../state/auth_controller.dart';
 import '../state/theme_controller.dart';
 import 'app_badge.dart';
+import '../core/theme/app_typography.dart';
 
 class NavDestinationItem {
   final String route;
@@ -389,7 +391,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                             child: Row(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.all(6),
+                                  padding: AppSpacing.all6,
                                   decoration: BoxDecoration(
                                     color: AppColors.goldGlow,
                                     borderRadius: BorderRadius.circular(8),
@@ -430,7 +432,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
 
                   if (auth.user != null) ...[
                     Padding(
-                      padding: const EdgeInsets.all(12),
+                      padding: AppSpacing.all12,
                       child: Row(
                         children: [
                           CircleAvatar(
@@ -452,9 +454,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                                 children: [
                                   Text(
                                     auth.user!.username,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13),
+                                    style: AppTypography.label13SemiBold,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   const SizedBox(height: 2),
@@ -479,7 +479,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
 
                   Expanded(
                     child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: AppSpacing.v8,
                       itemCount: items.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 2),
                       itemBuilder: (context, index) {
@@ -527,7 +527,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
 
                 Container(
                   height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: AppSpacing.h16,
                   decoration: BoxDecoration(
                     color: isServerMode
                         ? AppColors.discordRail
@@ -552,7 +552,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                           child: Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(6),
+                                padding: AppSpacing.all6,
                                 decoration: BoxDecoration(
                                   color: AppColors.goldGlow,
                                   borderRadius: BorderRadius.circular(8),
@@ -564,9 +564,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                               const Flexible(
                                 child: Text(
                                   'MoonStomper · Discord Mirror',
-                                  style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700),
+                                  style: AppTypography.heading15Bold,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -650,7 +648,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
       appBar: AppBar(
         title: Text(
           isServerMode ? 'Discord Server' : _getRouteTitle(widget.currentRoute),
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          style: AppTypography.heading15Bold,
         ),
         actions: [
 
@@ -820,7 +818,7 @@ class _SidebarTileState extends State<_SidebarTile> {
           borderRadius: BorderRadius.circular(8),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: AppSpacing.h10v8,
             decoration: BoxDecoration(
               color: tileColor,
               borderRadius: BorderRadius.circular(8),

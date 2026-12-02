@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import 'wiki_media_dialog.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Left column of the wiki: header actions, search, category chips and the
 /// article list.
@@ -68,7 +70,7 @@ class WikiArticleList extends StatelessWidget {
                   foregroundColor: AppColors.goldLight,
                   side: const BorderSide(color: AppColors.darkBorderLight),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      AppSpacing.h10v4,
                   minimumSize: const Size(0, 30),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -85,7 +87,7 @@ class WikiArticleList extends StatelessWidget {
                   backgroundColor: AppColors.gold,
                   foregroundColor: Colors.black,
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      AppSpacing.h10v4,
                   minimumSize: const Size(0, 30),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -101,7 +103,7 @@ class WikiArticleList extends StatelessWidget {
 
 
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: AppSpacing.all16,
           child: Column(
             children: [
               TextField(
@@ -111,7 +113,7 @@ class WikiArticleList extends StatelessWidget {
                   prefixIcon: const Icon(Icons.search, size: 20),
                   isDense: true,
                   contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      AppSpacing.h14v10,
                   suffixIcon: searchController.text.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.clear, size: 16),
@@ -155,8 +157,7 @@ class WikiArticleList extends StatelessWidget {
                       onTap: onAddCategory,
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                        padding: AppSpacing.h8v4,
                         decoration: BoxDecoration(
                           border: Border.all(color: AppColors.darkBorderLight),
                           borderRadius: BorderRadius.circular(16),
@@ -188,12 +189,11 @@ class WikiArticleList extends StatelessWidget {
               ? const Center(
                   child: Text(
                     'No articles found matching filters.',
-                    style: TextStyle(
-                        color: AppColors.textSecondaryDark, fontSize: 13),
+                    style: AppTypography.body13Secondary,
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.all(12),
+                  padding: AppSpacing.all12,
                   itemCount: pages.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (context, idx) {
@@ -201,7 +201,7 @@ class WikiArticleList extends StatelessWidget {
                     final bool isSelected = selectedPageSlug == page.slug;
 
                     return AppCard(
-                      padding: const EdgeInsets.all(12),
+                      padding: AppSpacing.all12,
                       borderColor: isSelected ? AppColors.gold : null,
                       onTap: () => onOpenPage(page),
                       child: Column(
@@ -215,17 +215,14 @@ class WikiArticleList extends StatelessWidget {
                               const Spacer(),
                               Text(
                                 Formatters.timeAgo(page.updatedAt),
-                                style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textMutedDark),
+                                style: AppTypography.caption11Muted,
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
                           Text(
                             page.title,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14),
+                            style: AppTypography.label14SemiBold,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -236,17 +233,13 @@ class WikiArticleList extends StatelessWidget {
                                   size: 13, color: AppColors.textMutedDark),
                               const SizedBox(width: 4),
                               Text('${page.views}',
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMutedDark)),
+                                  style: AppTypography.caption11Muted),
                               const SizedBox(width: 12),
                               const Icon(Icons.favorite_outline,
                                   size: 13, color: AppColors.crimson),
                               const SizedBox(width: 4),
                               Text('${page.likes}',
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMutedDark)),
+                                  style: AppTypography.caption11Muted),
                             ],
                           ),
                         ],

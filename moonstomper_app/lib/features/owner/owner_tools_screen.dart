@@ -4,10 +4,12 @@ import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import 'owner_tools_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -236,7 +238,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Text('Recent logs',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: AppTypography.bold),
                   const SizedBox(height: 8),
                   SelectableText(
                     logs.isEmpty ? 'No log lines in range.' : logs.join('\n'),
@@ -301,7 +303,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         child: Column(
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              padding: AppSpacing.sectionHeader,
               child: Text(
                 'Owner Tools',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -334,18 +336,18 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
 
   Widget _consoleTab() {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       children: <Widget>[
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               const Text('Owner Console',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
               const Text(
                 'Backend allowlist: git, ls, ps, cat, echo, whoami. Destructive shell commands are rejected by the server.',
-                style: TextStyle(fontSize: 12),
+                style: AppTypography.caption12,
               ),
               const SizedBox(height: 12),
               TextField(
@@ -372,7 +374,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               const Text('GitHub Persistence',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  style: AppTypography.heading16Bold),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -424,7 +426,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: AppSpacing.h16,
           child: Row(
             children: <Widget>[
               Expanded(
@@ -455,7 +457,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: AppSpacing.all16,
             child: Text(_error!, style: const TextStyle(color: AppColors.crimson)),
           ),
         if (_loadingTable)
@@ -465,7 +467,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
             child: _columns.isEmpty
                 ? const Center(child: Text('Enter a table name to browse rows.'))
                 : ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: AppSpacing.all16,
                     children: <Widget>[
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
@@ -531,7 +533,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         child: ListView(
           children: const <Widget>[
             Padding(
-              padding: EdgeInsets.all(24),
+              padding: AppSpacing.all24,
               child: Text('No cluster nodes reported.'),
             ),
           ],
@@ -541,18 +543,18 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
     return RefreshIndicator(
       onRefresh: _loadCluster,
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: AppSpacing.all16,
         itemCount: _nodes.length,
         itemBuilder: (BuildContext context, int index) {
           final String nodeId = _nodes[index];
           return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
+            padding: AppSpacing.bottom10,
             child: AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(nodeId,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                      style: AppTypography.bold),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,

@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import '../profile/wuxia_nameplate_card.dart';
+import '../../core/theme/app_typography.dart';
 
 class PlayerSearchScreen extends StatefulWidget {
   const PlayerSearchScreen({super.key});
@@ -139,7 +141,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
@@ -153,7 +155,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
               const SizedBox(height: 4),
               const Text(
                 'Search Wanderers across all connected guilds by IGN, weapons, or Inner Ways techniques. Tap any card to view their full Wanderer Nameplate.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+                style: AppTypography.body13Secondary,
               ),
               const SizedBox(height: 20),
 
@@ -170,7 +172,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                               hintText: 'Enter player IGN, weapon (e.g. Spear), or sect (e.g. Wudang)...',
                               prefixIcon: Icon(Icons.search),
                               isDense: true,
-                              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              contentPadding: AppSpacing.h16v12,
                             ),
                             onChanged: _onSearchChanged,
                             onSubmitted: (_) => _performSearch(),
@@ -275,7 +277,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                           Expanded(
                                             child: Text(
                                               p.gameUsername.isNotEmpty ? p.gameUsername : 'Wanderer',
-                                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                              style: AppTypography.heading15Bold,
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
@@ -288,7 +290,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                           Expanded(
                                             child: Text(
                                               '⚔️ ${p.primaryWeapon} / ${p.secondaryWeapon}',
-                                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark),
+                                              style: AppTypography.caption12Secondary,
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                           ),

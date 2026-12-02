@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/utils/responsive.dart';
 import '../../models/wiki_model.dart';
@@ -17,6 +18,7 @@ import 'wiki_block_editor_dialog.dart';
 import 'wiki_defaults.dart';
 import 'wiki_discovery.dart';
 import 'wiki_screen_logic.dart';
+import '../../core/theme/app_typography.dart';
 
 class WikiScreen extends StatefulWidget {
   const WikiScreen({super.key});
@@ -450,7 +452,7 @@ class _WikiScreenState extends State<WikiScreen> {
           children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.crimson),
             SizedBox(width: 8),
-            Text('Delete Guide', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text('Delete Guide', style: AppTypography.bold),
           ],
         ),
         content: Text(
@@ -510,15 +512,14 @@ class _WikiScreenState extends State<WikiScreen> {
             side: const BorderSide(color: AppColors.darkBorder),
           ),
           title: const Text('Create New Wiki Category',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              style: AppTypography.heading16Bold),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (catError != null) ...[
                 Text(catError!,
-                    style: const TextStyle(
-                        color: AppColors.crimson, fontSize: 12)),
+                    style: AppTypography.caption12Crimson),
                 const SizedBox(height: 8),
               ],
               AppTextField(
@@ -738,7 +739,7 @@ class _WikiScreenState extends State<WikiScreen> {
                 InkWell(
                   onTap: _fetchWikiData,
                   child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: AppSpacing.h6v2,
                     child: Text(
                       'Sync',
                       style: TextStyle(

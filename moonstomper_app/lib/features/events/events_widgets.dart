@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/event_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/empty_state.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Role emoji/image chip content (shared by cards and dialogs).
 ///
@@ -95,8 +97,7 @@ class EventsPageHeader extends StatelessWidget {
                       ),
                       const SizedBox(width: 12),
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
+                        padding: AppSpacing.h8v3,
                         decoration: BoxDecoration(
                           color: AppColors.gold.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(12),
@@ -135,8 +136,7 @@ class EventsPageHeader extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.gold,
                       foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 10),
+                      padding: AppSpacing.h14v10,
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8)),
                     ),
@@ -165,7 +165,7 @@ class EventsPageHeader extends StatelessWidget {
             if (uniqueServers.length > 1) ...[
               Container(
                 height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: AppSpacing.h12,
                 decoration: BoxDecoration(
                   color: AppColors.darkCard,
                   borderRadius: BorderRadius.circular(8),
@@ -250,7 +250,7 @@ class EventsFilterButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: AppSpacing.h14v8,
         decoration: BoxDecoration(
           color: isActive ? AppColors.gold : AppColors.darkCard,
           borderRadius: BorderRadius.circular(8),
@@ -315,7 +315,7 @@ class EventsHistorySubBar extends StatelessWidget {
         hist.where((e) => e.eventType == 'tournament').length;
 
     return Container(
-      padding: const EdgeInsets.all(6),
+      padding: AppSpacing.all6,
       decoration: BoxDecoration(
         color: AppColors.darkCard.withValues(alpha: 0.6),
         borderRadius: BorderRadius.circular(8),
@@ -426,7 +426,7 @@ class EventRosterStatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: AppSpacing.v12,
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(8),
@@ -493,7 +493,7 @@ class EventsGrid extends StatelessWidget {
           return Column(
             children: events
                 .map((ev) => Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
+                      padding: AppSpacing.bottom16,
                       child: _card(ev),
                     ))
                 .toList(),
@@ -507,10 +507,10 @@ class EventsGrid extends StatelessWidget {
         for (int i = 0; i < events.length; i++) {
           if (i % 2 == 0) {
             leftCol.add(
-                Padding(padding: const EdgeInsets.only(bottom: 16), child: _card(events[i])));
+                Padding(padding: AppSpacing.bottom16, child: _card(events[i])));
           } else {
             rightCol.add(
-                Padding(padding: const EdgeInsets.only(bottom: 16), child: _card(events[i])));
+                Padding(padding: AppSpacing.bottom16, child: _card(events[i])));
           }
         }
 
@@ -670,8 +670,7 @@ class EventCard extends StatelessWidget {
                     top: 10,
                     left: 10,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
+                      padding: AppSpacing.h8v4,
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.65),
                         borderRadius: BorderRadius.circular(6),
@@ -707,7 +706,7 @@ class EventCard extends StatelessWidget {
 
 
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: AppSpacing.all16,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -716,8 +715,7 @@ class EventCard extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
+                      padding: AppSpacing.h8v3,
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
@@ -725,7 +723,7 @@ class EventCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('🏰 ', style: TextStyle(fontSize: 12)),
+                          const Text('🏰 ', style: AppTypography.caption12),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 160),
                             child: Text(
@@ -851,10 +849,7 @@ class EventCard extends StatelessWidget {
                     onTap: () => onOpenDetails(ev),
                     child: Text(
                       ev.description,
-                      style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondaryDark,
-                          height: 1.4),
+                      style: AppTypography.body13SecondaryHeight,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -870,8 +865,7 @@ class EventCard extends StatelessWidget {
                     children: ev.eventRoles.map((r) {
                       final bool isMyRole = ev.myRole == r.name;
                       return Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                        padding: AppSpacing.h8v4,
                         decoration: BoxDecoration(
                           color: isMyRole
                               ? AppColors.gold.withValues(alpha: 0.18)

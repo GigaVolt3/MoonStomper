@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_snackbar.dart';
 import 'owner_parsers.dart';
 import 'owner_storage_tab.dart';
 import 'owner_tab_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 class OwnerScreen extends StatefulWidget {
   const OwnerScreen({super.key});
@@ -340,7 +342,7 @@ class _OwnerScreenState extends State<OwnerScreen>
 
         Container(
           color: AppColors.darkSurface,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -355,7 +357,7 @@ class _OwnerScreenState extends State<OwnerScreen>
                     child: const Text(
                       'Bot Owner Administration Portal',
                       style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                          AppTypography.heading18Bold,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

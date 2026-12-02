@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
+import '../../core/theme/app_typography.dart';
 
 class ServerDiscoveryDialog extends StatefulWidget {
   const ServerDiscoveryDialog({super.key});
@@ -94,14 +96,14 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
           final TextEditingController noteCtrl = TextEditingController();
           return AlertDialog(
             backgroundColor: AppColors.darkSurface,
-            title: Text('Request to Join $serverName', style: const TextStyle(fontWeight: FontWeight.w700)),
+            title: Text('Request to Join $serverName', style: AppTypography.bold),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
                   'This server requires administrator approval. Please provide your In-Game Name (IGN) or why you would like to join.',
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+                  style: AppTypography.body13Secondary,
                 ),
                 const SizedBox(height: 14),
                 TextField(
@@ -117,7 +119,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(null),
-                child: const Text('Cancel', style: TextStyle(color: AppColors.textMutedDark)),
+                child: const Text('Cancel', style: AppTypography.mutedText),
               ),
               AppButton(
                 label: 'Submit Request',
@@ -212,7 +214,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720, maxHeight: 680),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -236,7 +238,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
               const SizedBox(height: 6),
               const Text(
                 'Browse Discord servers powered by MoonStomper bot. Request membership or join active communities.',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+                style: AppTypography.body13Secondary,
               ),
               const SizedBox(height: 16),
 
@@ -258,7 +260,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  contentPadding: AppSpacing.h16v12,
                 ),
               ),
               const SizedBox(height: 16),
@@ -313,14 +315,14 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                                 errorBuilder: (_, __, ___) => Center(
                                                   child: Text(
                                                     name.isNotEmpty ? name[0].toUpperCase() : 'S',
-                                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                                                    style: AppTypography.heading18Bold,
                                                   ),
                                                 ),
                                               )
                                             : Center(
                                                 child: Text(
                                                   name.isNotEmpty ? name[0].toUpperCase() : 'S',
-                                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                                                  style: AppTypography.heading18Bold,
                                                 ),
                                               ),
                                       ),
@@ -336,7 +338,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                           children: [
                                             Text(
                                               name,
-                                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                                              style: AppTypography.heading15Bold,
                                               overflow: TextOverflow.ellipsis,
                                             ),
                                             if (userStatus == 'member')
@@ -354,7 +356,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                         const SizedBox(height: 4),
                                         Text(
                                           '$memberCount members • Bot active',
-                                          style: const TextStyle(fontSize: 12, color: AppColors.textMutedDark),
+                                          style: AppTypography.caption12Muted,
                                         ),
                                       ],
                                     );

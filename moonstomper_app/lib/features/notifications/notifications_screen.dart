@@ -10,6 +10,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/notification_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
@@ -18,6 +19,7 @@ import '../../widgets/app_snackbar.dart';
 import 'notification_parsers.dart';
 import 'notification_settings_logic.dart';
 import 'notifications_tab_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -543,7 +545,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
         Container(
           color: AppColors.darkSurface,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -560,9 +562,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                         SizedBox(height: 4),
                         Text(
                             'Guild mentions, event reminders, and vacation alerts.',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.textSecondaryDark)),
+                            style: AppTypography.body13Secondary),
                       ],
                     ),
                   ),

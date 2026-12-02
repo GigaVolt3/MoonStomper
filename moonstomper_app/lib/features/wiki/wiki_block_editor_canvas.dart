@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
 import '../../widgets/app_badge.dart';
 import 'wiki_block_editor_helpers.dart';
 import 'wiki_block_renderer.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Editor body: live preview, raw JSON and the block canvas with palette and
 /// reorder/edit/duplicate/remove actions.
@@ -40,7 +42,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
       case 1:
 
         return Container(
-          padding: const EdgeInsets.all(16),
+          padding: AppSpacing.all16,
           decoration: BoxDecoration(
             color: AppColors.darkSurface,
             borderRadius: BorderRadius.circular(10),
@@ -54,7 +56,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
       case 2:
 
         return Container(
-          padding: const EdgeInsets.all(12),
+          padding: AppSpacing.all12,
           decoration: BoxDecoration(
             color: AppColors.darkCanvas,
             borderRadius: BorderRadius.circular(10),
@@ -89,7 +91,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
 
                 Container(
                   width: narrowCanvas ? 132 : 180,
-                  padding: const EdgeInsets.all(10),
+                  padding: AppSpacing.all10,
                   decoration: BoxDecoration(
                     color: AppColors.darkSurface,
                     borderRadius: BorderRadius.circular(8),
@@ -223,7 +225,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
 
                 Expanded(
                   child: Container(
-                    padding: const EdgeInsets.all(8),
+                    padding: AppSpacing.all8,
                     decoration: BoxDecoration(
                       color: AppColors.darkCard,
                       borderRadius: BorderRadius.circular(8),
@@ -248,8 +250,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                                   blockPreviewText(block);
 
                               return Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 8),
+                                padding: AppSpacing.h10v8,
                                 decoration: BoxDecoration(
                                   color: AppColors.darkSurface,
                                   borderRadius: BorderRadius.circular(6),
@@ -284,7 +285,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                                     Expanded(
                                       child: Text(
                                         previewText,
-                                        style: const TextStyle(fontSize: 12.5),
+                                        style: AppTypography.body125,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import 'edit_nameplate_constants.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Inner Ways slot row: name and tier dropdowns, responsive at 450px.
 ///
@@ -51,8 +53,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                       dropdownColor: AppColors.darkSurface,
                       decoration: InputDecoration(
                         isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
+                        contentPadding: AppSpacing.h10v8,
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(6)),
                         filled: true,
@@ -62,7 +63,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                           .map((iw) => DropdownMenuItem(
                               value: iw,
                               child: Text(iw,
-                                  style: const TextStyle(fontSize: 12))))
+                                  style: AppTypography.caption12)))
                           .toList(),
                       onChanged: (val) {
                         if (val != null) onNameChanged(val);
@@ -123,7 +124,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                 decoration: InputDecoration(
                   isDense: true,
                   contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      AppSpacing.h10v8,
                   border:
                       OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
                   filled: true,
@@ -132,7 +133,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                 items: innerWays
                     .map((iw) => DropdownMenuItem(
                         value: iw,
-                        child: Text(iw, style: const TextStyle(fontSize: 12))))
+                        child: Text(iw, style: AppTypography.caption12)))
                     .toList(),
                 onChanged: (val) {
                   if (val != null) onNameChanged(val);
@@ -207,7 +208,7 @@ class EditNameplateTagPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: AppSpacing.all12,
       decoration: BoxDecoration(
         color: AppColors.darkSurface,
         borderRadius: BorderRadius.circular(8),
@@ -278,7 +279,7 @@ class EditNameplateTagPicker extends StatelessWidget {
                   hintText: 'Search player to add...',
                   isDense: true,
                   contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      AppSpacing.h10v8,
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(6)),
                   filled: true,

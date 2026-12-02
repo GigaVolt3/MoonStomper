@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/app_spacing.dart';
 
 enum AppBadgeVariant { gold, jade, crimson, azure, violet, muted, cyan }
 
@@ -25,7 +26,7 @@ class AppBadge extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 240),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: AppSpacing.h8v4,
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(6),

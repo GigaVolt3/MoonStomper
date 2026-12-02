@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
@@ -10,6 +11,7 @@ import '../../widgets/skeleton_loader.dart';
 import 'guild_admin_overview_tabs.dart';
 import 'guild_admin_parsers.dart';
 import 'guild_admin_settings_tabs.dart';
+import '../../core/theme/app_typography.dart';
 
 class GuildAdminScreen extends StatefulWidget {
   const GuildAdminScreen({super.key});
@@ -230,7 +232,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
         return AlertDialog(
           backgroundColor: AppColors.darkSurface,
           title: const Text('Reject Membership Request',
-              style: TextStyle(fontWeight: FontWeight.w700)),
+              style: AppTypography.bold),
           content: TextField(
             controller: reasonCtrl,
             decoration: const InputDecoration(
@@ -523,7 +525,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
 
         Container(
           color: AppColors.darkSurface,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -547,15 +549,13 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                       children: [
                         Text(
                           guild?.name ?? 'Server Administration',
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w700),
+                          style: AppTypography.heading18Bold,
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                         ),
                         const Text(
                           'Leader Panel: Away Members, Module Configuration & Logs',
-                          style: TextStyle(
-                              fontSize: 12, color: AppColors.textSecondaryDark),
+                          style: AppTypography.caption12Secondary,
                           overflow: TextOverflow.ellipsis,
                           maxLines: 2,
                         ),

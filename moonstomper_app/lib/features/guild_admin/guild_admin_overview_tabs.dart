@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Metric card used by the overview and analytics tabs.
 ///
@@ -32,8 +34,7 @@ class _StatCard extends StatelessWidget {
               Flexible(
                 child: Text(
                   label,
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.textSecondaryDark),
+                  style: AppTypography.caption12Secondary,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -69,7 +70,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -163,11 +164,11 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
         ? const Center(
             child: Text(
               'No guild members are currently on leave of absence.',
-              style: TextStyle(color: AppColors.textSecondaryDark),
+              style: AppTypography.secondaryText,
             ),
           )
         : ListView.separated(
-            padding: const EdgeInsets.all(24),
+            padding: AppSpacing.all24,
             itemCount: awayMembers.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, idx) {
@@ -193,9 +194,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
                           Text(
                             member['reason']?.toString() ??
                                 'On Leave of Absence',
-                            style: const TextStyle(
-                                fontSize: 13,
-                                color: AppColors.textSecondaryDark),
+                            style: AppTypography.body13Secondary,
                           ),
                         ],
                       ),
@@ -279,7 +278,7 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
     final int uptimeHours = (data['uptimeHours'] as num?)?.toInt() ?? 168;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
@@ -335,8 +334,7 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Top Command Utilization',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 12),
                     _buildAnalyticsBar(
                         '/profile & nameplate lookup', 0.85, AppColors.gold),

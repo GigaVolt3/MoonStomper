@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/guild_model.dart';
 import '../../models/notification_model.dart';
@@ -8,6 +9,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import 'notification_settings_logic.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Inbox tab: notification list with refresh, tap-to-open and mark-read.
 ///
@@ -35,7 +37,7 @@ class NotificationsInboxTab extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
+        padding: AppSpacing.all24,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 820),
@@ -71,7 +73,7 @@ class NotificationsInboxTab extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(8),
+                                padding: AppSpacing.all8,
                                 decoration: BoxDecoration(
                                   color: notif.isRead
                                       ? AppColors.darkCardHover
@@ -110,9 +112,7 @@ class NotificationsInboxTab extends StatelessWidget {
                                         ),
                                         Text(
                                           Formatters.timeAgo(notif.createdAt),
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              color: AppColors.textMutedDark),
+                                          style: AppTypography.caption11Muted,
                                         ),
                                       ],
                                     ),
@@ -242,7 +242,7 @@ class NotificationsSettingsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
@@ -257,8 +257,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Master Delivery Switches',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         AppBadge(
                             label: 'ACTIVE', variant: AppBadgeVariant.gold),
                       ],
@@ -306,18 +305,16 @@ class NotificationsSettingsTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Server-Specific Notification Overrides',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
                     const Text(
                       'Customize alert behavior for individual Discord servers without affecting global settings.',
-                      style: TextStyle(
-                          fontSize: 13, color: AppColors.textSecondaryDark),
+                      style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 14),
                     if (guilds.isEmpty) ...[
                       const Text('No connected servers found.',
-                          style: TextStyle(color: AppColors.textMutedDark)),
+                          style: AppTypography.mutedText),
                     ] else ...[
                       DropdownButtonFormField<String>(
                         initialValue: selectedGuildId,
@@ -342,7 +339,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                       if (isLoadingServerPrefs) ...[
                         const Center(
                             child: Padding(
-                                padding: EdgeInsets.all(12),
+                                padding: AppSpacing.all12,
                                 child: CircularProgressIndicator())),
                       ] else ...[
                         SwitchListTile(
@@ -403,13 +400,11 @@ class NotificationsSettingsTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Category Subscriptions',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 6),
                     const Text(
                       'Enable or disable notification categories across the entire application.',
-                      style: TextStyle(
-                          fontSize: 13, color: AppColors.textSecondaryDark),
+                      style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 14),
                     for (final entry in categorySettings.entries) ...[
@@ -435,8 +430,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Quiet Hours & Do Not Disturb',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     SwitchListTile(
                       title: const Text('Do Not Disturb (DND)'),
@@ -555,7 +549,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: AppSpacing.all24,
         children: <Widget>[
           Center(
             child: ConstrainedBox(
@@ -574,8 +568,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
                             const SizedBox(width: 10),
                             Text(
                               'Unread: $unreadCount',
-                              style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w700),
+                              style: AppTypography.heading16Bold,
                             ),
                             const Spacer(),
                             IconButton(
@@ -604,14 +597,13 @@ class NotificationsAdvancedTab extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         const Text('Per-channel notification level',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         const SizedBox(height: 4),
                         Text(
                           selectedGuildId == null
                               ? 'No server selected.'
                               : 'Levels and mutes apply to the selected server.',
-                          style: const TextStyle(fontSize: 12),
+                          style: AppTypography.caption12,
                         ),
                         const SizedBox(height: 12),
                         if (channels.isEmpty)
@@ -674,8 +666,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
                                 color: AppColors.jade),
                             const SizedBox(width: 10),
                             const Text('Push diagnostics',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 16)),
+                                style: AppTypography.heading16Bold),
                             const Spacer(),
                             IconButton(
                               icon: const Icon(Icons.refresh),

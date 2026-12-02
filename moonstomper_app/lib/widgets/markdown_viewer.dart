@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/app_spacing.dart';
 import 'media_view.dart';
+import '../core/theme/app_typography.dart';
 
 class MarkdownViewer extends StatelessWidget {
   final String markdown;
@@ -139,8 +141,8 @@ class MarkdownViewer extends StatelessWidget {
         final String quoteText = trimmed.substring(1).trim();
         widgets.add(
           Container(
-            margin: const EdgeInsets.symmetric(vertical: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            margin: AppSpacing.v6,
+            padding: AppSpacing.h14v8,
             decoration: BoxDecoration(
               color: AppColors.gold.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(6),
@@ -181,7 +183,7 @@ class MarkdownViewer extends StatelessWidget {
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
-                      defaultStyle: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimaryDark),
+                      defaultStyle: AppTypography.body14PrimaryHeight,
                     ),
                   ),
                 ),
@@ -216,7 +218,7 @@ class MarkdownViewer extends StatelessWidget {
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
-                      defaultStyle: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimaryDark),
+                      defaultStyle: AppTypography.body14PrimaryHeight,
                     ),
                   ),
                 ),
@@ -261,8 +263,8 @@ class MarkdownViewer extends StatelessWidget {
   Widget _buildCodeBlock(String code) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.all(12),
+      margin: AppSpacing.v8,
+      padding: AppSpacing.all12,
       decoration: BoxDecoration(
         color: AppColors.darkSurface,
         borderRadius: BorderRadius.circular(8),
@@ -304,7 +306,7 @@ class MarkdownViewer extends StatelessWidget {
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: AppSpacing.v4,
               child: MediaImageView(
                 imageUrl: url,
                 caption: alt.isNotEmpty ? alt : null,
@@ -325,7 +327,7 @@ class MarkdownViewer extends StatelessWidget {
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: AppSpacing.v4,
                 child: MediaImageView(
                   imageUrl: url,
                   caption: linkText.isNotEmpty ? linkText : null,
@@ -372,7 +374,7 @@ class MarkdownViewer extends StatelessWidget {
             alignment: PlaceholderAlignment.middle,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              margin: const EdgeInsets.symmetric(horizontal: 2),
+              margin: AppSpacing.h2,
               decoration: BoxDecoration(
                 color: AppColors.darkSurface,
                 borderRadius: BorderRadius.circular(4),
@@ -403,7 +405,7 @@ class MarkdownViewer extends StatelessWidget {
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
+                padding: AppSpacing.h2,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(3),
                   child: Image.network(
@@ -411,7 +413,7 @@ class MarkdownViewer extends StatelessWidget {
                     width: 18,
                     height: 18,
                     fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Text(':$name:', style: const TextStyle(fontSize: 12)),
+                    errorBuilder: (context, error, stackTrace) => Text(':$name:', style: AppTypography.caption12),
                   ),
                 ),
               ),
@@ -428,7 +430,7 @@ class MarkdownViewer extends StatelessWidget {
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: AppSpacing.v4,
                 child: MediaImageView(imageUrl: matchedText, maxHeight: 220),
               ),
             ),

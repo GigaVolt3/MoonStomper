@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/empty_state.dart';
 import 'tournament_logic.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Horizontal bracket tab: rounds as columns with match cards.
 ///
@@ -53,7 +55,7 @@ class TournamentBracketView extends StatelessWidget {
       scrollDirection: Axis.horizontal,
       physics: const BouncingScrollPhysics(),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: AppSpacing.v8,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: sortedRounds.map((round) {
@@ -84,7 +86,7 @@ class TournamentBracketView extends StatelessWidget {
 
                   Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        AppSpacing.h14v8,
                     decoration: BoxDecoration(
                       color: roundColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(20),
@@ -107,7 +109,7 @@ class TournamentBracketView extends StatelessWidget {
 
                   ...matches.map((m) {
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 20),
+                      padding: AppSpacing.bottom20,
                       child: TournamentMatchCard(
                         match: m,
                         tourney: tourney,
@@ -197,7 +199,7 @@ class TournamentMatchesView extends StatelessWidget {
               return Column(
                 children: displayedMatches.map((m) {
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
+                    padding: AppSpacing.bottom16,
                     child: _card(m),
                   );
                 }).toList(),
@@ -210,11 +212,11 @@ class TournamentMatchesView extends StatelessWidget {
             for (int i = 0; i < displayedMatches.length; i++) {
               if (i % 2 == 0) {
                 left.add(Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
+                    padding: AppSpacing.bottom16,
                     child: _card(displayedMatches[i])));
               } else {
                 right.add(Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
+                    padding: AppSpacing.bottom16,
                     child: _card(displayedMatches[i])));
               }
             }
@@ -248,7 +250,7 @@ class TournamentMatchesView extends StatelessWidget {
       onTap: () => onRoundSelected(round),
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: AppSpacing.h14v8,
         decoration: BoxDecoration(
           color: isSelected ? AppColors.gold : AppColors.darkCard,
           borderRadius: BorderRadius.circular(8),
@@ -333,7 +335,7 @@ class TournamentMatchCard extends StatelessWidget {
         children: [
 
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: AppSpacing.h12v8,
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.3),
               border:
@@ -415,7 +417,7 @@ class TournamentMatchCard extends StatelessWidget {
 
           if (!isCompleted && canDeclare) ...[
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: AppSpacing.h10v8,
               decoration: const BoxDecoration(
                 color: AppColors.mediaInk,
                 border: Border(top: BorderSide(color: AppColors.slateDivider)),
@@ -431,8 +433,7 @@ class TournamentMatchCard extends StatelessWidget {
                       onTap: () =>
                           onDeclareWinner(tourney.eventId, match.id, p1.key),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                        padding: AppSpacing.h8v4,
                         decoration: BoxDecoration(
                           color: AppColors.jade.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
@@ -452,8 +453,7 @@ class TournamentMatchCard extends StatelessWidget {
                       onTap: () =>
                           onDeclareWinner(tourney.eventId, match.id, p2.key),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                        padding: AppSpacing.h8v4,
                         decoration: BoxDecoration(
                           color: AppColors.jade.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
@@ -508,7 +508,7 @@ class TournamentMatchCard extends StatelessWidget {
           if (lives > 0) ...[
             Text(
               isLoser ? '💔' : '🤍',
-              style: const TextStyle(fontSize: 13),
+              style: AppTypography.body13,
             ),
             const SizedBox(width: 6),
           ],
@@ -533,7 +533,7 @@ class TournamentMatchCard extends StatelessWidget {
 
           if (isWinner) ...[
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: AppSpacing.h6v2,
               decoration: BoxDecoration(
                 color: AppColors.emerald.withValues(alpha: 0.2),
                 borderRadius: BorderRadius.circular(6),
@@ -606,11 +606,11 @@ class TournamentStandingsView extends StatelessWidget {
 
           Widget rankBadge;
           if (rank == 1) {
-            rankBadge = const Text('🥇', style: TextStyle(fontSize: 20));
+            rankBadge = const Text('🥇', style: AppTypography.emoji20);
           } else if (rank == 2) {
-            rankBadge = const Text('🥈', style: TextStyle(fontSize: 20));
+            rankBadge = const Text('🥈', style: AppTypography.emoji20);
           } else if (rank == 3) {
-            rankBadge = const Text('🥉', style: TextStyle(fontSize: 20));
+            rankBadge = const Text('🥉', style: AppTypography.emoji20);
           } else {
             rankBadge = CircleAvatar(
               radius: 12,
@@ -656,11 +656,10 @@ class TournamentStandingsView extends StatelessWidget {
                   : (tourney.status == 'completed'
                       ? 'Final Standings'
                       : 'Active Contestant'),
-              style: const TextStyle(
-                  fontSize: 12, color: AppColors.textSecondaryDark),
+              style: AppTypography.caption12Secondary,
             ),
             trailing: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: AppSpacing.h8v3,
               decoration: BoxDecoration(
                 color: AppColors.jade.withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(6),
@@ -717,7 +716,7 @@ class TournamentArchiveView extends StatelessWidget {
             onTap: () => onSwitch(t.eventId),
             borderRadius: BorderRadius.circular(12),
             child: Container(
-              padding: const EdgeInsets.all(16),
+              padding: AppSpacing.all16,
               decoration: BoxDecoration(
                 color: AppColors.darkCard,
                 borderRadius: BorderRadius.circular(12),
@@ -732,13 +731,11 @@ class TournamentArchiveView extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(t.title,
-                            style: const TextStyle(
-                                fontSize: 15, fontWeight: FontWeight.w700)),
+                            style: AppTypography.heading15Bold),
                         const SizedBox(height: 4),
                         Text(
                           '${t.format.toUpperCase()} • ${t.totalParticipants} Contestants • ${t.reward ?? "Grand Jianghu Prize"}',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondaryDark),
+                          style: AppTypography.caption12Secondary,
                         ),
                       ],
                     ),

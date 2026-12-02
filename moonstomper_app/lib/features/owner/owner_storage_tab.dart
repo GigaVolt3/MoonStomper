@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/empty_state.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Storage & media tab: quota card, provider table, filters and media grid.
 ///
@@ -76,7 +78,7 @@ class OwnerStorageTab extends StatelessWidget {
     ];
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 960),
@@ -98,14 +100,11 @@ class OwnerStorageTab extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text('Global 8 GB Persistent Storage Cap',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 16)),
+                                style: AppTypography.heading16Bold),
                             SizedBox(height: 4),
                             Text(
                                 'Strict application-level limit enforced across all GitHub Release assets and managed binaries.',
-                                style: TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondaryDark)),
+                                style: AppTypography.caption12Secondary),
                           ],
                         ),
                         AppBadge(
@@ -140,13 +139,11 @@ class OwnerStorageTab extends StatelessWidget {
                       children: [
                         Text(
                           '${Formatters.formatBytes(usedBytes)} used (${usagePercent.toStringAsFixed(1)}%)',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 13),
+                          style: AppTypography.label13SemiBold,
                         ),
                         Text(
                           '${Formatters.formatBytes(limitBytes - usedBytes)} available of 8.00 GB',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textMutedDark),
+                          style: AppTypography.caption12Muted,
                         ),
                       ],
                     ),
@@ -165,8 +162,7 @@ class OwnerStorageTab extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('Detected Storage Locations',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 15)),
+                            style: AppTypography.heading15Bold),
                         AppButton(
                           label: 'Reconcile GitHub Storage',
                           icon: Icons.sync,
@@ -199,33 +195,21 @@ class OwnerStorageTab extends StatelessWidget {
                                       BorderSide(color: AppColors.darkBorder))),
                           children: [
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Provider',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 12,
-                                        color: AppColors.textMutedDark))),
+                                    style: AppTypography.label12MutedSemiBold)),
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Repository / Target',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 12,
-                                        color: AppColors.textMutedDark))),
+                                    style: AppTypography.label12MutedSemiBold)),
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Usage',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 12,
-                                        color: AppColors.textMutedDark))),
+                                    style: AppTypography.label12MutedSemiBold)),
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Status',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 12,
-                                        color: AppColors.textMutedDark))),
+                                    style: AppTypography.label12MutedSemiBold)),
                           ],
                         ),
                         for (final p in providers) ...[
@@ -233,14 +217,14 @@ class OwnerStorageTab extends StatelessWidget {
                             children: [
                               Padding(
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                      AppSpacing.v10,
                                   child: Text(p['name']?.toString() ?? '',
                                       style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w500))),
                               Padding(
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                      AppSpacing.v10,
                                   child: Text(
                                       p['repository']?.toString() ??
                                           'Ephemeral',
@@ -249,15 +233,15 @@ class OwnerStorageTab extends StatelessWidget {
                                           color: AppColors.azure))),
                               Padding(
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                      AppSpacing.v10,
                                   child: Text(
                                       Formatters.formatBytes(
                                           (p['usedBytes'] as num?)?.toInt() ??
                                               0),
-                                      style: const TextStyle(fontSize: 13))),
+                                      style: AppTypography.body13)),
                               Padding(
                                 padding:
-                                    const EdgeInsets.symmetric(vertical: 10),
+                                    AppSpacing.v10,
                                 child: Text(p['status']?.toString() ?? 'Active',
                                     style: const TextStyle(
                                         fontSize: 12,
@@ -315,7 +299,7 @@ class OwnerStorageTab extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text(f, style: const TextStyle(fontSize: 12)),
+                          label: Text(f, style: AppTypography.caption12),
                           selected: (selectedFolder == null && f == 'All') ||
                               selectedFolder == f,
                           selectedColor: AppColors.goldGlow,
@@ -425,9 +409,7 @@ class OwnerStorageTab extends StatelessWidget {
                                   filename,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 13),
+                                  style: AppTypography.label13SemiBold,
                                 ),
                               ),
                             ],
@@ -437,9 +419,7 @@ class OwnerStorageTab extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(Formatters.formatBytes(size),
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMutedDark)),
+                                  style: AppTypography.caption11Muted),
                               Text(folder.split('/').last,
                                   style: const TextStyle(
                                       fontSize: 11, color: AppColors.azure)),
@@ -485,12 +465,10 @@ class OwnerStorageTab extends StatelessWidget {
                               onSelectionChanged(id, value == true),
                         ),
                         title: Text(filename,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14)),
+                            style: AppTypography.label14SemiBold),
                         subtitle: Text(
                             'Folder: $folder • Size: ${Formatters.formatBytes(size)} • ID: $id',
-                            style: const TextStyle(
-                                fontSize: 12, color: AppColors.textMutedDark)),
+                            style: AppTypography.caption12Muted),
                         trailing: IconButton(
                           icon: const Icon(Icons.delete_outline,
                               color: AppColors.crimson),
