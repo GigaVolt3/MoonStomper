@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/wiki_model.dart';
 import '../../state/auth_controller.dart';
@@ -413,11 +414,11 @@ class WikiArticleDetail extends StatelessWidget {
               if (isLoadingComments)
                 const Center(
                     child: Padding(
-                        padding: EdgeInsets.all(16),
+                        padding: AppSpacing.all16,
                         child: CircularProgressIndicator(strokeWidth: 2)))
               else if (comments.isEmpty)
                 const Padding(
-                  padding: EdgeInsets.all(24),
+                  padding: AppSpacing.all24,
                   child: Center(
                     child: Text(
                         'No notes yet. Be the first wanderer to comment on this guide!',
@@ -427,7 +428,7 @@ class WikiArticleDetail extends StatelessWidget {
                 )
               else
                 ...comments.map((c) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
+                      padding: AppSpacing.bottom10,
                       child: AppCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,

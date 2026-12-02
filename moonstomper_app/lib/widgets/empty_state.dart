@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/app_spacing.dart';
 import 'app_button.dart';
 
 class EmptyState extends StatelessWidget {
@@ -24,12 +25,12 @@ class EmptyState extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: AppSpacing.all24,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: AppSpacing.all16,
                 decoration: const BoxDecoration(
                   color: AppColors.goldGlow,
                   shape: BoxShape.circle,

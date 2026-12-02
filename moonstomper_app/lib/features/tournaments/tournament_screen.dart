@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/empty_state.dart';
@@ -175,7 +176,7 @@ class _TournamentScreenState extends State<TournamentScreen>
       onRefresh: () => _fetchTournamentData(specificEventId: tourney.eventId),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        padding: AppSpacing.h24v20,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1180),

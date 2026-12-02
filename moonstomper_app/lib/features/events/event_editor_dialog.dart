@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/event_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
@@ -392,7 +393,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 860),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -423,7 +424,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
               if (_errorMessage != null) ...[
                 Container(
-                  padding: const EdgeInsets.all(12),
+                  padding: AppSpacing.all12,
                   margin: const EdgeInsets.only(bottom: 14),
                   decoration: BoxDecoration(
                     color: AppColors.crimson.withValues(alpha: 0.15),
@@ -546,7 +547,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
                       if (_eventType == 'giveaway') ...[
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: AppSpacing.all14,
                           decoration: BoxDecoration(
                             color: AppColors.gold.withValues(alpha: 0.08),
                             borderRadius: BorderRadius.circular(10),
@@ -576,7 +577,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         const SizedBox(height: 16),
                       ] else if (_eventType == 'tournament') ...[
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: AppSpacing.all14,
                           decoration: BoxDecoration(
                             color:
                                 AppColors.alizarin.withValues(alpha: 0.08),
@@ -653,7 +654,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
 
                       Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: AppSpacing.all14,
                         decoration: BoxDecoration(
                           color: AppColors.panelInk,
                           borderRadius: BorderRadius.circular(10),
@@ -845,9 +846,8 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             final int idx = entry.key;
                             final Map<String, dynamic> r = entry.value;
                             return Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 8),
+                              margin: AppSpacing.bottom8,
+                              padding: AppSpacing.h12v8,
                               decoration: BoxDecoration(
                                 color: AppColors.panelInk,
                                 borderRadius: BorderRadius.circular(8),

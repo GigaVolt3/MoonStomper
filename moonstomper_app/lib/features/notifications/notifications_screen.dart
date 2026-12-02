@@ -10,6 +10,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/notification_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
@@ -543,7 +544,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
         Container(
           color: AppColors.darkSurface,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

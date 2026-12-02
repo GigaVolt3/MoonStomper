@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/guild_model.dart';
 import '../../models/notification_model.dart';
@@ -35,7 +36,7 @@ class NotificationsInboxTab extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24.0),
+        padding: AppSpacing.all24,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 820),
@@ -71,7 +72,7 @@ class NotificationsInboxTab extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Container(
-                                padding: const EdgeInsets.all(8),
+                                padding: AppSpacing.all8,
                                 decoration: BoxDecoration(
                                   color: notif.isRead
                                       ? AppColors.darkCardHover
@@ -242,7 +243,7 @@ class NotificationsSettingsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
@@ -342,7 +343,7 @@ class NotificationsSettingsTab extends StatelessWidget {
                       if (isLoadingServerPrefs) ...[
                         const Center(
                             child: Padding(
-                                padding: EdgeInsets.all(12),
+                                padding: AppSpacing.all12,
                                 child: CircularProgressIndicator())),
                       ] else ...[
                         SwitchListTile(
@@ -555,7 +556,7 @@ class NotificationsAdvancedTab extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: AppSpacing.all24,
         children: <Widget>[
           Center(
             child: ConstrainedBox(

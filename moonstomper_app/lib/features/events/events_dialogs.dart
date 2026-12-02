@@ -3,6 +3,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/services/user_resolver_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/event_model.dart';
 import '../../widgets/app_badge.dart';
@@ -34,7 +35,7 @@ void showEventDetailsDialog(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640, maxHeight: 720),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: AppSpacing.all24,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -151,7 +152,7 @@ void showEventDetailsDialog(
                         color: AppColors.goldLight)),
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: AppSpacing.all14,
                   decoration: BoxDecoration(
                     color: AppColors.darkSurface,
                     borderRadius: BorderRadius.circular(10),
@@ -266,7 +267,7 @@ void showEventRegistrationDialog(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: AppSpacing.all24,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -309,14 +310,13 @@ void showEventRegistrationDialog(
                       ...ev.eventRoles.map((r) {
                         final bool isSelected = selectedRole == r.name;
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
+                          padding: AppSpacing.bottom8,
                           child: InkWell(
                             onTap: () =>
                                 setDialogState(() => selectedRole = r.name),
                             borderRadius: BorderRadius.circular(8),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 10),
+                              padding: AppSpacing.h14v10,
                               decoration: BoxDecoration(
                                 color: isSelected
                                     ? AppColors.gold.withValues(alpha: 0.15)
@@ -482,7 +482,7 @@ Widget _buildDefaultRoleOption(
     onTap: onTap,
     borderRadius: BorderRadius.circular(8),
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: AppSpacing.h14v10,
       decoration: BoxDecoration(
         color: isSelected
             ? AppColors.gold.withValues(alpha: 0.15)
@@ -600,7 +600,7 @@ void showEventRosterDialog(BuildContext context, EventModel ev) {
               constraints:
                   const BoxConstraints(maxWidth: 640, maxHeight: 650),
               child: Padding(
-                padding: const EdgeInsets.all(24),
+                padding: AppSpacing.all24,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -743,8 +743,7 @@ void showEventRosterDialog(BuildContext context, EventModel ev) {
                                         ),
                                       ),
                                       trailing: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 3),
+                                        padding: AppSpacing.h8v3,
                                         decoration: BoxDecoration(
                                           color: roleColor.withValues(
                                               alpha: 0.15),

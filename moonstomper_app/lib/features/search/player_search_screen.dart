@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
@@ -139,7 +140,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 900),
@@ -170,7 +171,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                               hintText: 'Enter player IGN, weapon (e.g. Spear), or sect (e.g. Wudang)...',
                               prefixIcon: Icon(Icons.search),
                               isDense: true,
-                              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                              contentPadding: AppSpacing.h16v12,
                             ),
                             onChanged: _onSearchChanged,
                             onSubmitted: (_) => _performSearch(),

@@ -3,6 +3,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import '../../core/services/voice_call_service.dart';
 import '../../core/services/voice_protocol.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../widgets/app_badge.dart';
 
@@ -86,7 +87,7 @@ class ChatVoiceStage extends StatelessWidget {
 
           Container(
             height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: AppSpacing.h20,
             decoration: BoxDecoration(
               color: AppColors.darkSurface,
               border: Border(
@@ -151,8 +152,7 @@ class ChatVoiceStage extends StatelessWidget {
                       onPointerCancel: (_) =>
                           VoiceCallService.instance.setPushToTalk(false),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 6),
+                        padding: AppSpacing.h10v6,
                         decoration: BoxDecoration(
                           color: localSpeaking
                               ? AppColors.jade
@@ -169,8 +169,7 @@ class ChatVoiceStage extends StatelessWidget {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.crimson,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
+                      padding: AppSpacing.h14v8,
                     ),
                     icon: const Icon(Icons.call_end, size: 16),
                     label: wide
@@ -185,8 +184,7 @@ class ChatVoiceStage extends StatelessWidget {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.jade,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
+                      padding: AppSpacing.h14v8,
                     ),
                     icon: const Icon(Icons.phone, size: 16),
                     label: wide
@@ -235,7 +233,7 @@ class ChatVoiceStage extends StatelessWidget {
                             Row(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.all(8),
+                                  padding: AppSpacing.all8,
                                   decoration: BoxDecoration(
                                     color: AppColors.goldGlow,
                                     borderRadius: BorderRadius.circular(8),
@@ -348,7 +346,7 @@ class ChatVoiceStage extends StatelessWidget {
 
                       if (roster.isEmpty) ...[
                         Container(
-                          padding: const EdgeInsets.all(20),
+                          padding: AppSpacing.all20,
                           decoration: BoxDecoration(
                             color: AppColors.darkSurface,
                             borderRadius: BorderRadius.circular(12),
@@ -443,7 +441,7 @@ class ChatVoiceStage extends StatelessWidget {
                 ? 'Speaking'
                 : 'Listening';
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       decoration: BoxDecoration(
         color: AppColors.darkSurface,
         borderRadius: BorderRadius.circular(12),
@@ -515,7 +513,7 @@ class ChatVoiceStage extends StatelessWidget {
 
   Widget _buildBotPeerCard() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       decoration: BoxDecoration(
         color: AppColors.darkSurface,
         borderRadius: BorderRadius.circular(12),

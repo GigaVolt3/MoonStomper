@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_badge.dart';
@@ -212,7 +213,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720, maxHeight: 680),
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -258,7 +259,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  contentPadding: AppSpacing.h16v12,
                 ),
               ),
               const SizedBox(height: 16),

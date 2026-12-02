@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/app_spacing.dart';
 
 class AppCard extends StatefulWidget {
   final Widget child;
@@ -11,7 +12,7 @@ class AppCard extends StatefulWidget {
   const AppCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(16.0),
+    this.padding = AppSpacing.all16,
     this.onTap,
     this.borderColor,
     this.backgroundColor,

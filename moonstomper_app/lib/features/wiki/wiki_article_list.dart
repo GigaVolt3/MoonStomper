@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_badge.dart';
@@ -68,7 +69,7 @@ class WikiArticleList extends StatelessWidget {
                   foregroundColor: AppColors.goldLight,
                   side: const BorderSide(color: AppColors.darkBorderLight),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      AppSpacing.h10v4,
                   minimumSize: const Size(0, 30),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -85,7 +86,7 @@ class WikiArticleList extends StatelessWidget {
                   backgroundColor: AppColors.gold,
                   foregroundColor: Colors.black,
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      AppSpacing.h10v4,
                   minimumSize: const Size(0, 30),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -101,7 +102,7 @@ class WikiArticleList extends StatelessWidget {
 
 
         Padding(
-          padding: const EdgeInsets.all(16),
+          padding: AppSpacing.all16,
           child: Column(
             children: [
               TextField(
@@ -111,7 +112,7 @@ class WikiArticleList extends StatelessWidget {
                   prefixIcon: const Icon(Icons.search, size: 20),
                   isDense: true,
                   contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      AppSpacing.h14v10,
                   suffixIcon: searchController.text.isNotEmpty
                       ? IconButton(
                           icon: const Icon(Icons.clear, size: 16),
@@ -155,8 +156,7 @@ class WikiArticleList extends StatelessWidget {
                       onTap: onAddCategory,
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                        padding: AppSpacing.h8v4,
                         decoration: BoxDecoration(
                           border: Border.all(color: AppColors.darkBorderLight),
                           borderRadius: BorderRadius.circular(16),
@@ -193,7 +193,7 @@ class WikiArticleList extends StatelessWidget {
                   ),
                 )
               : ListView.separated(
-                  padding: const EdgeInsets.all(12),
+                  padding: AppSpacing.all12,
                   itemCount: pages.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (context, idx) {
@@ -201,7 +201,7 @@ class WikiArticleList extends StatelessWidget {
                     final bool isSelected = selectedPageSlug == page.slug;
 
                     return AppCard(
-                      padding: const EdgeInsets.all(12),
+                      padding: AppSpacing.all12,
                       borderColor: isSelected ? AppColors.gold : null,
                       onTap: () => onOpenPage(page),
                       child: Column(

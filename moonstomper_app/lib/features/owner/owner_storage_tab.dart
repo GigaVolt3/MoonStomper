@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
@@ -76,7 +77,7 @@ class OwnerStorageTab extends StatelessWidget {
     ];
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 960),
@@ -199,28 +200,28 @@ class OwnerStorageTab extends StatelessWidget {
                                       BorderSide(color: AppColors.darkBorder))),
                           children: [
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Provider',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                         fontSize: 12,
                                         color: AppColors.textMutedDark))),
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Repository / Target',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                         fontSize: 12,
                                         color: AppColors.textMutedDark))),
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Usage',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                         fontSize: 12,
                                         color: AppColors.textMutedDark))),
                             Padding(
-                                padding: EdgeInsets.symmetric(vertical: 8),
+                                padding: AppSpacing.v8,
                                 child: Text('Status',
                                     style: TextStyle(
                                         fontWeight: FontWeight.w600,
@@ -233,14 +234,14 @@ class OwnerStorageTab extends StatelessWidget {
                             children: [
                               Padding(
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                      AppSpacing.v10,
                                   child: Text(p['name']?.toString() ?? '',
                                       style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w500))),
                               Padding(
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                      AppSpacing.v10,
                                   child: Text(
                                       p['repository']?.toString() ??
                                           'Ephemeral',
@@ -249,7 +250,7 @@ class OwnerStorageTab extends StatelessWidget {
                                           color: AppColors.azure))),
                               Padding(
                                   padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
+                                      AppSpacing.v10,
                                   child: Text(
                                       Formatters.formatBytes(
                                           (p['usedBytes'] as num?)?.toInt() ??
@@ -257,7 +258,7 @@ class OwnerStorageTab extends StatelessWidget {
                                       style: const TextStyle(fontSize: 13))),
                               Padding(
                                 padding:
-                                    const EdgeInsets.symmetric(vertical: 10),
+                                    AppSpacing.v10,
                                 child: Text(p['status']?.toString() ?? 'Active',
                                     style: const TextStyle(
                                         fontSize: 12,

@@ -5,6 +5,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/responsive.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/markdown_viewer.dart';
@@ -263,12 +264,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     constraints: const BoxConstraints(maxWidth: 480),
                     child: SingleChildScrollView(
                       child: Padding(
-                        padding: const EdgeInsets.all(24.0),
+                        padding: AppSpacing.all24,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              padding: const EdgeInsets.all(20),
+                              padding: AppSpacing.all20,
                               decoration: const BoxDecoration(
                                 color: AppColors.goldGlow,
                                 shape: BoxShape.circle,
@@ -329,7 +330,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 )
               : ListView.builder(
                   controller: _scrollController,
-                  padding: const EdgeInsets.all(20),
+                  padding: AppSpacing.all20,
                   itemCount: _messages.length,
                   itemBuilder: (context, idx) {
                     final AiChatMessage msg = _messages[idx];
@@ -339,9 +340,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       alignment:
                           isUser ? Alignment.centerRight : Alignment.centerLeft,
                       child: Container(
-                        margin: const EdgeInsets.symmetric(vertical: 6),
+                        margin: AppSpacing.v6,
                         constraints: const BoxConstraints(maxWidth: 680),
-                        padding: const EdgeInsets.all(14),
+                        padding: AppSpacing.all14,
                         decoration: BoxDecoration(
                           color: isUser
                               ? AppColors.darkCardHover
@@ -413,7 +414,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
 
         Container(
-          padding: const EdgeInsets.all(14),
+          padding: AppSpacing.all14,
           decoration: BoxDecoration(
             color: AppColors.darkSurface,
             border: Border(
@@ -435,7 +436,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     hintText: 'Ask MoonStomper about Where Winds Meet...',
                     isDense: true,
                     contentPadding:
-                        EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        AppSpacing.h16v12,
                   ),
                   onSubmitted: (_) => _sendPrompt(),
                 ),

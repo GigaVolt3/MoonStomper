@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/utils/responsive.dart';
 import '../../models/wiki_model.dart';
@@ -738,7 +739,7 @@ class _WikiScreenState extends State<WikiScreen> {
                 InkWell(
                   onTap: _fetchWikiData,
                   child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: AppSpacing.h6v2,
                     child: Text(
                       'Sync',
                       style: TextStyle(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 
 /// Wide desktop guild rail, channel list, voice status strip, and user tray.
@@ -235,7 +236,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                 onTap: onShowServerMenu,
                 child: Container(
                   height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: AppSpacing.h16,
                   decoration: const BoxDecoration(
                     border: Border(
                       bottom: BorderSide(color: AppColors.chatSurface, width: 1.5),
@@ -263,7 +264,7 @@ class ChatDesktopSidebar extends StatelessWidget {
 
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  padding: AppSpacing.v8,
                   children: [
                     if (announcements.isNotEmpty) ...[
                       _buildCategoryHeader('📢 ANNOUNCEMENTS'),
@@ -301,7 +302,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                     ],
                     if ((guild?.channels.isEmpty ?? true)) ...[
                       const Padding(
-                        padding: EdgeInsets.all(16.0),
+                        padding: AppSpacing.all16,
                         child: Text(
                           'No readable channels on this server.\nMake sure the bot has View Channel permissions.',
                           textAlign: TextAlign.center,
@@ -317,7 +318,7 @@ class ChatDesktopSidebar extends StatelessWidget {
               if (activeVoiceChannel != null) ...[
                 Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      AppSpacing.h12v8,
                   decoration: const BoxDecoration(
                     color: AppColors.chatSurface,
                     border: Border(
@@ -775,7 +776,7 @@ class ChatCompactChrome extends StatelessWidget {
                         },
                         borderRadius: BorderRadius.circular(8),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          padding: AppSpacing.h12,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: selected
@@ -827,7 +828,7 @@ class ChatCompactChrome extends StatelessWidget {
 
   Widget _compactVoiceBar() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: AppSpacing.h8v4,
       decoration: const BoxDecoration(
         color: AppColors.chatSurface,
         border: Border(top: BorderSide(color: AppColors.jade, width: 2)),

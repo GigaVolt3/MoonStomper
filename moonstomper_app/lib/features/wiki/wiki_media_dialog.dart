@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/responsive.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
@@ -258,7 +259,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 820, maxHeight: 680),
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -308,8 +309,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
                             size: 18, color: AppColors.textSecondaryDark),
                         filled: true,
                         fillColor: AppColors.darkCard,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
+                        contentPadding: AppSpacing.h14v10,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(8),
                           borderSide:
@@ -455,7 +455,7 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
 
               Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    AppSpacing.h10v8,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

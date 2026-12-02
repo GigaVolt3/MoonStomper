@@ -11,6 +11,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/services/voice_call_service.dart';
 import '../../core/services/voice_protocol.dart';
 import '../../core/services/voice_settings.dart';
@@ -639,7 +640,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Flexible(
             child: matches.isEmpty
                 ? const Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: AppSpacing.all24,
                     child: Text('No members found.'),
                   )
                 : ListView.builder(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_badge.dart';
@@ -39,7 +40,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
     final String currentPolicy =
         joiningPolicy['policy']?.toString() ?? 'request_to_join';
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -125,7 +126,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
               if (isLoadingRequests)
                 const Center(
                     child: Padding(
-                        padding: EdgeInsets.all(24),
+                        padding: AppSpacing.all24,
                         child: CircularProgressIndicator()))
               else if (joinRequests.isEmpty)
                 const EmptyState(
@@ -270,7 +271,7 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -415,7 +416,7 @@ class GuildAdminModulesTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
@@ -555,14 +556,14 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
                 style: TextStyle(color: AppColors.textSecondaryDark)),
           )
         : ListView.separated(
-            padding: const EdgeInsets.all(24),
+            padding: AppSpacing.all24,
             itemCount: commandLogs.length,
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, idx) {
               final dynamic log = commandLogs[idx];
               return AppCard(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    AppSpacing.h16v12,
                 child: Row(
                   children: [
                     const Icon(Icons.terminal, size: 18, color: AppColors.gold),

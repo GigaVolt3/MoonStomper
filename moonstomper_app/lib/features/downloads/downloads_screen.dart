@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
@@ -79,7 +80,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   Widget build(BuildContext context) {
     return SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: AppSpacing.all16,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -256,7 +257,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           const SizedBox(height: 12),
           ...steps.map(
             (String step) => Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: AppSpacing.bottom4,
               child: Text('• $step', style: const TextStyle(fontSize: 12)),
             ),
           ),
@@ -274,7 +275,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   Widget _chip(String label, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: AppSpacing.h8v3,
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(10),

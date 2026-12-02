@@ -3,6 +3,7 @@ import '../core/api/api_client.dart';
 import '../core/api/api_endpoints.dart';
 import '../core/security/url_policy.dart';
 import '../core/theme/app_colors.dart';
+import '../core/theme/app_spacing.dart';
 import '../state/auth_controller.dart';
 
 class MediaImageView extends StatefulWidget {
@@ -203,8 +204,8 @@ class _MediaImageViewState extends State<MediaImageView> {
             maxHeight: widget.maxHeight,
             maxWidth: widget.maxWidth ?? double.infinity,
           ),
-          margin: const EdgeInsets.symmetric(vertical: 6),
-          padding: const EdgeInsets.all(14),
+          margin: AppSpacing.v6,
+          padding: AppSpacing.all14,
           decoration: BoxDecoration(
             borderRadius: radius,
             border: Border.all(color: AppColors.cyan.withValues(alpha: 0.3)),
@@ -214,7 +215,7 @@ class _MediaImageViewState extends State<MediaImageView> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: AppSpacing.all10,
                 decoration: BoxDecoration(
                   color: AppColors.cyan.withValues(alpha: 0.15),
                   shape: BoxShape.circle,
@@ -255,7 +256,7 @@ class _MediaImageViewState extends State<MediaImageView> {
           maxHeight: widget.maxHeight,
           maxWidth: widget.maxWidth ?? double.infinity,
         ),
-        margin: const EdgeInsets.symmetric(vertical: 6),
+        margin: AppSpacing.v6,
         decoration: BoxDecoration(
           borderRadius: radius,
           border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
@@ -287,7 +288,7 @@ class _MediaImageViewState extends State<MediaImageView> {
                 errorBuilder: (context, error, stackTrace) {
                   return Container(
                     height: 90,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    padding: AppSpacing.h14v10,
                     alignment: Alignment.center,
                     color: AppColors.darkCard,
                     child: Row(
@@ -338,7 +339,7 @@ class _MediaImageViewState extends State<MediaImageView> {
       builder: (ctx) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.all(16),
+          insetPadding: AppSpacing.all16,
           child: Stack(
             alignment: Alignment.center,
             children: [

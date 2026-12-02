@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/markdown_viewer.dart';
@@ -37,7 +38,7 @@ class TournamentSwitcherBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      padding: AppSpacing.h14v8,
       decoration: BoxDecoration(
         color: AppColors.panelInk,
         borderRadius: BorderRadius.circular(10),
@@ -58,7 +59,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      AppSpacing.h10v6,
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.05),
                     borderRadius: BorderRadius.circular(8),
@@ -132,7 +133,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.gold),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        AppSpacing.h10v6,
                   ),
                   onPressed: onGenerateMatches,
                 ),
@@ -144,7 +145,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.azure),
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        AppSpacing.h10v6,
                   ),
                   onPressed: onRestartRound,
                 ),
@@ -244,7 +245,7 @@ class TournamentHeroHeader extends StatelessWidget {
 
 
           Padding(
-            padding: const EdgeInsets.all(24),
+            padding: AppSpacing.all24,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -314,7 +315,7 @@ class TournamentHeroHeader extends StatelessWidget {
 
 
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: AppSpacing.all16,
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.35),
                     borderRadius: BorderRadius.circular(10),
@@ -475,7 +476,7 @@ class TournamentPodiumSection extends StatelessWidget {
   Widget _buildPodiumCard(
       String medal, String rankLabel, String name, Color accent, Color bg) {
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: AppSpacing.all20,
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(12),

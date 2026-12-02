@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
@@ -226,7 +227,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              padding: AppSpacing.sectionHeader,
               child: Text(
                 'My Data',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -341,7 +342,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
         }
         if (constraints.maxWidth >= 900) {
           return Padding(
-            padding: const EdgeInsets.all(16),
+            padding: AppSpacing.all16,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -353,7 +354,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
           );
         }
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: AppSpacing.all16,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -369,7 +370,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
 
   Widget _keyCard(ContributedKey key) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: AppSpacing.bottom10,
       child: AppCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -453,7 +454,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
     if (memories.isEmpty) {
       return SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: AppSpacing.all16,
           child: AppCard(
             child: Column(
               children: const <Widget>[
@@ -473,7 +474,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
       );
     }
     return ListView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: AppSpacing.all16,
       itemCount: memories.length + 1,
       itemBuilder: (BuildContext context, int index) {
         if (index == memories.length) {
@@ -488,7 +489,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
         }
         final AiMemory memory = memories[index];
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: AppSpacing.bottom10,
           child: AppCard(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -615,7 +616,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                   itemBuilder: (BuildContext context, int index) {
                     final CommandEntry entry = overview.history[index];
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: AppSpacing.bottom8,
                       child: AppCard(
                         child: Row(
                           children: <Widget>[
@@ -647,7 +648,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
           ],
         );
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: AppSpacing.all16,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[stats, history],
@@ -688,7 +689,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
 
   Widget _chip(String label, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: AppSpacing.h8v3,
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(12),
@@ -704,7 +705,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
   Widget _retry(String title, String error, Future<void> Function() retry) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: AppSpacing.all24,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[

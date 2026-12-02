@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/responsive.dart';
 import '../../models/chat_message_model.dart';
@@ -39,7 +40,7 @@ Widget buildMessageText(String text) {
       WidgetSpan(
         alignment: PlaceholderAlignment.middle,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
+          padding: AppSpacing.h2,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: Image.network(
@@ -125,14 +126,14 @@ class ChatMessageTile extends StatelessWidget {
           : DismissDirection.none,
       background: Container(
         alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: AppSpacing.h20,
         color: AppColors.discordBlurple.withValues(alpha: 0.25),
         child: const Icon(Icons.reply,
             color: AppColors.discordTextActive),
       ),
       secondaryBackground: Container(
         alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: AppSpacing.h20,
         color: AppColors.crimson.withValues(alpha: 0.25),
         child: const Icon(Icons.delete_outline,
             color: AppColors.crimson),
@@ -377,7 +378,7 @@ class ChatMessageTile extends StatelessWidget {
                     if (translation != null) ...[
                       const SizedBox(height: 4),
                       Container(
-                        padding: const EdgeInsets.all(6),
+                        padding: AppSpacing.all6,
                         decoration: BoxDecoration(
                           color: AppColors.darkCardHover,
                           borderRadius:
@@ -492,7 +493,7 @@ class ChatTextStage extends StatelessWidget {
         children: [
           Container(
             height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: AppSpacing.h16,
             decoration: const BoxDecoration(
               color: AppColors.discordChat,
               border: Border(
@@ -541,7 +542,7 @@ class ChatTextStage extends StatelessWidget {
                 if (showWideHeaderExtras) ...[
                   Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        AppSpacing.h10v4,
                     decoration: BoxDecoration(
                       color: AppColors.discordRail,
                       borderRadius: BorderRadius.circular(4),
@@ -616,8 +617,7 @@ class ChatTextStage extends StatelessWidget {
                       )
                     : ListView.builder(
                         controller: scrollController,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 12),
+                        padding: AppSpacing.h16v12,
                         itemCount: messages.length,
                         itemBuilder: (context, idx) {
                           final ChatMessageModel msg = messages[idx];
@@ -713,7 +713,7 @@ class ChatTextStage extends StatelessWidget {
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
                       isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      contentPadding: AppSpacing.v12,
                     ),
                     onSubmitted: (_) => onSendMessage(),
                   ),

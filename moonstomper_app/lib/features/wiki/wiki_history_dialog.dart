@@ -3,6 +3,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/services/user_resolver_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
@@ -155,7 +156,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720, maxHeight: 600),
         child: Padding(
-          padding: const EdgeInsets.all(24.0),
+          padding: AppSpacing.all24,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -283,7 +284,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
         final bool isCurrent = verNum == widget.currentVersion;
 
         return Container(
-          padding: const EdgeInsets.all(12),
+          padding: AppSpacing.all12,
           decoration: BoxDecoration(
             color: isCurrent ? AppColors.darkCardHover : AppColors.darkSurface,
             borderRadius: BorderRadius.circular(8),

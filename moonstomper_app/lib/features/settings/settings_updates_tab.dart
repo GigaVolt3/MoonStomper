@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../core/constants/app_version.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/updates/update_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
@@ -59,7 +60,7 @@ class SettingsUpdatesTab extends StatelessWidget {
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 820),
@@ -91,7 +92,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Container(
-                            padding: const EdgeInsets.all(14),
+                            padding: AppSpacing.all14,
                             decoration: BoxDecoration(
                               color: AppColors.darkCardHover,
                               borderRadius: BorderRadius.circular(8),
@@ -138,7 +139,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                         const SizedBox(width: 14),
                         Expanded(
                           child: Container(
-                            padding: const EdgeInsets.all(14),
+                            padding: AppSpacing.all14,
                             decoration: BoxDecoration(
                               color: isUpdateAvailable
                                   ? AppColors.gold.withValues(alpha: 0.08)
@@ -210,7 +211,7 @@ class SettingsUpdatesTab extends StatelessWidget {
 
                     if (status == UpdateStatus.downloading) ...[
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: AppSpacing.all12,
                         decoration: BoxDecoration(
                           color: AppColors.darkCardHover,
                           borderRadius: BorderRadius.circular(8),
@@ -258,7 +259,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       const SizedBox(height: 16),
                     ] else if (status == UpdateStatus.readyToInstall) ...[
                       Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: AppSpacing.all14,
                         decoration: BoxDecoration(
                           color: AppColors.jade.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
@@ -299,7 +300,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       const SizedBox(height: 16),
                     ] else if (status == UpdateStatus.failed) ...[
                       Container(
-                        padding: const EdgeInsets.all(12),
+                        padding: AppSpacing.all12,
                         decoration: BoxDecoration(
                           color: AppColors.crimson.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
@@ -325,7 +326,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       const SizedBox(height: 16),
                     ] else if (isUpdateAvailable) ...[
                       Container(
-                        padding: const EdgeInsets.all(14),
+                        padding: AppSpacing.all14,
                         decoration: BoxDecoration(
                           color: AppColors.gold.withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(8),
@@ -465,7 +466,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       if (manifest.history.isNotEmpty) ...[
 
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: AppSpacing.all14,
                           decoration: BoxDecoration(
                             color: AppColors.gold.withValues(alpha: 0.05),
                             borderRadius: BorderRadius.circular(8),
@@ -520,7 +521,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                           for (final ReleaseNoteEntry past
                               in manifest.history.skip(1)) ...[
                             Container(
-                              margin: const EdgeInsets.only(bottom: 8),
+                              margin: AppSpacing.bottom8,
                               decoration: BoxDecoration(
                                 color: AppColors.darkCardHover,
                                 borderRadius: BorderRadius.circular(8),

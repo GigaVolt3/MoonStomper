@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
@@ -120,7 +121,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: AppSpacing.all12,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(10),
@@ -146,7 +147,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
                   dropdownColor: AppColors.darkSurface,
                   decoration: InputDecoration(
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        AppSpacing.h10v8,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8)),
                     filled: true,
@@ -171,7 +172,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
                   dropdownColor: AppColors.darkSurface,
                   decoration: InputDecoration(
                     contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        AppSpacing.h10v8,
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8)),
                     filled: true,
@@ -287,7 +288,7 @@ class WikiEditorTabBar extends StatelessWidget {
       onTap: () => onTabSelected(index),
       borderRadius: BorderRadius.circular(6),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: AppSpacing.h14v8,
         decoration: BoxDecoration(
           color: isSelected ? AppColors.darkCard : AppColors.darkSurface,
           borderRadius: BorderRadius.circular(6),

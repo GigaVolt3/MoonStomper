@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_text_field.dart';
@@ -826,8 +827,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
 
               if (_dialogError != null) ...[
                 Container(
-                  padding: const EdgeInsets.all(10),
-                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: AppSpacing.all10,
+                  margin: AppSpacing.bottom10,
                   decoration: BoxDecoration(
                     color: AppColors.crimson.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),

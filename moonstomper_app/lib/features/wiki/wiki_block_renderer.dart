@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
 import '../../widgets/app_badge.dart';
 
@@ -153,7 +154,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     if (size == 'small') fontSize = 12.5;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
+      padding: AppSpacing.v6,
       child: SelectableText(
         content,
         style: TextStyle(
@@ -189,13 +190,13 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     }
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
+      margin: AppSpacing.v10,
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: borderColor.withValues(alpha: 0.6), width: 1.5),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: AppSpacing.h16v12,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -207,7 +208,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               children: [
                 if (title.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 4.0),
+                    padding: AppSpacing.bottom4,
                     child: Text(
                       title,
                       style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: borderColor),
@@ -230,8 +231,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String attribution = data['attribution']?.toString() ?? '';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: AppSpacing.v12,
+      padding: AppSpacing.h16v12,
       decoration: BoxDecoration(
         color: AppColors.darkCard.withValues(alpha: 0.6),
         border: const Border(left: BorderSide(color: AppColors.gold, width: 3.5)),
@@ -273,7 +274,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String filename = data['filename']?.toString() ?? '';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
+      margin: AppSpacing.v12,
       decoration: BoxDecoration(
         color: AppColors.wikiCodeBg,
         borderRadius: BorderRadius.circular(8),
@@ -283,7 +284,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: AppSpacing.h12v8,
             decoration: const BoxDecoration(
               color: AppColors.wikiBlockBar,
               border: Border(bottom: BorderSide(color: AppColors.darkBorder)),
@@ -311,7 +312,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   },
                   borderRadius: BorderRadius.circular(4),
                   child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: AppSpacing.h6v2,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -326,7 +327,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(12),
+            padding: AppSpacing.all12,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SelectableText(
@@ -350,7 +351,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     if (items is! List || items.isEmpty) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
+      padding: AppSpacing.v6,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: items.map((it) {
@@ -382,7 +383,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final Set<int> localChecked = _checklistChecked[blockId] ?? <int>{};
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
+      margin: AppSpacing.v8,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: AppColors.darkSurface.withValues(alpha: 0.5),
@@ -451,12 +452,12 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final List<dynamic> cons = (data['cons'] as List?) ?? <dynamic>[];
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: AppSpacing.v12,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final bool isNarrow = constraints.maxWidth < 500;
           final Widget prosBox = Container(
-            padding: const EdgeInsets.all(12),
+            padding: AppSpacing.all12,
             decoration: BoxDecoration(
               color: AppColors.wikiCalloutOkBg.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(8),
@@ -474,7 +475,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 ),
                 const SizedBox(height: 8),
                 ...pros.map((p) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: AppSpacing.bottom4,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -488,7 +489,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           );
 
           final Widget consBox = Container(
-            padding: const EdgeInsets.all(12),
+            padding: AppSpacing.all12,
             decoration: BoxDecoration(
               color: AppColors.wikiRemovedBg.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(8),
@@ -506,7 +507,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 ),
                 const SizedBox(height: 8),
                 ...cons.map((c) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: AppSpacing.bottom4,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -545,7 +546,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     if (headers.isEmpty && rows.isEmpty) return const SizedBox.shrink();
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
+      margin: AppSpacing.v12,
       decoration: BoxDecoration(
         color: AppColors.darkSurface,
         borderRadius: BorderRadius.circular(8),
@@ -602,8 +603,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     } catch (_) {}
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: AppSpacing.v8,
+      padding: AppSpacing.h16v12,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(10),
@@ -613,7 +614,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            padding: const EdgeInsets.all(8),
+            padding: AppSpacing.all8,
             decoration: BoxDecoration(
               color: statColor.withValues(alpha: 0.15),
               shape: BoxShape.circle,
@@ -658,8 +659,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String scaling = data['scaling']?.toString() ?? '';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      padding: const EdgeInsets.all(16),
+      margin: AppSpacing.v10,
+      padding: AppSpacing.all16,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(10),
@@ -671,7 +672,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                padding: AppSpacing.all8,
                 decoration: BoxDecoration(
                   color: AppColors.gold.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
@@ -726,8 +727,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String explanation = data['explanation']?.toString() ?? '';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      padding: const EdgeInsets.all(16),
+      margin: AppSpacing.v12,
+      padding: AppSpacing.all16,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(10),
@@ -769,7 +770,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             const SizedBox(height: 14),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
+              padding: AppSpacing.all10,
               decoration: BoxDecoration(
                 color: AppColors.slotInk,
                 borderRadius: BorderRadius.circular(6),
@@ -804,8 +805,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String stats = data['stats']?.toString() ?? '';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.all(12),
+      margin: AppSpacing.v8,
+      padding: AppSpacing.all12,
       decoration: BoxDecoration(
         color: AppColors.darkSurface,
         borderRadius: BorderRadius.circular(8),
@@ -916,7 +917,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         final bool isExpanded = _accordionExpanded[key] ?? (s['open'] == true);
 
         return Container(
-          margin: const EdgeInsets.symmetric(vertical: 6),
+          margin: AppSpacing.v6,
           decoration: BoxDecoration(
             color: AppColors.darkSurface,
             borderRadius: BorderRadius.circular(8),
@@ -951,7 +952,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               if (isExpanded) ...[
                 const Divider(height: 1, color: AppColors.darkBorder),
                 Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: AppSpacing.all14,
                   child: SelectableText(
                     body,
                     style: const TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondaryDark),
@@ -971,8 +972,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String summary = data['summary']?.toString() ?? '';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 8),
-      padding: const EdgeInsets.all(14),
+      margin: AppSpacing.v8,
+      padding: AppSpacing.all14,
       decoration: BoxDecoration(
         color: AppColors.darkCard,
         borderRadius: BorderRadius.circular(8),
@@ -1003,7 +1004,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String url = data['url']?.toString() ?? '';
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
+      margin: AppSpacing.v10,
       alignment: Alignment.centerLeft,
       child: ElevatedButton.icon(
         icon: const Icon(Icons.arrow_forward, size: 14),
@@ -1027,7 +1028,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
 
   Widget _buildSmallPill(IconData icon, String label, Color color) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: AppSpacing.h8v3,
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),

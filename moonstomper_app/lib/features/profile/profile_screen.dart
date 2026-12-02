@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
@@ -134,7 +135,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.gold,
                   foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: AppSpacing.v12,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8)),
                 ),
@@ -150,7 +151,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     Expanded(child: Divider(color: AppColors.darkBorder)),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      padding: AppSpacing.h12,
                       child: Text('OR',
                           style: TextStyle(
                               fontSize: 11,
@@ -429,9 +430,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 if (_errorMessage != null) ...[
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
-                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: AppSpacing.h14v10,
+                    margin: AppSpacing.bottom16,
                     decoration: BoxDecoration(
                       color: AppColors.goldGlow,
                       borderRadius: BorderRadius.circular(10),
@@ -496,7 +496,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       if (vac.isOnVacation) ...[
 
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: AppSpacing.all16,
                           decoration: BoxDecoration(
                             color: AppColors.crimsonGlow,
                             borderRadius: BorderRadius.circular(10),
@@ -554,8 +554,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.crimson,
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 12),
+                                padding: AppSpacing.h16v12,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8)),
                               ),
@@ -567,8 +566,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppColors.gold,
                                 side: const BorderSide(color: AppColors.gold),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 12),
+                                padding: AppSpacing.h16v12,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8)),
                               ),
@@ -579,7 +577,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ] else if (leave.isOnLeave) ...[
 
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: AppSpacing.all16,
                           decoration: BoxDecoration(
                             color: AppColors.azureGlow,
                             borderRadius: BorderRadius.circular(10),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
@@ -523,7 +524,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
 
         Container(
           color: AppColors.darkSurface,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

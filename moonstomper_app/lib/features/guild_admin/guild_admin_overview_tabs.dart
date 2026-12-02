@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 
@@ -69,7 +70,7 @@ class GuildAdminOverviewTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 880),
@@ -167,7 +168,7 @@ class GuildAdminAwayMembersTab extends StatelessWidget {
             ),
           )
         : ListView.separated(
-            padding: const EdgeInsets.all(24),
+            padding: AppSpacing.all24,
             itemCount: awayMembers.length,
             separatorBuilder: (_, __) => const SizedBox(height: 10),
             itemBuilder: (context, idx) {
@@ -279,7 +280,7 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
     final int uptimeHours = (data['uptimeHours'] as num?)?.toInt() ?? 168;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.all24,
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),

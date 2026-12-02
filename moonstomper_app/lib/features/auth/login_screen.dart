@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/constants/app_version.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
@@ -161,8 +162,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
                     if (_auth.errorMessage != null) ...[
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        margin: const EdgeInsets.only(bottom: 20),
+                        padding: AppSpacing.h16v12,
+                        margin: AppSpacing.bottom20,
                         decoration: BoxDecoration(
                           color: AppColors.crimsonGlow,
                           borderRadius: BorderRadius.circular(12),
@@ -187,8 +188,8 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
                     if (_isDiscordLoading) ...[
                       Container(
-                        padding: const EdgeInsets.all(16),
-                        margin: const EdgeInsets.only(bottom: 20),
+                        padding: AppSpacing.all16,
+                        margin: AppSpacing.bottom20,
                         decoration: BoxDecoration(
                           color: AppColors.discordBlurple.withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(14),
@@ -226,7 +227,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColors.goldLight,
                                       side: BorderSide(color: AppColors.gold.withValues(alpha: 0.5)),
-                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      padding: AppSpacing.v10,
                                     ),
                                   ),
                                 ),
@@ -239,7 +240,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: AppColors.discordBlurple,
                                       side: BorderSide(color: AppColors.discordBlurple.withValues(alpha: 0.5)),
-                                      padding: const EdgeInsets.symmetric(vertical: 10),
+                                      padding: AppSpacing.v10,
                                     ),
                                   ),
                                 ),
@@ -269,7 +270,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                         children: [
 
                           Container(
-                            margin: const EdgeInsets.all(8),
+                            margin: AppSpacing.all8,
                             padding: const EdgeInsets.all(4),
                             decoration: BoxDecoration(
                               color: AppColors.darkCanvas,
@@ -379,7 +380,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           onTap: _copyDiscordLoginLink,
           borderRadius: BorderRadius.circular(6),
           child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: AppSpacing.h8v4,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

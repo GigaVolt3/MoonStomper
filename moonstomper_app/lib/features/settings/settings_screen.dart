@@ -5,6 +5,7 @@ import '../../core/cache/cache_database.dart';
 import '../../core/cache/sync_service.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
 import '../../core/updates/update_service.dart';
 import '../../state/auth_controller.dart';
 import 'settings_logic.dart';
@@ -192,7 +193,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       children: [
         Container(
           color: AppColors.darkSurface,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: AppSpacing.pageHeader,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
