@@ -15,7 +15,7 @@ import 'voice_api_client.dart';
 import 'voice_protocol.dart';
 import 'voice_settings.dart';
 import 'voice_audio_meter_controller.dart';
-import 'voice_call_device_helpers.dart';
+import 'voice_device_capture_manager.dart';
 import 'voice_session_recovery.dart';
 import 'voice_signaling.dart';
 
@@ -36,14 +36,13 @@ class VoiceCallService with WidgetsBindingObserver {
   })  : _customVoiceApi = voiceApi,
         _voiceApi = voiceApi,
         _peerConnectionFactory = peerConnectionFactory ?? createPeerConnection,
-        _enumerateDevicesFn =
-            enumerateDevices ?? (() => navigator.mediaDevices.enumerateDevices()),
-        _getUserMediaFn = getUserMedia ??
-            ((Map<String, dynamic> constraints) =>
-                navigator.mediaDevices.getUserMedia(constraints)),
-        _selectAudioInputFn = selectAudioInput ?? Helper.selectAudioInput,
-        _selectAudioOutputFn = selectAudioOutput ?? Helper.selectAudioOutput,
         _iceServersFn = iceServersProvider,
+        _capture = VoiceDeviceCaptureManager(
+          enumerateDevices: enumerateDevices,
+          getUserMedia: getUserMedia,
+          selectAudioInput: selectAudioInput,
+          selectAudioOutput: selectAudioOutput,
+        ),
         _recovery = VoiceSessionRecovery(
           disconnectRetryDelay: disconnectRetryDelay,
           recoveryRecheckDelay: recoveryRecheckDelay,
@@ -93,11 +92,8 @@ class VoiceCallService with WidgetsBindingObserver {
   VoiceApi? _voiceApi;
   final Future<RTCPeerConnection> Function(Map<String, dynamic>)
       _peerConnectionFactory;
-  final Future<List<MediaDeviceInfo>> Function() _enumerateDevicesFn;
-  final Future<MediaStream> Function(Map<String, dynamic>) _getUserMediaFn;
-  final Future<void> Function(String) _selectAudioInputFn;
-  final Future<void> Function(String) _selectAudioOutputFn;
   final Future<List<dynamic>> Function()? _iceServersFn;
+  final VoiceDeviceCaptureManager _capture;
   final VoiceSessionRecovery _recovery;
   final VoiceAudioMeterController _meter = VoiceAudioMeterController();
   VoiceSignalingClient? _sig;
@@ -121,8 +117,6 @@ class VoiceCallService with WidgetsBindingObserver {
   final Map<String, DateTime> _remoteSpeakingUntil = <String, DateTime>{};
   VoiceSessionScope? _sessionScope;
 
-  MediaStream? _localStream;
-  MediaStreamTrack? _localTrack;
   Timer? _statsTimer;
   String? _room;
   String? _guildId;
@@ -134,11 +128,6 @@ class VoiceCallService with WidgetsBindingObserver {
   VoiceTree _tree = const VoiceTree();
 
   String _quality = 'connecting';
-  List<MediaDeviceInfo> _inputs = const <MediaDeviceInfo>[];
-  List<MediaDeviceInfo> _outputs = const <MediaDeviceInfo>[];
-
-
-  String? _resolvedInputId;
 
   bool _observingLifecycle = false;
 
@@ -168,7 +157,7 @@ class VoiceCallService with WidgetsBindingObserver {
   int get epochForTesting => _recovery.epoch;
 
   @visibleForTesting
-  String? get localTrackIdForTesting => _localTrack?.id;
+  String? get localTrackIdForTesting => _capture.localTrack?.id;
 
   @visibleForTesting
   Map<String, String> get peerCloneTrackIdsForTesting =>
@@ -262,7 +251,7 @@ class VoiceCallService with WidgetsBindingObserver {
   List<String> get peerNames => _participants.values
       .map((VoiceParticipant p) => p.username)
       .toList(growable: false);
-  MediaStream? get localStream => _localStream;
+  MediaStream? get localStream => _capture.localStream;
   Map<String, RTCVideoRenderer> get renderers => Map.unmodifiable(_renderers);
   VoiceSettings get settings => _settings;
 
@@ -274,8 +263,8 @@ class VoiceCallService with WidgetsBindingObserver {
         muted: _meter.isMuted,
         deafened: _meter.isDeafened,
         localSpeaking: _meter.localSpeaking,
-        inputDevices: _inputs,
-        outputDevices: _outputs,
+        inputDevices: _capture.inputs,
+        outputDevices: _capture.outputs,
         quality: _quality,
       );
 
@@ -295,10 +284,8 @@ class VoiceCallService with WidgetsBindingObserver {
   Future<void> traceMicrophoneOnly() async {
     _t('getUserMedia: begin');
     await _acquireMic();
-    _t('getUserMedia: ${_localTrack?.id}');
-    await _localStream?.dispose();
-    _localStream = null;
-    _localTrack = null;
+    _t('getUserMedia: ${_capture.localTrack?.id}');
+    await _capture.disposeLocal();
   }
 
   Future<void> traceAddTrackOnly() async {
@@ -309,12 +296,10 @@ class VoiceCallService with WidgetsBindingObserver {
     final RTCPeerConnection pc =
         await createPeerConnection(<String, dynamic>{'iceServers': servers});
     _t('addtrack: addTrack begin');
-    await pc.addTrack(_localTrack!, _localStream!);
+    await pc.addTrack(_capture.localTrack!, _capture.localStream!);
     _t('addtrack: addTrack ok');
     await pc.close();
-    await _localStream?.dispose();
-    _localStream = null;
-    _localTrack = null;
+    await _capture.disposeLocal();
   }
 
   Future<void> traceLevelOnly() async {
@@ -338,12 +323,12 @@ class VoiceCallService with WidgetsBindingObserver {
     );
     _t('transceiver: sender.replaceTrack begin');
     final List<RTCRtpSender> senders = await pc.getSenders();
-    if (senders.isNotEmpty) await senders.first.replaceTrack(_localTrack);
+    if (senders.isNotEmpty) {
+      await senders.first.replaceTrack(_capture.localTrack);
+    }
     _t('transceiver: ok');
     await pc.close();
-    await _localStream?.dispose();
-    _localStream = null;
-    _localTrack = null;
+    await _capture.disposeLocal();
   }
 
   Future<void> tracePeerConnectionOnly() async {
@@ -569,140 +554,24 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
 
-  Map<String, dynamic> _audioConstraints({String? deviceId}) =>
-      VoiceProtocol.audioConstraints(
-        echoCancellation: _settings.echoCancellation,
-        noiseSuppression: _settings.noiseSuppression,
-        autoGainControl: _settings.autoGainControl,
-        isMobile: _isMobilePlatform,
-        isWindows: defaultTargetPlatform == TargetPlatform.windows,
+  Future<MediaStream> _openMic({String? deviceId}) => _capture.openMic(
+        settings: _settings,
+        audioChannel: _audioChannel,
+        isMobilePlatform: _isMobilePlatform,
+        onTrace: _t,
+        onChanged: _changed,
         deviceId: deviceId,
       );
 
-
-
-
-
-  Future<String?> _resolveInputDeviceId({
-    String? preferred,
-    bool forceRefresh = false,
-  }) async {
-    final String? requested =
-        (preferred != null && preferred.isNotEmpty) ? preferred : null;
-    if (!forceRefresh &&
-        _resolvedInputId != null &&
-        (requested == null || requested == _resolvedInputId)) {
-      return _resolvedInputId;
-    }
-    if (_inputs.isEmpty) await _enumerateDevices();
-    final String? saved = requested ?? _settings.inputDeviceId;
-    final bool savedKnown = saved != null &&
-        saved.isNotEmpty &&
-        (_inputs.isEmpty ||
-            _inputs.any((MediaDeviceInfo d) => d.deviceId == saved));
-    if (savedKnown) return _resolvedInputId = saved;
-    if (defaultTargetPlatform != TargetPlatform.windows) {
-
-      return _resolvedInputId =
-          (saved != null && saved.isNotEmpty) ? saved : null;
-    }
-    String? resolved;
-    try {
-      resolved = await _audioChannel.invokeMethod<String>('getDefaultInput');
-    } catch (e) {
-      _t('getDefaultInput failed: $e');
-    }
-    if (resolved == null ||
-        resolved.isEmpty ||
-        (_inputs.isNotEmpty &&
-            !_inputs.any((MediaDeviceInfo d) => d.deviceId == resolved))) {
-      resolved = pickHardwareInput(_inputs);
-    }
-    if (resolved != null && resolved.isNotEmpty) {
-      _settings.inputDeviceId = resolved;
-      _t('mic device resolved: $resolved');
-      return _resolvedInputId = resolved;
-    }
-    _t('mic device unresolved; native capture will use device 0');
-    return _resolvedInputId = null;
-  }
-
-  void _traceMicSettings(MediaStream stream) {
-    final List<MediaStreamTrack> tracks = stream.getAudioTracks();
-    if (tracks.isEmpty) return;
-    try {
-      final Map<String, dynamic> settings = tracks.first.getSettings();
-      _t('mic opened track=${tracks.first.id} '
-          'device=${settings['deviceId']} '
-          'ec=${settings['echoCancellation']} '
-          'ns=${settings['noiseSuppression']} '
-          'agc=${settings['autoGainControl']}');
-    } catch (_) {}
-  }
-
-  Future<MediaStream> _openMic({String? deviceId}) async {
-    final String? resolved = await _resolveInputDeviceId(preferred: deviceId);
-    Future<MediaStream> grab(String? id) async {
-      final MediaStream stream =
-          await _getUserMediaFn(<String, dynamic>{
-        'audio': _audioConstraints(deviceId: id),
-        'video': false,
-      });
-      _traceMicSettings(stream);
-      return stream;
-    }
-
-
-
-    if (resolved != null && resolved.isNotEmpty) {
-      try {
-        await _selectAudioInputFn(resolved);
-      } catch (e) {
-        _t('selectAudioInput($resolved) failed: $e');
-      }
-    }
-    try {
-      return await grab(resolved);
-    } catch (e) {
-
-
-      if (resolved == null || resolved.isEmpty) rethrow;
-      _t('mic device $resolved unavailable ($e); resolving default input');
-      if (_settings.inputDeviceId == resolved) _settings.inputDeviceId = null;
-      _resolvedInputId = null;
-      final String? fallback =
-          await _resolveInputDeviceId(forceRefresh: true);
-      if (fallback != null && fallback.isNotEmpty && fallback != resolved) {
-        try {
-          await _selectAudioInputFn(fallback);
-        } catch (_) {}
-        return grab(fallback);
-      }
-      return grab(null);
-    }
-  }
-
-  Future<void> _acquireMic({String? deviceId}) async {
-    final MediaStream? previous = _localStream;
-    try {
-      _localStream = await _openMic(deviceId: deviceId);
-      final List<MediaStreamTrack> tracks = _localStream!.getAudioTracks();
-      if (tracks.isEmpty) throw StateError('No microphone track available');
-      _localTrack = tracks.first;
-    } catch (_) {
-      _localStream = previous;
-      rethrow;
-    }
-
-
-    if (previous != null) {
-      for (final MediaStreamTrack t in previous.getAudioTracks()) {
-        await t.stop();
-      }
-      await previous.dispose();
-    }
-    _applyGate();
-  }
+  Future<void> _acquireMic({String? deviceId}) => _capture.acquireMic(
+        settings: _settings,
+        audioChannel: _audioChannel,
+        isMobilePlatform: _isMobilePlatform,
+        onTrace: _t,
+        onChanged: _changed,
+        onGateApply: _applyGate,
+        deviceId: deviceId,
+      );
 
 
 
@@ -759,39 +628,19 @@ class VoiceCallService with WidgetsBindingObserver {
     _applyGate();
   }
 
-  Future<void> _enumerateDevices() async {
-    try {
-      final List<MediaDeviceInfo> all = await _enumerateDevicesFn();
-      _inputs = all.where((MediaDeviceInfo d) => d.kind == 'audioinput').toList();
-      _outputs = all
-          .where((MediaDeviceInfo d) => d.kind == 'audiooutput')
-          .toList(growable: false);
-
-
-
-      _t('inputs=${_inputs.map((MediaDeviceInfo d) => '${d.label}|${d.deviceId}').join(', ')}');
-      _changed();
-    } catch (_) {}
-  }
+  Future<void> _enumerateDevices() =>
+      _capture.enumerateDevices(onTrace: _t, onChanged: _changed);
 
   Future<void> switchAudioInput(String deviceId) async {
-    _settings.inputDeviceId = deviceId;
-    _resolvedInputId = deviceId;
+    _capture.selectInputDevice(_settings, deviceId);
     await _acquireMic(deviceId: deviceId);
     await _replacePeerCaptures(deviceId: deviceId);
     await _startLevelMeter();
     _changed();
   }
 
-  Future<void> switchAudioOutput(String deviceId) async {
-    try {
-      await _selectAudioOutputFn(deviceId);
-      _settings.outputDeviceId = deviceId;
-      _changed();
-    } catch (e) {
-      debugPrint('[Voice] output switch unsupported: $e');
-    }
-  }
+  Future<void> switchAudioOutput(String deviceId) =>
+      _capture.switchAudioOutput(_settings, deviceId, onChanged: _changed);
 
 
 
@@ -944,7 +793,7 @@ class VoiceCallService with WidgetsBindingObserver {
     };
 
     _t('peer $id: pc created');
-    if (_localTrack != null) {
+    if (_capture.localTrack != null) {
 
 
 
@@ -1463,7 +1312,7 @@ class VoiceCallService with WidgetsBindingObserver {
     final List<String> parts = <String>[
       'micLevel=${_meter.inputLevelAvailable ? 'stats' : 'none'}',
     ];
-    final MediaStreamTrack? local = _localTrack;
+    final MediaStreamTrack? local = _capture.localTrack;
     parts.add('trackEnabled=${local?.enabled}');
     for (final _Peer peer in _peers.values) {
       try {
@@ -1518,14 +1367,8 @@ class VoiceCallService with WidgetsBindingObserver {
     _applyGate();
   }
 
-  Future<void> setOutputVolume(double volume) async {
-    final double v = volume.clamp(0.0, 1.0).toDouble();
-    try {
-      await _audioChannel.invokeMethod<bool>('setOutputVolume', v);
-    } on MissingPluginException catch (_) {
-
-    }
-  }
+  Future<void> setOutputVolume(double volume) =>
+      _capture.setOutputVolume(_audioChannel, volume);
 
 
 
@@ -1544,7 +1387,7 @@ class VoiceCallService with WidgetsBindingObserver {
         disabled: disableLevelMeterForTest,
         settings: _settings,
         levelChannel: _levelChannel,
-        hasLocalTrack: () => _localTrack != null,
+        hasLocalTrack: () => _capture.localTrack != null,
         hasPeers: () => _peers.isEmpty == false,
         pollFirstPeerStats: () {
           for (final _Peer candidate in _peers.values) {
@@ -1560,7 +1403,7 @@ class VoiceCallService with WidgetsBindingObserver {
       );
 
   void _applyGate() => _meter.applyTrackGates(
-        _localTrack,
+        _capture.localTrack,
         _localClones.values,
         pttEnabled: _settings.pttEnabled,
       );
@@ -1779,7 +1622,7 @@ class VoiceCallService with WidgetsBindingObserver {
         originStreams: _originStreams.length,
         localTrackCopies: _localClones.length,
         peerStreams: _peerStreams.length,
-        micLive: _localTrack != null || _localStream != null,
+        micLive: _capture.hasMicLive,
         statsTimer: _statsTimer != null,
         levelTimer: _meter.hasLevelTimer,
         levelSubscription: _meter.hasLevelSubscription,
@@ -1862,10 +1705,7 @@ class VoiceCallService with WidgetsBindingObserver {
       _safeNative(stream.dispose(), 'peer stream');
     }
     _peerStreams.clear();
-    try { await _localStream?.dispose(); } catch (_) {  }
-    _localStream = null;
-    _localTrack = null;
-    _resolvedInputId = null;
+    await _capture.disposeLocal(clearResolvedInput: true);
     if (_observingLifecycle) {
       WidgetsBinding.instance.removeObserver(this);
       _settings.removeListener(_onSettingsChanged);
