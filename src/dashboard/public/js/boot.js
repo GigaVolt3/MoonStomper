@@ -1,8 +1,8 @@
 (function applyThemeBeforePaint() {
-  var t = localStorage.getItem('theme');
-  if (t === 'light' || (t !== 'dark' && window.matchMedia('(prefers-color-scheme: light)').matches)) {
-    document.documentElement.setAttribute('data-theme', 'light');
-  }
+  var stored = null;
+  try { stored = localStorage.getItem('theme') || localStorage.getItem('wiki-theme'); } catch (e) {}
+  var theme = (stored === 'light' || stored === 'dark') ? stored : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
 })();
 
 

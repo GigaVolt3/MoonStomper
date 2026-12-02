@@ -3058,6 +3058,7 @@ export function updateAudioDeviceDropdowns() {
 
   if (isMobileDevice()) {
     const hasNativeBridge = typeof window !== 'undefined' && !!window.MoonStomperAudio;
+    const canRouteOutput = hasNativeBridge && typeof window.MoonStomperAudio.setAudioRoute === 'function';
     let isBt = false;
     let isWired = false;
     try {
@@ -3094,6 +3095,18 @@ export function updateAudioDeviceDropdowns() {
     outSelects.forEach(sel => {
       sel.innerHTML = '';
 
+      if (!canRouteOutput) {
+        const locked = document.createElement('option');
+        locked.value = '';
+        locked.textContent = 'System Default (managed by the browser/OS)';
+        locked.disabled = true;
+        locked.selected = true;
+        sel.appendChild(locked);
+        sel.disabled = true;
+        return;
+      }
+      sel.disabled = false;
+
       const optSpeaker = document.createElement('option');
       optSpeaker.value = 'speaker';
       optSpeaker.textContent = '🔊 Speaker (Loudspeaker)';
@@ -3120,12 +3133,16 @@ export function updateAudioDeviceDropdowns() {
 
     const outBadge = document.querySelector('#vc-output-status-badge');
     if (outBadge) {
-      outBadge.textContent = savedRoute === 'earpiece' ? '📱 Earpiece' : (savedRoute === 'bluetooth' ? '🎧 Headset' : '🔊 Speaker');
+      outBadge.textContent = canRouteOutput
+        ? (savedRoute === 'earpiece' ? '📱 Earpiece' : (savedRoute === 'bluetooth' ? '🎧 Headset' : '🔊 Speaker'))
+        : 'System Default';
     }
 
     const noteEls = document.querySelectorAll('#vc-output-support-note, #set-vc-output-note');
     noteEls.forEach(el => {
-      el.textContent = '📱 Tap to switch between Loudspeaker and Phone Earpiece.';
+      el.textContent = canRouteOutput
+        ? '📱 Tap to switch between Loudspeaker and Phone Earpiece.'
+        : 'ℹ️ Output routing is managed by the browser/OS on this device. Use the system volume/sound panel to pick speaker, earpiece or Bluetooth.';
     });
     return;
   }
