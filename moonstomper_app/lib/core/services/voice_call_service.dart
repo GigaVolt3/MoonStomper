@@ -20,8 +20,33 @@ import 'voice_signaling.dart';
 part 'voice_call_service_models.dart';
 
 class VoiceCallService with WidgetsBindingObserver {
-  VoiceCallService._();
+  VoiceCallService._({
+    VoiceApi? voiceApi,
+    Future<RTCPeerConnection> Function(Map<String, dynamic>)?
+        peerConnectionFactory,
+    Duration disconnectRetryDelay = const Duration(seconds: 5),
+    Duration recoveryRecheckDelay = const Duration(seconds: 8),
+  })  : _voiceApi = voiceApi ?? VoiceApiClient(),
+        _peerConnectionFactory = peerConnectionFactory ?? createPeerConnection,
+        _disconnectRetryDelay = disconnectRetryDelay,
+        _recoveryRecheckDelay = recoveryRecheckDelay;
+
   static final VoiceCallService instance = VoiceCallService._();
+
+  @visibleForTesting
+  factory VoiceCallService.forTesting({
+    VoiceApi? voiceApi,
+    Future<RTCPeerConnection> Function(Map<String, dynamic>)?
+        peerConnectionFactory,
+    Duration disconnectRetryDelay = const Duration(seconds: 5),
+    Duration recoveryRecheckDelay = const Duration(seconds: 8),
+  }) =>
+      VoiceCallService._(
+        voiceApi: voiceApi,
+        peerConnectionFactory: peerConnectionFactory,
+        disconnectRetryDelay: disconnectRetryDelay,
+        recoveryRecheckDelay: recoveryRecheckDelay,
+      );
 
   static const MethodChannel _voiceChannel =
       MethodChannel('com.moonstomper.chat/voice');
@@ -36,7 +61,11 @@ class VoiceCallService with WidgetsBindingObserver {
 
   final ApiClient _api = ApiClient.instance;
   final VoiceSettings _settings = VoiceSettings.instance;
-  late VoiceApiClient _voiceApi;
+  VoiceApi _voiceApi;
+  final Future<RTCPeerConnection> Function(Map<String, dynamic>)
+      _peerConnectionFactory;
+  final Duration _disconnectRetryDelay;
+  final Duration _recoveryRecheckDelay;
   VoiceSignalingClient? _sig;
 
   final Map<String, _Peer> _peers = <String, _Peer>{};
@@ -72,6 +101,7 @@ class VoiceCallService with WidgetsBindingObserver {
   bool _focusLost = false;
   Timer? _statsTimer;
   Timer? _localLevelTimer;
+  final Set<Timer> _recoveryTimers = <Timer>{};
   bool _levelPolling = false;
   int _epoch = 0;
   bool _inputLevelAvailable = false;
@@ -112,6 +142,32 @@ class VoiceCallService with WidgetsBindingObserver {
   static bool testMode = false;
 
 
+
+  @visibleForTesting
+  int get activeRecoveryTimerCount => _recoveryTimers.length;
+
+  @visibleForTesting
+  bool get isDisposedForTesting => _disposed;
+
+  @visibleForTesting
+  int get peerCountForTesting => _peers.length;
+
+  @visibleForTesting
+  void seedSessionForTesting({
+    required String room,
+    required String peerId,
+    VoiceSignalingClient? sig,
+  }) {
+    _epoch++;
+    _room = room;
+    _peerId = peerId;
+    _sig = sig;
+    _quality = 'connected';
+  }
+
+  @visibleForTesting
+  Future<bool> ensurePeerForTesting(String id) async =>
+      await _ensurePeer(id) != null;
 
   @visibleForTesting
   int leaveCalls = 0;
@@ -784,7 +840,7 @@ class VoiceCallService with WidgetsBindingObserver {
       return existing;
     }
     final int epoch = _epoch;
-    final RTCPeerConnection pc = await createPeerConnection(_peerConfig);
+    final RTCPeerConnection pc = await _peerConnectionFactory(_peerConfig);
     if (epoch != _epoch || _disposed || _room == null) {
       try { await pc.close(); } catch (_) {}
       return null;
@@ -808,30 +864,41 @@ class VoiceCallService with WidgetsBindingObserver {
     };
     pc.onDataChannel = (RTCDataChannel dc) => _bindDataChannel(peer, dc);
     pc.onIceConnectionState = (RTCIceConnectionState state) {
-      if (epoch != _epoch || peer.closed) return;
+      if (epoch != _epoch || _disposed || peer.closed || _room == null) return;
       if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
           state == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         _quality = 'reconnecting';
         _changed();
 
-
-
         if (!VoiceProtocol.shouldDial(_peerId ?? '', id)) return;
         if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
           unawaited(_recoverPeer(peer));
         } else {
-          unawaited(Future<void>.delayed(const Duration(seconds: 5), () {
-            if (epoch == _epoch && !peer.closed &&
+          _cancelTimer(peer.iceDisconnectTimer);
+          late final Timer timer;
+          timer = Timer(_disconnectRetryDelay, () {
+            _recoveryTimers.remove(timer);
+            if (identical(peer.iceDisconnectTimer, timer)) {
+              peer.iceDisconnectTimer = null;
+            }
+            if (epoch == _epoch &&
+                !_disposed &&
+                !peer.closed &&
+                _room != null &&
                 (peer.pc.iceConnectionState ==
-                        RTCIceConnectionState.RTCIceConnectionStateDisconnected ||
+                        RTCIceConnectionState
+                            .RTCIceConnectionStateDisconnected ||
                     peer.pc.iceConnectionState ==
                         RTCIceConnectionState.RTCIceConnectionStateFailed)) {
               unawaited(_recoverPeer(peer));
             }
-          }));
+          });
+          peer.iceDisconnectTimer = timer;
+          _recoveryTimers.add(timer);
         }
       } else if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+        _cancelPeerRecoveryTimers(peer);
         _iceRestartBudget.remove(id);
         _quality = 'connected';
         _changed();
@@ -912,9 +979,32 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
 
+  void _cancelTimer(Timer? timer) {
+    if (timer == null) return;
+    timer.cancel();
+    _recoveryTimers.remove(timer);
+  }
+
+  void _cancelPeerRecoveryTimers(_Peer peer) {
+    _cancelTimer(peer.iceDisconnectTimer);
+    peer.iceDisconnectTimer = null;
+    _cancelTimer(peer.recoveryRecheckTimer);
+    peer.recoveryRecheckTimer = null;
+  }
+
+  void _cancelAllRecoveryTimers() {
+    for (final _Peer peer in _peers.values) {
+      _cancelPeerRecoveryTimers(peer);
+    }
+    for (final Timer t in _recoveryTimers.toList(growable: false)) {
+      t.cancel();
+    }
+    _recoveryTimers.clear();
+  }
+
   Future<void> _recoverPeer(_Peer peer) async {
     final int epoch = _epoch;
-    if (peer.closed || epoch != _epoch || _room == null) return;
+    if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
     final int attempt = (_iceRestartBudget[peer.id] ?? 0) + 1;
     if (attempt > 2) {
       _t('ice recovery ${peer.id}: budget exhausted, rebuilding');
@@ -929,23 +1019,36 @@ class VoiceCallService with WidgetsBindingObserver {
     _t('ice recovery ${peer.id}: restart $attempt/2');
     try {
       await _negotiate(peer, () async {
+        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
         await peer.pc.restartIce();
+        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
         final RTCSessionDescription offer = await peer.pc.createOffer();
+        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
         final RTCSessionDescription local = _munge(offer);
         await peer.pc.setLocalDescription(local);
+        if (peer.closed || epoch != _epoch || _disposed || _room == null) return;
         await _sendPc(peer, 'offer', local);
       });
     } catch (e) {
       _t('ice recovery ${peer.id} failed: $e');
     }
-    unawaited(Future<void>.delayed(const Duration(seconds: 8), () {
-      if (epoch != _epoch || peer.closed) return;
+    if (epoch != _epoch || _disposed || peer.closed || _room == null) return;
+    _cancelTimer(peer.recoveryRecheckTimer);
+    late final Timer timer;
+    timer = Timer(_recoveryRecheckDelay, () {
+      _recoveryTimers.remove(timer);
+      if (identical(peer.recoveryRecheckTimer, timer)) {
+        peer.recoveryRecheckTimer = null;
+      }
+      if (epoch != _epoch || _disposed || peer.closed || _room == null) return;
       final RTCIceConnectionState? state = peer.pc.iceConnectionState;
       if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
           state == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         unawaited(_recoverPeer(peer));
       }
-    }));
+    });
+    peer.recoveryRecheckTimer = timer;
+    _recoveryTimers.add(timer);
   }
 
   VoiceSignalingClient _noopApi() =>
@@ -958,7 +1061,7 @@ class VoiceCallService with WidgetsBindingObserver {
       );
 
   Future<void> _sendPc(_Peer peer, String type, RTCSessionDescription? sd) async {
-    if (sd == null) return;
+    if (sd == null || _disposed || peer.closed || _room == null) return;
     await (_sig ?? _noopApi()).send(
       type: type,
       to: peer.id,
@@ -1281,6 +1384,7 @@ class VoiceCallService with WidgetsBindingObserver {
     final _Peer? peer = _peers.remove(id);
     if (peer == null) return;
     peer.closed = true;
+    _cancelPeerRecoveryTimers(peer);
     _localClones.remove(id)?.stop();
     final MediaStream? peerStream = _peerStreams.remove(id);
     if (peerStream != null) _safeNative(peerStream.dispose(), 'peer stream');
@@ -1828,7 +1932,7 @@ class VoiceCallService with WidgetsBindingObserver {
     _epoch++;
     final int epoch = _epoch;
 
-
+    _cancelAllRecoveryTimers();
     _statsTimer?.cancel();
     _statsTimer = null;
 
@@ -1882,6 +1986,7 @@ class VoiceCallService with WidgetsBindingObserver {
     for (final String id in _peers.keys.toList(growable: false)) {
       _disposePeer(id);
     }
+    _cancelAllRecoveryTimers();
     _trackOrigin.clear();
     _trackIdOrigin.clear();
     _remoteSpeakingUntil.clear();
@@ -1941,6 +2046,7 @@ class VoiceCallService with WidgetsBindingObserver {
     if (_disposed) return;
     _disposed = true;
     _epoch++;
+    _cancelAllRecoveryTimers();
     _statsTimer?.cancel();
     _statsTimer = null;
     _localLevelTimer?.cancel();

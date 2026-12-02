@@ -26,6 +26,8 @@ class _Peer {
   final Map<String, String> streamByOrigin = <String, String>{};
   RTCDataChannel? dc;
   bool closed = false;
+  Timer? iceDisconnectTimer;
+  Timer? recoveryRecheckTimer;
 
 
 
