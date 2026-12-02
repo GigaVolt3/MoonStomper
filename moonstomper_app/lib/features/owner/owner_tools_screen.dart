@@ -9,6 +9,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import 'owner_tools_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -237,7 +238,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Text('Recent logs',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                      style: AppTypography.bold),
                   const SizedBox(height: 8),
                   SelectableText(
                     logs.isEmpty ? 'No log lines in range.' : logs.join('\n'),
@@ -342,11 +343,11 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               const Text('Owner Console',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  style: AppTypography.heading16Bold),
               const SizedBox(height: 6),
               const Text(
                 'Backend allowlist: git, ls, ps, cat, echo, whoami. Destructive shell commands are rejected by the server.',
-                style: TextStyle(fontSize: 12),
+                style: AppTypography.caption12,
               ),
               const SizedBox(height: 12),
               TextField(
@@ -373,7 +374,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               const Text('GitHub Persistence',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  style: AppTypography.heading16Bold),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -553,7 +554,7 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(nodeId,
-                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                      style: AppTypography.bold),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,

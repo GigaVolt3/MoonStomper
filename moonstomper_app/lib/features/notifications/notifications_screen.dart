@@ -19,6 +19,7 @@ import '../../widgets/app_snackbar.dart';
 import 'notification_parsers.dart';
 import 'notification_settings_logic.dart';
 import 'notifications_tab_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -561,9 +562,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                         SizedBox(height: 4),
                         Text(
                             'Guild mentions, event reminders, and vacation alerts.',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.textSecondaryDark)),
+                            style: AppTypography.body13Secondary),
                       ],
                     ),
                   ),

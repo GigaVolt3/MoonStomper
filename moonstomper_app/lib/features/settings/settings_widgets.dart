@@ -8,6 +8,7 @@ import '../../state/theme_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../core/theme/app_typography.dart';
 
 /// General tab: appearance and client info.
 ///
@@ -42,8 +43,7 @@ class SettingsGeneralTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Appearance & Display',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     SwitchListTile(
                       title: const Text('Dark Mode Theme'),
@@ -71,8 +71,7 @@ class SettingsGeneralTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Application & Client Version',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
                     ListTile(
                       leading:
@@ -137,8 +136,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Quick Notification Controls',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         AppBadge(
                             label: 'UNIFIED ENGINE',
                             variant: AppBadgeVariant.gold),
@@ -147,10 +145,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                     const SizedBox(height: 10),
                     const Text(
                       'Changes here synchronize instantly with your account across Flutter Desktop, Mobile, and Web.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondaryDark,
-                          height: 1.4),
+                      style: AppTypography.body13SecondaryHeight,
                     ),
                     const SizedBox(height: 16),
                     SwitchListTile(
@@ -198,9 +193,7 @@ class SettingsNotificationsTab extends StatelessWidget {
                         const Expanded(
                           child: Text(
                             'Need to configure quiet hours or server-specific notification policies?',
-                            style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.textSecondaryDark),
+                            style: AppTypography.body13Secondary,
                           ),
                         ),
                         AppButton(
@@ -259,15 +252,11 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                   children: [
                     const Text(
                         'Persistent Local Caching & Bandwidth Optimization',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
                     const Text(
                       'The application retains messages, wiki pages, comments, and metadata in a persistent local database to eliminate redundant network fetches.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondaryDark,
-                          height: 1.4),
+                      style: AppTypography.body13SecondaryHeight,
                     ),
                     const SizedBox(height: 16),
                     Row(
@@ -275,8 +264,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                       children: [
                         Text(
                             'Current Cache Footprint: ${Formatters.formatBytes(cacheSizeBytes)}',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14)),
+                            style: AppTypography.label14SemiBold),
                         AppBadge(
                             label: 'PERSISTENT', variant: AppBadgeVariant.gold),
                       ],
@@ -310,8 +298,7 @@ class SettingsDataBandwidthTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Selective Cache Purge',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 15)),
+                        style: AppTypography.heading15Bold),
                     const SizedBox(height: 12),
                     ListTile(
                       leading: const Icon(Icons.chat_bubble_outline,
@@ -371,15 +358,11 @@ class SettingsStorageInfoTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('GitHub Persistent Media Storage',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16)),
+                        style: AppTypography.heading16Bold),
                     const SizedBox(height: 8),
                     const Text(
                       'All uploaded media assets are retained in dedicated GitHub Release storage. Media requests stream through Cloudflare Worker with Range support for video seeking.',
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondaryDark,
-                          height: 1.4),
+                      style: AppTypography.body13SecondaryHeight,
                     ),
                     const SizedBox(height: 16),
                     const ListTile(

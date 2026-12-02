@@ -7,6 +7,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
+import '../../core/theme/app_typography.dart';
 
 class WikiHistoryDialog extends StatefulWidget {
   final String pageId;
@@ -179,8 +180,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                         const SizedBox(height: 2),
                         Text(
                           'Current Active Version: v${widget.currentVersion}',
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.textSecondaryDark),
+                          style: AppTypography.caption12Secondary,
                         ),
                       ],
                     ),
@@ -237,7 +237,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
             const Icon(Icons.error_outline, color: AppColors.crimson, size: 36),
             const SizedBox(height: 8),
             Text(_errorMessage!,
-                style: const TextStyle(color: AppColors.crimson, fontSize: 13)),
+                style: AppTypography.body13Crimson),
             const SizedBox(height: 12),
             AppButton(
               label: 'Retry',
@@ -332,8 +332,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
                     const SizedBox(height: 4),
                     Text(
                       reason.isNotEmpty ? reason : 'No edit summary specified',
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textSecondaryDark),
+                      style: AppTypography.caption12Secondary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),

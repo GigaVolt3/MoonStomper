@@ -5,6 +5,7 @@ import '../../models/wiki_block_model.dart';
 import '../../widgets/app_badge.dart';
 import 'wiki_block_editor_helpers.dart';
 import 'wiki_block_renderer.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Editor body: live preview, raw JSON and the block canvas with palette and
 /// reorder/edit/duplicate/remove actions.
@@ -284,7 +285,7 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                                     Expanded(
                                       child: Text(
                                         previewText,
-                                        style: const TextStyle(fontSize: 12.5),
+                                        style: AppTypography.body125,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),

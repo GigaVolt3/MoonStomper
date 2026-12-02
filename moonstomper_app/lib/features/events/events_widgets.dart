@@ -7,6 +7,7 @@ import '../../models/event_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/empty_state.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Role emoji/image chip content (shared by cards and dialogs).
 ///
@@ -722,7 +723,7 @@ class EventCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('🏰 ', style: TextStyle(fontSize: 12)),
+                          const Text('🏰 ', style: AppTypography.caption12),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 160),
                             child: Text(
@@ -848,10 +849,7 @@ class EventCard extends StatelessWidget {
                     onTap: () => onOpenDetails(ev),
                     child: Text(
                       ev.description,
-                      style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondaryDark,
-                          height: 1.4),
+                      style: AppTypography.body13SecondaryHeight,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),

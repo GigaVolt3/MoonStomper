@@ -4,6 +4,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/profile_model.dart';
 import '../../widgets/app_badge.dart';
+import '../../core/theme/app_typography.dart';
 
 class WuxiaNameplateCard extends StatelessWidget {
   final ProfileModel profile;
@@ -559,9 +560,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                                 profile.vacation.isOnVacation
                                     ? 'Ends: ${profile.vacation.endDate != null ? profile.vacation.endDate!.toLocal().toString().split(' ')[0] : (profile.vacation.durationRaw.isNotEmpty ? profile.vacation.durationRaw : 'Active')} — Reason: ${profile.vacation.isPrivate ? 'Private' : (profile.vacation.reason.isNotEmpty ? profile.vacation.reason : 'None')}'
                                     : 'Return Date: ${profile.leaveStatus.returnDate.isNotEmpty ? profile.leaveStatus.returnDate : 'N/A'} — Reason: ${profile.leaveStatus.reason.isNotEmpty ? profile.leaveStatus.reason : 'None'}',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondaryDark),
+                                style: AppTypography.caption12Secondary,
                               ),
                             ],
                           ),

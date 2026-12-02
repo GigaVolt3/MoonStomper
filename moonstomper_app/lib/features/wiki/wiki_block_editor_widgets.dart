@@ -5,6 +5,7 @@ import '../../models/wiki_model.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
 import 'wiki_media_dialog.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Editor header: title, template menu and close action.
 ///
@@ -39,7 +40,7 @@ class WikiEditorHeader extends StatelessWidget {
             isNew
                 ? 'Author Wuxia Guide (Block Editor)'
                 : 'Edit Guide: $editPageTitle',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            style: AppTypography.heading18Bold,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -157,7 +158,7 @@ class WikiEditorMetadataBar extends StatelessWidget {
                       .map((cat) => DropdownMenuItem(
                           value: cat,
                           child: Text(cat,
-                              style: const TextStyle(fontSize: 12.5))))
+                              style: AppTypography.body125)))
                       .toList(),
                   onChanged: (val) {
                     if (val != null) onCategoryChanged(val);
@@ -182,10 +183,10 @@ class WikiEditorMetadataBar extends StatelessWidget {
                     DropdownMenuItem(
                         value: 'published',
                         child: Text('Published',
-                            style: TextStyle(fontSize: 12.5))),
+                            style: AppTypography.body125)),
                     DropdownMenuItem(
                         value: 'draft',
-                        child: Text('Draft', style: TextStyle(fontSize: 12.5))),
+                        child: Text('Draft', style: AppTypography.body125)),
                   ],
                   onChanged: (val) {
                     if (val != null) onStatusChanged(val);

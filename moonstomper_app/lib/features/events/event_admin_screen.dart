@@ -13,6 +13,7 @@ import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'event_admin_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -618,7 +619,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                     Expanded(
                       child: Text(
                         EventAdminParsers.text(event, 'title'),
-                        style: const TextStyle(fontWeight: FontWeight.bold),
+                        style: AppTypography.bold,
                       ),
                     ),
                     Text(EventAdminParsers.text(event, 'status', 'published')),

@@ -7,6 +7,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../core/theme/app_typography.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -358,7 +359,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       children: [
         const Text(
           'Sign in with Discord',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          style: AppTypography.heading16Bold,
         ),
         const SizedBox(height: 6),
         const Text(
@@ -407,7 +408,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             Flexible(
               child: Text(
                 'Official OAuth2 Loopback · Zero token exposure',
-                style: TextStyle(fontSize: 11, color: AppColors.textMutedDark),
+                style: AppTypography.caption11Muted,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -428,7 +429,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         const SizedBox(height: 12),
         const Text(
           'Explore Community Demo',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          style: AppTypography.heading16Bold,
         ),
         const SizedBox(height: 6),
         const Text(
@@ -447,7 +448,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         const SizedBox(height: 12),
         const Text(
           'Demo sessions expire automatically after 10 minutes.',
-          style: TextStyle(fontSize: 11, color: AppColors.textMutedDark),
+          style: AppTypography.caption11Muted,
           textAlign: TextAlign.center,
         ),
       ],
@@ -463,12 +464,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
       children: [
         const Text(
           '12-Digit Pairing Code',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          style: AppTypography.heading15Bold,
         ),
         const SizedBox(height: 4),
         const Text(
           'Enter the code generated from the web portal login.',
-          style: TextStyle(fontSize: 12, color: AppColors.textSecondaryDark),
+          style: AppTypography.caption12Secondary,
         ),
         const SizedBox(height: 16),
         AppTextField(
@@ -484,7 +485,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               child: OutlinedButton.icon(
                 onPressed: _handlePasteAndLogin,
                 icon: const Icon(Icons.content_paste, size: 14),
-                label: const Text('Paste Code', style: TextStyle(fontSize: 12)),
+                label: const Text('Paste Code', style: AppTypography.caption12),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 11),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),

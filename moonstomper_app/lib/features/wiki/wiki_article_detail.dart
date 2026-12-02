@@ -12,6 +12,7 @@ import '../../widgets/markdown_viewer.dart';
 import 'wiki_block_renderer.dart';
 import 'wiki_discovery.dart';
 import 'wiki_history_dialog.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Right side of the wiki: article content, management actions, related pages
 /// and discussions.
@@ -161,8 +162,7 @@ class WikiArticleDetail extends StatelessWidget {
                     icon: const Icon(Icons.favorite,
                         size: 16, color: AppColors.crimson),
                     label: Text('${page.likes} Likes',
-                        style: const TextStyle(
-                            color: AppColors.crimson, fontSize: 12)),
+                        style: AppTypography.caption12Crimson),
                     onPressed: () => onToggleLike(page),
                   ),
                   IconButton(
@@ -267,8 +267,7 @@ class WikiArticleDetail extends StatelessWidget {
                     constraints: const BoxConstraints(maxWidth: 200),
                     child: Text(
                       page.authorName,
-                      style: const TextStyle(
-                          fontSize: 13, color: AppColors.textSecondaryDark),
+                      style: AppTypography.body13Secondary,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -277,8 +276,7 @@ class WikiArticleDetail extends StatelessWidget {
                       size: 14, color: AppColors.textSecondaryDark),
                   Text(
                     'Updated ${Formatters.timeAgo(page.updatedAt)}',
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.textSecondaryDark),
+                    style: AppTypography.body13Secondary,
                   ),
                 ],
               ),
@@ -300,14 +298,14 @@ class WikiArticleDetail extends StatelessWidget {
                 const SizedBox(height: 32),
                 const Text('Tags & Keywords:',
                     style:
-                        TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                        AppTypography.label13SemiBold),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: page.tags
                       .map((t) => Chip(
-                          label: Text(t, style: const TextStyle(fontSize: 11))))
+                          label: Text(t, style: AppTypography.caption11)))
                       .toList(),
                 ),
               ],
@@ -324,8 +322,7 @@ class WikiArticleDetail extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         const Text('Related Pages',
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.bold)),
+                            style: AppTypography.heading16Bold),
                         const SizedBox(height: 10),
                         Wrap(
                           spacing: 8,
@@ -342,9 +339,7 @@ class WikiArticleDetail extends StatelessWidget {
                                       item.title,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13),
+                                      style: AppTypography.label13SemiBold,
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
@@ -379,8 +374,7 @@ class WikiArticleDetail extends StatelessWidget {
                     constraints: const BoxConstraints(maxWidth: 360),
                     child: Text(
                       'Discussions & Scholar Notes (${comments.length})',
-                      style: const TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold),
+                      style: AppTypography.heading18Bold,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -422,8 +416,7 @@ class WikiArticleDetail extends StatelessWidget {
                   child: Center(
                     child: Text(
                         'No notes yet. Be the first wanderer to comment on this guide!',
-                        style: TextStyle(
-                            color: AppColors.textSecondaryDark, fontSize: 13)),
+                        style: AppTypography.body13Secondary),
                   ),
                 )
               else
@@ -442,7 +435,7 @@ class WikiArticleDetail extends StatelessWidget {
                                     c.username.isNotEmpty
                                         ? c.username[0].toUpperCase()
                                         : 'W',
-                                    style: const TextStyle(fontSize: 11),
+                                    style: AppTypography.caption11,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -452,9 +445,7 @@ class WikiArticleDetail extends StatelessWidget {
                                         fontSize: 13)),
                                 const Spacer(),
                                 Text(Formatters.timeAgo(c.createdAt),
-                                    style: const TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.textMutedDark)),
+                                    style: AppTypography.caption11Muted),
                                 if (c.userId ==
                                         AuthController.instance.user?.userId ||
                                     (AuthController.instance.user?.isAdmin ??

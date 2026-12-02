@@ -6,6 +6,7 @@ import '../../models/wiki_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import 'wiki_media_dialog.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Left column of the wiki: header actions, search, category chips and the
 /// article list.
@@ -188,8 +189,7 @@ class WikiArticleList extends StatelessWidget {
               ? const Center(
                   child: Text(
                     'No articles found matching filters.',
-                    style: TextStyle(
-                        color: AppColors.textSecondaryDark, fontSize: 13),
+                    style: AppTypography.body13Secondary,
                   ),
                 )
               : ListView.separated(
@@ -215,17 +215,14 @@ class WikiArticleList extends StatelessWidget {
                               const Spacer(),
                               Text(
                                 Formatters.timeAgo(page.updatedAt),
-                                style: const TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textMutedDark),
+                                style: AppTypography.caption11Muted,
                               ),
                             ],
                           ),
                           const SizedBox(height: 8),
                           Text(
                             page.title,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14),
+                            style: AppTypography.label14SemiBold,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -236,17 +233,13 @@ class WikiArticleList extends StatelessWidget {
                                   size: 13, color: AppColors.textMutedDark),
                               const SizedBox(width: 4),
                               Text('${page.views}',
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMutedDark)),
+                                  style: AppTypography.caption11Muted),
                               const SizedBox(width: 12),
                               const Icon(Icons.favorite_outline,
                                   size: 13, color: AppColors.crimson),
                               const SizedBox(width: 4),
                               Text('${page.likes}',
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMutedDark)),
+                                  style: AppTypography.caption11Muted),
                             ],
                           ),
                         ],

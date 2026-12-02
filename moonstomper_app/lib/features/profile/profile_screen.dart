@@ -11,6 +11,7 @@ import '../../widgets/app_text_field.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'edit_nameplate_dialog.dart';
 import 'wuxia_nameplate_card.dart';
+import '../../core/theme/app_typography.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -115,7 +116,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               SizedBox(width: 10),
               Text(
                 'Set your IGN first',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                style: AppTypography.heading18Bold,
               ),
             ],
           ),
@@ -126,7 +127,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const Text(
                 'You must have an In-Game Name before you can access your Wanderer Nameplate.',
                 style:
-                    TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+                    AppTypography.body13Secondary,
               ),
               const SizedBox(height: 18),
               ElevatedButton.icon(
@@ -173,7 +174,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Later',
-                  style: TextStyle(color: AppColors.textMutedDark)),
+                  style: AppTypography.mutedText),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -295,7 +296,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const Text(
               'How much longer do you need?',
               style:
-                  TextStyle(fontSize: 13, color: AppColors.textSecondaryDark),
+                  AppTypography.body13Secondary,
             ),
             const SizedBox(height: 12),
             AppTextField(
@@ -453,7 +454,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         TextButton(
                           onPressed: _fetchProfile,
                           child: const Text('Retry Sync',
-                              style: TextStyle(fontSize: 12)),
+                              style: AppTypography.caption12),
                         ),
                       ],
                     ),
@@ -524,9 +525,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const SizedBox(height: 8),
                               Text(
                                 'Ends: ${vac.endDateFormatted}  •  ${vac.durationRaw.isNotEmpty ? vac.durationRaw : ""}',
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.textPrimaryDark),
+                                style: AppTypography.body13Primary,
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -604,9 +603,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const SizedBox(height: 8),
                               Text(
                                 'Scheduled Return: ${leave.returnDate.isNotEmpty ? leave.returnDate : "—"}',
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    color: AppColors.textPrimaryDark),
+                                style: AppTypography.body13Primary,
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -637,8 +634,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 border: OutlineInputBorder(),
                               ),
                               hint: const Text('Select duration...',
-                                  style: TextStyle(
-                                      color: AppColors.textMutedDark)),
+                                  style: AppTypography.mutedText),
                               items: _durationOptions
                                   .map((d) => DropdownMenuItem(
                                       value: d, child: Text(d)))

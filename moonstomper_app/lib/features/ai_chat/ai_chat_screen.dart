@@ -9,6 +9,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/responsive.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/markdown_viewer.dart';
+import '../../core/theme/app_typography.dart';
 
 class AiChatMessage {
   final String role;
@@ -236,7 +237,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     maxWidth: Responsive.isCompact(context) ? 150 : 320),
                 child: const Text(
                   'MoonStomper AI Engine',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  style: AppTypography.label13SemiBold,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -249,7 +250,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 icon: const Icon(Icons.delete_outline,
                     size: 16, color: AppColors.crimson),
                 label: const Text('Clear Chat',
-                    style: TextStyle(color: AppColors.crimson, fontSize: 12)),
+                    style: AppTypography.caption12Crimson),
                 onPressed: _clearChat,
               ),
             ],
@@ -280,18 +281,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
                             const SizedBox(height: 16),
                             const Text(
                               'Where Winds Meet Knowledge Engine',
-                              style: TextStyle(
-                                  fontSize: 18, fontWeight: FontWeight.w700),
+                              style: AppTypography.heading18Bold,
                               textAlign: TextAlign.center,
                             ),
                             const SizedBox(height: 8),
                             const Text(
                               'Ask questions about martial arts inner ways, weapon combos, raid mechanics, and Jianghu lore.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  color: AppColors.textSecondaryDark,
-                                  fontSize: 13,
-                                  height: 1.4),
+                              style: AppTypography.body13SecondaryHeight,
                             ),
                             const SizedBox(height: 20),
                             Wrap(
@@ -474,7 +471,7 @@ class _PromptChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ActionChip(
-      label: Text(text, style: const TextStyle(fontSize: 12)),
+      label: Text(text, style: AppTypography.caption12),
       backgroundColor: AppColors.darkCardHover,
       side: const BorderSide(color: AppColors.darkBorder),
       onPressed: () => onTap(text),

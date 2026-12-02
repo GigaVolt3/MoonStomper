@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import 'edit_nameplate_constants.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Inner Ways slot row: name and tier dropdowns, responsive at 450px.
 ///
@@ -62,7 +63,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                           .map((iw) => DropdownMenuItem(
                               value: iw,
                               child: Text(iw,
-                                  style: const TextStyle(fontSize: 12))))
+                                  style: AppTypography.caption12)))
                           .toList(),
                       onChanged: (val) {
                         if (val != null) onNameChanged(val);
@@ -132,7 +133,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                 items: innerWays
                     .map((iw) => DropdownMenuItem(
                         value: iw,
-                        child: Text(iw, style: const TextStyle(fontSize: 12))))
+                        child: Text(iw, style: AppTypography.caption12)))
                     .toList(),
                 onChanged: (val) {
                   if (val != null) onNameChanged(val);

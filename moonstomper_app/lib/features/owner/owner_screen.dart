@@ -9,6 +9,7 @@ import '../../widgets/app_snackbar.dart';
 import 'owner_parsers.dart';
 import 'owner_storage_tab.dart';
 import 'owner_tab_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 class OwnerScreen extends StatefulWidget {
   const OwnerScreen({super.key});
@@ -356,7 +357,7 @@ class _OwnerScreenState extends State<OwnerScreen>
                     child: const Text(
                       'Bot Owner Administration Portal',
                       style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                          AppTypography.heading18Bold,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

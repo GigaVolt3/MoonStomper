@@ -7,6 +7,7 @@ import '../core/utils/responsive.dart';
 import '../state/auth_controller.dart';
 import '../state/theme_controller.dart';
 import 'app_badge.dart';
+import '../core/theme/app_typography.dart';
 
 class NavDestinationItem {
   final String route;
@@ -453,9 +454,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                                 children: [
                                   Text(
                                     auth.user!.username,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13),
+                                    style: AppTypography.label13SemiBold,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   const SizedBox(height: 2),
@@ -565,9 +564,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                               const Flexible(
                                 child: Text(
                                   'MoonStomper · Discord Mirror',
-                                  style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700),
+                                  style: AppTypography.heading15Bold,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -651,7 +648,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
       appBar: AppBar(
         title: Text(
           isServerMode ? 'Discord Server' : _getRouteTitle(widget.currentRoute),
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          style: AppTypography.heading15Bold,
         ),
         actions: [
 

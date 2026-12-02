@@ -6,6 +6,7 @@ import '../../models/event_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../core/theme/app_typography.dart';
 
 class EventEditorDialog extends StatefulWidget {
   final EventModel? editEvent;
@@ -219,7 +220,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.darkCard,
         title: const Text('Add Registration Role Slot',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            style: AppTypography.heading16Bold),
         content: SizedBox(
           width: double.maxFinite,
           child: SingleChildScrollView(
@@ -439,8 +440,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(_errorMessage!,
-                            style: const TextStyle(
-                                color: AppColors.crimson, fontSize: 13)),
+                            style: AppTypography.body13Crimson),
                       ),
                     ],
                   ),
@@ -664,7 +664,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text('📅 Schedule & Timing',
-                                style: TextStyle(fontWeight: FontWeight.bold)),
+                                style: AppTypography.bold),
                             const SizedBox(height: 12),
                             Row(
                               children: [
@@ -694,9 +694,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 const Text('Recurrence:',
-                                    style: TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.textSecondaryDark)),
+                                    style: AppTypography.body13Secondary),
                                 DropdownButton<String>(
                                   value: _recurrenceType,
                                   dropdownColor: AppColors.darkCard,
@@ -793,7 +791,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Allow Waitlist when Full',
-                            style: TextStyle(fontSize: 13)),
+                            style: AppTypography.body13),
                         value: _allowWaitlist,
                         onChanged: (v) =>
                             setState(() => _allowWaitlist = v ?? true),
@@ -801,7 +799,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Require Host Approval for Signups',
-                            style: TextStyle(fontSize: 13)),
+                            style: AppTypography.body13),
                         value: _requireApproval,
                         onChanged: (v) =>
                             setState(() => _requireApproval = v ?? false),
@@ -809,7 +807,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Ping @everyone on Discord',
-                            style: TextStyle(fontSize: 13)),
+                            style: AppTypography.body13),
                         value: _pingEveryone,
                         onChanged: (v) =>
                             setState(() => _pingEveryone = v ?? false),
@@ -838,8 +836,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       if (_eventRoles.isEmpty)
                         const Text(
                             'No specific roles configured (open registration).',
-                            style: TextStyle(
-                                fontSize: 12, color: AppColors.textMutedDark))
+                            style: AppTypography.caption12Muted)
                       else
                         Column(
                           children: _eventRoles.asMap().entries.map((entry) {
@@ -861,9 +858,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                   Expanded(
                                     child: Text(
                                       '${r['name']} • Max ${r['max_slots']} slots',
-                                      style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600),
+                                      style: AppTypography.label13SemiBold,
                                     ),
                                   ),
                                   IconButton(

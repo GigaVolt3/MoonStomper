@@ -9,6 +9,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_text_field.dart';
 import 'personal_repository.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -380,7 +381,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                 Expanded(
                   child: Text(
                     key.provider,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: AppTypography.bold,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -576,7 +577,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     const Text('Top 5 Commands',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                        style: AppTypography.bold),
                     const SizedBox(height: 6),
                     ...overview.topCommands.take(5).map(
                       (TopCommand item) => Row(
@@ -586,7 +587,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
                             child: Text(
                               item.command,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
+                              style: AppTypography.caption12,
                             ),
                           ),
                           Text('${item.count}'),
@@ -682,7 +683,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
       children: <Widget>[
         Text(label, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 2),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text(value, style: AppTypography.bold),
       ],
     );
   }

@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
 import '../../widgets/app_badge.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -365,7 +366,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 Expanded(
                   child: SelectableText(
                     text,
-                    style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimaryDark),
+                    style: AppTypography.body14PrimaryHeight,
                   ),
                 ),
               ],
@@ -689,7 +690,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimaryDark),
                     ),
                     const SizedBox(height: 2),
-                    Text(skillType, style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+                    Text(skillType, style: AppTypography.caption12Secondary),
                   ],
                 ),
               ),
@@ -711,7 +712,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           ),
           if (description.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(description, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.textPrimaryDark)),
+            Text(description, style: AppTypography.body13PrimaryHeight),
           ],
         ],
       ),
@@ -756,13 +757,13 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               if (weapon.isNotEmpty) ...[
                 const Icon(Icons.hardware, size: 14, color: AppColors.textSecondaryDark),
                 const SizedBox(width: 4),
-                Text('Weapons: $weapon', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+                Text('Weapons: $weapon', style: AppTypography.caption12Secondary),
                 const SizedBox(width: 14),
               ],
               if (difficulty.isNotEmpty) ...[
                 const Icon(Icons.speed, size: 14, color: AppColors.textSecondaryDark),
                 const SizedBox(width: 4),
-                Text('Difficulty: $difficulty', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+                Text('Difficulty: $difficulty', style: AppTypography.caption12Secondary),
               ],
             ],
           ),
@@ -791,7 +792,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           ],
           if (explanation.isNotEmpty) ...[
             const SizedBox(height: 12),
-            Text(explanation, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.textPrimaryDark)),
+            Text(explanation, style: AppTypography.body13PrimaryHeight),
           ],
         ],
       ),
@@ -822,7 +823,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               children: [
                 Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 const SizedBox(height: 2),
-                Text('$slot • $rarity • $stats', style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark)),
+                Text('$slot • $rarity • $stats', style: AppTypography.caption12Secondary),
               ],
             ),
           ),
@@ -867,7 +868,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                     children: [
                       const Icon(Icons.broken_image, size: 32, color: AppColors.textMutedDark),
                       const SizedBox(height: 6),
-                      Text('Image not accessible: $url', style: const TextStyle(fontSize: 11, color: AppColors.textMutedDark)),
+                      Text('Image not accessible: $url', style: AppTypography.caption11Muted),
                     ],
                   ),
                 );
@@ -987,12 +988,12 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               AppBadge(label: version, variant: AppBadgeVariant.gold),
               const SizedBox(width: 10),
               if (date.isNotEmpty)
-                Text(date, style: const TextStyle(fontSize: 12, color: AppColors.textMutedDark)),
+                Text(date, style: AppTypography.caption12Muted),
             ],
           ),
           if (summary.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(summary, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.textPrimaryDark)),
+            Text(summary, style: AppTypography.body13PrimaryHeight),
           ],
         ],
       ),

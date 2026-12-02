@@ -8,6 +8,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import 'guild_admin_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Joining & requests tab: joining policy radios and the pending request
 /// queue with approve/reject actions.
@@ -56,8 +57,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Server Joining Policy',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         AppBadge(
                             label: 'MEMBERSHIP ACCESS',
                             variant: AppBadgeVariant.gold),
@@ -66,8 +66,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                     const SizedBox(height: 6),
                     const Text(
                       'Control how new members discover and enter this server via the MoonStomper client.',
-                      style: TextStyle(
-                          fontSize: 13, color: AppColors.textSecondaryDark),
+                      style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
                     RadioListTile<String>(
@@ -113,7 +112,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                 children: [
                   const Text('Pending Membership Requests',
                       style:
-                          TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                          AppTypography.heading16Bold),
                   AppButton(
                     label: 'Refresh',
                     icon: Icons.refresh,
@@ -171,9 +170,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                   children: [
                                     Text(
                                       username,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 15),
+                                      style: AppTypography.heading15Bold,
                                     ),
                                     const SizedBox(width: 8),
                                     AppBadge(
@@ -189,18 +186,14 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                                       Text(
                                         Formatters.timeAgo(
                                             DateTime.tryParse(createdAt)),
-                                        style: const TextStyle(
-                                            fontSize: 11,
-                                            color: AppColors.textMutedDark),
+                                        style: AppTypography.caption11Muted,
                                       ),
                                   ],
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
                                   'Reason / Note: "$reason"',
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.textSecondaryDark),
+                                  style: AppTypography.body13Secondary,
                                 ),
                                 if (req['inviteUrl'] != null) ...[
                                   const SizedBox(height: 6),
@@ -286,8 +279,7 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Server Administrative Notification Policies',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 16)),
+                            style: AppTypography.heading16Bold),
                         AppBadge(
                             label: 'SERVER DISPATCH',
                             variant: AppBadgeVariant.gold),
@@ -296,8 +288,7 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                     const SizedBox(height: 6),
                     const Text(
                       'Configure server-wide default announcement rules and administrative pings. These policies govern automated bot broadcasts.',
-                      style: TextStyle(
-                          fontSize: 13, color: AppColors.textSecondaryDark),
+                      style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
                     SwitchListTile(
@@ -338,8 +329,7 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
                     const Divider(),
                     const SizedBox(height: 10),
                     const Text('Policy Enforcement Mode',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 14)),
+                        style: AppTypography.label14SemiBold),
                     const SizedBox(height: 6),
                     RadioListTile<String>(
                       title: const Text('Recommended (Allow Member Overrides)'),
@@ -430,8 +420,7 @@ class GuildAdminModulesTab extends StatelessWidget {
                 const SizedBox(height: 6),
                 const Text(
                   'Enable or disable MoonStomper capabilities specifically for this server.',
-                  style: TextStyle(
-                      fontSize: 13, color: AppColors.textSecondaryDark),
+                  style: AppTypography.body13Secondary,
                 ),
                 const SizedBox(height: 20),
                 SwitchListTile(
@@ -471,12 +460,12 @@ class GuildAdminModulesTab extends StatelessWidget {
                 ),
                 const Divider(),
                 const Text('Server AI Configuration',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                    style: AppTypography.heading15Bold),
                 const SizedBox(height: 8),
                 if (guildConfig['groq_api_key_set'] == true)
                   Text(
                     'Stored key: ${GuildAdminParsers.storedKeyHint(guildConfig)}. Leave blank to keep it.',
-                    style: const TextStyle(fontSize: 12),
+                    style: AppTypography.caption12,
                   ),
                 TextField(
                   controller: groqKeyController,
@@ -507,7 +496,7 @@ class GuildAdminModulesTab extends StatelessWidget {
                 ),
                 const Divider(),
                 const Text('Module access',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                    style: AppTypography.heading15Bold),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -553,7 +542,7 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
     return commandLogs.isEmpty
         ? const Center(
             child: Text('No recent command executions recorded.',
-                style: TextStyle(color: AppColors.textSecondaryDark)),
+                style: AppTypography.secondaryText),
           )
         : ListView.separated(
             padding: AppSpacing.all24,
@@ -577,8 +566,7 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
                     ),
                     Text(
                       log['timestamp']?.toString() ?? '',
-                      style: const TextStyle(
-                          fontSize: 11, color: AppColors.textMutedDark),
+                      style: AppTypography.caption11Muted,
                     ),
                   ],
                 ),

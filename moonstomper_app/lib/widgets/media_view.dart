@@ -5,6 +5,7 @@ import '../core/security/url_policy.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../state/auth_controller.dart';
+import '../core/theme/app_typography.dart';
 
 class MediaImageView extends StatefulWidget {
   final String imageUrl;
@@ -299,7 +300,7 @@ class _MediaImageViewState extends State<MediaImageView> {
                         Flexible(
                           child: Text(
                             widget.caption ?? 'Media unavailable',
-                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondaryDark),
+                            style: AppTypography.caption12Secondary,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),

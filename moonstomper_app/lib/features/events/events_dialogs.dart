@@ -11,6 +11,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/markdown_viewer.dart';
 import '../../widgets/media_view.dart';
 import 'events_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Opens the event details modal with banner, schedule, description, role
 /// allocation and navigation actions.
@@ -67,7 +68,7 @@ void showEventDetailsDialog(
                           Row(
                             children: [
                               const Text('🏰 ',
-                                  style: TextStyle(fontSize: 13)),
+                                  style: AppTypography.body13),
                               Text(
                                 ev.guildName,
                                 style: const TextStyle(
@@ -280,8 +281,7 @@ void showEventRegistrationDialog(
                             ev.isRegistered
                                 ? 'Edit Registration'
                                 : 'Register for Event',
-                            style: const TextStyle(
-                                fontSize: 18, fontWeight: FontWeight.bold),
+                            style: AppTypography.heading18Bold,
                           ),
                         ),
                         IconButton(
@@ -610,8 +610,7 @@ void showEventRosterDialog(BuildContext context, EventModel ev) {
                         Expanded(
                           child: Text(
                             '📋 Event Roster: ${ev.title}',
-                            style: const TextStyle(
-                                fontSize: 18, fontWeight: FontWeight.bold),
+                            style: AppTypography.heading18Bold,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -624,8 +623,7 @@ void showEventRosterDialog(BuildContext context, EventModel ev) {
                     ),
                     Text(
                       'Server: ${ev.guildName}',
-                      style: const TextStyle(
-                          fontSize: 13, color: AppColors.textSecondaryDark),
+                      style: AppTypography.body13Secondary,
                     ),
                     const SizedBox(height: 16),
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import 'media_view.dart';
+import '../core/theme/app_typography.dart';
 
 class MarkdownViewer extends StatelessWidget {
   final String markdown;
@@ -182,7 +183,7 @@ class MarkdownViewer extends StatelessWidget {
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
-                      defaultStyle: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimaryDark),
+                      defaultStyle: AppTypography.body14PrimaryHeight,
                     ),
                   ),
                 ),
@@ -217,7 +218,7 @@ class MarkdownViewer extends StatelessWidget {
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
-                      defaultStyle: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.textPrimaryDark),
+                      defaultStyle: AppTypography.body14PrimaryHeight,
                     ),
                   ),
                 ),
@@ -412,7 +413,7 @@ class MarkdownViewer extends StatelessWidget {
                     width: 18,
                     height: 18,
                     fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Text(':$name:', style: const TextStyle(fontSize: 12)),
+                    errorBuilder: (context, error, stackTrace) => Text(':$name:', style: AppTypography.caption12),
                   ),
                 ),
               ),

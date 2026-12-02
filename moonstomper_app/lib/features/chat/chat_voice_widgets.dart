@@ -6,6 +6,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../widgets/app_badge.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Voice channel stage: header controls, bot bridge card and the member grid.
 ///
@@ -105,8 +106,7 @@ class ChatVoiceStage extends StatelessWidget {
                 Flexible(
                   child: Text(
                     voiceChan.name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 15),
+                    style: AppTypography.heading15Bold,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -255,9 +255,7 @@ class ChatVoiceStage extends StatelessWidget {
                                         children: [
                                           const Text(
                                             'Discord Voice Bot Bridge',
-                                            style: TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: 15),
+                                            style: AppTypography.heading15Bold,
                                           ),
                                           AppBadge(
                                             label: isBotInThis
@@ -339,8 +337,7 @@ class ChatVoiceStage extends StatelessWidget {
 
                       Text(
                         'Wanderers in VC (${roster.length})',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 16),
+                        style: AppTypography.heading16Bold,
                       ),
                       const SizedBox(height: 12),
 
@@ -367,9 +364,7 @@ class ChatVoiceStage extends StatelessWidget {
                                 const SizedBox(height: 4),
                                 const Text(
                                   'Click "Join Voice" above to hop in and speak via P2P audio.',
-                                  style: TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.textSecondaryDark),
+                                  style: AppTypography.body13Secondary,
                                 ),
                               ],
                             ),
@@ -482,8 +477,7 @@ class ChatVoiceStage extends StatelessWidget {
               Flexible(
                 child: Text(
                   username,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: 13),
+                  style: AppTypography.label13SemiBold,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

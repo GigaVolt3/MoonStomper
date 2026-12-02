@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Wide desktop guild rail, channel list, voice status strip, and user tray.
 ///
@@ -527,7 +528,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (ch.nsfw) const Text(' 🔞', style: TextStyle(fontSize: 11)),
+            if (ch.nsfw) const Text(' 🔞', style: AppTypography.caption11),
             if (!ch.canSend)
               const Icon(Icons.lock_outline,
                   size: 13, color: AppColors.discordTextMuted),
@@ -684,7 +685,7 @@ class ChatCompactChrome extends StatelessWidget {
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: const Center(
-                    child: Text('🌙', style: TextStyle(fontSize: 20)),
+                    child: Text('🌙', style: AppTypography.emoji20),
                   ),
                 ),
               ),

@@ -4,6 +4,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../widgets/app_badge.dart';
 import 'tournament_logic.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Tournament directory: title, filter pills, search and card grid.
 ///
@@ -127,8 +128,7 @@ class TournamentDirectoryView extends StatelessWidget {
                       child: TextField(
                         controller: searchController,
                         onChanged: (_) => onSearchChanged(),
-                        style: const TextStyle(
-                            fontSize: 13, color: AppColors.textPrimaryDark),
+                        style: AppTypography.body13Primary,
                         decoration: InputDecoration(
                           hintText: 'Search tournaments...',
                           hintStyle: const TextStyle(
@@ -494,7 +494,7 @@ class TournamentDirectoryView extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Text('🏆', style: TextStyle(fontSize: 13)),
+                          const Text('🏆', style: AppTypography.body13),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(

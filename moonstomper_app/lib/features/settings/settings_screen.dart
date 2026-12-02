@@ -11,6 +11,7 @@ import '../../state/auth_controller.dart';
 import 'settings_logic.dart';
 import 'settings_updates_tab.dart';
 import 'settings_widgets.dart';
+import '../../core/theme/app_typography.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -202,8 +203,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               const SizedBox(height: 4),
               const Text(
                   'Configure notifications, updates, bandwidth caching, and preferences.',
-                  style: TextStyle(
-                      fontSize: 13, color: AppColors.textSecondaryDark)),
+                  style: AppTypography.body13Secondary),
               const SizedBox(height: 16),
               TabBar(
                 controller: _tabController,

@@ -9,6 +9,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../models/wiki_model.dart';
 import 'wiki_admin_parsers.dart';
+import '../../core/theme/app_typography.dart';
 
 
 
@@ -391,7 +392,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
               children: <Widget>[
                 Text(
                   WikiAdminParsers.text(change, 'guide_title', 'Untitled guide'),
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  style: AppTypography.bold,
                 ),
                 const SizedBox(height: 4),
                 Text('by ${WikiAdminParsers.text(change, 'username', 'unknown')}'),
@@ -482,7 +483,7 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
                     Text(
                       '${WikiAdminParsers.text(proposal, 'guide_title', 'Unknown guide')} -> '
                       '${WikiAdminParsers.text(proposal, 'field_target')}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
+                      style: AppTypography.bold,
                     ),
                     const SizedBox(height: 6),
                     Text('Current: ${WikiAdminParsers.text(proposal, 'current_value')}'),

@@ -9,6 +9,7 @@ import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'downloads_repository.dart';
+import '../../core/theme/app_typography.dart';
 
 
 class DownloadsScreen extends StatefulWidget {
@@ -93,7 +94,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             const SizedBox(height: 4),
             const Text(
               'Native community client for desktop and mobile.',
-              style: TextStyle(color: AppColors.textSecondaryDark),
+              style: AppTypography.secondaryText,
             ),
             const SizedBox(height: 20),
             if (_loading)
@@ -179,7 +180,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                               const SizedBox(height: 12),
                               const Text(
                                 '1. Open the link above.\n2. Log in with Discord or your MoonStomper account.',
-                                style: TextStyle(fontSize: 12),
+                                style: AppTypography.caption12,
                               ),
                             ],
                           ),
@@ -258,7 +259,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           ...steps.map(
             (String step) => Padding(
               padding: AppSpacing.bottom4,
-              child: Text('• $step', style: const TextStyle(fontSize: 12)),
+              child: Text('• $step', style: AppTypography.caption12),
             ),
           ),
           if (legacyFile != null && legacyFile.isNotEmpty) ...<Widget>[

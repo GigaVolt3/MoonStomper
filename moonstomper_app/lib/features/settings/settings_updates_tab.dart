@@ -10,6 +10,7 @@ import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/markdown_viewer.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Updates tab: version cards, download/install controls and release notes.
 ///
@@ -76,8 +77,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       children: [
                         const Text(
                           'Application Updates & Version Control',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 16),
+                          style: AppTypography.heading16Bold,
                         ),
                         AppBadge(
                           label: statusBadgeLabel,
@@ -128,9 +128,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   'Build #${AppVersion.buildNumber} • Running',
-                                  style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.textMutedDark),
+                                  style: AppTypography.caption11Muted,
                                 ),
                               ],
                             ),
@@ -226,9 +224,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               children: [
                                 Text(
                                   'Downloading v$latestVersion...',
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600),
+                                  style: AppTypography.label13SemiBold,
                                 ),
                                 Text(
                                   '${(updateService.downloadProgress * 100).toStringAsFixed(0)}%',
@@ -287,9 +283,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                     Platform.isAndroid
                                         ? 'Tap "Install Update", then approve the Android prompt. Enable "Install unknown apps" if asked.'
                                         : 'Click "Install & Restart Now" to apply the update immediately.',
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textSecondaryDark),
+                                    style: AppTypography.caption12Secondary,
                                   ),
                                 ],
                               ),
@@ -316,8 +310,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               child: Text(
                                 updateService.errorMessage ??
                                     'Update process encountered an error.',
-                                style: const TextStyle(
-                                    fontSize: 12, color: AppColors.crimson),
+                                style: AppTypography.caption12Crimson,
                               ),
                             ),
                           ],
@@ -352,9 +345,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                   const SizedBox(height: 2),
                                   const Text(
                                     'A new update is ready on GitHub. Click "Download Update" to retrieve the installer.',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.textSecondaryDark),
+                                    style: AppTypography.caption12Secondary,
                                   ),
                                 ],
                               ),
@@ -450,8 +441,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               SizedBox(width: 8),
                               Text(
                                 'Release Notes & Version History',
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w700, fontSize: 16),
+                                style: AppTypography.heading16Bold,
                               ),
                             ],
                           ),
@@ -493,9 +483,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                     const SizedBox(width: 8),
                                     Text(
                                       '• ${manifest.history.first.date}',
-                                      style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.textMutedDark),
+                                      style: AppTypography.caption12Muted,
                                     ),
                                   ],
                                 ],
@@ -536,9 +524,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                       size: 18, color: AppColors.azure),
                                   title: Text(
                                     'v${past.version}${past.date.isNotEmpty ? ' • ${past.date}' : ''}',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13),
+                                    style: AppTypography.label13SemiBold,
                                   ),
                                   children: [
                                     Padding(

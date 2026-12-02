@@ -8,6 +8,7 @@ import '../../models/chat_message_model.dart';
 import '../../models/guild_model.dart';
 import '../../widgets/media_view.dart';
 import 'chat_logic.dart';
+import '../../core/theme/app_typography.dart';
 
 /// Message text with Discord custom-emoji rendering.
 ///
@@ -49,7 +50,7 @@ Widget buildMessageText(String text) {
               height: 20,
               fit: BoxFit.contain,
               errorBuilder: (context, error, stackTrace) =>
-                  Text(':$name:', style: const TextStyle(fontSize: 12)),
+                  Text(':$name:', style: AppTypography.caption12),
             ),
           ),
         ),
@@ -393,8 +394,7 @@ class ChatMessageTile extends StatelessWidget {
                               CrossAxisAlignment.start,
                           children: [
                             const Text('🌐 ',
-                                style: TextStyle(
-                                    fontSize: 11)),
+                                style: AppTypography.caption11),
                             Expanded(
                               child: SelectableText(
                                 translation!,
@@ -668,8 +668,7 @@ class ChatTextStage extends StatelessWidget {
                   Expanded(
                     child: Text(
                       replyingTo!.content,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textSecondaryDark),
+                      style: AppTypography.caption12Secondary,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
