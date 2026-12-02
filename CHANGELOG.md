@@ -1,5 +1,24 @@
 # MoonStomper Changelog
 
+## [1.0.25] - 2026-12-02
+
+### 🐛 Client fixes
+- **Voice call cleanup:** ICE recovery timers are now stored and cancelled when a call is left or the screen is disposed. Previously a pending recovery timer could fire after teardown and touch a disposed call session.
+- **Dev harness gating:** the development voice harness is now compiled out of release builds behind `kDebugMode`.
+- **Mobile cache correctness:** cache TTL is honoured for 304 responses, cached data is scoped per account, and a 401 only ends the session on auth paths instead of on every request.
+- **Mobile hardening:** release signing, token storage, the in-app updater and deep-link handling were tightened; Android backup/cleartext policy hardened and the app version is generated into the build.
+
+### 🧹 Code quality (no behaviour change)
+- Split the 11 largest Flutter screens and services along their existing seams (18,971 -> 9,507 lines in the mega-files), adding characterisation tests around `VoiceCallService` before decomposition.
+- Consolidated repeated `EdgeInsets`, `TextStyle` and inline hex colours into `AppSpacing`, `AppTypography` and `AppColors` tokens, with a token guard in CI. Typography metrics were preserved, verified by 42/42 byte-identical screenshots.
+
+### 🧪 Verification
+- Flutter: 195/195 tests, `responsive_audit_test` total 0, `flutter analyze` 0 errors and 0 warnings.
+- Node: 1,296 passed / 1 skipped / 0 failed; `eval:ai` 100%.
+- Server-side fixes in this cycle are already live on the primary node; this release brings the desktop and Android clients up to the same commit.
+
+---
+
 ## [1.0.24] - 2026-11-27
 
 ### 🔊 Desktop voice reliability
