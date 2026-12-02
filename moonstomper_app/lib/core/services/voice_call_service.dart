@@ -14,6 +14,7 @@ import 'discord_voice_bridge.dart';
 import 'voice_api_client.dart';
 import 'voice_protocol.dart';
 import 'voice_settings.dart';
+import 'voice_audio_meter_controller.dart';
 import 'voice_call_device_helpers.dart';
 import 'voice_session_recovery.dart';
 import 'voice_signaling.dart';
@@ -98,6 +99,7 @@ class VoiceCallService with WidgetsBindingObserver {
   final Future<void> Function(String) _selectAudioOutputFn;
   final Future<List<dynamic>> Function()? _iceServersFn;
   final VoiceSessionRecovery _recovery;
+  final VoiceAudioMeterController _meter = VoiceAudioMeterController();
   VoiceSignalingClient? _sig;
 
   final Map<String, _Peer> _peers = <String, _Peer>{};
@@ -121,13 +123,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
   MediaStream? _localStream;
   MediaStreamTrack? _localTrack;
-  StreamSubscription<dynamic>? _levelSub;
-  StreamSubscription<dynamic>? _focusSub;
-  bool _focusLost = false;
   Timer? _statsTimer;
-  Timer? _localLevelTimer;
-  bool _levelPolling = false;
-  bool _inputLevelAvailable = false;
   String? _room;
   String? _guildId;
   String? _channelId;
@@ -137,12 +133,6 @@ class VoiceCallService with WidgetsBindingObserver {
   Map<String, dynamic> _peerConfig = <String, dynamic>{};
   VoiceTree _tree = const VoiceTree();
 
-  bool _muted = false;
-  bool _deafened = false;
-  bool _pttActive = false;
-  bool _localSpeaking = false;
-  bool _speechGate = true;
-  int _quietTicks = 0;
   String _quality = 'connecting';
   List<MediaDeviceInfo> _inputs = const <MediaDeviceInfo>[];
   List<MediaDeviceInfo> _outputs = const <MediaDeviceInfo>[];
@@ -257,11 +247,11 @@ class VoiceCallService with WidgetsBindingObserver {
   }
 
   bool get isConnected => _peerId != null;
-  bool get isMuted => _muted;
-  bool get isDeafened => _deafened;
-  bool get localSpeaking => _localSpeaking;
-  bool get isFocusLost => _focusLost;
-  bool get pushToTalkActive => _pttActive;
+  bool get isMuted => _meter.isMuted;
+  bool get isDeafened => _meter.isDeafened;
+  bool get localSpeaking => _meter.localSpeaking;
+  bool get isFocusLost => _meter.isFocusLost;
+  bool get pushToTalkActive => _meter.pushToTalkActive;
   String get quality => _quality;
   String? get peerId => _peerId;
   String? get room => _room;
@@ -281,9 +271,9 @@ class VoiceCallService with WidgetsBindingObserver {
         status: _sig?.status ?? VoiceLinkStatus.idle,
         participants: List<VoiceParticipant>.unmodifiable(
             _participants.values.toList(growable: false)),
-        muted: _muted,
-        deafened: _deafened,
-        localSpeaking: _localSpeaking,
+        muted: _meter.isMuted,
+        deafened: _meter.isDeafened,
+        localSpeaking: _meter.localSpeaking,
         inputDevices: _inputs,
         outputDevices: _outputs,
         quality: _quality,
@@ -333,8 +323,7 @@ class VoiceCallService with WidgetsBindingObserver {
     _t('level: listening');
     await Future<void>.delayed(const Duration(seconds: 3));
     _t('level: waited');
-    await _levelSub?.cancel();
-    _levelSub = null;
+    await _meter.stopStreams();
   }
 
   Future<void> traceTransceiverOnly() async {
@@ -381,7 +370,7 @@ class VoiceCallService with WidgetsBindingObserver {
           'test-remote': const VoiceParticipant(
             peerId: 'test-remote', username: 'Web Peer', speaking: true),
         });
-      _localSpeaking = true;
+      _meter.setTestSpeaking(true);
       _quality = 'connected · 12ms';
       _changed();
       return;
@@ -540,9 +529,9 @@ class VoiceCallService with WidgetsBindingObserver {
       await DiscordVoiceBridge.instance.setUplinkEnabled(_peers.isEmpty);
       await DiscordVoiceBridge.instance.connect(guildId: guild, userId: user);
       DiscordVoiceBridge.instance
-          .setCallState(muted: _muted, deafened: _deafened);
+          .setCallState(muted: _meter.isMuted, deafened: _meter.isDeafened);
       DiscordVoiceBridge.instance.onOpusFrame = (Uint8List frame) {
-        if (!DiscordVoiceBridge.instance.isAnchor || _deafened) return;
+        if (!DiscordVoiceBridge.instance.isAnchor || _meter.isDeafened) return;
         final String encoded = base64Encode(frame);
         for (final _Peer peer in _peers.values.toList(growable: false)) {
           if (!peer.closed) {
@@ -1124,9 +1113,9 @@ class VoiceCallService with WidgetsBindingObserver {
         _sendCtrl(peer, <String, dynamic>{
           't': 'state',
           'peer': _peerId,
-          'muted': _muted,
-          'deafened': _deafened,
-          'speaking': _localSpeaking,
+          'muted': _meter.isMuted,
+          'deafened': _meter.isDeafened,
+          'speaking': _meter.localSpeaking,
         });
       } else if (t == 'state') {
         final VoiceParticipant? p = _participants[peerId];
@@ -1142,7 +1131,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
 
         final String frame = data['data']?.toString() ?? '';
-        if (frame.isNotEmpty && !_deafened) {
+        if (frame.isNotEmpty && !_meter.isDeafened) {
           try {
             unawaited(DiscordVoiceBridge.instance
                 .playRelayedOpus(base64Decode(frame)));
@@ -1177,9 +1166,9 @@ class VoiceCallService with WidgetsBindingObserver {
         _sendCtrl(peer, <String, dynamic>{
           't': 'state',
           'peer': _peerId,
-          'muted': _muted,
-          'deafened': _deafened,
-          'speaking': _localSpeaking,
+          'muted': _meter.isMuted,
+          'deafened': _meter.isDeafened,
+          'speaking': _meter.localSpeaking,
         });
       }
     };
@@ -1257,10 +1246,10 @@ class VoiceCallService with WidgetsBindingObserver {
       _initializedRenderers.add(origin);
     }
     if (!peer.closed && _originTracks[origin] == track && _room != null) {
-      renderer.srcObject = _deafened ? null : stream;
+      renderer.srcObject = _meter.isDeafened ? null : stream;
 
 
-      if (_deafened) {
+      if (_meter.isDeafened) {
         try {
           await Helper.setVolume(0, track);
         } catch (_) {}
@@ -1440,8 +1429,8 @@ class VoiceCallService with WidgetsBindingObserver {
 
   Future<void> _rejoin(String oldPeerId) async {
     final VoiceSessionScope? scope = _sessionScope;
-    final bool wasMuted = _muted;
-    final bool wasDeafened = _deafened;
+    final bool wasMuted = _meter.isMuted;
+    final bool wasDeafened = _meter.isDeafened;
     if (scope == null) return;
 
     await _recovery.runRejoin(
@@ -1472,7 +1461,7 @@ class VoiceCallService with WidgetsBindingObserver {
 
   Future<String> traceStatsSnapshot() async {
     final List<String> parts = <String>[
-      'micLevel=${_inputLevelAvailable ? 'stats' : 'none'}',
+      'micLevel=${_meter.inputLevelAvailable ? 'stats' : 'none'}',
     ];
     final MediaStreamTrack? local = _localTrack;
     parts.add('trackEnabled=${local?.enabled}');
@@ -1511,24 +1500,18 @@ class VoiceCallService with WidgetsBindingObserver {
   }
 
 
-  void traceFocus(String state) {
-    debugPrint('[Voice] focus: $state');
-    _focusLost = state == 'loss' || state == 'duck';
-    _applyGate();
-    _t('focus: $state lost=$_focusLost');
-    _changed();
-  }
+  void traceFocus(String state) => _meter.traceFocus(
+        state,
+        onTrace: _t,
+        onGateChanged: _applyGate,
+        onChanged: _changed,
+      );
 
-  Future<void> _startFocusMeter() async {
-    if (defaultTargetPlatform != TargetPlatform.android) return;
-    try {
-      await _focusChannel.invokeMethod<bool>('acquire');
-    } on MissingPluginException catch (_) {}
-    _focusSub?.cancel();
-    _focusSub = _focusEvents.receiveBroadcastStream().listen((dynamic e) {
-      traceFocus(e.toString());
-    }, onError: (Object _) {});
-  }
+  Future<void> _startFocusMeter() => _meter.startFocusMeter(
+        focusChannel: _focusChannel,
+        focusEvents: _focusEvents,
+        onFocusEvent: traceFocus,
+      );
 
   void _onSettingsChanged() {
     unawaited(_startLevelMeter());
@@ -1557,124 +1540,30 @@ class VoiceCallService with WidgetsBindingObserver {
     await _startLevelMeter();
   }
 
-  Future<void> _startLevelMeter() async {
-    await _levelSub?.cancel();
-    _levelSub = null;
-    _localLevelTimer?.cancel();
-    _localLevelTimer = null;
-    if (disableLevelMeterForTest) return;
-    if (!_settings.vadEnabled && !_settings.pttEnabled) return;
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      _levelSub = _levelChannel.receiveBroadcastStream().listen(
-        (dynamic event) {
-          final double level = (event as num?)?.toDouble() ?? 0;
-          _onLevel(level);
+  Future<void> _startLevelMeter() => _meter.startLevelMeter(
+        disabled: disableLevelMeterForTest,
+        settings: _settings,
+        levelChannel: _levelChannel,
+        hasLocalTrack: () => _localTrack != null,
+        hasPeers: () => _peers.isEmpty == false,
+        pollFirstPeerStats: () {
+          for (final _Peer candidate in _peers.values) {
+            if (!candidate.closed) {
+              return candidate.pc.getStats();
+            }
+          }
+          return null;
         },
-        onError: (Object e) {
-          debugPrint('[Voice] level meter unavailable: $e');
-        },
+        onSpeakingChanged: _publishSpeaking,
+        onGateChanged: _applyGate,
+        onChanged: _changed,
       );
-      return;
-    }
 
-
-
-
-
-    _localLevelTimer =
-        Timer.periodic(const Duration(milliseconds: 500), (Timer _) async {
-      if (_localTrack == null) return;
-
-
-
-
-
-
-      if (_peers.isEmpty) {
-        if (DateTime.now().difference(_lastLevelAt) >
-            const Duration(seconds: 2)) {
-          _onLevel(0);
-        }
-        return;
-      }
-      if (_levelPolling) return;
-      _levelPolling = true;
-      try {
-        _Peer? peer;
-        for (final _Peer candidate in _peers.values) {
-          if (!candidate.closed) {
-            peer = candidate;
-            break;
-          }
-        }
-        if (peer == null) return;
-        final List<StatsReport> reports = await peer.pc.getStats();
-        bool found = false;
-        for (final StatsReport r in reports) {
-          if (r.type != 'media-source' && r.type != 'outbound-rtp') continue;
-          final dynamic raw = r.values['audioLevel'];
-          if (raw is num) {
-            _inputLevelAvailable = true;
-            found = true;
-            _onLevel(raw.toDouble().clamp(0.0, 1.0).toDouble());
-            break;
-          }
-        }
-
-
-        if (!found && DateTime.now().difference(_lastLevelAt) >
-            const Duration(seconds: 2)) {
-          _onLevel(0);
-        }
-      } catch (_) {
-
-      } finally {
-        _levelPolling = false;
-      }
-    });
-  }
-
-  void _onLevel(double level) {
-    _lastLevel = level;
-    _lastLevelAt = DateTime.now();
-    final bool detected = level >= _settings.sensitivity;
-    if (detected) {
-      _quietTicks = 0;
-    } else if (level < _settings.sensitivity * 0.6) {
-      _quietTicks++;
-    }
-    bool speaking;
-    if (_settings.pttEnabled) {
-      speaking = _pttActive;
-    } else if (_settings.vadEnabled) {
-      if (detected) _speechGate = true;
-      if (_quietTicks >= 10) _speechGate = false;
-      speaking = _speechGate;
-    } else {
-      speaking = true;
-    }
-    if (speaking != _localSpeaking) {
-      _localSpeaking = speaking;
-      _publishSpeaking(speaking);
-      _changed();
-    }
-    _applyGate();
-  }
-
-  void _applyGate() {
-
-
-
-
-
-    final bool pttHeld = !_settings.pttEnabled || _pttActive;
-    final bool open = !_muted && !_deafened && !_focusLost && pttHeld;
-    final MediaStreamTrack? track = _localTrack;
-    if (track != null && track.enabled != open) track.enabled = open;
-    for (final MediaStreamTrack clone in _localClones.values) {
-      if (clone.enabled != open) clone.enabled = open;
-    }
-  }
+  void _applyGate() => _meter.applyTrackGates(
+        _localTrack,
+        _localClones.values,
+        pttEnabled: _settings.pttEnabled,
+      );
 
   void _publishSpeaking(bool speaking) {
     for (final _Peer peer in _peers.values) {
@@ -1687,29 +1576,23 @@ class VoiceCallService with WidgetsBindingObserver {
   }
 
   Future<void> setPushToTalk(bool active) async {
-    if (testMode) {
-      _pttActive = active;
-      _localSpeaking = active;
-      _changed();
-      return;
-    }
-    _pttActive = active;
-    _onLevel(_settings.vadEnabled ? _lastLevel : 1.0);
-    _changed();
+    _meter.setPushToTalk(
+      active,
+      testMode: testMode,
+      settings: _settings,
+      onSpeakingChanged: _publishSpeaking,
+      onGateChanged: _applyGate,
+      onChanged: _changed,
+    );
   }
 
-  double _lastLevel = 0;
-  DateTime _lastLevelAt = DateTime.fromMillisecondsSinceEpoch(0);
-
   Future<void> setMuted(bool muted) async {
-    _muted = muted;
+    final bool stoppedSpeaking = _meter.setMuted(muted);
     DiscordVoiceBridge.instance
-        .setCallState(muted: _muted, deafened: _deafened);
+        .setCallState(muted: _meter.isMuted, deafened: _meter.isDeafened);
     _applyGate();
 
-
-    if (muted && _localSpeaking) {
-      _localSpeaking = false;
+    if (stoppedSpeaking) {
       _publishSpeaking(false);
     }
     _broadcastState();
@@ -1717,9 +1600,9 @@ class VoiceCallService with WidgetsBindingObserver {
   }
 
   Future<void> setDeafened(bool deafened) async {
-    _deafened = deafened;
+    final bool stoppedSpeaking = _meter.setDeafened(deafened);
     DiscordVoiceBridge.instance
-        .setCallState(muted: _muted, deafened: _deafened);
+        .setCallState(muted: _meter.isMuted, deafened: _meter.isDeafened);
     for (final MapEntry<String, RTCVideoRenderer> e in _renderers.entries) {
       e.value.srcObject = deafened ? null : _originStreams[e.key];
     }
@@ -1731,8 +1614,7 @@ class VoiceCallService with WidgetsBindingObserver {
       } catch (_) {}
     }
 
-    if (deafened && _localSpeaking) {
-      _localSpeaking = false;
+    if (stoppedSpeaking) {
       _publishSpeaking(false);
     }
     _applyGate();
@@ -1745,9 +1627,9 @@ class VoiceCallService with WidgetsBindingObserver {
       _sendCtrl(peer, <String, dynamic>{
         't': 'state',
         'peer': _peerId,
-        'muted': _muted,
-        'deafened': _deafened,
-        'speaking': _localSpeaking,
+        'muted': _meter.isMuted,
+        'deafened': _meter.isDeafened,
+        'speaking': _meter.localSpeaking,
       });
     }
   }
@@ -1871,7 +1753,7 @@ class VoiceCallService with WidgetsBindingObserver {
       if (_settings.discordBridgeEnabled) unawaited(_connectBridge());
     }
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
-      _pttActive = false;
+      _meter.clearPtt();
       _applyGate();
 
       unawaited(DiscordVoiceBridge.instance.disconnect());
@@ -1899,9 +1781,9 @@ class VoiceCallService with WidgetsBindingObserver {
         peerStreams: _peerStreams.length,
         micLive: _localTrack != null || _localStream != null,
         statsTimer: _statsTimer != null,
-        levelTimer: _localLevelTimer != null,
-        levelSubscription: _levelSub != null,
-        focusSubscription: _focusSub != null,
+        levelTimer: _meter.hasLevelTimer,
+        levelSubscription: _meter.hasLevelSubscription,
+        focusSubscription: _meter.hasFocusSubscription,
         signaling: _sig != null,
         lifecycleObserver: _observingLifecycle,
       );
@@ -1926,10 +1808,7 @@ class VoiceCallService with WidgetsBindingObserver {
     if (testMode) {
       _peerId = null;
       _participants.clear();
-      _localSpeaking = false;
-      _pttActive = false;
-      _muted = false;
-      _deafened = false;
+      _meter.resetSessionFlags();
       _quality = 'idle';
       _changed();
       return;
@@ -1947,20 +1826,8 @@ class VoiceCallService with WidgetsBindingObserver {
     if (epoch != _recovery.epoch) return;
     _statsTimer?.cancel();
     _statsTimer = null;
-    _localLevelTimer?.cancel();
-    _localLevelTimer = null;
-    _levelPolling = false;
-    _inputLevelAvailable = false;
-    await _levelSub?.cancel();
-    _levelSub = null;
-    await _focusSub?.cancel();
-    _focusSub = null;
-    _focusLost = false;
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      try {
-        await _focusChannel.invokeMethod<bool>('release');
-      } on MissingPluginException catch (_) {}
-    }
+    await _meter.stopStreams(resetAvailability: true);
+    await _meter.releaseFocus(_focusChannel);
     if (defaultTargetPlatform == TargetPlatform.android) {
       try {
         await _voiceChannel.invokeMethod<bool>('stopVoice');
@@ -2013,12 +1880,7 @@ class VoiceCallService with WidgetsBindingObserver {
     _sessionScope = null;
     _guildId = null;
     _channelId = null;
-    _muted = false;
-    _deafened = false;
-    _pttActive = false;
-    _localSpeaking = false;
-    _speechGate = true;
-    _quietTicks = 0;
+    _meter.resetSessionFlags();
     _quality = 'idle';
     _participants.clear();
     _changed();
@@ -2030,12 +1892,7 @@ class VoiceCallService with WidgetsBindingObserver {
     _recovery.markDisposed();
     _statsTimer?.cancel();
     _statsTimer = null;
-    _localLevelTimer?.cancel();
-    _localLevelTimer = null;
-    await _levelSub?.cancel();
-    _levelSub = null;
-    await _focusSub?.cancel();
-    _focusSub = null;
+    await _meter.stopStreams();
     await leave();
   }
 }
