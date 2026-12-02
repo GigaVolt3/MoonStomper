@@ -21,6 +21,17 @@ body { line-height: normal; }
       --red: var(--color-tour-red);
     }
 
+    /* The roster page carries its own palette; give it a light variant so the
+       page-wide theme switch reaches it like every other surface. */
+    [data-theme="light"] {
+      --bg: var(--color-slate-50);
+      --bg-surface: var(--color-white);
+      --bg-card: var(--color-white);
+      --border: rgba(var(--rgb-black), 0.12);
+      --text: var(--color-slate-900);
+      --text-muted: var(--color-slate-600);
+    }
+
     body {
       font-family: 'Inter', sans-serif;
       background: var(--bg);
