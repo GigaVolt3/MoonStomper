@@ -1,16 +1,17 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
 import '../../core/constants/app_version.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_typography.dart';
 import '../../core/updates/update_service.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/markdown_viewer.dart';
-import '../../core/theme/app_typography.dart';
 
 class SettingsUpdatesTab extends StatelessWidget {
   const SettingsUpdatesTab({
@@ -30,9 +31,17 @@ class SettingsUpdatesTab extends StatelessWidget {
     final UpdateManifest? manifest = updateService.manifest;
     final String installedVersion = AppVersion.version;
     final String latestVersion = manifest?.latestVersion ?? AppVersion.version;
+    final bool isMandatory = manifest?.effectiveMandatory == true;
     final bool isUpdateAvailable = status == UpdateStatus.updateAvailable ||
         status == UpdateStatus.readyToInstall ||
+        status == UpdateStatus.reconstructing ||
+        status == UpdateStatus.verifying ||
+        status == UpdateStatus.installing ||
         UpdateService.compareVersions(latestVersion, installedVersion) > 0;
+
+    final int dlBytes = updateService.plannedDownloadBytes;
+    final int fullBytes = updateService.fullPackageBytes;
+    final int savedBytes = updateService.estimatedBytesSaved;
 
     String statusBadgeLabel = 'UP TO DATE';
     AppBadgeVariant statusBadgeVariant = AppBadgeVariant.jade;
@@ -43,15 +52,24 @@ class SettingsUpdatesTab extends StatelessWidget {
     } else if (status == UpdateStatus.downloading) {
       statusBadgeLabel = 'DOWNLOADING';
       statusBadgeVariant = AppBadgeVariant.gold;
+    } else if (status == UpdateStatus.reconstructing) {
+      statusBadgeLabel = 'RECONSTRUCTING';
+      statusBadgeVariant = AppBadgeVariant.cyan;
+    } else if (status == UpdateStatus.verifying) {
+      statusBadgeLabel = 'VERIFYING';
+      statusBadgeVariant = AppBadgeVariant.azure;
     } else if (status == UpdateStatus.readyToInstall) {
       statusBadgeLabel = 'READY TO INSTALL';
+      statusBadgeVariant = AppBadgeVariant.jade;
+    } else if (status == UpdateStatus.installing) {
+      statusBadgeLabel = 'INSTALLING';
       statusBadgeVariant = AppBadgeVariant.gold;
     } else if (status == UpdateStatus.failed) {
       statusBadgeLabel = 'UPDATE ERROR';
       statusBadgeVariant = AppBadgeVariant.crimson;
     } else if (isUpdateAvailable) {
-      statusBadgeLabel = 'UPDATE AVAILABLE';
-      statusBadgeVariant = AppBadgeVariant.gold;
+      statusBadgeLabel = isMandatory ? 'REQUIRED UPDATE' : 'UPDATE AVAILABLE';
+      statusBadgeVariant = isMandatory ? AppBadgeVariant.crimson : AppBadgeVariant.gold;
     }
 
     return SingleChildScrollView(
@@ -66,22 +84,35 @@ class SettingsUpdatesTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         const Text(
                           'Application Updates & Version Control',
                           style: AppTypography.heading16Bold,
                         ),
-                        AppBadge(
-                          label: statusBadgeLabel,
-                          variant: statusBadgeVariant,
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            if (updateService.deliveryMode != UpdateDeliveryMode.none)
+                              AppBadge(
+                                label: _deliveryBadgeLabel(updateService.deliveryMode),
+                                variant: updateService.deliveryMode == UpdateDeliveryMode.full
+                                    ? AppBadgeVariant.azure
+                                    : AppBadgeVariant.cyan,
+                              ),
+                            AppBadge(
+                              label: statusBadgeLabel,
+                              variant: statusBadgeVariant,
+                            ),
+                          ],
                         ),
                       ],
                     ),
                     const SizedBox(height: 16),
-
-
                     Row(
                       children: [
                         Expanded(
@@ -95,12 +126,17 @@ class SettingsUpdatesTab extends StatelessWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Row(
+                                Row(
                                   children: [
-                                    Icon(Icons.desktop_windows,
-                                        size: 16, color: AppColors.azure),
-                                    SizedBox(width: 6),
-                                    Text(
+                                    Icon(
+                                      Platform.isAndroid
+                                          ? Icons.android
+                                          : Icons.desktop_windows,
+                                      size: 16,
+                                      color: AppColors.azure,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    const Text(
                                       'Installed Version',
                                       style: TextStyle(
                                         fontSize: 12,
@@ -182,8 +218,8 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   isUpdateAvailable
-                                      ? 'Update ready to download'
-                                      : 'Up to date with GitHub Releases',
+                                      ? _sizeSummaryText(dlBytes, fullBytes, savedBytes)
+                                      : 'Up to date with MoonStomper Releases',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: isUpdateAvailable
@@ -197,18 +233,18 @@ class SettingsUpdatesTab extends StatelessWidget {
                         ),
                       ],
                     ),
-
                     const SizedBox(height: 16),
-
-
-                    if (status == UpdateStatus.downloading) ...[
+                    if (status == UpdateStatus.downloading ||
+                        status == UpdateStatus.reconstructing ||
+                        status == UpdateStatus.verifying) ...[
                       Container(
                         padding: AppSpacing.all12,
                         decoration: BoxDecoration(
                           color: AppColors.darkCardHover,
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                              color: AppColors.gold.withValues(alpha: 0.3)),
+                            color: AppColors.gold.withValues(alpha: 0.3),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -217,32 +253,70 @@ class SettingsUpdatesTab extends StatelessWidget {
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
-                                  'Downloading v$latestVersion...',
+                                  status == UpdateStatus.downloading
+                                      ? '1. Downloading v$latestVersion (${_deliveryShortLabel(updateService.deliveryMode)})'
+                                      : '1. Download Complete',
                                   style: AppTypography.label13SemiBold,
                                 ),
                                 Text(
                                   '${(updateService.downloadProgress * 100).toStringAsFixed(0)}%',
                                   style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.gold),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.gold,
+                                  ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 6),
                             LinearProgressIndicator(
                               value: updateService.downloadProgress,
                               backgroundColor: AppColors.darkBackground,
                               color: AppColors.gold,
                               minHeight: 6,
                             ),
-                            const SizedBox(height: 6),
+                            const SizedBox(height: 4),
                             Text(
-                              '${Formatters.formatBytes(updateService.downloadedBytes)} / ${Formatters.formatBytes(updateService.totalBytes)}',
+                              '${Formatters.formatBytes(updateService.downloadedBytes)} / '
+                              '${Formatters.formatBytes(updateService.totalBytes > 0 ? updateService.totalBytes : dlBytes)}',
                               style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.textSecondaryDark),
+                                fontSize: 11,
+                                color: AppColors.textSecondaryDark,
+                              ),
                             ),
+                            if (status == UpdateStatus.reconstructing ||
+                                status == UpdateStatus.verifying ||
+                                updateService.reconstructionProgress > 0) ...[
+                              const SizedBox(height: 12),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    status == UpdateStatus.verifying
+                                        ? '2. Verifying SHA-256 & Signatures...'
+                                        : '2. Reconstructing Target Package...',
+                                    style: AppTypography.label13SemiBold,
+                                  ),
+                                  Text(
+                                    '${(updateService.reconstructionProgress * 100).toStringAsFixed(0)}%',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.cyan,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              LinearProgressIndicator(
+                                value: status == UpdateStatus.verifying
+                                    ? null
+                                    : updateService.reconstructionProgress,
+                                backgroundColor: AppColors.darkBackground,
+                                color: AppColors.cyan,
+                                minHeight: 6,
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -254,29 +328,34 @@ class SettingsUpdatesTab extends StatelessWidget {
                           color: AppColors.jade.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                              color: AppColors.jade.withValues(alpha: 0.4)),
+                            color: AppColors.jade.withValues(alpha: 0.4),
+                          ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle,
-                                color: AppColors.jade, size: 24),
+                            const Icon(Icons.check_circle, color: AppColors.jade, size: 24),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'Update v$latestVersion is Ready to Install',
+                                    'Update v$latestVersion Verified & Ready',
                                     style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.jade),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.jade,
+                                    ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    Platform.isAndroid
-                                        ? 'Tap "Install Update", then approve the Android prompt. Enable "Install unknown apps" if asked.'
-                                        : 'Click "Install & Restart Now" to apply the update immediately.',
+                                    updateService.needsInstallPermission
+                                        ? 'Grant "Install unknown apps" permission for MoonStomper, then tap Install Update.'
+                                        : (Platform.isAndroid
+                                            ? 'Tap "Install Update" and confirm the system installer prompt.'
+                                            : (updateService.installOnRestart
+                                                ? 'Tap "Stage Update" to apply cleanly without restarting immediately.'
+                                                : 'Click "Install & Restart Now" to apply the update cleanly.')),
                                     style: AppTypography.caption12Secondary,
                                   ),
                                 ],
@@ -293,7 +372,8 @@ class SettingsUpdatesTab extends StatelessWidget {
                           color: AppColors.crimson.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                              color: AppColors.crimson.withValues(alpha: 0.4)),
+                            color: AppColors.crimson.withValues(alpha: 0.4),
+                          ),
                         ),
                         child: Row(
                           children: [
@@ -315,30 +395,43 @@ class SettingsUpdatesTab extends StatelessWidget {
                       Container(
                         padding: AppSpacing.all14,
                         decoration: BoxDecoration(
-                          color: AppColors.gold.withValues(alpha: 0.08),
+                          color: (isMandatory ? AppColors.crimson : AppColors.gold)
+                              .withValues(alpha: 0.08),
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(
-                              color: AppColors.gold.withValues(alpha: 0.3)),
+                            color: (isMandatory ? AppColors.crimson : AppColors.gold)
+                                .withValues(alpha: 0.35),
+                          ),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.info_outline,
-                                color: AppColors.gold, size: 22),
+                            Icon(
+                              isMandatory ? Icons.warning_amber_rounded : Icons.info_outline,
+                              color: isMandatory ? AppColors.crimson : AppColors.gold,
+                              size: 22,
+                            ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'New Version v$latestVersion is Available!',
-                                    style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                        color: AppColors.gold),
+                                    isMandatory
+                                        ? 'Mandatory Update v$latestVersion Required'
+                                        : 'New Version v$latestVersion is Available!',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: isMandatory
+                                          ? AppColors.crimson
+                                          : AppColors.gold,
+                                    ),
                                   ),
                                   const SizedBox(height: 2),
-                                  const Text(
-                                    'A new update is ready on GitHub. Click "Download Update" to retrieve the installer.',
+                                  Text(
+                                    savedBytes > 0
+                                        ? 'Differential update ready (${Formatters.formatBytes(dlBytes)} instead of ${Formatters.formatBytes(fullBytes)}).'
+                                        : 'Click "Download Update" to retrieve the verified package (${Formatters.formatBytes(dlBytes)}).',
                                     style: AppTypography.caption12Secondary,
                                   ),
                                 ],
@@ -349,8 +442,33 @@ class SettingsUpdatesTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
                     ],
-
-
+                    if (updateService.installDeferredForCriticalOp ||
+                        (status == UpdateStatus.readyToInstall &&
+                            updateService.isCriticalOperationActive)) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: AppSpacing.all12,
+                        decoration: BoxDecoration(
+                          color: AppColors.azure.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: AppColors.azure.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.headset_mic, color: AppColors.azure, size: 18),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Voice call active — automatic restart is paused so your call is not interrupted.',
+                                style: AppTypography.caption12Secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     Wrap(
                       spacing: 12,
                       runSpacing: 8,
@@ -364,44 +482,63 @@ class SettingsUpdatesTab extends StatelessWidget {
                               ? AppButtonVariant.secondary
                               : AppButtonVariant.primary,
                           isLoading: status == UpdateStatus.checking,
-                          onPressed: () =>
-                              updateService.checkForUpdates(isManual: true),
+                          onPressed: updateService.canCancel
+                              ? null
+                              : () => updateService.checkForUpdates(isManual: true),
                         ),
-                        if (status == UpdateStatus.readyToInstall) ...[
+                        if (updateService.canCancel) ...[
+                          AppButton(
+                            label: 'Cancel',
+                            icon: Icons.close,
+                            variant: AppButtonVariant.danger,
+                            onPressed: updateService.cancelUpdate,
+                          ),
+                        ] else if (status == UpdateStatus.readyToInstall) ...[
+                          if (updateService.needsInstallPermission)
+                            AppButton(
+                              label: 'Allow Unknown Apps',
+                              icon: Icons.admin_panel_settings,
+                              variant: AppButtonVariant.secondary,
+                              onPressed: updateService.openInstallPermissionSettings,
+                            ),
                           AppButton(
                             label: Platform.isAndroid
                                 ? 'Install Update'
-                                : 'Install & Restart Now',
+                                : (updateService.installOnRestart
+                                    ? 'Stage Update'
+                                    : 'Install & Restart Now'),
                             icon: Icons.system_update_alt,
                             variant: AppButtonVariant.primary,
-                            onPressed: () => updateService.installUpdate(),
+                            onPressed: () => updateService.installUpdate(
+                              forceDuringCriticalOperation: false,
+                            ),
                           ),
                           if (!Platform.isAndroid)
                             AppButton(
                               label: 'Open Folder',
                               icon: Icons.folder_open,
                               variant: AppButtonVariant.secondary,
-                              onPressed: () =>
-                                  updateService.openInstallerLocation(),
+                              onPressed: updateService.openInstallerLocation,
                             ),
-                        ] else if (isUpdateAvailable &&
-                            status != UpdateStatus.downloading) ...[
+                        ] else if (isUpdateAvailable) ...[
                           AppButton(
-                            label: 'Download Update (v$latestVersion)',
+                            label: dlBytes > 0
+                                ? 'Download Update (${Formatters.formatBytes(dlBytes)})'
+                                : 'Download Update (v$latestVersion)',
                             icon: Icons.download,
                             variant: AppButtonVariant.primary,
-                            onPressed: () => updateService.downloadUpdate(),
+                            onPressed: updateService.downloadUpdate,
                           ),
                         ],
                       ],
                     ),
-
                     const SizedBox(height: 16),
                     const Divider(),
                     SwitchListTile(
                       title: const Text('Automatically Check for Updates'),
                       subtitle: const Text(
-                          'Runs silent background checks on startup without delaying launch.'),
+                        'Runs lightweight background checks on startup without delaying launch.',
+                      ),
                       value: updateService.autoCheck,
                       activeThumbColor: AppColors.gold,
                       onChanged: onAutoCheckChanged,
@@ -409,11 +546,22 @@ class SettingsUpdatesTab extends StatelessWidget {
                     SwitchListTile(
                       title: const Text('Automatically Download Updates'),
                       subtitle: const Text(
-                          'Pre-downloads compatible installers when available.'),
+                        'Pre-downloads compatible delta patches or packages in the background.',
+                      ),
                       value: updateService.autoDownload,
                       activeThumbColor: AppColors.gold,
                       onChanged: onAutoDownloadChanged,
                     ),
+                    if (Platform.isWindows)
+                      SwitchListTile(
+                        title: const Text('Apply Update Without Immediate Restart'),
+                        subtitle: const Text(
+                          'Stages the update silently via Velopack without immediately relaunching.',
+                        ),
+                        value: updateService.installOnRestart,
+                        activeThumbColor: AppColors.gold,
+                        onChanged: (bool v) => updateService.installOnRestart = v,
+                      ),
                   ],
                 ),
               ),
@@ -430,8 +578,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              Icon(Icons.history_edu,
-                                  size: 18, color: AppColors.gold),
+                              Icon(Icons.history_edu, size: 18, color: AppColors.gold),
                               SizedBox(width: 8),
                               Text(
                                 'Release Notes & Version History',
@@ -439,41 +586,36 @@ class SettingsUpdatesTab extends StatelessWidget {
                               ),
                             ],
                           ),
-                          AppBadge(
-                              label: 'CHANGELOG',
-                              variant: AppBadgeVariant.gold),
+                          AppBadge(label: 'CHANGELOG', variant: AppBadgeVariant.gold),
                         ],
                       ),
                       const SizedBox(height: 14),
-
-
                       if (manifest.history.isNotEmpty) ...[
-
                         Container(
                           padding: AppSpacing.all14,
                           decoration: BoxDecoration(
                             color: AppColors.gold.withValues(alpha: 0.05),
                             borderRadius: BorderRadius.circular(8),
                             border: Border.all(
-                                color: AppColors.gold.withValues(alpha: 0.3)),
+                              color: AppColors.gold.withValues(alpha: 0.3),
+                            ),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
                                 children: [
-                                  const Icon(Icons.stars,
-                                      color: AppColors.gold, size: 18),
+                                  const Icon(Icons.stars, color: AppColors.gold, size: 18),
                                   const SizedBox(width: 8),
                                   Text(
                                     'v${manifest.history.first.version} (Latest)',
                                     style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 15,
-                                        color: AppColors.gold),
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15,
+                                      color: AppColors.gold,
+                                    ),
                                   ),
-                                  if (manifest
-                                      .history.first.date.isNotEmpty) ...[
+                                  if (manifest.history.first.date.isNotEmpty) ...[
                                     const SizedBox(width: 8),
                                     Text(
                                       '• ${manifest.history.first.date}',
@@ -483,25 +625,22 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 12),
-                              MarkdownViewer(
-                                  markdown: manifest.history.first.notes),
+                              MarkdownViewer(markdown: manifest.history.first.notes),
                             ],
                           ),
                         ),
-
-
                         if (manifest.history.length > 1) ...[
                           const SizedBox(height: 16),
                           const Text(
                             'Previous Releases',
                             style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13,
-                                color: AppColors.textSecondaryDark),
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              color: AppColors.textSecondaryDark,
+                            ),
                           ),
                           const SizedBox(height: 8),
-                          for (final ReleaseNoteEntry past
-                              in manifest.history.skip(1)) ...[
+                          for (final ReleaseNoteEntry past in manifest.history.skip(1))
                             Container(
                               margin: AppSpacing.bottom8,
                               decoration: BoxDecoration(
@@ -514,27 +653,26 @@ class SettingsUpdatesTab extends StatelessWidget {
                                     .copyWith(dividerColor: Colors.transparent),
                                 child: ExpansionTile(
                                   initiallyExpanded: false,
-                                  leading: const Icon(Icons.bookmark_outline,
-                                      size: 18, color: AppColors.azure),
+                                  leading: const Icon(
+                                    Icons.bookmark_outline,
+                                    size: 18,
+                                    color: AppColors.azure,
+                                  ),
                                   title: Text(
                                     'v${past.version}${past.date.isNotEmpty ? ' • ${past.date}' : ''}',
                                     style: AppTypography.label13SemiBold,
                                   ),
                                   children: [
                                     Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          16, 0, 16, 16),
-                                      child:
-                                          MarkdownViewer(markdown: past.notes),
+                                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                                      child: MarkdownViewer(markdown: past.notes),
                                     ),
                                   ],
                                 ),
                               ),
                             ),
-                          ],
                         ],
                       ] else ...[
-
                         MarkdownViewer(markdown: manifest.releaseNotes),
                       ],
                     ],
@@ -546,5 +684,43 @@ class SettingsUpdatesTab extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  static String _deliveryBadgeLabel(UpdateDeliveryMode mode) {
+    switch (mode) {
+      case UpdateDeliveryMode.differential:
+        return 'DELTA PATCH';
+      case UpdateDeliveryMode.differentialChain:
+        return 'DELTA CHAIN';
+      case UpdateDeliveryMode.migration:
+        return 'MIGRATION';
+      case UpdateDeliveryMode.full:
+        return 'FULL PACKAGE';
+      case UpdateDeliveryMode.none:
+        return '';
+    }
+  }
+
+  static String _deliveryShortLabel(UpdateDeliveryMode mode) {
+    switch (mode) {
+      case UpdateDeliveryMode.differential:
+        return 'Delta';
+      case UpdateDeliveryMode.differentialChain:
+        return 'Delta Chain';
+      case UpdateDeliveryMode.migration:
+        return 'Migration Setup';
+      case UpdateDeliveryMode.full:
+      case UpdateDeliveryMode.none:
+        return 'Full Package';
+    }
+  }
+
+  static String _sizeSummaryText(int dlBytes, int fullBytes, int savedBytes) {
+    if (dlBytes <= 0) return 'Update ready to download';
+    if (savedBytes > 0 && fullBytes > 0) {
+      final int pct = ((savedBytes * 100) / fullBytes).round();
+      return '${Formatters.formatBytes(dlBytes)} patch (saves $pct% vs ${Formatters.formatBytes(fullBytes)})';
+    }
+    return '${Formatters.formatBytes(dlBytes)} download';
   }
 }

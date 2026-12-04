@@ -1,20 +1,15 @@
 #!/usr/bin/env node
 
-
-
-
-
-
-
-
-
-
-
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  DEFAULT_MAX_PATCH_RATIO,
+  normalizeAndPruneVelopackFeed,
+  sha256File,
+} from './release-manifest.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -25,82 +20,249 @@ function fail(message) {
   process.exit(1);
 }
 
-
-let appVer = '1.0.1';
-try {
-  const versionJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'beta/version.json'), 'utf8'));
-  appVer = versionJson.pc || appVer;
-} catch {}
-
-if (process.argv[2] && !process.argv[2].startsWith('--')) {
-  appVer = process.argv[2];
-}
-if (!/^\d+\.\d+\.\d+$/.test(appVer)) {
-  fail(`version "${appVer}" is not X.Y.Z; refusing to stamp an unversioned installer`);
-}
-
-console.log(`========================================================`);
-console.log(`  MoonStomper Client - Full Build & Package (v${appVer})`);
-console.log(`========================================================\n`);
-
-try {
-  console.log(`[1/3] Compiling Flutter Windows Release...`);
-  execSync('flutter build windows --release', {
-    cwd: path.join(ROOT, 'moonstomper_app'),
-    stdio: 'inherit',
-  });
-
-  console.log(`\n[2/3] Locating NSIS Compiler...`);
-  let makensis = 'makensis';
+function findVpkBinary() {
   const candidates = [
+    'vpk',
+    path.join(process.env.USERPROFILE || '', '.dotnet', 'tools', 'vpk.exe'),
+    path.join(process.env.HOME || '', '.dotnet', 'tools', 'vpk'),
+  ].filter(Boolean);
+
+  for (const bin of candidates) {
+    try {
+      execFileSync(bin, ['--version'], { stdio: 'pipe' });
+      return bin;
+    } catch {}
+  }
+  return null;
+}
+
+function findMakensis() {
+  const candidates = [
+    'makensis',
     'C:\\Program Files (x86)\\NSIS\\makensis.exe',
     'C:\\Program Files\\NSIS\\makensis.exe',
   ];
-  try {
-    execSync('where makensis', { stdio: 'pipe' });
-  } catch {
-    const found = candidates.find((c) => fs.existsSync(c));
-    if (!found) {
-      fail('NSIS (makensis.exe) not found. Install it: winget install -e --id NSIS.NSIS');
+  for (const bin of candidates) {
+    try {
+      if (bin === 'makensis') {
+        execSync('where makensis', { stdio: 'pipe' });
+        return 'makensis';
+      }
+      if (fs.existsSync(bin)) return `"${bin}"`;
+    } catch {}
+  }
+  return null;
+}
+
+async function fetchPreviousVelopackNupkgs({ repo, currentVersion, velopackDir, historyWindow = 5 }) {
+  fs.mkdirSync(velopackDir, { recursive: true });
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_MEDIA_TOKEN || '';
+  const headers = {
+    'User-Agent': 'MoonStomper-Release-Automation',
+    Accept: 'application/vnd.github.v3+json',
+  };
+  if (token) headers.Authorization = `token ${token}`;
+
+  const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, { headers });
+  if (!res.ok) {
+    console.warn(`[Build] Could not query previous releases from ${repo} (HTTP ${res.status}); building full Velopack package without deltas.`);
+    return;
+  }
+
+  const releases = await res.json();
+  let fetched = 0;
+
+  for (const rel of releases) {
+    if (!rel || rel.draft || rel.prerelease) continue;
+    const tagMatch = String(rel.tag_name || '').match(/^(?:(pc|mobile)-)?v?(\d+\.\d+\.\d+)$/i);
+    if (!tagMatch) continue;
+    if (tagMatch[1] && tagMatch[1].toLowerCase() !== 'pc') continue;
+    const ver = tagMatch[2];
+    if (ver === currentVersion) continue;
+
+    const fullNupkg = (rel.assets || []).find(
+      (a) => a && typeof a.name === 'string' && a.name.toLowerCase() === `moonstomper-${ver}-full.nupkg`,
+    );
+    if (!fullNupkg) continue;
+
+    const dest = path.join(velopackDir, fullNupkg.name);
+    if (!fs.existsSync(dest)) {
+      console.log(`[Build] Downloading previous Velopack base ${fullNupkg.name}...`);
+      const dlHeaders = { 'User-Agent': 'MoonStomper-Release-Automation', Accept: 'application/octet-stream' };
+      if (token) dlHeaders.Authorization = `token ${token}`;
+      const dlRes = await fetch(fullNupkg.url, { headers: dlHeaders, redirect: 'follow' });
+      if (!dlRes.ok) {
+        console.warn(`[Build] Failed to download ${fullNupkg.name}: HTTP ${dlRes.status}`);
+        continue;
+      }
+      fs.writeFileSync(dest, Buffer.from(await dlRes.arrayBuffer()));
     }
-    makensis = `"${found}"`;
+
+    const feedAsset = (rel.assets || []).find((a) => a && a.name === 'releases.win.json');
+    if (feedAsset && fetched === 0) {
+      const dlHeaders = { 'User-Agent': 'MoonStomper-Release-Automation', Accept: 'application/octet-stream' };
+      if (token) dlHeaders.Authorization = `token ${token}`;
+      const feedRes = await fetch(feedAsset.url, { headers: dlHeaders, redirect: 'follow' });
+      if (feedRes.ok) {
+        fs.writeFileSync(path.join(velopackDir, 'releases.win.json'), Buffer.from(await feedRes.arrayBuffer()));
+      }
+    }
+
+    fetched++;
+    if (fetched >= historyWindow) break;
+  }
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const fetchPrev = argv.includes('--fetch-previous') || process.env.CI === 'true';
+  const requireVelopack = argv.includes('--velopack') || process.env.REQUIRE_VELOPACK === '1';
+  const skipFlutterBuild = argv.includes('--skip-flutter-build');
+  const positionalVer = argv.find((a) => !a.startsWith('--'));
+
+  let appVer = '1.0.1';
+  try {
+    const versionJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'beta/version.json'), 'utf8'));
+    appVer = versionJson.pc || appVer;
+  } catch {}
+  if (positionalVer) appVer = positionalVer;
+
+  if (!/^\d+\.\d+\.\d+$/.test(appVer)) {
+    fail(`version "${appVer}" is not X.Y.Z; refusing to stamp an unversioned installer`);
   }
 
-  console.log(`\n[3/3] Generating MoonStomper-Setup.exe Installer (v${appVer})...`);
-  const distDir = path.join(ROOT, 'moonstomper_app/dist');
-  fs.mkdirSync(distDir, { recursive: true });
+  console.log('========================================================');
+  console.log(`  MoonStomper Client - Full Build & Package (v${appVer})`);
+  console.log('========================================================\n');
 
-  execSync(`${makensis} /DAPPVER=${appVer} installer.nsi`, {
-    cwd: path.join(ROOT, 'moonstomper_app'),
-    stdio: 'inherit',
-  });
-
-  const builtInstaller = path.join(distDir, 'MoonStomper-Setup.exe');
-  if (!fs.existsSync(builtInstaller)) {
-    fail(`NSIS reported success but ${path.relative(ROOT, builtInstaller)} does not exist`);
+  if (!skipFlutterBuild) {
+    console.log('[1/4] Compiling Flutter Windows Release...');
+    execSync('flutter build windows --release', {
+      cwd: path.join(ROOT, 'moonstomper_app'),
+      stdio: 'inherit',
+    });
+  } else {
+    console.log('[1/4] Reusing existing Flutter Windows Release build (--skip-flutter-build)...');
   }
-  const builtSize = fs.statSync(builtInstaller).size;
-  if (builtSize <= 0) {
-    fail(`${path.relative(ROOT, builtInstaller)} is empty`);
+
+  const releaseDir = path.join(ROOT, 'moonstomper_app/build/windows/x64/runner/Release');
+  if (!fs.existsSync(path.join(releaseDir, 'moonstomper_app.exe'))) {
+    fail(`Missing compiled executable in ${path.relative(ROOT, releaseDir)}`);
   }
 
   const betaPcDir = path.join(ROOT, 'beta/pc');
+  const velopackDir = path.join(betaPcDir, 'velopack');
   fs.mkdirSync(betaPcDir, { recursive: true });
-  const publishedInstaller = path.join(betaPcDir, 'MoonStomper-Setup.exe');
-  fs.copyFileSync(builtInstaller, publishedInstaller);
 
+  console.log('\n[2/4] Packaging Windows Velopack Distribution...');
+  const vpkBin = findVpkBinary();
+  let velopackInfo = null;
 
-
-  if (!fs.existsSync(publishedInstaller)) {
-    fail(`copy reported success but ${path.relative(ROOT, publishedInstaller)} does not exist`);
+  if (!vpkBin && requireVelopack) {
+    fail('Velopack CLI (vpk) is required but not installed. Run: dotnet tool install -g vpk');
   }
-  const publishedSize = fs.statSync(publishedInstaller).size;
-  if (publishedSize !== builtSize) {
-    fail(
-      `${path.relative(ROOT, publishedInstaller)} is ${publishedSize} bytes, expected ${builtSize} (copy truncated?)`,
+
+  if (vpkBin) {
+    fs.mkdirSync(velopackDir, { recursive: true });
+    if (fetchPrev) {
+      await fetchPreviousVelopackNupkgs({
+        repo: 'GigaVolt3/MoonStomper',
+        currentVersion: appVer,
+        velopackDir,
+      });
+    }
+
+    const iconPath = path.join(ROOT, 'moonstomper_app/windows/runner/resources/app_icon.ico');
+    execFileSync(
+      vpkBin,
+      [
+        'pack',
+        '--packId', 'MoonStomper',
+        '--packVersion', appVer,
+        '--packDir', releaseDir,
+        '--mainExe', 'moonstomper_app.exe',
+        '--packTitle', 'MoonStomper',
+        '--packAuthors', 'MoonStomper',
+        '--icon', iconPath,
+        '--outputDir', velopackDir,
+        '--channel', 'win',
+        '--delta', 'BestSpeed',
+      ],
+      { stdio: 'inherit' },
     );
+
+    const feedPath = path.join(velopackDir, 'releases.win.json');
+    if (!fs.existsSync(feedPath)) {
+      fail('vpk pack completed but releases.win.json was not generated');
+    }
+    const rawFeed = JSON.parse(fs.readFileSync(feedPath, 'utf8'));
+    const { feed: normalizedFeed, prunedDeltas } = normalizeAndPruneVelopackFeed(
+      rawFeed,
+      velopackDir,
+      DEFAULT_MAX_PATCH_RATIO,
+    );
+    normalizedFeed.latestVersion = appVer;
+    fs.writeFileSync(feedPath, `${JSON.stringify(normalizedFeed, null, 2)}\n`, 'utf8');
+
+    if (prunedDeltas.length > 0) {
+      console.log(`[Build] Pruned oversized Velopack delta(s): ${prunedDeltas.join(', ')}`);
+    }
+
+    const fullNupkg = path.join(velopackDir, `MoonStomper-${appVer}-full.nupkg`);
+    const deltaNupkg = path.join(velopackDir, `MoonStomper-${appVer}-delta.nupkg`);
+    const veloSetup = path.join(velopackDir, 'MoonStomper-win-Setup.exe');
+    const veloPortable = path.join(velopackDir, 'MoonStomper-win-Portable.zip');
+
+    if (!fs.existsSync(fullNupkg) || fs.statSync(fullNupkg).size <= 0) {
+      fail(`Missing or empty Velopack full package: ${fullNupkg}`);
+    }
+    if (!fs.existsSync(veloSetup) || fs.statSync(veloSetup).size <= 0) {
+      fail(`Missing or empty Velopack Setup.exe: ${veloSetup}`);
+    }
+
+    velopackInfo = {
+      feedFile: 'releases.win.json',
+      fullNupkg: path.basename(fullNupkg),
+      fullSha256: sha256File(fullNupkg),
+      fullBytes: fs.statSync(fullNupkg).size,
+      deltaNupkg: fs.existsSync(deltaNupkg) ? path.basename(deltaNupkg) : null,
+      deltaSha256: fs.existsSync(deltaNupkg) ? sha256File(deltaNupkg) : null,
+      deltaBytes: fs.existsSync(deltaNupkg) ? fs.statSync(deltaNupkg).size : null,
+      setupExe: path.basename(veloSetup),
+      setupSha256: sha256File(veloSetup),
+      setupBytes: fs.statSync(veloSetup).size,
+      portableZip: fs.existsSync(veloPortable) ? path.basename(veloPortable) : null,
+      portableSha256: fs.existsSync(veloPortable) ? sha256File(veloPortable) : null,
+      portableBytes: fs.existsSync(veloPortable) ? fs.statSync(veloPortable).size : null,
+    };
+  } else {
+    console.log('[Build] Velopack CLI (vpk) not found; skipping Velopack NUPKG generation.');
   }
 
+  console.log('\n[3/4] Generating Legacy NSIS / Setup Installer...');
+  const makensis = findMakensis();
+  const distDir = path.join(ROOT, 'moonstomper_app/dist');
+  fs.mkdirSync(distDir, { recursive: true });
+  const publishedInstaller = path.join(betaPcDir, 'MoonStomper-Setup.exe');
+
+  if (makensis) {
+    execSync(`${makensis} /DAPPVER=${appVer} installer.nsi`, {
+      cwd: path.join(ROOT, 'moonstomper_app'),
+      stdio: 'inherit',
+    });
+    const builtInstaller = path.join(distDir, 'MoonStomper-Setup.exe');
+    if (!fs.existsSync(builtInstaller) || fs.statSync(builtInstaller).size <= 0) {
+      fail(`NSIS reported success but ${path.relative(ROOT, builtInstaller)} is missing or empty`);
+    }
+    fs.copyFileSync(builtInstaller, publishedInstaller);
+  } else if (velopackInfo) {
+    fs.copyFileSync(path.join(velopackDir, velopackInfo.setupExe), publishedInstaller);
+  } else {
+    fail('Neither Velopack (vpk) nor NSIS (makensis.exe) is installed.');
+  }
+
+  console.log('\n[4/4] Writing build-manifest.json...');
+  const publishedSize = fs.statSync(publishedInstaller).size;
   const sha256 = crypto.createHash('sha256').update(fs.readFileSync(publishedInstaller)).digest('hex');
 
   let gitSha = null;
@@ -116,6 +278,7 @@ try {
     bytes: publishedSize,
     sha256,
     file: path.basename(publishedInstaller),
+    velopack: velopackInfo,
     builtAt: new Date().toISOString(),
     gitSha,
     gitDirty,
@@ -126,13 +289,23 @@ try {
     'utf8',
   );
 
-  console.log(`\n========================================================`);
+  console.log('\n========================================================');
   console.log(`  BUILD SUCCESSFUL! (v${appVer})`);
-  console.log(`  Installer: ${path.relative(ROOT, builtInstaller)} (${publishedSize} bytes)`);
-  console.log(`  Published: ${path.relative(ROOT, publishedInstaller)}`);
+  console.log(`  Setup:     ${path.relative(ROOT, publishedInstaller)} (${publishedSize} bytes)`);
+  if (velopackInfo) {
+    console.log(`  Velopack:  ${velopackInfo.fullNupkg} (${velopackInfo.fullBytes} bytes)`);
+    if (velopackInfo.deltaNupkg) {
+      console.log(`  Delta:     ${velopackInfo.deltaNupkg} (${velopackInfo.deltaBytes} bytes)`);
+    }
+    if (velopackInfo.portableZip) {
+      console.log(`  Portable:  ${velopackInfo.portableZip} (${velopackInfo.portableBytes} bytes)`);
+    }
+  }
   console.log(`  Manifest:  beta/pc/build-manifest.json`);
   console.log(`  SHA256:    ${sha256}`);
-  console.log(`========================================================`);
-} catch (err) {
-  fail(err && err.message ? err.message : String(err));
+  console.log('========================================================');
 }
+
+main().catch((err) => {
+  fail(err && err.message ? err.message : String(err));
+});

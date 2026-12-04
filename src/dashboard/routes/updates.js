@@ -83,11 +83,12 @@ export function registerUpdateRoutes(app) {
 
       const releases = await getJson({
         hostname: 'api.github.com',
-        path: '/repos/GigaVolt3/MoonStomper/releases?per_page=10',
+        path: '/repos/GigaVolt3/MoonStomper/releases?per_page=20',
         headers
       });
 
       const picked = pickReleaseForPlatform(releases, releasePlatform);
+      const workerBase = process.env.MEDIA_WORKER_BASE_URL || 'https://moonstepdownload.voltz-01.workers.dev';
 
       if (picked) {
         releaseInfo.latestVersion = picked.version;
@@ -100,11 +101,39 @@ export function registerUpdateRoutes(app) {
         if (sha) {
           releaseInfo.sha256 = sha;
         }
+
+        const policyMeta = parseReleasePolicy(releaseInfo.releaseNotes);
+        releaseInfo.minSupportedVersion = policyMeta.minSupportedVersion;
+        releaseInfo.isMandatory = policyMeta.isMandatory;
+
+        const hasManifestAsset = (picked.release.assets || []).some((a) =>
+          a && (a.name === 'update-manifest.android.json' || a.name === 'releases.win.json'));
+        let workerManifest = null;
+        if (hasManifestAsset) {
+          const manifestEndpoint = releasePlatform === 'mobile'
+            ? `${workerBase}/android/manifest.json`
+            : `${workerBase}/windows/releases.win.json`;
+          workerManifest = await getJson(manifestEndpoint);
+        }
+
+        releaseInfo.differential = buildDifferentialSummary({
+          releasePlatform,
+          workerBase,
+          picked,
+          releases,
+          workerManifest,
+        });
+        if (workerManifest && typeof workerManifest.isMandatory === 'boolean') {
+          releaseInfo.isMandatory = releaseInfo.isMandatory || workerManifest.isMandatory;
+        }
+        if (workerManifest && workerManifest.minSupportedVersion) {
+          releaseInfo.minSupportedVersion = workerManifest.minSupportedVersion;
+        }
       } else {
 
         try {
           const workerData = await getJson(
-            `https://moonstepdownload.voltz-01.workers.dev/version?platform=${releasePlatform}`,
+            `${workerBase}/version?platform=${releasePlatform}`,
           );
 
           const workerTag = parseReleaseTag(workerData && (workerData.tag || workerData.version));
@@ -171,7 +200,7 @@ export function registerUpdateRoutes(app) {
         currentVersion: installedVersion,
         installedVersion,
         latestVersion: release.latestVersion,
-        minSupportedVersion: '0.1.0',
+        minSupportedVersion: release.minSupportedVersion || '0.1.0',
         platform,
         arch,
         releaseNotes: release.releaseNotes,
@@ -179,9 +208,10 @@ export function registerUpdateRoutes(app) {
         downloadUrl: resolveDownloadUrl(platform),
         fileSize: release.fileSize,
         sha256: release.sha256 || null,
-        isMandatory: false,
+        isMandatory: Boolean(release.isMandatory),
         updateAvailable: isNewer,
         history,
+        differential: release.differential || null,
         checkedAt: now
       });
     } catch (err) {
@@ -206,6 +236,129 @@ export function registerUpdateRoutes(app) {
 
   app.get('/api/updates/manifest', handleUpdateCheck);
   app.get('/api/version/check', handleUpdateCheck);
+}
+
+function parseReleasePolicy(body) {
+  const text = String(body || '');
+  const isMandatory = /\[MANDATORY\]|isMandatory:\s*true/i.test(text);
+  const minMatch = text.match(/Min-Supported-Version:\s*v?(\d+\.\d+\.\d+)/i);
+  return {
+    isMandatory,
+    minSupportedVersion: minMatch ? minMatch[1] : '0.1.0',
+  };
+}
+
+function buildDifferentialSummary({ releasePlatform, workerBase, picked, releases, workerManifest }) {
+  if (releasePlatform === 'mobile') {
+    if (workerManifest && workerManifest.full) {
+      return {
+        engine: 'bsdiff4',
+        manifestUrl: `${workerBase}/android/manifest.json`,
+        packageId: workerManifest.packageId || 'com.moonstomper.chat',
+        signingCertSha256: workerManifest.signingCertSha256 || null,
+        targetVersionCode: workerManifest.versionCode || null,
+        full: workerManifest.full,
+        patches: Array.isArray(workerManifest.patches) ? workerManifest.patches : [],
+      };
+    }
+
+    const patches = [];
+    const seen = new Set();
+    const fullSha = shaForAsset(picked.release.body, picked.asset.name);
+    for (const rel of Array.isArray(releases) ? releases : []) {
+      if (!rel || rel.draft || rel.prerelease) continue;
+      for (const a of rel.assets || []) {
+        if (!a || typeof a.name !== 'string') continue;
+        const m = a.name.match(/^MoonStomper-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-to-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.bsdiff$/);
+        if (!m) continue;
+        const key = `${m[1]}->${m[2]}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        patches.push({
+          fromVersion: m[1],
+          toVersion: m[2],
+          algorithm: 'bsdiff4',
+          fileName: a.name,
+          url: `${workerBase}/android/patches/${encodeURIComponent(a.name)}`,
+          size: a.size || 0,
+          sha256: shaForAsset(rel.body, a.name),
+          targetSha256: m[2] === picked.version ? fullSha : null,
+        });
+      }
+    }
+
+    return {
+      engine: 'bsdiff4',
+      manifestUrl: `${workerBase}/android/manifest.json`,
+      packageId: 'com.moonstomper.chat',
+      full: {
+        version: picked.version,
+        fileName: picked.asset.name,
+        url: `${workerBase}/android/apks/${encodeURIComponent(picked.asset.name)}`,
+        size: picked.asset.size || 0,
+        sha256: fullSha,
+      },
+      patches,
+    };
+  }
+
+  // Windows / Velopack
+  if (workerManifest && Array.isArray(workerManifest.Assets)) {
+    const fullPkg = workerManifest.Assets.find(
+      (a) => a && String(a.Type).toLowerCase() === 'full' && compareVersions(a.Version, picked.version) === 0,
+    );
+    return {
+      engine: 'velopack',
+      velopackFeedUrl: `${workerBase}/windows/releases.win.json`,
+      setupUrl: workerManifest.setup?.url || `${workerBase}/pc`,
+      setupSize: workerManifest.setup?.size || picked.asset.size || 0,
+      setupSha256: workerManifest.setup?.sha256 || shaForAsset(picked.release.body, picked.asset.name),
+      portableUrl: workerManifest.portable?.url || null,
+      fullPackage: fullPkg || null,
+      velopackAssets: workerManifest.Assets,
+    };
+  }
+
+  const relAssets = picked.release.assets || [];
+  const veloAssets = [];
+  for (const rel of Array.isArray(releases) ? releases : []) {
+    if (!rel || rel.draft || rel.prerelease) continue;
+    const parsed = parseReleaseTag(rel.tag_name);
+    if (!isTagApplicable(parsed, 'pc')) continue;
+    for (const a of rel.assets || []) {
+      if (!a || typeof a.name !== 'string') continue;
+      const m = a.name.match(/^MoonStomper-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-(full|delta)\.nupkg$/i);
+      if (!m) continue;
+      veloAssets.push({
+        PackageId: 'MoonStomper',
+        Version: m[1],
+        Type: m[2].toLowerCase() === 'full' ? 'Full' : 'Delta',
+        FileName: a.name,
+        Size: a.size || 0,
+        SHA256: shaForAsset(rel.body, a.name),
+        url: `${workerBase}/windows/packages/${encodeURIComponent(a.name)}`,
+      });
+    }
+  }
+
+  const setupAsset = relAssets.find((a) => a && a.name === 'MoonStomper-win-Setup.exe') || picked.asset;
+  const portableAsset = relAssets.find((a) => a && a.name === 'MoonStomper-win-Portable.zip');
+  const fullPkg = veloAssets.find(
+    (a) => a.Type === 'Full' && compareVersions(a.Version, picked.version) === 0,
+  );
+
+  return {
+    engine: 'velopack',
+    velopackFeedUrl: `${workerBase}/windows/releases.win.json`,
+    setupUrl: `${workerBase}/windows/packages/${encodeURIComponent(setupAsset.name)}`,
+    setupSize: setupAsset.size || 0,
+    setupSha256: shaForAsset(picked.release.body, setupAsset.name),
+    portableUrl: portableAsset
+      ? `${workerBase}/windows/packages/${encodeURIComponent(portableAsset.name)}`
+      : null,
+    fullPackage: fullPkg || null,
+    velopackAssets: veloAssets,
+  };
 }
 
 function resolveDownloadUrl(platform) {

@@ -45,6 +45,9 @@
             android:name=".VoiceForegroundService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <receiver
+            android:name=".InstallResultReceiver"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

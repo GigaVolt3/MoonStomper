@@ -122,21 +122,29 @@ jobs:
       - name: Enable Windows desktop
         run: flutter config --enable-windows-desktop
 
+      - name: Setup .NET for Velopack
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
+      - name: Install Velopack CLI (vpk)
+        run: dotnet tool install -g vpk
 
       - name: Install NSIS
         run: choco install nsis --no-progress -y
 
-
-
-      - name: Build client + installer
-        run: node scripts/build-pc.mjs
+      - name: Build client + Velopack + NSIS installer
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/build-pc.mjs --fetch-previous --velopack
 
       - name: Verify artifacts exist and are non-empty
         shell: bash
         run: |
           test -s beta/pc/MoonStomper-Setup.exe
           test -s beta/pc/build-manifest.json
+          test -s beta/pc/velopack/releases.win.json
+          test -s beta/pc/velopack/MoonStomper-win-Setup.exe
 
       - uses: actions/upload-artifact@v4
         with:
@@ -144,6 +152,7 @@ jobs:
           path: |
             beta/pc/MoonStomper-Setup.exe
             beta/pc/build-manifest.json
+            beta/pc/velopack/
           if-no-files-found: error
 
   android-apk:

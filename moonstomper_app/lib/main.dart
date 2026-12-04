@@ -14,6 +14,7 @@ import 'core/services/voice_harness.dart';
 import 'core/storage/local_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/updates/update_service.dart';
+import 'core/services/voice_call_service.dart';
 import 'state/auth_controller.dart';
 import 'state/theme_controller.dart';
 
@@ -37,6 +38,9 @@ void main(List<String> args) async {
 
 
   SyncService.instance.startOutboxWorker();
+  UpdateService.instance.setCriticalOperationChecker(
+    () => VoiceCallService.instance.isConnected,
+  );
   UpdateService.instance.initStartupCheck();
 
 

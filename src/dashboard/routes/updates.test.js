@@ -225,4 +225,60 @@ describe('GET /api/version/check', () => {
     await handler({ query: { platform: 'android', currentVersion: '1.0.24', force: '1' } }, mobile);
     expect(mobile.json.mock.calls[0][0].sha256).toBe(apkSha);
   });
+
+  it('enriches differential patch/Velopack metadata and mandatory update flags dynamically', async () => {
+    const apkSha = 'a'.repeat(64);
+    const patchSha = 'c'.repeat(64);
+    const fullNupkgSha = 'd'.repeat(64);
+    const deltaNupkgSha = 'e'.repeat(64);
+
+    const mobileBody = [
+      '[MANDATORY]',
+      'Min-Supported-Version: 1.0.25',
+      `- \`MoonStomper-1.0.31.apk\` (95 MB)`,
+      `  SHA-256: \`${apkSha}\``,
+      `- \`MoonStomper-1.0.30-to-1.0.31.bsdiff\` (4 MB)`,
+      `  SHA-256: \`${patchSha}\``,
+    ].join('\n');
+
+    const pcBody = [
+      `- \`MoonStomper-win-Setup.exe\` (25 MB)`,
+      `  SHA-256: \`${'f'.repeat(64)}\``,
+      `- \`MoonStomper-1.0.31-full.nupkg\` (25 MB)`,
+      `  SHA-256: \`${fullNupkgSha}\``,
+      `- \`MoonStomper-1.0.31-delta.nupkg\` (1 MB)`,
+      `  SHA-256: \`${deltaNupkgSha}\``,
+    ].join('\n');
+
+    answerWith([
+      release('mobile-v1.0.31', [
+        { name: 'MoonStomper-1.0.31.apk', size: 95000000 },
+        { name: 'MoonStomper-1.0.30-to-1.0.31.bsdiff', size: 4000000 },
+      ], { body: mobileBody }),
+      release('pc-v1.0.31', [
+        { name: 'MoonStomper-win-Setup.exe', size: 25000000 },
+        { name: 'MoonStomper-1.0.31-full.nupkg', size: 25000000 },
+        { name: 'MoonStomper-1.0.31-delta.nupkg', size: 1000000 },
+      ], { body: pcBody }),
+    ]);
+
+    const handler = bootRoute();
+
+    const mobileRes = { json: vi.fn() };
+    await handler({ query: { platform: 'android', currentVersion: '1.0.30', force: '1' } }, mobileRes);
+    const mobilePayload = mobileRes.json.mock.calls[0][0];
+    expect(mobilePayload.isMandatory).toBe(true);
+    expect(mobilePayload.minSupportedVersion).toBe('1.0.25');
+    expect(mobilePayload.differential.engine).toBe('bsdiff4');
+    expect(mobilePayload.differential.patches).toHaveLength(1);
+    expect(mobilePayload.differential.patches[0].fromVersion).toBe('1.0.30');
+    expect(mobilePayload.differential.patches[0].sha256).toBe(patchSha);
+
+    const pcRes = { json: vi.fn() };
+    await handler({ query: { platform: 'windows', currentVersion: '1.0.30', force: '1' } }, pcRes);
+    const pcPayload = pcRes.json.mock.calls[0][0];
+    expect(pcPayload.differential.engine).toBe('velopack');
+    expect(pcPayload.differential.velopackAssets).toHaveLength(2);
+    expect(pcPayload.differential.fullPackage.SHA256).toBe(fullNupkgSha);
+  });
 });

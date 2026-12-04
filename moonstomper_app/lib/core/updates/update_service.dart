@@ -1,180 +1,238 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'package:crypto/crypto.dart' as crypto;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+
 import '../api/api_client.dart';
 import '../api/api_endpoints.dart';
 import '../constants/app_version.dart';
 import '../security/url_policy.dart';
 import '../storage/local_storage.dart';
+import 'android_update_engine.dart';
+import 'resumable_downloader.dart';
+import 'update_models.dart';
+import 'windows_velopack_updater.dart';
 
-enum UpdateStatus {
-  idle,
-  checking,
-  upToDate,
-  updateAvailable,
-  downloading,
-  verifying,
-  readyToInstall,
-  failed,
-}
+export 'update_models.dart';
+export 'resumable_downloader.dart' show CancellationToken, ResumableDownloader, ResumableDownloadException, ResumableDownloadResult;
+export 'android_update_engine.dart' show AndroidApkVerificationResult, AndroidInstallerBridge, AndroidPreparedUpdate, AndroidUpdateEngine, InstalledAndroidAppInfo;
+export 'windows_velopack_updater.dart' show WindowsEnvironmentPaths, WindowsInstallMode, WindowsPreparedUpdate, WindowsVelopackUpdater;
 
-class ReleaseNoteEntry {
-  final String version;
-  final String date;
-  final String notes;
-
-  const ReleaseNoteEntry({required this.version, required this.date, required this.notes});
-
-  factory ReleaseNoteEntry.fromJson(Map<String, dynamic> json) {
-    return ReleaseNoteEntry(
-      version: json['version']?.toString() ?? '',
-      date: json['date']?.toString() ?? '',
-      notes: json['notes']?.toString() ?? '',
-    );
-  }
-}
-
-class UpdateManifest {
-  final String currentVersion;
-  final String latestVersion;
-  final String minSupportedVersion;
-  final String platform;
-  final String arch;
-  final String releaseNotes;
-  final String releaseDate;
-  final String downloadUrl;
-  final int fileSize;
-  final String? sha256;
-  final bool isMandatory;
-  final bool updateAvailable;
-  final List<ReleaseNoteEntry> history;
-
-  const UpdateManifest({
-    required this.currentVersion,
-    required this.latestVersion,
-    this.minSupportedVersion = '0.1.0',
-    this.platform = 'windows',
-    this.arch = 'x64',
-    this.releaseNotes = '',
-    this.releaseDate = '',
-    required this.downloadUrl,
-    this.fileSize = 0,
-    this.sha256,
-    this.isMandatory = false,
-    this.updateAvailable = false,
-    this.history = const <ReleaseNoteEntry>[],
-  });
-
-  factory UpdateManifest.fromJson(Map<String, dynamic> json) {
-    final String current = json['installedVersion']?.toString() ??
-        json['currentVersion']?.toString() ??
-        AppVersion.version;
-    final String latest = json['latestVersion']?.toString() ?? AppVersion.version;
-    final bool isAvailable = json['updateAvailable'] == true ||
-        UpdateService.compareVersions(latest, AppVersion.version) > 0;
-
-    final List<ReleaseNoteEntry> hist = (json['history'] as List<dynamic>?)
-            ?.whereType<Map<String, dynamic>>()
-            .map((h) => ReleaseNoteEntry.fromJson(h))
-            .toList() ??
-        <ReleaseNoteEntry>[];
-
-    return UpdateManifest(
-      currentVersion: current,
-      latestVersion: latest,
-      minSupportedVersion: json['minSupportedVersion']?.toString() ?? '0.1.0',
-      platform: json['platform']?.toString() ?? (Platform.isWindows ? 'windows' : 'android'),
-      arch: json['arch']?.toString() ?? 'x64',
-      releaseNotes: json['releaseNotes']?.toString() ?? '',
-      releaseDate: json['releaseDate']?.toString() ?? '',
-      downloadUrl: json['downloadUrl']?.toString() ?? '',
-      fileSize: (json['fileSize'] as num?)?.toInt() ?? 0,
-      sha256: json['sha256']?.toString(),
-      isMandatory: json['isMandatory'] == true,
-      updateAvailable: isAvailable,
-      history: hist,
-    );
-  }
-}
+typedef ManifestFetcher = Future<dynamic> Function(String path);
+typedef WorkDirProvider = Future<Directory> Function();
 
 class UpdateService extends ChangeNotifier {
   static UpdateService? _instance;
   static UpdateService get instance => _instance ??= UpdateService._();
 
+  UpdateService._({
+    ManifestFetcher? manifestFetcher,
+    ResumableDownloader? downloader,
+    AndroidUpdateEngine? androidEngine,
+    WindowsVelopackUpdater? windowsUpdater,
+    bool Function()? criticalOperationChecker,
+    WorkDirProvider? workDirProvider,
+    bool? isWindowsOverride,
+    bool? isAndroidOverride,
+  })  : _manifestFetcher = manifestFetcher ??
+            ((String p) => ApiClient.instance.get(p, useCache: false)),
+        _downloader = downloader ?? ResumableDownloader(),
+        _criticalOperationChecker = criticalOperationChecker,
+        _workDirProvider = workDirProvider,
+        _isWindowsOverride = isWindowsOverride,
+        _isAndroidOverride = isAndroidOverride {
+    _androidEngine = androidEngine ?? AndroidUpdateEngine(downloader: _downloader);
+    _windowsUpdater = windowsUpdater ?? WindowsVelopackUpdater(downloader: _downloader);
+  }
 
-  static const MethodChannel _androidInstaller =
-      MethodChannel('com.moonstomper.chat/update_installer');
+  @visibleForTesting
+  factory UpdateService.forTesting({
+    ManifestFetcher? manifestFetcher,
+    ResumableDownloader? downloader,
+    AndroidUpdateEngine? androidEngine,
+    WindowsVelopackUpdater? windowsUpdater,
+    bool Function()? criticalOperationChecker,
+    WorkDirProvider? workDirProvider,
+    bool? isWindowsOverride,
+    bool? isAndroidOverride,
+  }) =>
+      UpdateService._(
+        manifestFetcher: manifestFetcher,
+        downloader: downloader,
+        androidEngine: androidEngine,
+        windowsUpdater: windowsUpdater,
+        criticalOperationChecker: criticalOperationChecker,
+        workDirProvider: workDirProvider,
+        isWindowsOverride: isWindowsOverride,
+        isAndroidOverride: isAndroidOverride,
+      );
 
-  UpdateService._();
+  static const int maxUpdateBytes = 512 * 1024 * 1024;
+  static const Duration _backgroundCheckCooldown = Duration(minutes: 15);
+
+  final ManifestFetcher _manifestFetcher;
+  final ResumableDownloader _downloader;
+  late final AndroidUpdateEngine _androidEngine;
+  late final WindowsVelopackUpdater _windowsUpdater;
+  bool Function()? _criticalOperationChecker;
+  final WorkDirProvider? _workDirProvider;
+  final bool? _isWindowsOverride;
+  final bool? _isAndroidOverride;
 
   UpdateStatus _status = UpdateStatus.idle;
   UpdateManifest? _manifest;
+  UpdatePlan? _currentPlan;
+  UpdateDeliveryMode _deliveryMode = UpdateDeliveryMode.none;
+
   double _downloadProgress = 0.0;
   int _downloadedBytes = 0;
   int _totalBytes = 0;
+
+  double _reconstructionProgress = 0.0;
+  int _reconstructedBytes = 0;
+  int _reconstructionTotalBytes = 0;
+
   String? _errorMessage;
+  String? _fallbackReason;
   String? _downloadedFilePath;
+  bool _needsInstallPermission = false;
+  bool _installDeferredForCriticalOp = false;
+  bool _bannerDismissed = false;
+  DateTime? _lastBackgroundCheckAt;
+
+  CancellationToken? _activeCancelToken;
+  WindowsPreparedUpdate? _preparedWindows;
+  StreamSubscription<Map<String, dynamic>>? _androidInstallSub;
+  Future<void>? _inFlightCheck;
+  Future<void>? _inFlightDownload;
+
+  bool get _isWindows => _isWindowsOverride ?? Platform.isWindows;
+  bool get _isAndroid => _isAndroidOverride ?? Platform.isAndroid;
 
   UpdateStatus get status => _status;
   UpdateManifest? get manifest => _manifest;
+  UpdatePlan? get currentPlan => _currentPlan;
+  UpdateDeliveryMode get deliveryMode => _deliveryMode;
+
   double get downloadProgress => _downloadProgress;
   int get downloadedBytes => _downloadedBytes;
   int get totalBytes => _totalBytes;
+
+  double get reconstructionProgress => _reconstructionProgress;
+  int get reconstructedBytes => _reconstructedBytes;
+  int get reconstructionTotalBytes => _reconstructionTotalBytes;
+
   String? get errorMessage => _errorMessage;
+  String? get fallbackReason => _fallbackReason;
   String? get downloadedFilePath => _downloadedFilePath;
+  bool get needsInstallPermission => _needsInstallPermission;
+  bool get installDeferredForCriticalOp => _installDeferredForCriticalOp;
+  bool get bannerDismissed => _bannerDismissed;
 
+  bool get canCancel =>
+      _status == UpdateStatus.downloading || _status == UpdateStatus.reconstructing;
 
+  bool get isCriticalOperationActive => _criticalOperationChecker?.call() ?? false;
 
-  static int compareVersions(String v1, String v2) {
-    final String c1 = v1.replaceAll(RegExp(r'^[vV]'), '').split('+').first.trim();
-    final String c2 = v2.replaceAll(RegExp(r'^[vV]'), '').split('+').first.trim();
-    final List<int> p1 = c1.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-    final List<int> p2 = c2.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-    final int maxLen = p1.length > p2.length ? p1.length : p2.length;
-    for (int i = 0; i < maxLen; i++) {
-      final int n1 = i < p1.length ? p1[i] : 0;
-      final int n2 = i < p2.length ? p2[i] : 0;
-      if (n1 > n2) return 1;
-      if (n1 < n2) return -1;
-    }
-    return 0;
+  void setCriticalOperationChecker(bool Function()? checker) {
+    _criticalOperationChecker = checker;
   }
 
+  int get plannedDownloadBytes {
+    if (_currentPlan != null && _currentPlan!.downloadBytes > 0) {
+      return _currentPlan!.downloadBytes;
+    }
+    return _manifest?.fileSize ?? 0;
+  }
+
+  int get fullPackageBytes {
+    if (_currentPlan != null && _currentPlan!.fullBytes > 0) {
+      return _currentPlan!.fullBytes;
+    }
+    return _manifest?.differential?.fullSize ?? _manifest?.fileSize ?? 0;
+  }
+
+  int get estimatedBytesSaved {
+    final int full = fullPackageBytes;
+    final int dl = plannedDownloadBytes;
+    if (full <= 0 || dl <= 0 || dl >= full) return 0;
+    return full - dl;
+  }
+
+  static int compareVersions(String v1, String v2) =>
+      compareSemanticVersions(v1, v2);
 
   bool get autoCheck => LocalStorage.instance.getBool('update_auto_check') ?? true;
-  set autoCheck(bool v) => LocalStorage.instance.setBool('update_auto_check', v);
+  set autoCheck(bool v) {
+    LocalStorage.instance.setBool('update_auto_check', v);
+    notifyListeners();
+  }
 
   bool get autoDownload => LocalStorage.instance.getBool('update_auto_download') ?? false;
-  set autoDownload(bool v) => LocalStorage.instance.setBool('update_auto_download', v);
+  set autoDownload(bool v) {
+    LocalStorage.instance.setBool('update_auto_download', v);
+    notifyListeners();
+  }
 
   bool get installOnRestart => LocalStorage.instance.getBool('update_install_restart') ?? false;
-  set installOnRestart(bool v) => LocalStorage.instance.setBool('update_install_restart', v);
+  set installOnRestart(bool v) {
+    LocalStorage.instance.setBool('update_install_restart', v);
+    notifyListeners();
+  }
 
+  void dismissBanner() {
+    if (_manifest?.effectiveMandatory == true) return;
+    _bannerDismissed = true;
+    notifyListeners();
+  }
 
   void initStartupCheck() {
+    if (_isWindows) {
+      unawaited(_windowsUpdater.runOneTimeNsisMigrationIfNeeded());
+    }
     if (autoCheck) {
       Timer(const Duration(seconds: 3), () => checkForUpdates(isManual: false));
     }
   }
 
-  Future<void> checkForUpdates({bool isManual = true}) async {
+  Future<void> checkForUpdates({bool isManual = true}) {
+    if (_inFlightCheck != null) return _inFlightCheck!;
+    if (!isManual &&
+        _lastBackgroundCheckAt != null &&
+        DateTime.now().difference(_lastBackgroundCheckAt!) < _backgroundCheckCooldown) {
+      return Future<void>.value();
+    }
+    _inFlightCheck = _runCheckForUpdates(isManual: isManual).whenComplete(() {
+      _inFlightCheck = null;
+    });
+    return _inFlightCheck!;
+  }
+
+  Future<void> _runCheckForUpdates({required bool isManual}) async {
+    // Do not disrupt active download/reconstruction/ready state with background checks.
+    if (!isManual &&
+        (_status == UpdateStatus.downloading ||
+            _status == UpdateStatus.reconstructing ||
+            _status == UpdateStatus.verifying ||
+            _status == UpdateStatus.readyToInstall)) {
+      return;
+    }
+
     _status = UpdateStatus.checking;
     _errorMessage = null;
+    if (!isManual) {
+      _lastBackgroundCheckAt = DateTime.now();
+    }
     notifyListeners();
 
     try {
-      final String platform = Platform.isWindows ? 'windows' : (Platform.isAndroid ? 'android' : 'web');
+      final String platform = _isWindows ? 'windows' : (_isAndroid ? 'android' : 'web');
       final String currentVer = AppVersion.version;
-      final dynamic res = await ApiClient.instance.get(
+      final dynamic res = await _manifestFetcher(
         '${ApiEndpoints.updateManifest}?platform=$platform&currentVersion=$currentVer'
-
-        '${isManual ? '&force=1' : ''}',
-        useCache: false,
+        '&protocol=2${isManual ? '&force=1' : ''}',
       );
 
       if (res is Map<String, dynamic>) {
@@ -182,11 +240,18 @@ class UpdateService extends ChangeNotifier {
         final bool isNewer = compareVersions(_manifest!.latestVersion, AppVersion.version) > 0;
 
         if (isNewer || _manifest!.updateAvailable) {
+          _bannerDismissed = false;
+          await _computePlan(_manifest!);
           _status = UpdateStatus.updateAvailable;
-          if (autoDownload && _manifest!.downloadUrl.isNotEmpty) {
-            downloadUpdate();
+          notifyListeners();
+
+          if (autoDownload && !isCriticalOperationActive && _manifest!.downloadUrl.isNotEmpty) {
+            unawaited(downloadUpdate());
           }
+          return;
         } else {
+          _currentPlan = null;
+          _deliveryMode = UpdateDeliveryMode.none;
           _status = UpdateStatus.upToDate;
         }
       } else {
@@ -201,125 +266,214 @@ class UpdateService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> downloadUpdate() async {
+  Future<void> _computePlan(UpdateManifest manifest) async {
+    try {
+      if (_isAndroid) {
+        final InstalledAndroidAppInfo installed =
+            await _androidEngine.bridge.getInstalledAppInfo();
+        _needsInstallPermission = !installed.canRequestPackageInstalls;
+        _currentPlan = _androidEngine.buildPlan(
+          manifest: manifest,
+          installed: installed,
+        );
+        _deliveryMode = _currentPlan!.mode;
+        _fallbackReason = _currentPlan!.fallbackReason;
+      } else if (_isWindows) {
+        final WindowsEnvironmentPaths env = _windowsUpdater.detectEnvironment();
+        final List<VelopackAssetEntry> assets =
+            await _windowsUpdater.resolveVelopackAssets(
+          manifest,
+          allowedHosts: _allowedHosts(),
+        );
+        _currentPlan = _windowsUpdater.buildPlan(
+          manifest: manifest,
+          installedVersion: AppVersion.version,
+          env: env,
+          velopackAssets: assets,
+        );
+        _deliveryMode = _currentPlan!.mode;
+        _fallbackReason = _currentPlan!.fallbackReason;
+      }
+    } catch (_) {
+      // Planning falls back gracefully during download if native inspection isn't available yet.
+    }
+  }
+
+  Set<String> _allowedHosts() {
+    String apiHost = '';
+    try {
+      if (ApiClient.instance.baseUrl.isNotEmpty) {
+        apiHost = Uri.parse(ApiClient.instance.baseUrl).host;
+      }
+    } catch (_) {}
+    return <String>{
+      ...UrlPolicy.updateDownloadHosts,
+      if (apiHost.isNotEmpty) apiHost,
+    };
+  }
+
+  Future<Directory> _resolveWorkDir() async {
+    if (_workDirProvider != null) return _workDirProvider!();
+    final Directory base = _isAndroid
+        ? await getTemporaryDirectory()
+        : Directory.systemTemp;
+    return Directory('${base.path}${Platform.pathSeparator}moonstomper_updates');
+  }
+
+  Future<void> downloadUpdate() {
+    if (_inFlightDownload != null) return _inFlightDownload!;
+    _inFlightDownload = _runDownloadUpdate().whenComplete(() {
+      _inFlightDownload = null;
+    });
+    return _inFlightDownload!;
+  }
+
+  Future<void> _runDownloadUpdate() async {
     final UpdateManifest? manifest = _manifest;
     if (manifest == null || manifest.downloadUrl.isEmpty) return;
+
+    final CancellationToken token = CancellationToken();
+    _activeCancelToken = token;
 
     _status = UpdateStatus.downloading;
     _downloadProgress = 0.0;
     _downloadedBytes = 0;
-    _totalBytes = manifest.fileSize;
+    _totalBytes = plannedDownloadBytes;
+    _reconstructionProgress = 0.0;
+    _reconstructedBytes = 0;
+    _reconstructionTotalBytes = 0;
     _errorMessage = null;
     _downloadedFilePath = null;
+    _preparedWindows = null;
     notifyListeners();
 
-    http.Client? client;
-    File? targetFile;
     try {
-      final Set<String> allowedHosts = <String>{
-        ...UrlPolicy.updateDownloadHosts,
-        if (ApiClient.instance.baseUrl.isNotEmpty) Uri.parse(ApiClient.instance.baseUrl).host,
-      };
-      if (!UrlPolicy.isAllowedUpdateUrl(manifest.downloadUrl, allowedHosts: allowedHosts)) {
-        throw Exception('Refusing update download from an untrusted URL; https on an allowlisted host is required.');
+      final Set<String> allowedHosts = _allowedHosts();
+
+      if (_isAndroid) {
+        final Directory workDir = await _resolveWorkDir();
+        final AndroidPreparedUpdate prepared = await _androidEngine.prepareUpdate(
+          manifest: manifest,
+          workDir: workDir,
+          allowedHosts: allowedHosts,
+          cancelToken: token,
+          onProgress: (UpdateStatus phase, double progress, int processed, int total) {
+            _status = phase;
+            if (phase == UpdateStatus.downloading) {
+              _downloadProgress = progress;
+              _downloadedBytes = processed;
+              _totalBytes = total;
+            } else if (phase == UpdateStatus.reconstructing) {
+              _downloadProgress = 1.0;
+              _reconstructionProgress = progress;
+              _reconstructedBytes = processed;
+              _reconstructionTotalBytes = total;
+            } else if (phase == UpdateStatus.verifying) {
+              _reconstructionProgress = 1.0;
+            }
+            notifyListeners();
+          },
+        );
+        _deliveryMode = prepared.mode;
+        _fallbackReason = prepared.fallbackReason;
+        _downloadedFilePath = prepared.apkFile.path;
+        _status = UpdateStatus.readyToInstall;
+        notifyListeners();
+        return;
       }
-      final Uri uri = Uri.parse(manifest.downloadUrl);
 
-
-
-      final Directory tempDir = Platform.isAndroid
-          ? await getTemporaryDirectory()
-          : Directory.systemTemp;
-      final String filename = Platform.isWindows ? 'MoonStomper-Setup.exe' : 'MoonStomper.apk';
-      final File downloadFile = File('${tempDir.path}${Platform.pathSeparator}$filename');
-      targetFile = downloadFile;
-      if (await downloadFile.exists()) {
-        await downloadFile.delete();
+      if (_isWindows) {
+        final WindowsPreparedUpdate prepared = await _windowsUpdater.prepareUpdate(
+          manifest: manifest,
+          installedVersion: AppVersion.version,
+          allowedHosts: allowedHosts,
+          cancelToken: token,
+          onProgress: (UpdateStatus phase, double progress, int processed, int total) {
+            _status = phase;
+            if (phase == UpdateStatus.downloading) {
+              _downloadProgress = progress;
+              _downloadedBytes = processed;
+              _totalBytes = total;
+            } else if (phase == UpdateStatus.reconstructing) {
+              _downloadProgress = 1.0;
+              _reconstructionProgress = progress;
+              _reconstructedBytes = processed;
+              _reconstructionTotalBytes = total;
+            } else if (phase == UpdateStatus.verifying) {
+              _reconstructionProgress = 1.0;
+            }
+            notifyListeners();
+          },
+        );
+        _preparedWindows = prepared;
+        _deliveryMode = prepared.mode;
+        _fallbackReason = prepared.fallbackReason;
+        _downloadedFilePath = prepared.packageOrInstaller.path;
+        _status = UpdateStatus.readyToInstall;
+        notifyListeners();
+        return;
       }
 
-      client = http.Client();
-      final http.Request req = http.Request('GET', uri);
-      final http.StreamedResponse res = await client.send(req).timeout(const Duration(seconds: 30));
-
-      if (res.statusCode != 200) {
-        throw Exception('Download failed with HTTP ${res.statusCode}');
-      }
-
-
-      final Uri? servedUrl = res.request?.url;
-      if (servedUrl == null || !UrlPolicy.isAllowedUpdateUrl(servedUrl.toString(), allowedHosts: allowedHosts)) {
-        throw Exception('Refusing update download redirected to an untrusted URL.');
-      }
-
-      final int contentLen = res.contentLength ?? manifest.fileSize;
-      if (contentLen > maxUpdateBytes) {
-        throw Exception('Update artifact is larger than the allowed size.');
-      }
-      _totalBytes = contentLen > 0 ? contentLen : manifest.fileSize;
-
-
-      final IOSink sink = downloadFile.openWrite();
-      final _DigestSink digestSink = _DigestSink();
-      final ByteConversionSink hasher = crypto.sha256.startChunkedConversion(digestSink);
-      int receivedBytes = 0;
-      try {
-        await for (final List<int> chunk in res.stream.timeout(const Duration(seconds: 30))) {
-          receivedBytes += chunk.length;
-          if (receivedBytes > maxUpdateBytes) {
-            throw Exception('Update artifact is larger than the allowed size.');
-          }
-          hasher.add(chunk);
-          sink.add(chunk);
-          _downloadedBytes = receivedBytes;
-          if (_totalBytes > 0) {
-            _downloadProgress = (receivedBytes / _totalBytes).clamp(0.0, 1.0);
-          }
+      // Generic fallback (e.g. non-Windows/Android desktop)
+      final Directory workDir = await _resolveWorkDir();
+      final File target = File('${workDir.path}${Platform.pathSeparator}MoonStomper-Update.bin');
+      final ResumableDownloadResult dl = await _downloader.download(
+        url: manifest.downloadUrl,
+        destination: target,
+        allowedHosts: allowedHosts,
+        expectedSize: manifest.fileSize > 0 ? manifest.fileSize : null,
+        expectedSha256: manifest.sha256,
+        cancelToken: token,
+        onProgress: (int received, int total) {
+          _downloadedBytes = received;
+          _totalBytes = total;
+          _downloadProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
           notifyListeners();
-        }
-      } finally {
-        await sink.flush();
-        await sink.close();
-      }
-      hasher.close();
-
-      _status = UpdateStatus.verifying;
-      notifyListeners();
-
-
-
-
-
-      if (manifest.sha256 != null && manifest.sha256!.trim().isNotEmpty) {
-        final String? calculatedDigest = digestSink.value?.toString().toLowerCase();
-        final String expectedDigest = manifest.sha256!.trim().toLowerCase();
-        if (calculatedDigest != expectedDigest) {
-          throw Exception('SHA-256 integrity check failed. Expected $expectedDigest, got $calculatedDigest');
-        }
-      }
-
-      _downloadedFilePath = downloadFile.path;
+        },
+      );
+      _downloadedFilePath = dl.file.path;
       _status = UpdateStatus.readyToInstall;
       notifyListeners();
+    } on ResumableDownloadException catch (e) {
+      if (e.isCancelled) {
+        _status = _manifest != null ? UpdateStatus.updateAvailable : UpdateStatus.cancelled;
+        _errorMessage = null;
+      } else {
+        _status = UpdateStatus.failed;
+        _errorMessage = 'Download error: $e';
+      }
+      notifyListeners();
     } catch (e) {
-      try {
-        if (targetFile != null && await targetFile.exists()) {
-          await targetFile.delete();
-        }
-      } catch (_) {}
-      _status = UpdateStatus.failed;
-      _errorMessage = 'Download error: $e';
+      if (token.isCancelled) {
+        _status = _manifest != null ? UpdateStatus.updateAvailable : UpdateStatus.cancelled;
+        _errorMessage = null;
+      } else {
+        _status = UpdateStatus.failed;
+        _errorMessage = 'Update failed: $e';
+      }
       notifyListeners();
     } finally {
-      client?.close();
+      if (identical(_activeCancelToken, token)) {
+        _activeCancelToken = null;
+      }
     }
   }
 
+  void cancelUpdate() {
+    if (!canCancel) return;
+    _activeCancelToken?.cancel();
+  }
 
+  Future<bool> openInstallPermissionSettings() async {
+    if (!_isAndroid) return false;
+    try {
+      return await _androidEngine.bridge.requestInstallPermission();
+    } catch (_) {
+      return false;
+    }
+  }
 
-  static const int maxUpdateBytes = 512 * 1024 * 1024;
-
-
-  Future<bool> installUpdate() async {
+  Future<bool> installUpdate({bool forceDuringCriticalOperation = false}) async {
     if (_downloadedFilePath == null) {
       _errorMessage = 'No update file has been downloaded.';
       _status = UpdateStatus.failed;
@@ -329,40 +483,77 @@ class UpdateService extends ChangeNotifier {
 
     final File installer = File(_downloadedFilePath!);
     if (!await installer.exists()) {
-      _errorMessage = 'Installer file missing from temporary directory.';
+      _errorMessage = 'Update package is missing from staging directory.';
       _status = UpdateStatus.failed;
       notifyListeners();
       return false;
     }
 
+    if (!forceDuringCriticalOperation && isCriticalOperationActive) {
+      _installDeferredForCriticalOp = true;
+      _errorMessage =
+          'A voice call is active. End the call or confirm restart to apply the update.';
+      notifyListeners();
+      return false;
+    }
+
+    _installDeferredForCriticalOp = false;
+    _errorMessage = null;
+    _status = UpdateStatus.installing;
+    notifyListeners();
+
     try {
-      if (Platform.isWindows) {
-
-        await Process.start(_downloadedFilePath!, <String>[], mode: ProcessStartMode.detached);
-
-        await Future.delayed(const Duration(milliseconds: 500));
-        exit(0);
+      if (_isWindows) {
+        final WindowsPreparedUpdate prepared = _preparedWindows ??
+            WindowsPreparedUpdate(
+              packageOrInstaller: installer,
+              mode: _deliveryMode == UpdateDeliveryMode.none
+                  ? UpdateDeliveryMode.migration
+                  : _deliveryMode,
+              downloadedBytes: _downloadedBytes,
+              requiresVelopackApply: false,
+            );
+        await _windowsUpdater.applyAndLaunch(
+          prepared: prepared,
+          restartAfterApply: !installOnRestart,
+        );
+        if (!installOnRestart) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          exit(0);
+        }
+        _status = UpdateStatus.readyToInstall;
+        notifyListeners();
+        return true;
       }
 
-      if (Platform.isAndroid) {
-
-
-
+      if (_isAndroid) {
+        _listenAndroidInstallEvents();
         try {
-          final bool? launched = await _androidInstaller.invokeMethod<bool>(
-            'installApk',
-            <String, dynamic>{'path': installer.path},
+          final bool launched = await _androidEngine.bridge.installApk(
+            path: installer.path,
+            expectedPackageId: _manifest?.differential?.packageId,
+            expectedVersionName: _manifest?.latestVersion,
+            expectedCertSha256: _manifest?.differential?.signingCertSha256,
           );
-          if (launched != true) {
+          if (!launched) {
             throw PlatformException(
               code: 'INSTALL_NOT_LAUNCHED',
               message: 'The system installer did not open.',
             );
           }
-
-
+          _needsInstallPermission = false;
+          _status = UpdateStatus.readyToInstall;
+          notifyListeners();
           return true;
         } on PlatformException catch (e) {
+          if (e.code == 'PERMISSION_REQUIRED') {
+            _needsInstallPermission = true;
+            _status = UpdateStatus.readyToInstall;
+            _errorMessage =
+                'Allow "Install unknown apps" for MoonStomper to complete installation.';
+            notifyListeners();
+            return false;
+          }
           _errorMessage = _androidInstallError(e);
           _status = UpdateStatus.failed;
           notifyListeners();
@@ -384,12 +575,53 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
+  void _listenAndroidInstallEvents() {
+    if (_androidInstallSub != null) return;
+    try {
+      _androidInstallSub = _androidEngine.bridge.installEvents.listen((Map<String, dynamic> ev) {
+        final String eventType = ev['event']?.toString() ?? '';
+        if (eventType == 'success') {
+          _status = UpdateStatus.upToDate;
+          _errorMessage = null;
+          unawaited(_cleanupAfterSuccess());
+          notifyListeners();
+        } else if (eventType == 'cancelled') {
+          _status = UpdateStatus.readyToInstall;
+          _errorMessage = ev['message']?.toString() ?? 'Installation was cancelled.';
+          notifyListeners();
+        } else if (eventType == 'error') {
+          _status = UpdateStatus.failed;
+          _errorMessage = ev['message']?.toString() ?? 'Android installation failed.';
+          notifyListeners();
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _cleanupAfterSuccess() async {
+    try {
+      final Directory workDir = await _resolveWorkDir();
+      await AndroidUpdateEngine.cleanupWorkDir(workDir);
+    } catch (_) {}
+  }
+
   String _androidInstallError(PlatformException e) {
     switch (e.code) {
       case 'FILE_NOT_FOUND':
-        return 'Downloaded APK is missing. Please download the update again.';
+        return 'Reconstructed APK is missing. Please download the update again.';
       case 'NO_INSTALLER':
         return 'No system package installer is available on this device.';
+      case 'SIGNATURE_MISMATCH':
+      case 'SIGNATURE_MISSING':
+      case 'SIGNATURE_CONFLICT':
+        return 'Security check failed: APK signing certificate does not match MoonStomper.';
+      case 'PACKAGE_MISMATCH':
+        return 'Security check failed: APK package ID does not match MoonStomper.';
+      case 'VERSION_DOWNGRADE':
+      case 'VERSION_MISMATCH':
+        return 'APK version validation failed: ${e.message ?? e.code}';
+      case 'INSUFFICIENT_STORAGE':
+        return 'Insufficient device storage to install the update.';
       case 'INSTALL_NOT_LAUNCHED':
         return 'The system installer could not be opened. Try again.';
       default:
@@ -398,27 +630,19 @@ class UpdateService extends ChangeNotifier {
     }
   }
 
-
   Future<void> openInstallerLocation() async {
     if (_downloadedFilePath == null) return;
     try {
-      if (Platform.isWindows) {
+      if (_isWindows) {
         await Process.run('explorer.exe', <String>['/select,', _downloadedFilePath!]);
       }
     } catch (_) {}
   }
-}
-
-
-
-class _DigestSink implements Sink<crypto.Digest> {
-  crypto.Digest? value;
 
   @override
-  void add(crypto.Digest data) {
-    value = data;
+  void dispose() {
+    _androidInstallSub?.cancel();
+    _activeCancelToken?.cancel();
+    super.dispose();
   }
-
-  @override
-  void close() {}
 }

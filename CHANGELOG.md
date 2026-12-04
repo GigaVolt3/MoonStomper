@@ -1,5 +1,14 @@
 # MoonStomper Changelog
 
+## [1.0.31] - 2026-12-05
+
+### Added
+- **Unified Differential Update System (Android BSDIFF + Windows Velopack):**
+  - **Android (`BSDIFF40`):** Implemented streaming `BZip2` + `BSDIFF40` patch reconstruction against the installed signed APK (`sourceDir`) inside a background isolate, native `PackageInstaller` session verification (SHA-256, package ID, version, and signing certificate checks), resumable HTTP `Range` downloads, storage/permission checks, and automatic full-APK fallback.
+  - **Windows (`Velopack`):** Integrated Velopack (`vpk` + `Update.exe`) with `--veloapp-*` lifecycle hooks in `main.cpp`, delta `.nupkg` chaining, SHA-256 verification, portable distribution compatibility, one-time safe migration from legacy NSIS setups, and user-data preservation outside `current/`.
+  - **Cloudflare Worker & Backend:** Added `/android/manifest.json`, `/android/patches/:filename`, `/android/apks/:filename`, `/windows/releases.win.json`, and `/windows/packages/:filename` streaming routes with `Range` (`206`), `X-Checksum-Sha256`, and immutable vs revalidated cache policies, plus enriched `/api/updates/manifest` (`protocol=2`) backward-compatible with `<= 1.0.30`.
+  - **Unified Update UI & Release Automation:** Added separate download and reconstruction progress bars, bandwidth-savings metrics, cancellation, mandatory update banners, active voice-call restart protection, and automated GitHub Actions + CLI patch/delta generation and two-phase release verification.
+
 ## [1.0.30] - 2026-12-04
 
 ### Added

@@ -1,0 +1,200 @@
+name: Release Differential Builds
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'pc-v[0-9]+.[0-9]+.[0-9]+'
+      - 'mobile-v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: 'Release scope (all, pc, or mobile)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - pc
+          - mobile
+
+permissions:
+  contents: write
+
+jobs:
+  determine-scope:
+    name: Determine Release Scope
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.scope.outputs.value }}
+      build_pc: ${{ steps.scope.outputs.build_pc }}
+      build_mobile: ${{ steps.scope.outputs.build_mobile }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: scope
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME:-}"
+          SCOPE="${{ inputs.scope || 'all' }}"
+          if [[ "$TAG" == pc-v* ]]; then SCOPE="pc"; fi
+          if [[ "$TAG" == mobile-v* ]]; then SCOPE="mobile"; fi
+          echo "value=$SCOPE" >> "$GITHUB_OUTPUT"
+          if [[ "$SCOPE" == "pc" || "$SCOPE" == "all" ]]; then
+            echo "build_pc=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_pc=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$SCOPE" == "mobile" || "$SCOPE" == "all" ]]; then
+            echo "build_mobile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_mobile=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    name: Verify Version Sync & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
+  build-android:
+    name: Build Android APK + BSDIFF Patches
+    needs: [determine-scope, verify]
+    if: needs.determine-scope.outputs.build_mobile == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+
+      - name: Install bsdiff
+        run: sudo apt-get update && sudo apt-get install -y bsdiff
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is required for signed Android releases."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > moonstomper_app/android/upload-keystore.jks
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > moonstomper_app/android/key.properties
+
+      - name: Build signed release APK
+        working-directory: moonstomper_app
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: Generate & verify BSDIFF patches against previous releases
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/generate-android-patches.mjs \
+            --fetch-previous \
+            --history-window 5 \
+            --max-ratio 0.85
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-artifacts
+          path: |
+            beta/mobile/patches/
+            moonstomper_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows Velopack + Deltas
+    needs: [determine-scope, verify]
+    if: needs.determine-scope.outputs.build_pc == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - run: npm ci
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet tool install -g vpk
+      - run: choco install nsis --no-progress -y
+
+      - name: Build Windows app, Velopack packages & deltas
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/build-pc.mjs --fetch-previous --velopack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-artifacts
+          path: |
+            beta/pc/MoonStomper-Setup.exe
+            beta/pc/build-manifest.json
+            beta/pc/velopack/
+          if-no-files-found: error
+
+  publish-release:
+    name: Validate & Publish GitHub Release
+    needs: [determine-scope, build-android, build-windows]
+    if: always() && (needs.determine-scope.result == 'success') && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+      - run: npm ci
+
+      - name: Download Android artifacts
+        if: needs.determine-scope.outputs.build_mobile == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-android-artifacts
+          path: .
+
+      - name: Download Windows artifacts
+        if: needs.determine-scope.outputs.build_pc == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows-artifacts
+          path: beta/pc
+
+      - name: Two-phase validate & publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/publish-release.mjs "${{ needs.determine-scope.outputs.scope }}" --allow-dirty

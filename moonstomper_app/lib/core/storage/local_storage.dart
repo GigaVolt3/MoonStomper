@@ -129,6 +129,8 @@ class LocalStorage {
 
   Directory _resolveStorageDirectory() {
     if (Platform.isWindows) {
+      final Directory? portableDir = _resolvePortableDataDir();
+      if (portableDir != null) return portableDir;
       final String? appData = Platform.environment['APPDATA'] ?? Platform.environment['LOCALAPPDATA'];
       if (appData != null && appData.isNotEmpty) {
         return Directory('$appData${Platform.pathSeparator}MoonStomperApp');
@@ -140,6 +142,28 @@ class LocalStorage {
       }
     }
     return Directory.systemTemp.createTempSync('moonstomper_');
+  }
+
+  /// For Velopack portable distributions, keep settings outside `current/` so
+  /// atomic package replacements never overwrite user data.
+  static Directory? _resolvePortableDataDir() {
+    try {
+      final File exe = File(Platform.resolvedExecutable);
+      final Directory exeDir = exe.parent;
+      final Directory parentDir = exeDir.parent;
+      final Directory candidateRoot =
+          File('${parentDir.path}${Platform.pathSeparator}Update.exe').existsSync()
+              ? parentDir
+              : exeDir;
+      final File portableMarker =
+          File('${candidateRoot.path}${Platform.pathSeparator}.portable');
+      final Directory portableData =
+          Directory('${candidateRoot.path}${Platform.pathSeparator}portable_data');
+      if (portableMarker.existsSync() && portableData.existsSync()) {
+        return portableData;
+      }
+    } catch (_) {}
+    return null;
   }
 
   String? getString(String key) {

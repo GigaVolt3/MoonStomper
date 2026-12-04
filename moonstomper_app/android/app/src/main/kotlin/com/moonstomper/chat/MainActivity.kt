@@ -1,16 +1,13 @@
 package com.moonstomper.chat
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import androidx.core.content.FileProvider
 import com.google.firebase.messaging.FirebaseMessaging
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
-import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.moonstomper.chat/fcm"
@@ -79,44 +76,11 @@ class MainActivity : FlutterActivity() {
 
 
 
+        val updateInstaller = UpdateInstallerHelper(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "installApk" -> {
-                        val path = call.argument<String>("path")
-                        if (path.isNullOrBlank()) {
-                            result.error("INVALID_PATH", "No APK path supplied", null)
-                            return@setMethodCallHandler
-                        }
-                        try {
-                            val apk = File(path)
-                            if (!apk.exists()) {
-                                result.error("FILE_NOT_FOUND", "Downloaded APK is missing", null)
-                                return@setMethodCallHandler
-                            }
-                            val uri: Uri = FileProvider.getUriForFile(
-                                this@MainActivity,
-                                "${applicationContext.packageName}.fileprovider",
-                                apk
-                            )
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, "application/vnd.android.package-archive")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            if (intent.resolveActivity(packageManager) == null) {
-                                result.error("NO_INSTALLER", "No package installer available", null)
-                                return@setMethodCallHandler
-                            }
-                            startActivity(intent)
-                            result.success(true)
-                        } catch (e: Exception) {
-                            result.error("INSTALL_FAILED", e.message, null)
-                        }
-                    }
-                    else -> result.notImplemented()
-                }
-            }
+            .setMethodCallHandler(updateInstaller)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "com.moonstomper.chat/update_installer_events")
+            .setStreamHandler(updateInstaller)
 
 
 

@@ -53,6 +53,8 @@ class CacheDatabase {
 
   Directory _resolveCacheDirectory() {
     if (Platform.isWindows) {
+      final Directory? portableCache = _resolvePortableCacheDir();
+      if (portableCache != null) return portableCache;
       final String? appData = Platform.environment['LOCALAPPDATA'] ?? Platform.environment['APPDATA'];
       if (appData != null && appData.isNotEmpty) {
         return Directory('$appData${Platform.pathSeparator}MoonStomperApp${Platform.pathSeparator}cache');
@@ -64,6 +66,26 @@ class CacheDatabase {
       }
     }
     return Directory.systemTemp.createTempSync('moonstomper_cache_');
+  }
+
+  static Directory? _resolvePortableCacheDir() {
+    try {
+      final File exe = File(Platform.resolvedExecutable);
+      final Directory exeDir = exe.parent;
+      final Directory parentDir = exeDir.parent;
+      final Directory candidateRoot =
+          File('${parentDir.path}${Platform.pathSeparator}Update.exe').existsSync()
+              ? parentDir
+              : exeDir;
+      final File portableMarker =
+          File('${candidateRoot.path}${Platform.pathSeparator}.portable');
+      final Directory portableData =
+          Directory('${candidateRoot.path}${Platform.pathSeparator}portable_data');
+      if (portableMarker.existsSync() && portableData.existsSync()) {
+        return Directory('${portableData.path}${Platform.pathSeparator}cache');
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> _persist() async {

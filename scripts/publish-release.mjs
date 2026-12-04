@@ -1,63 +1,21 @@
 #!/usr/bin/env node
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  sha256File,
+  splitAssetsAndManifests,
+  validateReleaseAssets,
+} from './release-manifest.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 
 const GITHUB_REPO = 'GigaVolt3/MoonStomper';
-
-
-
-
-
-
-
 
 export function selectReleases({ pcVersion, mobileVersion, scope }) {
   const pc = String(pcVersion);
@@ -85,8 +43,6 @@ export function selectReleases({ pcVersion, mobileVersion, scope }) {
     }];
   }
   if (scope !== 'all') throw new Error(`Unknown scope "${scope}". Expected pc, mobile or all.`);
-
-
 
   if (pc === mobile) {
     return [{
@@ -120,16 +76,6 @@ export function platformLabel(platforms) {
   return platforms[0] === 'pc' ? 'Desktop (Windows)' : 'Mobile (Android)';
 }
 
-
-
-
-
-
-
-
-
-
-
 export function artifactName(platform, version) {
   const v = String(version || '');
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(v)) {
@@ -159,13 +105,12 @@ function git(args) {
 }
 
 function sha256(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  return sha256File(file);
 }
 
 function humanSize(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
-
 
 function resolvePcAsset() {
   const candidates = [
@@ -217,8 +162,48 @@ function verifyPcArtifact(version, headSha) {
   return installer;
 }
 
+function collectPcVelopackAssets(version) {
+  const veloDir = path.join(ROOT, 'beta/pc/velopack');
+  const feedPath = path.join(veloDir, 'releases.win.json');
+  if (!fs.existsSync(feedPath)) return [];
+
+  const feed = readJson(feedPath);
+  const assets = [];
+  const candidateNames = new Set([
+    `MoonStomper-${version}-full.nupkg`,
+    `MoonStomper-${version}-delta.nupkg`,
+    'MoonStomper-win-Setup.exe',
+    'MoonStomper-win-Portable.zip',
+  ]);
+
+  for (const name of candidateNames) {
+    const filePath = path.join(veloDir, name);
+    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 0) {
+      assets.push({
+        path: filePath,
+        name,
+        size: fs.statSync(filePath).size,
+        sha256: sha256(filePath),
+      });
+    }
+  }
+
+  if (Array.isArray(feed.Assets)) {
+    assets.push({
+      path: feedPath,
+      name: 'releases.win.json',
+      size: fs.statSync(feedPath).size,
+      sha256: sha256(feedPath),
+      isManifest: true,
+    });
+  }
+
+  return assets;
+}
+
 function verifyMobileArtifact(version) {
   const candidates = [
+    path.join(ROOT, 'beta/mobile/patches', `MoonStomper-${version}.apk`),
     path.join(ROOT, 'beta/mobile/MoonStomper.apk'),
     path.join(ROOT, 'moonstomper_app/build/app/outputs/flutter-apk/app-release.apk'),
   ];
@@ -244,6 +229,42 @@ function verifyMobileArtifact(version) {
   return apk;
 }
 
+function collectMobileDifferentialAssets(version) {
+  const patchDir = path.join(ROOT, 'beta/mobile/patches');
+  const manifestPath = path.join(patchDir, 'update-manifest.android.json');
+  if (!fs.existsSync(manifestPath)) return [];
+
+  const manifest = readJson(manifestPath);
+  if (String(manifest.latestVersion) !== String(version)) {
+    warn(`Ignoring stale update-manifest.android.json (version ${manifest.latestVersion} != ${version})`);
+    return [];
+  }
+
+  const extra = [];
+  for (const patch of manifest.patches || []) {
+    const pFile = path.join(patchDir, patch.fileName);
+    if (!fs.existsSync(pFile)) {
+      fail(`Android differential manifest references missing patch ${patch.fileName}`);
+    }
+    extra.push({
+      path: pFile,
+      name: patch.fileName,
+      size: fs.statSync(pFile).size,
+      sha256: sha256(pFile),
+    });
+  }
+
+  extra.push({
+    path: manifestPath,
+    name: 'update-manifest.android.json',
+    size: fs.statSync(manifestPath).size,
+    sha256: sha256(manifestPath),
+    isManifest: true,
+  });
+
+  return extra;
+}
+
 function legacyAssets(platform) {
   const candidates = platform === 'pc'
     ? ['beta/pc/MoonStomperChat-Setup (webpage based).exe']
@@ -261,7 +282,6 @@ function releaseNotes(version) {
   return `Release notes for v${version}`;
 }
 
-
 function assetEntry(platform, version, localFile) {
   return {
     path: localFile,
@@ -271,14 +291,12 @@ function assetEntry(platform, version, localFile) {
   };
 }
 
-
 export function assetBlock(assets) {
   const lines = ['**Assets**'];
   for (const asset of assets) {
     const size = asset.size ?? fs.statSync(asset.path).size;
     const digest = asset.sha256 ?? sha256(asset.path);
     lines.push(`- \`${asset.name}\` (${humanSize(size)})`);
-
     lines.push(`  SHA-256: \`${digest}\``);
   }
   if (assets.some((a) => a.legacy)) {
@@ -287,15 +305,10 @@ export function assetBlock(assets) {
   return lines.join('\n');
 }
 
-
-
-
-
-
-function stageAssets(plan) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `moonstomper-${plan.tag}-`));
+function stageFiles(assets, tag) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `moonstomper-${tag}-`));
   try {
-    const files = plan.assets.map((asset) => {
+    const files = assets.map((asset) => {
       const dest = path.join(dir, asset.name);
       fs.copyFileSync(asset.path, dest);
       return dest;
@@ -311,14 +324,12 @@ function main() {
   const argv = process.argv.slice(2);
   const dryRun = argv.includes('--dry-run');
   const includeLegacy = argv.includes('--include-legacy');
+  const allowDirty = argv.includes('--allow-dirty');
   const scopeArg = argv.find((a) => !a.startsWith('--')) || 'all';
 
   if (!['pc', 'mobile', 'all'].includes(scopeArg)) {
     fail(`Unknown scope "${scopeArg}". Expected pc, mobile or all.`);
   }
-
-
-
 
   const packageVersion = readJson(path.join(ROOT, 'package.json')).version;
   const pubspecRaw = fs.readFileSync(path.join(ROOT, 'moonstomper_app/pubspec.yaml'), 'utf8');
@@ -337,7 +348,6 @@ function main() {
     );
   }
 
-
   let headSha = null;
   try {
     headSha = git(['rev-parse', 'HEAD']);
@@ -345,18 +355,19 @@ function main() {
     fail('not a git repository (or git is unavailable)');
   }
 
-  const dirty = git(['status', '--porcelain'])
-    .split('\n')
-    .map((line) => line.trimEnd())
-    .filter(Boolean);
+  if (!allowDirty) {
+    const dirty = git(['status', '--porcelain'])
+      .split('\n')
+      .map((line) => line.trimEnd())
+      .filter(Boolean);
 
-  if (dirty.length > 0) {
-    fail(
-      `working tree is dirty (${dirty.length} path(s)); a release must be built from a committed tree`,
-      `Commit or discard these paths first:\n  ${dirty.slice(0, 12).join('\n  ')}${dirty.length > 12 ? `\n  ... ${dirty.length - 12} more` : ''}`,
-    );
+    if (dirty.length > 0) {
+      fail(
+        `working tree is dirty (${dirty.length} path(s)); a release must be built from a committed tree`,
+        `Commit or discard these paths first:\n  ${dirty.slice(0, 12).join('\n  ')}${dirty.length > 12 ? `\n  ... ${dirty.length - 12} more` : ''}`,
+      );
+    }
   }
-
 
   let releases;
   try {
@@ -373,6 +384,12 @@ function main() {
         : verifyMobileArtifact(release.version);
       assets.push(assetEntry(platform, release.version, localFile));
 
+      if (platform === 'pc') {
+        assets.push(...collectPcVelopackAssets(release.version));
+      } else if (platform === 'mobile') {
+        assets.push(...collectMobileDifferentialAssets(release.version));
+      }
+
       if (includeLegacy) {
         const legacy = legacyAssets(platform);
         if (legacy.length > 0) {
@@ -384,9 +401,10 @@ function main() {
       }
     }
 
-    const names = new Set(assets.map((a) => a.name));
-    if (names.size !== assets.length) {
-      fail(`tag ${release.tag} would upload two different files under one asset name`, 'Refusing; check the build output names.');
+    try {
+      validateReleaseAssets(assets);
+    } catch (err) {
+      fail(`Asset validation failed for ${release.tag}: ${err.message}`);
     }
 
     return {
@@ -396,14 +414,15 @@ function main() {
     };
   });
 
-
   if (dryRun) {
     console.log('[Release] DRY RUN - nothing will be uploaded and gh will not be called.');
-    console.log(`[Release] Repo: ${GITHUB_REPO}  HEAD: ${headSha.slice(0, 7)}  tree: clean`);
+    console.log(`[Release] Repo: ${GITHUB_REPO}  HEAD: ${headSha.slice(0, 7)}`);
     console.log(`[Release] Sources: package.json ${packageVersion} (pc), pubspec.yaml ${pubspecVersion} (mobile)`);
     for (const plan of plans) {
+      const { binaries, manifests } = splitAssetsAndManifests(plan.assets);
       console.log(`\n[Release] Would create ${plan.tag} ("${plan.title}")`);
-      console.log(`[Release]   platforms: ${plan.platforms.join(' + ')}  version: ${plan.version}`);
+      console.log(`[Release]   phase 1 (binaries) : ${binaries.map((a) => a.name).join(', ')}`);
+      console.log(`[Release]   phase 2 (manifests): ${manifests.map((a) => a.name).join(', ') || '(none)'}`);
       for (const asset of plan.assets) {
         console.log(`[Release]   asset    : ${path.relative(ROOT, asset.path)} -> ${asset.name} (${humanSize(asset.size)})`);
         console.log(`[Release]   sha256   : ${asset.name} ${asset.sha256}`);
@@ -412,7 +431,6 @@ function main() {
     console.log('\n[Release] Dry run complete: all guards passed.');
     return;
   }
-
 
   for (const plan of plans) {
     if (releaseExists(plan.tag)) {
@@ -425,16 +443,19 @@ function main() {
     const notesFile = path.join(os.tmpdir(), `moonstomper-notes-${plan.tag}-${process.pid}.md`);
     fs.writeFileSync(notesFile, plan.notes, 'utf8');
 
-    let staged = null;
+    const { binaries, manifests } = splitAssetsAndManifests(plan.assets);
+    let stagedBinaries = null;
+    let stagedManifests = null;
     let failure = null;
+
     try {
-      console.log(`\n[Release] Creating draft ${plan.tag}...`);
-      staged = stageAssets(plan);
+      console.log(`\n[Release] Creating draft ${plan.tag} (phase 1: ${binaries.length} binary asset(s))...`);
+      stagedBinaries = stageFiles(binaries, `${plan.tag}-bin`);
       execFileSync(
         'gh',
         [
           'release', 'create', plan.tag,
-          ...staged.files,
+          ...stagedBinaries.files,
           '--repo', GITHUB_REPO,
           '--title', plan.title,
           '--notes-file', notesFile,
@@ -443,21 +464,49 @@ function main() {
         { stdio: 'inherit' },
       );
 
-      const view = JSON.parse(
+      // Verify all binary assets exist on GitHub before publishing manifests
+      const binView = JSON.parse(
         execFileSync(
           'gh',
-          ['release', 'view', plan.tag, '--repo', GITHUB_REPO, '--json', 'assets,isDraft,url'],
+          ['release', 'view', plan.tag, '--repo', GITHUB_REPO, '--json', 'assets'],
           { encoding: 'utf8' },
         ),
       );
-      const uploaded = new Set((view.assets || []).map((a) => a.name));
-      const missing = plan.assets.map((a) => a.name).filter((name) => !uploaded.has(name));
-      if (missing.length > 0) {
+      const uploadedBins = new Set((binView.assets || []).map((a) => a.name));
+      const missingBins = binaries.map((a) => a.name).filter((name) => !uploadedBins.has(name));
+      if (missingBins.length > 0) {
         failure = {
-          message: `draft ${plan.tag} is missing ${missing.join(', ')}`,
-          hint: 'The draft was left in place and is NOT visible to users. Delete it in the GitHub UI and retry.',
+          message: `draft ${plan.tag} is missing binary assets: ${missingBins.join(', ')}`,
+          hint: 'Manifests were NOT uploaded. Delete the draft in GitHub UI and retry.',
         };
       } else {
+        if (manifests.length > 0) {
+          console.log(`[Release] Phase 2: uploading ${manifests.length} manifest(s)...`);
+          stagedManifests = stageFiles(manifests, `${plan.tag}-manifest`);
+          execFileSync(
+            'gh',
+            [
+              'release', 'upload', plan.tag,
+              ...stagedManifests.files,
+              '--repo', GITHUB_REPO,
+              '--clobber',
+            ],
+            { stdio: 'inherit' },
+          );
+          const finalView = JSON.parse(
+            execFileSync(
+              'gh',
+              ['release', 'view', plan.tag, '--repo', GITHUB_REPO, '--json', 'assets'],
+              { encoding: 'utf8' },
+            ),
+          );
+          const uploadedAll = new Set((finalView.assets || []).map((a) => a.name));
+          const missingManifests = manifests.map((a) => a.name).filter((name) => !uploadedAll.has(name));
+          if (missingManifests.length > 0) {
+            throw new Error(`Manifest upload verification failed: missing ${missingManifests.join(', ')}`);
+          }
+        }
+
         execFileSync('gh', ['release', 'edit', plan.tag, '--draft=false', '--repo', GITHUB_REPO], {
           stdio: 'inherit',
         });
@@ -467,28 +516,24 @@ function main() {
     } catch (err) {
       failure = { message: `publishing ${plan.tag} failed: ${err.message}` };
       if (releaseExists(plan.tag)) {
-        failure.hint = 'The release was created but not published. It is a draft or partially assembled: delete it in the GitHub UI before retrying; do not re-run with the same tag.';
+        failure.hint = 'The release was created as a draft or partially assembled: delete it in the GitHub UI before retrying; do not re-run with the same tag.';
       }
     } finally {
-
-
       try { fs.unlinkSync(notesFile); } catch {}
-      if (staged) {
-        try { fs.rmSync(staged.dir, { recursive: true, force: true }); } catch {}
-      }
+      if (stagedBinaries) try { fs.rmSync(stagedBinaries.dir, { recursive: true, force: true }); } catch {}
+      if (stagedManifests) try { fs.rmSync(stagedManifests.dir, { recursive: true, force: true }); } catch {}
     }
 
     if (failure) fail(failure.message, failure.hint);
   }
 
   console.log('\n[Release] SUCCESS.');
-  console.log('[Release] Cloudflare Worker serves the newest assets at:');
-  console.log('  - PC:     https://moonstepdownload.voltz-01.workers.dev/pc');
-  console.log('  - Mobile: https://moonstepdownload.voltz-01.workers.dev/mobile');
-  console.log('[Release] Assets are version-stamped, so any earlier release can still be served:');
-  console.log('  - pin:    set the Worker variable RELEASE_PIN, e.g. {"pc":"1.0.23"}');
-  console.log('  - direct: /pc?v=1.0.23 or /mobile?v=1.0.23');
-  console.log('[Release] Prior releases are retained; nothing is deleted or overwritten.');
+  console.log('[Release] Cloudflare Worker serves updates at:');
+  console.log('  - PC Installer / Velopack: https://moonstepdownload.voltz-01.workers.dev/pc');
+  console.log('  - Windows Velopack Feed:   https://moonstepdownload.voltz-01.workers.dev/windows/releases.win.json');
+  console.log('  - Mobile APK:              https://moonstepdownload.voltz-01.workers.dev/mobile');
+  console.log('  - Android Manifest:        https://moonstepdownload.voltz-01.workers.dev/android/manifest.json');
+  console.log('[Release] Prior releases are retained for skipped-version differential updates.');
 }
 
 function releaseExists(tag) {

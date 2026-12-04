@@ -51,7 +51,11 @@ class _SettingsScreenState extends State<SettingsScreen>
     _loadQuickNotificationSettings();
     _startMinimized = LocalStorage.instance.getBool('start_minimized') ?? false;
     if (_updateService.manifest == null) {
-      _updateService.checkForUpdates(isManual: false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _updateService.checkForUpdates(isManual: false);
+        }
+      });
     }
   }
 

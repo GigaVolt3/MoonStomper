@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import nodeCrypto from 'node:crypto';
 
-import {
+import worker, {
   parseReleaseTag,
   normalizePlatform,
   isTagApplicable,
@@ -13,6 +13,12 @@ import {
   parseReleasePin,
   resolveInstallerAsset,
   matchInstallerRoute,
+  matchUpdateGatewayRoute,
+  isValidAssetSegment,
+  isVersionedImmutableFilename,
+  findNamedAssetInReleases,
+  buildAndroidManifestPayload,
+  buildWindowsFeedPayload,
   pickReleaseForPlatform,
   pickHighestRelease,
   compareVersions,
@@ -309,4 +315,215 @@ test('verifyMediaSignature: valid token passes; wrong-length, malformed and wron
   const otherHmac = nodeCrypto.createHmac('sha256', 'a-different-secret').update(payload).digest('hex');
   const otherToken = Buffer.from(`${payload}:${otherHmac}`).toString('base64url');
   assert.equal(await verifyMediaSignature(mediaId, otherToken, secret), false);
+});
+
+test('differential gateway routes validate filenames and reject traversal/garbage', () => {
+  const mkUrl = (path) => new URL(`https://moonstepdownload.voltz-01.workers.dev${path}`);
+
+  assert.deepEqual(
+    matchUpdateGatewayRoute('/android/manifest.json', mkUrl('/android/manifest.json?v=1.0.31')),
+    { kind: 'android_manifest', version: '1.0.31' },
+  );
+  assert.deepEqual(
+    matchUpdateGatewayRoute('/windows/releases.win.json', mkUrl('/windows/releases.win.json')),
+    { kind: 'windows_feed', version: null },
+  );
+  assert.deepEqual(
+    matchUpdateGatewayRoute(
+      '/android/patches/MoonStomper-1.0.30-to-1.0.31.bsdiff',
+      mkUrl('/android/patches/MoonStomper-1.0.30-to-1.0.31.bsdiff'),
+    ),
+    { kind: 'android_patch', filename: 'MoonStomper-1.0.30-to-1.0.31.bsdiff', version: '1.0.31' },
+  );
+  assert.deepEqual(
+    matchUpdateGatewayRoute(
+      '/windows/packages/MoonStomper-1.0.31-delta.nupkg',
+      mkUrl('/windows/packages/MoonStomper-1.0.31-delta.nupkg'),
+    ),
+    { kind: 'windows_package', filename: 'MoonStomper-1.0.31-delta.nupkg', version: '1.0.31' },
+  );
+  assert.deepEqual(
+    matchUpdateGatewayRoute(
+      '/windows/MoonStomper-win-Portable.zip',
+      mkUrl('/windows/MoonStomper-win-Portable.zip'),
+    ),
+    { kind: 'windows_package', filename: 'MoonStomper-win-Portable.zip', version: null },
+  );
+
+  // Reject path traversal and arbitrary filenames
+  assert.equal(isValidAssetSegment('../secret.txt'), false);
+  assert.equal(isValidAssetSegment('%2e%2e%2fsecret.txt'), false);
+  assert.ok(matchUpdateGatewayRoute('/android/patches/..%2fbad.bsdiff', mkUrl('/android/patches/..%2fbad.bsdiff')).error);
+  assert.ok(matchUpdateGatewayRoute('/android/patches/not-a-patch.exe', mkUrl('/android/patches/not-a-patch.exe')).error);
+  assert.ok(matchUpdateGatewayRoute('/windows/packages/evil.ps1', mkUrl('/windows/packages/evil.ps1')).error);
+
+  assert.equal(isVersionedImmutableFilename('MoonStomper-1.0.30-to-1.0.31.bsdiff'), true);
+  assert.equal(isVersionedImmutableFilename('MoonStomper-1.0.31-delta.nupkg'), true);
+  assert.equal(isVersionedImmutableFilename('MoonStomper-win-Setup.exe'), false);
+});
+
+test('buildAndroidManifestPayload rewrites URLs to Worker gateway and aggregates skipped-version patches', () => {
+  const apkSha = 'a'.repeat(64);
+  const patch1Sha = 'b'.repeat(64);
+  const patch0Sha = 'c'.repeat(64);
+
+  const rel31 = release('v1.0.31', [
+    { name: 'MoonStomper-1.0.31.apk', size: 100000000 },
+    { name: 'MoonStomper-1.0.30-to-1.0.31.bsdiff', size: 5000000 },
+  ], {
+    body: `- \`MoonStomper-1.0.31.apk\` (95.4 MB)\n  SHA-256: \`${apkSha}\`\n- \`MoonStomper-1.0.30-to-1.0.31.bsdiff\` (4.8 MB)\n  SHA-256: \`${patch1Sha}\``,
+  });
+  const rel30 = release('v1.0.30', [
+    { name: 'MoonStomper-1.0.30.apk', size: 99000000 },
+    { name: 'MoonStomper-1.0.29-to-1.0.30.bsdiff', size: 4000000 },
+  ]);
+
+  const resolved = resolveInstallerAsset([rel31, rel30], 'mobile');
+  const manifest = buildAndroidManifestPayload({
+    origin: 'https://moonstepdownload.voltz-01.workers.dev',
+    resolved,
+    releaseManifestJson: {
+      packageId: 'com.moonstomper.chat',
+      versionCode: 10159,
+      signingCertSha256: 'd'.repeat(64),
+      full: { fileName: 'MoonStomper-1.0.31.apk', size: 100000000, sha256: apkSha },
+      patches: [
+        {
+          fromVersion: '1.0.30',
+          toVersion: '1.0.31',
+          fileName: 'MoonStomper-1.0.30-to-1.0.31.bsdiff',
+          size: 5000000,
+          sha256: patch1Sha,
+          targetSha256: apkSha,
+        },
+      ],
+    },
+    extraManifests: [
+      {
+        version: '1.0.30',
+        json: {
+          patches: [
+            {
+              fromVersion: '1.0.29',
+              toVersion: '1.0.30',
+              fileName: 'MoonStomper-1.0.29-to-1.0.30.bsdiff',
+              size: 4000000,
+              sha256: patch0Sha,
+            },
+          ],
+        },
+      },
+    ],
+    releases: [rel31, rel30],
+  });
+
+  assert.equal(manifest.latestVersion, '1.0.31');
+  assert.equal(manifest.full.url, 'https://moonstepdownload.voltz-01.workers.dev/android/apks/MoonStomper-1.0.31.apk');
+  assert.equal(manifest.patches.length, 2);
+  assert.equal(manifest.patches[0].url, 'https://moonstepdownload.voltz-01.workers.dev/android/patches/MoonStomper-1.0.30-to-1.0.31.bsdiff');
+  assert.equal(manifest.patches[1].url, 'https://moonstepdownload.voltz-01.workers.dev/android/patches/MoonStomper-1.0.29-to-1.0.30.bsdiff');
+});
+
+test('Worker streams patches with Range 206, SHA-256 header, immutable cache and zero token leaks', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const patchBytes = new TextEncoder().encode('BSDIFF40_PARTIAL_CHUNK_TEST');
+  const patchSha = 'e'.repeat(64);
+  const seenAuth = [];
+
+  globalThis.caches = {
+    default: {
+      match: async () => null,
+      put: async () => {},
+    },
+  };
+
+  globalThis.fetch = async (input, init = {}) => {
+    const u = typeof input === 'string' ? input : input.url;
+    if (u === 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases?per_page=25') {
+      return new Response(JSON.stringify([
+        release('v1.0.31', [
+          {
+            name: 'MoonStomper-1.0.30-to-1.0.31.bsdiff',
+            size: patchBytes.length,
+            url: 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/999',
+          },
+        ], {
+          body: `- \`MoonStomper-1.0.30-to-1.0.31.bsdiff\` (0.1 MB)\n  SHA-256: \`${patchSha}\``,
+        }),
+      ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u === 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/999') {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: 'https://objects.githubusercontent.com/private-cdn/patch.bsdiff' },
+      });
+    }
+    if (u === 'https://objects.githubusercontent.com/private-cdn/patch.bsdiff') {
+      seenAuth.push(init.headers instanceof Headers ? init.headers.get('Range') : null);
+      return new Response(patchBytes.slice(5), {
+        status: 206,
+        headers: {
+          'Content-Range': `bytes 5-${patchBytes.length - 1}/${patchBytes.length}`,
+          'Content-Length': String(patchBytes.length - 5),
+          'x-github-request-id': 'secret-internal-id',
+        },
+      });
+    }
+    throw new Error(`Unexpected fetch URL: ${u}`);
+  };
+
+  try {
+    const req = new Request('https://moonstepdownload.voltz-01.workers.dev/android/patches/MoonStomper-1.0.30-to-1.0.31.bsdiff', {
+      headers: { Range: 'bytes=5-' },
+    });
+    const res = await worker.fetch(req, { GITHUB_MEDIA_TOKEN: 'ghp_super_secret' }, { waitUntil: () => {} });
+    assert.equal(res.status, 206);
+    assert.equal(res.headers.get('Accept-Ranges'), 'bytes');
+    assert.equal(res.headers.get('Content-Range'), `bytes 5-${patchBytes.length - 1}/${patchBytes.length}`);
+    assert.equal(res.headers.get('X-Checksum-Sha256'), patchSha);
+    assert.equal(res.headers.get('Cache-Control'), 'public, max-age=31536000, immutable');
+    assert.equal(res.headers.get('x-github-request-id'), null);
+    assert.deepEqual(seenAuth, ['bytes=5-']);
+    const bodyText = await res.text();
+    assert.equal(bodyText, new TextDecoder().decode(patchBytes.slice(5)));
+    assert.equal(bodyText.includes('ghp_super_secret'), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});
+
+test('buildWindowsFeedPayload merges Velopack feeds and rewrites package URLs', () => {
+  const rel31 = release('pc-v1.0.31', [
+    { name: 'MoonStomper-win-Setup.exe', size: 26000000 },
+    { name: 'MoonStomper-win-Portable.zip', size: 25500000 },
+    { name: 'MoonStomper-1.0.31-full.nupkg', size: 25000000 },
+    { name: 'MoonStomper-1.0.31-delta.nupkg', size: 1200000 },
+  ]);
+  const resolved = resolveInstallerAsset([rel31], 'pc');
+  const feed = buildWindowsFeedPayload({
+    origin: 'https://moonstepdownload.voltz-01.workers.dev',
+    resolved,
+    feedEntries: [
+      {
+        version: '1.0.31',
+        feed: {
+          Assets: [
+            { PackageId: 'MoonStomper', Version: '1.0.31', Type: 'Full', FileName: 'MoonStomper-1.0.31-full.nupkg', Size: 25000000, SHA256: 'a'.repeat(64) },
+            { PackageId: 'MoonStomper', Version: '1.0.31', Type: 'Delta', FileName: 'MoonStomper-1.0.31-delta.nupkg', Size: 1200000, SHA256: 'b'.repeat(64) },
+            { PackageId: 'MoonStomper', Version: '1.0.30', Type: 'Full', FileName: 'MoonStomper-1.0.30-full.nupkg', Size: 24900000, SHA256: 'c'.repeat(64) },
+          ],
+        },
+      },
+    ],
+  });
+
+  assert.equal(feed.latestVersion, '1.0.31');
+  assert.equal(feed.Assets.length, 3);
+  assert.equal(feed.Assets[0].FileName, 'MoonStomper-1.0.31-full.nupkg');
+  assert.equal(feed.Assets[1].url, 'https://moonstepdownload.voltz-01.workers.dev/windows/packages/MoonStomper-1.0.31-delta.nupkg');
+  assert.match(feed.setup.url, /\/windows\/packages\/MoonStomper-win-Setup\.exe/);
+  assert.match(feed.portable.url, /\/windows\/packages\/MoonStomper-win-Portable\.zip/);
 });
