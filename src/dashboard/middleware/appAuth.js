@@ -1,5 +1,5 @@
 import { verifyAuthToken } from '../authTokens.js';
-import { getAppUser } from '../../services/appAccounts.js';
+import { ensureAccountForSession } from '../../services/appAccounts.js';
 
 export function tokenFromRequest(req) {
   const header = req.headers?.authorization;
@@ -18,14 +18,14 @@ export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
     } catch {
       return res.status(401).json({ error: 'Invalid or expired session.', code: 'INVALID_SESSION' });
     }
-    if (!decoded?.appAccount) {
+    if (decoded?.isTestUser) {
       return res.status(403).json({
-        error: 'Create a MoonStomper account to use Messages.',
+        error: 'Sign in with Discord or your account to use Messages.',
         code: 'NO_APP_ACCOUNT'
       });
     }
 
-    const user = await getAppUser(decoded.userId);
+    const user = await ensureAccountForSession(decoded);
     if (!user) {
       return res.status(401).json({ error: 'Account not found.', code: 'NO_APP_ACCOUNT' });
     }

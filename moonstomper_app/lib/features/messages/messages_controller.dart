@@ -145,7 +145,7 @@ class MessagesController extends ChangeNotifier {
       return;
     }
     await loadConversations();
-    if (!_requiresAppAccount) {
+    if (!_requiresAppAccount && _error == null) {
       connectWebSocket();
       if (_activeId == null && _conversations.isNotEmpty) {
         await selectConversation(_conversations.first.id);

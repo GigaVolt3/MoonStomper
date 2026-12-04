@@ -190,6 +190,11 @@
   line-height: 1.45;
 }
 
+.auth-note-center {
+  margin: 0.65rem 0 0;
+  text-align: center;
+}
+
 .auth-password-hint {
   margin-top: -0.15rem;
 }

@@ -20,8 +20,9 @@ import '../../models/chat_message_model.dart';
 import '../../models/guild_model.dart';
 import '../../state/auth_controller.dart';
 import '../../state/guild_controller.dart';
-import '../../widgets/empty_state.dart';
 import '../guilds/server_discovery_dialog.dart';
+import '../messages/messages_controller.dart';
+import '../messages/messages_screen.dart';
 import 'chat_message_widgets.dart';
 import 'chat_parsers.dart';
 import 'chat_sidebar_widgets.dart';
@@ -29,7 +30,9 @@ import 'chat_voice_widgets.dart';
 import '../../core/theme/app_typography.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  const ChatScreen({super.key, this.initialDmMode = false});
+
+  final bool initialDmMode;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -40,6 +43,8 @@ class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
   final GuildController _guildCtrl = GuildController.instance;
   final AuthController _auth = AuthController.instance;
+  final MessagesController _dmCtrl = MessagesController.instance;
+  bool _isDmMode = false;
 
   final List<ChatMessageModel> _messages = <ChatMessageModel>[];
   final Map<String, String> _translations = <String, String>{};
@@ -86,9 +91,23 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    _isDmMode = widget.initialDmMode;
     _guildCtrl.addListener(_onGuildStateChanged);
+    _dmCtrl.addListener(_onDmStateChanged);
     VoiceCallService.instance.revision.addListener(_onVoiceStateChanged);
     _initChat();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialDmMode != oldWidget.initialDmMode && widget.initialDmMode) {
+      setState(() => _isDmMode = true);
+    }
+  }
+
+  void _onDmStateChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -98,6 +117,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _readMarkTimer?.cancel();
     _voiceHeartbeat?.cancel();
     _guildCtrl.removeListener(_onGuildStateChanged);
+    _dmCtrl.removeListener(_onDmStateChanged);
     VoiceCallService.instance.revision.removeListener(_onVoiceStateChanged);
 
 
@@ -137,6 +157,9 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _initChat() async {
     if (_guildCtrl.guilds.isEmpty) {
       await _guildCtrl.fetchGuilds();
+    }
+    if ((ApiClient.instance.authToken ?? '').isNotEmpty) {
+      unawaited(_dmCtrl.loadConversations());
     }
     unawaited(_loadTranslateLangs());
     await _loadMessages();
@@ -1260,22 +1283,16 @@ class _ChatScreenState extends State<ChatScreen> {
     final ChannelModel? channel = _guildCtrl.currentChannel;
     final String currentUserId = _auth.user?.userId ?? '';
 
-    if (_guildCtrl.isLoading && _guildCtrl.guilds.isEmpty) {
+    final bool effectiveDmMode =
+        _isDmMode || (guild == null && _guildCtrl.guilds.isEmpty && !_guildCtrl.isLoading);
+
+    if (_guildCtrl.isLoading && _guildCtrl.guilds.isEmpty && !effectiveDmMode) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    if (guild == null && _guildCtrl.guilds.isEmpty) {
-      return EmptyState(
-        icon: Icons.forum,
-        title: 'No Discord Server Available',
-        message:
-            'Join an approved Discord server with this account or try Demo / Guest mode.',
-        actionLabel: 'Refresh Servers',
-        onAction: () => _guildCtrl.fetchGuilds(),
-      );
-    }
-
-    final Widget stage = _buildStage(channel, guild, currentUserId);
+    final Widget stage = effectiveDmMode
+        ? const MessagesScreen()
+        : _buildStage(channel, guild, currentUserId);
 
     if (Responsive.isCompact(context)) {
       return ChatCompactChrome(
@@ -1287,15 +1304,27 @@ class _ChatScreenState extends State<ChatScreen> {
         voiceQuality: _voiceQuality,
         isMicMuted: _isMicMuted,
         isDeafened: _isDeafened,
+        isDmMode: effectiveDmMode,
+        dmUnreadCount: _dmCtrl.totalUnread,
+        onSelectDms: () {
+          setState(() => _isDmMode = true);
+          if ((ApiClient.instance.authToken ?? '').isNotEmpty &&
+              _dmCtrl.conversations.isEmpty &&
+              !_dmCtrl.isLoadingConversations) {
+            unawaited(_dmCtrl.initialize());
+          }
+        },
         stage: stage,
         onGoEvents: () => context.go('/events'),
         onSelectGuild: (GuildModel g) async {
+          setState(() => _isDmMode = false);
           await _guildCtrl.selectGuild(g);
           await _loadMessages();
         },
         onDiscoverServers: () => ServerDiscoveryDialog.show(context),
         onShowServerMenu: () => _showServerMenu(context, guild),
         onSelectChannel: (ChannelModel c) async {
+          setState(() => _isDmMode = false);
           _guildCtrl.selectChannel(c);
           await _loadMessages();
         },
@@ -1317,18 +1346,32 @@ class _ChatScreenState extends State<ChatScreen> {
           isOwner: _auth.user?.isOwner == true,
           isMicMuted: _isMicMuted,
           isDeafened: _isDeafened,
+          isDmMode: effectiveDmMode,
+          dmUnreadCount: _dmCtrl.totalUnread,
+          hideChannelColumn: effectiveDmMode,
+          onSelectDms: () {
+            setState(() => _isDmMode = true);
+            if ((ApiClient.instance.authToken ?? '').isNotEmpty &&
+                _dmCtrl.conversations.isEmpty &&
+                !_dmCtrl.isLoadingConversations) {
+              unawaited(_dmCtrl.initialize());
+            }
+          },
           onGoEvents: () => context.go('/events'),
           onSelectGuild: (GuildModel g) async {
+            setState(() => _isDmMode = false);
             await _guildCtrl.selectGuild(g);
             await _loadMessages();
           },
           onDiscoverServers: () => ServerDiscoveryDialog.show(context),
           onShowServerMenu: () => _showServerMenu(context, guild),
           onSelectTextChannel: (ChannelModel ch) {
+            setState(() => _isDmMode = false);
             _guildCtrl.selectChannel(ch);
             _loadMessages();
           },
           onSelectVoiceChannel: (ChannelModel ch) {
+            setState(() => _isDmMode = false);
             _guildCtrl.selectChannel(ch);
             setState(() {});
           },

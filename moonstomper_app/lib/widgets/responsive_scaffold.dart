@@ -72,11 +72,6 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       icon: Icons.forum,
       section: 'PERSONAL'),
   NavDestinationItem(
-      route: '/messages',
-      label: 'Messages',
-      icon: Icons.chat_bubble_outline,
-      section: 'PERSONAL'),
-  NavDestinationItem(
       route: '/notifications',
       label: 'Notifications',
       icon: Icons.notifications,

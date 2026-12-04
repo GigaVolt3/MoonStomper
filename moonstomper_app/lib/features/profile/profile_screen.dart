@@ -32,6 +32,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _isVacationPrivate = false;
   bool _isSubmittingVacation = false;
 
+  final TextEditingController _pwUsernameCtrl = TextEditingController();
+  final TextEditingController _pwSecretCtrl = TextEditingController();
+  bool _hasAccountPassword = false;
+  bool _isSavingPassword = false;
+  String? _accountStatusText;
+
   final List<String> _durationOptions = const [
     '1 day',
     '2 days',
@@ -50,11 +56,68 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _fetchProfile();
+    _loadAccountCredentials();
+  }
+
+  Future<void> _loadAccountCredentials() async {
+    final Map<String, dynamic>? me =
+        await AuthController.instance.fetchAccountMe();
+    if (!mounted || me == null) return;
+    final String uname = me['username']?.toString() ?? '';
+    final bool hasPw = me['hasPassword'] == true;
+    final String discordId = me['discordUserId']?.toString() ?? '';
+    setState(() {
+      _hasAccountPassword = hasPw;
+      if (_pwUsernameCtrl.text.trim().isEmpty && uname.isNotEmpty) {
+        _pwUsernameCtrl.text = uname;
+      }
+      _accountStatusText = hasPw
+          ? 'Password login active for @$uname. Update it anytime below.'
+          : 'Signed in via Discord ($discordId). Add a password to sign in without OAuth every time.';
+    });
+  }
+
+  Future<void> _saveAccountPassword() async {
+    final String pw = _pwSecretCtrl.text;
+    final String uname = _pwUsernameCtrl.text.trim();
+    if (pw.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password must be at least 8 characters.')),
+      );
+      return;
+    }
+    setState(() => _isSavingPassword = true);
+    final AccountAuthResult result =
+        await AuthController.instance.setAccountPassword(
+      password: pw,
+      username: uname.isEmpty ? null : uname,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isSavingPassword = false;
+      if (result.ok) {
+        _hasAccountPassword = true;
+        _pwSecretCtrl.clear();
+        _accountStatusText =
+            'Password login active for @${uname.isEmpty ? (AuthController.instance.user?.username ?? 'account') : uname}.';
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.ok
+              ? 'Quick Password Login saved!'
+              : (result.error ?? 'Could not save password'),
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
     _vacReasonCtrl.dispose();
+    _pwUsernameCtrl.dispose();
+    _pwSecretCtrl.dispose();
     super.dispose();
   }
 
@@ -467,6 +530,89 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   username: auth.user?.username ?? 'wanderer',
                   isSelf: true,
                   onEdit: _showEditProfileDialog,
+                ),
+
+                const SizedBox(height: 20),
+
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.key_rounded,
+                              size: 20, color: AppColors.gold),
+                          SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Quick Password Login',
+                              style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _accountStatusText ??
+                            (_hasAccountPassword
+                                ? 'Password login is active for this account.'
+                                : 'Add a password to sign in directly with your Discord ID or handle.'),
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondaryDark,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      LayoutBuilder(
+                        builder: (BuildContext context, BoxConstraints box) {
+                          final bool wide = box.maxWidth >= 520;
+                          final Widget handleField = AppTextField(
+                            label: 'App Handle / Username',
+                            hint: 'e.g. jianghu_hero',
+                            controller: _pwUsernameCtrl,
+                          );
+                          final Widget secretField = AppTextField(
+                            label: 'Password (min 8 chars)',
+                            hint: 'Add or update password',
+                            controller: _pwSecretCtrl,
+                            obscureText: true,
+                          );
+                          if (wide) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(child: handleField),
+                                const SizedBox(width: 12),
+                                Expanded(child: secretField),
+                              ],
+                            );
+                          }
+                          return Column(
+                            children: [
+                              handleField,
+                              const SizedBox(height: 12),
+                              secretField,
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      AppButton(
+                        label: _isSavingPassword
+                            ? 'Saving...'
+                            : (_hasAccountPassword
+                                ? 'Update Password'
+                                : 'Save Password'),
+                        variant: AppButtonVariant.primary,
+                        onPressed:
+                            _isSavingPassword ? null : _saveAccountPassword,
+                      ),
+                    ],
+                  ),
                 ),
 
                 const SizedBox(height: 24),

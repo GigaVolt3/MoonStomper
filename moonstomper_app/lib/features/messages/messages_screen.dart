@@ -64,6 +64,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   @override
   void dispose() {
     _searchTimer?.cancel();
+    _ctrl.disconnectWebSocket(resetStatus: false);
     _msgScrollController.removeListener(_onScroll);
     _msgScrollController.dispose();
     _composerController.dispose();
@@ -170,13 +171,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         ),
                         const SizedBox(height: 12),
                         const Text(
-                          'App Account Required',
+                          'Direct Messages & Groups',
                           style: AppTypography.heading16Bold,
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'Direct Messages and permanent Group Chats require a MoonStomper App Account verified via Discord DM OTP.',
+                          'Sign in with Discord or your MoonStomper account to send Direct Messages and join permanent Group Chats.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 13, height: 1.4),
                         ),
@@ -271,7 +272,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 8, 8),
+            padding: const EdgeInsets.fromLTRB(12, 12, 6, 8),
             child: Row(
               children: [
                 const Expanded(
@@ -286,24 +287,35 @@ class _MessagesScreenState extends State<MessagesScreen> {
                           letterSpacing: 1.1,
                           color: AppColors.goldLight,
                         ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      Text('Messages', style: AppTypography.heading18Bold),
+                      Text(
+                        'Direct Messages',
+                        style: AppTypography.heading16Bold,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ],
                   ),
                 ),
                 IconButton(
                   onPressed: _openNewDmDialog,
-                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 19),
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                   tooltip: 'New DM',
                 ),
                 IconButton(
                   onPressed: _openNewGroupDialog,
-                  icon: const Icon(Icons.group_add_outlined, size: 20),
+                  icon: const Icon(Icons.group_add_outlined, size: 19),
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                   tooltip: 'New Group',
                 ),
                 IconButton(
                   onPressed: _openJoinInviteDialog,
-                  icon: const Icon(Icons.link, size: 20),
+                  icon: const Icon(Icons.link, size: 19),
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                   tooltip: 'Join Invite',
                 ),
               ],
@@ -342,7 +354,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 2),
                     child: ChoiceChip(
-                      label: Text(pair[1]),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(pair[1]),
+                      ),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                       selected: active,
                       onSelected: (_) => _ctrl.setFilter(pair[0]),
                       selectedColor: AppColors.violetGlow,

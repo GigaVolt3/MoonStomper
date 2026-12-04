@@ -27,6 +27,10 @@ class ChatDesktopSidebar extends StatelessWidget {
     required this.onToggleMic,
     required this.onToggleDeafen,
     required this.onGoSettings,
+    this.isDmMode = false,
+    this.dmUnreadCount = 0,
+    this.onSelectDms,
+    this.hideChannelColumn = false,
   });
 
   final List<GuildModel> guilds;
@@ -49,6 +53,10 @@ class ChatDesktopSidebar extends StatelessWidget {
   final VoidCallback onToggleMic;
   final VoidCallback onToggleDeafen;
   final VoidCallback onGoSettings;
+  final bool isDmMode;
+  final int dmUnreadCount;
+  final VoidCallback? onSelectDms;
+  final bool hideChannelColumn;
 
   @override
   Widget build(BuildContext context) {
@@ -65,31 +73,92 @@ class ChatDesktopSidebar extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 72,
+        Material(
           color: AppColors.discordRail,
-          child: Column(
+          child: SizedBox(
+            width: 72,
+            child: Column(
             children: [
               const SizedBox(height: 12),
 
               Tooltip(
-                message: 'Portal Mode / Home',
-                child: InkWell(
-                  onTap: onGoEvents,
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: AppColors.discordBlurple,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Center(
-                      child: Text(
-                        '🌙',
-                        style: TextStyle(fontSize: 24),
+                message: onSelectDms != null
+                    ? 'Direct Messages & Group Chats'
+                    : 'Portal Mode / Home',
+                child: SizedBox(
+                  height: 48,
+                  child: Stack(
+                    alignment: Alignment.centerLeft,
+                    children: [
+                      if (isDmMode)
+                        Positioned(
+                          left: 0,
+                          child: Container(
+                            width: 4,
+                            height: 40,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.horizontal(
+                                  right: Radius.circular(4)),
+                            ),
+                          ),
+                        ),
+                      Center(
+                        child: InkWell(
+                          onTap: onSelectDms ?? onGoEvents,
+                          borderRadius:
+                              BorderRadius.circular(isDmMode ? 16 : 24),
+                          child: Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: isDmMode || onSelectDms == null
+                                  ? AppColors.discordBlurple
+                                  : AppColors.discordSidebar,
+                              borderRadius:
+                                  BorderRadius.circular(isDmMode ? 16 : 24),
+                            ),
+                            child: Center(
+                              child: onSelectDms != null
+                                  ? Icon(
+                                      Icons.chat_bubble_rounded,
+                                      size: 22,
+                                      color: isDmMode
+                                          ? Colors.white
+                                          : AppColors.discordTextActive,
+                                    )
+                                  : const Text(
+                                      '🌙',
+                                      style: TextStyle(fontSize: 24),
+                                    ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      if (dmUnreadCount > 0)
+                        Positioned(
+                          right: 10,
+                          bottom: 2,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: AppColors.discordRed,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                  color: AppColors.discordRail, width: 2),
+                            ),
+                            child: Text(
+                              dmUnreadCount > 99 ? '99+' : '$dmUnreadCount',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -112,7 +181,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (context, idx) {
                     final GuildModel g = guilds[idx];
-                    final bool isSelected = g.id == guild?.id;
+                    final bool isSelected = !isDmMode && g.id == guild?.id;
 
                     return Tooltip(
                       message: '${g.name} (${g.memberCount} members)',
@@ -137,7 +206,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                             Center(
                               child: InkWell(
                                 onTap: () async {
-                                  if (g.id != guild?.id) {
+                                  if (isDmMode || g.id != guild?.id) {
                                     await onSelectGuild(g);
                                   }
                                 },
@@ -222,11 +291,13 @@ class ChatDesktopSidebar extends StatelessWidget {
               const SizedBox(height: 8),
             ],
           ),
+          ),
         ),
 
-        Container(
-          width: 240,
-          color: AppColors.discordSidebar,
+        if (!hideChannelColumn)
+          Container(
+            width: 240,
+            color: AppColors.discordSidebar,
           child: Column(
             children: [
               InkWell(
@@ -631,6 +702,9 @@ class ChatCompactChrome extends StatelessWidget {
     required this.onToggleMic,
     required this.onToggleDeafen,
     required this.onLeaveVoice,
+    this.isDmMode = false,
+    this.dmUnreadCount = 0,
+    this.onSelectDms,
   });
 
   final List<GuildModel> guilds;
@@ -650,6 +724,9 @@ class ChatCompactChrome extends StatelessWidget {
   final VoidCallback onToggleMic;
   final VoidCallback onToggleDeafen;
   final VoidCallback onLeaveVoice;
+  final bool isDmMode;
+  final int dmUnreadCount;
+  final VoidCallback? onSelectDms;
 
   @override
   Widget build(BuildContext context) {
@@ -659,25 +736,82 @@ class ChatCompactChrome extends StatelessWidget {
 
     return Row(
       children: [
-        Container(
-          width: 56,
+        Material(
           color: AppColors.discordRail,
-          child: Column(
+          child: SizedBox(
+            width: 56,
+            child: Column(
             children: [
               const SizedBox(height: 8),
-              InkWell(
-                onTap: onGoEvents,
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: AppColors.discordBlurple,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Center(
-                    child: Text('🌙', style: AppTypography.emoji20),
-                  ),
+              SizedBox(
+                width: 48,
+                height: 48,
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    if (isDmMode)
+                      Positioned(
+                        left: 0,
+                        child: Container(
+                          width: 3,
+                          height: 36,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.horizontal(
+                                right: Radius.circular(3)),
+                          ),
+                        ),
+                      ),
+                    Center(
+                      child: InkWell(
+                        onTap: onSelectDms ?? onGoEvents,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: isDmMode || onSelectDms == null
+                                ? AppColors.discordBlurple
+                                : AppColors.discordSidebar,
+                            borderRadius:
+                                BorderRadius.circular(isDmMode ? 16 : 22),
+                          ),
+                          child: Center(
+                            child: onSelectDms != null
+                                ? Icon(
+                                    Icons.chat_bubble_rounded,
+                                    size: 20,
+                                    color: isDmMode
+                                        ? Colors.white
+                                        : AppColors.discordTextActive,
+                                  )
+                                : const Text('🌙', style: AppTypography.emoji20),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (dmUnreadCount > 0)
+                      Positioned(
+                        right: 2,
+                        bottom: 2,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: AppColors.discordRed,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            dmUnreadCount > 99 ? '99+' : '$dmUnreadCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(height: 8),
@@ -690,7 +824,8 @@ class ChatCompactChrome extends StatelessWidget {
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (context, idx) {
                     final GuildModel g = guilds[idx];
-                    return _buildCompactServerIcon(g, g.id == guild?.id);
+                    return _buildCompactServerIcon(
+                        g, !isDmMode && g.id == guild?.id);
                   },
                 ),
               ),
@@ -711,13 +846,15 @@ class ChatCompactChrome extends StatelessWidget {
               const SizedBox(height: 8),
             ],
           ),
+          ),
         ),
         Expanded(
           child: Column(
             children: [
-              SizedBox(
-                height: 46,
-                child: ListView.separated(
+              if (!isDmMode)
+                SizedBox(
+                  height: 46,
+                  child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   itemCount: channels.length + 1,
@@ -809,6 +946,7 @@ class ChatCompactChrome extends StatelessWidget {
                   },
                 ),
               ),
+              if (!isDmMode) const SizedBox.shrink(),
               if (activeVoiceChannel != null) _compactVoiceBar(),
               Expanded(child: stage),
             ],
@@ -895,7 +1033,7 @@ class ChatCompactChrome extends StatelessWidget {
           Center(
             child: InkWell(
               onTap: () async {
-                if (g.id == currentGuild?.id) return;
+                if (!isDmMode && g.id == currentGuild?.id) return;
                 await onSelectGuild(g);
               },
               borderRadius:

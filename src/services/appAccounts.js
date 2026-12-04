@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { appGet, appAll, appRun } from '../database/appChatDb.js';
+import { getProfile, hasProfile, saveProfile } from '../database/db.js';
 
 export const OTP_TTL_MS = 5 * 60 * 1000;
 export const OTP_MAX_ATTEMPTS = 5;
@@ -60,9 +61,12 @@ export async function hashPassword(password) {
 }
 
 export async function verifyPassword(password, hash) {
-  const target = hash || DUMMY_HASH;
-  const ok = await bcrypt.compare(String(password || ''), target).catch(() => false);
-  return Boolean(hash) && ok;
+  if (!hash || String(hash).startsWith('!')) {
+    await bcrypt.compare(String(password || ''), DUMMY_HASH).catch(() => false);
+    return false;
+  }
+  const ok = await bcrypt.compare(String(password || ''), hash).catch(() => false);
+  return ok;
 }
 
 export function generateOtp() {
@@ -82,28 +86,54 @@ function safeEqualHex(a, b) {
   return crypto.timingSafeEqual(left, right);
 }
 
-export function publicUser(user) {
+function safePlayerCard(userId) {
+  try {
+    if (!hasProfile(String(userId))) return null;
+    const profile = getProfile(String(userId));
+    if (!profile) return null;
+    return {
+      gameUsername: profile.game_username || '',
+      gameUid: profile.game_uid || '',
+      sect: profile.sect || '',
+      primaryWeapon: profile.loadout?.primary || profile.primary_weapon || '',
+      secondaryWeapon: profile.loadout?.secondary || profile.secondary_weapon || '',
+      bio: profile.bio || ''
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function publicUser(user, cardOverride = undefined) {
   if (!user) return null;
+  const playerCard = cardOverride !== undefined ? cardOverride : safePlayerCard(user.discord_user_id);
+  const displayName = (playerCard && playerCard.gameUsername) ? playerCard.gameUsername : user.display_name;
+  const bio = (playerCard && playerCard.bio) ? playerCard.bio : (user.bio || '');
   return {
     discordUserId: user.discord_user_id,
     username: user.username,
-    displayName: user.display_name,
+    displayName,
     avatar: user.avatar || null,
     discordUsername: user.discord_username || null,
-    bio: user.bio || '',
+    bio,
     theme: user.theme || 'dark',
+    hasPassword: Boolean(user.password_hash && !String(user.password_hash).startsWith('!')),
+    playerCard,
     createdAt: user.created_at,
     lastSeenAt: user.last_seen_at || null
   };
 }
 
-export function sessionPayload(user) {
+export function sessionPayload(user, extras = {}) {
+  const playerCard = safePlayerCard(user.discord_user_id);
   return {
     userId: user.discord_user_id,
     username: user.username,
-    displayName: user.display_name,
+    displayName: (playerCard && playerCard.gameUsername) || user.display_name,
     avatar: user.avatar || null,
-    role: 'user',
+    role: extras.role || 'user',
+    managedGuilds: extras.managedGuilds || [],
+    sharedGuilds: extras.sharedGuilds || [],
     appAccount: true
   };
 }
@@ -246,7 +276,95 @@ export async function createAppUser({
     [uid, normalizeUsername(username), displayName, passwordHash, avatar || null,
       discordUsername || null, now, now]
   );
+  try {
+    if (!hasProfile(uid)) {
+      saveProfile(uid, { game_username: displayName || username }, discordUsername || username);
+    }
+  } catch {}
   return { ok: true, user: await getAppUser(uid) };
+}
+
+function sanitizeHandleCandidate(raw, fallbackId) {
+  const cleaned = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, '_')
+    .replace(/^[._-]+|[._-]+$/g, '')
+    .slice(0, 28);
+  if (cleaned.length >= 3 && !/^\d+$/.test(cleaned)) return cleaned;
+  return `user_${String(fallbackId).slice(-8)}`;
+}
+
+export async function ensureAccountForSession(claims = {}) {
+  const uid = String(claims?.userId || '').trim();
+  if (!uid || claims?.isTestUser) return null;
+
+  const card = safePlayerCard(uid);
+  const preferredDisplay = (card && card.gameUsername)
+    || String(claims.displayName || claims.username || 'Wanderer').trim().slice(0, 48)
+    || 'Wanderer';
+  const preferredBio = (card && card.bio) || '';
+  const avatar = claims.avatar || null;
+  const discordUsername = claims.username || null;
+  const now = Date.now();
+
+  const existing = await getAppUser(uid);
+  if (existing) {
+    const nextDisplay = (card && card.gameUsername) ? card.gameUsername : existing.display_name;
+    const nextBio = (card && card.bio) ? card.bio : existing.bio;
+    const nextAvatar = avatar || existing.avatar;
+    const nextDiscordName = discordUsername || existing.discord_username;
+    if (
+      nextDisplay !== existing.display_name ||
+      nextBio !== existing.bio ||
+      nextAvatar !== existing.avatar ||
+      nextDiscordName !== existing.discord_username
+    ) {
+      await appRun(
+        `UPDATE app_users SET display_name = ?, bio = ?, avatar = ?, discord_username = ?, updated_at = ?
+         WHERE discord_user_id = ?`,
+        [nextDisplay, nextBio, nextAvatar, nextDiscordName, now, uid]
+      );
+      return getAppUser(uid);
+    }
+    return existing;
+  }
+
+  let candidate = sanitizeHandleCandidate(claims.username, uid);
+  if (await usernameTaken(candidate, uid)) {
+    candidate = `${candidate.slice(0, 22)}_${uid.slice(-4)}`;
+    if (await usernameTaken(candidate, uid)) {
+      candidate = `u_${uid}`;
+    }
+  }
+
+  await appRun(
+    `INSERT INTO app_users
+      (discord_user_id, username, display_name, password_hash, avatar, discord_username, bio, created_at, updated_at, last_login_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [uid, candidate, preferredDisplay, '!oauth-only', avatar, discordUsername, preferredBio, now, now, now]
+  );
+  return getAppUser(uid);
+}
+
+export async function syncPlayerCardToAppUser(userId, { gameUsername, bio, username } = {}) {
+  const uid = String(userId || '').trim();
+  if (!uid) return null;
+  const user = await getAppUser(uid);
+  if (!user) return null;
+  const now = Date.now();
+  await appRun(
+    `UPDATE app_users SET display_name = ?, bio = ?, discord_username = ?, updated_at = ?
+     WHERE discord_user_id = ?`,
+    [
+      gameUsername ? String(gameUsername).trim().slice(0, 48) : user.display_name,
+      bio !== undefined ? String(bio).slice(0, 280) : user.bio,
+      username ? String(username) : user.discord_username,
+      now,
+      uid
+    ]
+  );
+  return getAppUser(uid);
 }
 
 export async function authenticateAppUser(identifier, password) {
@@ -293,6 +411,18 @@ export async function updateAppUserProfile(discordUserId, { displayName, bio, av
       String(discordUserId)
     ]
   );
+  try {
+    if (displayName !== undefined || bio !== undefined) {
+      saveProfile(
+        String(discordUserId),
+        {
+          ...(displayName !== undefined ? { game_username: displayName } : {}),
+          ...(bio !== undefined ? { bio } : {})
+        },
+        user.discord_username || user.username
+      );
+    }
+  } catch {}
   return getAppUser(discordUserId);
 }
 

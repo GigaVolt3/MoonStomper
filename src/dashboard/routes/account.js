@@ -8,6 +8,7 @@ import {
   authenticateAppUser,
   createAppUser,
   createOtpRecord,
+  ensureAccountForSession,
   getAppUser,
   getAppUserByUsername,
   hashPassword,
@@ -24,6 +25,7 @@ import {
   validateUsername,
   verifyOtpRecord
 } from '../../services/appAccounts.js';
+import { appRun } from '../../database/appChatDb.js';
 
 const SESSION_TTL = '30d';
 const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
@@ -71,10 +73,37 @@ export function registerAccountRoutes(app, deps = {}) {
     getIp = getClientIp
   } = deps;
 
-  function issueSession(req, res, user) {
-    const token = signAuthToken(sessionPayload(user), { expiresIn: SESSION_TTL, secret: JWT_SECRET });
+  function issueSession(req, res, user, extras = {}) {
+    const role = extras.role || (String(user.discord_user_id) === String(OWNER_ID) ? 'owner' : 'user');
+    const token = signAuthToken(
+      sessionPayload(user, { ...extras, role }),
+      { expiresIn: SESSION_TTL, secret: JWT_SECRET }
+    );
     res.cookie('jwt_token', token, cookieOptions(req));
     return token;
+  }
+
+  async function resolveLiveGuildClaims(discordUserId) {
+    const uid = String(discordUserId || '');
+    const client = getClientInstance();
+    const isOwner = OWNER_ID && uid === String(OWNER_ID);
+    const sharedGuilds = [];
+    const managedGuilds = [];
+    if (client && !client.isDummy && client.guilds?.cache) {
+      for (const guild of client.guilds.cache.values()) {
+        try {
+          const member = guild.members?.cache?.get(uid) || await guild.members?.fetch?.(uid).catch(() => null);
+          if (member) {
+            sharedGuilds.push(guild.id);
+            if (member.permissions?.has?.('ManageGuild') || member.permissions?.has?.('Administrator') || guild.ownerId === uid) {
+              managedGuilds.push(guild.id);
+            }
+          }
+        } catch {}
+      }
+    }
+    const role = isOwner ? 'owner' : (managedGuilds.length > 0 ? 'server_admin' : 'user');
+    return { role, sharedGuilds, managedGuilds };
   }
 
   const loginAttempts = new Map();
@@ -245,7 +274,8 @@ export function registerAccountRoutes(app, deps = {}) {
       }
 
       loginAttempts.delete(String(ip || 'unknown'));
-      issueSession(req, res, user);
+      const guildClaims = await resolveLiveGuildClaims(user.discord_user_id);
+      issueSession(req, res, user, guildClaims);
       return res.json({ ok: true, user: publicUser(user) });
     } catch (e) {
       console.error('[Account] login failed:', e);
@@ -352,12 +382,58 @@ export function registerAccountRoutes(app, deps = {}) {
     if (!token) return res.status(401).json({ authenticated: false, code: 'NO_SESSION' });
     try {
       const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
-      if (!claims.appAccount) return res.status(403).json({ authenticated: false, code: 'NO_APP_ACCOUNT' });
-      const user = await getAppUser(claims.userId);
+      if (claims.isTestUser) return res.status(403).json({ authenticated: false, code: 'NO_APP_ACCOUNT' });
+      const user = await ensureAccountForSession(claims);
       if (!user) return res.status(401).json({ authenticated: false, code: 'NO_APP_ACCOUNT' });
       return res.json({ authenticated: true, user: publicUser(user) });
     } catch {
       return res.status(401).json({ authenticated: false, code: 'INVALID_SESSION' });
+    }
+  });
+
+  app.post('/api/account/password/set', async (req, res) => {
+    try {
+      const token = tokenFromRequest(req);
+      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      if (claims.isTestUser) return res.status(403).json({ error: 'Demo accounts cannot set a password.' });
+
+      const user = await ensureAccountForSession(claims);
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
+
+      const body = req.body || {};
+      const passwordCheck = validatePassword(body.password);
+      if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error, field: 'password' });
+
+      let nextUsername = user.username;
+      if (body.username !== undefined && String(body.username).trim() !== '') {
+        const usernameCheck = validateUsername(body.username);
+        if (!usernameCheck.ok) return res.status(400).json({ error: usernameCheck.error, field: 'username' });
+        if (await usernameTaken(usernameCheck.username, user.discord_user_id)) {
+          return res.status(409).json({ error: 'That username is already taken.', code: 'USERNAME_TAKEN', field: 'username' });
+        }
+        nextUsername = usernameCheck.username;
+      }
+
+      const passwordHash = await hashPassword(passwordCheck.password);
+      await appRun(
+        'UPDATE app_users SET username = ?, password_hash = ?, updated_at = ? WHERE discord_user_id = ?',
+        [nextUsername, passwordHash, Date.now(), String(user.discord_user_id)]
+      );
+
+      const fresh = await getAppUser(user.discord_user_id);
+      issueSession(req, res, fresh, {
+        role: claims.role,
+        managedGuilds: claims.managedGuilds,
+        sharedGuilds: claims.sharedGuilds
+      });
+      return res.json({ ok: true, user: publicUser(fresh) });
+    } catch (e) {
+      if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
+        return res.status(401).json({ error: 'Invalid or expired session.' });
+      }
+      console.error('[Account] password set failed:', e);
+      return res.status(500).json({ error: 'Could not save your password.' });
     }
   });
 
@@ -366,7 +442,8 @@ export function registerAccountRoutes(app, deps = {}) {
       const token = tokenFromRequest(req);
       if (!token) return res.status(401).json({ error: 'Unauthorized.' });
       const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
-      if (!claims.appAccount) return res.status(403).json({ error: 'No app account.', code: 'NO_APP_ACCOUNT' });
+      if (claims.isTestUser) return res.status(403).json({ error: 'No app account.', code: 'NO_APP_ACCOUNT' });
+      await ensureAccountForSession(claims);
 
       const body = req.body || {};
       let displayName;

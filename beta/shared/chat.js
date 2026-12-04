@@ -6,6 +6,8 @@ export function setSite(url) { SITE = url; }
 
 let servers = [];
 let serverId = localStorage.getItem('ms_beta_server') || '';
+let dmMode = new URLSearchParams(location.search).get('dm') === '1';
+let dmUnreadCount = 0;
 let channels = [];
 let channelId = '';
 let channelDef = null;
@@ -386,6 +388,53 @@ function startInlineEdit(msgEl, mid) {
   });
 }
 
+function updateRailSelection() {
+  const dmBtn = $('dm-home-btn');
+  if (dmBtn) dmBtn.classList.toggle('active', dmMode);
+  document.querySelectorAll('#server-list li[data-server-id]').forEach((li) => {
+    li.classList.toggle('active', !dmMode && li.dataset.serverId === serverId);
+  });
+}
+
+function paintDmBadge() {
+  const badge = document.querySelector('#dm-home-btn .dm-badge');
+  if (!badge) return;
+  if (dmUnreadCount > 0) {
+    badge.textContent = dmUnreadCount > 99 ? '99+' : String(dmUnreadCount);
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+}
+
+async function refreshDmUnread() {
+  try {
+    const res = await fetch((SITE || '') + '/api/messages/conversations', { credentials: 'include' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = Array.isArray(data?.conversations) ? data.conversations : [];
+    dmUnreadCount = list.reduce((sum, c) => sum + (Number(c.unreadCount) || 0), 0);
+    paintDmBadge();
+  } catch {}
+}
+
+function setDmMode(on) {
+  dmMode = Boolean(on);
+  const viewChat = $('view-chat');
+  const dmPane = $('dm-pane');
+  const dmFrame = $('dm-frame');
+  if (viewChat) viewChat.classList.toggle('dm-mode', dmMode);
+  if (dmPane) dmPane.hidden = !dmMode;
+  if (dmMode) {
+    $('channels')?.classList.remove('open');
+    $('chan-backdrop')?.classList.remove('show');
+    if (dmFrame && (!dmFrame.getAttribute('src') || dmFrame.getAttribute('src') === 'about:blank')) {
+      dmFrame.src = (SITE || '') + '/messages?embedded=1';
+    }
+  }
+  updateRailSelection();
+}
+
 async function loadServers() {
   try {
     showErr(null);
@@ -400,26 +449,51 @@ async function loadServers() {
     servers = await res.json();
     const rail = $('server-list');
     rail.innerHTML = '';
+
+    const dmLi = document.createElement('li');
+    dmLi.id = 'dm-home-btn';
+    dmLi.className = 'dm-home-btn';
+    dmLi.title = 'Direct Messages & Group Chats';
+    dmLi.innerHTML = '<span aria-hidden="true">💬</span><span class="dm-badge" hidden>0</span>';
+    dmLi.addEventListener('click', () => setDmMode(true));
+    rail.appendChild(dmLi);
+
+    if (servers.length) {
+      const sep = document.createElement('li');
+      sep.className = 'rail-sep';
+      sep.setAttribute('aria-hidden', 'true');
+      rail.appendChild(sep);
+    }
+
+    paintDmBadge();
+    refreshDmUnread();
+
     if (!servers.length) {
-      showErr('No shared servers — join one on Discord with this account first.');
+      setDmMode(true);
       return;
     }
     showErr(null);
     if (!servers.some(s => s.id === serverId)) serverId = servers[0].id;
     for (const s of servers) {
       const li = document.createElement('li');
+      li.dataset.serverId = s.id;
       const label = esc(s.name || '?');
       li.innerHTML = s.icon
         ? `<img src="${esc(s.icon)}" alt="${label}" title="${label}" loading="lazy" />`
         : `<span class="srv-fb" title="${label}">${label[0].toUpperCase()}</span>`;
       li.title = s.name || '';
-      li.classList.toggle('active', s.id === serverId);
       li.addEventListener('click', () => selectServer(s.id));
       rail.appendChild(li);
     }
+    updateRailSelection();
     localStorage.setItem('ms_beta_server', serverId);
     channelId = localStorage.getItem('ms_beta_channel_' + serverId) || localStorage.getItem('ms_beta_channel') || '';
-    await loadChannels();
+    if (dmMode) {
+      setDmMode(true);
+    } else {
+      setDmMode(false);
+      await loadChannels();
+    }
   } catch {
     showErr('Cannot reach community chat. Offline or server updating.');
   }
@@ -428,7 +502,7 @@ async function loadServers() {
 async function selectServer(id) {
   serverId = id;
   localStorage.setItem('ms_beta_server', id);
-  document.querySelectorAll('#server-list li').forEach((li, i) => li.classList.toggle('active', servers[i]?.id === id));
+  setDmMode(false);
   channelId = localStorage.getItem('ms_beta_channel_' + id) || '';
   loadMembers();
   await loadChannels();
@@ -1267,6 +1341,13 @@ export function initChat() {
     });
   } catch {}
   loadServers();
+  window.addEventListener('message', (e) => {
+    const f = $('dm-frame');
+    if (f && e.source === f.contentWindow && e.data?.type === 'ms-dm-unread') {
+      dmUnreadCount = Number(e.data.unread) || 0;
+      paintDmBadge();
+    }
+  });
   window.addEventListener('beforeunload', closeStream);
   window.addEventListener('online', flushQueue);
   setInterval(flushQueue, 15000);

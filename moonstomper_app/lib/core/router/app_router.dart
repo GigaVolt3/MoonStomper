@@ -9,7 +9,6 @@ import '../../features/downloads/downloads_screen.dart';
 import '../../features/events/event_admin_screen.dart';
 import '../../features/events/events_screen.dart';
 import '../../features/guild_admin/guild_admin_screen.dart';
-import '../../features/messages/messages_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
 import '../../features/owner/owner_screen.dart';
 import '../../features/owner/owner_tools_screen.dart';
@@ -46,7 +45,7 @@ class AppRouter {
           return isLoggingIn ? null : '/login';
         }
         if (isLoggingIn) {
-          return auth.user?.appAccount == true ? '/messages' : '/community-chat';
+          return '/community-chat';
         }
         return null;
       },
@@ -70,11 +69,13 @@ class AppRouter {
             ),
             GoRoute(
               path: '/community-chat',
-              builder: (context, state) => const ChatScreen(),
+              builder: (context, state) => ChatScreen(
+                initialDmMode: state.uri.queryParameters['dm'] == '1',
+              ),
             ),
             GoRoute(
               path: '/messages',
-              builder: (context, state) => const MessagesScreen(),
+              redirect: (context, state) => '/community-chat?dm=1',
             ),
             GoRoute(
               path: '/ai-chat',

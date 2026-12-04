@@ -132,6 +132,17 @@ body.auth-pending #app-loader { display: flex !important; }
 #server-list li .srv-fb { color:var(--text); font-weight:800; font-size:18px; }
 #server-list li:hover { border-radius:14px; }
 #server-list li.active { border-color:var(--acc); border-radius:14px; }
+#server-list li.dm-home-btn { background:#5865F2; color:#fff; position:relative; overflow:visible; font-size:18px; }
+#server-list li.dm-home-btn .dm-badge { position:absolute; right:-4px; bottom:-4px; background:#f85149; color:#fff; font-size:10px; font-weight:800; padding:1px 5px; border-radius:999px; border:2px solid #0b0e13; line-height:1.2; }
+#server-list li.dm-home-btn .dm-badge[hidden] { display:none !important; }
+#server-list li.rail-sep { width:28px; height:2px; border-radius:1px; background:var(--border); border:0; pointer-events:none; cursor:default; flex:none; }
+#dm-pane { flex:1; min-width:0; min-height:0; display:none; }
+#dm-pane[hidden] { display:none !important; }
+#view-chat.dm-mode #dm-pane { display:flex; }
+#view-chat.dm-mode #channels,
+#view-chat.dm-mode #chan-backdrop,
+#view-chat.dm-mode #chat-pane { display:none !important; }
+#dm-frame { flex:1; width:100%; height:100%; border:0; background:var(--bg); }
 #chat-pane { flex:1; display:flex; flex-direction:column; min-width:0; }
 #chat-head { padding:10px 14px; border-bottom:1px solid var(--border); font-weight:700; display:flex; gap:10px; align-items:baseline; }
 
@@ -159,6 +170,8 @@ body.auth-pending #app-loader { display: flex !important; }
   #servers { width:100%; border-right:0; border-bottom:1px solid var(--border); padding:6px 8px; overflow-x:auto; }
   #server-list { flex-direction:row; overflow-x:auto; min-width:0; }
   #server-list li { width:38px; height:38px; }
+  #server-list li.rail-sep { width:2px; height:26px; }
+  #dm-pane { flex:1; min-height:0; }
 
 
 

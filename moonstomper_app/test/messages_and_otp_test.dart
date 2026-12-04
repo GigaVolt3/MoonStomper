@@ -3,16 +3,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/api/api_endpoints.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/auth/login_screen.dart';
+import 'package:moonstomper_app/features/chat/chat_screen.dart';
 import 'package:moonstomper_app/features/messages/messages_models.dart';
 import 'package:moonstomper_app/features/messages/messages_screen.dart';
 import 'package:moonstomper_app/models/user_model.dart';
 import 'package:moonstomper_app/widgets/responsive_scaffold.dart';
 
 void main() {
-  test('ApiEndpoints exposes account OTP and messaging endpoints', () {
+  test('ApiEndpoints exposes account OTP, password set, and messaging endpoints',
+      () {
     expect(ApiEndpoints.accountSignupRequest, '/api/account/signup/request');
     expect(ApiEndpoints.accountSignupVerify, '/api/account/signup/verify');
     expect(ApiEndpoints.accountLogin, '/api/account/login');
+    expect(ApiEndpoints.accountPasswordSet, '/api/account/password/set');
     expect(ApiEndpoints.accountResetRequest, '/api/account/reset/request');
     expect(ApiEndpoints.accountResetVerify, '/api/account/reset/verify');
     expect(ApiEndpoints.accountLogout, '/api/account/logout');
@@ -56,14 +59,21 @@ void main() {
     expect(msg.mine, isTrue);
   });
 
-  test('nav destinations include /messages', () {
+  test('DMs live inside /community-chat instead of a separate /messages nav tab',
+      () {
     expect(
       allNavDestinations.any((NavDestinationItem d) => d.route == '/messages'),
+      isFalse,
+    );
+    expect(
+      allNavDestinations
+          .any((NavDestinationItem d) => d.route == '/community-chat'),
       isTrue,
     );
   });
 
-  testWidgets('LoginScreen supports Sign In, Sign Up, Forgot Password, and ID help',
+  testWidgets(
+      'LoginScreen shows simplified Discord + password flow with Forgot & Discord ID links',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
@@ -76,19 +86,19 @@ void main() {
       ),
     );
 
+    expect(find.text('Continue with Discord'), findsOneWidget);
     expect(find.text('Sign In'), findsOneWidget);
-    expect(find.text('Sign Up'), findsOneWidget);
-
-    await tester.tap(find.text('Sign In'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sign in with App Account'), findsOneWidget);
     expect(find.text('Forgot password?'), findsOneWidget);
+    expect(find.text('Verify with Discord ID'), findsOneWidget);
 
     await tester.tap(find.text('Forgot password?'));
     await tester.pumpAndSettle();
     expect(find.text('Send Reset Code'), findsOneWidget);
 
-    await tester.tap(find.text('Sign Up'));
+    await tester.tap(find.text('Back to Sign In'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Verify with Discord ID'));
     await tester.pumpAndSettle();
     expect(find.text('Send OTP via Discord DM'), findsOneWidget);
 
@@ -97,7 +107,7 @@ void main() {
     expect(find.text('How to copy your Discord User ID'), findsOneWidget);
   });
 
-  testWidgets('MessagesScreen renders cleanly on mobile and desktop viewports',
+  testWidgets('ChatScreen embeds MessagesScreen inside DM mode across viewports',
       (WidgetTester tester) async {
     for (final Size size in <Size>[const Size(360, 640), const Size(1280, 800)]) {
       tester.view.physicalSize = size;
@@ -105,7 +115,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.darkTheme,
-          home: const MessagesScreen(),
+          home: const Scaffold(
+            body: ChatScreen(initialDmMode: true),
+          ),
         ),
       );
       await tester.pump();

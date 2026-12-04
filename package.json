@@ -1,6 +1,6 @@
 {
   "name": "moonstomper",
-  "version": "1.0.27",
+  "version": "1.0.28",
   "description": "Discord player nameplate bot for Where Winds Meet",
   "main": "src/index.js",
   "type": "module",

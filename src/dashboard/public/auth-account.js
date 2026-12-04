@@ -6,8 +6,9 @@
   if (!loginScreen) return;
 
   var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-auth-tab]'));
+  var discordPanel = document.getElementById('auth-panel-discord');
   var panels = {
-    discord: document.getElementById('auth-panel-discord'),
+    discord: discordPanel,
     signin: document.getElementById('auth-panel-signin'),
     signup: document.getElementById('auth-panel-signup')
   };
@@ -68,13 +69,21 @@
   }
 
   function showPanel(name) {
-    Object.keys(panels).forEach(function (key) {
-      var panel = panels[key];
-      if (!panel) return;
-      var active = key === name;
-      panel.classList.toggle('is-active', active);
-      panel.hidden = !active;
-    });
+    if (discordPanel) {
+      var showDiscord = name === 'discord' || name === 'signin';
+      discordPanel.hidden = !showDiscord;
+      discordPanel.classList.toggle('is-active', showDiscord);
+    }
+    if (panels.signin) {
+      var showSignin = name === 'discord' || name === 'signin';
+      panels.signin.hidden = !showSignin;
+      panels.signin.classList.toggle('is-active', showSignin);
+    }
+    if (panels.signup) {
+      var showSignup = name === 'signup';
+      panels.signup.hidden = !showSignup;
+      panels.signup.classList.toggle('is-active', showSignup);
+    }
     if (otpPanel) {
       otpPanel.hidden = true;
       otpPanel.classList.remove('is-active');
@@ -206,6 +215,7 @@
     Object.keys(panels).forEach(function (key) {
       if (panels[key]) panels[key].hidden = true;
     });
+    if (discordPanel) discordPanel.hidden = true;
     if (otpPanel) {
       otpPanel.hidden = false;
       otpPanel.classList.add('is-active');
@@ -300,7 +310,7 @@
         method: 'POST',
         body: JSON.stringify({ identifier: identifier.trim(), password: password })
       });
-      window.location.assign('/messages');
+      window.location.assign('/');
     } catch (error) {
       setAlert(error.message);
     } finally {
@@ -372,7 +382,7 @@
           body: JSON.stringify({ discordUserId: state.pending.discordUserId, otp: code })
         });
       }
-      window.location.assign('/messages');
+      window.location.assign('/');
     } catch (error) {
       setAlert(error.message);
       clearOtp();
@@ -445,6 +455,10 @@
 
   var forgotButton = document.getElementById('si-forgot');
   if (forgotButton) forgotButton.addEventListener('click', function () { showReset(true); });
+  var useOtpButton = document.getElementById('si-use-otp');
+  if (useOtpButton) useOtpButton.addEventListener('click', function () { showPanel('signup'); });
+  var signupBackButton = document.getElementById('su-back');
+  if (signupBackButton) signupBackButton.addEventListener('click', function () { showPanel('signin'); });
   var resetBack = document.getElementById('rp-back');
   if (resetBack) resetBack.addEventListener('click', function () { showReset(false); });
   var otpBack = document.getElementById('otp-back');

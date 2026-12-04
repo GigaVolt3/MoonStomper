@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { verifyAuthToken } from '../dashboard/authTokens.js';
 import { appAll } from '../database/appChatDb.js';
-import { getAppUser, touchAppUserPresence } from './appAccounts.js';
+import { ensureAccountForSession, touchAppUserPresence } from './appAccounts.js';
 import { markConversationRead, markDelivered, getConversationDetails } from './messaging.js';
 
 const MAX_CONNECTIONS_PER_USER = 10;
@@ -197,9 +197,9 @@ export function createMessagingHub({ JWT_SECRET, OWNER_ID } = {}) {
     } catch {
       return rejectUpgrade(socket, 401, 'Unauthorized');
     }
-    if (!claims?.appAccount) return rejectUpgrade(socket, 403, 'Forbidden');
+    if (claims?.isTestUser) return rejectUpgrade(socket, 403, 'Forbidden');
 
-    const user = await getAppUser(claims.userId).catch(() => null);
+    const user = await ensureAccountForSession(claims).catch(() => null);
     if (!user) return rejectUpgrade(socket, 401, 'Unauthorized');
 
     wss.handleUpgrade(request, socket, head, (ws) => {

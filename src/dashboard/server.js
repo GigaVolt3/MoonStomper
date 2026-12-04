@@ -1212,6 +1212,11 @@ a:hover{background:#2ea043}
         sharedGuilds
       };
 
+      try {
+        const { ensureAccountForSession } = await import('../services/appAccounts.js');
+        await ensureAccountForSession(payload);
+      } catch {}
+
       const token = signAuthToken(payload, { expiresIn: '7d', secret: JWT_SECRET });
 
       res.cookie('jwt_token', token, {
@@ -1434,14 +1439,19 @@ a:hover{background:#2ea043}
     let managed = [], shared = [];
     try { managed = JSON.parse(row.managed || '[]'); } catch {}
     try { shared = JSON.parse(row.shared || '[]'); } catch {}
-    const token = signAuthToken({
+    const devicePayload = {
       userId: row.user_id,
       username: row.username,
       avatar: row.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png',
       role: row.role || 'user',
       managedGuilds: managed,
       sharedGuilds: shared
-    }, { expiresIn: '7d', secret: JWT_SECRET });
+    };
+    try {
+      const { ensureAccountForSession } = await import('../services/appAccounts.js');
+      await ensureAccountForSession(devicePayload);
+    } catch {}
+    const token = signAuthToken(devicePayload, { expiresIn: '7d', secret: JWT_SECRET });
     res.cookie('jwt_token', token, {
       httpOnly: true,
       secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
@@ -1741,6 +1751,14 @@ a:hover{background:#2ea043}
       const { updateNameplate } = await import('../services/profileService.js');
       const result = await updateNameplate(userId, username, req.body || {});
       if (!result.success) return res.status(400).json({ error: result.error });
+      try {
+        const { syncPlayerCardToAppUser } = await import('../services/appAccounts.js');
+        await syncPlayerCardToAppUser(userId, {
+          gameUsername: req.body?.game_username,
+          bio: req.body?.bio,
+          username
+        });
+      } catch {}
       res.json({ success: true, warning: result.warning || null });
     } catch (e) {
       console.error('❌ Error updating profile:', e);

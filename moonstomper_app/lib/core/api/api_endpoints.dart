@@ -32,6 +32,7 @@ class ApiEndpoints {
   static const String accountResetVerify = '/api/account/reset/verify';
   static const String accountMe = '/api/account/me';
   static const String accountProfile = '/api/account/profile';
+  static const String accountPasswordSet = '/api/account/password/set';
   static const String accountLogout = '/api/account/logout';
 
   static const String messagesWs = '/ws/messages';

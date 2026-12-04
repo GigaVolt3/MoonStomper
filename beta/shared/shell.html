@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>MoonStomper Chat (Beta)</title>
-<link rel="stylesheet" href="./shell.css?v=47" />
+<link rel="stylesheet" href="./shell.css?v=50" />
 <link rel="stylesheet" href="./chat.css?v=49" />
 <link rel="stylesheet" href="./voice.css?v=42" />
 <link rel="stylesheet" href="./notifications.css?v=42" />
@@ -103,6 +103,9 @@
 
   <section id="view-chat" class="view active">
     <nav id="servers" aria-label="Servers"><ul id="server-list"></ul></nav>
+    <div id="dm-pane" hidden>
+      <iframe id="dm-frame" title="Direct Messages &amp; Group Chats" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+    </div>
     <aside id="channels">
       <div class="ch-head">CHANNELS</div>
       <ul id="channel-list"></ul>
@@ -286,6 +289,6 @@
 
 
 
-<script type="module" src="./shell.js?v=49"></script>
+<script type="module" src="./shell.js?v=50"></script>
 </body>
 </html>

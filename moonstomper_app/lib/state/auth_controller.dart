@@ -661,6 +661,46 @@ class AuthController extends ChangeNotifier {
 
 
 
+  Future<Map<String, dynamic>?> fetchAccountMe() async {
+    try {
+      final dynamic res =
+          await ApiClient.instance.get(ApiEndpoints.accountMe, useCache: false);
+      if (res is Map<String, dynamic> && res['user'] is Map<String, dynamic>) {
+        return res['user'] as Map<String, dynamic>;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<AccountAuthResult> setAccountPassword({
+    required String password,
+    String? username,
+  }) async {
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.accountPasswordSet,
+        body: <String, dynamic>{
+          'password': password,
+          if (username != null && username.trim().isNotEmpty)
+            'username': username.trim(),
+        },
+      );
+      if (res is Map<String, dynamic> && res['ok'] == true) {
+        await _applySessionResponse(res);
+        return const AccountAuthResult(ok: true);
+      }
+      return AccountAuthResult(
+        ok: false,
+        error: (res is Map ? res['error']?.toString() : null) ??
+            'Failed to update password',
+      );
+    } catch (e) {
+      return _mapAccountException(e);
+    }
+  }
+
   Future<void> logout() async {
     _leaveVoice();
     try {

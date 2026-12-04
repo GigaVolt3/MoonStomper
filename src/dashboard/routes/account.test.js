@@ -248,4 +248,35 @@ describe('account routes', () => {
     expect(profile.status).toBe(200);
     expect(profile.data).toMatchObject({ ok: true, user: { displayName: 'Lunar Walker', bio: 'On the moon.' } });
   });
+
+  it('auto-provisions Discord OAuth users and lets them set a password', async () => {
+    const { signAuthToken } = await import('../authTokens.js');
+    const oauthToken = signAuthToken(
+      { userId: '100000000000000299', username: 'discord_first', role: 'user' },
+      { expiresIn: '1h', secret: 'test-secret' }
+    );
+    const me = await request('/api/account/me', {
+      headers: { Authorization: 'Bearer ' + oauthToken }
+    });
+    expect(me.status).toBe(200);
+    expect(me.data.authenticated).toBe(true);
+    expect(me.data.user.discordUserId).toBe('100000000000000299');
+    expect(me.data.user.hasPassword).toBe(false);
+
+    const setPw = await request('/api/account/password/set', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + oauthToken },
+      body: JSON.stringify({ password: 'Starlight9', username: 'star_wanderer' })
+    });
+    expect(setPw.status).toBe(200);
+    expect(setPw.data.user.hasPassword).toBe(true);
+    expect(setPw.data.user.username).toBe('star_wanderer');
+
+    const pwLogin = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'star_wanderer', password: 'Starlight9' })
+    });
+    expect(pwLogin.status).toBe(200);
+    expect(pwLogin.data.user.discordUserId).toBe('100000000000000299');
+  });
 });

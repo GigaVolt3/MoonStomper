@@ -193,6 +193,11 @@ function totalUnread() {
 function setTitleUnread() {
   const unread = totalUnread();
   document.title = (unread > 0 ? '(' + unread + ') ' : '') + 'Messages \u00B7 MoonStomper';
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({ type: 'ms-dm-unread', unread }, '*');
+    }
+  } catch (e) { /* ignore */ }
 }
 
 function setConnStatus(label, kind) {

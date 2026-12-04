@@ -15,6 +15,8 @@ import '../../widgets/app_text_field.dart';
 
 enum _OtpFlowKind { signup, reset }
 
+enum _AuthViewMode { main, forgot, otpSignup, pairCode }
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -22,10 +24,8 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-  int _activeTab = 0;
+class _LoginScreenState extends State<LoginScreen> {
+  _AuthViewMode _viewMode = _AuthViewMode.main;
 
   final AuthController _auth = AuthController.instance;
 
@@ -50,7 +50,6 @@ class _LoginScreenState extends State<LoginScreen>
   bool _isDiscordLoading = false;
   bool _isDemoLoading = false;
   bool _isAccountBusy = false;
-  bool _showForgotPassword = false;
   bool _showIdHelp = false;
 
   _OtpFlowKind? _otpKind;
@@ -66,24 +65,8 @@ class _LoginScreenState extends State<LoginScreen>
   int _resendSecondsLeft = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 5, vsync: this);
-    _tabController.addListener(() {
-      if (!_tabController.indexIsChanging &&
-          _tabController.index != _activeTab) {
-        setState(() {
-          _activeTab = _tabController.index;
-          _localError = null;
-        });
-      }
-    });
-  }
-
-  @override
   void dispose() {
     _resendTimer?.cancel();
-    _tabController.dispose();
     _codeController.dispose();
     _siIdentifierController.dispose();
     _siPasswordController.dispose();
@@ -106,11 +89,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   void _routeAfterAuth() {
     if (!mounted) return;
-    if (_auth.user?.appAccount == true) {
-      context.go('/messages');
-    } else {
-      context.go('/community-chat');
-    }
+    context.go('/community-chat');
   }
 
   Future<void> _handleDiscordLogin() async {
@@ -596,75 +575,14 @@ class _LoginScreenState extends State<LoginScreen>
                           ),
                         ],
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_otpKind == null)
-                            Container(
-                              margin: AppSpacing.all8,
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: canvas,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: TabBar(
-                                controller: _tabController,
-                                isScrollable: true,
-                                tabAlignment: TabAlignment.start,
-                                indicator: BoxDecoration(
-                                  color: isDark
-                                      ? AppColors.darkCard
-                                      : AppColors.lightCard,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: AppColors.gold.withValues(alpha: 0.4),
-                                  ),
-                                ),
-                                indicatorSize: TabBarIndicatorSize.tab,
-                                dividerColor: Colors.transparent,
-                                labelColor: AppColors.goldLight,
-                                unselectedLabelColor: secondaryText,
-                                labelStyle: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                                tabs: const [
-                                  Tab(
-                                    icon: Icon(Icons.sports_esports_outlined,
-                                        size: 17),
-                                    text: 'Discord',
-                                  ),
-                                  Tab(
-                                    icon: Icon(Icons.login_outlined, size: 17),
-                                    text: 'Sign In',
-                                  ),
-                                  Tab(
-                                    icon: Icon(Icons.person_add_outlined,
-                                        size: 17),
-                                    text: 'Sign Up',
-                                  ),
-                                  Tab(
-                                    icon: Icon(Icons.flash_on_outlined,
-                                        size: 17),
-                                    text: 'Quick Demo',
-                                  ),
-                                  Tab(
-                                    icon: Icon(Icons.pin_outlined, size: 17),
-                                    text: 'Pair Code',
-                                  ),
-                                ],
-                              ),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 220),
-                              child: _otpKind != null
-                                  ? _buildOtpPanel(isDark, secondaryText)
-                                  : _buildActiveTabBody(secondaryText),
-                            ),
-                          ),
-                        ],
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          child: _otpKind != null
+                              ? _buildOtpPanel(isDark, secondaryText)
+                              : _buildActiveViewBody(secondaryText, border),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -687,35 +605,168 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildActiveTabBody(Color secondaryText) {
-    switch (_activeTab) {
-      case 1:
+  Widget _buildActiveViewBody(Color secondaryText, Color border) {
+    switch (_viewMode) {
+      case _AuthViewMode.forgot:
         return KeyedSubtree(
-          key: const ValueKey<String>('tab_signin'),
-          child: _buildSignInTab(secondaryText),
+          key: const ValueKey<String>('view_forgot'),
+          child: _buildForgotView(secondaryText),
         );
-      case 2:
+      case _AuthViewMode.otpSignup:
         return KeyedSubtree(
-          key: const ValueKey<String>('tab_signup'),
+          key: const ValueKey<String>('view_otp_signup'),
           child: _buildSignUpTab(secondaryText),
         );
-      case 3:
+      case _AuthViewMode.pairCode:
         return KeyedSubtree(
-          key: const ValueKey<String>('tab_demo'),
-          child: _buildDemoTab(secondaryText),
-        );
-      case 4:
-        return KeyedSubtree(
-          key: const ValueKey<String>('tab_code'),
+          key: const ValueKey<String>('view_pair_code'),
           child: _buildCodeTab(),
         );
-      case 0:
-      default:
+      case _AuthViewMode.main:
         return KeyedSubtree(
-          key: const ValueKey<String>('tab_discord'),
-          child: _buildDiscordTab(secondaryText),
+          key: const ValueKey<String>('view_main'),
+          child: _buildMainAuthView(secondaryText, border),
         );
     }
+  }
+
+  Widget _buildMainAuthView(Color secondaryText, Color border) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          children: [
+            const Text('Discord', style: AppTypography.heading15Bold),
+            Text(
+              '· Recommended',
+              style: TextStyle(fontSize: 12, color: secondaryText),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        AppButton(
+          label: 'Continue with Discord',
+          icon: Icons.sports_esports,
+          customBackgroundColor: AppColors.discordBlurple,
+          customForegroundColor: Colors.white,
+          isLoading: _isDiscordLoading,
+          onPressed: _handleDiscordLogin,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Initial sign-up syncs your Discord Player Card automatically. Copy Link for 2nd Browser below if needed.',
+          style: TextStyle(fontSize: 11.5, color: secondaryText, height: 1.35),
+          textAlign: TextAlign.center,
+        ),
+        Center(
+          child: InkWell(
+            onTap: _copyDiscordLoginLink,
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: AppSpacing.h8v4,
+              child: Text(
+                'Copy Discord browser link',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.goldLight,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: Divider(color: border, height: 1)),
+            Flexible(
+              flex: 0,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  'or password',
+                  style: TextStyle(fontSize: 11.5, color: secondaryText),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            Expanded(child: Divider(color: border, height: 1)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        AppTextField(
+          label: 'Username or Discord ID',
+          hint: 'wanderer or 123456789012345678',
+          controller: _siIdentifierController,
+          prefixIcon: const Icon(Icons.person_outline),
+        ),
+        const SizedBox(height: 10),
+        AppTextField(
+          label: 'Password',
+          hint: 'Your password',
+          controller: _siPasswordController,
+          obscureText: true,
+          prefixIcon: const Icon(Icons.lock_outline),
+        ),
+        const SizedBox(height: 12),
+        AppButton(
+          label: 'Sign In',
+          icon: Icons.login,
+          isLoading: _isAccountBusy,
+          onPressed: _handleSignInSubmit,
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton(
+              onPressed: _isAccountBusy
+                  ? null
+                  : () => setState(() {
+                        _viewMode = _AuthViewMode.forgot;
+                        _localError = null;
+                      }),
+              child: const Text('Forgot password?'),
+            ),
+            TextButton(
+              onPressed: _isAccountBusy
+                  ? null
+                  : () => setState(() {
+                        _viewMode = _AuthViewMode.otpSignup;
+                        _localError = null;
+                      }),
+              child: const Text('Verify with Discord ID'),
+            ),
+          ],
+        ),
+        Divider(color: border, height: 18),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            TextButton.icon(
+              onPressed: _isDemoLoading ? null : _handleDemoLogin,
+              icon: const Icon(Icons.flash_on_outlined, size: 15),
+              label: Text(_isDemoLoading ? 'Starting...' : 'Quick Demo'),
+            ),
+            TextButton.icon(
+              onPressed: () => setState(() {
+                _viewMode = _AuthViewMode.pairCode;
+                _localError = null;
+              }),
+              icon: const Icon(Icons.pin_outlined, size: 15),
+              label: const Text('Pair Code'),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
   Widget _buildDiscordLoadingCard() {
@@ -793,178 +844,45 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildDiscordTab(Color secondaryText) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text('Sign in with Discord', style: AppTypography.heading16Bold),
-        const SizedBox(height: 6),
-        Text(
-          'Access your linked Where Winds Meet servers, voice stages, and community chat seamlessly.',
-          style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.4),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 20),
-        AppButton(
-          label: 'Continue with Discord',
-          icon: Icons.sports_esports,
-          customBackgroundColor: AppColors.discordBlurple,
-          customForegroundColor: Colors.white,
-          isLoading: _isDiscordLoading,
-          onPressed: _handleDiscordLogin,
-        ),
-        const SizedBox(height: 8),
-        InkWell(
-          onTap: _copyDiscordLoginLink,
-          borderRadius: BorderRadius.circular(6),
-          child: const Padding(
-            padding: AppSpacing.h8v4,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.copy, size: 13, color: AppColors.goldLight),
-                SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    'Copy Link for 2nd Browser / Account',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.goldLight,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.shield_outlined, size: 13, color: AppColors.jade),
-            SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                'Official OAuth2 Loopback · Zero token exposure',
-                style: AppTypography.caption11Muted,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSignInTab(Color secondaryText) {
-    if (_showForgotPassword) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Reset Password',
-            style: AppTypography.heading16Bold,
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'We will DM a 6-digit verification code to your registered Discord account.',
-            style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.4),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 14),
-          AppTextField(
-            label: 'Discord ID or Username',
-            hint: '123456789012345678 or wanderer',
-            controller: _rpDiscordController,
-            prefixIcon: const Icon(Icons.badge_outlined),
-          ),
-          const SizedBox(height: 14),
-          AppButton(
-            label: 'Send Reset Code',
-            icon: Icons.send_outlined,
-            isLoading: _isAccountBusy,
-            onPressed: _handleResetRequest,
-          ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: _isAccountBusy
-                ? null
-                : () => setState(() {
-                      _showForgotPassword = false;
-                      _localError = null;
-                    }),
-            child: const Text('Back to Sign In'),
-          ),
-        ],
-      );
-    }
-
+  Widget _buildForgotView(Color secondaryText) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Sign in with App Account',
+          'Reset Password',
           style: AppTypography.heading16Bold,
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 6),
         Text(
-          'Use your registered username or Discord ID. Stays active even outside Discord servers.',
+          'We will DM a 6-digit verification code to your registered Discord account.',
           style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.4),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 14),
         AppTextField(
-          label: 'Username or Discord ID',
-          hint: 'wanderer or 123456789012345678',
-          controller: _siIdentifierController,
-          prefixIcon: const Icon(Icons.person_outline),
-        ),
-        const SizedBox(height: 12),
-        AppTextField(
-          label: 'Password',
-          hint: 'Your password',
-          controller: _siPasswordController,
-          obscureText: true,
-          prefixIcon: const Icon(Icons.lock_outline),
+          label: 'Discord ID or Username',
+          hint: '123456789012345678 or wanderer',
+          controller: _rpDiscordController,
+          prefixIcon: const Icon(Icons.badge_outlined),
         ),
         const SizedBox(height: 14),
         AppButton(
-          label: 'Sign In',
-          icon: Icons.login,
+          label: 'Send Reset Code',
+          icon: Icons.send_outlined,
           isLoading: _isAccountBusy,
-          onPressed: _handleSignInSubmit,
+          onPressed: _handleResetRequest,
         ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: TextButton(
-                onPressed: _isAccountBusy
-                    ? null
-                    : () => setState(() {
-                          _showForgotPassword = true;
-                          _localError = null;
-                        }),
-                child: const Text('Forgot password?'),
-              ),
-            ),
-            Flexible(
-              child: TextButton(
-                onPressed: _isAccountBusy
-                    ? null
-                    : () => _tabController.animateTo(2),
-                child: const Text('Create account'),
-              ),
-            ),
-          ],
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: _isAccountBusy
+              ? null
+              : () => setState(() {
+                    _viewMode = _AuthViewMode.main;
+                    _localError = null;
+                  }),
+          child: const Text('Back to Sign In'),
         ),
       ],
     );
@@ -1077,6 +995,16 @@ class _LoginScreenState extends State<LoginScreen>
           icon: Icons.mark_chat_unread_outlined,
           isLoading: _isAccountBusy,
           onPressed: _handleSignupSubmit,
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: _isAccountBusy
+              ? null
+              : () => setState(() {
+                    _viewMode = _AuthViewMode.main;
+                    _localError = null;
+                  }),
+          child: const Text('Back to Sign In'),
         ),
       ],
     );
@@ -1307,40 +1235,6 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  Widget _buildDemoTab(Color secondaryText) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Icon(Icons.explore_outlined, color: AppColors.gold, size: 36),
-        const SizedBox(height: 12),
-        const Text(
-          'Explore Community Demo',
-          style: AppTypography.heading16Bold,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Preview public channels, martial events, and tournament brackets as a guest wanderer.',
-          style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.4),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 20),
-        AppButton(
-          label: 'Launch Instant Demo',
-          icon: Icons.play_arrow_rounded,
-          variant: AppButtonVariant.primary,
-          isLoading: _isDemoLoading,
-          onPressed: _handleDemoLogin,
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'Demo sessions expire automatically after 10 minutes.',
-          style: AppTypography.caption11Muted,
-          textAlign: TextAlign.center,
-        ),
-      ],
-    );
-  }
-
   Widget _buildCodeTab() {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1397,6 +1291,14 @@ class _LoginScreenState extends State<LoginScreen>
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: () => setState(() {
+            _viewMode = _AuthViewMode.main;
+            _localError = null;
+          }),
+          child: const Text('Back to Sign In'),
         ),
       ],
     );
