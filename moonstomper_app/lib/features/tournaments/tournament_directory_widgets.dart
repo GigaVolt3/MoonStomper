@@ -6,12 +6,6 @@ import '../../widgets/app_badge.dart';
 import 'tournament_logic.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Tournament directory: title, filter pills, search and card grid.
-///
-/// PRJ-87 slice 10: trees moved verbatim from
-/// _TournamentScreenState._buildDirectoryView (+ _buildFilterButton,
-/// _buildTournamentDirectoryCard, _buildCardStatItem). The search controller
-/// remains owned and disposed by the screen State.
 class TournamentDirectoryView extends StatelessWidget {
   const TournamentDirectoryView({
     super.key,

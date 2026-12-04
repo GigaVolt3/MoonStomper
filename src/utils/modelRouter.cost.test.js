@@ -13,8 +13,6 @@ vi.mock('../database/memoryDb.js', () => ({
 }));
 vi.mock('../database/db.js', () => ({ getGuildConfig: () => null }));
 vi.mock('../database/turso.js', () => ({
-  // costOf() reads prices through this layer; mocked so the test never
-  // touches a real database.
   memoryAll: async () => [
     { model_id: 'groq/db-priced', price_input_per_m: 0.1, price_output_per_m: 0.4 },
   ],
@@ -64,8 +62,6 @@ describe('reserved-key usage ledger (PRJ-60)', () => {
 
 describe('costOf (PRJ-60)', () => {
   it('computes USD from the stored catalog prices on first use (lazy refresh path)', async () => {
-    // pricesLoadedAt starts at 0, so this call refreshes from the mocked
-    // turso layer — the same path production takes on a cold process.
     const usd = await costOf('groq/db-priced', 500_000, 250_000);
     expect(usd).toBe(0.15);
   });

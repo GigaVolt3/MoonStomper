@@ -1,5 +1,3 @@
-// Single source for feature schema DDL. Modules must import these constants
-// instead of declaring their own CREATE/ALTER statements.
 
 export const MEDIA_CHUNKS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS media_chunks (
@@ -206,7 +204,6 @@ export const MEDIA_ASSETS_SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_media_asset_id ON media_assets(asset_id)'
 ];
 
-// Guide/wiki tables that are not part of the core schema.
 export const GUIDE_WIKI_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS wiki_page_relations (
     id TEXT PRIMARY KEY,
@@ -301,8 +298,6 @@ export const GUIDE_WIKI_SCHEMA_SQL = `
   );
 `;
 
-// Columns that older guide/wiki databases may predate. Core CREATEs own the
-// table shape; this list only fills gaps on an existing database.
 export const GUIDE_WIKI_COLUMN_MIGRATIONS = [
   { table: 'guide_pages', col: 'is_pinned', sql: 'ALTER TABLE guide_pages ADD COLUMN is_pinned INTEGER DEFAULT 0' },
   { table: 'guide_pages', col: 'sort_order', sql: 'ALTER TABLE guide_pages ADD COLUMN sort_order INTEGER DEFAULT 0' },

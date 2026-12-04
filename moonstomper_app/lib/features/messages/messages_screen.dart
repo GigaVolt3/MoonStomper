@@ -1,0 +1,1755 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_typography.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/skeleton_loader.dart';
+import 'messages_controller.dart';
+import 'messages_details_pane.dart';
+import 'messages_models.dart';
+
+const List<String> _kQuickEmoji = <String>[
+  '👍',
+  '❤️',
+  '😂',
+  '😮',
+  '😢',
+  '🔥',
+  '🎉',
+  '👀',
+  '😊',
+  '😎',
+  '🤝',
+  '✨',
+];
+
+class MessagesScreen extends StatefulWidget {
+  const MessagesScreen({super.key});
+
+  @override
+  State<MessagesScreen> createState() => _MessagesScreenState();
+}
+
+class _MessagesScreenState extends State<MessagesScreen> {
+  final MessagesController _ctrl = MessagesController.instance;
+  final TextEditingController _composerController = TextEditingController();
+  final TextEditingController _convSearchController = TextEditingController();
+  final TextEditingController _msgSearchController = TextEditingController();
+  final ScrollController _msgScrollController = ScrollController();
+
+  bool _detailsOpen = false;
+  bool _showChatSearch = false;
+  bool _showEmojiPicker = false;
+  bool _showScrollToBottom = false;
+  List<DirectMessageItem> _searchResults = <DirectMessageItem>[];
+  String? _highlightedId;
+  Timer? _searchTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _msgScrollController.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ctrl.initialize();
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    _msgScrollController.removeListener(_onScroll);
+    _msgScrollController.dispose();
+    _composerController.dispose();
+    _convSearchController.dispose();
+    _msgSearchController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_msgScrollController.hasClients) return;
+    final ScrollPosition pos = _msgScrollController.position;
+    final bool farFromBottom = pos.maxScrollExtent - pos.pixels > 160;
+    if (farFromBottom != _showScrollToBottom) {
+      setState(() => _showScrollToBottom = farFromBottom);
+    }
+  }
+
+  void _scrollToBottom({bool animated = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_msgScrollController.hasClients) return;
+      final double target = _msgScrollController.position.maxScrollExtent;
+      if (animated) {
+        _msgScrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      } else {
+        _msgScrollController.jumpTo(target);
+      }
+    });
+  }
+
+  Future<void> _pickAndUploadImage() async {
+    try {
+      final ImagePicker picker = ImagePicker();
+      final XFile? picked = await picker.pickMedia();
+      if (picked == null) return;
+      final Uint8List bytes = await picked.readAsBytes();
+      final bool ok = await _ctrl.uploadAttachment(
+        bytes: bytes,
+        filename: picked.name,
+      );
+      if (!ok && mounted && _ctrl.error != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_ctrl.error!)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not attach file: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _sendMessage() async {
+    final String text = _composerController.text;
+    _composerController.clear();
+    final bool ok = await _ctrl.sendOrEditMessage(text);
+    if (ok) {
+      _scrollToBottom();
+    } else if (mounted && _ctrl.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_ctrl.error!)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color canvas = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
+    final Color surface =
+        isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final Color border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (BuildContext context, _) {
+        if (_ctrl.requiresAppAccount) {
+          return Scaffold(
+            backgroundColor: canvas,
+            body: Center(
+              child: Padding(
+                padding: AppSpacing.all24,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Container(
+                    padding: AppSpacing.all24,
+                    decoration: BoxDecoration(
+                      color: surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: border),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.forum_outlined,
+                          size: 44,
+                          color: AppColors.goldLight,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'App Account Required',
+                          style: AppTypography.heading16Bold,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Direct Messages and permanent Group Chats require a MoonStomper App Account verified via Discord DM OTP.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13, height: 1.4),
+                        ),
+                        const SizedBox(height: 16),
+                        AppButton(
+                          label: 'Refresh Session',
+                          icon: Icons.refresh,
+                          onPressed: _ctrl.initialize,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double width = constraints.maxWidth;
+            final bool wideDesktop = width >= 1040;
+            final bool showSplit = width >= 720;
+
+            if (!showSplit) {
+              return Scaffold(
+                backgroundColor: canvas,
+                body: _ctrl.activeId == null
+                    ? _buildSidebar(isDark, surface, border)
+                    : _buildChatPane(
+                        isDark: isDark,
+                        canvas: canvas,
+                        surface: surface,
+                        border: border,
+                        showBackButton: true,
+                        inlineDetails: false,
+                      ),
+              );
+            }
+
+            return Scaffold(
+              backgroundColor: canvas,
+              body: Row(
+                children: [
+                  SizedBox(
+                    width: wideDesktop ? 300 : 265,
+                    child: _buildSidebar(isDark, surface, border),
+                  ),
+                  Expanded(
+                    child: _buildChatPane(
+                      isDark: isDark,
+                      canvas: canvas,
+                      surface: surface,
+                      border: border,
+                      showBackButton: false,
+                      inlineDetails: wideDesktop,
+                    ),
+                  ),
+                  if (wideDesktop &&
+                      _detailsOpen &&
+                      _ctrl.activeConversation != null)
+                    SizedBox(
+                      width: 315,
+                      child: MessagesDetailsPane(
+                        controller: _ctrl,
+                        onClose: () => setState(() => _detailsOpen = false),
+                        onJumpToMessage: _jumpToMessage,
+                        onAddMember: () => _openAddMemberDialog(),
+                        onOpenLightbox: _openLightbox,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildSidebar(bool isDark, Color surface, Color border) {
+    final Color card = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final Color muted =
+        isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
+    final List<ConversationItem> items = _ctrl.filteredConversations;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        border: Border(right: BorderSide(color: border)),
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 8, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'MOONSTOMPER',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                          color: AppColors.goldLight,
+                        ),
+                      ),
+                      Text('Messages', style: AppTypography.heading18Bold),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _openNewDmDialog,
+                  icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+                  tooltip: 'New DM',
+                ),
+                IconButton(
+                  onPressed: _openNewGroupDialog,
+                  icon: const Icon(Icons.group_add_outlined, size: 20),
+                  tooltip: 'New Group',
+                ),
+                IconButton(
+                  onPressed: _openJoinInviteDialog,
+                  icon: const Icon(Icons.link, size: 20),
+                  tooltip: 'Join Invite',
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: TextField(
+              controller: _convSearchController,
+              onChanged: _ctrl.setSearchQuery,
+              decoration: InputDecoration(
+                hintText: 'Search conversations',
+                prefixIcon: const Icon(Icons.search, size: 18),
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                filled: true,
+                fillColor: card,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: border),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: <List<String>>[
+                <String>['all', 'All'],
+                <String>['dm', 'Direct'],
+                <String>['group', 'Groups'],
+              ].map((List<String> pair) {
+                final bool active = _ctrl.filter == pair[0];
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: ChoiceChip(
+                      label: Text(pair[1]),
+                      selected: active,
+                      onSelected: (_) => _ctrl.setFilter(pair[0]),
+                      selectedColor: AppColors.violetGlow,
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: active ? AppColors.goldLight : muted,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: _ctrl.isLoadingConversations && items.isEmpty
+                ? ListView.builder(
+                    padding: AppSpacing.all12,
+                    itemCount: 5,
+                    itemBuilder: (BuildContext _, int __) => const Padding(
+                      padding: EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          SkeletonLoader(
+                              width: 40, height: 40, borderRadius: 20),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SkeletonLoader(width: 110, height: 12),
+                                SizedBox(height: 6),
+                                SkeletonLoader(
+                                    width: double.infinity, height: 10),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : items.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: AppSpacing.all20,
+                          child: Text(
+                            'No conversations yet.\nTap + above to start a DM or Group.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12.5, color: muted),
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        itemCount: items.length,
+                        itemBuilder: (_, int i) {
+                          final ConversationItem conv = items[i];
+                          final bool selected = conv.id == _ctrl.activeId;
+                          final String status = conv.otherUser != null
+                              ? _ctrl.presenceOf(conv.otherUser!.id)
+                              : 'offline';
+                          final String preview =
+                              conv.lastMessage?.deleted == true
+                                  ? 'Message deleted'
+                                  : (conv.lastMessage?.content.isNotEmpty ==
+                                          true
+                                      ? conv.lastMessage!.content
+                                      : 'No messages yet');
+
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 4),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? AppColors.violetGlow
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: selected
+                                    ? AppColors.violet.withValues(alpha: 0.45)
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: ListTile(
+                              dense: true,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              leading: Stack(
+                                children: [
+                                  _SidebarAvatar(
+                                    name: conv.displayTitle,
+                                    avatarUrl: conv.isGroup
+                                        ? conv.avatar
+                                        : conv.otherUser?.avatar,
+                                  ),
+                                  if (!conv.isGroup && conv.otherUser != null)
+                                    Positioned(
+                                      right: 0,
+                                      bottom: 0,
+                                      child: Container(
+                                        width: 11,
+                                        height: 11,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: status == 'online'
+                                              ? AppColors.jade
+                                              : status == 'idle'
+                                                  ? AppColors.gold
+                                                  : muted,
+                                          border: Border.all(
+                                            color: surface,
+                                            width: 1.8,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              title: Text(
+                                conv.displayTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              subtitle: Text(
+                                preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: muted),
+                              ),
+                              trailing: conv.unreadCount > 0
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.violet,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        conv.unreadCount > 99
+                                            ? '99+'
+                                            : '${conv.unreadCount}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                              onTap: () {
+                                _ctrl.selectConversation(conv.id).then((_) {
+                                  _scrollToBottom(animated: false);
+                                });
+                              },
+                            ),
+                          );
+                        },
+                      ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: border)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _ctrl.wsStatus == 'Live'
+                        ? AppColors.jade
+                        : AppColors.gold,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _ctrl.wsStatus,
+                    style: TextStyle(fontSize: 12, color: muted),
+                  ),
+                ),
+                IconButton(
+                  onPressed: _ctrl.loadConversations,
+                  icon: const Icon(Icons.refresh, size: 17),
+                  tooltip: 'Refresh',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChatPane({
+    required bool isDark,
+    required Color canvas,
+    required Color surface,
+    required Color border,
+    required bool showBackButton,
+    required bool inlineDetails,
+  }) {
+    final ConversationItem? conv = _ctrl.activeConversation;
+    final Color muted =
+        isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
+
+    if (conv == null) {
+      return Center(
+        child: Padding(
+          padding: AppSpacing.all24,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.forum_outlined,
+                size: 52,
+                color: AppColors.goldLight,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Your conversations live here',
+                style: AppTypography.heading18Bold,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Select a chat on the left or start a new DM or Group.',
+                style: TextStyle(fontSize: 13, color: muted),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              AppButton(
+                label: 'Start a Conversation',
+                icon: Icons.chat_bubble_outline,
+                onPressed: _openNewDmDialog,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final String presenceText = conv.isGroup
+        ? '${_ctrl.members.length} members'
+        : (() {
+            final String s = _ctrl.presenceOf(conv.otherUser?.id);
+            return s == 'online'
+                ? 'Online'
+                : s == 'idle'
+                    ? 'Idle'
+                    : 'Offline';
+          })();
+
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: surface,
+            border: Border(bottom: BorderSide(color: border)),
+          ),
+          child: Row(
+            children: [
+              if (showBackButton)
+                IconButton(
+                  onPressed: _ctrl.clearActiveConversation,
+                  icon: const Icon(Icons.arrow_back),
+                ),
+              _SidebarAvatar(
+                name: conv.displayTitle,
+                avatarUrl:
+                    conv.isGroup ? conv.avatar : conv.otherUser?.avatar,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      conv.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.heading15Bold,
+                    ),
+                    Text(
+                      presenceText,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: presenceText == 'Online'
+                            ? AppColors.jade
+                            : muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: () =>
+                    setState(() => _showChatSearch = !_showChatSearch),
+                icon: const Icon(Icons.search, size: 20),
+                tooltip: 'Search messages',
+              ),
+              IconButton(
+                onPressed: () => _openDetails(inlineDetails),
+                icon: const Icon(Icons.info_outline, size: 20),
+                tooltip: 'Conversation details',
+              ),
+            ],
+          ),
+        ),
+        if (_showChatSearch)
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            decoration: BoxDecoration(
+              color: surface,
+              border: Border(bottom: BorderSide(color: border)),
+            ),
+            child: Column(
+              children: [
+                TextField(
+                  controller: _msgSearchController,
+                  decoration: InputDecoration(
+                    hintText: 'Search messages in this chat...',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: IconButton(
+                      onPressed: () => setState(() {
+                        _showChatSearch = false;
+                        _msgSearchController.clear();
+                        _searchResults = <DirectMessageItem>[];
+                      }),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                    isDense: true,
+                  ),
+                  onChanged: (String val) {
+                    _searchTimer?.cancel();
+                    if (val.trim().isEmpty) {
+                      setState(() => _searchResults = <DirectMessageItem>[]);
+                      return;
+                    }
+                    _searchTimer =
+                        Timer(const Duration(milliseconds: 280), () async {
+                      final List<DirectMessageItem> hits =
+                          await _ctrl.searchInChat(val);
+                      if (mounted) setState(() => _searchResults = hits);
+                    });
+                  },
+                ),
+                if (_searchResults.isNotEmpty)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 160),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: _searchResults.length,
+                      itemBuilder: (_, int i) {
+                        final DirectMessageItem hit = _searchResults[i];
+                        return ListTile(
+                          dense: true,
+                          title: Text(hit.sender?.displayName ?? 'Member'),
+                          subtitle: Text(
+                            hit.content,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => _jumpToMessage(hit.id),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: Stack(
+            children: [
+              _buildMessageList(isDark, surface, border, muted),
+              if (_showScrollToBottom)
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: FloatingActionButton.small(
+                    onPressed: _scrollToBottom,
+                    backgroundColor: AppColors.violet,
+                    foregroundColor: Colors.white,
+                    child: const Icon(Icons.arrow_downward, size: 18),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_ctrl.typingNames.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '${_ctrl.typingNames.join(', ')} ${_ctrl.typingNames.length == 1 ? 'is' : 'are'} typing...',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: muted,
+                ),
+              ),
+            ),
+          ),
+        _buildComposer(isDark, surface, border, muted),
+      ],
+    );
+  }
+
+  Widget _buildMessageList(
+      bool isDark, Color surface, Color border, Color muted) {
+    if (_ctrl.isLoadingMessages && _ctrl.messages.isEmpty) {
+      return ListView.builder(
+        padding: AppSpacing.all16,
+        itemCount: 4,
+        itemBuilder: (_, int i) => Align(
+          alignment: i.isOdd ? Alignment.centerRight : Alignment.centerLeft,
+          child: const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: SkeletonLoader(width: 220, height: 42, borderRadius: 14),
+          ),
+        ),
+      );
+    }
+
+    if (_ctrl.messages.isEmpty) {
+      return Center(
+        child: Text(
+          'No messages yet. Say hello!',
+          style: TextStyle(fontSize: 13, color: muted),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      controller: _msgScrollController,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      itemCount: _ctrl.messages.length + (_ctrl.hasMore ? 1 : 0),
+      itemBuilder: (BuildContext context, int index) {
+        if (_ctrl.hasMore && index == 0) {
+          return Center(
+            child: TextButton(
+              onPressed: () {
+                final String oldestId = _ctrl.messages.first.id;
+                _ctrl.loadMessages(_ctrl.activeId!, before: oldestId);
+              },
+              child: const Text('Load older messages'),
+            ),
+          );
+        }
+        final int msgIndex = _ctrl.hasMore ? index - 1 : index;
+        final DirectMessageItem msg = _ctrl.messages[msgIndex];
+        final bool showDay = msgIndex == 0 ||
+            !_sameDay(
+              _ctrl.messages[msgIndex - 1].createdAt,
+              msg.createdAt,
+            );
+
+        return Column(
+          children: [
+            if (showDay)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  _formatDay(msg.createdAt),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: muted,
+                  ),
+                ),
+              ),
+            _buildMessageBubble(msg, isDark, surface, border, muted),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildMessageBubble(
+    DirectMessageItem msg,
+    bool isDark,
+    Color surface,
+    Color border,
+    Color muted,
+  ) {
+    final bool mine = msg.mine;
+    final Color bubbleBg = msg.failed
+        ? AppColors.crimsonGlow
+        : mine
+            ? AppColors.violetGlow
+            : (isDark ? AppColors.darkCard : AppColors.lightCard);
+    final Color bubbleBorder = _highlightedId == msg.id
+        ? AppColors.goldLight
+        : mine
+            ? AppColors.violet.withValues(alpha: 0.45)
+            : border;
+
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: InkWell(
+            onLongPress: () => _showMessageActions(msg),
+            borderRadius: BorderRadius.circular(14),
+            child: Opacity(
+              opacity: msg.pending ? 0.72 : 1.0,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: bubbleBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: bubbleBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (!mine) ...[
+                          Flexible(
+                            child: Text(
+                              msg.sender?.displayName ?? 'Member',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                color: AppColors.goldLight,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Text(
+                          _formatTime(msg.createdAt),
+                          style: TextStyle(fontSize: 10.5, color: muted),
+                        ),
+                        if (msg.editedAt != null) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '(edited)',
+                            style: TextStyle(fontSize: 10.5, color: muted),
+                          ),
+                        ],
+                        if (msg.pinned) ...[
+                          const SizedBox(width: 6),
+                          const Icon(Icons.push_pin,
+                              size: 12, color: AppColors.goldLight),
+                        ],
+                        const SizedBox(width: 4),
+                        InkWell(
+                          onTap: () => _showMessageActions(msg),
+                          child: Icon(Icons.more_horiz, size: 15, color: muted),
+                        ),
+                      ],
+                    ),
+                    if (msg.forwardedFrom != null &&
+                        msg.forwardedFrom!.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'Forwarded from ${msg.forwardedFrom}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontStyle: FontStyle.italic,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                    if (msg.replyTo != null) ...[
+                      const SizedBox(height: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: surface.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(8),
+                          border: const Border(
+                            left: BorderSide(
+                                color: AppColors.goldLight, width: 2.5),
+                          ),
+                        ),
+                        child: Text(
+                          '${msg.replyTo!.sender?.displayName ?? 'Message'}: ${msg.replyTo!.deleted ? 'Deleted' : msg.replyTo!.content}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: muted),
+                        ),
+                      ),
+                    ],
+                    if (msg.deletedAt != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'This message was deleted.',
+                          style: TextStyle(
+                            fontStyle: FontStyle.italic,
+                            color: muted,
+                            fontSize: 13,
+                          ),
+                        ),
+                      )
+                    else if (msg.content.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: SelectableText(
+                          msg.content,
+                          style: const TextStyle(fontSize: 13.5, height: 1.4),
+                        ),
+                      ),
+                    if (msg.attachments.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      ...msg.attachments.map((MessageAttachmentItem att) {
+                        final String url =
+                            '${ApiClient.instance.baseUrl}${att.url}';
+                        if (att.isImage) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: InkWell(
+                              onTap: () => _openLightbox(att),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 260,
+                                    maxHeight: 210,
+                                  ),
+                                  child: Image.network(
+                                    url,
+                                    headers: ApiClient.instance.authHeaders,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (BuildContext _, Object __,
+                                            StackTrace? ___) =>
+                                        Container(
+                                      padding: AppSpacing.all12,
+                                      color: surface,
+                                      child: Text(att.filename),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        return InkWell(
+                          onTap: () async {
+                            final Uri? uri = Uri.tryParse(url);
+                            if (uri != null) {
+                              await launchUrl(uri,
+                                  mode: LaunchMode.externalApplication);
+                            }
+                          },
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 4),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 7),
+                            decoration: BoxDecoration(
+                              color: surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: border),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  att.isAudio
+                                      ? Icons.audiotrack
+                                      : att.isVideo
+                                          ? Icons.videocam
+                                          : Icons.attach_file,
+                                  size: 16,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    att.filename,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                    if (msg.reactions.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 5,
+                        runSpacing: 4,
+                        children: msg.reactions.map((MessageReactionItem r) {
+                          return InkWell(
+                            onTap: () => _ctrl.toggleReaction(msg.id, r.emoji),
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: r.mine ? AppColors.violetGlow : surface,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: r.mine ? AppColors.violet : border,
+                                ),
+                              ),
+                              child: Text(
+                                '${r.emoji} ${r.count}',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                    if (mine) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        msg.failed
+                            ? 'Failed to send'
+                            : msg.pending
+                                ? 'Sending...'
+                                : msg.seenBy.isNotEmpty
+                                    ? '✓✓ Seen'
+                                    : msg.deliveredTo.isNotEmpty
+                                        ? '✓✓ Delivered'
+                                        : '✓ Sent',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: msg.seenBy.isNotEmpty
+                              ? AppColors.jade
+                              : msg.failed
+                                  ? AppColors.crimson
+                                  : muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildComposer(
+      bool isDark, Color surface, Color border, Color muted) {
+    final Color card = isDark ? AppColors.darkCard : AppColors.lightCard;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      decoration: BoxDecoration(
+        color: surface,
+        border: Border(top: BorderSide(color: border)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_ctrl.replyTo != null || _ctrl.editing != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: border),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    _ctrl.editing != null ? Icons.edit : Icons.reply,
+                    size: 16,
+                    color: AppColors.goldLight,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _ctrl.editing != null
+                          ? 'Editing: ${_ctrl.editing!.content}'
+                          : 'Replying to ${_ctrl.replyTo!.sender?.displayName ?? 'message'}: ${_ctrl.replyTo!.content}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () {
+                      if (_ctrl.editing != null) _composerController.clear();
+                      _ctrl.clearComposerContext();
+                    },
+                    icon: const Icon(Icons.close, size: 16),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
+              ),
+            ),
+          if (_ctrl.pendingAttachments.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: List<Widget>.generate(_ctrl.pendingAttachments.length,
+                    (int i) {
+                  final MessageAttachmentItem att = _ctrl.pendingAttachments[i];
+                  return Chip(
+                    label: Text(att.filename,
+                        style: const TextStyle(fontSize: 12)),
+                    onDeleted: () => _ctrl.removePendingAttachment(i),
+                  );
+                }),
+              ),
+            ),
+          if (_ctrl.isUploading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 6),
+              child: LinearProgressIndicator(),
+            ),
+          if (_showEmojiPicker)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: AppSpacing.all8,
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: border),
+              ),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _kQuickEmoji.map((String emoji) {
+                  return InkWell(
+                    onTap: () {
+                      _composerController.text += emoji;
+                      setState(() => _showEmojiPicker = false);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Text(emoji, style: const TextStyle(fontSize: 20)),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          Row(
+            children: [
+              IconButton(
+                onPressed: _ctrl.isUploading ? null : _pickAndUploadImage,
+                icon: const Icon(Icons.attach_file, size: 20),
+                tooltip: 'Attach image/media (max 25 MB)',
+              ),
+              Expanded(
+                child: TextField(
+                  controller: _composerController,
+                  minLines: 1,
+                  maxLines: 4,
+                  onChanged: (_) => _ctrl.noteTyping(),
+                  onSubmitted: (_) => _sendMessage(),
+                  decoration: InputDecoration(
+                    hintText: 'Write a message...',
+                    isDense: true,
+                    filled: true,
+                    fillColor: card,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: border),
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () =>
+                    setState(() => _showEmojiPicker = !_showEmojiPicker),
+                icon: const Icon(Icons.emoji_emotions_outlined, size: 20),
+                tooltip: 'Emoji',
+              ),
+              IconButton(
+                onPressed: _ctrl.isSending ? null : _sendMessage,
+                icon: const Icon(Icons.send, color: AppColors.goldLight),
+                tooltip: 'Send',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openDetails(bool inlineDetails) {
+    _ctrl.loadDetailsExtras();
+    if (inlineDetails) {
+      setState(() => _detailsOpen = !_detailsOpen);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext sheetCtx) => SizedBox(
+        height: MediaQuery.of(sheetCtx).size.height * 0.85,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (BuildContext _, Widget? __) => MessagesDetailsPane(
+            controller: _ctrl,
+            onClose: () => Navigator.pop(sheetCtx),
+            onJumpToMessage: (String id) {
+              Navigator.pop(sheetCtx);
+              _jumpToMessage(id);
+            },
+            onAddMember: () => _openAddMemberDialog(),
+            onOpenLightbox: _openLightbox,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _jumpToMessage(String id) {
+    setState(() => _highlightedId = id);
+    Timer(const Duration(seconds: 2), () {
+      if (mounted && _highlightedId == id) {
+        setState(() => _highlightedId = null);
+      }
+    });
+  }
+
+  void _openLightbox(MessageAttachmentItem item) {
+    final String url = '${ApiClient.instance.baseUrl}${item.url}';
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => Dialog(
+        backgroundColor: AppColors.darkCanvas,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(
+              alignment: Alignment.topRight,
+              child: IconButton(
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 500),
+              child: Image.network(
+                url,
+                headers: ApiClient.instance.authHeaders,
+                fit: BoxFit.contain,
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showMessageActions(DirectMessageItem msg) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext ctx) => SafeArea(
+        child: Wrap(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              child: Wrap(
+                spacing: 8,
+                children: _kQuickEmoji.take(8).map((String emoji) {
+                  return ActionChip(
+                    label: Text(emoji, style: const TextStyle(fontSize: 18)),
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _ctrl.toggleReaction(msg.id, emoji);
+                    },
+                  );
+                }).toList(),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.reply),
+              title: const Text('Reply'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _ctrl.setReplyTo(msg);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.forward),
+              title: const Text('Forward'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openForwardDialog(msg);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.push_pin_outlined),
+              title: Text(msg.pinned ? 'Unpin' : 'Pin'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _ctrl.togglePin(msg);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('Copy text'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Clipboard.setData(ClipboardData(text: msg.content));
+              },
+            ),
+            if (msg.mine && msg.deletedAt == null)
+              ListTile(
+                leading: const Icon(Icons.edit),
+                title: const Text('Edit'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _composerController.text = msg.content;
+                  _ctrl.setEditing(msg);
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Delete for me'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _ctrl.deleteMessage(msg.id, 'me');
+              },
+            ),
+            if (msg.mine)
+              ListTile(
+                leading:
+                    const Icon(Icons.delete_forever, color: AppColors.crimson),
+                title: const Text(
+                  'Delete for everyone',
+                  style: TextStyle(color: AppColors.crimson),
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _ctrl.deleteMessage(msg.id, 'everyone');
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openForwardDialog(DirectMessageItem msg) async {
+    final Set<String> targets = <String>{};
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (_, void Function(void Function()) setLocal) => AlertDialog(
+          title: const Text('Forward Message'),
+          content: SizedBox(
+            width: 340,
+            height: 260,
+            child: ListView(
+              children: _ctrl.conversations.map((ConversationItem c) {
+                return CheckboxListTile(
+                  value: targets.contains(c.id),
+                  title: Text(c.displayTitle),
+                  onChanged: (bool? checked) {
+                    setLocal(() {
+                      if (checked == true) {
+                        targets.add(c.id);
+                      } else {
+                        targets.remove(c.id);
+                      }
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: targets.isEmpty
+                  ? null
+                  : () async {
+                      Navigator.pop(ctx);
+                      await _ctrl.forwardMessage(msg.id, targets.toList());
+                    },
+              child: const Text('Forward'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openNewDmDialog() async {
+    List<AppUserBrief> users = await _ctrl.searchUsers('');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (_, void Function(void Function()) setLocal) => AlertDialog(
+          title: const Text('New Direct Message'),
+          content: SizedBox(
+            width: 360,
+            height: 320,
+            child: Column(
+              children: [
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search username or Discord ID...',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (String q) async {
+                    final List<AppUserBrief> found =
+                        await _ctrl.searchUsers(q);
+                    setLocal(() => users = found);
+                  },
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: users.isEmpty
+                      ? const Center(child: Text('No users found.'))
+                      : ListView.builder(
+                          itemCount: users.length,
+                          itemBuilder: (_, int i) {
+                            final AppUserBrief u = users[i];
+                            return ListTile(
+                              title: Text(u.displayName),
+                              subtitle: Text('@${u.username}'),
+                              onTap: () async {
+                                Navigator.pop(ctx);
+                                await _ctrl.startDirectMessage(u.id);
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openNewGroupDialog() async {
+    final TextEditingController nameCtrl = TextEditingController();
+    final TextEditingController avatarCtrl = TextEditingController();
+    final Set<String> selected = <String>{};
+    List<AppUserBrief> users = await _ctrl.searchUsers('');
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (_, void Function(void Function()) setLocal) => AlertDialog(
+          title: const Text('New Group Chat'),
+          content: SizedBox(
+            width: 380,
+            height: 390,
+            child: Column(
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Group Name'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: avatarCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Group Avatar URL (optional)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search people to add...',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                  onChanged: (String q) async {
+                    final List<AppUserBrief> found =
+                        await _ctrl.searchUsers(q);
+                    setLocal(() => users = found);
+                  },
+                ),
+                const SizedBox(height: 6),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: users.length,
+                    itemBuilder: (_, int i) {
+                      final AppUserBrief u = users[i];
+                      return CheckboxListTile(
+                        value: selected.contains(u.id),
+                        title: Text(u.displayName),
+                        subtitle: Text('@${u.username}'),
+                        onChanged: (bool? checked) {
+                          setLocal(() {
+                            if (checked == true) {
+                              selected.add(u.id);
+                            } else {
+                              selected.remove(u.id);
+                            }
+                          });
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: selected.isEmpty
+                  ? null
+                  : () async {
+                      Navigator.pop(ctx);
+                      await _ctrl.createGroup(
+                        name: nameCtrl.text,
+                        avatar: avatarCtrl.text,
+                        memberIds: selected.toList(),
+                      );
+                    },
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    avatarCtrl.dispose();
+  }
+
+  Future<void> _openAddMemberDialog() async {
+    List<AppUserBrief> users = await _ctrl.searchUsers('');
+    if (!mounted) return;
+    final Set<String> existing =
+        _ctrl.members.map((AppUserBrief m) => m.id).toSet();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (_, void Function(void Function()) setLocal) {
+          final List<AppUserBrief> choices = users
+              .where((AppUserBrief u) => !existing.contains(u.id))
+              .toList();
+          return AlertDialog(
+            title: const Text('Add Member'),
+            content: SizedBox(
+              width: 340,
+              height: 300,
+              child: Column(
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'Search users...',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (String q) async {
+                      final List<AppUserBrief> found =
+                          await _ctrl.searchUsers(q);
+                      setLocal(() => users = found);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: choices.length,
+                      itemBuilder: (_, int i) {
+                        final AppUserBrief u = choices[i];
+                        return ListTile(
+                          title: Text(u.displayName),
+                          subtitle: Text('@${u.username}'),
+                          onTap: () async {
+                            Navigator.pop(ctx);
+                            await _ctrl.addMember(u.id);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openJoinInviteDialog() async {
+    final TextEditingController codeCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('Join Group by Invite'),
+        content: TextField(
+          controller: codeCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Invite code or link',
+            hintText: 'Paste invite code',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final String raw = codeCtrl.text.trim();
+              final String code = raw.contains('invite=')
+                  ? raw.split('invite=').last.split('&').first
+                  : raw;
+              Navigator.pop(ctx);
+              if (code.isNotEmpty) {
+                await _ctrl.joinInvite(code);
+              }
+            },
+            child: const Text('Join'),
+          ),
+        ],
+      ),
+    );
+    codeCtrl.dispose();
+  }
+
+  bool _sameDay(int a, int b) {
+    final DateTime da = DateTime.fromMillisecondsSinceEpoch(a);
+    final DateTime db = DateTime.fromMillisecondsSinceEpoch(b);
+    return da.year == db.year && da.month == db.month && da.day == db.day;
+  }
+
+  String _formatDay(int ts) {
+    final DateTime d = DateTime.fromMillisecondsSinceEpoch(ts);
+    final DateTime now = DateTime.now();
+    if (_sameDay(ts, now.millisecondsSinceEpoch)) return 'Today';
+    final DateTime yesterday = now.subtract(const Duration(days: 1));
+    if (d.year == yesterday.year &&
+        d.month == yesterday.month &&
+        d.day == yesterday.day) {
+      return 'Yesterday';
+    }
+    return '${d.day}/${d.month}/${d.year}';
+  }
+
+  String _formatTime(int ts) {
+    final DateTime d = DateTime.fromMillisecondsSinceEpoch(ts);
+    final String h = d.hour.toString().padLeft(2, '0');
+    final String m = d.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+}
+
+class _SidebarAvatar extends StatelessWidget {
+  final String name;
+  final String? avatarUrl;
+
+  const _SidebarAvatar({required this.name, this.avatarUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final String initials = name.trim().isEmpty
+        ? '?'
+        : name
+            .trim()
+            .split(RegExp(r'\s+'))
+            .take(2)
+            .map((String s) => s[0].toUpperCase())
+            .join();
+    final bool hasImage =
+        avatarUrl != null && avatarUrl!.startsWith('http');
+
+    return CircleAvatar(
+      radius: 19,
+      backgroundColor: AppColors.violetGlow,
+      backgroundImage: hasImage ? NetworkImage(avatarUrl!) : null,
+      child: hasImage
+          ? null
+          : Text(
+              initials,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+                color: AppColors.goldLight,
+              ),
+            ),
+    );
+  }
+}

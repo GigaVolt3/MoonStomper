@@ -2,10 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-/// Collaborator owning voice session epochs, disposal state, per-peer
-/// negotiation serialization, ICE restart budgets/timers, and rejoin backoff.
-///
-/// PRJ-96: extracted from [VoiceCallService] with behaviour preserved.
 class VoiceSessionRecovery {
   VoiceSessionRecovery({
     Duration disconnectRetryDelay = const Duration(seconds: 5),
@@ -58,8 +54,6 @@ class VoiceSessionRecovery {
     _rejoinTask = null;
   }
 
-  /// Claims the next ICE-restart attempt for [peerId] up to [maxAttempts].
-  /// Returns null when the restart budget is exhausted.
   int? claimRestartAttempt(String peerId, {int maxAttempts = 2}) {
     final int attempt = (_iceRestartBudget[peerId] ?? 0) + 1;
     if (attempt > maxAttempts) {

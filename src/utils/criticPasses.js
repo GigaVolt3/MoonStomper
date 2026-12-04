@@ -6,9 +6,6 @@ const TAGGED_PICK = /<pick>\s*([AB])\s*<\/pick>/i;
 const CUE_PICK =
   /\b(?:candidate|option|reply|response|draft|pick|choose|select|prefer|winner|go with|going with|should be)\b[^A-Za-z0-9]{0,14}([AB])\b/i;
 
-// Symmetric comparatives ("better", "preferred") name the winner in the
-// SUBJECT: "B is better than A" picks B. A generic cue would read the object
-// instead, so this explicit pattern must run before CUE_PICK.
 const SUBJECT_PICK =
   /\b([AB])\b\s+(?:is|seems|looks|reads|feels)\s+(?:much\s+|slightly\s+|clearly\s+|far\s+|probably\s+)?(?:better|stronger|preferred|cleaner|more accurate)\b/i;
 

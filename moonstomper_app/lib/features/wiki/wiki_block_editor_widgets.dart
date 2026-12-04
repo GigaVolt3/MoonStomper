@@ -7,10 +7,6 @@ import '../../widgets/app_text_field.dart';
 import 'wiki_media_dialog.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Editor header: title, template menu and close action.
-///
-/// PRJ-87 slice 7: widget tree moved verbatim from
-/// _WikiBlockEditorDialogState._buildHeader. Callbacks stay in the State.
 class WikiEditorHeader extends StatelessWidget {
   const WikiEditorHeader({
     super.key,
@@ -84,11 +80,6 @@ class WikiEditorHeader extends StatelessWidget {
   }
 }
 
-/// Editor metadata bar: title/category/status/version/summary/tags fields.
-///
-/// PRJ-87 slice 7: widget tree moved verbatim from
-/// _WikiBlockEditorDialogState._buildMetadataBar. The text controllers remain
-/// owned and disposed by the dialog State; they arrive here as parameters.
 class WikiEditorMetadataBar extends StatelessWidget {
   const WikiEditorMetadataBar({
     super.key,
@@ -229,10 +220,6 @@ class WikiEditorMetadataBar extends StatelessWidget {
   }
 }
 
-/// Editor tab bar: canvas/preview/JSON switch plus media library action.
-///
-/// PRJ-87 slice 7: widget tree moved verbatim from
-/// _WikiBlockEditorDialogState._buildTabBar (including _buildTabButton).
 class WikiEditorTabBar extends StatelessWidget {
   const WikiEditorTabBar({
     super.key,
@@ -323,10 +310,6 @@ class WikiEditorTabBar extends StatelessWidget {
   }
 }
 
-/// Editor footer: cancel and publish/save-revisions actions.
-///
-/// PRJ-87 slice 7: widget tree moved verbatim from
-/// _WikiBlockEditorDialogState._buildFooter. Actions stay in the State.
 class WikiEditorFooter extends StatelessWidget {
   const WikiEditorFooter({
     super.key,

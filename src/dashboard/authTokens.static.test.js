@@ -3,10 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// PRJ-66: every dashboard session token must flow through authTokens.js so
-// the HS256 pin and the owner-claim binding cannot be bypassed. A raw
-// jwt.verify/jwt.sign anywhere else in src fails here, and so does a pin
-// removed from authTokens.js itself.
 
 const dashboardDir = path.dirname(fileURLToPath(import.meta.url));
 const srcRoot = path.resolve(dashboardDir, '..');

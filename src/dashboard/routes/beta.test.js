@@ -898,8 +898,6 @@ describe('beta message edit/delete + snowflake cursors', () => {
   });
 
   it('refuses a demoted admin whose token still lists managedGuilds', async () => {
-    // authorizeGuildAccess sees the live member without Administrator, so
-    // isAdmin is false; the stale managedGuilds claim must not grant moderation.
     const { routes, mem, guild } = mount({ role: 'server_admin', shared: ['g1'], managed: ['g1'] });
     singleMsgMocks(guild.channels.cache.get('c1'));
     seed(mem, 'u2');

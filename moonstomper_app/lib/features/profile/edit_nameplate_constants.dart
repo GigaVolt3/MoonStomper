@@ -1,7 +1,3 @@
-/// Option lists and defaults for the nameplate editor.
-///
-/// PRJ-87 slice 1: moved verbatim from edit_nameplate_dialog.dart so the
-/// dialog file holds only widget + state code. Values are unchanged.
 const List<String> nameplateTiers = <String>[
   'T0',
   'T1',

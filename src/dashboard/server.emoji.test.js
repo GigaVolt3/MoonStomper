@@ -131,8 +131,6 @@ let adminToken;
 let strangerToken;
 let demotedToken;
 
-// Real, non-dummy Discord client so the fresh-admin recheck runs. demoted-1 is
-// a member of guild-123 but no longer has Administrator.
 const fakeClient = {
   isDummy: false,
   user: { id: 'bot-1' },

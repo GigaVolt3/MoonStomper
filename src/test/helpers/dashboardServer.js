@@ -1,9 +1,6 @@
 import net from 'node:net';
 import { vi } from 'vitest';
 
-// One shared lifecycle for the dashboard suites. Each suite keeps its own
-// vi.mock() block (the mocks differ), but the port choice, env setup, server
-// import, readiness wait and baseUrl belong here so a fix lands in one place.
 export function getFreePort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();

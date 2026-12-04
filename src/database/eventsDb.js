@@ -278,12 +278,6 @@ export function getEventsForGuild(guildId) {
   return parseEventRows(stmt.all(guildId));
 }
 
-// Every event-scoped child table, in cascade order. A new table with an
-// event_id column must be added here once: deleteEvent then cascades and
-// dirty-marks it automatically, and eventsDb.deleteEvent.test.js fails until
-// it is registered (that test compares this list against the live schema).
-//   tolerant: deletion is best-effort (older deployments may lack the table)
-//   dirty: false skips the GitHub-sync dirty mark (not a synced table)
 export const EVENT_CHILD_TABLES = [
   { table: 'event_form_responses' },
   { table: 'event_custom_fields' },

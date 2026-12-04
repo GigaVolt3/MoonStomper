@@ -3,9 +3,6 @@ import '../../models/chat_message_model.dart';
 import '../../core/theme/app_colors.dart';
 import '../../widgets/media_view.dart';
 
-// Pure helpers for the chat screen.
-//
-// PRJ-87 slice 11: moved verbatim from chat_screen.dart.
 
 Color parseRoleColor(String? hex) {
   if (hex == null || hex.isEmpty) return AppColors.textPrimaryDark;
@@ -91,7 +88,6 @@ List<String> cleanAndDeduplicateMediaUrls(List<String> urls) {
   return byBasePath.values.toList();
 }
 
-/// Collects attachment + inline image URLs and the remaining display text.
 class MessageMedia {
   const MessageMedia({required this.mediaUrls, required this.text});
 

@@ -1,0 +1,2336 @@
+/* MoonStomper Messages: app-account DMs and group chats. */
+import { escapeHtml } from './js/render-safe.js';
+
+const $ = (id) => document.getElementById(id);
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_ATTACHMENTS = 10;
+const QUICK_REACTIONS = ['\u{1F44D}', '\u2764\uFE0F', '\u{1F602}', '\u{1F62E}', '\u{1F622}', '\u{1F525}', '\u{1F389}', '\u{1F440}'];
+const COMPOSER_EMOJI = [
+  '\u{1F44D}', '\u2764\uFE0F', '\u{1F602}', '\u{1F62E}', '\u{1F622}', '\u{1F525}', '\u{1F389}', '\u{1F440}',
+  '\u{1F60A}', '\u{1F60E}', '\u{1F914}', '\u{1F644}', '\u{1F62D}', '\u{1F621}', '\u{1F929}', '\u{1F970}',
+  '\u{1F44F}', '\u{1F64C}', '\u{1F440}', '\u{1F4AA}', '\u{1F91D}', '\u270C\uFE0F', '\u{1F44B}', '\u{1F64F}',
+  '\u{1F3AE}', '\u{1F3C6}', '\u{1F525}', '\u2728', '\u{1F48E}', '\u{1F680}', '\u{1F319}', '\u{1F30C}'
+];
+
+const state = {
+  me: null,
+  conversations: [],
+  activeId: null,
+  activeConversation: null,
+  members: [],
+  myRole: null,
+  messages: [],
+  hasMore: false,
+  filter: 'all',
+  search: '',
+  selected: new Set(),
+  replyTo: null,
+  editing: null,
+  pendingAttachments: [],
+  sending: false,
+  ws: null,
+  wsAttempts: 0,
+  wsTimer: null,
+  wsPingTimer: null,
+  typingUsers: new Map(),
+  typingTimers: new Map(),
+  presence: new Map(),
+  detailsMedia: [],
+  detailsPins: [],
+  detailsLoadedFor: null,
+  modalClose: null,
+  typingSentAt: 0,
+  typingStopTimer: null,
+  lastTypingSent: 0,
+  voice: null,
+  scrollUnread: 0,
+  searchTimer: null
+};
+
+function refreshIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    try { window.lucide.createIcons(); } catch (e) { /* ignore */ }
+  }
+}
+
+function toast(message, variant) {
+  const container = $('toast-container');
+  if (!container) return;
+  const node = document.createElement('div');
+  node.className = 'msg-toast' + (variant ? ' is-' + variant : '');
+  node.textContent = message;
+  container.appendChild(node);
+  setTimeout(() => {
+    node.classList.add('is-leaving');
+    setTimeout(() => node.remove(), 250);
+  }, 3600);
+}
+
+async function api(path, options) {
+  const opts = Object.assign({ credentials: 'same-origin' }, options || {});
+  if (opts.body && !(opts.body instanceof FormData) && !opts.headers) {
+    opts.headers = { 'Content-Type': 'application/json' };
+  }
+  const response = await fetch(path, opts);
+  let data = {};
+  try { data = await response.json(); } catch (e) { /* empty body */ }
+  if (!response.ok) {
+    const error = new Error(data.error || 'Something went wrong. Please try again.');
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
+function show(el, visible) {
+  if (!el) return;
+  el.classList.toggle('hidden', !visible);
+}
+
+function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return parts.slice(0, 2).map(part => part[0]).join('').toUpperCase();
+}
+
+function safeHttpUrl(value) {
+  const url = String(value || '').trim();
+  return /^https?:\/\//i.test(url) ? url : '';
+}
+
+function safeAttachmentUrl(value) {
+  const url = String(value || '').trim();
+  if (/^\/api\/messages\/attachments\/[a-zA-Z0-9-]+\/file$/.test(url)) return url;
+  return safeHttpUrl(url);
+}
+
+function avatarMarkup(user, extraClass) {
+  const name = (user && (user.displayName || user.username)) || '?';
+  const avatar = safeHttpUrl(user && user.avatar);
+  const inner = avatar
+    ? `<img src="${escapeHtml(avatar)}" alt="" loading="lazy" />`
+    : escapeHtml(initials(name));
+  return `<span class="msg-avatar${extraClass ? ' ' + extraClass : ''}">${inner}</span>`;
+}
+
+function presenceClass(status) {
+  return status === 'online' ? 'online' : status === 'idle' ? 'idle' : 'offline';
+}
+
+function formatTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    return '';
+  }
+}
+
+function formatDay(ts) {
+  if (!ts) return '';
+  const date = new Date(ts);
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const same = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (same(date, today)) return 'Today';
+  if (same(date, yesterday)) return 'Yesterday';
+  try {
+    return date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  } catch (e) {
+    return '';
+  }
+}
+
+function formatRelative(ts) {
+  if (!ts) return '';
+  const delta = Math.max(0, Date.now() - Number(ts));
+  if (delta < 60000) return 'now';
+  if (delta < 3600000) return Math.floor(delta / 60000) + 'm';
+  if (delta < 86400000) return Math.floor(delta / 3600000) + 'h';
+  if (delta < 7 * 86400000) return Math.floor(delta / 86400000) + 'd';
+  try { return new Date(Number(ts)).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch (e) { return ''; }
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return value + ' B';
+  if (value < 1048576) return (value / 1024).toFixed(1) + ' KB';
+  return (value / 1048576).toFixed(1) + ' MB';
+}
+
+function linkify(text) {
+  return escapeHtml(text).replace(/https?:\/\/[^\s<]+/g, (url) => {
+    const trailing = url.match(/[.,!?)]+$/);
+    const clean = trailing ? url.slice(0, -trailing[0].length) : url;
+    const suffix = trailing ? trailing[0] : '';
+    return `<a class="msg-link" href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${suffix}`;
+  });
+}
+
+function conversationName(conv) {
+  return (conv && (conv.title || conv.name)) || 'Conversation';
+}
+
+function conversationPreview(conv) {
+  const last = conv && conv.lastMessage;
+  if (!last) return 'No messages yet';
+  if (last.deleted || last.kind === 'deleted') return 'Message deleted';
+  const prefix = String(last.senderId) === String(state.me && state.me.discordUserId) ? 'You: ' : '';
+  if (last.content) return prefix + last.content.replace(/\s+/g, ' ').slice(0, 90);
+  if (last.kind === 'image' || last.kind === 'mixed') return prefix + 'Photo';
+  if (last.kind === 'video') return prefix + 'Video';
+  if (last.kind === 'audio') return prefix + 'Voice message';
+  if (last.kind === 'file') return prefix + 'File';
+  return prefix + 'Message';
+}
+
+function totalUnread() {
+  return state.conversations.reduce((sum, conv) => sum + (Number(conv.unreadCount) || 0), 0);
+}
+
+function setTitleUnread() {
+  const unread = totalUnread();
+  document.title = (unread > 0 ? '(' + unread + ') ' : '') + 'Messages \u00B7 MoonStomper';
+}
+
+function setConnStatus(label, kind) {
+  const el = $('msg-conn-status');
+  if (!el) return;
+  el.textContent = label;
+  el.classList.toggle('is-live', kind === 'live');
+  el.classList.toggle('is-down', kind === 'down');
+}
+
+function conversationById(id) {
+  return state.conversations.find(conv => String(conv.id) === String(id)) || null;
+}
+
+function upsertConversation(conv) {
+  if (!conv) return;
+  const index = state.conversations.findIndex(item => String(item.id) === String(conv.id));
+  if (index >= 0) {
+    state.conversations[index] = Object.assign({}, state.conversations[index], conv);
+  } else {
+    state.conversations.unshift(conv);
+  }
+  sortConversations();
+  renderConversationList();
+  setTitleUnread();
+}
+
+function removeConversation(id) {
+  state.conversations = state.conversations.filter(conv => String(conv.id) !== String(id));
+  renderConversationList();
+  setTitleUnread();
+}
+
+function sortConversations() {
+  state.conversations.sort((a, b) => {
+    const aTime = Number((a.lastMessage && a.lastMessage.createdAt) || a.updatedAt || 0);
+    const bTime = Number((b.lastMessage && b.lastMessage.createdAt) || b.updatedAt || 0);
+    return bTime - aTime;
+  });
+}
+
+function renderConversationList() {
+  const list = $('conversation-list');
+  if (!list) return;
+  const search = state.search.trim().toLowerCase();
+  const items = state.conversations.filter((conv) => {
+    if (state.filter !== 'all' && conv.type !== state.filter) return false;
+    if (!search) return true;
+    return conversationName(conv).toLowerCase().includes(search)
+      || String(conv.otherUser && conv.otherUser.username || '').toLowerCase().includes(search);
+  });
+
+  if (!items.length) {
+    list.innerHTML = `<p class="conv-empty">${state.conversations.length
+      ? 'No conversations match that filter.'
+      : 'No chats yet. Start a direct message or create a group.'}</p>`;
+    return;
+  }
+
+  list.innerHTML = items.map((conv) => {
+    const active = String(conv.id) === String(state.activeId);
+    const other = conv.otherUser;
+    const status = other ? state.presence.get(String(other.id)) : null;
+    const dot = other
+      ? `<span class="presence-dot ${presenceClass(status)}"></span>`
+      : '';
+    const avatar = avatarMarkup(other || { displayName: conversationName(conv), avatar: conv.avatar });
+    const unread = Number(conv.unreadCount) || 0;
+    return `<button type="button" class="conv-item${active ? ' is-active' : ''}" data-conv="${escapeHtml(conv.id)}" role="listitem">
+      <span class="conv-avatar-wrap">${avatar}${dot}</span>
+      <span class="conv-main">
+        <span class="conv-top">
+          <strong>${escapeHtml(conversationName(conv))}</strong>
+          <span class="conv-time">${escapeHtml(formatRelative((conv.lastMessage && conv.lastMessage.createdAt) || conv.updatedAt))}</span>
+        </span>
+        <span class="conv-bottom">
+          <span class="conv-preview">${escapeHtml(conversationPreview(conv))}</span>
+          ${unread ? `<span class="conv-badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+        </span>
+      </span>
+    </button>`;
+  }).join('');
+  refreshIcons();
+}
+
+async function loadConversations() {
+  const list = $('conversation-list');
+  if (list && !state.conversations.length) {
+    list.innerHTML = Array.from({ length: 5 }, () => `<div class="msg-skeleton-conv" aria-hidden="true">
+      <div class="msg-skeleton msg-skeleton-avatar"></div>
+      <div class="msg-skeleton-lines">
+        <div class="msg-skeleton msg-skeleton-line short"></div>
+        <div class="msg-skeleton msg-skeleton-line"></div>
+      </div>
+    </div>`).join('');
+  }
+  const data = await api('/api/messages/conversations');
+  state.conversations = Array.isArray(data.conversations) ? data.conversations : [];
+  sortConversations();
+  renderConversationList();
+  setTitleUnread();
+}
+
+function renderMe() {
+  if (!state.me) return;
+  const avatar = $('msg-me-avatar');
+  if (avatar) avatar.innerHTML = avatarMarkup(state.me).replace(/^<span[^>]*>|<\/span>$/g, '');
+  const name = $('msg-me-name');
+  if (name) name.textContent = state.me.displayName || state.me.username || 'Account';
+}
+
+function updateChatHead() {
+  const conv = state.activeConversation;
+  if (!conv) return;
+  const title = $('chat-title');
+  if (title) title.textContent = conversationName(conv);
+  const avatar = $('chat-avatar');
+  if (avatar) avatar.innerHTML = avatarMarkup(
+    conv.type === 'dm' ? (conv.otherUser || { displayName: conversationName(conv) }) : { displayName: conversationName(conv), avatar: conv.avatar }
+  ).replace(/^<span[^>]*>|<\/span>$/g, '');
+  const presence = $('chat-presence');
+  if (!presence) return;
+  if (conv.type === 'dm' && conv.otherUser) {
+    const status = state.presence.get(String(conv.otherUser.id)) || 'offline';
+    presence.textContent = status === 'online' ? 'Online' : status === 'idle' ? 'Idle' : 'Offline';
+    presence.classList.toggle('is-online', status === 'online');
+  } else {
+    presence.textContent = (conv.memberCount || state.members.length || 0) + ' members';
+    presence.classList.remove('is-online');
+  }
+}
+
+function messageAttachmentMarkup(attachment) {
+  const url = safeAttachmentUrl(attachment.url);
+  if (!url) return '';
+  const filename = escapeHtml(attachment.filename || 'file');
+  const mime = String(attachment.mimeType || '');
+  const size = formatBytes(attachment.sizeBytes);
+  if (mime.startsWith('image/')) {
+    return `<button type="button" class="msg-image-btn" data-action="lightbox" data-url="${escapeHtml(url)}" data-name="${filename}" aria-label="Open ${filename}">
+      <img class="msg-image" src="${escapeHtml(url)}" alt="${filename}" loading="lazy" />
+    </button>`;
+  }
+  if (mime.startsWith('video/')) {
+    return `<video class="msg-video" src="${escapeHtml(url)}" controls preload="metadata" aria-label="${filename}"></video>`;
+  }
+  if (mime.startsWith('audio/')) {
+    return `<audio class="msg-audio" src="${escapeHtml(url)}" controls preload="metadata" aria-label="${filename}"></audio>`;
+  }
+  return `<a class="msg-file" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">
+    <i data-lucide="file" aria-hidden="true"></i>
+    <span>${filename}</span>
+    <small>${escapeHtml(size)}</small>
+  </a>`;
+}
+
+function messageActionsMarkup(message) {
+  const mine = Boolean(message.mine);
+  return `<div class="msg-actions" role="group" aria-label="Message actions">
+    <button type="button" class="msg-action" data-action="reply" title="Reply" aria-label="Reply"><i data-lucide="reply"></i></button>
+    <button type="button" class="msg-action" data-action="react" title="React" aria-label="React"><i data-lucide="smile-plus"></i></button>
+    <button type="button" class="msg-action" data-action="forward" title="Forward" aria-label="Forward"><i data-lucide="forward"></i></button>
+    <button type="button" class="msg-action" data-action="pin" title="${message.pinned ? 'Unpin' : 'Pin'}" aria-label="${message.pinned ? 'Unpin' : 'Pin'}"><i data-lucide="pin"></i></button>
+    <button type="button" class="msg-action" data-action="copy" title="Copy text" aria-label="Copy text"><i data-lucide="copy"></i></button>
+    ${mine ? '<button type="button" class="msg-action" data-action="edit" title="Edit" aria-label="Edit"><i data-lucide="pencil"></i></button>' : ''}
+    ${mine ? '<button type="button" class="msg-action" data-action="delete" title="Delete" aria-label="Delete"><i data-lucide="trash-2"></i></button>' : ''}
+  </div>`;
+}
+
+function messageReceiptMarkup(message) {
+  if (!message.mine) return '';
+  if (message.failed) return '<span class="msg-receipt">Failed to send</span>';
+  if (message.pending) return '<span class="msg-receipt">Sending...</span>';
+  if (Array.isArray(message.seenBy) && message.seenBy.length) {
+    const avatars = message.seenBy.slice(0, 3).map((entry) => {
+      const id = typeof entry === 'object' ? (entry.userId || entry.id) : entry;
+      const member = state.members.find(m => String(m.id) === String(id)) || (typeof entry === 'object' ? entry : null);
+      const url = safeHttpUrl(member && member.avatar);
+      const label = (member && (member.displayName || member.username)) || 'Seen';
+      return `<span class="msg-receipt-avatar" title="Seen by ${escapeHtml(label)}">${url ? `<img src="${escapeHtml(url)}" alt="" />` : escapeHtml(initials(label))}</span>`;
+    }).join('');
+    return `<span class="seen">✓✓ Seen</span><span class="msg-receipt-avatars">${avatars}</span>`;
+  }
+  if (Array.isArray(message.deliveredTo) && message.deliveredTo.length) {
+    return '✓✓ Delivered';
+  }
+  return '✓ Sent';
+}
+
+function messageMarkup(message) {
+  const mine = Boolean(message.mine);
+  const sender = message.sender || {};
+  const reactions = Array.isArray(message.reactions) ? message.reactions : [];
+  const attachments = Array.isArray(message.attachments) ? message.attachments : [];
+  const files = attachments.map(messageAttachmentMarkup).join('');
+  const reply = message.replyTo
+    ? `<span class="msg-reply-quote" data-action="jump-message" data-message-id="${escapeHtml(message.replyTo.id)}">
+        <strong>${escapeHtml((message.replyTo.sender && (message.replyTo.sender.displayName || message.replyTo.sender.username)) || 'Message')}</strong>
+        ${escapeHtml(message.replyTo.deleted ? 'Message deleted' : (message.replyTo.content || 'Attachment'))}
+      </span>`
+    : '';
+  const forwarded = message.forwardedFrom
+    ? `<span class="msg-forwarded">Forwarded from ${escapeHtml(message.forwardedFrom)}</span>`
+    : '';
+  const content = message.content ? linkify(message.content) : '';
+  const chipMarkup = reactions.map(reaction => `<button type="button" class="reaction-chip${reaction.mine ? ' mine' : ''}" data-action="react-toggle" data-emoji="${escapeHtml(reaction.emoji)}" aria-label="${escapeHtml(reaction.emoji)} reaction">${escapeHtml(reaction.emoji)} <span>${Number(reaction.count) || 0}</span></button>`).join('');
+  const meta = `<div class="msg-meta">
+      ${mine ? '' : `<strong>${escapeHtml(sender.displayName || sender.username || 'Unknown')}</strong>`}
+      <span>${escapeHtml(formatTime(message.createdAt))}</span>
+      ${message.editedAt ? '<span class="msg-edited">edited</span>' : ''}
+      ${message.pinned ? '<i data-lucide="pin" class="msg-pin-icon" aria-label="Pinned"></i>' : ''}
+    </div>`;
+  return `<div class="msg-row${mine ? ' mine' : ''}${message.pending ? ' is-pending' : ''}${message.failed ? ' is-failed' : ''}" data-message-id="${escapeHtml(message.id)}" tabindex="-1">
+    ${mine ? '' : avatarMarkup(sender)}
+    <div class="msg-stack">
+      ${meta}
+      <div class="msg-bubble${message.deletedAt ? ' is-deleted' : ''}">
+        ${forwarded}
+        ${reply}
+        ${content ? `<span class="msg-text">${content}</span>` : ''}
+        ${files ? `<div class="msg-attachments">${files}</div>` : ''}
+        ${message.deletedAt ? '<span class="msg-deleted-note">This message was deleted.</span>' : ''}
+      </div>
+      ${chipMarkup ? `<div class="msg-reactions">${chipMarkup}</div>` : ''}
+      <div class="msg-foot">
+        ${message.mine ? `<span class="msg-receipt">${messageReceiptMarkup(message)}</span>` : ''}
+        ${messageActionsMarkup(message)}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderMessages() {
+  const list = $('message-list');
+  if (!list) return;
+  const loadWrap = $('msg-load-older');
+  if (loadWrap) show(loadWrap, state.hasMore);
+  let html = '';
+  let day = '';
+  for (const message of state.messages) {
+    const nextDay = formatDay(message.createdAt);
+    if (nextDay && nextDay !== day) {
+      day = nextDay;
+      html += `<div class="msg-day">${escapeHtml(day)}</div>`;
+    }
+    html += messageMarkup(message);
+  }
+  if (!state.messages.length) {
+    html = '<div class="msg-list-empty"><p>No messages yet. Say hello.</p></div>';
+  }
+  list.innerHTML = html;
+  refreshIcons();
+  updateScrollButton();
+}
+
+function isNearBottom() {
+  const list = $('message-list');
+  if (!list) return true;
+  return list.scrollHeight - list.scrollTop - list.clientHeight < 140;
+}
+
+function scrollToBottom(smooth) {
+  const list = $('message-list');
+  if (!list) return;
+  list.scrollTo({ top: list.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  state.scrollUnread = 0;
+  const badge = $('msg-scroll-badge');
+  if (badge) { badge.textContent = ''; show(badge, false); }
+  updateScrollButton();
+}
+
+function updateScrollButton() {
+  const button = $('msg-scroll-bottom');
+  if (!button) return;
+  show(button, state.messages.length > 0 && !isNearBottom());
+  const badge = $('msg-scroll-badge');
+  if (badge) {
+    badge.textContent = state.scrollUnread > 0 ? String(state.scrollUnread) : '';
+    show(badge, state.scrollUnread > 0);
+  }
+}
+
+function mergeMessages(incoming) {
+  const map = new Map(state.messages.map(message => [Number(message.id), message]));
+  for (const message of incoming) {
+    map.set(Number(message.id), message);
+  }
+  state.messages = [...map.values()].sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+async function loadMessages(conversationId, before) {
+  const list = $('message-list');
+  const previousHeight = list ? list.scrollHeight : 0;
+  const previousTop = list ? list.scrollTop : 0;
+  if (!before && list && !state.messages.length) {
+    list.innerHTML = Array.from({ length: 4 }, (_, index) => `<div class="msg-skeleton-row${index % 2 ? ' mine' : ''}" aria-hidden="true">
+      <div class="msg-skeleton msg-skeleton-bubble"></div>
+    </div>`).join('');
+  }
+  const query = before ? '?before=' + encodeURIComponent(before) + '&limit=50' : '?limit=50';
+  const data = await api('/api/messages/conversations/' + encodeURIComponent(conversationId) + '/messages' + query);
+  const messages = Array.isArray(data.messages) ? data.messages : [];
+  if (before) {
+    mergeMessages(messages);
+    renderMessages();
+    if (list) list.scrollTop = list.scrollHeight - previousHeight + previousTop;
+  } else {
+    state.messages = messages;
+    state.hasMore = Boolean(data.hasMore);
+    renderMessages();
+    scrollToBottom(false);
+  }
+  state.hasMore = Boolean(data.hasMore);
+  const loadWrap = $('msg-load-older');
+  if (loadWrap) show(loadWrap, state.hasMore);
+}
+
+async function loadConversationDetails(conversationId) {
+  const data = await api('/api/messages/conversations/' + encodeURIComponent(conversationId));
+  state.activeConversation = data.conversation;
+  state.members = Array.isArray(data.members) ? data.members : [];
+  state.myRole = data.myRole || 'member';
+  state.detailsMedia = [];
+  state.detailsPins = [];
+  state.detailsLoadedFor = null;
+  updateChatHead();
+  renderDetails();
+}
+
+async function selectConversation(conversationId, options) {
+  const opts = options || {};
+  if (!conversationId) return;
+  if (String(state.activeId) !== String(conversationId)) {
+    state.typingUsers.clear();
+    state.replyTo = null;
+    state.editing = null;
+    state.scrollUnread = 0;
+    renderComposerContext();
+  }
+  state.activeId = String(conversationId);
+  const conv = conversationById(conversationId);
+  if (conv) {
+    state.activeConversation = conv;
+    state.conversation = conv;
+  }
+  const shell = $('messages-shell');
+  if (shell) shell.classList.add('chat-open');
+  show($('msg-empty'), false);
+  show($('msg-active'), true);
+  renderConversationList();
+  const url = new URL(window.location.href);
+  url.searchParams.set('c', String(conversationId));
+  if (!opts.keepInvite) url.searchParams.delete('invite');
+  history.replaceState({ conversationId: String(conversationId) }, '', url.pathname + url.search);
+  try {
+    await loadConversationDetails(conversationId);
+    await loadMessages(conversationId, null);
+    markConversationRead();
+    if (!opts.noFocus) {
+      const input = $('composer-input');
+      if (input && window.innerWidth > 820) input.focus();
+    }
+  } catch (error) {
+    toast(error.message, 'error');
+    if (error.status === 401) window.location.assign('/?auth_required=1');
+  }
+}
+
+function closeActiveConversation() {
+  state.activeId = null;
+  state.activeConversation = null;
+  state.messages = [];
+  state.members = [];
+  state.replyTo = null;
+  state.editing = null;
+  renderComposerContext();
+  show($('msg-active'), false);
+  show($('msg-empty'), true);
+  const shell = $('messages-shell');
+  if (shell) {
+    shell.classList.remove('chat-open');
+    shell.classList.remove('details-open');
+  }
+  show($('details-backdrop'), false);
+  renderConversationList();
+  const url = new URL(window.location.href);
+  url.searchParams.delete('c');
+  history.replaceState({}, '', url.pathname + url.search);
+}
+
+function markConversationRead() {
+  if (!state.activeId) return;
+  const last = state.messages[state.messages.length - 1];
+  if (!last) return;
+  const conv = conversationById(state.activeId);
+  if (conv && !conv.unreadCount) {
+    /* still send the first read receipt for the visible page */
+  }
+  api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/read', {
+    method: 'POST',
+    body: JSON.stringify({ messageId: Number(last.id) })
+  }).then(() => {
+    if (conv) {
+      conv.unreadCount = 0;
+      renderConversationList();
+      setTitleUnread();
+    }
+  }).catch(() => {});
+}
+
+function renderTyping() {
+  const el = $('msg-typing');
+  if (!el) return;
+  const names = [...state.typingUsers.values()].slice(0, 3);
+  if (!names.length) {
+    el.textContent = '';
+    show(el, false);
+    return;
+  }
+  const text = names.length === 1
+    ? names[0] + ' is typing'
+    : names.length === 2
+      ? names[0] + ' and ' + names[1] + ' are typing'
+      : names[0] + ', ' + names[1] + ' and others are typing';
+  el.innerHTML = escapeHtml(text) + '<span class="typing-dots"><span></span><span></span><span></span></span>';
+  show(el, true);
+}
+
+function noteTypingUser(user) {
+  if (!user || !user.id) return;
+  if (String(user.id) === String(state.me.discordUserId)) return;
+  const id = String(user.id);
+  state.typingUsers.set(id, user.displayName || user.username || 'Someone');
+  if (state.typingTimers.has(id)) clearTimeout(state.typingTimers.get(id));
+  state.typingTimers.set(id, setTimeout(() => {
+    state.typingUsers.delete(id);
+    state.typingTimers.delete(id);
+    renderTyping();
+  }, 4500));
+  renderTyping();
+}
+
+function sendSocket(payload) {
+  if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    state.ws.send(JSON.stringify(payload));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function connectSocket() {
+  if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) return;
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  setConnStatus('Connecting...', '');
+  let socket;
+  try {
+    socket = new WebSocket(protocol + '//' + window.location.host + '/ws/messages');
+  } catch (e) {
+    scheduleSocketReconnect();
+    return;
+  }
+  state.ws = socket;
+  socket.addEventListener('open', () => {
+    state.wsAttempts = 0;
+    setConnStatus('Live', 'live');
+    sendSocket({ type: 'delivered' });
+    if (state.wsPingTimer) clearInterval(state.wsPingTimer);
+    state.wsPingTimer = setInterval(() => sendSocket({ type: 'ping' }), 25000);
+  });
+  socket.addEventListener('message', (event) => {
+    let data;
+    try { data = JSON.parse(event.data); } catch (e) { return; }
+    handleSocketEvent(data);
+  });
+  socket.addEventListener('close', () => {
+    if (state.wsPingTimer) clearInterval(state.wsPingTimer);
+    state.wsPingTimer = null;
+    setConnStatus('Reconnecting...', 'down');
+    scheduleSocketReconnect();
+  });
+  socket.addEventListener('error', () => {
+    try { socket.close(); } catch (e) { /* ignore */ }
+  });
+}
+
+function scheduleSocketReconnect() {
+  if (state.wsTimer) return;
+  const delay = Math.min(30000, 1000 * Math.pow(2, Math.min(state.wsAttempts, 5)));
+  state.wsAttempts += 1;
+  state.wsTimer = setTimeout(() => {
+    state.wsTimer = null;
+    connectSocket();
+  }, delay);
+}
+
+function handleSocketEvent(event) {
+  if (!event || !event.type) return;
+  switch (event.type) {
+    case 'hello': {
+      state.presence.clear();
+      Object.entries(event.presence || {}).forEach(([id, status]) => state.presence.set(String(id), status));
+      renderConversationList();
+      updateChatHead();
+      break;
+    }
+    case 'presence': {
+      state.presence.set(String(event.userId), event.status || 'offline');
+      renderConversationList();
+      updateChatHead();
+      break;
+    }
+    case 'typing': {
+      if (String(event.conversationId) === String(state.activeId)) {
+        if (event.isTyping) noteTypingUser(event.user);
+        else {
+          state.typingUsers.delete(String(event.user && event.user.id));
+          renderTyping();
+        }
+      }
+      break;
+    }
+    case 'read.updated': {
+      if (String(event.conversationId) === String(state.activeId)) {
+        const conv = conversationById(state.activeId);
+        if (conv) conv.unreadCount = 0;
+        renderConversationList();
+        setTitleUnread();
+        refreshReceipts();
+      }
+      break;
+    }
+    case 'delivered.updated': {
+      refreshReceipts();
+      break;
+    }
+    case 'message.created': {
+      handleIncomingMessage(event.message, event.conversationId);
+      break;
+    }
+    case 'message.updated': {
+      const message = event.message;
+      if (!message) break;
+      const index = state.messages.findIndex(item => Number(item.id) === Number(message.id));
+      if (index >= 0) {
+        state.messages[index] = message;
+      }
+      if (String(message.conversationId) === String(state.activeId)) {
+        const stick = isNearBottom();
+        renderMessages();
+        if (stick) scrollToBottom(false);
+      }
+      updateConversationFromMessage(message);
+      break;
+    }
+    case 'message.deleted': {
+      state.messages = state.messages.filter(message => Number(message.id) !== Number(event.messageId));
+      if (String(event.conversationId) === String(state.activeId)) renderMessages();
+      const conv = conversationById(event.conversationId);
+      if (conv && conv.lastMessage && Number(conv.lastMessage.id) === Number(event.messageId)) {
+        conv.lastMessage = { id: Number(event.messageId), content: '', kind: 'deleted', senderId: null, createdAt: event.deletedAt || Date.now(), deleted: true };
+      }
+      renderConversationList();
+      break;
+    }
+    case 'message.reactions': {
+      const index = state.messages.findIndex(item => Number(item.id) === Number(event.messageId));
+      if (index >= 0) {
+        state.messages[index].reactions = event.reactions || [];
+        if (String(event.conversationId) === String(state.activeId)) renderMessages();
+      }
+      break;
+    }
+    case 'message.pinned':
+    case 'message.unpinned': {
+      const message = state.messages.find(item => Number(item.id) === Number(event.messageId));
+      if (message) {
+        message.pinned = event.type === 'message.pinned';
+        if (String(event.conversationId) === String(state.activeId)) renderMessages();
+      }
+      if (String(event.conversationId) === String(state.activeId)) {
+        state.detailsLoadedFor = null;
+        if (state.activeConversation && document.querySelector('.msg-shell.details-open')) loadDetailsExtras();
+      }
+      break;
+    }
+    case 'conversation.created': {
+      upsertConversation(event.conversation);
+      break;
+    }
+    case 'conversation.updated': {
+      if (event.conversation) upsertConversation(event.conversation);
+      if (event.leftUserId && String(event.leftUserId) === String(state.me.discordUserId)) {
+        removeConversation(event.conversationId);
+        if (String(event.conversationId) === String(state.activeId)) closeActiveConversation();
+        break;
+      }
+      if (String(event.conversationId || (event.conversation && event.conversation.id)) === String(state.activeId)) {
+        loadConversationDetails(state.activeId).catch(() => {});
+      }
+      break;
+    }
+    case 'conversation.removed': {
+      removeConversation(event.conversationId);
+      if (String(event.conversationId) === String(state.activeId)) closeActiveConversation();
+      break;
+    }
+    case 'conversation.members': {
+      if (String(event.conversationId) === String(state.activeId)) {
+        loadConversationDetails(state.activeId).catch(() => {});
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+function handleIncomingMessage(message, fallbackConversationId) {
+  if (!message) return;
+  const conversationId = String(message.conversationId || fallbackConversationId || '');
+  if (String(conversationId) === String(state.activeId)) {
+    const exists = state.messages.some(item => Number(item.id) === Number(message.id));
+    if (!exists) {
+      const stick = isNearBottom();
+      state.messages.push(message);
+      state.messages.sort((a, b) => Number(a.id) - Number(b.id));
+      renderMessages();
+      if (stick || message.mine) scrollToBottom(false);
+      else {
+        state.scrollUnread += 1;
+        updateScrollButton();
+      }
+      if (stick || message.mine || document.visibilityState === 'visible') markConversationRead();
+    }
+  }
+  updateConversationFromMessage(message);
+}
+
+function updateConversationFromMessage(message) {
+  if (!message) return;
+  const conv = conversationById(message.conversationId);
+  if (!conv) {
+    loadConversations().catch(() => {});
+    return;
+  }
+  const previousLast = conv.lastMessage && Number(conv.lastMessage.id);
+  if (!previousLast || Number(message.id) >= previousLast) {
+    conv.lastMessage = {
+      id: Number(message.id),
+      content: message.deletedAt ? '' : (message.content || ''),
+      kind: message.deletedAt ? 'deleted' : (message.kind || 'text'),
+      senderId: message.sender && message.sender.id,
+      createdAt: message.createdAt,
+      deleted: Boolean(message.deletedAt)
+    };
+    conv.updatedAt = message.createdAt || Date.now();
+    if ((!previousLast || Number(message.id) > previousLast)
+      && String(message.conversationId) !== String(state.activeId)
+      && !message.mine) {
+      conv.unreadCount = (Number(conv.unreadCount) || 0) + 1;
+    }
+  }
+  sortConversations();
+  renderConversationList();
+  setTitleUnread();
+}
+
+function refreshReceipts() {
+  if (!state.activeId) return;
+  api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/messages?limit=50')
+    .then((data) => {
+      const byId = new Map((data.messages || []).map(message => [Number(message.id), message]));
+      let changed = false;
+      state.messages = state.messages.map((message) => {
+        const fresh = byId.get(Number(message.id));
+        if (!fresh) return message;
+        changed = changed || JSON.stringify(fresh.seenBy) !== JSON.stringify(message.seenBy)
+          || JSON.stringify(fresh.deliveredTo) !== JSON.stringify(message.deliveredTo);
+        return Object.assign({}, message, { seenBy: fresh.seenBy, deliveredTo: fresh.deliveredTo });
+      });
+      if (changed && isNearBottom()) renderMessages();
+    })
+    .catch(() => {});
+}
+
+function renderComposerContext() {
+  const reply = $('composer-reply');
+  const edit = $('composer-edit');
+  const input = $('composer-input');
+  if (state.editing) {
+    show(reply, false);
+    show(edit, true);
+    const text = $('composer-edit-text');
+    if (text) text.textContent = state.editing.content || 'Attachment';
+    if (input) {
+      input.value = state.editing.content || '';
+      autoGrow();
+      input.focus();
+    }
+  } else if (state.replyTo) {
+    show(edit, false);
+    show(reply, true);
+    const name = $('composer-reply-name');
+    const text = $('composer-reply-text');
+    const sender = state.replyTo.sender || {};
+    if (name) name.textContent = sender.displayName || sender.username || 'message';
+    if (text) text.textContent = state.replyTo.content || 'Attachment';
+    if (input) input.focus();
+  } else {
+    show(reply, false);
+    show(edit, false);
+    if (input && input.dataset.wasEditing === '1') {
+      input.value = '';
+      input.dataset.wasEditing = '0';
+    }
+  }
+  if (state.editing) {
+    if (input) input.dataset.wasEditing = '1';
+  } else if (input) {
+    input.dataset.wasEditing = '0';
+  }
+}
+
+function startReply(message) {
+  state.editing = null;
+  state.replyTo = message;
+  renderComposerContext();
+}
+
+function startEdit(message) {
+  if (!message.mine) return;
+  state.replyTo = null;
+  state.editing = message;
+  renderComposerContext();
+}
+
+function cancelComposerContext() {
+  const input = $('composer-input');
+  if (state.editing && input) {
+    input.value = '';
+    input.dataset.wasEditing = '0';
+  }
+  state.replyTo = null;
+  state.editing = null;
+  renderComposerContext();
+  show($('composer-edit'), false);
+  show($('composer-reply'), false);
+  autoGrow();
+}
+
+function autoGrow() {
+  const input = $('composer-input');
+  if (!input) return;
+  input.style.height = 'auto';
+  input.style.height = Math.min(150, input.scrollHeight) + 'px';
+}
+
+function renderPendingAttachments() {
+  const wrap = $('composer-attachments');
+  if (!wrap) return;
+  wrap.innerHTML = state.pendingAttachments.map((attachment, index) => `
+    <span class="attachment-chip">
+      <i data-lucide="${String(attachment.mimeType || '').startsWith('image/') ? 'image' : String(attachment.mimeType || '').startsWith('audio/') ? 'mic' : 'file'}" aria-hidden="true"></i>
+      <span>${escapeHtml(attachment.filename || 'file')}</span>
+      <button type="button" data-remove-attachment="${index}" aria-label="Remove ${escapeHtml(attachment.filename || 'file')}"><i data-lucide="x"></i></button>
+    </span>`).join('');
+  refreshIcons();
+}
+
+function imageDimensions(file) {
+  return new Promise((resolve) => {
+    if (!String(file.type || '').startsWith('image/')) return resolve({});
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      resolve({ width: image.naturalWidth || null, height: image.naturalHeight || null });
+      URL.revokeObjectURL(url);
+    };
+    image.onerror = () => {
+      resolve({});
+      URL.revokeObjectURL(url);
+    };
+    image.src = url;
+  });
+}
+
+function uploadFile(file, extra) {
+  return new Promise((resolve, reject) => {
+    const meta = extra || {};
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/messages/uploads');
+    xhr.withCredentials = true;
+    const progress = $('composer-progress');
+    const progressBar = $('composer-progress-bar');
+    const progressLabel = $('composer-progress-label');
+    show(progress, true);
+    if (progressLabel) progressLabel.textContent = 'Uploading ' + file.name + '...';
+    if (progressBar) progressBar.style.width = '0%';
+    xhr.upload.addEventListener('progress', (event) => {
+      if (!event.lengthComputable || !progressBar) return;
+      progressBar.style.width = Math.round((event.loaded / event.total) * 100) + '%';
+    });
+    xhr.addEventListener('load', () => {
+      show(progress, false);
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) { /* ignore */ }
+      if (xhr.status >= 200 && xhr.status < 300 && data.attachment) resolve(data.attachment);
+      else reject(new Error(data.error || 'Upload failed.'));
+    });
+    xhr.addEventListener('error', () => {
+      show(progress, false);
+      reject(new Error('Upload failed. Check your connection and try again.'));
+    });
+    const form = new FormData();
+    form.append('file', file);
+    if (meta.kind) form.append('kind', meta.kind);
+    if (meta.width) form.append('width', String(meta.width));
+    if (meta.height) form.append('height', String(meta.height));
+    if (meta.durationMs) form.append('durationMs', String(Math.round(meta.durationMs)));
+    xhr.send(form);
+  });
+}
+
+async function handleFiles(files) {
+  const list = Array.from(files || []);
+  if (!list.length) return;
+  if (state.editing) {
+    toast('Finish editing before adding attachments.', 'error');
+    return;
+  }
+  if (state.pendingAttachments.length + list.length > MAX_ATTACHMENTS) {
+    toast('You can attach up to ' + MAX_ATTACHMENTS + ' files.', 'error');
+    return;
+  }
+  for (const file of list) {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast(file.name + ' is larger than 25 MB.', 'error');
+      continue;
+    }
+    try {
+      const dimensions = await imageDimensions(file);
+      const attachment = await uploadFile(file, dimensions);
+      state.pendingAttachments.push(attachment);
+      renderPendingAttachments();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+  const input = $('composer-file');
+  if (input) input.value = '';
+}
+
+function composerPayload() {
+  return state.pendingAttachments.map((attachment) => ({
+    id: attachment.id,
+    filename: attachment.filename,
+    mimeType: attachment.mimeType,
+    sizeBytes: attachment.sizeBytes,
+    width: attachment.width,
+    height: attachment.height,
+    durationMs: attachment.durationMs,
+    url: attachment.url
+  }));
+}
+
+async function sendMessage() {
+  if (!state.activeId || state.sending) return;
+  const input = $('composer-input');
+  const content = String(input && input.value || '').trim();
+  if (state.editing) {
+    if (!content) return toast('Write something before saving.', 'error');
+    state.sending = true;
+    setComposerBusy(true);
+    try {
+      const data = await api('/api/messages/messages/' + encodeURIComponent(state.editing.id), {
+        method: 'PATCH',
+        body: JSON.stringify({ content })
+      });
+      const index = state.messages.findIndex(item => Number(item.id) === Number(data.message.id));
+      if (index >= 0) state.messages[index] = data.message;
+      renderMessages();
+      cancelComposerContext();
+      toast('Message updated.', 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      state.sending = false;
+      setComposerBusy(false);
+    }
+    return;
+  }
+  if (!content && !state.pendingAttachments.length) return;
+  const targetConversationId = state.activeId;
+  const replySnapshot = state.replyTo;
+  const attachmentsSnapshot = state.pendingAttachments.slice();
+  const payload = {
+    content,
+    replyToId: replySnapshot ? Number(replySnapshot.id) : null,
+    attachments: composerPayload()
+  };
+  const tempId = 'tmp-' + Date.now() + '-' + Math.random().toString(16).slice(2, 6);
+  const optimistic = {
+    id: tempId,
+    conversationId: targetConversationId,
+    content,
+    kind: attachmentsSnapshot.length ? 'attachment' : 'text',
+    mine: true,
+    pending: true,
+    createdAt: Date.now(),
+    sender: {
+      id: state.me && state.me.discordUserId,
+      username: state.me && state.me.username,
+      displayName: state.me && state.me.displayName,
+      avatar: state.me && state.me.avatar
+    },
+    replyTo: replySnapshot ? {
+      id: replySnapshot.id,
+      content: replySnapshot.content,
+      sender: replySnapshot.sender
+    } : null,
+    attachments: attachmentsSnapshot,
+    reactions: []
+  };
+  state.messages.push(optimistic);
+  if (input) input.value = '';
+  state.pendingAttachments = [];
+  renderPendingAttachments();
+  state.replyTo = null;
+  renderComposerContext();
+  autoGrow();
+  renderMessages();
+  scrollToBottom(true);
+
+  state.sending = true;
+  setComposerBusy(true);
+  try {
+    const data = await api('/api/messages/conversations/' + encodeURIComponent(targetConversationId) + '/messages', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const message = data.message;
+    state.messages = state.messages.filter(item => String(item.id) !== tempId);
+    if (message && !state.messages.some(item => Number(item.id) === Number(message.id))) {
+      state.messages.push(message);
+      state.messages.sort((a, b) => Number(a.id) - Number(b.id));
+    }
+    renderMessages();
+    scrollToBottom(true);
+    updateConversationFromMessage(message);
+    markConversationRead();
+    sendTyping(false);
+  } catch (error) {
+    const failed = state.messages.find(item => String(item.id) === tempId);
+    if (failed) {
+      failed.pending = false;
+      failed.failed = true;
+    }
+    renderMessages();
+    toast(error.message, 'error');
+  } finally {
+    state.sending = false;
+    setComposerBusy(false);
+    if (input) input.focus();
+  }
+}
+
+function setComposerBusy(busy) {
+  const button = $('composer-send');
+  if (button) {
+    button.disabled = busy;
+    button.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+}
+
+function sendTyping(isTyping) {
+  if (!state.activeId) return;
+  const now = Date.now();
+  if (isTyping && now - state.lastTypingSent < 1800) return;
+  if (isTyping) state.lastTypingSent = now;
+  sendSocket({ type: 'typing', conversationId: state.activeId, isTyping: Boolean(isTyping) });
+}
+
+function noteComposerTyping() {
+  sendTyping(true);
+  if (state.typingStopTimer) clearTimeout(state.typingStopTimer);
+  state.typingStopTimer = setTimeout(() => sendTyping(false), 3200);
+}
+
+function openModal(options) {
+  if (state.modalClose) state.modalClose();
+  const opts = options || {};
+  const root = $('modal-root');
+  if (!root) return null;
+  root.innerHTML = `<div class="msg-modal-backdrop" data-modal-backdrop>
+    <div class="msg-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(opts.title || 'Dialog')}">
+      <div class="msg-modal-head">
+        <h2>${escapeHtml(opts.title || '')}</h2>
+        <button type="button" class="msg-icon-btn" data-modal-close aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+      <div class="msg-modal-body">${opts.body || ''}</div>
+      ${opts.footer ? `<div class="msg-modal-foot">${opts.footer}</div>` : ''}
+    </div>
+  </div>`;
+
+  const backdrop = root.querySelector('[data-modal-backdrop]');
+  const close = () => {
+    if (!root.innerHTML) return;
+    root.innerHTML = '';
+    document.removeEventListener('keydown', onKey);
+    state.modalClose = null;
+  };
+  const onKey = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+  };
+  state.modalClose = close;
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) close();
+  });
+  root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', close));
+  document.addEventListener('keydown', onKey);
+  refreshIcons();
+  const focusTarget = root.querySelector('.msg-input, .msg-modal-body button, .msg-modal-foot button');
+  if (focusTarget) setTimeout(() => focusTarget.focus(), 20);
+  return { root, close };
+}
+
+function confirmDialog(title, message, confirmLabel, danger) {
+  return new Promise((resolve) => {
+    const modal = openModal({
+      title,
+      body: `<p class="msg-modal-copy">${escapeHtml(message)}</p>`,
+      footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
+        <button type="button" class="msg-btn ${danger ? 'msg-btn-danger' : 'msg-btn-primary'}" data-confirm>${escapeHtml(confirmLabel || 'Confirm')}</button>`
+    });
+    if (!modal) return resolve(false);
+    const finish = (value) => {
+      modal.close();
+      resolve(value);
+    };
+    modal.root.querySelector('[data-cancel]').addEventListener('click', () => finish(false));
+    modal.root.querySelector('[data-confirm]').addEventListener('click', () => finish(true));
+  });
+}
+
+function promptDialog(title, label, value, confirmLabel) {
+  return new Promise((resolve) => {
+    const modal = openModal({
+      title,
+      body: `<label class="msg-modal-label" for="prompt-input">${escapeHtml(label)}</label>
+        <input class="msg-input" id="prompt-input" value="${escapeHtml(value || '')}" maxlength="64" />`,
+      footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
+        <button type="button" class="msg-btn msg-btn-primary" data-confirm>${escapeHtml(confirmLabel || 'Save')}</button>`
+    });
+    if (!modal) return resolve(null);
+    const input = modal.root.querySelector('#prompt-input');
+    const finish = (result) => {
+      modal.close();
+      resolve(result);
+    };
+    modal.root.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
+    modal.root.querySelector('[data-confirm]').addEventListener('click', () => finish(input ? input.value.trim() : ''));
+    if (input) {
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          finish(input.value.trim());
+        }
+      });
+      setTimeout(() => { input.focus(); input.select(); }, 30);
+    }
+  });
+}
+
+async function openReactionPicker(message) {
+  const modal = openModal({
+    title: 'React to message',
+    body: `<div class="emoji-grid">${QUICK_REACTIONS.map(emoji => `<button type="button" class="emoji-btn" data-emoji="${escapeHtml(emoji)}">${escapeHtml(emoji)}</button>`).join('')}</div>`,
+    footer: '<button type="button" class="msg-btn" data-modal-close>Cancel</button>'
+  });
+  if (!modal) return;
+  modal.root.querySelectorAll('[data-emoji]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const emoji = button.getAttribute('data-emoji');
+      modal.close();
+      await toggleReaction(message, emoji);
+    });
+  });
+  modal.root.querySelectorAll('.msg-modal-foot [data-modal-close]').forEach(button => {
+    button.addEventListener('click', () => modal.close());
+  });
+}
+
+async function toggleReaction(message, emoji) {
+  try {
+    const data = await api('/api/messages/messages/' + encodeURIComponent(message.id) + '/reactions', {
+      method: 'POST',
+      body: JSON.stringify({ emoji })
+    });
+    const index = state.messages.findIndex(item => Number(item.id) === Number(message.id));
+    if (index >= 0) {
+      state.messages[index].reactions = data.reactions || [];
+      renderMessages();
+    }
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function copyMessage(message) {
+  const text = message.content || (message.attachments && message.attachments[0] && message.attachments[0].filename) || '';
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied to clipboard.', 'success');
+  } catch (e) {
+    toast('Could not copy this message.', 'error');
+  }
+}
+
+async function pinMessage(message) {
+  try {
+    await api('/api/messages/messages/' + encodeURIComponent(message.id) + '/pin', {
+      method: message.pinned ? 'DELETE' : 'POST'
+    });
+    message.pinned = !message.pinned;
+    renderMessages();
+    toast(message.pinned ? 'Message pinned.' : 'Message unpinned.', 'success');
+    if (state.detailsLoadedFor) {
+      state.detailsLoadedFor = null;
+      loadDetailsExtras();
+    }
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function deleteMessage(message) {
+  const modal = openModal({
+    title: 'Delete message',
+    body: '<p class="msg-modal-copy">Choose who should lose this message. Everyone deletion cannot be undone.</p>',
+    footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
+      <button type="button" class="msg-btn" data-scope-me>Delete for me</button>
+      <button type="button" class="msg-btn msg-btn-danger" data-scope-all>Delete for everyone</button>`
+  });
+  if (!modal) return;
+  const finish = () => modal.close();
+  modal.root.querySelector('[data-cancel]').addEventListener('click', finish);
+  modal.root.querySelector('[data-scope-me]').addEventListener('click', async () => {
+    finish();
+    await performDelete(message, 'me');
+  });
+  modal.root.querySelector('[data-scope-all]').addEventListener('click', async () => {
+    finish();
+    await performDelete(message, 'everyone');
+  });
+}
+
+async function performDelete(message, scope) {
+  try {
+    await api('/api/messages/messages/' + encodeURIComponent(message.id) + '?scope=' + encodeURIComponent(scope), { method: 'DELETE' });
+    state.messages = state.messages.filter(item => Number(item.id) !== Number(message.id));
+    renderMessages();
+    toast(scope === 'me' ? 'Message removed for you.' : 'Message deleted for everyone.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function openForward(message) {
+  const conversations = state.conversations;
+  const modal = openModal({
+    title: 'Forward message',
+    body: conversations.length
+      ? `<div class="forward-list">${conversations.map(conv => `
+          <label class="user-choice">
+            ${avatarMarkup(conv.otherUser || { displayName: conversationName(conv), avatar: conv.avatar })}
+            <span class="user-choice-info"><strong>${escapeHtml(conversationName(conv))}</strong><span>${escapeHtml(conv.type === 'group' ? 'Group chat' : 'Direct message')}</span></span>
+            <input type="checkbox" value="${escapeHtml(conv.id)}" data-forward-target />
+          </label>`).join('')}</div>`
+      : '<p class="modal-empty">Start a conversation first.</p>',
+    footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
+      <button type="button" class="msg-btn msg-btn-primary" data-forward>Forward</button>`
+  });
+  if (!modal) return;
+  modal.root.querySelector('[data-cancel]').addEventListener('click', () => modal.close());
+  const button = modal.root.querySelector('[data-forward]');
+  button.addEventListener('click', async () => {
+    const targets = Array.from(modal.root.querySelectorAll('[data-forward-target]:checked')).map(input => input.value);
+    if (!targets.length) return toast('Choose at least one chat.', 'error');
+    button.disabled = true;
+    try {
+      await api('/api/messages/messages/' + encodeURIComponent(message.id) + '/forward', {
+        method: 'POST',
+        body: JSON.stringify({ conversationIds: targets })
+      });
+      modal.close();
+      toast('Message forwarded.', 'success');
+      loadConversations().catch(() => {});
+    } catch (error) {
+      button.disabled = false;
+      toast(error.message, 'error');
+    }
+  });
+}
+
+function openLightbox(url, name) {
+  const root = $('modal-root');
+  if (!root) return;
+  const src = safeAttachmentUrl(url);
+  if (!src) return;
+  root.innerHTML = `<div class="lightbox" data-lightbox>
+    <button type="button" class="msg-icon-btn lightbox-close" data-lightbox-close aria-label="Close image"><i data-lucide="x"></i></button>
+    <img src="${escapeHtml(src)}" alt="${escapeHtml(name || 'Image')}" />
+  </div>`;
+  const close = () => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const onKey = (event) => { if (event.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  root.querySelector('[data-lightbox]').addEventListener('click', (event) => {
+    if (event.target === root.querySelector('[data-lightbox]') || event.target.closest('[data-lightbox-close]')) close();
+  });
+  refreshIcons();
+}
+
+function scrollToMessage(messageId) {
+  const row = document.querySelector('.msg-row[data-message-id="' + String(messageId) + '"]');
+  if (row) {
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    row.classList.add('is-highlight');
+    setTimeout(() => row.classList.remove('is-highlight'), 1800);
+    return true;
+  }
+  return false;
+}
+
+async function jumpToMessage(messageId) {
+  if (scrollToMessage(messageId)) return;
+  try {
+    await loadMessages(state.activeId, Number(messageId) + 1);
+    setTimeout(() => scrollToMessage(messageId), 30);
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function renderSearchResults(messages) {
+  const wrap = $('message-search-results');
+  if (!wrap) return;
+  if (!messages.length) {
+    wrap.innerHTML = '<p class="modal-empty">No messages found.</p>';
+    return;
+  }
+  wrap.innerHTML = messages.map(message => `
+    <button type="button" class="search-result" data-jump="${escapeHtml(message.id)}">
+      <strong>${escapeHtml((message.sender && (message.sender.displayName || message.sender.username)) || 'Unknown')}</strong>
+      <span>${escapeHtml((message.content || 'Attachment').slice(0, 160))}</span>
+    </button>`).join('');
+}
+
+function runMessageSearch() {
+  const input = $('message-search-input');
+  if (!input || !state.activeId) return;
+  const query = input.value.trim();
+  if (state.searchTimer) clearTimeout(state.searchTimer);
+  if (!query) {
+    renderSearchResults([]);
+    return;
+  }
+  state.searchTimer = setTimeout(async () => {
+    try {
+      const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/messages/search?q=' + encodeURIComponent(query));
+      renderSearchResults(Array.isArray(data.messages) ? data.messages : []);
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }, 280);
+}
+
+async function loadDetailsExtras() {
+  if (!state.activeId) return;
+  if (state.detailsLoadedFor === state.activeId) return;
+  const conversationId = state.activeId;
+  try {
+    const [mediaData, pinsData] = await Promise.all([
+      api('/api/messages/conversations/' + encodeURIComponent(conversationId) + '/media'),
+      api('/api/messages/conversations/' + encodeURIComponent(conversationId) + '/pins')
+    ]);
+    if (String(state.activeId) !== String(conversationId)) return;
+    state.detailsMedia = Array.isArray(mediaData.media) ? mediaData.media : [];
+    state.detailsPins = Array.isArray(pinsData.messages) ? pinsData.messages : [];
+    state.detailsLoadedFor = conversationId;
+    renderDetails();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function renderDetails() {
+  const body = $('details-body');
+  if (!body) return;
+  const conv = state.activeConversation;
+  if (!conv) {
+    body.innerHTML = '<p class="details-empty">Select a conversation to view details.</p>';
+    return;
+  }
+  const isGroup = conv.type === 'group';
+  const admin = isGroup && state.myRole === 'admin';
+  const media = state.detailsMedia;
+  const pins = state.detailsPins;
+  const invite = conv.inviteCode;
+  const memberRows = state.members.map(member => {
+    const memberIsMe = String(member.id) === String(state.me.discordUserId);
+    const actions = admin && !memberIsMe ? `<span class="member-actions">
+      ${member.role !== 'admin'
+        ? `<button type="button" class="msg-action" data-daction="promote" data-user="${escapeHtml(member.id)}" title="Make admin" aria-label="Make admin"><i data-lucide="shield"></i></button>`
+        : `<button type="button" class="msg-action" data-daction="demote" data-user="${escapeHtml(member.id)}" title="Remove admin" aria-label="Remove admin"><i data-lucide="shield-off"></i></button>`}
+      <button type="button" class="msg-action" data-daction="remove" data-user="${escapeHtml(member.id)}" title="Remove member" aria-label="Remove member"><i data-lucide="user-minus"></i></button>
+    </span>` : '';
+    return `<div class="member-row">
+      ${avatarMarkup(member)}
+      <span class="member-info"><strong>${escapeHtml(member.displayName || member.username || 'Unknown')}${memberIsMe ? ' (you)' : ''}</strong><span>@${escapeHtml(member.username || 'user')}</span></span>
+      ${member.role === 'admin' ? '<span class="member-role">Admin</span>' : ''}
+      ${actions}
+    </div>`;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="details-hero">
+      ${avatarMarkup(isGroup ? { displayName: conversationName(conv), avatar: conv.avatar } : (conv.otherUser || { displayName: conversationName(conv) }), 'large')}
+      <h3>${escapeHtml(conversationName(conv))}</h3>
+      <p>${isGroup ? escapeHtml((conv.memberCount || state.members.length) + ' members') : escapeHtml(conv.otherUser && conv.otherUser.username ? '@' + conv.otherUser.username : 'Direct message')}</p>
+      ${admin ? `<div class="details-actions">
+        <button type="button" class="msg-btn" data-daction="rename"><i data-lucide="pencil"></i> Rename</button>
+        <button type="button" class="msg-btn" data-daction="avatar"><i data-lucide="image"></i> Avatar</button>
+      </div>` : ''}
+    </div>
+
+    ${isGroup ? `<section class="details-section">
+      <h4>Members <span>${state.members.length}</span></h4>
+      <div class="details-member-list">${memberRows || '<p class="details-empty">No members found.</p>'}</div>
+      ${admin ? '<button type="button" class="msg-btn details-add-member" data-daction="add-member"><i data-lucide="user-plus"></i> Add member</button>' : ''}
+    </section>` : `<section class="details-section">
+      <h4>Member</h4>
+      <div class="details-member-list">${memberRows}</div>
+    </section>`}
+
+    ${isGroup ? `<section class="details-section" id="details-invite-section">
+      <h4>Invite</h4>
+      ${invite
+        ? `<div class="invite-box">
+            <code class="invite-code">${escapeHtml(location.origin + '/messages?invite=' + invite)}</code>
+            <div class="details-actions">
+              <button type="button" class="msg-btn" data-daction="copy-invite"><i data-lucide="copy"></i> Copy link</button>
+              ${admin ? '<button type="button" class="msg-btn" data-daction="rotate-invite"><i data-lucide="refresh-cw"></i> New link</button>' : ''}
+            </div>
+          </div>`
+        : admin
+          ? '<button type="button" class="msg-btn" data-daction="rotate-invite"><i data-lucide="link"></i> Create invite link</button>'
+          : '<p class="details-empty">Only group admins can share an invite link.</p>'}
+    </section>` : ''}
+
+    <section class="details-section" id="details-pins-section">
+      <h4>Pinned <span>${pins.length}</span></h4>
+      ${pins.length ? pins.map(message => `
+        <button type="button" class="pin-item" data-jump="${escapeHtml(message.id)}">
+          <strong>${escapeHtml((message.sender && (message.sender.displayName || message.sender.username)) || 'Unknown')}</strong>
+          <span>${escapeHtml(message.content || 'Attachment')}</span>
+        </button>`).join('') : '<p class="details-empty">No pinned messages yet.</p>'}
+    </section>
+
+    <section class="details-section" id="details-media-section">
+      <h4>Media &amp; Files <span>${media.length}</span></h4>
+      ${media.some(item => String(item.mimeType || '').startsWith('image/')) ? `<div class="media-grid">${media.filter(item => String(item.mimeType || '').startsWith('image/')).slice(0, 12).map(item => {
+        const url = safeAttachmentUrl(item.url);
+        return url ? `<button type="button" class="media-thumb" data-daction="lightbox" data-url="${escapeHtml(url)}" data-name="${escapeHtml(item.filename || 'Image')}"><img src="${escapeHtml(url)}" alt="${escapeHtml(item.filename || 'Image')}" loading="lazy" /></button>` : '';
+      }).join('')}</div>` : ''}
+      ${media.some(item => !String(item.mimeType || '').startsWith('image/')) ? `<div class="details-file-list">${media.filter(item => !String(item.mimeType || '').startsWith('image/')).slice(0, 12).map(item => {
+        const url = safeAttachmentUrl(item.url);
+        return url ? `<a class="details-file-row" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><i data-lucide="file"></i><span>${escapeHtml(item.filename || 'File')}</span><small>${escapeHtml(formatBytes(item.sizeBytes))}</small></a>` : '';
+      }).join('')}</div>` : ''}
+      ${!media.length ? '<p class="details-empty">No shared media or files yet.</p>' : ''}
+    </section>
+
+    ${isGroup ? `<section class="details-section">
+      <h4>Danger zone</h4>
+      <button type="button" class="msg-btn msg-btn-danger" data-daction="leave"><i data-lucide="log-out"></i> Leave group</button>
+    </section>` : ''}
+  `;
+  refreshIcons();
+}
+
+function openDetails(focusSection) {
+  const shell = $('messages-shell');
+  if (!shell || !state.activeConversation) return;
+  shell.classList.add('details-open');
+  show($('details-backdrop'), true);
+  loadDetailsExtras();
+  renderDetails();
+  if (focusSection) {
+    setTimeout(() => {
+      const section = document.getElementById(focusSection);
+      if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  }
+}
+
+function closeDetails() {
+  const shell = $('messages-shell');
+  if (shell) shell.classList.remove('details-open');
+  show($('details-backdrop'), false);
+}
+
+async function rotateInvite() {
+  try {
+    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/invite', { method: 'POST' });
+    if (state.activeConversation) state.activeConversation.inviteCode = data.inviteCode;
+    renderDetails();
+    toast('New invite link created.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function copyInvite() {
+  const code = state.activeConversation && state.activeConversation.inviteCode;
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(location.origin + '/messages?invite=' + code);
+    toast('Invite link copied.', 'success');
+  } catch (e) {
+    toast('Could not copy the invite link.', 'error');
+  }
+}
+
+async function renameGroup() {
+  const current = state.activeConversation && state.activeConversation.name || conversationName(state.activeConversation);
+  const name = await promptDialog('Rename group', 'Group name', current, 'Save');
+  if (!name || name === current) return;
+  try {
+    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId), {
+      method: 'PATCH',
+      body: JSON.stringify({ name })
+    });
+    state.activeConversation = data.conversation;
+    state.members = data.members || state.members;
+    updateChatHead();
+    renderDetails();
+    upsertConversation(data.conversation);
+    toast('Group renamed.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function leaveGroup() {
+  const ok = await confirmDialog('Leave group', 'You will stop receiving messages from this group. Continue?', 'Leave', true);
+  if (!ok) return;
+  try {
+    await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/leave', { method: 'POST' });
+    removeConversation(state.activeId);
+    closeActiveConversation();
+    toast('You left the group.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function removeMember(userId) {
+  const member = state.members.find(item => String(item.id) === String(userId));
+  const ok = await confirmDialog('Remove member', 'Remove ' + ((member && (member.displayName || member.username)) || 'this member') + ' from the group?', 'Remove', true);
+  if (!ok) return;
+  try {
+    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/members/' + encodeURIComponent(userId), { method: 'DELETE' });
+    state.members = data.members || state.members;
+    state.activeConversation = data.conversation || state.activeConversation;
+    renderDetails();
+    updateChatHead();
+    toast('Member removed.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function setMemberRole(userId, role) {
+  try {
+    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/members/' + encodeURIComponent(userId), {
+      method: 'PATCH',
+      body: JSON.stringify({ role })
+    });
+    state.members = data.members || state.members;
+    state.activeConversation = data.conversation || state.activeConversation;
+    renderDetails();
+    toast(role === 'admin' ? 'Member promoted to admin.' : 'Admin role removed.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function editGroupAvatar() {
+  const current = (state.activeConversation && state.activeConversation.avatar) || '';
+  const avatar = await promptDialog('Group avatar URL', 'Image URL (https://...)', current, 'Save');
+  if (avatar === null || avatar === current) return;
+  try {
+    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId), {
+      method: 'PATCH',
+      body: JSON.stringify({ avatar: avatar.trim() })
+    });
+    state.activeConversation = data.conversation;
+    state.members = data.members || state.members;
+    updateChatHead();
+    renderDetails();
+    upsertConversation(data.conversation);
+    toast('Group avatar updated.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function userChoiceMarkup(user, selected) {
+  return `<button type="button" class="user-choice${selected ? ' is-selected' : ''}" data-user-id="${escapeHtml(user.id)}">
+    ${avatarMarkup(user)}
+    <span class="user-choice-info"><strong>${escapeHtml(user.displayName || user.username || 'Unknown')}</strong><span>@${escapeHtml(user.username || 'user')}</span></span>
+    ${selected ? '<span class="user-choice-check"><i data-lucide="check"></i></span>' : ''}
+  </button>`;
+}
+
+async function searchUsers(query) {
+  const data = await api('/api/messages/users/search?q=' + encodeURIComponent(query || ''));
+  return Array.isArray(data.users) ? data.users : [];
+}
+
+async function openNewDM() {
+  const modal = openModal({
+    title: 'New direct message',
+    body: `<div class="msg-search-row"><i data-lucide="search"></i><input class="msg-input" id="dm-user-search" placeholder="Search by name or Discord ID" autocomplete="off" /></div>
+      <div class="modal-user-results" id="dm-user-results"><p class="modal-empty">Loading people...</p></div>`,
+    footer: '<button type="button" class="msg-btn" data-modal-close>Cancel</button>'
+  });
+  if (!modal) return;
+  modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
+  const results = modal.root.querySelector('#dm-user-results');
+  const search = modal.root.querySelector('#dm-user-search');
+  const load = async (query) => {
+    try {
+      const users = await searchUsers(query);
+      results.innerHTML = users.length
+        ? users.map(user => userChoiceMarkup(user, false)).join('')
+        : '<p class="modal-empty">No people found.</p>';
+      refreshIcons();
+    } catch (error) {
+      results.innerHTML = '<p class="modal-empty">' + escapeHtml(error.message) + '</p>';
+    }
+  };
+  results.addEventListener('click', async (event) => {
+    const choice = event.target.closest('[data-user-id]');
+    if (!choice) return;
+    const userId = choice.getAttribute('data-user-id');
+    choice.classList.add('is-selected');
+    try {
+      const data = await api('/api/messages/conversations/dm', {
+        method: 'POST',
+        body: JSON.stringify({ userId })
+      });
+      modal.close();
+      upsertConversation(data.conversation);
+      await selectConversation(data.conversation.id);
+    } catch (error) {
+      choice.classList.remove('is-selected');
+      toast(error.message, 'error');
+    }
+  });
+  let timer = null;
+  search.addEventListener('input', () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => load(search.value.trim()), 250);
+  });
+  load('');
+}
+
+async function openNewGroup() {
+  const selected = new Map();
+  const modal = openModal({
+    title: 'New group chat',
+    body: `<label class="msg-modal-label" for="group-name">Group name <span class="details-empty">(optional)</span></label>
+      <input class="msg-input" id="group-name" maxlength="64" placeholder="The Moon Squad" />
+      <label class="msg-modal-label" for="group-avatar">Group avatar URL <span class="details-empty">(optional)</span></label>
+      <input class="msg-input" id="group-avatar" maxlength="500" placeholder="https://..." />
+      <div class="selected-chips" id="group-selected"></div>
+      <div class="msg-search-row"><i data-lucide="search"></i><input class="msg-input" id="group-user-search" placeholder="Search people to add" autocomplete="off" /></div>
+      <div class="modal-user-results" id="group-user-results"><p class="modal-empty">Loading people...</p></div>`,
+    footer: `<button type="button" class="msg-btn" data-modal-close>Cancel</button>
+      <button type="button" class="msg-btn msg-btn-primary" data-create-group disabled>Create group</button>`
+  });
+  if (!modal) return;
+  modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
+  const results = modal.root.querySelector('#group-user-results');
+  const search = modal.root.querySelector('#group-user-search');
+  const chips = modal.root.querySelector('#group-selected');
+  const createButton = modal.root.querySelector('[data-create-group]');
+  const renderChips = () => {
+    chips.innerHTML = [...selected.values()].map(user => `<span class="selected-chip">${escapeHtml(user.displayName || user.username)}<button type="button" data-remove-user="${escapeHtml(user.id)}" aria-label="Remove"><i data-lucide="x"></i></button></span>`).join('');
+    createButton.disabled = selected.size === 0;
+    refreshIcons();
+  };
+  chips.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remove-user]');
+    if (!button) return;
+    selected.delete(button.getAttribute('data-remove-user'));
+    renderChips();
+    const choices = results.querySelectorAll('[data-user-id]');
+    choices.forEach(choice => {
+      if (selected.has(choice.getAttribute('data-user-id'))) choice.classList.add('is-selected');
+      else choice.classList.remove('is-selected');
+    });
+  });
+  const load = async (query) => {
+    try {
+      const users = await searchUsers(query);
+      results.innerHTML = users.length
+        ? users.map(user => userChoiceMarkup(user, selected.has(String(user.id)))).join('')
+        : '<p class="modal-empty">No people found.</p>';
+      refreshIcons();
+    } catch (error) {
+      results.innerHTML = '<p class="modal-empty">' + escapeHtml(error.message) + '</p>';
+    }
+  };
+  results.addEventListener('click', (event) => {
+    const choice = event.target.closest('[data-user-id]');
+    if (!choice) return;
+    const userId = choice.getAttribute('data-user-id');
+    const user = { id: userId, displayName: choice.querySelector('strong')?.textContent || 'User', username: (choice.querySelector('.user-choice-info span')?.textContent || '').replace(/^@/, '') };
+    if (selected.has(userId)) selected.delete(userId);
+    else selected.set(userId, user);
+    renderChips();
+    choice.classList.toggle('is-selected', selected.has(userId));
+  });
+  let timer = null;
+  search.addEventListener('input', () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => load(search.value.trim()), 250);
+  });
+  createButton.addEventListener('click', async () => {
+    const nameInput = modal.root.querySelector('#group-name');
+    const avatarInput = modal.root.querySelector('#group-avatar');
+    createButton.disabled = true;
+    try {
+      const data = await api('/api/messages/conversations/group', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: nameInput ? nameInput.value.trim() : '',
+          avatar: avatarInput ? avatarInput.value.trim() : '',
+          memberIds: [...selected.keys()]
+        })
+      });
+      modal.close();
+      upsertConversation(data.conversation);
+      await selectConversation(data.conversation.id);
+    } catch (error) {
+      createButton.disabled = false;
+      toast(error.message, 'error');
+    }
+  });
+  renderChips();
+  load('');
+}
+
+async function openAddMember() {
+  const existing = new Set(state.members.map(member => String(member.id)));
+  const modal = openModal({
+    title: 'Add member',
+    body: `<div class="msg-search-row"><i data-lucide="search"></i><input class="msg-input" id="member-search-input" placeholder="Search people" autocomplete="off" /></div>
+      <div class="modal-user-results" id="member-search-results"><p class="modal-empty">Loading people...</p></div>`,
+    footer: '<button type="button" class="msg-btn" data-modal-close>Cancel</button>'
+  });
+  if (!modal) return;
+  modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
+  const results = modal.root.querySelector('#member-search-results');
+  const search = modal.root.querySelector('#member-search-input');
+  const load = async (query) => {
+    try {
+      const users = (await searchUsers(query)).filter(user => !existing.has(String(user.id)));
+      results.innerHTML = users.length
+        ? users.map(user => userChoiceMarkup(user, false)).join('')
+        : '<p class="modal-empty">No more people found.</p>';
+      refreshIcons();
+    } catch (error) {
+      results.innerHTML = '<p class="modal-empty">' + escapeHtml(error.message) + '</p>';
+    }
+  };
+  results.addEventListener('click', async (event) => {
+    const choice = event.target.closest('[data-user-id]');
+    if (!choice) return;
+    const userId = choice.getAttribute('data-user-id');
+    try {
+      const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/members', {
+        method: 'POST',
+        body: JSON.stringify({ userId })
+      });
+      modal.close();
+      state.members = data.members || state.members;
+      state.activeConversation = data.conversation || state.activeConversation;
+      state.detailsLoadedFor = null;
+      updateChatHead();
+      renderDetails();
+      loadDetailsExtras();
+      toast('Member added.', 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  });
+  let timer = null;
+  search.addEventListener('input', () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => load(search.value.trim()), 250);
+  });
+  load('');
+}
+
+async function openInvite(code) {
+  try {
+    const data = await api('/api/messages/invites/' + encodeURIComponent(code));
+    const invite = data.invite || {};
+    const modal = openModal({
+      title: 'Join group chat',
+      body: `<div class="invite-preview">
+        ${avatarMarkup({ displayName: invite.name || 'Group chat', avatar: invite.avatar }, 'large')}
+        <h3>${escapeHtml(invite.name || 'Group chat')}</h3>
+        <p>${escapeHtml(String(invite.memberCount || 0))} members</p>
+      </div>`,
+      footer: `<button type="button" class="msg-btn" data-modal-close>Not now</button>
+        <button type="button" class="msg-btn msg-btn-primary" data-join-invite>Join group</button>`
+    });
+    if (!modal) return;
+    modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
+    modal.root.querySelector('[data-join-invite]').addEventListener('click', async () => {
+      try {
+        const joined = await api('/api/messages/invites/' + encodeURIComponent(code) + '/join', { method: 'POST' });
+        modal.close();
+        upsertConversation(joined.conversation);
+        await loadConversations();
+        await selectConversation(joined.conversation.id, { keepInvite: true });
+        const url = new URL(window.location.href);
+        url.searchParams.delete('invite');
+        history.replaceState({ conversationId: joined.conversation.id }, '', url.pathname + url.search);
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+    });
+  } catch (error) {
+    toast(error.message, 'error');
+    const url = new URL(window.location.href);
+    url.searchParams.delete('invite');
+    history.replaceState({}, '', url.pathname + url.search);
+  }
+}
+
+function bindMessageListEvents() {
+  const list = $('message-list');
+  if (!list) return;
+  list.addEventListener('click', (event) => {
+    const actionEl = event.target.closest('[data-action]');
+    if (!actionEl) return;
+    const row = actionEl.closest('.msg-row');
+    if (!row) return;
+    const message = state.messages.find(item => Number(item.id) === Number(row.getAttribute('data-message-id')));
+    if (!message) return;
+    const action = actionEl.getAttribute('data-action');
+    if (action === 'reply') startReply(message);
+    else if (action === 'react') openReactionPicker(message);
+    else if (action === 'react-toggle') toggleReaction(message, actionEl.getAttribute('data-emoji'));
+    else if (action === 'copy') copyMessage(message);
+    else if (action === 'pin') pinMessage(message);
+    else if (action === 'edit') startEdit(message);
+    else if (action === 'delete') deleteMessage(message);
+    else if (action === 'forward') openForward(message);
+    else if (action === 'lightbox') openLightbox(actionEl.getAttribute('data-url'), actionEl.getAttribute('data-name'));
+    else if (action === 'jump-message') jumpToMessage(actionEl.getAttribute('data-message-id'));
+  });
+  list.addEventListener('scroll', updateScrollButton, { passive: true });
+}
+
+function bindEvents() {
+  const convList = $('conversation-list');
+  if (convList) {
+    convList.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-conv]');
+      if (item) selectConversation(item.getAttribute('data-conv'));
+    });
+  }
+
+  document.querySelectorAll('[data-filter]').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('[data-filter]').forEach(item => {
+        const active = item === tab;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      state.filter = tab.getAttribute('data-filter');
+      renderConversationList();
+    });
+  });
+
+  const convSearch = $('conv-search');
+  if (convSearch) {
+    convSearch.addEventListener('input', () => {
+      state.search = convSearch.value;
+      renderConversationList();
+    });
+  }
+
+  const newDm = $('msg-new-dm');
+  if (newDm) newDm.addEventListener('click', openNewDM);
+  const newGroup = $('msg-new-group');
+  if (newGroup) newGroup.addEventListener('click', openNewGroup);
+  const emptyNew = $('msg-empty-new');
+  if (emptyNew) emptyNew.addEventListener('click', openNewDM);
+
+  const logoutBtn = $('msg-logout');
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', async () => {
+      logoutBtn.disabled = true;
+      try {
+        await api('/api/account/logout', { method: 'POST' });
+      } catch { /* clear local state and redirect regardless */ }
+      if (state.wsPingTimer) {
+        clearInterval(state.wsPingTimer);
+        state.wsPingTimer = null;
+      }
+      if (state.ws) {
+        try { state.ws.close(); } catch { /* ignore */ }
+      }
+      window.location.assign('/?tab=signin');
+    });
+  }
+
+  const back = $('msg-back');
+  if (back) back.addEventListener('click', () => {
+    const shell = $('messages-shell');
+    if (shell) shell.classList.remove('chat-open');
+  });
+
+  const detailsBtn = $('chat-details-btn');
+  if (detailsBtn) detailsBtn.addEventListener('click', () => openDetails());
+  const detailsClose = $('details-close');
+  if (detailsClose) detailsClose.addEventListener('click', closeDetails);
+  const detailsBackdrop = $('details-backdrop');
+  if (detailsBackdrop) detailsBackdrop.addEventListener('click', closeDetails);
+
+  const pinsBtn = $('chat-pins-btn');
+  if (pinsBtn) {
+    pinsBtn.addEventListener('click', () => {
+      openDetails();
+      state.detailsLoadedFor = null;
+      loadDetailsExtras().then(() => {
+        const section = $('details-pins-section');
+        if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }).catch(() => {});
+    });
+  }
+
+  const searchBtn = $('chat-search-btn');
+  if (searchBtn) {
+    searchBtn.addEventListener('click', () => {
+      const panel = $('message-search-panel');
+      show(panel, !panel || panel.classList.contains('hidden'));
+      const input = $('message-search-input');
+      if (input && panel && !panel.classList.contains('hidden')) input.focus();
+    });
+  }
+  const searchClose = $('message-search-close');
+  if (searchClose) searchClose.addEventListener('click', () => {
+    show($('message-search-panel'), false);
+    const results = $('message-search-results');
+    if (results) results.innerHTML = '';
+  });
+  const searchInput = $('message-search-input');
+  if (searchInput) searchInput.addEventListener('input', runMessageSearch);
+  const searchResults = $('message-search-results');
+  if (searchResults) {
+    searchResults.addEventListener('click', (event) => {
+      const item = event.target.closest('[data-jump]');
+      if (item) jumpToMessage(item.getAttribute('data-jump'));
+    });
+  }
+
+  const loadOlder = $('load-older');
+  if (loadOlder) {
+    loadOlder.addEventListener('click', async () => {
+      if (!state.activeId || !state.messages.length) return;
+      loadOlder.disabled = true;
+      try {
+        await loadMessages(state.activeId, state.messages[0].id);
+      } catch (error) {
+        toast(error.message, 'error');
+      } finally {
+        loadOlder.disabled = false;
+      }
+    });
+  }
+
+  const scrollBottom = $('msg-scroll-bottom');
+  if (scrollBottom) scrollBottom.addEventListener('click', () => scrollToBottom(true));
+
+  const detailsBody = $('details-body');
+  if (detailsBody) {
+    detailsBody.addEventListener('click', (event) => {
+      const actionEl = event.target.closest('[data-daction]');
+      if (actionEl) {
+        const action = actionEl.getAttribute('data-daction');
+        const userId = actionEl.getAttribute('data-user');
+        if (action === 'rename') renameGroup();
+        else if (action === 'avatar') editGroupAvatar();
+        else if (action === 'add-member') openAddMember();
+        else if (action === 'remove') removeMember(userId);
+        else if (action === 'promote') setMemberRole(userId, 'admin');
+        else if (action === 'demote') setMemberRole(userId, 'member');
+        else if (action === 'copy-invite') copyInvite();
+        else if (action === 'rotate-invite') rotateInvite();
+        else if (action === 'lightbox') openLightbox(actionEl.getAttribute('data-url'), actionEl.getAttribute('data-name'));
+        else if (action === 'leave') leaveGroup();
+        return;
+      }
+      const jump = event.target.closest('[data-jump]');
+      if (jump) jumpToMessage(jump.getAttribute('data-jump'));
+    });
+  }
+
+  const composer = $('composer-input');
+  if (composer) {
+    composer.addEventListener('input', () => {
+      autoGrow();
+      noteComposerTyping();
+    });
+    composer.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        sendMessage();
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelComposerContext();
+      }
+    });
+    composer.addEventListener('paste', (event) => {
+      const items = Array.from((event.clipboardData && event.clipboardData.files) || []);
+      if (items.length) {
+        event.preventDefault();
+        handleFiles(items);
+      }
+    });
+  }
+  const send = $('composer-send');
+  if (send) send.addEventListener('click', sendMessage);
+  const replyClose = $('composer-reply-close');
+  if (replyClose) replyClose.addEventListener('click', cancelComposerContext);
+  const editClose = $('composer-edit-close');
+  if (editClose) editClose.addEventListener('click', cancelComposerContext);
+
+  const attach = $('composer-attach');
+  const fileInput = $('composer-file');
+  if (attach && fileInput) {
+    attach.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => handleFiles(fileInput.files));
+  }
+  const attachments = $('composer-attachments');
+  if (attachments) {
+    attachments.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-remove-attachment]');
+      if (!button) return;
+      state.pendingAttachments.splice(Number(button.getAttribute('data-remove-attachment')), 1);
+      renderPendingAttachments();
+    });
+  }
+
+  const emojiButton = $('composer-emoji');
+  const emojiPanel = $('emoji-panel');
+  if (emojiButton && emojiPanel) {
+    emojiPanel.innerHTML = COMPOSER_EMOJI.map(emoji => `<button type="button" class="emoji-btn" data-composer-emoji="${escapeHtml(emoji)}">${escapeHtml(emoji)}</button>`).join('');
+    emojiButton.addEventListener('click', () => show(emojiPanel, emojiPanel.classList.contains('hidden')));
+    emojiPanel.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-composer-emoji]');
+      if (!button || !composer) return;
+      const emoji = button.getAttribute('data-composer-emoji');
+      const start = composer.selectionStart || composer.value.length;
+      const end = composer.selectionEnd || start;
+      composer.value = composer.value.slice(0, start) + emoji + composer.value.slice(end);
+      composer.selectionStart = composer.selectionEnd = start + emoji.length;
+      composer.focus();
+      autoGrow();
+      show(emojiPanel, false);
+    });
+    document.addEventListener('click', (event) => {
+      if (emojiPanel.classList.contains('hidden')) return;
+      if (emojiPanel.contains(event.target) || emojiButton.contains(event.target)) return;
+      show(emojiPanel, false);
+    });
+  }
+
+  const voice = $('composer-voice');
+  if (voice) voice.addEventListener('click', toggleVoiceRecording);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.activeId && isNearBottom()) markConversationRead();
+  });
+
+  window.addEventListener('hashchange', () => {});
+  window.addEventListener('beforeunload', () => {
+    if (state.ws) {
+      try { state.ws.close(1000, 'Leaving'); } catch (e) { /* ignore */ }
+    }
+  });
+}
+
+async function toggleVoiceRecording() {
+  if (state.voice && state.voice.recording) {
+    stopVoiceRecording();
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    toast('Voice recording is not supported by this browser.', 'error');
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+      .find(type => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(type)) || '';
+    const recorder = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
+    const chunks = [];
+    const voiceState = { recorder, stream, chunks, startedAt: Date.now(), recording: true };
+    state.voice = voiceState;
+    const status = $('voice-status');
+    const button = $('composer-voice');
+    if (button) button.classList.add('is-recording');
+    const timer = setInterval(() => {
+      if (!state.voice || !state.voice.recording) {
+        clearInterval(timer);
+        return;
+      }
+      if (status) {
+        const seconds = Math.floor((Date.now() - voiceState.startedAt) / 1000);
+        status.textContent = 'Recording ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' - tap the microphone to stop.';
+      }
+    }, 250);
+    voiceState.timer = timer;
+    recorder.addEventListener('dataavailable', (event) => {
+      if (event.data && event.data.size) chunks.push(event.data);
+    });
+    recorder.addEventListener('stop', async () => {
+      voiceState.recording = false;
+      clearInterval(timer);
+      stream.getTracks().forEach(track => track.stop());
+      if (button) button.classList.remove('is-recording');
+      if (status) { status.textContent = 'Uploading voice note...'; }
+      const durationMs = Date.now() - voiceState.startedAt;
+      const mime = recorder.mimeType || 'audio/webm';
+      const extension = mime.includes('ogg') ? 'ogg' : 'webm';
+      const blob = new Blob(chunks, { type: mime });
+      state.voice = null;
+      if (!blob.size) {
+        if (status) status.textContent = '';
+        show(status, false);
+        return;
+      }
+      try {
+        const file = new File([blob], 'voice-' + Date.now() + '.' + extension, { type: mime.split(';')[0] });
+        const attachment = await uploadFile(file, { kind: 'audio', durationMs });
+        state.pendingAttachments.push(attachment);
+        renderPendingAttachments();
+        if (status) status.textContent = 'Voice note ready. Press send.';
+        setTimeout(() => { show(status, false); }, 2500);
+      } catch (error) {
+        if (status) status.textContent = error.message;
+        toast(error.message, 'error');
+      }
+    });
+    recorder.start();
+    if (status) {
+      status.textContent = 'Recording 0:00 - tap the microphone to stop.';
+      show(status, true);
+    }
+  } catch (error) {
+    toast('Microphone access was blocked. Allow it in your browser settings.', 'error');
+  }
+}
+
+function stopVoiceRecording() {
+  if (!state.voice || !state.voice.recorder) return;
+  try { state.voice.recorder.stop(); } catch (e) { /* ignore */ }
+  if (state.voice.stream) state.voice.stream.getTracks().forEach(track => track.stop());
+  const status = $('voice-status');
+  if (status) status.textContent = 'Preparing voice note...';
+}
+
+async function init() {
+  bindEvents();
+  bindMessageListEvents();
+  try {
+    const data = await api('/api/account/me');
+    if (!data.authenticated) throw Object.assign(new Error('Sign in required.'), { status: 401 });
+    state.me = data.user;
+  } catch (error) {
+    show($('messages-loading'), false);
+    show($('messages-gate'), true);
+    return;
+  }
+
+  show($('messages-loading'), false);
+  show($('messages-gate'), false);
+  show($('messages-shell'), true);
+  renderMe();
+  try {
+    await loadConversations();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+  connectSocket();
+
+  const params = new URLSearchParams(window.location.search);
+  const invite = params.get('invite');
+  if (invite) {
+    openInvite(invite);
+    return;
+  }
+  const conversationId = params.get('c');
+  if (conversationId && conversationById(conversationId)) {
+    selectConversation(conversationId, { noFocus: true });
+  } else if (state.conversations.length) {
+    selectConversation(state.conversations[0].id, { noFocus: true });
+  }
+  window.addEventListener('load', refreshIcons);
+  refreshIcons();
+}
+
+init().catch((error) => {
+  show($('messages-loading'), false);
+  show($('messages-gate'), true);
+  toast(error.message || 'Could not open messages.', 'error');
+});

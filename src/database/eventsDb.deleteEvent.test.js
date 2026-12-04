@@ -7,10 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-// memoryDb.js opens its DB at module-evaluation time, so this runs in a child
-// process. MEM_DB_PATH points it at a throwaway file: the test never reads or
-// writes a developer's src/database/memory.db and exercises the fresh-disk
-// path where the missing tournament_round_claims table used to crash deletes.
 const script = `
 const { initializeMemorySchemas, db } = await import('./src/database/memoryDb.js');
 initializeMemorySchemas();

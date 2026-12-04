@@ -1,10 +1,3 @@
-// Shared route response helpers.
-//
-// Raw err.message must never reach a client: exception text can quote file
-// paths, SQL, hostnames or stack fragments. deny() answers with a deliberate,
-// safe message; denyInternal() always sends the generic message (logging the
-// real error server-side) and only appends exception detail when
-// DEBUG_ROUTE_ERRORS is explicitly 'true'.
 
 export function deny(res, status, message) {
   return res.status(status).json({ error: message });

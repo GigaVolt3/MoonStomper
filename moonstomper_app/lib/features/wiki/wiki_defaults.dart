@@ -1,8 +1,5 @@
 import '../../models/wiki_model.dart';
 
-// Default wiki content shown when the backend has no pages or is offline.
-//
-// PRJ-87 slice 5: moved verbatim from wiki_screen.dart. Values unchanged.
 
 final List<WikiPageModel> wikiDefaultStarterPages = <WikiPageModel>[
   const WikiPageModel(

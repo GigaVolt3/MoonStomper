@@ -1,6 +1,3 @@
-// Pure shutdown decisions shared by the dashboard handler. Keeping the gate
-// and hard-exit timer here lets tests execute them with fakes instead of
-// slicing server.js source text.
 export function beginShutdown(globalObj = globalThis) {
   if (globalObj.__shutdownInProgress) return false;
   globalObj.__shutdownInProgress = true;

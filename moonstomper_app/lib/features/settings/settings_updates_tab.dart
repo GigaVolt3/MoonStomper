@@ -12,12 +12,6 @@ import '../../widgets/app_card.dart';
 import '../../widgets/markdown_viewer.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Updates tab: version cards, download/install controls and release notes.
-///
-/// PRJ-87 slice 2: widget tree moved verbatim from
-/// _SettingsScreenState._buildUpdatesTab. The UpdateService and the two
-/// auto-toggle setters are passed in so no screen state is referenced from
-/// here.
 class SettingsUpdatesTab extends StatelessWidget {
   const SettingsUpdatesTab({
     super.key,

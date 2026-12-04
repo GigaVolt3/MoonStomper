@@ -1,5 +1,3 @@
-// Guide-contributor primary-key migration. Extracted from memoryDb.js so the
-// versioned migration runner owns every schema rewrite.
 
 export function ensureGuideContributorsPk(handle, { log = console } = {}) {
   const tableExists = (name) => Boolean(

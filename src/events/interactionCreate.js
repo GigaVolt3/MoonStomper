@@ -8,8 +8,6 @@ import { handleSelect } from '../interactions/selects.js';
 import { handleModal } from '../interactions/modals.js';
 import { getBotOwnerId } from '../utils/constants.js';
 
-// Owner identity comes from getBotOwnerId() (utils/constants.js); the boot
-// gate in dashboard/server.js fails fast when BOT_OWNER_ID is empty.
 
 
 

@@ -1,21 +1,3 @@
-/**
- * MoonStomper AI eval — offline decision-layer harness.
- *
- * Runs the REAL application modules (messageClassifier.js, criticPasses.js)
- * against labelled fixtures with the provider replaced by an in-process stub.
- * Nothing leaves the machine and no token is spent.
- *
- * What this measures: how faithfully each module turns a model's answer into
- * a decision.
- * What this does NOT measure: model quality. A stub cannot be smarter or
- * dumber than its script, so no score here says whether gpt-oss-20b is a good
- * judge. That needs recorded live traffic, which is a separate card.
- *
- * Usage:
- *   node eval/ai/run.mjs
- *   node eval/ai/run.mjs --json
- *   node eval/ai/run.mjs --no-gate
- */
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,8 +8,6 @@ import { installGroqStub, setResponder, resetStub, stubCalls, uninstallGroqStub 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 
-// A stub key keeps the router's key-pool code on its env branch. It is never
-// sent anywhere: globalThis.fetch is replaced below.
 process.env.GROQ_API_KEY = process.env.GROQ_API_KEY || 'gsk_eval_stub_key_never_sent';
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';
 
@@ -94,14 +74,10 @@ const keyPool = (n) =>
 
 installGroqStub();
 
-// The app opens its memory database and creates its schema on boot; the eval
-// needs the same so the router's model-ranking reads succeed. Quiet, and the
-// database file is the app's own gitignored runtime path.
 quiet();
 await (await import('../../src/database/memoryDb.js')).initMemoryDb();
 loud();
 
-// ── 1. reply/ignore judge ───────────────────────────────────────────────────
 async function runJudge() {
   quiet();
   const { judgeMessageTrigger } = await import('../../src/utils/messageClassifier.js');
@@ -126,7 +102,6 @@ async function runJudge() {
   return rows;
 }
 
-// ── 2a. debate judge: pick + critique extraction ────────────────────────────
 async function runDebate() {
   quiet();
   const { runDebateMode } = await import('../../src/utils/criticPasses.js');
@@ -171,7 +146,6 @@ async function runDebate() {
   return rows;
 }
 
-// ── 2b. finalizer routing: passthrough vs rewrite ──────────────────────────
 async function runFinalizer() {
   quiet();
   const { runFinalizerPass } = await import('../../src/utils/criticPasses.js');
@@ -194,8 +168,6 @@ async function runFinalizer() {
       );
       const called = stubCalls().length > 0;
       if (!called && c.expected === 'REWRITE') {
-        // The gateway was unreachable (no key pool / db), not a routing
-        // decision. Report it honestly instead of scoring it as a miss.
         predicted = 'ERROR:gateway-unavailable';
       } else {
         predicted = called ? 'REWRITE' : 'PASSTHROUGH';
@@ -209,7 +181,6 @@ async function runFinalizer() {
   return rows;
 }
 
-// ── report ─────────────────────────────────────────────────────────────────
 function summarise(label, binaryScores) {
   return {
     label,
@@ -316,7 +287,6 @@ for (const [key, spec] of Object.entries(thresholds)) {
 }
 const gateFailed = gateRows.filter((r) => r.status === 'FAIL');
 
-// Keep a machine-readable copy of the last run next to the fixtures.
 const artefact = {
   generatedAt: new Date().toISOString(),
   mode: 'offline-decision-layer',
@@ -382,7 +352,5 @@ if (gate && gateFailed.length) {
   process.exitCode = 1;
 }
 
-// The app opens a sqlite handle at import time; exit explicitly so the
-// runner terminates instead of waiting on it.
 uninstallGroqStub();
 process.exit(process.exitCode || 0);

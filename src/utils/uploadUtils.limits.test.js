@@ -8,9 +8,6 @@ import {
   MAX_ANIMATION_FRAMES
 } from './uploadUtils.js';
 
-// Minimal PNG header: enough for sniffContentType() and magicProbe() to read
-// the IHDR dimensions. resolveUploadedFile must reject on the header check,
-// before sharp is asked to decode anything.
 function pngHeader(width, height) {
   const buf = Buffer.alloc(33);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf, 0);

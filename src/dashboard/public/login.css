@@ -653,9 +653,6 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
   }
 }
 
-/* The login canvas is always dark, so keep its text light even when the
-   rest of the app is in the light theme. Download cards keep their own
-   light-theme surface/token colours. */
 .login-screen {
   color: var(--color-slate-50);
 }

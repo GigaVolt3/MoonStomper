@@ -141,9 +141,6 @@ const ESC_HTML = `function escHtml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }`;
 
-// chat-widget.js now delegates to the shared browser global (`window.escapeHtml`,
-// published by app.js from render-safe.js) instead of keeping a forked copy.
-// The sandbox must model that global or the delegate throws.
 const CANONICAL_ESCAPE = `function canonicalEscapeHtml(str) {
   if (str === null || str === undefined) return '';
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

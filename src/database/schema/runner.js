@@ -1,5 +1,3 @@
-// Versioned schema runner. Every CREATE/ALTER statement goes through here so
-// a failure is surfaced (and its migration rolled back) instead of swallowed.
 
 export const SCHEMA_MIGRATIONS_TABLE = 'schema_migrations';
 
@@ -36,7 +34,6 @@ function firstCodeLine(statement) {
   return statement.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('--')) || '';
 }
 
-// Tables must exist and be upgraded before indexes that reference new columns.
 export function splitSchemaParts(sql) {
   const statements = splitSqlStatements(sql);
   const indexes = [];

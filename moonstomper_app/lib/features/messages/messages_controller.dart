@@ -1,0 +1,990 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:web_socket_channel/io.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/api/api_endpoints.dart';
+import '../../state/auth_controller.dart';
+import 'messages_models.dart';
+
+class MessagesController extends ChangeNotifier {
+  static MessagesController? _instance;
+  static MessagesController get instance => _instance ??= MessagesController._();
+
+  MessagesController._();
+
+  final List<ConversationItem> _conversations = <ConversationItem>[];
+  final List<DirectMessageItem> _messages = <DirectMessageItem>[];
+  final List<AppUserBrief> _members = <AppUserBrief>[];
+  final List<MessageAttachmentItem> _detailsMedia = <MessageAttachmentItem>[];
+  final List<DirectMessageItem> _detailsPins = <DirectMessageItem>[];
+  final List<MessageAttachmentItem> _pendingAttachments =
+      <MessageAttachmentItem>[];
+  final Map<String, String> _presence = <String, String>{};
+  final Map<String, String> _typingUsers = <String, String>{};
+  final Map<String, Timer> _typingTimers = <String, Timer>{};
+
+  String _filter = 'all';
+  String _searchQuery = '';
+  String? _activeId;
+  ConversationItem? _activeConversation;
+  String _myRole = 'member';
+  bool _hasMore = false;
+  bool _isLoadingConversations = false;
+  bool _isLoadingMessages = false;
+  bool _isUploading = false;
+  bool _isSending = false;
+  bool _requiresAppAccount = false;
+  String? _error;
+  String _wsStatus = 'Connecting...';
+  DirectMessageItem? _replyTo;
+  DirectMessageItem? _editing;
+
+  WebSocketChannel? _ws;
+  StreamSubscription<dynamic>? _wsSub;
+  Timer? _wsReconnectTimer;
+  Timer? _wsPingTimer;
+  Timer? _typingStopTimer;
+  int _wsAttempts = 0;
+  DateTime _lastTypingSent = DateTime.fromMillisecondsSinceEpoch(0);
+
+  List<ConversationItem> get conversations => _conversations;
+  List<DirectMessageItem> get messages => _messages;
+  List<AppUserBrief> get members => _members;
+  List<MessageAttachmentItem> get detailsMedia => _detailsMedia;
+  List<DirectMessageItem> get detailsPins => _detailsPins;
+  List<MessageAttachmentItem> get pendingAttachments => _pendingAttachments;
+  Map<String, String> get presence => _presence;
+  List<String> get typingNames => _typingUsers.values.take(3).toList();
+
+  String get filter => _filter;
+  String get searchQuery => _searchQuery;
+  String? get activeId => _activeId;
+  ConversationItem? get activeConversation => _activeConversation;
+  String get myRole => _myRole;
+  bool get hasMore => _hasMore;
+  bool get isLoadingConversations => _isLoadingConversations;
+  bool get isLoadingMessages => _isLoadingMessages;
+  bool get isUploading => _isUploading;
+  bool get isSending => _isSending;
+  bool get requiresAppAccount => _requiresAppAccount;
+  String? get error => _error;
+  String get wsStatus => _wsStatus;
+  DirectMessageItem? get replyTo => _replyTo;
+  DirectMessageItem? get editing => _editing;
+
+  int get totalUnread => _conversations.fold<int>(
+      0, (int acc, ConversationItem item) => acc + item.unreadCount);
+
+  String? get currentUserId => AuthController.instance.user?.userId;
+
+  List<ConversationItem> get filteredConversations {
+    final String q = _searchQuery.trim().toLowerCase();
+    return _conversations.where((ConversationItem c) {
+      if (_filter == 'dm' && c.type != 'dm') return false;
+      if (_filter == 'group' && c.type != 'group') return false;
+      if (q.isEmpty) return true;
+      final String title = c.displayTitle.toLowerCase();
+      final String username = c.otherUser?.username.toLowerCase() ?? '';
+      final String preview = c.lastMessage?.content.toLowerCase() ?? '';
+      return title.contains(q) || username.contains(q) || preview.contains(q);
+    }).toList();
+  }
+
+  String presenceOf(String? userId) {
+    if (userId == null || userId.isEmpty) return 'offline';
+    return _presence[userId] ?? 'offline';
+  }
+
+  void setFilter(String value) {
+    _filter = value;
+    notifyListeners();
+  }
+
+  void setSearchQuery(String value) {
+    _searchQuery = value;
+    notifyListeners();
+  }
+
+  void setReplyTo(DirectMessageItem? msg) {
+    _editing = null;
+    _replyTo = msg;
+    notifyListeners();
+  }
+
+  void setEditing(DirectMessageItem? msg) {
+    _replyTo = null;
+    _editing = msg;
+    notifyListeners();
+  }
+
+  void clearComposerContext() {
+    _replyTo = null;
+    _editing = null;
+    notifyListeners();
+  }
+
+  void removePendingAttachment(int index) {
+    if (index >= 0 && index < _pendingAttachments.length) {
+      _pendingAttachments.removeAt(index);
+      notifyListeners();
+    }
+  }
+
+  Future<void> initialize() async {
+    _error = null;
+    _requiresAppAccount = false;
+    final String? token = ApiClient.instance.authToken;
+    if (token == null || token.isEmpty) {
+      _requiresAppAccount = true;
+      notifyListeners();
+      return;
+    }
+    await loadConversations();
+    if (!_requiresAppAccount) {
+      connectWebSocket();
+      if (_activeId == null && _conversations.isNotEmpty) {
+        await selectConversation(_conversations.first.id);
+      }
+    }
+  }
+
+  Future<void> loadConversations() async {
+    _isLoadingConversations = true;
+    notifyListeners();
+    try {
+      final dynamic res = await ApiClient.instance
+          .get(ApiEndpoints.messagesConversations, useCache: false);
+      if (res is Map<String, dynamic>) {
+        final List<dynamic> list =
+            (res['conversations'] as List<dynamic>?) ?? const <dynamic>[];
+        _conversations
+          ..clear()
+          ..addAll(list
+              .whereType<Map<String, dynamic>>()
+              .map(ConversationItem.fromJson));
+        _sortConversations();
+      }
+      _error = null;
+      _requiresAppAccount = false;
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        _requiresAppAccount = true;
+      }
+      _error = e.message;
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      _isLoadingConversations = false;
+      notifyListeners();
+    }
+  }
+
+  void _sortConversations() {
+    _conversations.sort((ConversationItem a, ConversationItem b) {
+      final int at = a.lastMessage?.createdAt ?? a.updatedAt;
+      final int bt = b.lastMessage?.createdAt ?? b.updatedAt;
+      return bt.compareTo(at);
+    });
+  }
+
+  void _upsertConversation(ConversationItem conv) {
+    final int idx =
+        _conversations.indexWhere((ConversationItem c) => c.id == conv.id);
+    if (idx >= 0) {
+      _conversations[idx] = conv;
+    } else {
+      _conversations.add(conv);
+    }
+    _sortConversations();
+    notifyListeners();
+  }
+
+  Future<void> selectConversation(String conversationId) async {
+    if (conversationId.isEmpty) return;
+    if (_activeId != conversationId) {
+      _typingUsers.clear();
+      _replyTo = null;
+      _editing = null;
+      _messages.clear();
+    }
+    _activeId = conversationId;
+    final int idx =
+        _conversations.indexWhere((ConversationItem c) => c.id == conversationId);
+    if (idx >= 0) {
+      _activeConversation = _conversations[idx];
+    }
+    _isLoadingMessages = true;
+    notifyListeners();
+
+    try {
+      await Future.wait(<Future<void>>[
+        loadConversationDetails(conversationId),
+        loadMessages(conversationId),
+      ]);
+      await markRead();
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+    } finally {
+      _isLoadingMessages = false;
+      notifyListeners();
+    }
+  }
+
+  void clearActiveConversation() {
+    _activeId = null;
+    _activeConversation = null;
+    _messages.clear();
+    _members.clear();
+    _replyTo = null;
+    _editing = null;
+    notifyListeners();
+  }
+
+  Future<void> loadConversationDetails(String conversationId) async {
+    final dynamic res = await ApiClient.instance
+        .get(ApiEndpoints.messagesConversation(conversationId), useCache: false);
+    if (res is Map<String, dynamic>) {
+      if (res['conversation'] is Map<String, dynamic>) {
+        _activeConversation = ConversationItem.fromJson(
+            res['conversation'] as Map<String, dynamic>);
+        _upsertConversation(_activeConversation!);
+      }
+      final List<dynamic> memList =
+          (res['members'] as List<dynamic>?) ?? const <dynamic>[];
+      _members
+        ..clear()
+        ..addAll(memList
+            .whereType<Map<String, dynamic>>()
+            .map(AppUserBrief.fromJson));
+      _myRole = res['myRole']?.toString() ?? 'member';
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadDetailsExtras() async {
+    final String? id = _activeId;
+    if (id == null) return;
+    try {
+      final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
+        ApiClient.instance.get(ApiEndpoints.messagesMedia(id), useCache: false),
+        ApiClient.instance.get(ApiEndpoints.messagesPins(id), useCache: false),
+      ]);
+      if (_activeId != id) return;
+      final dynamic mediaRes = results[0];
+      final dynamic pinsRes = results[1];
+      if (mediaRes is Map<String, dynamic>) {
+        final List<dynamic> raw =
+            (mediaRes['media'] as List<dynamic>?) ?? const <dynamic>[];
+        _detailsMedia
+          ..clear()
+          ..addAll(raw
+              .whereType<Map<String, dynamic>>()
+              .map(MessageAttachmentItem.fromJson));
+      }
+      if (pinsRes is Map<String, dynamic>) {
+        final List<dynamic> raw =
+            (pinsRes['messages'] as List<dynamic>?) ?? const <dynamic>[];
+        _detailsPins
+          ..clear()
+          ..addAll(raw
+              .whereType<Map<String, dynamic>>()
+              .map(DirectMessageItem.fromJson));
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> loadMessages(String conversationId, {String? before}) async {
+    final Map<String, String> query = <String, String>{
+      'limit': '50',
+      if (before != null && before.isNotEmpty) 'before': before,
+    };
+    final dynamic res = await ApiClient.instance.get(
+      ApiEndpoints.messagesList(conversationId),
+      useCache: false,
+      queryParams: query,
+    );
+    if (res is Map<String, dynamic>) {
+      final List<DirectMessageItem> incoming =
+          ((res['messages'] as List<dynamic>?) ?? const <dynamic>[])
+              .whereType<Map<String, dynamic>>()
+              .map(DirectMessageItem.fromJson)
+              .toList();
+      if (before == null) {
+        _messages
+          ..clear()
+          ..addAll(incoming);
+      } else {
+        final Map<String, DirectMessageItem> map = <String, DirectMessageItem>{
+          for (final DirectMessageItem m in _messages) m.id: m,
+        };
+        for (final DirectMessageItem m in incoming) {
+          map[m.id] = m;
+        }
+        _messages
+          ..clear()
+          ..addAll(map.values);
+      }
+      _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
+          a.numericId.compareTo(b.numericId));
+      _hasMore = res['hasMore'] == true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> markRead() async {
+    final String? id = _activeId;
+    if (id == null || _messages.isEmpty) return;
+    final DirectMessageItem last = _messages.last;
+    if (last.numericId <= 0) return;
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.messagesRead(id),
+        body: <String, dynamic>{'messageId': last.numericId},
+      );
+      final int idx =
+          _conversations.indexWhere((ConversationItem c) => c.id == id);
+      if (idx >= 0 && _conversations[idx].unreadCount > 0) {
+        _conversations[idx] = _conversations[idx].copyWith(unreadCount: 0);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<bool> uploadAttachment({
+    required List<int> bytes,
+    required String filename,
+    String kind = '',
+  }) async {
+    if (bytes.length > 25 * 1024 * 1024) {
+      _error = 'Files must be 25 MB or smaller.';
+      notifyListeners();
+      return false;
+    }
+    _isUploading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final dynamic res = await ApiClient.instance.uploadMultipart(
+        ApiEndpoints.messagesUploads,
+        fileBytes: bytes,
+        filename: filename,
+        fields: kind.isNotEmpty ? <String, String>{'kind': kind} : null,
+      );
+      if (res is Map<String, dynamic> &&
+          res['attachment'] is Map<String, dynamic>) {
+        _pendingAttachments.add(MessageAttachmentItem.fromJson(
+            res['attachment'] as Map<String, dynamic>));
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+      notifyListeners();
+      return false;
+    } finally {
+      _isUploading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> sendOrEditMessage(String rawText) async {
+    final String content = rawText.trim();
+    final String? id = _activeId;
+    if (id == null) return false;
+
+    if (_editing != null) {
+      if (content.isEmpty) return false;
+      final DirectMessageItem target = _editing!;
+      _isSending = true;
+      notifyListeners();
+      try {
+        final dynamic res = await ApiClient.instance.patch(
+          ApiEndpoints.messageDetail(target.id),
+          body: <String, dynamic>{'content': content},
+        );
+        if (res is Map<String, dynamic> &&
+            res['message'] is Map<String, dynamic>) {
+          final DirectMessageItem updated =
+              DirectMessageItem.fromJson(res['message'] as Map<String, dynamic>);
+          final int idx =
+              _messages.indexWhere((DirectMessageItem m) => m.id == updated.id);
+          if (idx >= 0) _messages[idx] = updated;
+        }
+        _editing = null;
+        return true;
+      } catch (e) {
+        _error = e is ApiException ? e.message : e.toString();
+        return false;
+      } finally {
+        _isSending = false;
+        notifyListeners();
+      }
+    }
+
+    if (content.isEmpty && _pendingAttachments.isEmpty) return false;
+
+    final String tempId =
+        'tmp-${DateTime.now().millisecondsSinceEpoch}-${Random().nextInt(9999)}';
+    final List<MessageAttachmentItem> attSnapshot =
+        List<MessageAttachmentItem>.from(_pendingAttachments);
+    final DirectMessageItem? replySnapshot = _replyTo;
+    final DirectMessageItem optimistic = DirectMessageItem(
+      id: tempId,
+      conversationId: id,
+      content: content,
+      kind: attSnapshot.isNotEmpty ? 'attachment' : 'text',
+      mine: true,
+      pending: true,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+      attachments: attSnapshot,
+      replyTo: replySnapshot != null
+          ? MessageReplyPreview(
+              id: replySnapshot.id,
+              content: replySnapshot.content,
+              deleted: false,
+              sender: replySnapshot.sender,
+            )
+          : null,
+    );
+
+    _messages.add(optimistic);
+    _pendingAttachments.clear();
+    _replyTo = null;
+    _isSending = true;
+    notifyListeners();
+
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.messagesList(id),
+        body: <String, dynamic>{
+          'content': content,
+          if (replySnapshot != null && replySnapshot.numericId > 0)
+            'replyToId': replySnapshot.numericId,
+          'attachments': attSnapshot.map((a) => a.toJson()).toList(),
+        },
+      );
+      _messages.removeWhere((DirectMessageItem m) => m.id == tempId);
+      if (res is Map<String, dynamic> &&
+          res['message'] is Map<String, dynamic>) {
+        final DirectMessageItem saved =
+            DirectMessageItem.fromJson(res['message'] as Map<String, dynamic>);
+        if (!_messages.any((DirectMessageItem m) => m.id == saved.id)) {
+          _messages.add(saved);
+          _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
+              a.numericId.compareTo(b.numericId));
+        }
+        _updateConversationLastMessage(saved);
+      }
+      sendTyping(false);
+      await markRead();
+      return true;
+    } catch (e) {
+      final int idx =
+          _messages.indexWhere((DirectMessageItem m) => m.id == tempId);
+      if (idx >= 0) {
+        _messages[idx] =
+            _messages[idx].copyWith(pending: false, failed: true);
+      }
+      _error = e is ApiException ? e.message : e.toString();
+      return false;
+    } finally {
+      _isSending = false;
+      notifyListeners();
+    }
+  }
+
+  void _updateConversationLastMessage(DirectMessageItem msg) {
+    final int idx = _conversations
+        .indexWhere((ConversationItem c) => c.id == msg.conversationId);
+    if (idx < 0) {
+      loadConversations();
+      return;
+    }
+    final ConversationItem current = _conversations[idx];
+    final int unread = (msg.conversationId != _activeId && !msg.mine)
+        ? current.unreadCount + 1
+        : current.unreadCount;
+    _conversations[idx] = current.copyWith(
+      unreadCount: unread,
+      updatedAt: msg.createdAt,
+      lastMessage: ConversationLastMessage(
+        id: msg.numericId,
+        content: msg.deletedAt != null ? '' : msg.content,
+        kind: msg.deletedAt != null ? 'deleted' : msg.kind,
+        senderId: msg.sender?.id,
+        createdAt: msg.createdAt,
+        deleted: msg.deletedAt != null,
+      ),
+    );
+    _sortConversations();
+    notifyListeners();
+  }
+
+  Future<void> toggleReaction(String messageId, String emoji) async {
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.messageReactions(messageId),
+        body: <String, dynamic>{'emoji': emoji},
+      );
+      if (res is Map<String, dynamic> && res['reactions'] is List<dynamic>) {
+        final List<MessageReactionItem> reactions =
+            (res['reactions'] as List<dynamic>)
+                .whereType<Map<String, dynamic>>()
+                .map(MessageReactionItem.fromJson)
+                .toList();
+        final int idx =
+            _messages.indexWhere((DirectMessageItem m) => m.id == messageId);
+        if (idx >= 0) {
+          _messages[idx] = _messages[idx].copyWith(reactions: reactions);
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> togglePin(DirectMessageItem msg) async {
+    try {
+      if (msg.pinned) {
+        await ApiClient.instance.delete(ApiEndpoints.messagePin(msg.id));
+      } else {
+        await ApiClient.instance.post(ApiEndpoints.messagePin(msg.id));
+      }
+      final int idx =
+          _messages.indexWhere((DirectMessageItem m) => m.id == msg.id);
+      if (idx >= 0) {
+        _messages[idx] = _messages[idx].copyWith(pinned: !msg.pinned);
+        notifyListeners();
+      }
+      await loadDetailsExtras();
+    } catch (_) {}
+  }
+
+  Future<void> deleteMessage(String messageId, String scope) async {
+    try {
+      await ApiClient.instance
+          .delete('${ApiEndpoints.messageDetail(messageId)}?scope=$scope');
+      _messages.removeWhere((DirectMessageItem m) => m.id == messageId);
+      notifyListeners();
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<bool> forwardMessage(
+      String messageId, List<String> conversationIds) async {
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.messageForward(messageId),
+        body: <String, dynamic>{'conversationIds': conversationIds},
+      );
+      await loadConversations();
+      return true;
+    } catch (e) {
+      _error = e is ApiException ? e.message : e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<List<DirectMessageItem>> searchInChat(String query) async {
+    final String? id = _activeId;
+    if (id == null || query.trim().isEmpty) return <DirectMessageItem>[];
+    final dynamic res = await ApiClient.instance.get(
+      ApiEndpoints.messagesSearch(id),
+      useCache: false,
+      queryParams: <String, String>{'q': query.trim()},
+    );
+    if (res is Map<String, dynamic> && res['messages'] is List<dynamic>) {
+      return (res['messages'] as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(DirectMessageItem.fromJson)
+          .toList();
+    }
+    return <DirectMessageItem>[];
+  }
+
+  Future<List<AppUserBrief>> searchUsers(String query) async {
+    final dynamic res = await ApiClient.instance.get(
+      ApiEndpoints.messagesUsersSearch,
+      useCache: false,
+      queryParams: <String, String>{'q': query.trim()},
+    );
+    if (res is Map<String, dynamic> && res['users'] is List<dynamic>) {
+      return (res['users'] as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .map(AppUserBrief.fromJson)
+          .toList();
+    }
+    return <AppUserBrief>[];
+  }
+
+  Future<void> startDirectMessage(String userId) async {
+    final dynamic res = await ApiClient.instance.post(
+      ApiEndpoints.messagesCreateDm,
+      body: <String, dynamic>{'userId': userId},
+    );
+    if (res is Map<String, dynamic> &&
+        res['conversation'] is Map<String, dynamic>) {
+      final ConversationItem conv =
+          ConversationItem.fromJson(res['conversation'] as Map<String, dynamic>);
+      _upsertConversation(conv);
+      await selectConversation(conv.id);
+    }
+  }
+
+  Future<void> createGroup({
+    required String name,
+    String? avatar,
+    required List<String> memberIds,
+  }) async {
+    final dynamic res = await ApiClient.instance.post(
+      ApiEndpoints.messagesCreateGroup,
+      body: <String, dynamic>{
+        'name': name.trim(),
+        if (avatar != null && avatar.trim().isNotEmpty) 'avatar': avatar.trim(),
+        'memberIds': memberIds,
+      },
+    );
+    if (res is Map<String, dynamic> &&
+        res['conversation'] is Map<String, dynamic>) {
+      final ConversationItem conv =
+          ConversationItem.fromJson(res['conversation'] as Map<String, dynamic>);
+      _upsertConversation(conv);
+      await selectConversation(conv.id);
+    }
+  }
+
+  Future<void> updateGroup({String? name, String? avatar}) async {
+    final String? id = _activeId;
+    if (id == null) return;
+    final dynamic res = await ApiClient.instance.patch(
+      ApiEndpoints.messagesConversation(id),
+      body: <String, dynamic>{
+        if (name != null) 'name': name,
+        if (avatar != null) 'avatar': avatar,
+      },
+    );
+    if (res is Map<String, dynamic> &&
+        res['conversation'] is Map<String, dynamic>) {
+      _activeConversation =
+          ConversationItem.fromJson(res['conversation'] as Map<String, dynamic>);
+      _upsertConversation(_activeConversation!);
+    }
+  }
+
+  Future<void> addMember(String userId) async {
+    final String? id = _activeId;
+    if (id == null) return;
+    await ApiClient.instance.post(
+      ApiEndpoints.messagesConversationMembers(id),
+      body: <String, dynamic>{'userId': userId},
+    );
+    await loadConversationDetails(id);
+  }
+
+  Future<void> setMemberRole(String userId, String role) async {
+    final String? id = _activeId;
+    if (id == null) return;
+    await ApiClient.instance.patch(
+      ApiEndpoints.messagesConversationMember(id, userId),
+      body: <String, dynamic>{'role': role},
+    );
+    await loadConversationDetails(id);
+  }
+
+  Future<void> removeMember(String userId) async {
+    final String? id = _activeId;
+    if (id == null) return;
+    await ApiClient.instance
+        .delete(ApiEndpoints.messagesConversationMember(id, userId));
+    await loadConversationDetails(id);
+  }
+
+  Future<String?> rotateInvite() async {
+    final String? id = _activeId;
+    if (id == null) return null;
+    final dynamic res = await ApiClient.instance
+        .post(ApiEndpoints.messagesConversationInvite(id));
+    if (res is Map<String, dynamic>) {
+      final String? code = res['inviteCode']?.toString();
+      if (_activeConversation != null && code != null) {
+        _activeConversation = _activeConversation!.copyWith(inviteCode: code);
+        _upsertConversation(_activeConversation!);
+      }
+      return code;
+    }
+    return null;
+  }
+
+  Future<void> joinInvite(String code) async {
+    final dynamic res = await ApiClient.instance
+        .post(ApiEndpoints.messagesInviteJoin(code.trim()));
+    if (res is Map<String, dynamic> &&
+        res['conversation'] is Map<String, dynamic>) {
+      final ConversationItem conv =
+          ConversationItem.fromJson(res['conversation'] as Map<String, dynamic>);
+      _upsertConversation(conv);
+      await selectConversation(conv.id);
+    }
+  }
+
+  Future<void> leaveGroup() async {
+    final String? id = _activeId;
+    if (id == null) return;
+    await ApiClient.instance.post(ApiEndpoints.messagesConversationLeave(id));
+    _conversations.removeWhere((ConversationItem c) => c.id == id);
+    clearActiveConversation();
+  }
+
+  void noteTyping() {
+    final DateTime now = DateTime.now();
+    if (now.difference(_lastTypingSent).inMilliseconds >= 1800) {
+      _lastTypingSent = now;
+      sendTyping(true);
+    }
+    _typingStopTimer?.cancel();
+    _typingStopTimer = Timer(const Duration(seconds: 3), () => sendTyping(false));
+  }
+
+  void sendTyping(bool isTyping) {
+    final String? id = _activeId;
+    if (id == null) return;
+    _sendWs(<String, dynamic>{
+      'type': 'typing',
+      'conversationId': id,
+      'isTyping': isTyping,
+    });
+  }
+
+  void _sendWs(Map<String, dynamic> payload) {
+    try {
+      _ws?.sink.add(jsonEncode(payload));
+    } catch (_) {}
+  }
+
+  void connectWebSocket() {
+    final String? token = ApiClient.instance.authToken;
+    if (token == null || token.isEmpty) return;
+    disconnectWebSocket(resetStatus: false);
+
+    final Uri base = Uri.parse(ApiClient.instance.baseUrl);
+    final String scheme = base.scheme == 'https' ? 'wss' : 'ws';
+    final Uri wsUri = base.replace(scheme: scheme, path: ApiEndpoints.messagesWs);
+
+    _wsStatus = 'Connecting...';
+    notifyListeners();
+    try {
+      final IOWebSocketChannel channel = IOWebSocketChannel.connect(
+        wsUri,
+        headers: ApiClient.instance.authHeaders,
+      );
+      _ws = channel;
+      _wsStatus = 'Live';
+      _wsAttempts = 0;
+      _sendWs(<String, dynamic>{'type': 'delivered'});
+      _wsPingTimer?.cancel();
+      _wsPingTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+        _sendWs(<String, dynamic>{'type': 'ping'});
+      });
+
+      _wsSub = channel.stream.listen(
+        (dynamic raw) {
+          try {
+            final dynamic decoded = jsonDecode(raw.toString());
+            if (decoded is Map<String, dynamic>) {
+              _handleWsEvent(decoded);
+            }
+          } catch (_) {}
+        },
+        onError: (_) => _scheduleReconnect(),
+        onDone: () => _scheduleReconnect(),
+      );
+      notifyListeners();
+    } catch (_) {
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    _wsPingTimer?.cancel();
+    _wsReconnectTimer?.cancel();
+    _wsStatus = 'Reconnecting...';
+    notifyListeners();
+    final int seconds = min(20, 1 << min(4, _wsAttempts));
+    _wsAttempts += 1;
+    _wsReconnectTimer = Timer(Duration(seconds: seconds), () {
+      if (ApiClient.instance.authToken != null) {
+        connectWebSocket();
+      }
+    });
+  }
+
+  void _handleWsEvent(Map<String, dynamic> event) {
+    final String type = event['type']?.toString() ?? '';
+    switch (type) {
+      case 'hello':
+        if (event['presence'] is Map<String, dynamic>) {
+          final Map<String, dynamic> map =
+              event['presence'] as Map<String, dynamic>;
+          for (final MapEntry<String, dynamic> e in map.entries) {
+            _presence[e.key] = e.value.toString();
+          }
+          notifyListeners();
+        }
+        break;
+      case 'presence':
+        final String uid = event['userId']?.toString() ?? '';
+        if (uid.isNotEmpty) {
+          _presence[uid] = event['status']?.toString() ?? 'offline';
+          notifyListeners();
+        }
+        break;
+      case 'typing':
+        if (event['conversationId']?.toString() == _activeId &&
+            event['user'] is Map<String, dynamic>) {
+          final Map<String, dynamic> u =
+              event['user'] as Map<String, dynamic>;
+          final String uid = u['id']?.toString() ?? '';
+          if (uid.isEmpty || uid == currentUserId) return;
+          if (event['isTyping'] == true) {
+            _typingUsers[uid] =
+                u['displayName']?.toString() ?? u['username']?.toString() ?? 'Someone';
+            _typingTimers[uid]?.cancel();
+            _typingTimers[uid] = Timer(const Duration(seconds: 4), () {
+              _typingUsers.remove(uid);
+              notifyListeners();
+            });
+          } else {
+            _typingUsers.remove(uid);
+            _typingTimers[uid]?.cancel();
+          }
+          notifyListeners();
+        }
+        break;
+      case 'message.created':
+        if (event['message'] is Map<String, dynamic>) {
+          final DirectMessageItem msg = DirectMessageItem.fromJson(
+              event['message'] as Map<String, dynamic>);
+          if (msg.conversationId == _activeId &&
+              !_messages.any((DirectMessageItem m) => m.id == msg.id)) {
+            _messages.add(msg);
+            _messages.sort((DirectMessageItem a, DirectMessageItem b) =>
+                a.numericId.compareTo(b.numericId));
+            markRead();
+          }
+          _updateConversationLastMessage(msg);
+        }
+        break;
+      case 'message.updated':
+        if (event['message'] is Map<String, dynamic>) {
+          final DirectMessageItem updated = DirectMessageItem.fromJson(
+              event['message'] as Map<String, dynamic>);
+          final int idx =
+              _messages.indexWhere((DirectMessageItem m) => m.id == updated.id);
+          if (idx >= 0) {
+            _messages[idx] = updated;
+            notifyListeners();
+          }
+        }
+        break;
+      case 'message.deleted':
+        final String msgId = event['messageId']?.toString() ?? '';
+        _messages.removeWhere((DirectMessageItem m) => m.id == msgId);
+        notifyListeners();
+        break;
+      case 'message.reactions':
+        final String msgId = event['messageId']?.toString() ?? '';
+        if (event['reactions'] is List<dynamic>) {
+          final int idx =
+              _messages.indexWhere((DirectMessageItem m) => m.id == msgId);
+          if (idx >= 0) {
+            _messages[idx] = _messages[idx].copyWith(
+              reactions: (event['reactions'] as List<dynamic>)
+                  .whereType<Map<String, dynamic>>()
+                  .map(MessageReactionItem.fromJson)
+                  .toList(),
+            );
+            notifyListeners();
+          }
+        }
+        break;
+      case 'message.pinned':
+      case 'message.unpinned':
+        final String msgId = event['messageId']?.toString() ?? '';
+        final int idx =
+            _messages.indexWhere((DirectMessageItem m) => m.id == msgId);
+        if (idx >= 0) {
+          _messages[idx] =
+              _messages[idx].copyWith(pinned: type == 'message.pinned');
+          notifyListeners();
+        }
+        if (event['conversationId']?.toString() == _activeId) {
+          loadDetailsExtras();
+        }
+        break;
+      case 'read.updated':
+      case 'delivered.updated':
+        if (_activeId != null) {
+          loadMessages(_activeId!);
+        }
+        break;
+      case 'conversation.created':
+      case 'conversation.updated':
+        if (event['conversation'] is Map<String, dynamic>) {
+          final ConversationItem conv = ConversationItem.fromJson(
+              event['conversation'] as Map<String, dynamic>);
+          _upsertConversation(conv);
+          if (conv.id == _activeId) {
+            _activeConversation = conv;
+            notifyListeners();
+          }
+        } else {
+          loadConversations();
+        }
+        break;
+      case 'conversation.removed':
+        final String cid = event['conversationId']?.toString() ?? '';
+        _conversations.removeWhere((ConversationItem c) => c.id == cid);
+        if (cid == _activeId) clearActiveConversation();
+        notifyListeners();
+        break;
+      case 'conversation.members':
+        if (event['conversationId']?.toString() == _activeId) {
+          loadConversationDetails(_activeId!);
+        }
+        break;
+    }
+  }
+
+  void disconnectWebSocket({bool resetStatus = true}) {
+    _wsReconnectTimer?.cancel();
+    _wsPingTimer?.cancel();
+    _wsSub?.cancel();
+    try {
+      _ws?.sink.close();
+    } catch (_) {}
+    _ws = null;
+    if (resetStatus) {
+      _wsStatus = 'Offline';
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    disconnectWebSocket(resetStatus: false);
+    _typingStopTimer?.cancel();
+    for (final Timer t in _typingTimers.values) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+}

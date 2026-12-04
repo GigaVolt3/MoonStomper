@@ -13,11 +13,6 @@ import '../../widgets/media_view.dart';
 import 'events_widgets.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Opens the event details modal with banner, schedule, description, role
-/// allocation and navigation actions.
-///
-/// PRJ-98: moved verbatim from _EventsScreenState._openEventDetailsModal;
-/// state transitions (open roster / open registration) arrive as callbacks.
 void showEventDetailsDialog(
   BuildContext context,
   EventModel ev, {
@@ -239,11 +234,6 @@ void showEventDetailsDialog(
   );
 }
 
-/// Opens the event registration / edit-registration modal dialog.
-///
-/// PRJ-98: moved verbatim from _EventsScreenState._openRegistrationModal
-/// (+ _buildDefaultRoleOption and _buildStatusRadio). Invokes [onRegistered]
-/// after a successful submission so the owning State refreshes events.
 void showEventRegistrationDialog(
   BuildContext context,
   EventModel ev, {
@@ -558,10 +548,6 @@ Widget _buildStatusRadio({
   );
 }
 
-/// Opens the live event roster modal showing accepted, waitlisted and
-/// tentative signups.
-///
-/// PRJ-98: moved verbatim from _EventsScreenState._openRosterModal.
 void showEventRosterDialog(BuildContext context, EventModel ev) {
   showDialog(
     context: context,

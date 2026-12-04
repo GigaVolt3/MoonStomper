@@ -1,0 +1,38 @@
+import { verifyAuthToken } from '../authTokens.js';
+import { getAppUser } from '../../services/appAccounts.js';
+
+export function tokenFromRequest(req) {
+  const header = req.headers?.authorization;
+  if (header && header.startsWith('Bearer ')) return header.slice(7).trim();
+  return req.cookies?.jwt_token || null;
+}
+
+export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
+  async function requireAppAccount(req, res, next) {
+    const token = tokenFromRequest(req);
+    if (!token) return res.status(401).json({ error: 'Unauthorized.', code: 'NO_SESSION' });
+
+    let decoded;
+    try {
+      decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+    } catch {
+      return res.status(401).json({ error: 'Invalid or expired session.', code: 'INVALID_SESSION' });
+    }
+    if (!decoded?.appAccount) {
+      return res.status(403).json({
+        error: 'Create a MoonStomper account to use Messages.',
+        code: 'NO_APP_ACCOUNT'
+      });
+    }
+
+    const user = await getAppUser(decoded.userId);
+    if (!user) {
+      return res.status(401).json({ error: 'Account not found.', code: 'NO_APP_ACCOUNT' });
+    }
+    req.appUser = user;
+    req.user = decoded;
+    next();
+  }
+
+  return { requireAppAccount };
+}

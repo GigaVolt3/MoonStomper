@@ -1,17 +1,3 @@
-/**
- * Regression tests for the vc(beta) Discord-bridge playout ring.
- *
- * The ring is plain JS in beta/shared/bridge-worklet.js (an AudioWorklet
- * global scope file), so it is instantiated here with the two AudioWorklet
- * globals stubbed. That keeps the test honest: it exercises the SAME source
- * the browser runs, not a reimplementation.
- *
- * These pin the three properties whose absence caused the reported voice
- * stutter / ~1s delayed audio:
- *   1. drift correction — a burst must not pin occupancy at the ceiling
- *   2. per-channel starvation — one empty channel must not silence both
- *   3. bounded memory — occupancy never exceeds cap
- */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import path from 'path';

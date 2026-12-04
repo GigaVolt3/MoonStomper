@@ -7,18 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-// PRJ-78 contracts, pinning the drift class the card fixed:
-// 1. contributed_keys: the DB layer's own writer seeds the uppercase enum the
-//    dashboard counts (owner.js filters k.status === 'ACTIVE'; server.js
-//    counts status = 'ACTIVE'). The old lowercase 'active' filter always
-//    zeroed the keys metric.
-// 2. guide_changes: live writers INSERT 'PENDING' and reviewers set
-//    APPROVED/REJECTED; the wiki admin stats count pending edits with
-//    status = 'PENDING'. The only lowercase 'pending' reader lived in the
-//    dead /api/dashboard/initial route.
-// 3. guild_approval: member counts come from the Discord cache, not this
-//    table - the only member_count query was the dead route's SELECT against
-//    a column that does not exist.
 
 const script = `
 const { initializeMemorySchemas, db, addContributedKey } = await import('./src/database/memoryDb.js');

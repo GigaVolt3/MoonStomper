@@ -5,10 +5,6 @@ import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Metric card used by the overview and analytics tabs.
-///
-/// PRJ-87 slice 6: moved verbatim from the private _StatCard in
-/// guild_admin_screen.dart.
 class _StatCard extends StatelessWidget {
   final String label;
   final String value;
@@ -50,11 +46,6 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-/// Overview tab: member/away/bot metrics and guild configuration status.
-///
-/// PRJ-87 slice 6: widget tree moved verbatim from
-/// _GuildAdminScreenState._buildOverviewTab. Values are derived by the owning
-/// State and passed in.
 class GuildAdminOverviewTab extends StatelessWidget {
   const GuildAdminOverviewTab({
     super.key,
@@ -143,11 +134,6 @@ class GuildAdminOverviewTab extends StatelessWidget {
   }
 }
 
-/// Away members tab: leave-of-absence list with clear action.
-///
-/// PRJ-87 slice 6: widget tree moved verbatim from
-/// _GuildAdminScreenState._buildAwayMembersTab. The clear action stays in the
-/// owning State via the callback.
 class GuildAdminAwayMembersTab extends StatelessWidget {
   const GuildAdminAwayMembersTab({
     super.key,
@@ -251,10 +237,6 @@ Widget _buildAnalyticsBar(String title, double ratio, Color color) {
   );
 }
 
-/// Analytics tab: command/activity metrics with utilization bars.
-///
-/// PRJ-87 slice 6: widget tree moved verbatim from
-/// _GuildAdminScreenState._buildAnalyticsTab. Derived inputs are passed in.
 class GuildAdminAnalyticsTab extends StatelessWidget {
   const GuildAdminAnalyticsTab({
     super.key,

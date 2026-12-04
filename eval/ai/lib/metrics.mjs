@@ -1,11 +1,4 @@
-/**
- * Precision / recall / F1 for binary classification eval runs.
- *
- * Deliberately tiny and dependency-free so the numbers in a report can be
- * re-derived by hand from the case list.
- */
 
-/** Fraction helper that never returns NaN: an empty denominator scores 1. */
 function ratio(numerator, denominator) {
   if (denominator === 0) return 1;
   return numerator / denominator;
@@ -15,12 +8,6 @@ export function round3(value) {
   return Math.round(value * 1000) / 1000;
 }
 
-/**
- * Binary counts for one positive label.
- *
- * @param {Array<{expected: string, predicted: string}>} rows
- * @param {string} positive label counted as the "hit" class
- */
 export function tally(rows, positive) {
   let tp = 0;
   let fp = 0;
@@ -37,9 +24,6 @@ export function tally(rows, positive) {
   return { tp, fp, tn, fn };
 }
 
-/**
- * Scored summary for one positive label, plus overall accuracy.
- */
 export function scores(rows, positive) {
   const { tp, fp, tn, fn } = tally(rows, positive);
   const total = rows.length;
@@ -63,7 +47,6 @@ export function scores(rows, positive) {
   };
 }
 
-/** Plain accuracy for non-binary scoring (e.g. pick A or B, exact match). */
 export function accuracy(rows) {
   const correct = rows.filter((r) => r.expected === r.predicted).length;
   return {
@@ -75,7 +58,6 @@ export function accuracy(rows) {
   };
 }
 
-/** Case ids that did not match, so a report can name the failures. */
 export function failures(rows) {
   return rows
     .filter((r) => r.expected !== r.predicted)
@@ -86,7 +68,6 @@ export function pct(value) {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-/** Fixed-width table so the terminal report stays readable. */
 export function table(headers, rows) {
   const widths = headers.map((h, i) =>
     Math.max(String(h).length, ...rows.map((r) => String(r[i] ?? '').length))

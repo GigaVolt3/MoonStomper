@@ -10,12 +10,6 @@ import '../../widgets/empty_state.dart';
 import 'guild_admin_parsers.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Joining & requests tab: joining policy radios and the pending request
-/// queue with approve/reject actions.
-///
-/// PRJ-87 slice 6: widget tree moved verbatim from
-/// _GuildAdminScreenState._buildJoiningRequestsTab. All mutations stay in the
-/// owning State via callbacks.
 class GuildAdminJoiningRequestsTab extends StatelessWidget {
   const GuildAdminJoiningRequestsTab({
     super.key,
@@ -239,12 +233,6 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
   }
 }
 
-/// Notification policy tab: server-wide dispatch switches, enforcement mode
-/// and save action.
-///
-/// PRJ-87 slice 6: widget tree moved verbatim from
-/// _GuildAdminScreenState._buildNotificationPolicyTab. The policy map is
-/// mutated by the owning State through the callbacks.
 class GuildAdminNotificationPolicyTab extends StatelessWidget {
   const GuildAdminNotificationPolicyTab({
     super.key,
@@ -373,14 +361,6 @@ class GuildAdminNotificationPolicyTab extends StatelessWidget {
   }
 }
 
-/// Modules tab: feature toggles, server AI key management and module
-/// request/resolve actions.
-///
-/// PRJ-87 slice 6: widget tree moved verbatim from
-/// _GuildAdminScreenState._buildModulesTab. The owner-only "Resolve request"
-/// button keeps the identical gate expression
-/// `AuthController.instance.user?.isOwner == true` here, in the same build
-/// position as before.
 class GuildAdminModulesTab extends StatelessWidget {
   const GuildAdminModulesTab({
     super.key,
@@ -525,10 +505,6 @@ class GuildAdminModulesTab extends StatelessWidget {
   }
 }
 
-/// Command logs tab: recent command executions.
-///
-/// PRJ-87 slice 6: widget tree moved verbatim from
-/// _GuildAdminScreenState._buildCommandLogsTab.
 class GuildAdminCommandLogsTab extends StatelessWidget {
   const GuildAdminCommandLogsTab({
     super.key,

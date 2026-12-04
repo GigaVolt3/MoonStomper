@@ -385,7 +385,6 @@ export async function startSyncManager(client) {
       INSTANCE_ID = BOT_ROLE;
     }
   }
-  // Owner identity is read lazily via getBotOwnerId() (utils/constants.js).
 
 
 

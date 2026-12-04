@@ -1,10 +1,6 @@
 import '../../models/wiki_block_model.dart';
 
-// Pure helpers for the block editor UI.
-//
-// PRJ-87 slice 7: moved verbatim from wiki_block_editor_dialog.dart.
 
-/// One-line preview for a block in the canvas list.
 String blockPreviewText(WikiBlockModel block) {
   final Map<String, dynamic> d = block.data;
   switch (block.type) {

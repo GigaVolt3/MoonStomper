@@ -1,4 +1,3 @@
-// Global Reference List for Inner Ways, Weapons, and Synergies (Capped at T0-T6, Combat Tier removed)
 
 export const SECTS_LIST = [
   "Sectless",

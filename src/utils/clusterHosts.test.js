@@ -34,7 +34,6 @@ describe('requestHostMatchesPrimary (exact primary matching)', () => {
   });
 
   it('rejects the substring tricks and malformed input', () => {
-    // Old check: target.includes('://' + host) passed this.
     expect(requestHostMatchesPrimary('evil.com', 'https://evil.com.attacker.io')).toBe(false);
     expect(requestHostMatchesPrimary('example.com', 'https://notexample.com')).toBe(false);
     expect(requestHostMatchesPrimary('www.evil.com', 'https://evil.com.attacker.io')).toBe(false);

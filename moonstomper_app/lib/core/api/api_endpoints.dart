@@ -25,6 +25,40 @@ class ApiEndpoints {
   static const String devLogin = '/api/dev/login';
   static const String devStatus = '/api/dev/status';
 
+  static const String accountSignupRequest = '/api/account/signup/request';
+  static const String accountSignupVerify = '/api/account/signup/verify';
+  static const String accountLogin = '/api/account/login';
+  static const String accountResetRequest = '/api/account/reset/request';
+  static const String accountResetVerify = '/api/account/reset/verify';
+  static const String accountMe = '/api/account/me';
+  static const String accountProfile = '/api/account/profile';
+  static const String accountLogout = '/api/account/logout';
+
+  static const String messagesWs = '/ws/messages';
+  static const String messagesUploads = '/api/messages/uploads';
+  static String messageAttachmentFile(String id) => '/api/messages/attachments/$id/file';
+  static const String messagesConversations = '/api/messages/conversations';
+  static const String messagesCreateDm = '/api/messages/conversations/dm';
+  static const String messagesCreateGroup = '/api/messages/conversations/group';
+  static String messagesConversation(String id) => '/api/messages/conversations/$id';
+  static String messagesConversationMembers(String id) => '/api/messages/conversations/$id/members';
+  static String messagesConversationMember(String id, String userId) =>
+      '/api/messages/conversations/$id/members/$userId';
+  static String messagesConversationLeave(String id) => '/api/messages/conversations/$id/leave';
+  static String messagesConversationInvite(String id) => '/api/messages/conversations/$id/invite';
+  static String messagesInvite(String code) => '/api/messages/invites/$code';
+  static String messagesInviteJoin(String code) => '/api/messages/invites/$code/join';
+  static String messagesList(String id) => '/api/messages/conversations/$id/messages';
+  static String messagesSearch(String id) => '/api/messages/conversations/$id/messages/search';
+  static String messagesRead(String id) => '/api/messages/conversations/$id/read';
+  static String messagesMedia(String id) => '/api/messages/conversations/$id/media';
+  static String messagesPins(String id) => '/api/messages/conversations/$id/pins';
+  static const String messagesUsersSearch = '/api/messages/users/search';
+  static String messageDetail(String messageId) => '/api/messages/messages/$messageId';
+  static String messageReactions(String messageId) => '/api/messages/messages/$messageId/reactions';
+  static String messagePin(String messageId) => '/api/messages/messages/$messageId/pin';
+  static String messageForward(String messageId) => '/api/messages/messages/$messageId/forward';
+
 
   static const String userProfile = '/api/user/profile';
   static const String userProfileUpdate = '/api/user/profile/update';

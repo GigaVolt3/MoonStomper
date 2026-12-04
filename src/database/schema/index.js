@@ -1,9 +1,3 @@
-// The single versioned schema path for the memory database.
-//
-// Existing databases adopt it safely: every migration is idempotent
-// (CREATE IF NOT EXISTS plus per-column PRAGMA checks), so a pre-version DB is
-// brought forward without dropping or rewriting data. Failures roll back and
-// throw; they are never swallowed.
 
 import { CORE_SCHEMA_SQL, CORE_AUDIT_SCHEMA_SQL, CORE_COLUMN_MIGRATIONS } from './core.js';
 import {
@@ -51,7 +45,6 @@ export const SCHEMA_MIGRATIONS = [
   {
     version: 3,
     name: 'guide_contributors_pk',
-    // The rebuild owns its transaction; nesting is not supported.
     transactional: false,
     up(handle) {
       ensureGuideContributorsPk(handle);

@@ -386,8 +386,6 @@ export async function resolveUploadedFile({
 
     let meta = null;
     if (requireImage || RASTER_IMAGE_MIME.test(sniffed) || RASTER_IMAGE_EXT.test(String(ext || ''))) {
-      // Header-only gate first: reject decompression bombs without asking sharp
-      // to allocate their pixels (magicProbe reads dimensions, not image data).
       const quick = magicProbe(buffer);
       const quickLimit = quick ? imageLimitError(quick) : null;
       if (quickLimit) throw new UploadValidationError(quickLimit, 413);
@@ -533,8 +531,6 @@ export function sanitizeName(name, fallback = 'Untitled', maxLen = 60) {
 
 export async function probeImage(buffer) {
   if (!buffer || buffer.length < 16) return null;
-  // Header-only gate first: a decompression bomb is rejected on its dimensions
-  // before sharp is asked to allocate the pixels.
   const quick = magicProbe(buffer);
   if (quick && imageLimitError(quick)) return null;
   let sharp = null;

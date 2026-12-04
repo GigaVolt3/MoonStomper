@@ -60,17 +60,6 @@ function quietHoursActive(smartRules, now) {
   } catch { return false; }
 }
 
-/**
- * Decide whether a notification should ALERT (toast/sound/native) for a
- * given user's settings, enforcing strict 4-layer precedence:
- * 1. Server Administrative Policy (determines if category is enabled server-wide)
- * 2. Global User Notification Preferences (user's application-wide opt-outs)
- * 3. User-Specific Server Preferences (per-server mute or category filters)
- * 4. Critical security/account alerts bypass server mutes but respect global opt-out
- *
- * Pure function — unit tested directly.
- * Returns { alert, reason, inApp, sound, native }.
- */
 export function evaluateDelivery(settings, {
   subType = 'mention',
   priority = 'normal',
@@ -107,7 +96,6 @@ export function evaluateDelivery(settings, {
     }
   }
 
-  // ── Layer 2: Global User Notification Preferences ──
   if (s.masterEnabled === false && !isCritical) {
     return { ...out, alert: false, reason: 'master_disabled' };
   }

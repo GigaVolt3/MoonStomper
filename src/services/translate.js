@@ -40,7 +40,6 @@ export const LANGS = {
 
 const cache = new LRUCache({ max: 4000, ttl: 1000 * 60 * 60 * 24 });
 
-// Global upstream budget: every user shares the server's one IP with Google,
 
 
 

@@ -50,7 +50,6 @@ export async function registerCommands(clientId, token, guildId = null, isGuildO
       console.log(`💬 Guild Command: </${cmd.name}:${cmd.id}>`);
     }
   } else {
-    // ── Global registration only ────────────────────────────────────────────
     console.log(`🔄 Registering ${commandList.length} global (/) commands...`);
     const data = await rest.put(
       Routes.applicationCommands(clientId),

@@ -1,0 +1,261 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+let tempDir;
+let uploadDir;
+let db;
+let server;
+let baseUrl;
+
+function startServer(app) {
+  return new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      baseUrl = 'http://127.0.0.1:' + server.address().port;
+      resolve();
+    });
+  });
+}
+
+async function cleanup() {
+  const tables = [
+    'message_receipts', 'message_reactions', 'message_pins', 'message_hides',
+    'message_attachments', 'messages', 'conversation_members', 'conversations',
+    'chat_uploads', 'app_users'
+  ];
+  for (const table of tables) await db.appRun('DELETE FROM ' + table);
+}
+
+async function addUser(id, username, displayName) {
+  const now = Date.now();
+  await db.appRun(
+    `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [id, username, displayName, 'test-hash', now, now]
+  );
+}
+
+async function request(userId, pathname, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (userId) headers['x-test-user'] = String(userId);
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const response = await fetch(baseUrl + pathname, Object.assign({}, options, { headers }));
+  let data = {};
+  try { data = await response.json(); } catch (e) { /* empty */ }
+  return { status: response.status, data };
+}
+
+beforeAll(async () => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-messaging-routes-'));
+  uploadDir = path.join(tempDir, 'uploads');
+  process.env.MOONSTOMPER_APP_DB = path.join(tempDir, 'test.db');
+  process.env.MOONSTOMPER_CHAT_UPLOAD_DIR = uploadDir;
+  process.env.JWT_SECRET = 'test-secret';
+  vi.resetModules();
+  db = await import('../../database/appChatDb.js');
+  const { registerMessagingRoutes } = await import('./messaging.js');
+
+  const app = express();
+  app.use(express.json());
+  const requireAppAccount = (req, res, next) => {
+    const userId = req.headers['x-test-user'];
+    if (!userId) return res.status(401).json({ error: 'Unauthorized.', code: 'NO_SESSION' });
+    req.appUser = { discord_user_id: String(userId) };
+    next();
+  };
+  registerMessagingRoutes(app, { requireAppAccount });
+  app.use((error, req, res, next) => {
+    res.status(500).json({ error: error.message });
+  });
+  await startServer(app);
+});
+
+beforeEach(async () => {
+  await cleanup();
+  await addUser('100000000000000301', 'alice', 'Alice');
+  await addUser('100000000000000302', 'bob', 'Bob');
+  await addUser('100000000000000303', 'carol', 'Carol');
+});
+
+afterAll(async () => {
+  await new Promise(resolve => server.close(resolve));
+  db.closeAppDb();
+  try { fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { /* Windows may still hold the WAL file. */ }
+});
+
+describe('messaging routes', () => {
+  it('requires an app account for every endpoint', async () => {
+    const response = await request(null, '/api/messages/conversations');
+    expect(response.status).toBe(401);
+    expect(response.data.code).toBe('NO_SESSION');
+  });
+
+  it('creates a DM and runs the message lifecycle over HTTP', async () => {
+    const created = await request('100000000000000301', '/api/messages/conversations/dm', {
+      method: 'POST',
+      body: JSON.stringify({ userId: '100000000000000302' })
+    });
+    expect(created.status).toBe(200);
+    const conversationId = created.data.conversation.id;
+    expect(created.data.conversation).toMatchObject({ type: 'dm', title: 'Bob' });
+
+    const sent = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content: 'Hello from HTTP' })
+    });
+    expect(sent.status).toBe(201);
+    const messageId = sent.data.message.id;
+    expect(sent.data.message).toMatchObject({ content: 'Hello from HTTP', mine: true });
+
+    const list = await request('100000000000000302', '/api/messages/conversations/' + conversationId + '/messages');
+    expect(list.status).toBe(200);
+    expect(list.data.messages.map(message => message.id)).toContain(messageId);
+
+    const details = await request('100000000000000302', '/api/messages/conversations/' + conversationId);
+    expect(details.status).toBe(200);
+    expect(details.data.members).toHaveLength(2);
+
+    const reaction = await request('100000000000000302', '/api/messages/messages/' + messageId + '/reactions', {
+      method: 'POST',
+      body: JSON.stringify({ emoji: '\u{1F44D}' })
+    });
+    expect(reaction.status).toBe(200);
+    expect(reaction.data.reactions[0]).toMatchObject({ count: 1, mine: true });
+
+    const pinned = await request('100000000000000302', '/api/messages/messages/' + messageId + '/pin', { method: 'POST' });
+    expect(pinned.status).toBe(200);
+    const pins = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/pins');
+    expect(pins.data.messages.map(message => message.id)).toContain(messageId);
+
+    const edited = await request('100000000000000301', '/api/messages/messages/' + messageId, {
+      method: 'PATCH',
+      body: JSON.stringify({ content: 'Edited over HTTP' })
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.data.message.content).toBe('Edited over HTTP');
+
+    const search = await request('100000000000000302', '/api/messages/conversations/' + conversationId + '/messages/search?q=Edited');
+    expect(search.status).toBe(200);
+    expect(search.data.messages).toHaveLength(1);
+
+    const read = await request('100000000000000302', '/api/messages/conversations/' + conversationId + '/read', {
+      method: 'POST',
+      body: JSON.stringify({ messageId })
+    });
+    expect(read.status).toBe(200);
+    expect(read.data.lastReadMessageId).toBe(messageId);
+
+    const forbidden = await request('100000000000000303', '/api/messages/conversations/' + conversationId + '/messages');
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.data.code).toBe('NOT_A_MEMBER');
+  });
+
+  it('uploads an attachment and exposes it through media and message routes', async () => {
+    const created = await request('100000000000000301', '/api/messages/conversations/dm', {
+      method: 'POST',
+      body: JSON.stringify({ userId: '100000000000000302' })
+    });
+    const conversationId = created.data.conversation.id;
+
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
+    const form = new FormData();
+    form.append('file', new Blob([pngBytes], { type: 'image/png' }), 'moon.png');
+    const uploaded = await request('100000000000000301', '/api/messages/uploads', {
+      method: 'POST',
+      body: form
+    });
+    expect(uploaded.status).toBe(200);
+    const attachment = uploaded.data.attachment;
+    expect(attachment).toMatchObject({ filename: 'moon.png', mimeType: 'image/png' });
+    expect(attachment.url).toBe('/api/messages/attachments/' + attachment.id + '/file');
+
+    const sent = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content: '', attachments: [attachment] })
+    });
+    expect(sent.status).toBe(201);
+    expect(sent.data.message.kind).toBe('image');
+    expect(sent.data.message.attachments).toHaveLength(1);
+
+    const media = await request('100000000000000302', '/api/messages/conversations/' + conversationId + '/media');
+    expect(media.status).toBe(200);
+    expect(media.data.media[0]).toMatchObject({ id: attachment.id, mimeType: 'image/png' });
+
+    const file = await fetch(baseUrl + attachment.url, { headers: { 'x-test-user': '100000000000000302' } });
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toContain('image/png');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    expect(bytes[0]).toBe(0x89);
+  });
+
+  it('creates groups and joins them with an invite', async () => {
+    const group = await request('100000000000000301', '/api/messages/conversations/group', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Route Squad', memberIds: ['100000000000000302'] })
+    });
+    expect(group.status).toBe(200);
+    const conversationId = group.data.conversation.id;
+    expect(group.data.myRole).toBe('admin');
+
+    const invite = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/invite', {
+      method: 'POST'
+    });
+    expect(invite.status).toBe(200);
+    expect(invite.data.inviteCode).toBeTruthy();
+
+    const preview = await request('100000000000000303', '/api/messages/invites/' + invite.data.inviteCode);
+    expect(preview.status).toBe(200);
+    expect(preview.data.invite).toMatchObject({ conversationId, memberCount: 2 });
+
+    const joined = await request('100000000000000303', '/api/messages/invites/' + invite.data.inviteCode + '/join', {
+      method: 'POST'
+    });
+    expect(joined.status).toBe(200);
+    expect(joined.data.members.map(member => member.id)).toContain('100000000000000303');
+
+    const conversations = await request('100000000000000303', '/api/messages/conversations');
+    expect(conversations.data.conversations.map(conversation => conversation.id)).toContain(conversationId);
+
+    const removed = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/members/100000000000000303', {
+      method: 'DELETE'
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.data.members.map(member => member.id)).not.toContain('100000000000000303');
+  });
+
+  it('searches users and forwards messages between chats', async () => {
+    const dm = await request('100000000000000301', '/api/messages/conversations/dm', {
+      method: 'POST',
+      body: JSON.stringify({ userId: '100000000000000302' })
+    });
+    const group = await request('100000000000000301', '/api/messages/conversations/group', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Forward Target', memberIds: ['100000000000000302'] })
+    });
+    const sent = await request('100000000000000301', '/api/messages/conversations/' + dm.data.conversation.id + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content: 'Forward me' })
+    });
+
+    const search = await request('100000000000000301', '/api/messages/users/search?q=bob');
+    expect(search.status).toBe(200);
+    expect(search.data.users[0]).toMatchObject({ id: '100000000000000302' });
+
+    const forward = await request('100000000000000301', '/api/messages/messages/' + sent.data.message.id + '/forward', {
+      method: 'POST',
+      body: JSON.stringify({ conversationIds: [group.data.conversation.id] })
+    });
+    expect(forward.status).toBe(200);
+    expect(forward.data.messages[0]).toMatchObject({ content: 'Forward me', forwardedFrom: 'Alice' });
+
+    const deleted = await request('100000000000000301', '/api/messages/messages/' + sent.data.message.id + '?scope=everyone', {
+      method: 'DELETE'
+    });
+    expect(deleted.status).toBe(200);
+    expect(deleted.data.scope).toBe('everyone');
+  });
+});

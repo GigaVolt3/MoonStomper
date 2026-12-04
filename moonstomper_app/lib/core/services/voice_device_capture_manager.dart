@@ -8,10 +8,6 @@ import 'voice_call_device_helpers.dart';
 import 'voice_protocol.dart';
 import 'voice_settings.dart';
 
-/// Collaborator owning audio input/output device enumeration, hardware mic
-/// selection, local microphone stream/track acquisition, and output routing.
-///
-/// PRJ-96: extracted from [VoiceCallService] with behaviour preserved.
 class VoiceDeviceCaptureManager {
   VoiceDeviceCaptureManager({
     Future<List<MediaDeviceInfo>> Function()? enumerateDevices,

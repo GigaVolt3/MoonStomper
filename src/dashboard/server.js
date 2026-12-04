@@ -27,6 +27,10 @@ import { rejectUpgrade } from './routes/voiceUpgrade.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerOwnerStorageRoutes } from './routes/ownerStorage.js';
 import { registerUpdateRoutes } from './routes/updates.js';
+import { registerAccountRoutes } from './routes/account.js';
+import { registerMessagingRoutes } from './routes/messaging.js';
+import { createAppAuthMiddleware } from './middleware/appAuth.js';
+import { initMessagingHub, getMessagingHub } from '../services/messagingHub.js';
 import { initGithubMediaStore, uploadMediaAsset, streamMediaAsset, deleteMediaAsset, getMediaConfig } from '../services/githubMediaStore.js';
 import { createNotificationEngine } from '../services/notificationEngine.js';
 import { isUserActive } from '../services/discordPresence.js';
@@ -191,7 +195,6 @@ async function loadEventForGuild(req, res) {
     res.status(404).json({ error: 'Event not found' });
     return null;
   }
-  // The bot owner is the global superadmin — `requireGuildAccess` already
 
 
   if (req.user?.role === 'owner') return event;
@@ -226,9 +229,6 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
   process.exit(1);
 }
 
-// DEV_MODE unlocks the privileged /api/dev/login and skips live Discord admin
-// rechecks. A production process must never run with it: refuse to boot rather
-// than serve with auth bypasses enabled.
 if (process.env.DEV_MODE === 'true') {
   if (process.env.NODE_ENV === 'production') {
     logger.error('[Security] DEV_MODE=true is not allowed with NODE_ENV=production. Refusing to start.');
@@ -236,10 +236,6 @@ if (process.env.DEV_MODE === 'true') {
   }
   console.warn('[Security] DEV_MODE=true is set: dev login and auth bypasses are ENABLED. Never enable this in production.');
 }
-// The bot owner is a privilege boundary (owner JWT claims, owner routes,
-// cluster notifications). There is no safe fallback identity, so an empty
-// BOT_OWNER_ID refuses to boot rather than granting owner powers to a
-// hardcoded stranger ID.
 if (!process.env.BOT_OWNER_ID || !process.env.BOT_OWNER_ID.trim()) {
   logger.error('[Security] BOT_OWNER_ID is empty. Set your Discord user ID in .env.');
   process.exit(1);
@@ -471,6 +467,7 @@ export function startDashboardServer(clientInstanceParam) {
 
 
   const { requireAuth, optionalAuth, requireServerAdmin, requireOwner, requireGuildAccess, verifyGuildAdminLive, requireWikiRole, WIKI_ROLES } = createAuthMiddleware({
+
     JWT_SECRET,
     memoryDb,
     discordAuthCache,
@@ -478,14 +475,13 @@ export function startDashboardServer(clientInstanceParam) {
     OWNER_ID,
     tursoHelpers: { memoryGet }
   });
+  const { requireAppAccount } = createAppAuthMiddleware({ JWT_SECRET, OWNER_ID });
   const app = express();
 
 
 
 
 
-  // Demo login (/auth/test-login) is OPT-IN: it mints a short-lived read-only
-  // session, so it only runs when DEMO_LOGIN_ENABLED is explicitly 'true'.
   const demoLoginEnabled = () => process.env.DEMO_LOGIN_ENABLED === 'true';
 
   app.get('/api/dev/status', (req, res) => res.json({
@@ -672,8 +668,6 @@ export function startDashboardServer(clientInstanceParam) {
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     keyGenerator: rateLimitKey,
-    // Session checks and logout run on every page load; limiting them logs out
-    // users with a valid JWT. Keep the limiter on credential-bearing endpoints.
     skip: (req) => req.path === '/user' || req.path === '/logout',
     message: { error: 'Too many authentication attempts. Please try again later.' }
   });
@@ -710,6 +704,8 @@ export function startDashboardServer(clientInstanceParam) {
   app.use('/api/user/chat', chatLimiter);
 
   const server = http.createServer(app);
+
+  initMessagingHub({ JWT_SECRET, OWNER_ID });
 
 
   wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
@@ -820,6 +816,16 @@ export function startDashboardServer(clientInstanceParam) {
 
 
     const reqPath = (request.url || '').split('?')[0];
+
+    if (reqPath === '/ws/messages') {
+      try {
+        await getMessagingHub().handleUpgrade(request, socket, head);
+      } catch (err) {
+        console.warn('[Messages WS] upgrade failed:', err?.message || err);
+        rejectUpgrade(socket, '500 Internal Server Error');
+      }
+      return;
+    }
 
 
     if (reqPath === '/beta/voice/signal') {
@@ -1533,9 +1539,6 @@ a:hover{background:#2ea043}
 
 
 
-    // Cluster details are only readable by trusted origins. The old handler
-    // reflected ANY Origin into Access-Control-Allow-Origin, which let any
-    // website read the cluster topology cross-origin.
     const clusterInfoAllowed = isClusterInfoRequestAllowed(req);
     const healthOrigin = req.headers.origin;
     if (healthOrigin && clusterInfoAllowed) {
@@ -1579,8 +1582,6 @@ a:hover{background:#2ea043}
         healthPayload.sync = getSyncStatus();
         healthPayload.githubDb = getGithubDbSyncStatus();
       } else {
-        // Anonymous and cross-origin clients keep the health basics only:
-        // no cluster topology, no self URL, no sync/bandwidth internals.
         healthPayload.redacted = true;
       }
       res.json(healthPayload);
@@ -1659,7 +1660,6 @@ a:hover{background:#2ea043}
     try {
       const selfNode = getSelf() || { id: 'self', priority: 99 };
       if (!isClusterInfoRequestAllowed(req)) {
-        // Anonymous and cross-origin callers get no cluster topology.
         return res.json({ servedBy: selfNode.id, selfIsPrimary: isSelfPrimary(), redacted: true });
       }
       const status = await getClusterStatus();
@@ -3126,6 +3126,14 @@ a:hover{background:#2ea043}
     isUserActive
   });
 
+  registerAccountRoutes(app, {
+    JWT_SECRET,
+    OWNER_ID,
+    getClientInstance: () => getClientInstance() || clientInstance
+  });
+
+  registerMessagingRoutes(app, { requireAppAccount });
+
   registerBetaRoutes(app, {
     requireAuth,
     optionalAuth,
@@ -3520,8 +3528,6 @@ a:hover{background:#2ea043}
       const status = getCachedStatus();
       if (!status.primaryAlive || !status.primaryUrl) return next();
       const target = status.primaryUrl;
-      // Exact host/URL parsing: substring matches let lookalike hosts such as
-      // `localhost.evil.com` or `evil.com.attacker.io` bypass the primary.
       if (requestHostMatchesPrimary(host, target)) return next();
 
 
@@ -5703,8 +5709,6 @@ a:hover{background:#2ea043}
       const isServerManager = freshAdmin === 'ok';
       if (!isOwnerRole && !isServerManager) {
         const judges = await getTournamentJudges(req.params.eventId);
-        // Only the fresh Discord verdict above may act as a guild admin;
-        // strip the 7-day managedGuilds claim from the judge/creator fallback.
         const scopedUser = { ...req.user, managedGuilds: [] };
         if (!(await checkCanManageEvent(scopedUser, existing, judges))) {
           return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can edit this event.' });
@@ -6378,6 +6382,16 @@ a:hover{background:#2ea043}
   });
 
 
+  app.get('/messages', (req, res) => {
+    const messagesPath = path.join(__dirname, 'public', 'messages.html');
+    let html = fs.readFileSync(messagesPath, 'utf8');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.type('html').send(html);
+  });
+
   app.get('/roster/:eventId', (req, res) => {
     const rosterPath = path.join(__dirname, 'public', 'roster.html');
     let html = fs.readFileSync(rosterPath, 'utf8');
@@ -6405,8 +6419,6 @@ a:hover{background:#2ea043}
     const userId = String(user.userId);
     const botOwnerId = String(OWNER_ID);
 
-    // Creator, judge and owner allowances stay claim-based: they are identity
-    // facts, not guild-admin status that can drift after the token was minted.
     if (userId === botOwnerId || user.role === 'owner') return true;
 
     if (event.leader_id && userId === String(event.leader_id)) return true;
@@ -6414,11 +6426,6 @@ a:hover{background:#2ea043}
     const judgeList = (judges || []).map(String);
     if (judgeList.includes(userId)) return true;
 
-    // Guild-admin is no longer claim-based: the 7-day managedGuilds claim (and
-    // the old guilds permission-bits branch) was only a hint. Re-confirm live
-    // via verifyGuildAdminLive — the same fresh fetchMember path
-    // requireGuildAccess and the PUT event route already use — so a demotion
-    // or permission removal takes effect immediately.
     if (event.guild_id) {
       return (await verifyGuildAdminLive(user, String(event.guild_id))) === 'ok';
     }

@@ -8,7 +8,7 @@
 !insertmacro un.GetOptions
 
 !ifndef APPVER
-  !define APPVER "1.0.26"
+  !define APPVER "1.0.27"
 !endif
 
 Name "MoonStomper"
@@ -71,21 +71,17 @@ Section "Application" SecApp
   Call CloseRunningApp
 
   SetOutPath "$INSTDIR"
-  ; Bundle entire Release output (exe, dlls, and data/ assets)
   File /r "build\windows\x64\runner\Release\*.*"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\MoonStomper" "InstallDir" "$INSTDIR"
 
-  ; Start Menu shortcuts
   CreateDirectory "$SMPROGRAMS\MoonStomper"
   CreateShortcut "$SMPROGRAMS\MoonStomper\MoonStomper.lnk" "$INSTDIR\moonstomper_app.exe"
   CreateShortcut "$SMPROGRAMS\MoonStomper\Uninstall MoonStomper.lnk" "$INSTDIR\Uninstall.exe"
 
-  ; Desktop shortcut
   CreateShortcut "$DESKTOP\MoonStomper.lnk" "$INSTDIR\moonstomper_app.exe"
 
-  ; Add/Remove Programs registry entry
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MoonStomper" "DisplayName" "MoonStomper"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MoonStomper" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MoonStomper" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'

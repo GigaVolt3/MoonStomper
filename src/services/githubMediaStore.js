@@ -245,7 +245,6 @@ export async function uploadMediaAsset({
   const config = getMediaConfig();
   const size = buffer.length;
 
-  // 1. Enforce strict 8 GB Global Quota (atomically reserve capacity)
   storageQuota.reserve(size);
 
   try {

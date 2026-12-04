@@ -41,6 +41,7 @@ const NAV_CONFIG = {
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'user-notifications', icon: 'bell', label: 'Notifications & Updates' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
+    { id: 'messages',      icon: 'message-square', label: 'Messages', href: '/messages' },
     { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
     { id: 'user-activity', icon: 'activity', label: 'My Activity' },
     { id: 'user-keys',     icon: 'key', label: 'API Keys' },
@@ -58,6 +59,7 @@ const NAV_CONFIG = {
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'user-notifications', icon: 'bell', label: 'Notifications & Updates' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
+    { id: 'messages',      icon: 'message-square', label: 'Messages', href: '/messages' },
     { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
     { id: 'user-activity', icon: 'activity', label: 'My Activity' },
     { id: 'user-keys',     icon: 'key', label: 'API Keys' },
@@ -83,6 +85,7 @@ const NAV_CONFIG = {
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'user-notifications', icon: 'bell', label: 'Notifications & Updates' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
+    { id: 'messages',      icon: 'message-square', label: 'Messages', href: '/messages' },
     { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
     { id: 'user-activity', icon: 'activity', label: 'My Activity' },
     { id: 'user-keys',     icon: 'key', label: 'API Keys' },
@@ -210,7 +213,6 @@ function showModal(title, contentHtml, onConfirm, onCancel = null, confirmText =
   document.addEventListener('keydown', overlay._handleEscape);
 
 
-  // ~180ms (close animation), so a global getElementById can match the
 
   const cancelBtn = modal.querySelector('#modal-cancel-btn');
   const confirmBtn = modal.querySelector('#modal-confirm-btn');

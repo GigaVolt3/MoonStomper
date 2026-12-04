@@ -7,13 +7,6 @@ import 'wiki_block_editor_helpers.dart';
 import 'wiki_block_renderer.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Editor body: live preview, raw JSON and the block canvas with palette and
-/// reorder/edit/duplicate/remove actions.
-///
-/// PRJ-87 slice 7: widget trees moved verbatim from
-/// _WikiBlockEditorDialogState._buildActiveTabBody and _buildPaletteBtn.
-/// The raw-JSON controller remains owned and disposed by the dialog State;
-/// every mutation callback resolves to the same State methods.
 class WikiEditorActiveTabBody extends StatelessWidget {
   const WikiEditorActiveTabBody({
     super.key,

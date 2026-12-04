@@ -1,9 +1,4 @@
-// Validation, payload building and metadata parsing for the nameplate editor.
-//
-// PRJ-87 slice 1: pure functions moved verbatim from
-// edit_nameplate_dialog.dart. Messages, order and shapes are unchanged.
 
-/// Returns the validation error for the given inputs, or null when valid.
 String? validateNameplateInput({required String ign, required String uid}) {
   if (ign.isEmpty) {
     return 'In-Game Name (IGN) cannot be empty';
@@ -17,7 +12,6 @@ String? validateNameplateInput({required String ign, required String uid}) {
   return null;
 }
 
-/// Builds the POST body for the profile update endpoint.
 Map<String, dynamic> buildNameplateUpdatePayload({
   required String ign,
   required String uid,
@@ -56,14 +50,12 @@ Map<String, dynamic> buildNameplateUpdatePayload({
   };
 }
 
-/// Maps a metadata list to strings and guarantees a leading 'None' option.
 List<String> parseNameplateMetadataList(List raw) {
   final List<String> parsed = raw.map((e) => e.toString()).toList();
   if (!parsed.contains('None')) parsed.insert(0, 'None');
   return parsed;
 }
 
-/// Narrows a metadata users list to typed maps.
 List<Map<String, dynamic>> parseRegisteredUsers(List raw) {
   return raw
       .whereType<Map>()
@@ -71,7 +63,6 @@ List<Map<String, dynamic>> parseRegisteredUsers(List raw) {
       .toList();
 }
 
-/// Resolves a user id to its display name ('IGN (@username)') when known.
 String nameplateUserDisplayName(
   String userId,
   List<Map<String, dynamic>> registeredUsers,

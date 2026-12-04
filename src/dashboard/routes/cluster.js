@@ -4,7 +4,6 @@ import { deny, denyInternal } from './routeHelpers.js';
 
 
 
-// the inline block used to run, after the global /api rate limiter and
 
 
 export function registerClusterRoutes(app, ctx) {

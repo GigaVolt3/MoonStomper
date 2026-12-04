@@ -17,6 +17,7 @@
   <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&subset=latin&display=swap" rel="stylesheet" /></noscript>
   <link rel="stylesheet" href="/design-tokens.css" />
   <link rel="stylesheet" href="/login.css" />
+  <link rel="stylesheet" href="/auth-account.css" />
   <link rel="stylesheet" href="/layout.css" />
   <link rel="stylesheet" href="/components.css" />
   <link rel="stylesheet" href="/modals.css" />
@@ -111,7 +112,14 @@
       </div>
 
 
-      <a href="/auth/login" class="login-btn login-btn-discord" id="login-btn">
+      <div class="auth-tabs" role="tablist" aria-label="Sign-in method">
+        <button type="button" class="auth-tab is-active" data-auth-tab="discord" role="tab" aria-selected="true">Discord</button>
+        <button type="button" class="auth-tab" data-auth-tab="signin" role="tab" aria-selected="false">Sign in</button>
+        <button type="button" class="auth-tab" data-auth-tab="signup" role="tab" aria-selected="false">Create account</button>
+      </div>
+
+      <div id="auth-panel-discord" class="auth-panel is-active" role="tabpanel">
+        <a href="/auth/login" class="login-btn login-btn-discord" id="login-btn">
         <svg class="discord-svg" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
           <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057.101 18.08.113 18.1.132 18.117a19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03z"/>
         </svg>
@@ -123,7 +131,114 @@
         <span class="security-chip"><i data-lucide="shield-check"></i> OAuth 2.0 Secure</span>
         <span class="security-chip"><i data-lucide="lock"></i> Zero Token Exposure</span>
       </div>
+      </div>
 
+      <div class="auth-divider">
+        <span>or use a MoonStomper account</span>
+      </div>
+
+      <div id="auth-panel-signin" class="auth-panel" role="tabpanel" hidden>
+        <div id="auth-panel-signin-form">
+          <label class="auth-field">
+            <span>Username or Discord ID</span>
+            <input type="text" id="si-identifier" autocomplete="username" placeholder="wanderer or 123456789012345678" />
+          </label>
+          <label class="auth-field">
+            <span>Password</span>
+            <input type="password" id="si-password" autocomplete="current-password" placeholder="Your password" />
+          </label>
+          <button type="button" class="login-btn auth-primary-btn" id="si-submit">Sign in</button>
+          <button type="button" class="auth-link-btn" id="si-forgot">Forgot password?</button>
+        </div>
+        <div id="auth-panel-reset" hidden>
+          <p class="auth-panel-note">We'll DM a 6-digit reset code to your registered Discord account.</p>
+          <label class="auth-field">
+            <span>Discord ID or username</span>
+            <input type="text" id="rp-discord" autocomplete="off" placeholder="123456789012345678" />
+          </label>
+          <button type="button" class="login-btn auth-primary-btn" id="rp-submit">Send reset code</button>
+          <button type="button" class="auth-link-btn" id="rp-back">Back to sign in</button>
+        </div>
+      </div>
+
+      <div id="auth-panel-signup" class="auth-panel" role="tabpanel" hidden>
+        <div class="auth-discord-id-row">
+          <label class="auth-field auth-field-grow">
+            <span>Discord User ID or username</span>
+            <input type="text" id="su-discord" autocomplete="off" placeholder="123456789012345678" />
+          </label>
+          <button type="button" class="auth-help-btn" id="su-id-help" aria-label="How to find your Discord ID" aria-expanded="false">?</button>
+        </div>
+        <div class="auth-hint hidden" id="su-id-hint">
+          <strong>Copy your Discord User ID</strong>
+          <ol>
+            <li>Open Discord → User Settings → Advanced.</li>
+            <li>Turn on <em>Developer Mode</em>.</li>
+            <li>Right-click your name anywhere and choose <em>Copy User ID</em>.</li>
+          </ol>
+          <span>Your ID is a long number like 123456789012345678. Usernames also work if we can find you in the server.</span>
+        </div>
+        <label class="auth-field">
+          <span>App username</span>
+          <input type="text" id="su-username" autocomplete="username" placeholder="wanderer" />
+        </label>
+        <label class="auth-field">
+          <span>Display name <small>optional</small></span>
+          <input type="text" id="su-display" autocomplete="nickname" placeholder="Wandering Blade" />
+        </label>
+        <div class="auth-field-row">
+          <label class="auth-field">
+            <span>Password</span>
+            <input type="password" id="su-password" autocomplete="new-password" placeholder="8+ characters" />
+          </label>
+          <label class="auth-field">
+            <span>Confirm password</span>
+            <input type="password" id="su-password2" autocomplete="new-password" placeholder="Repeat password" />
+          </label>
+        </div>
+        <p class="auth-password-hint">Use at least 8 characters with a letter and a number.</p>
+        <button type="button" class="login-btn auth-primary-btn" id="su-submit">Send OTP via Discord DM</button>
+      </div>
+
+      <div id="auth-panel-otp" class="auth-panel auth-otp-panel" role="tabpanel" hidden>
+        <div class="auth-otp-header">
+          <span class="auth-otp-icon"><i data-lucide="message-circle"></i></span>
+          <div>
+            <h3 id="otp-title">Check your Discord DMs</h3>
+            <p id="otp-subtitle">We sent a 6-digit code to your Discord account.</p>
+          </div>
+        </div>
+        <div id="auth-dm-user" class="auth-dm-user hidden"></div>
+        <div id="auth-dm-error" class="auth-dm-error hidden" role="alert">
+          <strong id="auth-dm-error-title">Discord DM could not be delivered</strong>
+          <p id="auth-dm-error-msg"></p>
+          <a id="join-discord-btn" class="login-btn auth-secondary-btn hidden" href="#" target="_blank" rel="noopener">Join Discord Server to Receive OTP</a>
+          <p id="auth-dm-instructions" class="auth-dm-instructions"></p>
+        </div>
+        <div class="auth-otp-inputs" id="auth-otp-inputs" aria-label="6-digit verification code">
+          <input inputmode="numeric" autocomplete="one-time-code" maxlength="1" id="otp-0" aria-label="Digit 1" />
+          <input inputmode="numeric" maxlength="1" id="otp-1" aria-label="Digit 2" />
+          <input inputmode="numeric" maxlength="1" id="otp-2" aria-label="Digit 3" />
+          <input inputmode="numeric" maxlength="1" id="otp-3" aria-label="Digit 4" />
+          <input inputmode="numeric" maxlength="1" id="otp-4" aria-label="Digit 5" />
+          <input inputmode="numeric" maxlength="1" id="otp-5" aria-label="Digit 6" />
+        </div>
+        <div id="otp-reset-fields" class="hidden">
+          <label class="auth-field">
+            <span>New password</span>
+            <input type="password" id="otp-new-password" autocomplete="new-password" placeholder="8+ characters" />
+          </label>
+          <label class="auth-field">
+            <span>Confirm new password</span>
+            <input type="password" id="otp-new-password2" autocomplete="new-password" placeholder="Repeat password" />
+          </label>
+        </div>
+        <button type="button" class="login-btn auth-primary-btn" id="otp-submit">Verify &amp; continue</button>
+        <div class="auth-otp-footer">
+          <button type="button" class="auth-link-btn" id="otp-resend" disabled>Resend code in 60s</button>
+          <button type="button" class="auth-link-btn" id="otp-back">Use a different account</button>
+        </div>
+      </div>
 
       <div class="auth-divider">
         <span>or explore without account</span>
@@ -284,6 +399,7 @@
 <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"
         integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge"
         crossorigin="anonymous" defer></script>
+<script src="/auth-account.js" defer></script>
 <script src="/chat-widget.js" defer></script>
 <script type="module" src="/app.js"></script>
 

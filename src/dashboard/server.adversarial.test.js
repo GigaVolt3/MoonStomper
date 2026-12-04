@@ -118,12 +118,6 @@ vi.mock('../utils/uploadUtils.js', () => ({
 const JWT_SECRET = 'adversarial-test-secret-0123456789abcdef';
 let baseUrl;
 
-// Express `send` treats any absolute path with a dot-prefixed segment as a
-// dotfile and 404s it. This floor's worktrees live under `.....ai`, so a
-// legitimate res.download cannot succeed here even though the tracked file
-// exists; production paths (C:\discordbot, /opt/render/...) have no such
-// segment. Skip rather than fail on an environment the product never sees.
-// Tracked separately as a dev-path limitation, not a security issue.
 const DOTTED_CHECKOUT = process.cwd().split(/[\\/]/).some((segment) => segment.startsWith('.'));
 
 beforeAll(async () => {
@@ -1099,11 +1093,6 @@ describe('legacy download compat paths are gone', () => {
   });
 });
 
-// PRJ-71: /downloads/:filename must resolve the real path of the requested
-// file and refuse anything whose real path lands outside beta/pc or
-// beta/mobile. Use a directory junction as the portable fallback: Windows
-// creates one without the SeCreateSymbolicLinkPrivilege a file symlink needs,
-// while POSIX treats it as an ordinary symlink. fs.realpathSync() follows both.
 describe('/downloads symlink escape (PRJ-71)', () => {
   const betaPc = fileURLToPath(new URL('../../beta/pc', import.meta.url));
   const SECRET = 'outside-root-secret-do-not-serve';
@@ -1242,8 +1231,6 @@ describe('trusted client identity', () => {
 
 describe('auth limiter scope', () => {
   it('does not rate-limit the /auth/user session check', async () => {
-    // The SPA calls this on every page load; the login limiter used to 429 a
-    // valid JWT after ~30 loads and the client dropped to the login screen.
     for (let i = 0; i < 40; i++) {
       const res = await fetch(`${baseUrl}/auth/user`);
       expect(res.status, `attempt ${i + 1}`).toBe(200);

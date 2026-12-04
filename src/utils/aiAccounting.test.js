@@ -81,9 +81,6 @@ describe('per-site daily usage accounting (PRJ-61)', () => {
     );
 
     expect(result.content).toBe('eval-candidate');
-    // Two candidates go through executeRequest, which the gateway already
-    // records. The third call is the direct judge fetch this card added:
-    // without it the count would be 2.
     expect(incrementDailyModelUsage).toHaveBeenCalledTimes(3);
     expect(incrementDailyModelUsage).toHaveBeenCalledWith(getCriticModel());
   });

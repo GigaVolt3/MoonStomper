@@ -4,10 +4,6 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Wide desktop guild rail, channel list, voice status strip, and user tray.
-///
-/// PRJ-87 slice 11: trees moved verbatim from _ChatScreenState.build and
-/// _buildCategoryHeader / _buildChannelTile / _buildVoiceChannelTile.
 class ChatDesktopSidebar extends StatelessWidget {
   const ChatDesktopSidebar({
     super.key,
@@ -615,11 +611,6 @@ class ChatDesktopSidebar extends StatelessWidget {
   }
 }
 
-/// Compact phone layout: slim server rail, horizontal channel strip, voice
-/// bar and the active stage.
-///
-/// PRJ-87 slice 11: trees moved verbatim from _ChatScreenState._buildCompactChat,
-/// _compactVoiceBar and _buildCompactServerIcon.
 class ChatCompactChrome extends StatelessWidget {
   const ChatCompactChrome({
     super.key,

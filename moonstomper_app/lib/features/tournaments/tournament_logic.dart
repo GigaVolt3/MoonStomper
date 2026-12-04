@@ -1,8 +1,5 @@
 import '../../models/tournament_model.dart';
 
-// Pure formatting, filtering and standings helpers for the tournament screen.
-//
-// PRJ-87 slice 10: moved verbatim from tournament_screen.dart.
 
 String formatTournamentDate(DateTime? dt) {
   if (dt == null) return 'Date TBA';

@@ -45,7 +45,6 @@ export default [
         }
     },
     {
-        // Cloudflare Workers runtime globals for the edge worker (single-file deploy).
         files: ["cloudflare-worker/**/*.js"],
         languageOptions: {
             globals: {
@@ -58,7 +57,6 @@ export default [
         }
     },
     {
-        // CommonJS scripts keep require/module/exports semantics.
         files: ["scripts/**/*.cjs"],
         languageOptions: {
             sourceType: "commonjs",

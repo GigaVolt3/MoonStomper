@@ -142,8 +142,6 @@ const JWT_SECRET = 'cross-tenant-test-secret-0123456789';
 let baseUrl;
 let serverModule;
 
-// Real, non-dummy Discord client for the fresh-admin recheck. admin-a still
-// has Administrator; demoted-a's 7-day token claim is stale and must fail.
 const fakeClient = {
   isDummy: false,
   user: { id: 'bot-1' },
@@ -212,8 +210,6 @@ const ownerToken = () => signUser({
   managedGuilds: [], sharedGuilds: []
 });
 
-// A server_admin whose JWT still lists guild-a, but the live Discord member is
-// no longer an Administrator. Every mutating path must re-check Discord.
 const demotedAdminOfGuildA = () => signUser({
   userId: 'demoted-a', username: 'Demoted', role: 'server_admin',
   managedGuilds: ['guild-a'], sharedGuilds: []

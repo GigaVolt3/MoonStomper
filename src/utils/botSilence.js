@@ -1,20 +1,3 @@
-/**
- * Global "Bot Silent Mode" — blocks ALL outbound Discord messages while the
- * bot keeps running (commands, schedulers, DB syncs all continue).
- *
- * State sources (merged):
- *   1. `system_stats.silent_mode` in the LOCAL SQLite DB (written by the
- *      dashboard control action; refreshed for standby hosts by GitHub
- *      restores).
- *   2. Control file `src/database/.bot_control.json` — written by the
- *      dashboard, read by the bot in near-real-time (same filesystem on
- *      a host; single-process deployment reads its own writes).
- *
- * The bot process polls the control file (3s) and its own system_stats (30s)
- * and flips an in-memory flag. Discord.js send methods are monkey-patched so
- * every outbound path (channel.send, user.send, reply, edit, interaction
- * replies, webhooks) short-circuits with a silent stub while enabled.
- */
 
 import fs from 'fs';
 import path from 'path';

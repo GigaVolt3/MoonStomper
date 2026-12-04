@@ -1,10 +1,5 @@
 part of 'voice_call_service.dart';
 
-// Models for the voice call service.
-//
-// PRJ-87 slice 8: moved verbatim from voice_call_service.dart into a part so
-// the same library keeps private access and the public class names/importers
-// are unchanged.
 
 class _FwdAnnounce {
   const _FwdAnnounce({required this.origin, required this.hop});

@@ -1018,7 +1018,6 @@ export function initializeMemorySchemas() {
 
   const result = applySchemaMigrations(rawDb);
 
-  // Legacy model scores were stored 0..2; normalise to percentages once.
   try {
     const tableExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='model_performance'").get();
     if (tableExists) {

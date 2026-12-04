@@ -188,7 +188,6 @@ export function createAuthMiddleware(deps) {
 
 
   function verifyToken(token) {
-    // The HS256 pin and the owner-claim binding live in verifyAuthToken().
     return verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID || undefined });
   }
 
@@ -275,7 +274,6 @@ export function createAuthMiddleware(deps) {
       const decoded = verifyToken(token);
       req.user = decoded;
 
-      // Owner: global superadmin, claim bound to BOT_OWNER_ID in verifyToken().
 
 
       if (decoded.role === 'owner') return next();

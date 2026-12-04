@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="notranslate" translate="no">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <title>Messages · MoonStomper</title>
+  <meta name="description" content="MoonStomper direct messages and group chats." />
+  <script src="/js/boot.js"></script>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%23FBBF24%22><path d=%22M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z%22/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&subset=latin&display=swap" rel="stylesheet" media="print" data-media-onload="all" />
+  <link rel="stylesheet" href="/design-tokens.css" />
+  <link rel="stylesheet" href="/messages.css" />
+</head>
+<body class="messages-page">
+<a href="#message-list" class="skip-to-content">Skip to messages</a>
+
+<div id="messages-loading" class="msg-boot" role="status" aria-live="polite">
+  <div class="msg-boot-card">
+    <span class="msg-spinner" aria-hidden="true"></span>
+    <h1>Opening your messages</h1>
+    <p>Checking your MoonStomper account...</p>
+  </div>
+</div>
+
+<div id="messages-gate" class="msg-boot hidden">
+  <div class="msg-boot-card">
+    <h1>Sign in required</h1>
+    <p>Messages are available to MoonStomper app accounts. Sign in or create an account to continue.</p>
+    <a class="msg-btn msg-btn-primary" href="/?auth_required=1">Go to sign in</a>
+  </div>
+</div>
+
+<div id="messages-shell" class="msg-shell hidden">
+  <aside class="msg-sidebar" aria-label="Conversations">
+    <header class="msg-sidebar-head">
+      <div>
+        <p class="msg-eyebrow">MoonStomper</p>
+        <h1>Messages</h1>
+      </div>
+      <div class="msg-head-actions">
+        <button type="button" class="msg-icon-btn" id="msg-new-dm" title="New direct message" aria-label="New direct message">
+          <i data-lucide="user-plus"></i>
+        </button>
+        <button type="button" class="msg-icon-btn" id="msg-new-group" title="New group chat" aria-label="New group chat">
+          <i data-lucide="users"></i>
+        </button>
+      </div>
+    </header>
+
+    <div class="msg-search-row">
+      <i data-lucide="search" aria-hidden="true"></i>
+      <input type="search" id="conv-search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off" />
+    </div>
+
+    <div class="msg-tabs" role="tablist" aria-label="Conversation filters">
+      <button type="button" class="msg-tab is-active" data-filter="all" role="tab" aria-selected="true">All</button>
+      <button type="button" class="msg-tab" data-filter="dm" role="tab" aria-selected="false">Direct</button>
+      <button type="button" class="msg-tab" data-filter="group" role="tab" aria-selected="false">Groups</button>
+    </div>
+
+    <div id="conversation-list" class="conv-list" role="list"></div>
+
+    <footer class="msg-sidebar-foot">
+      <div class="msg-me">
+        <span class="msg-avatar small" id="msg-me-avatar"></span>
+        <div class="msg-me-text">
+          <strong id="msg-me-name">Loading...</strong>
+          <span id="msg-conn-status" class="msg-conn">Connecting...</span>
+        </div>
+      </div>
+      <div class="msg-head-actions">
+        <button type="button" class="msg-icon-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">
+          <i id="theme-icon" data-lucide="moon"></i>
+        </button>
+        <a href="/" class="msg-icon-btn" title="Back to dashboard" aria-label="Back to dashboard">
+          <i data-lucide="layout-dashboard"></i>
+        </a>
+        <button type="button" class="msg-icon-btn" id="msg-logout" title="Sign out" aria-label="Sign out">
+          <i data-lucide="log-out"></i>
+        </button>
+      </div>
+    </footer>
+  </aside>
+
+  <main class="msg-main" aria-label="Chat">
+    <section id="msg-empty" class="msg-empty">
+      <div class="msg-empty-art" aria-hidden="true">
+        <i data-lucide="message-square"></i>
+      </div>
+      <h2>Your conversations live here</h2>
+      <p>Open a chat, start a direct message, or gather your party in a group.</p>
+      <button type="button" class="msg-btn msg-btn-primary" id="msg-empty-new">Start a conversation</button>
+    </section>
+
+    <section id="msg-active" class="msg-active hidden" aria-label="Active conversation">
+      <header class="msg-chat-head">
+        <button type="button" class="msg-icon-btn msg-back" id="msg-back" title="Back to conversations" aria-label="Back to conversations">
+          <i data-lucide="arrow-left"></i>
+        </button>
+        <span class="msg-avatar" id="chat-avatar"></span>
+        <div class="msg-chat-title">
+          <h2 id="chat-title">Conversation</h2>
+          <p id="chat-presence">Offline</p>
+        </div>
+        <div class="msg-head-actions">
+          <button type="button" class="msg-icon-btn" id="chat-search-btn" title="Search this chat" aria-label="Search this chat">
+            <i data-lucide="search"></i>
+          </button>
+          <button type="button" class="msg-icon-btn" id="chat-pins-btn" title="Pinned messages" aria-label="Pinned messages">
+            <i data-lucide="pin"></i>
+          </button>
+          <button type="button" class="msg-icon-btn" id="chat-details-btn" title="Conversation details" aria-label="Conversation details">
+            <i data-lucide="panel-right"></i>
+          </button>
+        </div>
+      </header>
+
+      <div id="message-search-panel" class="msg-search-panel hidden">
+        <div class="msg-search-row">
+          <i data-lucide="search" aria-hidden="true"></i>
+          <input type="search" id="message-search-input" placeholder="Search messages" aria-label="Search messages" autocomplete="off" />
+          <button type="button" class="msg-icon-btn" id="message-search-close" aria-label="Close search">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <div id="message-search-results" class="msg-search-results"></div>
+      </div>
+
+      <div id="message-list" class="msg-list" role="log" aria-live="polite" aria-relevant="additions">
+        <div class="msg-list-status" id="msg-load-older">
+          <button type="button" class="msg-btn msg-btn-ghost" id="load-older">Load older messages</button>
+        </div>
+      </div>
+
+      <div id="msg-typing" class="msg-typing hidden" aria-live="polite"></div>
+
+      <button type="button" class="msg-scroll-bottom hidden" id="msg-scroll-bottom" title="Jump to latest" aria-label="Jump to latest">
+        <i data-lucide="arrow-down"></i>
+        <span id="msg-scroll-badge" class="hidden"></span>
+      </button>
+
+      <div class="msg-composer-wrap">
+        <div id="composer-reply" class="composer-context hidden">
+          <span class="composer-context-icon"><i data-lucide="reply"></i></span>
+          <div>
+            <strong>Replying to <span id="composer-reply-name"></span></strong>
+            <p id="composer-reply-text"></p>
+          </div>
+          <button type="button" class="msg-icon-btn" id="composer-reply-close" aria-label="Cancel reply">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+
+        <div id="composer-edit" class="composer-context hidden">
+          <span class="composer-context-icon"><i data-lucide="pencil"></i></span>
+          <div>
+            <strong>Editing message</strong>
+            <p id="composer-edit-text"></p>
+          </div>
+          <button type="button" class="msg-icon-btn" id="composer-edit-close" aria-label="Cancel edit">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+
+        <div id="composer-attachments" class="composer-attachments"></div>
+        <div id="composer-progress" class="composer-progress hidden">
+          <span id="composer-progress-label">Uploading...</span>
+          <div class="composer-progress-track"><span id="composer-progress-bar"></span></div>
+        </div>
+
+        <div class="msg-composer">
+          <button type="button" class="msg-icon-btn composer-action" id="composer-attach" title="Attach a file" aria-label="Attach a file">
+            <i data-lucide="paperclip"></i>
+          </button>
+          <input type="file" id="composer-file" hidden multiple />
+          <textarea id="composer-input" rows="1" maxlength="4000" placeholder="Write a message..." aria-label="Message"></textarea>
+          <button type="button" class="msg-icon-btn composer-action" id="composer-emoji" title="Add emoji" aria-label="Add emoji">
+            <i data-lucide="smile"></i>
+          </button>
+          <button type="button" class="msg-icon-btn composer-action" id="composer-voice" title="Record a voice note" aria-label="Record a voice note">
+            <i data-lucide="mic"></i>
+          </button>
+          <button type="button" class="msg-btn msg-btn-primary composer-send" id="composer-send" title="Send message" aria-label="Send message">
+            <i data-lucide="send"></i>
+          </button>
+        </div>
+        <p class="composer-hint" id="composer-hint">Enter sends · Shift + Enter adds a line</p>
+        <div id="voice-status" class="voice-status hidden" aria-live="polite"></div>
+        <div id="emoji-panel" class="emoji-panel hidden" aria-label="Emoji picker"></div>
+      </div>
+    </section>
+  </main>
+
+  <aside id="details-pane" class="msg-details" aria-label="Conversation details">
+    <header class="msg-details-head">
+      <h2>Details</h2>
+      <button type="button" class="msg-icon-btn" id="details-close" aria-label="Close details">
+        <i data-lucide="x"></i>
+      </button>
+    </header>
+    <div id="details-body" class="msg-details-body"></div>
+  </aside>
+  <div id="details-backdrop" class="msg-backdrop hidden"></div>
+</div>
+
+<div id="toast-container" class="msg-toasts" role="status" aria-live="polite"></div>
+<div id="modal-root"></div>
+
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"
+        integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge"
+        crossorigin="anonymous" defer></script>
+<script type="module" src="/messages.js"></script>
+</body>
+</html>

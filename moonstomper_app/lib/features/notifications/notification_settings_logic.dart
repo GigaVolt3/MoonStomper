@@ -1,10 +1,4 @@
-// Notification settings parsing and payload building.
-//
-// PRJ-87 slice 3: pure functions and the category metadata moved verbatim
-// from notifications_screen.dart. Coercion order, fallbacks and payload
-// shapes are unchanged.
 
-/// Category keys and their default enabled state.
 const Map<String, bool> defaultNotificationCategories = <String, bool>{
   'events': true,
   'tournaments': true,
@@ -18,7 +12,6 @@ const Map<String, bool> defaultNotificationCategories = <String, bool>{
   'app_updates': true,
 };
 
-/// Display metadata for each notification category.
 const Map<String, Map<String, String>> notificationCategoryMeta =
     <String, Map<String, String>>{
   'events': {
@@ -69,7 +62,6 @@ const Map<String, Map<String, String>> notificationCategoryMeta =
   },
 };
 
-/// Parsed notification settings values.
 class NotificationSettingsValues {
   const NotificationSettingsValues({
     required this.masterEnabled,
@@ -90,7 +82,6 @@ class NotificationSettingsValues {
   final Map<String, bool> categories;
 }
 
-/// Coerces the notification-settings API payload into values.
 NotificationSettingsValues parseNotificationSettings(
     Map<String, dynamic> res) {
   final Map<String, dynamic> s =
@@ -136,7 +127,6 @@ NotificationSettingsValues parseNotificationSettings(
   );
 }
 
-/// Builds the POST body for the notification settings endpoint.
 Map<String, dynamic> buildNotificationSettingsPayload({
   required bool masterEnabled,
   required bool inAppEnabled,
@@ -162,7 +152,6 @@ Map<String, dynamic> buildNotificationSettingsPayload({
   };
 }
 
-/// Parsed per-server notification preferences.
 class ServerNotificationPreferences {
   const ServerNotificationPreferences({
     required this.muted,
@@ -177,7 +166,6 @@ class ServerNotificationPreferences {
   final bool mentions;
 }
 
-/// Coerces the server preferences payload into values.
 ServerNotificationPreferences parseServerPreferences(Map<String, dynamic> p) {
   return ServerNotificationPreferences(
     muted: p['isMuted'] == true,
@@ -187,7 +175,6 @@ ServerNotificationPreferences parseServerPreferences(Map<String, dynamic> p) {
   );
 }
 
-/// Builds the PUT body for the per-server notification preferences endpoint.
 Map<String, dynamic> buildServerPreferencesPayload({
   required bool muted,
   required bool events,

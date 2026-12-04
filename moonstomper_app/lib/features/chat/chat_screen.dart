@@ -978,11 +978,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _onVoiceStateChanged();
   }
 
-  /// Switch the audio route (speaker / earpiece / Bluetooth / wired headset).
-  ///
-  /// The switch can legitimately fail: a saved route may vanish when a headset
-  /// is unplugged, and some platforms do not allow routing at all. Say so
-  /// instead of silently leaving the old route in place.
   Future<void> _selectVoiceOutput(String deviceId) async {
     final bool ok =
         await VoiceCallService.instance.switchAudioOutput(deviceId);

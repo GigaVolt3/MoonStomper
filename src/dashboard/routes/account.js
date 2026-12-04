@@ -1,0 +1,405 @@
+import { signAuthToken, verifyAuthToken } from '../authTokens.js';
+import { getClientIp } from '../../utils/clientIp.js';
+import { tokenFromRequest } from '../middleware/appAuth.js';
+import { resolveDiscordUser, sendOtpDM, getInviteUrl } from '../../services/discordOtp.js';
+import {
+  OTP_TTL_MS,
+  RESEND_COOLDOWN_MS,
+  authenticateAppUser,
+  createAppUser,
+  createOtpRecord,
+  getAppUser,
+  getAppUserByUsername,
+  hashPassword,
+  invalidateOtp,
+  isDiscordSnowflake,
+  normalizeUsername,
+  publicUser,
+  sessionPayload,
+  updateAppUserPassword,
+  updateAppUserProfile,
+  usernameTaken,
+  validateDisplayName,
+  validatePassword,
+  validateUsername,
+  verifyOtpRecord
+} from '../../services/appAccounts.js';
+
+const SESSION_TTL = '30d';
+const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+
+function cookieOptions(req) {
+  return {
+    httpOnly: true,
+    secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+    sameSite: 'lax',
+    maxAge: SESSION_MAX_AGE,
+    path: '/'
+  };
+}
+
+function dmFailurePayload(result) {
+  return {
+    error: result.error || 'Discord could not deliver your code.',
+    code: result.code || 'DM_FAILED',
+    inviteUrl: result.inviteUrl || getInviteUrl(),
+    instructions: result.code === 'DM_CLOSED'
+      ? 'Join the MoonStomper Discord server. Then open Discord → User Settings → Privacy & Safety → enable "Direct Messages from server members", and request a new code.'
+      : undefined
+  };
+}
+
+function maskDiscordUser(user) {
+  if (!user) return null;
+  return {
+    discordUserId: user.id,
+    username: user.username,
+    globalName: user.globalName || null,
+    avatar: user.avatar || null
+  };
+}
+
+export function registerAccountRoutes(app, deps = {}) {
+  const {
+    JWT_SECRET,
+    OWNER_ID,
+    getClientInstance = () => null,
+    resolveUser = resolveDiscordUser,
+    sendOtp = sendOtpDM,
+    getIp = getClientIp
+  } = deps;
+
+  function issueSession(req, res, user) {
+    const token = signAuthToken(sessionPayload(user), { expiresIn: SESSION_TTL, secret: JWT_SECRET });
+    res.cookie('jwt_token', token, cookieOptions(req));
+    return token;
+  }
+
+  const loginAttempts = new Map();
+  function loginRateLimited(ip) {
+    const now = Date.now();
+    const key = String(ip || 'unknown');
+    const entry = loginAttempts.get(key);
+    if (!entry || now - entry.start > LOGIN_WINDOW_MS) {
+      loginAttempts.set(key, { count: 0, start: now });
+      if (loginAttempts.size > 10000) loginAttempts.clear();
+      return false;
+    }
+    return entry.count >= LOGIN_MAX_ATTEMPTS;
+  }
+  function noteLoginFailure(ip) {
+    const key = String(ip || 'unknown');
+    const entry = loginAttempts.get(key) || { count: 0, start: Date.now() };
+    entry.count += 1;
+    loginAttempts.set(key, entry);
+  }
+
+  const cleanup = setInterval(() => {
+    const cutoff = Date.now() - LOGIN_WINDOW_MS;
+    for (const [key, entry] of loginAttempts) {
+      if (entry.start < cutoff) loginAttempts.delete(key);
+    }
+  }, 5 * 60 * 1000);
+  cleanup.unref?.();
+
+  app.post('/api/account/signup/request', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const identifier = String(body.discordId || body.identifier || '').trim();
+      if (!identifier) return res.status(400).json({ error: 'Enter your Discord User ID or username.', field: 'discordId' });
+
+      const usernameCheck = validateUsername(body.username);
+      if (!usernameCheck.ok) return res.status(400).json({ error: usernameCheck.error, field: 'username' });
+      const passwordCheck = validatePassword(body.password);
+      if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error, field: 'password' });
+      const nameCheck = validateDisplayName(body.displayName, usernameCheck.username);
+      if (!nameCheck.ok) return res.status(400).json({ error: nameCheck.error, field: 'displayName' });
+
+      if (await usernameTaken(usernameCheck.username)) {
+        return res.status(409).json({ error: 'That username is already taken.', code: 'USERNAME_TAKEN', field: 'username' });
+      }
+      if (isDiscordSnowflake(identifier) && await getAppUser(identifier)) {
+        return res.status(409).json({ error: 'An account already exists for this Discord user. Try logging in.', code: 'ALREADY_REGISTERED' });
+      }
+
+      const resolved = await resolveUser(identifier, { client: getClientInstance() });
+      if (!resolved.ok) {
+        const status = resolved.code === 'BOT_OFFLINE' ? 503 : (resolved.code === 'UNKNOWN_USER' ? 404 : 400);
+        return res.status(status).json({
+          error: resolved.error,
+          code: resolved.code,
+          inviteUrl: resolved.code === 'DM_CLOSED' ? getInviteUrl() : undefined
+        });
+      }
+
+      const discordUser = resolved.user;
+      if (await getAppUser(discordUser.id)) {
+        return res.status(409).json({ error: 'An account already exists for this Discord user. Try logging in.', code: 'ALREADY_REGISTERED' });
+      }
+
+      const passwordHash = await hashPassword(passwordCheck.password);
+      const otpRecord = await createOtpRecord({
+        discordUserId: discordUser.id,
+        purpose: 'signup',
+        ip: getIp(req),
+        payload: {
+          username: usernameCheck.username,
+          displayName: nameCheck.displayName,
+          passwordHash,
+          avatar: discordUser.avatar,
+          discordUsername: discordUser.username
+        }
+      });
+      if (!otpRecord.ok) {
+        return res.status(429).json({
+          error: 'Too many code requests. Try again in a few minutes.',
+          code: 'RATE_LIMITED',
+          retryAfterSeconds: Math.ceil((otpRecord.retryAfterMs || 0) / 1000)
+        });
+      }
+
+      const delivery = await sendOtp({
+        discordUserId: discordUser.id,
+        code: otpRecord.otp,
+        purpose: 'signup',
+        client: getClientInstance()
+      });
+      if (!delivery.ok) {
+        await invalidateOtp(otpRecord.id);
+        const status = delivery.code === 'BOT_OFFLINE' ? 503 : 502;
+        return res.status(status).json(dmFailurePayload(delivery));
+      }
+
+      return res.json({
+        ok: true,
+        discordUser: maskDiscordUser(discordUser),
+        expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
+        resendAfterSeconds: Math.round(RESEND_COOLDOWN_MS / 1000)
+      });
+    } catch (e) {
+      console.error('[Account] signup request failed:', e);
+      return res.status(500).json({ error: 'Could not start sign-up. Please try again.' });
+    }
+  });
+
+  app.post('/api/account/signup/verify', async (req, res) => {
+    try {
+      const { discordUserId, otp } = req.body || {};
+      if (!isDiscordSnowflake(discordUserId)) {
+        return res.status(400).json({ error: 'Discord user ID is required.', code: 'INVALID_IDENTIFIER' });
+      }
+      if (!/^\d{6}$/.test(String(otp || ''))) {
+        return res.status(400).json({ error: 'Enter the 6-digit code from Discord.', field: 'otp' });
+      }
+
+      const verified = await verifyOtpRecord({ discordUserId, purpose: 'signup', otp: String(otp) });
+      if (!verified.ok) {
+        const status = verified.code === 'OTP_EXPIRED' ? 410
+          : verified.code === 'OTP_LOCKED' ? 429
+            : verified.code === 'OTP_MISSING' || verified.code === 'OTP_USED' ? 410 : 400;
+        return res.status(status).json({ error: verified.error, code: verified.code, attemptsLeft: verified.attemptsLeft });
+      }
+
+      const pending = verified.payload || {};
+      if (!pending.username || !pending.passwordHash) {
+        return res.status(400).json({ error: 'Your sign-up data expired. Please start again.', code: 'SIGNUP_EXPIRED' });
+      }
+
+      const created = await createAppUser({
+        discordUserId,
+        username: pending.username,
+        displayName: pending.displayName || pending.username,
+        passwordHash: pending.passwordHash,
+        avatar: pending.avatar,
+        discordUsername: pending.discordUsername
+      });
+      if (!created.ok) {
+        return res.status(created.code === 'USERNAME_TAKEN' ? 409 : 409).json({ error: created.error, code: created.code });
+      }
+
+      issueSession(req, res, created.user);
+      return res.json({ ok: true, user: publicUser(created.user) });
+    } catch (e) {
+      console.error('[Account] signup verify failed:', e);
+      return res.status(500).json({ error: 'Could not finish sign-up. Please try again.' });
+    }
+  });
+
+  app.post('/api/account/login', async (req, res) => {
+    try {
+      const { identifier, password } = req.body || {};
+      if (!identifier || !password) {
+        return res.status(400).json({ error: 'Enter your username or Discord ID and password.' });
+      }
+      const ip = getIp(req);
+      if (loginRateLimited(ip)) {
+        return res.status(429).json({ error: 'Too many login attempts. Please wait a few minutes.', code: 'RATE_LIMITED' });
+      }
+
+      const user = await authenticateAppUser(identifier, password);
+      if (!user) {
+        noteLoginFailure(ip);
+        return res.status(401).json({ error: 'Invalid username/Discord ID or password.', code: 'INVALID_CREDENTIALS' });
+      }
+
+      loginAttempts.delete(String(ip || 'unknown'));
+      issueSession(req, res, user);
+      return res.json({ ok: true, user: publicUser(user) });
+    } catch (e) {
+      console.error('[Account] login failed:', e);
+      return res.status(500).json({ error: 'Could not sign in. Please try again.' });
+    }
+  });
+
+  app.post('/api/account/reset/request', async (req, res) => {
+    try {
+      const identifier = String(req.body?.discordId || req.body?.identifier || '').trim();
+      if (!identifier) return res.status(400).json({ error: 'Enter your Discord User ID or username.', field: 'discordId' });
+
+      let user = null;
+      if (isDiscordSnowflake(identifier)) user = await getAppUser(identifier);
+      else user = await getAppUserByUsername(normalizeUsername(identifier));
+
+      if (!user) {
+        return res.status(404).json({
+          error: 'No MoonStomper account is registered for that Discord user.',
+          code: 'NO_ACCOUNT'
+        });
+      }
+
+      const otpRecord = await createOtpRecord({
+        discordUserId: user.discord_user_id,
+        purpose: 'password_reset',
+        ip: getIp(req)
+      });
+      if (!otpRecord.ok) {
+        return res.status(429).json({
+          error: 'Too many code requests. Try again in a few minutes.',
+          code: 'RATE_LIMITED',
+          retryAfterSeconds: Math.ceil((otpRecord.retryAfterMs || 0) / 1000)
+        });
+      }
+
+      const delivery = await sendOtp({
+        discordUserId: user.discord_user_id,
+        code: otpRecord.otp,
+        purpose: 'password_reset',
+        client: getClientInstance()
+      });
+      if (!delivery.ok) {
+        await invalidateOtp(otpRecord.id);
+        const status = delivery.code === 'BOT_OFFLINE' ? 503 : 502;
+        return res.status(status).json(dmFailurePayload(delivery));
+      }
+
+      return res.json({
+        ok: true,
+        discordUser: {
+          discordUserId: user.discord_user_id,
+          username: user.discord_username,
+          globalName: user.display_name,
+          avatar: user.avatar
+        },
+        expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
+        resendAfterSeconds: Math.round(RESEND_COOLDOWN_MS / 1000)
+      });
+    } catch (e) {
+      console.error('[Account] reset request failed:', e);
+      return res.status(500).json({ error: 'Could not send a reset code. Please try again.' });
+    }
+  });
+
+  app.post('/api/account/reset/verify', async (req, res) => {
+    try {
+      const { discordUserId, otp, password } = req.body || {};
+      if (!isDiscordSnowflake(discordUserId)) {
+        return res.status(400).json({ error: 'Discord user ID is required.', code: 'INVALID_IDENTIFIER' });
+      }
+      if (!/^\d{6}$/.test(String(otp || ''))) {
+        return res.status(400).json({ error: 'Enter the 6-digit code from Discord.', field: 'otp' });
+      }
+      const passwordCheck = validatePassword(password);
+      if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error, field: 'password' });
+
+      const verified = await verifyOtpRecord({ discordUserId, purpose: 'password_reset', otp: String(otp) });
+      if (!verified.ok) {
+        const status = verified.code === 'OTP_EXPIRED' ? 410
+          : verified.code === 'OTP_LOCKED' ? 429
+            : verified.code === 'OTP_MISSING' || verified.code === 'OTP_USED' ? 410 : 400;
+        return res.status(status).json({ error: verified.error, code: verified.code, attemptsLeft: verified.attemptsLeft });
+      }
+
+      const user = await getAppUser(discordUserId);
+      if (!user) return res.status(404).json({ error: 'Account not found.', code: 'NO_ACCOUNT' });
+
+      const passwordHash = await hashPassword(passwordCheck.password);
+      const updated = await updateAppUserPassword(discordUserId, passwordHash);
+      if (!updated) return res.status(500).json({ error: 'Could not update the password. Please try again.' });
+
+      const fresh = await getAppUser(discordUserId);
+      issueSession(req, res, fresh);
+      return res.json({ ok: true, user: publicUser(fresh) });
+    } catch (e) {
+      console.error('[Account] reset verify failed:', e);
+      return res.status(500).json({ error: 'Could not reset your password. Please try again.' });
+    }
+  });
+
+  app.get('/api/account/me', async (req, res) => {
+    const token = tokenFromRequest(req);
+    if (!token) return res.status(401).json({ authenticated: false, code: 'NO_SESSION' });
+    try {
+      const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      if (!claims.appAccount) return res.status(403).json({ authenticated: false, code: 'NO_APP_ACCOUNT' });
+      const user = await getAppUser(claims.userId);
+      if (!user) return res.status(401).json({ authenticated: false, code: 'NO_APP_ACCOUNT' });
+      return res.json({ authenticated: true, user: publicUser(user) });
+    } catch {
+      return res.status(401).json({ authenticated: false, code: 'INVALID_SESSION' });
+    }
+  });
+
+  app.patch('/api/account/profile', async (req, res) => {
+    try {
+      const token = tokenFromRequest(req);
+      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      if (!claims.appAccount) return res.status(403).json({ error: 'No app account.', code: 'NO_APP_ACCOUNT' });
+
+      const body = req.body || {};
+      let displayName;
+      if (body.displayName !== undefined) {
+        const check = validateDisplayName(body.displayName);
+        if (!check.ok) return res.status(400).json({ error: check.error, field: 'displayName' });
+        displayName = check.displayName;
+      }
+      const bio = body.bio !== undefined ? String(body.bio).slice(0, 280) : undefined;
+      const theme = body.theme === 'light' || body.theme === 'dark' ? body.theme : undefined;
+      let avatar;
+      if (body.avatar !== undefined) {
+        const value = String(body.avatar || '').trim();
+        if (value && !/^https?:\/\//i.test(value)) {
+          return res.status(400).json({ error: 'Avatar must be an http(s) URL.', field: 'avatar' });
+        }
+        avatar = value.slice(0, 500);
+      }
+
+      const updated = await updateAppUserProfile(claims.userId, { displayName, bio, avatar, theme });
+      if (!updated) return res.status(404).json({ error: 'Account not found.' });
+      return res.json({ ok: true, user: publicUser(updated) });
+    } catch (e) {
+      if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
+        return res.status(401).json({ error: 'Invalid or expired session.' });
+      }
+      console.error('[Account] profile update failed:', e);
+      return res.status(500).json({ error: 'Could not update your profile.' });
+    }
+  });
+
+  app.post('/api/account/logout', (req, res) => {
+    res.clearCookie('jwt_token', { path: '/' });
+    res.json({ ok: true });
+  });
+}

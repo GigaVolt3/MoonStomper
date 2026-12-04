@@ -14,14 +14,6 @@ import 'wiki_discovery.dart';
 import 'wiki_history_dialog.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Right side of the wiki: article content, management actions, related pages
-/// and discussions.
-///
-/// PRJ-87 slice 5: widget tree moved verbatim from
-/// _WikiScreenState._buildArticleDetail. Data, controllers and callbacks are
-/// passed in; every API call stays in the owning State. Auth gates
-/// (admin/author manage buttons, comment deletion) are evaluated here with
-/// the same AuthController expressions as before.
 class WikiArticleDetail extends StatelessWidget {
   const WikiArticleDetail({
     super.key,

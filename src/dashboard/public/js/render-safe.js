@@ -7,13 +7,6 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-/**
- * Render untrusted release-note Markdown as safe HTML.
- *
- * Escapes the whole string first, then applies a deliberately small subset
- * of Markdown (headings, bold, italic, inline code, unordered lists). No
- * links, raw HTML, or attribute interpolation is supported.
- */
 export function releaseNotesHtml(value) {
   const lines = escapeHtml(value).split(/\r?\n/);
   let html = '';

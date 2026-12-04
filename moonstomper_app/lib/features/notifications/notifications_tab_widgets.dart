@@ -11,11 +11,6 @@ import '../../widgets/empty_state.dart';
 import 'notification_settings_logic.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Inbox tab: notification list with refresh, tap-to-open and mark-read.
-///
-/// PRJ-87 slice 3: widget tree moved verbatim from
-/// _NotificationsScreenState._buildInboxTab. Data and callbacks are passed
-/// in so the owning State keeps all setState calls.
 class NotificationsInboxTab extends StatelessWidget {
   const NotificationsInboxTab({
     super.key,
@@ -165,12 +160,6 @@ class NotificationsInboxTab extends StatelessWidget {
   }
 }
 
-/// Settings tab: master switches, per-server overrides, categories and quiet
-/// hours.
-///
-/// PRJ-87 slice 3: widget tree moved verbatim from
-/// _NotificationsScreenState._buildSettingsTab. Every value and callback is
-/// passed in so the owning State keeps its setState calls.
 class NotificationsSettingsTab extends StatelessWidget {
   const NotificationsSettingsTab({
     super.key,
@@ -481,12 +470,6 @@ class NotificationsSettingsTab extends StatelessWidget {
   }
 }
 
-/// Advanced tab: unread count, per-channel levels and mutes, diagnostics and
-/// reset.
-///
-/// PRJ-87 slice 3: widget tree moved verbatim from
-/// _NotificationsScreenState._buildAdvancedTab. Data and callbacks are
-/// passed in so the owning State keeps all API and setState logic.
 class NotificationsAdvancedTab extends StatelessWidget {
   const NotificationsAdvancedTab({
     super.key,

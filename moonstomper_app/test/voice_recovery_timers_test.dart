@@ -164,7 +164,6 @@ void main() {
     final int revAfterDispose = svc.revision.value;
     final int postsAfterDispose = api.postPaths.length;
 
-    // Wait past the re-check window, then deliver a late ICE event.
     await Future<void>.delayed(const Duration(milliseconds: 100));
     pc.onIceConnectionState
         ?.call(RTCIceConnectionState.RTCIceConnectionStateFailed);
@@ -231,12 +230,10 @@ void main() {
         ?.call(RTCIceConnectionState.RTCIceConnectionStateDisconnected);
     expect(svc.activeRecoveryTimerCount, 1);
 
-    // Wait for 30ms disconnect timer -> triggers restart #1 + 40ms re-check.
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(pc.restartIceCalls, 1);
     expect(svc.activeRecoveryTimerCount, 1);
 
-    // Wait for 40ms re-check -> triggers restart #2.
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(pc.restartIceCalls, 2);
 

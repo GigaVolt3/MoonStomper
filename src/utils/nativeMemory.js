@@ -1,17 +1,3 @@
-/**
- * nativeMemory.js — global tuning for native libraries whose memory is
- * invisible to `heapUsed` and `external`, and therefore to most of our
- * telemetry. RSS is the only ground truth, so every native subsystem gets
- * an explicit, documented budget at the point it is first loaded.
- *
- * Two rules:
- *   1. Prevent allocation (cache off, concurrency 1) instead of reclaiming it.
- *   2. Byte-based, not count-based — never assume "N items" is N MB.
- *
- * See docs/MEMORY_RESEARCH.md for the measurements and citations behind each
- * constant here. Everything is env-overridable so it can be tuned per host
- * without a code change.
- */
 
 const envInt = (name, dflt) => {
   const v = parseInt(process.env[name] ?? '', 10);

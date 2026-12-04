@@ -5,8 +5,6 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-// The strength gate lives at module top level, so it can only be exercised in
-// a child process (same shape as server.jwtSecret.test.js).
 describe('DEV_MODE production guard', () => {
   it('refuses to boot when DEV_MODE=true with NODE_ENV=production', () => {
     const result = spawnSync(

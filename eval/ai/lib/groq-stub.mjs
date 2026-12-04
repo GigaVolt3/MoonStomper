@@ -1,14 +1,3 @@
-/**
- * Offline provider stub.
- *
- * Replaces globalThis.fetch for the duration of an eval run so the real
- * application code (modelRouter, criticPasses, messageClassifier) executes
- * unchanged, but no request can ever leave the machine. Every intercepted
- * call is recorded so a test can assert what was asked for, not just what
- * came back.
- *
- * There is no opt-out on purpose: this harness has no network mode.
- */
 
 const state = {
   installed: false,
@@ -31,9 +20,6 @@ function jsonResponse(content, status = 200) {
   });
 }
 
-/**
- * @param {(call: {index: number, url: string, body: any}) => ({content?: string, status?: number, body?: string, empty?: boolean} | string)} [responder]
- */
 export function installGroqStub(responder) {
   if (responder) state.responder = responder;
   if (state.installed) return;
@@ -81,7 +67,6 @@ export function uninstallGroqStub() {
   state.originalFetch = null;
 }
 
-/** Models that were requested, in call order — used to assert routing. */
 export function requestedModels() {
   return state.calls.map((c) => c.body?.model).filter(Boolean);
 }

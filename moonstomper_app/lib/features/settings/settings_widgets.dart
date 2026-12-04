@@ -10,12 +10,6 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../core/theme/app_typography.dart';
 
-/// General tab: appearance and client info.
-///
-/// PRJ-87 slice 2: widget tree moved verbatim from
-/// _SettingsScreenState._buildGeneralTab. The start-minimized toggle routes
-/// through [onStartMinimizedChanged] so the owning State keeps its setState
-/// and persistence.
 class SettingsGeneralTab extends StatelessWidget {
   const SettingsGeneralTab({
     super.key,
@@ -97,11 +91,6 @@ class SettingsGeneralTab extends StatelessWidget {
   }
 }
 
-/// Notifications tab: quick toggles plus a link to the notification center.
-///
-/// PRJ-87 slice 2: widget tree moved verbatim from
-/// _SettingsScreenState._buildNotificationsSummaryTab. Toggle values and the
-/// save callback are passed in; the callback receives the setting key.
 class SettingsNotificationsTab extends StatelessWidget {
   const SettingsNotificationsTab({
     super.key,
@@ -215,11 +204,6 @@ class SettingsNotificationsTab extends StatelessWidget {
   }
 }
 
-/// Data & bandwidth tab: cache footprint, manual sync and selective purge.
-///
-/// PRJ-87 slice 2: widget tree moved verbatim from
-/// _SettingsScreenState._buildDataBandwidthTab. Cache stats and actions are
-/// passed in.
 class SettingsDataBandwidthTab extends StatelessWidget {
   const SettingsDataBandwidthTab({
     super.key,
@@ -336,10 +320,6 @@ class SettingsDataBandwidthTab extends StatelessWidget {
   }
 }
 
-/// Storage tab: static GitHub media storage facts (owner-only tab).
-///
-/// PRJ-87 slice 2: widget tree moved verbatim from
-/// _SettingsScreenState._buildStorageInfoTab. No state dependencies.
 class SettingsStorageInfoTab extends StatelessWidget {
   const SettingsStorageInfoTab({super.key});
 

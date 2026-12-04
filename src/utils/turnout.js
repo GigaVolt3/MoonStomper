@@ -1,16 +1,3 @@
-// One definition of event/tournament participant turnout, with named states.
-//
-// Turnout used to be counted four ways across cards, exports and the sync
-// service: accepted-AND-approved, the same plus pending, bare
-// status === 'accepted', and every row. Those are now named states:
-//   'approved'  — signed up AND approval approved (confirmed turnout)
-//   'accepted'  — signed up, regardless of approval
-//   'pending'   — awaiting approval (any row status)
-//   'all'       — every row (roster/exports)
-// plus the per-status shapes the tournament card needs: waitlist, tentative,
-// late, absent. Rows without an explicit approval_status read as 'approved',
-// matching every existing filter. Pure functions: no DB, no env, safe to
-// import from the dashboard, the bot and the sync service alike.
 
 export function participantsInState(participants, state = 'approved') {
   const list = participants || [];

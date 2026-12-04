@@ -15,8 +15,6 @@ function lineAt(text, index) {
   return { line: before.split('\n').length, column: index - before.lastIndexOf('\n') };
 }
 
-// Raw colour tokens in CSS. design-tokens.css is the only file allowed to
-// contain these values.
 export function findHardcodedColors(css) {
   const clean = stripComments(css);
   const patterns = [
@@ -34,10 +32,6 @@ export function findHardcodedColors(css) {
   return findings.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 
-// Raw colour tokens in JS/HTML. HTML entities (&#10005;) are not colours and
-// are skipped. A finding can be allowlisted on its line or the line above with
-// `token-check-allow: <reason>`; a whole file can use
-// `token-check-allow-file: <reason>` near the top.
 export function findInlineColors(source) {
   const text = source.replace(/\r\n/g, '\n');
   const lines = text.split('\n');

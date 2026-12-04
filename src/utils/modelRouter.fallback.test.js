@@ -1,12 +1,3 @@
-/**
- * PRJ-30 — model fallback/retry chain.
- *
- * Drives the REAL callGroqAPIWithChain in src/utils/modelRouter.js with a fake
- * global fetch. Only the key pool / performance-score inputs are stubbed (they
- * read the repo DB and the admin contribution table), so the rotation order,
- * near-limit skip, last-resort pass and exhausted error are production code.
- * Nothing here touches the network.
- */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../database/memoryDb.js', () => ({

@@ -12,11 +12,6 @@ const ROOT = path.resolve(HERE, '..', '..', '..');
 const WORKER_FILE = path.join(ROOT, 'cloudflare-worker', 'worker.js');
 const PUBLISH_FILE = path.join(ROOT, 'scripts', 'publish-release.mjs');
 
-// PRJ-92 tripwire. cloudflare-worker/worker.js (single-file Cloudflare deploy)
-// and src/dashboard/routes/updates.js (dashboard) intentionally carry
-// independent copies of the release-parsing helpers, and
-// scripts/publish-release.mjs writes the tags/asset names they must both
-// read. If one copy is edited without the others, this file fails.
 
 const SHARED_FUNCTION_NAMES = [
   'parseReleaseTag',
@@ -61,11 +56,6 @@ describe('release parsing stays in sync across worker, dashboard and publish scr
     const fromPublish = extractTopLevelFunction(publishSource, 'artifactName');
     expect(fromWorker, 'cloudflare-worker/worker.js no longer defines artifactName').not.toBeNull();
     expect(fromPublish, 'scripts/publish-release.mjs no longer defines artifactName').not.toBeNull();
-    // The bodies are intentionally different: publish-release.mjs validates the
-    // version before stamping (writer-side guard, publish-release.mjs:133),
-    // the worker copy trusts tags it already parsed. Pin the shared contract
-    // instead: for every version the publish script can emit, both copies
-    // must stamp the exact same asset name.
     const plans = [
       ...publish.selectReleases({ pcVersion: '1.0.24', mobileVersion: '1.0.24', scope: 'all' }),
       ...publish.selectReleases({ pcVersion: '1.0.24', mobileVersion: '1.0.23', scope: 'all' }),
@@ -124,7 +114,6 @@ describe('release parsing stays in sync across worker, dashboard and publish scr
       expect(pickedWorker.asset.name).toBe(expectedName);
     }
 
-    // The picker skips legacy webpage-shell assets in favour of the stamped name.
     expect(worker.assetForPlatform(releases[0], 'pc').name).toBe('MoonStomper-Setup-1.0.24.exe');
     expect(updates.assetForPlatform(releases[0], 'pc').name).toBe('MoonStomper-Setup-1.0.24.exe');
   });

@@ -1,9 +1,3 @@
-/**
- * Storage Quota Management & Atomic Capacity Reservation.
- *
- * Enforces the strict global application-level storage limit of 8,000,000,000 bytes (8 GB).
- * Prevents race conditions during concurrent uploads using in-flight reservations.
- */
 
 export const GLOBAL_STORAGE_LIMIT_BYTES = 8_000_000_000;
 
@@ -58,10 +52,6 @@ class StorageQuotaManager {
     };
   }
 
-  /**
-   * Atomically reserve quota before commencing upload.
-   * Throws an error if upload would exceed 8 GB global cap.
-   */
   reserve(bytes) {
     const requested = Math.max(0, Number(bytes) || 0);
     const effectiveUsed = this.usedBytes + this.reservedBytes;

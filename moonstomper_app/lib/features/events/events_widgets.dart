@@ -9,10 +9,6 @@ import '../../widgets/app_button.dart';
 import '../../widgets/empty_state.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Role emoji/image chip content (shared by cards and dialogs).
-///
-/// PRJ-87 slice 9: moved verbatim from
-/// _EventsScreenState._buildRoleEmoji.
 Widget buildRoleEmoji(EventRoleModel r, {double size = 15}) {
   final String? imgUrl = r.resolvedEmojiImageUrl;
   if (imgUrl != null && imgUrl.isNotEmpty) {
@@ -36,11 +32,6 @@ Widget buildRoleEmoji(EventRoleModel r, {double size = 15}) {
   );
 }
 
-/// Page header: title, totals, filter buttons and create/refresh actions.
-///
-/// PRJ-87 slice 9: tree moved verbatim from
-/// _EventsScreenState._buildPageHeader (+ _buildFilterButton). State changes
-/// route through the callbacks to the owning State.
 class EventsPageHeader extends StatelessWidget {
   const EventsPageHeader({
     super.key,
@@ -227,10 +218,6 @@ class EventsPageHeader extends StatelessWidget {
   }
 }
 
-/// Pill-shaped filter button for the header.
-///
-/// PRJ-87 slice 9: moved verbatim from
-/// _EventsScreenState._buildFilterButton.
 class EventsFilterButton extends StatelessWidget {
   const EventsFilterButton({
     super.key,
@@ -280,10 +267,6 @@ class EventsFilterButton extends StatelessWidget {
   }
 }
 
-/// History sub-bar with event-type chips.
-///
-/// PRJ-87 slice 9: trees moved verbatim from
-/// _EventsScreenState._buildHistorySubBar (+ _buildSubFilterChip).
 class EventsHistorySubBar extends StatelessWidget {
   const EventsHistorySubBar({
     super.key,
@@ -363,10 +346,6 @@ class EventsHistorySubBar extends StatelessWidget {
   }
 }
 
-/// Empty-state copy dependent on the active filter.
-///
-/// PRJ-87 slice 9: moved verbatim from
-/// _EventsScreenState._buildEmptyState.
 class EventsEmptyState extends StatelessWidget {
   const EventsEmptyState({
     super.key,
@@ -405,10 +384,6 @@ class EventsEmptyState extends StatelessWidget {
   }
 }
 
-/// Roster stat card used by the roster dialog.
-///
-/// PRJ-87 slice 9: moved verbatim from
-/// _EventsScreenState._buildRosterStatCard.
 class EventRosterStatCard extends StatelessWidget {
   const EventRosterStatCard({
     super.key,
@@ -454,10 +429,6 @@ class EventRosterStatCard extends StatelessWidget {
   }
 }
 
-/// Responsive two-column events grid.
-///
-/// PRJ-87 slice 9: tree moved verbatim from
-/// _EventsScreenState._buildEventsGrid.
 class EventsGrid extends StatelessWidget {
   const EventsGrid({
     super.key,
@@ -541,11 +512,6 @@ class EventsGrid extends StatelessWidget {
   }
 }
 
-/// Single event card with status badge, roles, capacity and actions.
-///
-/// PRJ-87 slice 9: tree moved verbatim from
-/// _EventsScreenState._buildEventCard. The management gate is evaluated by
-/// the owning State and passed in as [canManage].
 class EventCard extends StatelessWidget {
   const EventCard({
     super.key,

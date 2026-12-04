@@ -5,12 +5,6 @@ import '../../models/tournament_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/markdown_viewer.dart';
 
-/// Tournament switcher bar with admin tools (gated by the caller).
-///
-/// PRJ-87 slice 10: tree moved verbatim from
-/// _TournamentScreenState._buildTournamentSwitcherBar. The admin gate is
-/// evaluated by the screen State and arrives as [canAdmin]; every action
-/// routes through a callback.
 class TournamentSwitcherBar extends StatelessWidget {
   const TournamentSwitcherBar({
     super.key,
@@ -187,10 +181,6 @@ class TournamentSwitcherBar extends StatelessWidget {
   }
 }
 
-/// Esports hero header: banner, title, format/status badges and meta row.
-///
-/// PRJ-87 slice 10: trees moved verbatim from
-/// _TournamentScreenState._buildEsportsHeroHeader (+ _buildMetaItem).
 class TournamentHeroHeader extends StatelessWidget {
   const TournamentHeroHeader({
     super.key,
@@ -399,10 +389,6 @@ class TournamentHeroHeader extends StatelessWidget {
   }
 }
 
-/// Podium section: top-three placement cards.
-///
-/// PRJ-87 slice 10: trees moved verbatim from
-/// _TournamentScreenState._buildPodiumSection (+ _buildPodiumCard).
 class TournamentPodiumSection extends StatelessWidget {
   const TournamentPodiumSection({
     super.key,
@@ -516,11 +502,6 @@ class TournamentPodiumSection extends StatelessWidget {
   }
 }
 
-/// Tab bar for bracket/matches/standings/archive.
-///
-/// PRJ-87 slice 10: tree moved verbatim from
-/// _TournamentScreenState._buildTabsBar. The controller stays owned by the
-/// screen State.
 class TournamentTabsBar extends StatelessWidget {
   const TournamentTabsBar({
     super.key,

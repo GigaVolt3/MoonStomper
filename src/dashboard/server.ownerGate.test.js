@@ -5,10 +5,6 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-// The owner gate lives at module top level next to the JWT_SECRET gate, so it
-// can only be exercised in a child process (same shape as the DEV_MODE guard
-// test in server.devMode.test.js). No hardcoded fallback identity remains:
-// an empty owner must fail fast instead of booting.
 describe('BOT_OWNER_ID boot gate', () => {
   it.each([
     ['unset', undefined],

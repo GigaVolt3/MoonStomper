@@ -1,11 +1,4 @@
 import { deny } from './routeHelpers.js';
-/**
- * notifications.js — Centralized Notification, Discovery & Overlay API Routes
- *
- * Handles persistent global notification settings, server-specific notification
- * preferences, server administrative notification policies, server discovery,
- * and server membership join-request workflows.
- */
 
 import crypto from 'crypto';
 import {

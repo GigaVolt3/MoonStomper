@@ -10,6 +10,28 @@ import '../core/services/voice_call_service.dart';
 import '../core/storage/local_storage.dart';
 import '../models/user_model.dart';
 
+class AccountAuthResult {
+  final bool ok;
+  final String? error;
+  final String? code;
+  final String? inviteUrl;
+  final String? instructions;
+  final String? discordUserId;
+  final String? discordLabel;
+  final int resendAfterSeconds;
+
+  const AccountAuthResult({
+    required this.ok,
+    this.error,
+    this.code,
+    this.inviteUrl,
+    this.instructions,
+    this.discordUserId,
+    this.discordLabel,
+    this.resendAfterSeconds = 60,
+  });
+}
+
 class AuthController extends ChangeNotifier {
   static AuthController? _instance;
   static AuthController get instance => _instance ??= AuthController._();
@@ -401,6 +423,232 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  Future<bool> _applySessionResponse(dynamic res) async {
+    if (res is! Map<String, dynamic>) return false;
+    final String? token =
+        res['token']?.toString() ?? res['_extracted_token']?.toString();
+    if (token != null && token.isNotEmpty) {
+      await LocalStorage.instance.saveSecureToken('auth_token', token);
+      ApiClient.instance.setAuthToken(token);
+    }
+    if (res['user'] is Map<String, dynamic>) {
+      _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
+      _errorMessage = null;
+      PushNotificationService.instance.registerTokenWithBackend();
+      notifyListeners();
+      return true;
+    }
+    return await refreshUser();
+  }
+
+  AccountAuthResult _mapAccountException(Object error) {
+    if (error is ApiException) {
+      final Map<String, dynamic> data = error.data is Map<String, dynamic>
+          ? error.data as Map<String, dynamic>
+          : const <String, dynamic>{};
+      return AccountAuthResult(
+        ok: false,
+        error: error.message,
+        code: data['code']?.toString(),
+        inviteUrl: data['inviteUrl']?.toString(),
+        instructions: data['instructions']?.toString(),
+        resendAfterSeconds:
+            int.tryParse(data['retryAfterSeconds']?.toString() ?? '') ?? 0,
+      );
+    }
+    return AccountAuthResult(ok: false, error: error.toString());
+  }
+
+  Future<AccountAuthResult> requestSignupOtp({
+    required String discordId,
+    required String username,
+    String? displayName,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.accountSignupRequest,
+        body: <String, dynamic>{
+          'discordId': discordId.trim(),
+          'username': username.trim(),
+          if (displayName != null && displayName.trim().isNotEmpty)
+            'displayName': displayName.trim(),
+          'password': password,
+        },
+      );
+      final Map<String, dynamic> data = res is Map<String, dynamic>
+          ? res
+          : const <String, dynamic>{};
+      final Map<String, dynamic>? du =
+          data['discordUser'] as Map<String, dynamic>?;
+      final String? duId = du?['discordUserId']?.toString();
+      final String? name =
+          du?['globalName']?.toString() ?? du?['username']?.toString();
+      return AccountAuthResult(
+        ok: true,
+        discordUserId: duId,
+        discordLabel: name != null && du?['username'] != null
+            ? '$name (@${du!['username']})'
+            : (name ?? duId),
+        resendAfterSeconds:
+            int.tryParse(data['resendAfterSeconds']?.toString() ?? '') ?? 60,
+      );
+    } catch (e) {
+      final AccountAuthResult res = _mapAccountException(e);
+      if (res.code != 'DM_CLOSED' &&
+          (res.inviteUrl == null || res.inviteUrl!.isEmpty)) {
+        _errorMessage = res.error;
+      }
+      return res;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AccountAuthResult> verifySignupOtp({
+    required String discordUserId,
+    required String otp,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.accountSignupVerify,
+        body: <String, dynamic>{
+          'discordUserId': discordUserId.trim(),
+          'otp': otp.trim(),
+        },
+      );
+      final bool signedIn = await _applySessionResponse(res);
+      if (!signedIn) {
+        return const AccountAuthResult(
+          ok: false,
+          error: 'Could not establish session after verification.',
+        );
+      }
+      return const AccountAuthResult(ok: true);
+    } catch (e) {
+      final AccountAuthResult res = _mapAccountException(e);
+      _errorMessage = res.error;
+      return res;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AccountAuthResult> loginWithPassword({
+    required String identifier,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.accountLogin,
+        body: <String, dynamic>{
+          'identifier': identifier.trim(),
+          'password': password,
+        },
+      );
+      final bool signedIn = await _applySessionResponse(res);
+      if (!signedIn) {
+        return const AccountAuthResult(
+          ok: false,
+          error: 'Login succeeded but session could not be verified.',
+        );
+      }
+      return const AccountAuthResult(ok: true);
+    } catch (e) {
+      final AccountAuthResult res = _mapAccountException(e);
+      _errorMessage = res.error;
+      return res;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AccountAuthResult> requestPasswordReset({
+    required String discordId,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.accountResetRequest,
+        body: <String, dynamic>{'discordId': discordId.trim()},
+      );
+      final Map<String, dynamic> data = res is Map<String, dynamic>
+          ? res
+          : const <String, dynamic>{};
+      final Map<String, dynamic>? du =
+          data['discordUser'] as Map<String, dynamic>?;
+      final String? duId = du?['discordUserId']?.toString();
+      final String? name =
+          du?['globalName']?.toString() ?? du?['username']?.toString();
+      return AccountAuthResult(
+        ok: true,
+        discordUserId: duId,
+        discordLabel: name ?? duId,
+        resendAfterSeconds:
+            int.tryParse(data['resendAfterSeconds']?.toString() ?? '') ?? 60,
+      );
+    } catch (e) {
+      final AccountAuthResult res = _mapAccountException(e);
+      if (res.code != 'DM_CLOSED' &&
+          (res.inviteUrl == null || res.inviteUrl!.isEmpty)) {
+        _errorMessage = res.error;
+      }
+      return res;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<AccountAuthResult> verifyPasswordReset({
+    required String discordUserId,
+    required String otp,
+    required String password,
+  }) async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.accountResetVerify,
+        body: <String, dynamic>{
+          'discordUserId': discordUserId.trim(),
+          'otp': otp.trim(),
+          'password': password,
+        },
+      );
+      final bool signedIn = await _applySessionResponse(res);
+      if (!signedIn) {
+        return const AccountAuthResult(
+          ok: false,
+          error: 'Password reset succeeded but session failed.',
+        );
+      }
+      return const AccountAuthResult(ok: true);
+    } catch (e) {
+      final AccountAuthResult res = _mapAccountException(e);
+      _errorMessage = res.error;
+      return res;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   void handleSessionExpired([String? message]) {
     _setUser(null);
     ApiClient.instance.setAuthToken(null);
@@ -417,6 +665,10 @@ class AuthController extends ChangeNotifier {
     _leaveVoice();
     try {
       await PushNotificationService.instance.unregisterTokenWithBackend();
+    } catch (_) {}
+
+    try {
+      await ApiClient.instance.post(ApiEndpoints.accountLogout);
     } catch (_) {}
 
     try {

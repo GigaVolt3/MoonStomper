@@ -2,11 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { escapeHtml } from './js/render-safe.js';
 import { wikiEscape } from './wiki/helpers.js';
 
-// The canonical helper is render-safe.escapeHtml. These rows record the
-// behaviour of the former forks (roster/tournament/playerSearch/chat-widget
-// escaped only & < > "; json-editor used &#039; and dropped falsy values;
-// version-timeline used textContent -> innerHTML). Every row proves the
-// merged helper is at least as escaped as the old one.
 const CASES = [
   { input: null, expected: '', oldWeak: '' },
   { input: undefined, expected: '', oldWeak: '' },
@@ -53,9 +48,6 @@ describe('escape helper consolidation', () => {
   });
 
   it('preserves 0 and false instead of dropping them', () => {
-    // The json-editor/tournament/chat/guild forks returned '' for falsy
-    // values; the merged helper renders the value. This is a visible change
-    // only where a numeric 0 or boolean false reached an escape call.
     expect(escapeHtml(0)).toBe('0');
     expect(escapeHtml(false)).toBe('false');
   });

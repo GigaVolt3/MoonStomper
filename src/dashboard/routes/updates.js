@@ -258,14 +258,6 @@ export function isTagApplicable(parsed, platform) {
 
 const SHA_LINE = /SHA-?256:\s*`?([a-fA-F0-9]{64})`?/i;
 
-/**
- * Return the SHA-256 that belongs to `assetName` in a release body.
- *
- * A release body lists every asset with its own digest, so taking the first
- * match gives the wrong hash whenever a release ships more than one platform
- * (desktop EXE + Android APK). Match inside the asset's own bullet instead.
- * Falls back to the single digest when the body only carries one.
- */
 export function shaForAsset(body, assetName) {
   if (!body || !assetName) return null;
   const text = String(body);

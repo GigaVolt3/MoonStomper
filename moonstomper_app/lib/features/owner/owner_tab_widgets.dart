@@ -9,10 +9,6 @@ import '../../widgets/empty_state.dart';
 import 'owner_parsers.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Metric card used by the cluster and database tabs.
-///
-/// PRJ-87 slice 4: moved verbatim from the private _OwnerMetric in
-/// owner_screen.dart.
 class OwnerMetric extends StatelessWidget {
   final String title;
   final String value;
@@ -36,11 +32,6 @@ class OwnerMetric extends StatelessWidget {
   }
 }
 
-/// Cluster health tab: role/priority/uptime metrics and failover controls.
-///
-/// PRJ-87 slice 4: widget tree moved verbatim from
-/// _OwnerScreenState._buildClusterTab. The probe action stays in the owning
-/// State via the callback, keeping the owner-gated endpoint call path.
 class OwnerClusterTab extends StatelessWidget {
   const OwnerClusterTab({
     super.key,
@@ -128,11 +119,6 @@ class OwnerClusterTab extends StatelessWidget {
   }
 }
 
-/// All servers tab: approved/blocked guild clusters with moderation actions.
-///
-/// PRJ-87 slice 4: widget tree moved verbatim from
-/// _OwnerScreenState._buildServersTab. Approve/block stay in the owning
-/// State via callbacks.
 class OwnerServersTab extends StatelessWidget {
   const OwnerServersTab({
     super.key,
@@ -219,11 +205,6 @@ class OwnerServersTab extends StatelessWidget {
   }
 }
 
-/// Database tab: sync architecture metrics and immediate sync trigger.
-///
-/// PRJ-87 slice 4: widget tree moved verbatim from
-/// _OwnerScreenState._buildDatabaseTab. The force-sync action stays in the
-/// owning State via the callback.
 class OwnerDatabaseTab extends StatelessWidget {
   const OwnerDatabaseTab({
     super.key,
@@ -301,11 +282,6 @@ class OwnerDatabaseTab extends StatelessWidget {
   }
 }
 
-/// Bot controls tab: role re-election and clean restart.
-///
-/// PRJ-87 slice 4: widget tree moved verbatim from
-/// _OwnerScreenState._buildControlsTab. Both actions stay in the owning
-/// State via the callback.
 class OwnerControlsTab extends StatelessWidget {
   const OwnerControlsTab({
     super.key,
@@ -390,12 +366,6 @@ Widget _statCard(String title, String value, Color color) {
   );
 }
 
-/// Insights tab: bot status metrics, sync/analytics facts, cache bump and
-/// contributed API keys.
-///
-/// PRJ-87 slice 4: widget tree moved verbatim from
-/// _OwnerScreenState._buildInsightsTab. Refresh, cache bump and key
-/// revoke/restore all stay in the owning State via callbacks.
 class OwnerInsightsTab extends StatelessWidget {
   const OwnerInsightsTab({
     super.key,

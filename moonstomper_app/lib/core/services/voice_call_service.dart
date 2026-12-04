@@ -634,11 +634,6 @@ class VoiceCallService with WidgetsBindingObserver {
   Future<void> _enumerateDevices() =>
       _capture.enumerateDevices(onTrace: _t, onChanged: _changed);
 
-  /// Re-read the microphone and output device lists.
-  ///
-  /// The output list only exists once the audio session is running, and
-  /// Bluetooth/wired headsets can be plugged or unplugged mid-call, so callers
-  /// need a way to ask again without rejoining.
   Future<void> refreshDevices() async {
     await _enumerateDevices();
     _changed();

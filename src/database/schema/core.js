@@ -1,5 +1,3 @@
-// Single source for the core memory-database schema.
-// Consumed by schema/index.js; do not create these tables elsewhere.
 
   export const CORE_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS chat_history (

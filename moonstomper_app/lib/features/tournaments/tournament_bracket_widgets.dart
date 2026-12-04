@@ -7,12 +7,6 @@ import '../../widgets/empty_state.dart';
 import 'tournament_logic.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Horizontal bracket tab: rounds as columns with match cards.
-///
-/// PRJ-87 slice 10: trees moved verbatim from
-/// _TournamentScreenState._buildInteractiveBracketView (+ _buildMatchCard,
-/// _buildPlayerSlot). The admin gate is evaluated by the screen State and
-/// arrives as [canDeclare]; winner declarations route through the callback.
 class TournamentBracketView extends StatelessWidget {
   const TournamentBracketView({
     super.key,
@@ -128,10 +122,6 @@ class TournamentBracketView extends StatelessWidget {
   }
 }
 
-/// Matches tab: round filter chips and a responsive match grid.
-///
-/// PRJ-87 slice 10: trees moved verbatim from
-/// _TournamentScreenState._buildMatchesView (+ _buildRoundFilterChip).
 class TournamentMatchesView extends StatelessWidget {
   const TournamentMatchesView({
     super.key,
@@ -270,10 +260,6 @@ class TournamentMatchesView extends StatelessWidget {
   }
 }
 
-/// Single match card with both player slots and the winner controls.
-///
-/// PRJ-87 slice 10: trees moved verbatim from
-/// _TournamentScreenState._buildMatchCard (+ _buildPlayerSlot).
 class TournamentMatchCard extends StatelessWidget {
   const TournamentMatchCard({
     super.key,
@@ -557,11 +543,6 @@ class TournamentMatchCard extends StatelessWidget {
   }
 }
 
-/// Standings tab: ranked participant list.
-///
-/// PRJ-87 slice 10: tree moved verbatim from
-/// _TournamentScreenState._buildStandingsView; sorting lives in
-/// sortParticipantsForStandings.
 class TournamentStandingsView extends StatelessWidget {
   const TournamentStandingsView({
     super.key,
@@ -679,10 +660,6 @@ class TournamentStandingsView extends StatelessWidget {
   }
 }
 
-/// Championship archive tab: completed tournaments list.
-///
-/// PRJ-87 slice 10: tree moved verbatim from
-/// _TournamentScreenState._buildArchiveView.
 class TournamentArchiveView extends StatelessWidget {
   const TournamentArchiveView({
     super.key,

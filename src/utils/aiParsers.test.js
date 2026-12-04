@@ -1,7 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 
-// The parsers are pure; the mocks keep this file from pulling in the sqlite
-// layer through modelRouter's static imports.
 vi.mock('../database/memoryDb.js', () => ({
   getActiveKeys: () => [],
   getModelPerformanceScores: () => [],
@@ -17,9 +15,6 @@ vi.mock('../database/db.js', () => ({ getGuildConfig: () => null }));
 const { parseJudgeVerdict } = await import('./messageClassifier.js');
 const { parseJudgePick, isCleanCritique, extractCritique } = await import('./criticPasses.js');
 
-// These mirror the offline fixtures in eval/ai, which were the only coverage
-// the four PRJ-27 parsers had. vitest runs them as part of `npm test`, so a
-// regression can no longer pass CI while only eval/ai catches it.
 describe('parseJudgeVerdict (PRJ-27)', () => {
   it('accepts a plain or decorated yes', () => {
     for (const yes of ['REPLY', 'REPLY.', 'reply', 'Yes - REPLY', 'Reply: yes']) {

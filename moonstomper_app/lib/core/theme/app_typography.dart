@@ -114,8 +114,6 @@ class AppTypography {
     color: AppColors.goldDark,
   );
 
-  // Metric-preserving inline TextStyle tokens (omit fontFamily so text
-  // layout and rendering remain byte-identical to inline TextStyle literals).
   static const TextStyle heading18Bold = TextStyle(
     fontSize: 18,
     fontWeight: FontWeight.bold,

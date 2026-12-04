@@ -1,9 +1,5 @@
 import '../../models/event_model.dart';
 
-// Pure filtering, counting and permission helpers for the events screen.
-//
-// PRJ-87 slice 9: moved verbatim from events_screen.dart. Sort orders,
-// historical rules and permission expressions are unchanged.
 
 bool isUpcomingEvent(EventModel e, DateTime now) {
   if (e.status == 'completed' ||

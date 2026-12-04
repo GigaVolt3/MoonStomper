@@ -21,12 +21,6 @@
 }
 
 :root {
-  /* ── Primitive palette ────────────────────────────────────────────
-     Raw colour values live only in this block. Component CSS uses the
-     semantic tokens below, or a primitive step when a component needs a
-     specific shipped value. The product palette stays purple/cyan; the
-     indigo, gold, slate and neutral steps are the values already shipped
-     by the wiki, chat, login and name-card surfaces. */
   --color-white: #fff;
   --color-black: #000;
 
@@ -129,7 +123,6 @@
   --color-discord-500: #5865f2;
   --color-discord-600: #4752c4;
 
-  /* RGB channels for alpha composition: rgba(var(--rgb-*), alpha). */
   --rgb-white: 255, 255, 255;
   --rgb-black: 0, 0, 0;
   --rgb-bg-surface: 15, 15, 25;
@@ -170,9 +163,6 @@
   --rgb-chat-900: 15, 20, 17;
   --rgb-ink-980: 5, 7, 6;
 
-  /* Page palettes recovered from inline styles: wiki theme, tournament,
-     roster and the mobile editor. Values are exact so tokenization does not
-     change computed colours. */
   --color-tour-gold: #f1c40f;
   --rgb-tour-gold: 241, 196, 15;
   --color-tour-red: #e74c3c;
@@ -248,7 +238,6 @@
   --color-theme-surface: #111111;
   --color-theme-raised: #f1f3f5;
 
-  /* ── Semantic roles ─────────────────────────────────────────────── */
 
 
   --bg-base:        var(--color-ink-950);
@@ -372,9 +361,6 @@
   --shadow-md:      var(--shadow);
   --text-dim:       var(--text-muted);
 
-  /* Type ramp: shipped steps kept at their exact sizes (no redesign).
-     Numeric suffixes are hundredths of a rem, so the legacy steps stay
-     traceable; collapse them to a 7-step scale in a later redesign. */
   --fs-60: 0.6rem;
   --fs-62: 0.62rem;
   --fs-65: 0.65rem;

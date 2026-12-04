@@ -4,11 +4,6 @@ import '../../core/theme/app_spacing.dart';
 import 'edit_nameplate_constants.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Inner Ways slot row: name and tier dropdowns, responsive at 450px.
-///
-/// PRJ-87 slice 1: widget tree moved verbatim from
-/// _EditNameplateDialogState._buildInnerWayRow. The option lists are passed
-/// in so no dialog state is referenced from here.
 class EditNameplateInnerWayRow extends StatelessWidget {
   const EditNameplateInnerWayRow({
     super.key,
@@ -175,12 +170,6 @@ class EditNameplateInnerWayRow extends StatelessWidget {
   }
 }
 
-/// Tag picker with chips and an autocomplete user search.
-///
-/// PRJ-87 slice 1: widget tree moved verbatim from
-/// _EditNameplateDialogState._buildTagPicker. Registered users and the
-/// display-name resolver are passed in so no dialog state is referenced
-/// from here.
 class EditNameplateTagPicker extends StatelessWidget {
   const EditNameplateTagPicker({
     super.key,

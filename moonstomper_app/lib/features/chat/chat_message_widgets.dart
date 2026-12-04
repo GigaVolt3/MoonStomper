@@ -10,10 +10,6 @@ import '../../widgets/media_view.dart';
 import 'chat_logic.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Message text with Discord custom-emoji rendering.
-///
-/// PRJ-87 slice 11: moved verbatim from
-/// _ChatScreenState._buildMessageText.
 Widget buildMessageText(String text) {
   final RegExp emojiRegExp = RegExp(r'<a?:([a-zA-Z0-9_]+):(\d+)>');
   if (!emojiRegExp.hasMatch(text)) {
@@ -72,12 +68,6 @@ Widget buildMessageText(String text) {
   );
 }
 
-/// Single chat message row: swipe actions, reply preview, author, media,
-/// translation and edit/delete controls.
-///
-/// PRJ-87 slice 11: the ListView item tree moved verbatim from
-/// _ChatScreenState._buildTextChatStage. Message mutation callbacks stay in
-/// the owning State.
 class ChatMessageTile extends StatelessWidget {
   const ChatMessageTile({
     super.key,
@@ -420,12 +410,6 @@ class ChatMessageTile extends StatelessWidget {
   }
 }
 
-/// Text channel stage: header bar, loading/empty/message list, reply banner,
-/// and composer bar.
-///
-/// PRJ-87 slice 11: tree moved verbatim from _ChatScreenState._buildTextChatStage.
-/// Controllers stay owned and disposed by _ChatScreenState; mutations route
-/// through callbacks.
 class ChatTextStage extends StatelessWidget {
   const ChatTextStage({
     super.key,

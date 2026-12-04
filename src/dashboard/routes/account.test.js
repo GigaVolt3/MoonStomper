@@ -1,0 +1,251 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+let tempDir;
+let db;
+let server;
+let baseUrl;
+let otpByKey;
+let deliveryResult;
+
+function startServer(app) {
+  return new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      baseUrl = 'http://127.0.0.1:' + server.address().port;
+      resolve();
+    });
+  });
+}
+
+async function cleanup() {
+  for (const table of ['otp_verifications', 'conversation_members', 'messages', 'app_users']) {
+    await db.appRun('DELETE FROM ' + table);
+  }
+}
+
+async function request(pathname, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const response = await fetch(baseUrl + pathname, Object.assign({}, options, { headers }));
+  let data = {};
+  try { data = await response.json(); } catch (e) { /* empty */ }
+  const cookies = response.headers.getSetCookie ? response.headers.getSetCookie() : [];
+  return {
+    status: response.status,
+    data,
+    cookie: cookies.map(value => value.split(';')[0]).join('; ')
+  };
+}
+
+async function signup(username, password) {
+  const start = await request('/api/account/signup/request', {
+    method: 'POST',
+    body: JSON.stringify({
+      discordId: '100000000000000201',
+      username,
+      displayName: 'The Wanderer',
+      password
+    })
+  });
+  if (start.status !== 200) throw new Error('signup start failed: ' + JSON.stringify(start.data));
+  const otp = otpByKey.get('100000000000000201:signup');
+  const verified = await request('/api/account/signup/verify', {
+    method: 'POST',
+    body: JSON.stringify({ discordUserId: '100000000000000201', otp })
+  });
+  if (verified.status !== 200) throw new Error('signup verify failed: ' + JSON.stringify(verified.data));
+  return verified;
+}
+
+beforeAll(async () => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-account-routes-'));
+  process.env.MOONSTOMPER_APP_DB = path.join(tempDir, 'test.db');
+  process.env.JWT_SECRET = 'test-secret';
+  process.env.OTP_SECRET = 'test-otp-secret';
+  vi.resetModules();
+  db = await import('../../database/appChatDb.js');
+  const { registerAccountRoutes } = await import('./account.js');
+
+  const app = express();
+  app.use(express.json());
+  app.use(cookieParser());
+  registerAccountRoutes(app, {
+    JWT_SECRET: 'test-secret',
+    OWNER_ID: 'owner-1',
+    getClientInstance: () => null,
+    getIp: () => '127.0.0.1',
+    resolveUser: async () => ({
+      ok: true,
+      user: {
+        id: '100000000000000201',
+        username: 'wanderer',
+        globalName: 'The Wanderer',
+        avatar: 'https://example.com/avatar.png'
+      }
+    }),
+    sendOtp: async ({ discordUserId, code, purpose }) => {
+      otpByKey.set(String(discordUserId) + ':' + String(purpose), String(code));
+      return deliveryResult;
+    }
+  });
+  await startServer(app);
+});
+
+beforeEach(async () => {
+  otpByKey = new Map();
+  deliveryResult = { ok: true };
+  await cleanup();
+});
+
+afterAll(async () => {
+  await new Promise(resolve => server.close(resolve));
+  db.closeAppDb();
+  try { fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) { /* Windows may still hold the WAL file. */ }
+});
+
+describe('account routes', () => {
+  it('signs up with an OTP, issues a session and exposes /me', async () => {
+    const start = await request('/api/account/signup/request', {
+      method: 'POST',
+      body: JSON.stringify({
+        discordId: '100000000000000201',
+        username: 'MoonWalker',
+        displayName: 'The Wanderer',
+        password: 'Moonlight9'
+      })
+    });
+    expect(start.status).toBe(200);
+    expect(start.data).toMatchObject({ ok: true, discordUser: { discordUserId: '100000000000000201' } });
+    expect(start.data.resendAfterSeconds).toBeGreaterThan(0);
+
+    const otp = otpByKey.get('100000000000000201:signup');
+    expect(otp).toMatch(/^\d{6}$/);
+
+    const wrong = await request('/api/account/signup/verify', {
+      method: 'POST',
+      body: JSON.stringify({ discordUserId: '100000000000000201', otp: otp === '000000' ? '111111' : '000000' })
+    });
+    expect(wrong.status).toBe(400);
+    expect(wrong.data.code).toBe('OTP_INVALID');
+
+    const verified = await request('/api/account/signup/verify', {
+      method: 'POST',
+      body: JSON.stringify({ discordUserId: '100000000000000201', otp })
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.data.user).toMatchObject({ username: 'moonwalker', displayName: 'The Wanderer' });
+    expect(verified.cookie).toContain('jwt_token=');
+
+    const me = await request('/api/account/me', { headers: { Cookie: verified.cookie } });
+    expect(me.status).toBe(200);
+    expect(me.data).toMatchObject({ authenticated: true, user: { discordUserId: '100000000000000201' } });
+    expect(me.data.user.password_hash).toBeUndefined();
+  });
+
+  it('logs in by username or Discord ID and logs out', async () => {
+    await signup('moonwalker', 'Moonlight9');
+
+    const byUsername = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'MoonWalker', password: 'Moonlight9' })
+    });
+    expect(byUsername.status).toBe(200);
+    expect(byUsername.cookie).toContain('jwt_token=');
+
+    const byId = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: '100000000000000201', password: 'Moonlight9' })
+    });
+    expect(byId.status).toBe(200);
+
+    const bad = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'wrong-pass1' })
+    });
+    expect(bad.status).toBe(401);
+
+    const logout = await request('/api/account/logout', { method: 'POST' });
+    expect(logout.status).toBe(200);
+    expect(logout.cookie).toContain('jwt_token=');
+  });
+
+  it('resets a password through a Discord OTP', async () => {
+    await signup('moonwalker', 'Moonlight9');
+
+    const start = await request('/api/account/reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ discordId: '100000000000000201' })
+    });
+    expect(start.status).toBe(200);
+    const otp = otpByKey.get('100000000000000201:password_reset');
+    expect(otp).toMatch(/^\d{6}$/);
+
+    const reset = await request('/api/account/reset/verify', {
+      method: 'POST',
+      body: JSON.stringify({
+        discordUserId: '100000000000000201',
+        otp,
+        password: 'NewMoonlight9'
+      })
+    });
+    expect(reset.status).toBe(200);
+    expect(reset.cookie).toContain('jwt_token=');
+
+    const oldLogin = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'Moonlight9' })
+    });
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'NewMoonlight9' })
+    });
+    expect(newLogin.status).toBe(200);
+  });
+
+  it('reports closed Discord DMs with an invite URL', async () => {
+    deliveryResult = {
+      ok: false,
+      code: 'DM_CLOSED',
+      error: 'DMs are closed.',
+      inviteUrl: 'https://discord.gg/moon'
+    };
+    const response = await request('/api/account/signup/request', {
+      method: 'POST',
+      body: JSON.stringify({
+        discordId: '100000000000000201',
+        username: 'moonwalker',
+        displayName: 'The Wanderer',
+        password: 'Moonlight9'
+      })
+    });
+    expect(response.status).toBe(502);
+    expect(response.data).toMatchObject({ code: 'DM_CLOSED', inviteUrl: 'https://discord.gg/moon' });
+  });
+
+  it('requires a session for /me and profile updates', async () => {
+    const me = await request('/api/account/me');
+    expect(me.status).toBe(401);
+    const profile = await request('/api/account/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ displayName: 'Nope' })
+    });
+    expect(profile.status).toBe(401);
+  });
+
+  it('updates the authenticated profile', async () => {
+    const session = await signup('moonwalker', 'Moonlight9');
+    const profile = await request('/api/account/profile', {
+      method: 'PATCH',
+      headers: { Cookie: session.cookie },
+      body: JSON.stringify({ displayName: 'Lunar Walker', bio: 'On the moon.' })
+    });
+    expect(profile.status).toBe(200);
+    expect(profile.data).toMatchObject({ ok: true, user: { displayName: 'Lunar Walker', bio: 'On the moon.' } });
+  });
+});

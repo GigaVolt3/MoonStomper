@@ -196,11 +196,6 @@ export function isModelNearLimit(model) {
   return used >= threshold;
 }
 
-// ── Reserved-key usage ledger (PRJ-60) ──────────────────────────────────────
-// memoryDb.incrementKeyUsage/incrementKeyTokens UPDATE contributed_keys by
-// key_id, and the default/env key has no row there — recording it under its id
-// would be a silent no-op. This ledger gives the reserved ids a real,
-// queryable record without inventing rows in a user-facing table.
 const reservedKeyUsage = new Map();
 
 export function recordReservedKeyUsage(keyId, tokens) {
@@ -224,18 +219,10 @@ export function resetReservedKeyUsage() {
   reservedKeyUsage.clear();
 }
 
-// ── Model prices and cost (PRJ-60) ──────────────────────────────────────────
-// Prices are already scraped and persisted by groqModelCatalog into
-// groq_model_catalog (price_input_per_m / price_output_per_m, USD per million
-// tokens). costOf() turns a token pair into USD, or null when the model's
-// price is unknown — it never guesses.
 const MODEL_PRICES = new Map();
 const PRICE_REFRESH_MS = 5 * 60 * 1000;
 let pricesLoadedAt = 0;
 
-// A missing price must stay missing: Number(null) is 0, which would silently
-// price a model's input as free. Prices are nullable in the catalog, so any
-// non-finite value is stored as null and costOf() refuses to guess.
 function toPrice(input, output) {
   const inputPerM = input == null ? NaN : Number(input);
   const outputPerM = output == null ? NaN : Number(output);
@@ -796,12 +783,6 @@ export async function executeRequest(messages, model, apiKey, estimatedInputToke
 }
 
 
-// ── Shared Groq error classification (PRJ-62) ────────────────────────────────
-// Four catch blocks kept private copies of these tests and drifted: the
-// streaming copy missed 'invalid api key', only one copy knew about 403, and
-// the streaming TCP check recognised a single phrase. One classifier now
-// feeds every catch block, so a key is never mis-handled because of which
-// copy of the test it happened to fail.
 export function classifyGroqError(message) {
   const msg = String(message ?? '');
   const lowerMsg = msg.toLowerCase();

@@ -8,13 +8,6 @@ import '../../widgets/app_card.dart';
 import 'wiki_media_dialog.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Left column of the wiki: header actions, search, category chips and the
-/// article list.
-///
-/// PRJ-87 slice 5: widget tree moved verbatim from
-/// _WikiScreenState._buildArticleList. The search controller and all
-/// callbacks are passed in; the debounce timer and its cancel stay in the
-/// owning State.
 class WikiArticleList extends StatelessWidget {
   const WikiArticleList({
     super.key,

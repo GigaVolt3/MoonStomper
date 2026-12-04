@@ -580,14 +580,6 @@ let _lastPullError = null;
 let _lastPullTablesCount = 0;
 let _lastPullRowsCount = 0;
 
-// sqlite_* are engine tables. app_link_codes holds 60-second one-time login
-// handoff codes: exporting its rows leaks live credentials and its normal
-// empty state trips the PRJ-15 export guard (PRJ-36). Its DDL stays in
-// schema.sql because that export is built from sqlite_master separately.
-// sqlite_* are engine tables. app_link_codes holds 60-second one-time login
-// handoff codes: exporting its rows leaks live credentials and its normal
-// empty state trips the PRJ-15 export guard (PRJ-36). Its DDL stays in
-// schema.sql because that export is built from sqlite_master separately.
 const EXCLUDED_TABLES = new Set(['sqlite_sequence', 'sqlite_stat1', 'app_link_codes']);
 
 
@@ -1006,7 +998,6 @@ export async function syncTableToGithub(tableName, dbInstance = null, deps = {})
       const status = await git.status();
       if (status.files.length > 0) {
         const commitMsg = `update(db): sync ${tableName} (${rowCount} rows) [${new Date().toISOString()}]`;
-        // Same rule as the batched flusher: never rewrite/force the tip.
         await git.commit(commitMsg);
         await git.push('origin', config.branch);
       }
@@ -1122,9 +1113,6 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
 
         let remoteBytes = 0;
         try { remoteBytes = fs.statSync(tableFilePath).size; } catch {}
-        // beta_discord_messages is a mirror with a 4h retention prune. Its
-        // legitimate empty/shrunk state must not be treated as destructive,
-        // or the priority flush requeues it forever (PRJ-46).
         const guard = tableName === BETA_TABLE ? null : evaluateExportGuard(tableName, rowCount, remoteBytes);
         if (guard) {
           try { fs.unlinkSync(tableFilePath + '.tmp'); } catch {}
@@ -1157,10 +1145,6 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       const status = await git.status();
       if (status.files.length > 0) {
         const commitMsg = `update(db): sync ${targets.length} table(s) (${totalRows} rows) [${new Date().toISOString()}]`;
-        // Never amend/force here: a full export or another host may have
-        // committed since our fetch. Amending rewrites that tip and orphans
-        // the other writer (PRJ-46). A normal commit + push fast-forwards;
-        // a rejected push is retried on the next 30s tick.
         await git.commit(commitMsg);
         await git.push('origin', config.branch);
       }
@@ -1788,8 +1772,6 @@ export async function saveAllGithubTables(dbInstance = null) {
             if (retryStatus.staged && retryStatus.staged.length > 0) {
               await git.commit(`chore(db): structured sync retry ${tablesCount} tables [${new Date().toISOString()}]`);
             }
-            // No force: if another writer landed while we restreamed, the
-            // push is rejected and the outer catch falls back to REST.
             await git.push('origin', config.branch);
           }
           commitSha = (await git.revparse(['HEAD'])).trim();

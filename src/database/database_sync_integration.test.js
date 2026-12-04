@@ -3,10 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// Hermetic rewrite of the old production-data audit. MEM_DB_PATH points
-// memoryDb at a throwaway file, so the suite never reads or mutates a
-// developer's workspace memory.db, and every fixture is seeded below instead
-// of relying on rows that only exist on one machine.
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-db-sync-'));
 process.env.MEM_DB_PATH = path.join(tempDir, 'memory.db');
 
@@ -52,12 +48,10 @@ describe('Cross-Platform Database Consistency & Tournament Architecture Audit', 
     try {
       await closeDb();
     } catch {
-      // Best effort; the temp directory is outside the repo.
     }
     try {
       fs.rmSync(tempDir, { recursive: true, force: true });
     } catch {
-      // Windows can keep sqlite/WAL handles until the worker exits.
     }
   });
 
@@ -71,7 +65,6 @@ describe('Cross-Platform Database Consistency & Tournament Architecture Audit', 
     expect(tournament.event_type).toBe('tournament');
     expect(tournament.status).toBe('completed');
 
-    // Verify winners and podium are parsed objects/arrays, not unparsed raw strings
     expect(Array.isArray(tournament.winners)).toBe(true);
     expect(typeof tournament.podium).toBe('object');
     expect(tournament.podium['1st']).toBeDefined();
@@ -118,14 +111,11 @@ describe('Cross-Platform Database Consistency & Tournament Architecture Audit', 
       declared_by: 'Judge'
     });
 
-    // Verify records exist
     const preMatches = await getTournamentMatches(testEventId);
     expect(preMatches.length).toBe(1);
 
-    // Delete event
     await deleteEvent(testEventId);
 
-    // Verify cascading deletion
     const postEvent = await getEvent(testEventId);
     expect(postEvent).toBeNull();
 
@@ -176,7 +166,6 @@ describe('Cross-Platform Database Consistency & Tournament Architecture Audit', 
     const tagsArray = ['wuxia', 'parry', 'combo'];
     const normalizedTags = Array.isArray(tagsArray) ? tagsArray.join(', ') : (tagsArray || '');
 
-    // Insert
     db.prepare(`
       INSERT INTO guide_pages (id, slug, title, category, content, page_type, tags, game_version, summary, version, sort_order, status, created_by, created_by_name, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 10, 'published', 'u_test', 'Tester', ?, ?)
@@ -186,7 +175,6 @@ describe('Cross-Platform Database Consistency & Tournament Architecture Audit', 
     expect(page).toBeDefined();
     expect(page.tags).toBe('wuxia, parry, combo');
 
-    // Update with new array tags
     const newTags = ['advanced', 'sword'];
     const updatedNormalized = Array.isArray(newTags) ? newTags.join(', ') : (newTags || '');
     db.prepare('UPDATE guide_pages SET tags = ? WHERE id = ?').run(updatedNormalized, pageId);
@@ -194,7 +182,6 @@ describe('Cross-Platform Database Consistency & Tournament Architecture Audit', 
     const updatedPage = db.prepare('SELECT * FROM guide_pages WHERE id = ?').get(pageId);
     expect(updatedPage.tags).toBe('advanced, sword');
 
-    // Clean up
     db.prepare('DELETE FROM guide_pages WHERE id = ?').run(pageId);
   });
 });

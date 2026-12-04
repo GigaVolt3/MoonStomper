@@ -43,7 +43,16 @@ async function init() {
   preloadAllDashboardModules();
 
 
-  $('nav-avatar').src = State.user.avatar;
+  const avatarEl = $('nav-avatar');
+  if (avatarEl) {
+    if (State.user.avatar) {
+      avatarEl.src = State.user.avatar;
+      avatarEl.classList.remove('hidden');
+    } else {
+      avatarEl.removeAttribute('src');
+      avatarEl.classList.add('hidden');
+    }
+  }
   $('nav-username').textContent = State.user.username;
   const badgeEl = $('nav-role-badge');
   const roleName = State.user.isTestUser ? '🧪 Demo' : ({ owner: '⭐ Owner', server_admin: '🛡️ Server Admin', user: '👤 Member' }[State.user.role] || State.user.role);
@@ -245,7 +254,11 @@ function openMobileNav() {
   const groupsHtml = sections.map(group => `
     <div class="mobile-nav-group">
       <h3 class="mobile-nav-group-title">${escHtml(group.title)}</h3>
-      ${group.items.map(item => `
+      ${group.items.map(item => item.href ? `
+        <a class="mobile-nav-sheet-item" href="${escHtml(item.href)}">
+          <i data-lucide="${escHtml(item.icon)}" aria-hidden="true"></i>
+          <span>${escHtml(item.label)}</span>
+        </a>` : `
         <button type="button" class="mobile-nav-sheet-item${State.currentPage === item.id ? ' active' : ''}" data-mobile-page="${escHtml(item.id)}">
           <i data-lucide="${escHtml(item.icon)}" aria-hidden="true"></i>
           <span>${escHtml(item.label)}</span>
@@ -371,22 +384,26 @@ function buildNav() {
 
 
     if (nav && sectionGroup) {
-      const btn = el('button', 'nav-item');
-      btn.dataset.page = item.id;
-      btn.title = item.label;
-      btn.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>`;
-      btn.addEventListener('click', () => navigate(item.id));
-      sectionGroup.appendChild(btn);
+      const node = item.href ? el('a', 'nav-item') : el('button', 'nav-item');
+      node.dataset.page = item.id;
+      node.title = item.label;
+      if (item.href) node.href = item.href;
+      else node.type = 'button';
+      node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>`;
+      if (!item.href) node.addEventListener('click', () => navigate(item.id));
+      sectionGroup.appendChild(node);
     }
 
 
 
     if (mobileBar && primaryIds.has(item.id)) {
-      const mBtn = el('button', 'nav-item');
+      const mBtn = item.href ? el('a', 'nav-item') : el('button', 'nav-item');
       mBtn.dataset.page = item.id;
       mBtn.title = item.label;
+      if (item.href) mBtn.href = item.href;
+      else mBtn.type = 'button';
       mBtn.innerHTML = `<i data-lucide="${item.icon}"></i><span>${item.label}</span>`;
-      mBtn.addEventListener('click', () => navigate(item.id));
+      if (!item.href) mBtn.addEventListener('click', () => navigate(item.id));
       mobileBar.appendChild(mBtn);
     }
   }
@@ -445,6 +462,10 @@ export function getNavigationSignal() {
 }
 
 export async function navigate(pageId, pushState = true) {
+  if (pageId === 'messages' || pageId.startsWith('messages?')) {
+    window.location.assign('/messages' + (pageId.startsWith('messages?') ? '?' + pageId.slice('messages?'.length) : ''));
+    return;
+  }
   const baseRoute = pageId.split('?')[0].toLowerCase();
   const navId = ++_navSeq;
   if (_navAbort) _navAbort.abort();

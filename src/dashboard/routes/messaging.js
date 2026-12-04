@@ -1,0 +1,435 @@
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { fileURLToPath } from 'url';
+import multer from 'multer';
+import { appGet, appRun } from '../../database/appChatDb.js';
+import { ALLOWED_MEDIA_EXTS, allowedExtension, randomFilename, sniffContentType } from '../../utils/uploadUtils.js';
+import { getMessagingHub } from '../../services/messagingHub.js';
+import {
+  MessagingError,
+  addGroupMember,
+  conversationMemberIds,
+  createDirectConversation,
+  createGroupConversation,
+  deleteMessage,
+  editMessage,
+  forwardMessage,
+  getConversationDetails,
+  getInvitePreview,
+  getUnreadTotal,
+  joinByInviteCode,
+  leaveGroup,
+  listConversationMedia,
+  listConversations,
+  listMessages,
+  listPinnedMessages,
+  markConversationRead,
+  pinMessage,
+  removeGroupMember,
+  rotateInviteCode,
+  searchMessages,
+  searchUsers,
+  sendMessage,
+  setGroupMemberRole,
+  toggleReaction,
+  unpinMessage,
+  updateGroup
+} from '../../services/messaging.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_UPLOAD_DIR = path.resolve(__dirname, '../../../data/chat-uploads');
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
+const CHAT_ALLOWED_EXTS = new Set([
+  ...ALLOWED_MEDIA_EXTS,
+  '.ogg', '.oga', '.m4a', '.aac', '.mov'
+]);
+
+const EXT_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.tiff': 'image/tiff',
+  '.tif': 'image/tiff',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.pdf': 'application/pdf',
+  '.zip': 'application/zip',
+  '.rar': 'application/vnd.rar',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.txt': 'text/plain'
+};
+
+const INLINE_MIMES = /^(image\/(png|jpeg|gif|webp|avif|bmp|tiff)|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp3|wav|x-wav|webm|ogg|mp4|x-m4a|aac)|application\/pdf)$/;
+
+function isAllowedChatMime(mime) {
+  const value = String(mime || '').toLowerCase();
+  if (INLINE_MIMES.test(value)) return true;
+  return ['application/zip', 'application/vnd.rar', 'application/msword', 'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'text/plain'].includes(value);
+}
+
+function uploadDir() {
+  const dir = process.env.MOONSTOMPER_CHAT_UPLOAD_DIR || DEFAULT_UPLOAD_DIR;
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return path.resolve(dir);
+}
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(error => sendMessagingError(res, error));
+}
+
+function sendMessagingError(res, error) {
+  if (error instanceof MessagingError) {
+    return res.status(error.status).json({ error: error.message, code: error.code });
+  }
+  console.error('[Messages] route failed:', error);
+  return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+}
+
+function hub() {
+  return getMessagingHub();
+}
+
+function emitConversation(conversationId, event) {
+  hub()?.emitToConversation(conversationId, event);
+}
+
+function emitUser(userId, event) {
+  hub()?.emitToUser(userId, event);
+}
+
+export function registerMessagingRoutes(app, deps = {}) {
+  const { requireAppAccount } = deps;
+
+  const storage = multer.diskStorage({
+    destination(req, file, cb) {
+      try { cb(null, uploadDir()); } catch (e) { cb(e); }
+    },
+    filename(req, file, cb) {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = CHAT_ALLOWED_EXTS.has(ext) ? ext : '.bin';
+      cb(null, randomFilename(safeExt));
+    }
+  });
+
+  const upload = multer({
+    storage,
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
+    fileFilter(req, file, cb) {
+      if (!allowedExtension(file.originalname, CHAT_ALLOWED_EXTS)) {
+        return cb(new MessagingError('That file type is not allowed.', { code: 'FILE_TYPE', status: 400 }));
+      }
+      cb(null, true);
+    }
+  }).single('file');
+
+  app.post('/api/messages/uploads', requireAppAccount, (req, res) => {
+    upload(req, res, async (err) => {
+      if (err) {
+        if (err instanceof multer.MulterError) {
+          const message = err.code === 'LIMIT_FILE_SIZE'
+            ? 'Files must be 25 MB or smaller.'
+            : 'Upload failed: ' + err.message;
+          return res.status(400).json({ error: message, code: err.code });
+        }
+        return sendMessagingError(res, err);
+      }
+      if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
+
+      const filePath = req.file.path;
+      try {
+        const ext = path.extname(req.file.originalname || '').toLowerCase();
+        const head = Buffer.alloc(64);
+        let read = 0;
+        const fd = fs.openSync(filePath, 'r');
+        try { read = fs.readSync(fd, head, 0, 64, 0); } finally { fs.closeSync(fd); }
+        const sniffed = sniffContentType(head.subarray(0, read), ext);
+        const hint = String(req.body?.kind || '').toLowerCase();
+        let mime = isAllowedChatMime(sniffed) ? sniffed : null;
+        if (!mime && EXT_MIME[ext]) mime = EXT_MIME[ext];
+        if (!mime && isAllowedChatMime(req.file.mimetype)) mime = req.file.mimetype;
+        if (hint === 'audio' && ext === '.webm') mime = 'audio/webm';
+        if (!mime || !isAllowedChatMime(mime)) {
+          try { fs.unlinkSync(filePath); } catch {}
+          return res.status(400).json({ error: 'That file type is not allowed.', code: 'FILE_TYPE' });
+        }
+
+        const id = crypto.randomUUID();
+        const width = Number(req.body?.width) || null;
+        const height = Number(req.body?.height) || null;
+        const durationMs = Number(req.body?.durationMs) || null;
+        const now = Date.now();
+        await appRun(
+          `INSERT INTO chat_uploads (id, stored_name, filename, mime_type, size_bytes, width, height, duration_ms, uploader_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [id, path.basename(filePath), String(req.file.originalname || 'file').slice(0, 180),
+            mime, req.file.size, width, height, durationMs, String(req.appUser.discord_user_id), now]
+        );
+
+        return res.json({
+          attachment: {
+            id,
+            filename: String(req.file.originalname || 'file').slice(0, 180),
+            mimeType: mime,
+            sizeBytes: req.file.size,
+            width,
+            height,
+            durationMs,
+            url: `/api/messages/attachments/${id}/file`
+          }
+        });
+      } catch (e) {
+        try { fs.unlinkSync(filePath); } catch {}
+        return sendMessagingError(res, e);
+      }
+    });
+  });
+
+  app.get('/api/messages/attachments/:id/file', requireAppAccount, async (req, res) => {
+    try {
+      const id = String(req.params.id || '');
+      const record = await appGet('SELECT * FROM chat_uploads WHERE id = ?', [id]);
+      if (!record) return res.status(404).json({ error: 'File not found.' });
+
+      const userId = String(req.appUser.discord_user_id);
+      const attachmentRow = await appGet('SELECT message_id FROM message_attachments WHERE id = ?', [id]);
+      const linked = attachmentRow
+        ? await appGet(
+          `SELECT 1 AS ok FROM messages m
+           JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+           WHERE m.id = ? LIMIT 1`,
+          [userId, Number(attachmentRow.message_id)]
+        )
+        : null;
+      if (!linked && record.uploader_id !== userId) {
+        return res.status(403).json({ error: 'You do not have access to this file.' });
+      }
+
+      const storedName = path.basename(String(record.stored_name));
+      const filePath = path.join(uploadDir(), storedName);
+      if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found.' });
+
+      const inline = INLINE_MIMES.test(record.mime_type);
+      res.setHeader('Content-Type', record.mime_type === 'text/plain' ? 'text/plain; charset=utf-8' : record.mime_type);
+      res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${String(record.filename).replace(/["\\\r\n]/g, '')}"`);
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.sendFile(storedName, { root: uploadDir() });
+    } catch (e) {
+      return sendMessagingError(res, e);
+    }
+  });
+
+  app.get('/api/messages/conversations', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const conversations = await listConversations(userId);
+    const totalUnread = await getUnreadTotal(userId);
+    res.json({ conversations, totalUnread });
+  }));
+
+  app.post('/api/messages/conversations/dm', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const details = await createDirectConversation(userId, req.body?.userId);
+    const event = { type: 'conversation.created', conversation: details.conversation };
+    for (const member of details.members) emitUser(member.id, event);
+    res.json(details);
+  }));
+
+  app.post('/api/messages/conversations/group', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const details = await createGroupConversation(userId, {
+      name: req.body?.name,
+      memberIds: req.body?.memberIds,
+      avatar: req.body?.avatar
+    });
+    const event = { type: 'conversation.created', conversation: details.conversation };
+    for (const member of details.members) emitUser(member.id, event);
+    res.json(details);
+  }));
+
+  app.get('/api/messages/conversations/:id', requireAppAccount, asyncHandler(async (req, res) => {
+    const details = await getConversationDetails(req.params.id, req.appUser.discord_user_id);
+    res.json(details);
+  }));
+
+  app.patch('/api/messages/conversations/:id', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const details = await updateGroup(req.params.id, userId, {
+      name: req.body?.name,
+      avatar: req.body?.avatar
+    });
+    emitConversation(req.params.id, { type: 'conversation.updated', conversation: details.conversation });
+    res.json(details);
+  }));
+
+  app.post('/api/messages/conversations/:id/members', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const details = await addGroupMember(req.params.id, userId, req.body?.userId);
+    const event = { type: 'conversation.updated', conversation: details.conversation };
+    for (const member of details.members) emitUser(member.id, event);
+    res.json(details);
+  }));
+
+  app.delete('/api/messages/conversations/:id/members/:userId', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const removedId = String(req.params.userId);
+    const before = await conversationMemberIds(req.params.id);
+    const details = await removeGroupMember(req.params.id, userId, removedId);
+    emitUser(removedId, { type: 'conversation.removed', conversationId: String(req.params.id) });
+    const event = { type: 'conversation.updated', conversation: details.conversation };
+    for (const memberId of before) {
+      if (memberId !== removedId) emitUser(memberId, event);
+    }
+    res.json(details);
+  }));
+
+  app.patch('/api/messages/conversations/:id/members/:userId', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const details = await setGroupMemberRole(req.params.id, userId, req.params.userId, req.body?.role);
+    const event = { type: 'conversation.updated', conversation: details.conversation };
+    for (const member of details.members) emitUser(member.id, event);
+    res.json(details);
+  }));
+
+  app.post('/api/messages/conversations/:id/leave', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const before = await conversationMemberIds(req.params.id);
+    const result = await leaveGroup(req.params.id, userId);
+    emitUser(userId, { type: 'conversation.removed', conversationId: String(req.params.id) });
+    const event = { type: 'conversation.updated', conversationId: String(req.params.id), leftUserId: userId };
+    for (const memberId of before) {
+      if (memberId !== userId) emitUser(memberId, event);
+    }
+    res.json(result);
+  }));
+
+  app.post('/api/messages/conversations/:id/invite', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await rotateInviteCode(req.params.id, req.appUser.discord_user_id);
+    const details = await getConversationDetails(req.params.id, req.appUser.discord_user_id);
+    emitConversation(req.params.id, { type: 'conversation.updated', conversation: details.conversation });
+    res.json(result);
+  }));
+
+  app.get('/api/messages/invites/:code', requireAppAccount, asyncHandler(async (req, res) => {
+    const preview = await getInvitePreview(req.params.code);
+    res.json({ invite: preview });
+  }));
+
+  app.post('/api/messages/invites/:code/join', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const details = await joinByInviteCode(userId, req.params.code);
+    const event = { type: 'conversation.created', conversation: details.conversation };
+    for (const member of details.members) emitUser(member.id, event);
+    emitConversation(details.conversation.id, { type: 'conversation.members', conversationId: details.conversation.id });
+    res.json(details);
+  }));
+
+  app.get('/api/messages/conversations/:id/messages', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await listMessages(req.params.id, req.appUser.discord_user_id, {
+      before: req.query.before,
+      limit: req.query.limit
+    });
+    res.json(result);
+  }));
+
+  app.post('/api/messages/conversations/:id/messages', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const message = await sendMessage(req.params.id, userId, {
+      content: req.body?.content,
+      replyToId: req.body?.replyToId,
+      attachments: req.body?.attachments
+    });
+    emitConversation(req.params.id, { type: 'message.created', conversationId: String(req.params.id), message });
+    res.status(201).json({ message });
+  }));
+
+  app.get('/api/messages/conversations/:id/messages/search', requireAppAccount, asyncHandler(async (req, res) => {
+    const messages = await searchMessages(req.params.id, req.appUser.discord_user_id, req.query.q);
+    res.json({ messages });
+  }));
+
+  app.get('/api/messages/conversations/:id/pins', requireAppAccount, asyncHandler(async (req, res) => {
+    const messages = await listPinnedMessages(req.params.id, req.appUser.discord_user_id);
+    res.json({ messages });
+  }));
+
+  app.get('/api/messages/conversations/:id/media', requireAppAccount, asyncHandler(async (req, res) => {
+    const media = await listConversationMedia(req.params.id, req.appUser.discord_user_id);
+    res.json({ media });
+  }));
+
+  app.post('/api/messages/conversations/:id/read', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = req.appUser.discord_user_id;
+    const result = await markConversationRead(req.params.id, userId, req.body?.messageId);
+    emitConversation(req.params.id, { type: 'read.updated', ...result });
+    res.json(result);
+  }));
+
+  app.patch('/api/messages/messages/:id', requireAppAccount, asyncHandler(async (req, res) => {
+    const message = await editMessage(req.params.id, req.appUser.discord_user_id, req.body?.content);
+    emitConversation(message.conversationId, { type: 'message.updated', message });
+    res.json({ message });
+  }));
+
+  app.delete('/api/messages/messages/:id', requireAppAccount, asyncHandler(async (req, res) => {
+    const scope = req.query.scope === 'me' ? 'me' : 'everyone';
+    const result = await deleteMessage(req.params.id, req.appUser.discord_user_id, scope);
+    if (scope === 'everyone') {
+      emitConversation(result.conversationId, { type: 'message.deleted', ...result });
+    }
+    res.json(result);
+  }));
+
+  app.post('/api/messages/messages/:id/forward', requireAppAccount, asyncHandler(async (req, res) => {
+    const messages = await forwardMessage(req.params.id, req.appUser.discord_user_id, req.body?.conversationIds);
+    for (const message of messages) {
+      emitConversation(message.conversationId, {
+        type: 'message.created',
+        conversationId: message.conversationId,
+        message
+      });
+    }
+    res.json({ messages });
+  }));
+
+  app.post('/api/messages/messages/:id/reactions', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await toggleReaction(req.params.id, req.appUser.discord_user_id, req.body?.emoji);
+    emitConversation(result.conversationId, { type: 'message.reactions', ...result });
+    res.json(result);
+  }));
+
+  app.post('/api/messages/messages/:id/pin', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await pinMessage(req.params.id, req.appUser.discord_user_id);
+    emitConversation(result.conversationId, { type: 'message.pinned', ...result });
+    res.json(result);
+  }));
+
+  app.delete('/api/messages/messages/:id/pin', requireAppAccount, asyncHandler(async (req, res) => {
+    const result = await unpinMessage(req.params.id, req.appUser.discord_user_id);
+    emitConversation(result.conversationId, { type: 'message.unpinned', ...result });
+    res.json(result);
+  }));
+
+  app.get('/api/messages/users/search', requireAppAccount, asyncHandler(async (req, res) => {
+    const users = await searchUsers(req.appUser.discord_user_id, req.query.q);
+    res.json({ users });
+  }));
+}

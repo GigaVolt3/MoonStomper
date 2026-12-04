@@ -7,10 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-// memoryDb opens its DB at module-evaluation time, so the aggregations run in
-// a child process on a throwaway MEM_DB_PATH (the eventsDb.deleteEvent
-// pattern). Seeds command_history across two users and two guilds with
-// timestamps inside and outside each window, then checks every scope/window.
 
 const script = `
 const { initializeMemorySchemas, db } = await import('./src/database/memoryDb.js');

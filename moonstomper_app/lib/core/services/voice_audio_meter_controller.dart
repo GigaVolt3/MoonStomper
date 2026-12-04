@@ -6,11 +6,6 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'voice_settings.dart';
 
-/// Collaborator owning voice level metering (Android event stream and desktop
-/// WebRTC stats polling), Android audio focus handling, and the local
-/// mute/deafen/PTT/VAD speech gate state.
-///
-/// PRJ-96: extracted from [VoiceCallService] with behaviour preserved.
 class VoiceAudioMeterController {
   StreamSubscription<dynamic>? _levelSub;
   StreamSubscription<dynamic>? _focusSub;
@@ -257,7 +252,6 @@ class VoiceAudioMeterController {
     onChanged();
   }
 
-  /// Updates mute state; returns true if local speaking dropped from true->false.
   bool setMuted(bool muted) {
     _muted = muted;
     if (muted && _localSpeaking) {
@@ -267,7 +261,6 @@ class VoiceAudioMeterController {
     return false;
   }
 
-  /// Updates deafen state; returns true if local speaking dropped from true->false.
   bool setDeafened(bool deafened) {
     _deafened = deafened;
     if (deafened && _localSpeaking) {

@@ -8,12 +8,6 @@ import '../../models/guild_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Voice channel stage: header controls, bot bridge card and the member grid.
-///
-/// PRJ-87 slice 11: trees moved verbatim from
-/// _ChatScreenState._buildVoiceStage (+ _buildUserPeerCard, _buildBotPeerCard).
-/// Every mutable value and action is injected; the owning State keeps the
-/// voice service calls.
 class ChatVoiceStage extends StatelessWidget {
   const ChatVoiceStage({
     super.key,
@@ -591,8 +585,6 @@ class ChatVoiceStage extends StatelessWidget {
   }
 }
 
-/// Icon for an Android audio route id ("speaker", "earpiece",
-/// "bluetooth", "wired-headset"), matching what AudioSwitch reports.
 IconData _outputIcon(String? deviceId) {
   switch (deviceId) {
     case 'earpiece':

@@ -118,7 +118,6 @@ function openIgnGate() {
     'Not now'
   );
 
-  // Wire the dialog we just created, not whatever a global id lookup finds.
   const sheet = document.querySelector('.modal-backdrop:not(.closing) .modal');
   if (!sheet) return;
   const input = ignGateNode('custom-ign-input', sheet);

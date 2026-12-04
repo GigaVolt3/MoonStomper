@@ -271,7 +271,7 @@ void main() {
     expect(svc.peerNames, <String>['PeerB']);
     expect(svc.snapshot.quality, 'live');
     expect(createdPcs, hasLength(1));
-    expect(createdStreams, hasLength(2)); // 1 local + 1 per-peer capture
+    expect(createdStreams, hasLength(2));
 
     final int epochBeforeLeave = svc.epochForTesting;
     await svc.leave();
@@ -326,7 +326,6 @@ void main() {
     expect(bobPc.closed, isFalse);
     expect(caraPc.closed, isFalse);
 
-    // Replace Bob with Dan while keeping Cara.
     svc.applyRosterForTesting(const <VoiceParticipant>[
       VoiceParticipant(peerId: 'ccc', username: 'Cara'),
       VoiceParticipant(peerId: 'ddd', username: 'Dan'),
@@ -341,7 +340,6 @@ void main() {
     order.addAll(svc.peerNames);
     expect(order, hasLength(2));
 
-    // A 'bye' signal for Cara disposes Cara cleanly.
     await svc.handleSignalForTesting(const VoiceSignal(
       id: 1,
       from: 'ccc',
@@ -429,12 +427,10 @@ void main() {
 
     expect(VoiceSettings.instance.inputDeviceId, 'mic-2');
     expect(selectedInputs, contains('mic-2'));
-    // Previous local stream (#0) and peer clone stream (#1) are stopped & disposed.
     expect(streams[0].disposed, isTrue);
     expect(streams[0].audioTracks.single.stopped, isTrue);
     expect(streams[1].disposed, isTrue);
     expect(streams[1].audioTracks.single.stopped, isTrue);
-    // New local (#2 -> track-3) and peer clone (#3 -> track-4) stay muted.
     expect(svc.localTrackIdForTesting, 'track-3');
     expect(svc.peerCloneTrackIdsForTesting['bbb'], 'track-4');
     expect(streams[2].audioTracks.single.enabled, isFalse);
@@ -472,7 +468,6 @@ void main() {
         svc.join(guildId: 'g1', channelId: 'ch-ep', username: 'Self');
     await Future<void>.delayed(const Duration(milliseconds: 10));
 
-    // Leave while join is in flight -> bumps epoch.
     await svc.leave();
     joinGate.complete(<String, dynamic>{
       'peerId': 'aaa',
@@ -491,7 +486,6 @@ void main() {
       isNotEmpty,
     );
 
-    // Mid-_ensurePeer leave() aborts peer creation and closes orphan pc.
     final Completer<_FakePeerConnection> pcGate =
         Completer<_FakePeerConnection>();
     final _FakePeerConnection latePc = _FakePeerConnection();
@@ -510,7 +504,6 @@ void main() {
     expect(latePc.closed, isTrue);
     expect(svc2.peerCountForTesting, 0);
 
-    // Emitting a stale SSE roster frame after leave() leaves state untouched.
     api.emit('{"type":"roster","peers":[{"peerId":"ccc","username":"Ghost"}]}');
     await Future<void>.delayed(const Duration(milliseconds: 10));
     expect(svc.snapshot.participants, isEmpty);

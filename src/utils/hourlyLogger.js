@@ -29,7 +29,6 @@ function captureLog(level, args) {
   }
 }
 
-// Override global console methods to capture logs
 console.log = function(...args) {
   originalLog.apply(console, args);
   captureLog('INFO', args);

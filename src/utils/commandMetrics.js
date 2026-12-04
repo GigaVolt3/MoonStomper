@@ -1,14 +1,3 @@
-// The single definition of command_history telemetry aggregation.
-//
-// Five call sites used to hand-roll their own SQL over command_history with
-// three different implicit windows (all-time, since-local-midnight, and the
-// last 7 days). Every aggregate now flows through here with an explicit
-// scope - { userId } for a user, { guildId } for a guild, neither for global
-// - and an explicit window: 'all' | 'today' | '7d'.
-//
-// Row accessors are injected (`one`/`many`), so the module serves both the
-// dashboard's async memoryGet/memoryAll and the bot process's synchronous
-// db.prepare handles, and it touches no database at import time.
 
 export function commandWindowStart(window) {
   if (window === 'today') return new Date().setHours(0, 0, 0, 0);
@@ -76,8 +65,6 @@ export async function getRecentCommands(many, { userId, guildId, window, limit =
   `, [...args, limit]);
 }
 
-// Day buckets, oldest first. Labels are presentation, so they stay at the
-// call sites (guild analytics and bot analytics render different styles).
 export async function getCommandDailyActivity(one, { userId, guildId, days = 7 } = {}) {
   const out = [];
   for (let i = days - 1; i >= 0; i--) {

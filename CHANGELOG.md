@@ -1,5 +1,21 @@
 # MoonStomper Changelog
 
+## [1.0.27] - 2026-12-04
+
+### 🔐 Discord Bot DM OTP Authentication & Permanent Accounts
+- **Server-independent accounts:** Added `app_users` and `otp_verifications` SQLite tables keyed by Discord User ID (Snowflake) with bcrypt password hashing and HMAC-SHA256 6-digit OTPs (5-minute TTL, 5-attempt lockout, 3/10-minute rate limit, single-use invalidation).
+- **Auth flows (Web + Native App):** Added Sign Up with Discord DM OTP, Password Sign In, Forgot/Reset Password via Discord DM OTP, Developer Mode User ID tooltip, 6-digit auto-focusing OTP inputs with paste support and 60s resend timer, and closed-DM fallback instructions with conditional server invite CTA.
+
+### 💬 Direct Messages & Group Chats (Web + Desktop/Android)
+- **Real-time messaging:** Added `/api/messages/*` REST routes and `/ws/messages` WebSocket hub supporting 1-on-1 DMs and multi-user group chats with live presence, typing indicators, optimistic message updates, and Sent/Delivered/Seen read receipts.
+- **Rich interactions & management:** Added reply quotes, edit (`(edited)`), delete for me / everyone, forward, pin/unpin, emoji picker & reactions, in-chat search, user search, 25 MB media/file uploads with lightbox preview, voice notes (web), group admin controls (add/remove/promote/demote/leave, custom name/avatar, invite links), skeleton loaders, and light/dark theme toggle.
+
+### 🧪 Verification
+- Web/Backend: ESLint 0 errors, CSS token check passed, targeted auth/messaging/dashboard Vitest suites 81/81 passed.
+- Flutter: `flutter analyze` 0 errors/warnings in new/updated files, `flutter test` 200/200 passed, `responsive_audit_test` 0 findings across 11 viewports.
+
+---
+
 ## [1.0.26] - 2026-12-02
 
 ### 🔊 Audio output switching

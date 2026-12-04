@@ -21,8 +21,6 @@ body { line-height: normal; }
       --red: var(--color-tour-red);
     }
 
-    /* The roster page carries its own palette; give it a light variant so the
-       page-wide theme switch reaches it like every other surface. */
     [data-theme="light"] {
       --bg: var(--color-slate-50);
       --bg-surface: var(--color-white);

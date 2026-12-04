@@ -9,12 +9,6 @@ import '../../widgets/app_text_field.dart';
 import '../../widgets/empty_state.dart';
 import '../../core/theme/app_typography.dart';
 
-/// Storage & media tab: quota card, provider table, filters and media grid.
-///
-/// PRJ-87 slice 4: widget tree moved verbatim from
-/// _OwnerScreenState._buildStorageTab. All data and destructive-action
-/// callbacks are passed in; the owning State keeps every API call, so the
-/// owner-only endpoints stay on the same call path.
 class OwnerStorageTab extends StatelessWidget {
   const OwnerStorageTab({
     super.key,
