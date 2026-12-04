@@ -18,7 +18,9 @@ import {
   formatPersonalityForPrompt as _formatPersonalityForPrompt
 } from './personalityEngine.js';
 
-dotenv.config();
+if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+  dotenv.config();
+}
 
 
 const asyncSleep = ms => new Promise(resolve => setTimeout(resolve, ms));

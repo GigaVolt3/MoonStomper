@@ -6455,8 +6455,22 @@ a:hover{background:#2ea043}
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     try {
       const { getEvents, getParticipants, getTournamentMatches } = await loadEventsDb();
-      const allEvents = await getEvents();
-      const tournaments = allEvents.filter(e => e.event_type === 'tournament');
+      let allEvents = await getEvents();
+      let tournaments = allEvents.filter(e => e.event_type === 'tournament');
+
+      // A fresh web replica can start before the GitHub restore finishes.
+      // Self-heal by pulling the structured snapshot once when empty.
+      if (tournaments.length === 0) {
+        try {
+          const { pullFromGithubIfStale } = await import('../database/githubDbSync.js');
+          const pulled = await pullFromGithubIfStale(60000);
+          if (pulled && pulled.success) {
+            allEvents = await getEvents();
+            tournaments = allEvents.filter(e => e.event_type === 'tournament');
+          }
+        } catch {}
+      }
+
       const result = await Promise.all(tournaments.map(async t => {
         let participantCount = 0;
         let matchCount = 0;
@@ -7265,12 +7279,26 @@ a:hover{background:#2ea043}
     if (!beginShutdown()) return;
     globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
 
-    const cancelHardExit = armHardExit();
-    try {
-      server.close(() => { cancelHardExit(); process.exit(0); });
-    } catch {
-      cancelHardExit();
-    }
+    const cancelHardExit = armHardExit({ delayMs: 9000 });
+    const finalize = async () => {
+      try {
+        const { stopAppChatBackupScheduler, flushAppChatOnShutdown } = await import('../database/appChatGithubSync.js');
+        stopAppChatBackupScheduler();
+        await flushAppChatOnShutdown({ timeoutMs: 8000 });
+      } catch {}
+      try {
+        const { closeAppDb } = await import('../database/appChatDb.js');
+        closeAppDb();
+      } catch {}
+    };
+    finalize().finally(() => {
+      try {
+        server.close(() => { cancelHardExit(); process.exit(0); });
+      } catch {
+        cancelHardExit();
+        process.exit(0);
+      }
+    });
   };
   process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
   process.once('SIGINT', () => gracefulShutdown('SIGINT'));

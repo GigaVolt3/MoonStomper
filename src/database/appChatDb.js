@@ -2,6 +2,9 @@ import Database from 'libsql';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { markAppChatDirty } from './appChatGithubSync.js';
+
+export { markAppChatDirty };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const APP_CHAT_DIR = path.join(__dirname, 'app-chat');
@@ -148,6 +151,31 @@ export const APP_SCHEMA_SQL = `
 
 let db = null;
 
+function stripSqlNoise(sql) {
+  return String(sql || '')
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/--[^\r\n]*/g, ' ')
+    .replace(/'(?:''|[^'])*'/g, "''")
+    .trim();
+}
+
+function isDmlSql(sql) {
+  const cleaned = stripSqlNoise(sql);
+  if (/^(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(cleaned)) return true;
+  if (/^WITH\b/i.test(cleaned)) return /\b(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(cleaned);
+  return false;
+}
+
+function isMutationSql(sql) {
+  const cleaned = stripSqlNoise(sql);
+  if (isDmlSql(cleaned)) return true;
+  return /^(CREATE|ALTER|DROP)\b/i.test(cleaned);
+}
+
+export function isAppDbOpen() {
+  return Boolean(db);
+}
+
 export function ensureAppSchema(handle) {
   handle.exec(APP_SCHEMA_SQL);
   return handle;
@@ -193,21 +221,83 @@ function withRetry(fn) {
 }
 
 export async function appGet(sql, args = []) {
-  return withRetry(() => getAppDb().prepare(sql).get(...args) ?? null);
+  return withRetry(() => {
+    const stmt = getAppDb().prepare(sql);
+    const row = stmt.get(...args) ?? null;
+    if (isMutationSql(sql) || stmt.reader === false) {
+      markAppChatDirty();
+    }
+    return row;
+  });
 }
 
 export async function appAll(sql, args = []) {
-  return withRetry(() => getAppDb().prepare(sql).all(...args));
+  return withRetry(() => {
+    const stmt = getAppDb().prepare(sql);
+    const rows = stmt.all(...args);
+    if (isMutationSql(sql) || stmt.reader === false) {
+      markAppChatDirty();
+    }
+    return rows;
+  });
 }
 
 export async function appRun(sql, args = []) {
-  return withRetry(() => getAppDb().prepare(sql).run(...args));
+  return withRetry(() => {
+    const stmt = getAppDb().prepare(sql);
+    const result = stmt.run(...args);
+    if (isMutationSql(sql) || stmt.reader === false) {
+      if (!isDmlSql(sql) || result?.changes === undefined || result.changes > 0) {
+        markAppChatDirty();
+      }
+    }
+    return result;
+  });
 }
 
 export async function appTransaction(fn) {
   const handle = getAppDb();
+  let mutated = false;
+  const txHandle = new Proxy(handle, {
+    get(target, prop) {
+      if (prop === 'prepare') {
+        return (sql) => {
+          const stmt = target.prepare(sql);
+          const writeSql = isMutationSql(sql) || stmt.reader === false;
+          if (!writeSql) return stmt;
+          const dml = isDmlSql(sql);
+          return new Proxy(stmt, {
+            get(sTarget, sProp) {
+              if (sProp === 'run') {
+                return (...args) => {
+                  const res = sTarget.run(...args);
+                  if (!dml || res?.changes === undefined || res.changes > 0) {
+                    mutated = true;
+                  }
+                  return res;
+                };
+              }
+              const sVal = sTarget[sProp];
+              return typeof sVal === 'function' ? sVal.bind(sTarget) : sVal;
+            }
+          });
+        };
+      }
+      if (prop === 'exec') {
+        return (sql) => {
+          const res = target.exec(sql);
+          if (isMutationSql(sql)) mutated = true;
+          return res;
+        };
+      }
+      const val = target[prop];
+      return typeof val === 'function' ? val.bind(target) : val;
+    }
+  });
   const run = handle.transaction((inner) => fn(inner));
-  return run(handle);
+  const result = run(txHandle);
+  if (mutated) markAppChatDirty();
+  return result;
 }
 
 export function resetAppDbForTests() {

@@ -24,6 +24,7 @@
     "lint": "eslint src/ scripts/ cloudflare-worker/ eval/",
     "check:css": "node scripts/check-css-tokens.mjs",
     "verify": "npm run version:check && npm run lint && npm run check:css && npm test && npm run test:worker",
+    "verify:appchat-backup": "node scripts/verify-appchat-backup.mjs",
     "memory:guard": "vitest run src/utils/memoryGuard.test.js",
     "memory:forensics": "node scripts/memory-forensics.mjs",
     "memory:soak": "node scripts/memory-soak.mjs",

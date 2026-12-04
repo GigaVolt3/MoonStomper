@@ -102,18 +102,41 @@ export function getSyncStatus() {
 
 export async function syncDatabases() {
   try {
-    const { isGithubDbConfigured, saveAllGithubTables, getGithubDbSyncStatus } = await import('./githubDbSync.js');
+    const { isGithubDbConfigured, pullFromGithub, restoreFromGithubStructured, saveAllGithubTables, getGithubDbSyncStatus } = await import('./githubDbSync.js');
     if (isGithubDbConfigured()) {
       const status = getGithubDbSyncStatus();
       if (status && status.lastSyncTime && (Date.now() - status.lastSyncTime < 45000)) {
         recordMemorySync('success');
         return;
       }
-      const res = await saveAllGithubTables(localMemoryDb);
-      if (res && res.success) {
+
+      const localDb = localMemoryDb || (await import('./memoryDb.js')).db;
+      let tableCount = 0;
+      try {
+        tableCount = localDb.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().c;
+      } catch {}
+
+      // Pull the GitHub snapshot before pushing local state. A fresh web/bot
+      // node starts with an empty or partial replica; pushing first would
+      // overwrite the authoritative remote tables (events, tournaments, wiki).
+      const remote = tableCount < 5
+        ? await restoreFromGithubStructured(localDb)
+        : await pullFromGithub();
+      if (remote && remote.success === false) {
+        if (remote.reason === 'already_syncing') return;
+        const firstRun = ['no_release', 'no_asset', 'empty_snapshot'].includes(remote.reason);
+        if (!firstRun) {
+          recordMemorySync('error', remote.error || remote.reason || 'pull_failed');
+          return;
+        }
+      }
+
+      const res = await saveAllGithubTables(localDb);
+      if (res && (res.success || res.reason === 'empty_db')) {
         recordMemorySync('success');
         return;
       }
+      recordMemorySync('error', res?.error || res?.reason || 'sync_failed');
     }
   } catch (ghErr) {
     recordMemorySync('error', ghErr.message);

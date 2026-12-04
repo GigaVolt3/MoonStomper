@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { appGet, appAll, appRun } from '../database/appChatDb.js';
+import { markAppChatDirty } from '../database/appChatGithubSync.js';
 import { getProfile, hasProfile, saveProfile } from '../database/db.js';
 
 export const OTP_TTL_MS = 5 * 60 * 1000;
@@ -276,6 +277,7 @@ export async function createAppUser({
     [uid, normalizeUsername(username), displayName, passwordHash, avatar || null,
       discordUsername || null, now, now]
   );
+  markAppChatDirty({ priority: true });
   try {
     if (!hasProfile(uid)) {
       saveProfile(uid, { game_username: displayName || username }, discordUsername || username);
@@ -344,6 +346,7 @@ export async function ensureAccountForSession(claims = {}) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [uid, candidate, preferredDisplay, '!oauth-only', avatar, discordUsername, preferredBio, now, now, now]
   );
+  markAppChatDirty({ priority: true });
   return getAppUser(uid);
 }
 
@@ -393,7 +396,11 @@ export async function updateAppUserPassword(discordUserId, passwordHash) {
     'UPDATE app_users SET password_hash = ?, updated_at = ? WHERE discord_user_id = ?',
     [passwordHash, now, String(discordUserId)]
   );
-  return Boolean(result?.changes);
+  if (result?.changes) {
+    markAppChatDirty({ priority: true });
+    return true;
+  }
+  return false;
 }
 
 export async function updateAppUserProfile(discordUserId, { displayName, bio, avatar, theme } = {}) {

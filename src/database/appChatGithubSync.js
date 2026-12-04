@@ -1,0 +1,845 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import zlib from 'zlib';
+import crypto from 'crypto';
+import Database from 'libsql';
+import { getGithubDbConfig } from './githubDbSync.js';
+
+export const APP_CHAT_RELEASE_TAG = process.env.APP_CHAT_RELEASE_TAG || 'app-chat-snapshot';
+export const APP_CHAT_KEEP_ASSETS = Math.min(
+  5,
+  Math.max(1, parseInt(process.env.APP_CHAT_BACKUP_KEEP_ASSETS || '2', 10) || 2)
+);
+
+export const REGULAR_SYNC_MIN_MS = 15 * 60 * 1000;
+export const REGULAR_SYNC_MAX_MS = 25 * 60 * 1000;
+export const PRIORITY_DEBOUNCE_MIN_MS = 60 * 1000;
+export const PRIORITY_DEBOUNCE_MAX_MS = 90 * 1000;
+export const SHUTDOWN_FLUSH_TIMEOUT_MS = 8000;
+
+const AES_ALGORITHM = 'aes-256-gcm';
+const IV_LENGTH = 12;
+const AUTH_TAG_LENGTH = 16;
+const SCRYPT_SALT = 'moonstomper-app-chat-backup-v1';
+const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
+const ASSET_NAME_RE = /^app-chat-(\d+)\.db\.gz\.enc$/;
+const ASSET_PREFIX_RE = /^app-chat-.*\.db\.gz\.enc$/;
+const GITHUB_REQUEST_TIMEOUT_MS = 20000;
+
+let _cachedRawKey = null;
+let _cachedDerivedKey = null;
+
+let _isDirty = false;
+let _priorityPending = false;
+let _isSyncing = false;
+let _inFlightSyncPromise = null;
+let _schedulerActive = false;
+let _schedulerTimings = {};
+let _regularTimer = null;
+let _priorityTimer = null;
+let _lastAssetTs = 0;
+let _warnedUnconfiguredReason = null;
+
+let _lastBackupTime = 0;
+let _lastBackupStatus = 'never';
+let _lastBackupError = null;
+let _lastBackupAsset = null;
+let _lastRestoreResult = null;
+
+function randomIntInclusive(min, max) {
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  return lo + Math.floor(Math.random() * (hi - lo + 1));
+}
+
+function nextSnapshotAssetName() {
+  const now = Date.now();
+  _lastAssetTs = now > _lastAssetTs ? now : _lastAssetTs + 1;
+  return `app-chat-${_lastAssetTs}.db.gz.enc`;
+}
+
+/**
+ * Derive or validate the 32-byte AES-256 key from APP_CHAT_BACKUP_KEY.
+ * Accepts either a 64-character hex string or a passphrase derived via scryptSync.
+ */
+export function resolveBackupKey(rawEnv = process.env.APP_CHAT_BACKUP_KEY) {
+  const raw = String(rawEnv ?? '').trim().replace(/^["']|["']$/, '');
+  if (!raw) return null;
+  if (_cachedRawKey === raw && _cachedDerivedKey) {
+    return _cachedDerivedKey;
+  }
+  const key = /^[0-9a-fA-F]{64}$/.test(raw)
+    ? Buffer.from(raw, 'hex')
+    : crypto.scryptSync(raw, SCRYPT_SALT, 32);
+  _cachedRawKey = raw;
+  _cachedDerivedKey = key;
+  return key;
+}
+
+export function getAppChatBackupConfig() {
+  const gh = getGithubDbConfig();
+  const key = resolveBackupKey(process.env.APP_CHAT_BACKUP_KEY);
+  const tag = (process.env.APP_CHAT_RELEASE_TAG || APP_CHAT_RELEASE_TAG).trim() || 'app-chat-snapshot';
+
+  let missingReason = null;
+  if (!gh.configured && !key) {
+    missingReason = 'GitHub credentials (GITHUB_DB_TOKEN/GITHUB_TOKEN) and APP_CHAT_BACKUP_KEY are not configured';
+  } else if (!gh.configured) {
+    missingReason = 'GitHub credentials (GITHUB_DB_TOKEN/GITHUB_TOKEN) are not configured';
+  } else if (!key) {
+    missingReason = 'APP_CHAT_BACKUP_KEY is not configured';
+  }
+
+  return {
+    repo: gh.repo,
+    token: gh.token,
+    branch: gh.branch,
+    tag,
+    key,
+    configured: Boolean(gh.configured && key),
+    missingReason,
+  };
+}
+
+export function isAppChatBackupConfigured() {
+  return getAppChatBackupConfig().configured;
+}
+
+function warnDisabledOnce(reason) {
+  if (_warnedUnconfiguredReason === reason) return;
+  _warnedUnconfiguredReason = reason;
+  console.warn(`[AppChatSync] Backup/restore disabled: ${reason}. Server will continue with local app-chat.db only.`);
+}
+
+export function isValidSqliteBuffer(buf) {
+  return Buffer.isBuffer(buf)
+    && buf.length >= 100
+    && buf.subarray(0, SQLITE_MAGIC.length).equals(SQLITE_MAGIC);
+}
+
+/**
+ * Gzip-compress a SQLite snapshot buffer and encrypt with AES-256-GCM.
+ * Payload format: [12-byte IV][16-byte AuthTag][ciphertext]
+ */
+export function compressAndEncryptSnapshot(rawSqliteBuffer, key = resolveBackupKey()) {
+  if (!key) {
+    throw new Error('APP_CHAT_BACKUP_KEY is missing');
+  }
+  if (!isValidSqliteBuffer(rawSqliteBuffer)) {
+    throw new Error('Refusing to encrypt invalid SQLite snapshot buffer');
+  }
+  const compressed = zlib.gzipSync(rawSqliteBuffer);
+  const iv = crypto.randomBytes(IV_LENGTH);
+  const cipher = crypto.createCipheriv(AES_ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
+  const ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return Buffer.concat([iv, authTag, ciphertext]);
+}
+
+/**
+ * Decrypt an AES-256-GCM payload and gunzip back to the raw SQLite database buffer.
+ */
+export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBackupKey()) {
+  if (!key) {
+    throw new Error('APP_CHAT_BACKUP_KEY is missing');
+  }
+  if (!Buffer.isBuffer(encryptedPayload) || encryptedPayload.length < IV_LENGTH + AUTH_TAG_LENGTH + 1) {
+    throw new Error('Encrypted snapshot payload is missing or truncated');
+  }
+  const iv = encryptedPayload.subarray(0, IV_LENGTH);
+  const authTag = encryptedPayload.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
+  const ciphertext = encryptedPayload.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
+
+  const decipher = crypto.createDecipheriv(AES_ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
+  decipher.setAuthTag(authTag);
+  const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  const raw = zlib.gunzipSync(compressed);
+  if (!isValidSqliteBuffer(raw)) {
+    throw new Error('Restored payload failed SQLite header check (SQLite format 3\\0)');
+  }
+  return raw;
+}
+
+function openBoundedSqlite(filePath) {
+  const handle = new Database(filePath, { timeout: 5000 });
+  try { handle.pragma('cache_size = -2048'); } catch {}
+  try { handle.pragma('temp_store = FILE'); } catch {}
+  try { handle.pragma('journal_size_limit = 0'); } catch {}
+  try { handle.pragma('mmap_size = 0'); } catch {}
+  try { handle.pragma('busy_timeout = 5000'); } catch {}
+  return handle;
+}
+
+function cleanupTempFile(filePath) {
+  if (!filePath) return;
+  for (const suffix of ['', '-wal', '-shm', '-journal']) {
+    try { fs.rmSync(filePath + suffix, { force: true }); } catch {}
+  }
+}
+
+/**
+ * Safely snapshot app-chat.db into os.tmpdir() using SQLite VACUUM INTO
+ * so live WAL writes are never read directly off disk.
+ */
+export async function snapshotAppChatDb(explicitDbPath = null) {
+  const appChatDb = await import('./appChatDb.js');
+  const defaultPath = appChatDb.getAppChatFile();
+  const targetDbPath = explicitDbPath || defaultPath;
+  const usingActiveDefault = path.resolve(targetDbPath) === path.resolve(defaultPath);
+  const activeOpen = usingActiveDefault && appChatDb.isAppDbOpen();
+
+  if (!activeOpen) {
+    try {
+      if (!fs.existsSync(targetDbPath) || fs.statSync(targetDbPath).size === 0) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const tmpSnapPath = path.join(
+    os.tmpdir(),
+    `app-chat-snapshot-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.db`
+  );
+
+  let handle = null;
+  let ownsHandle = false;
+  try {
+    if (activeOpen) {
+      handle = appChatDb.getAppDb();
+    } else {
+      handle = openBoundedSqlite(targetDbPath);
+      ownsHandle = true;
+    }
+
+    cleanupTempFile(tmpSnapPath);
+    try { handle.exec('PRAGMA wal_checkpoint(PASSIVE);'); } catch {}
+    handle.exec(`VACUUM INTO '${tmpSnapPath.replace(/'/g, "''")}'`);
+
+    const snapBuffer = fs.readFileSync(tmpSnapPath);
+    if (!isValidSqliteBuffer(snapBuffer)) {
+      throw new Error('VACUUM INTO produced an invalid SQLite file');
+    }
+    return snapBuffer;
+  } finally {
+    if (ownsHandle && handle) {
+      try { handle.close(); } catch {}
+    }
+    cleanupTempFile(tmpSnapPath);
+  }
+}
+
+function githubHeaders(token, extra = {}) {
+  return {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'User-Agent': 'MoonStomper-AppChatBackup/1.0',
+    'X-GitHub-Api-Version': '2022-11-28',
+    ...extra,
+  };
+}
+
+function combineSignals(userSignal, timeoutMs) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (!userSignal) return timeoutSignal;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([userSignal, timeoutSignal]);
+  }
+  return userSignal;
+}
+
+async function githubApiFetch(fetchImpl, repo, token, endpoint, { method = 'GET', body = null, signal = null, timeoutMs = GITHUB_REQUEST_TIMEOUT_MS } = {}) {
+  const url = `https://api.github.com/repos/${repo}/${endpoint.replace(/^\/+/, '')}`;
+  const headers = githubHeaders(token, body ? { 'Content-Type': 'application/json' } : {});
+  return fetchImpl(url, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    signal: combineSignals(signal, timeoutMs),
+  });
+}
+
+async function getReleaseByTag(fetchImpl, config, signal = null) {
+  const res = await githubApiFetch(
+    fetchImpl,
+    config.repo,
+    config.token,
+    `releases/tags/${encodeURIComponent(config.tag)}`,
+    { signal }
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Failed to fetch release ${config.tag} (HTTP ${res.status}): ${errText}`);
+  }
+  return res.json();
+}
+
+async function ensureSnapshotRelease(fetchImpl, config, signal = null) {
+  const existing = await getReleaseByTag(fetchImpl, config, signal);
+  if (existing) return existing;
+
+  const payload = {
+    tag_name: config.tag,
+    target_commitish: config.branch,
+    name: 'App Chat Encrypted Snapshots',
+    body: 'Automated AES-256-GCM encrypted SQLite snapshots for app-chat.db.',
+    draft: false,
+    prerelease: false,
+  };
+
+  let createRes = await githubApiFetch(fetchImpl, config.repo, config.token, 'releases', {
+    method: 'POST',
+    body: payload,
+    signal,
+  });
+
+  if (createRes.status === 422) {
+    const raced = await getReleaseByTag(fetchImpl, config, signal).catch(() => null);
+    if (raced) return raced;
+    const withoutBranch = { ...payload };
+    delete withoutBranch.target_commitish;
+    createRes = await githubApiFetch(fetchImpl, config.repo, config.token, 'releases', {
+      method: 'POST',
+      body: withoutBranch,
+      signal,
+    });
+  }
+
+  if (!createRes.ok) {
+    const errText = await createRes.text().catch(() => '');
+    throw new Error(`Failed to create release ${config.tag} (HTTP ${createRes.status}): ${errText}`);
+  }
+  return createRes.json();
+}
+
+function parseAssetTimestamp(asset) {
+  const name = String(asset?.name || '');
+  const m = ASSET_NAME_RE.exec(name);
+  if (m) return Number(m[1]);
+  const parsed = Date.parse(asset?.created_at || '');
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+export function sortSnapshotAssetsNewestFirst(assets = []) {
+  return [...assets]
+    .filter((a) => a && ASSET_PREFIX_RE.test(String(a.name || '')))
+    .sort((a, b) => {
+      const tsDiff = parseAssetTimestamp(b) - parseAssetTimestamp(a);
+      if (tsDiff !== 0) return tsDiff;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
+}
+
+async function listReleaseAssets(fetchImpl, config, release, signal = null) {
+  const res = await githubApiFetch(
+    fetchImpl,
+    config.repo,
+    config.token,
+    `releases/${release.id}/assets?per_page=100`,
+    { signal }
+  );
+  if (res.ok) {
+    const data = await res.json();
+    if (Array.isArray(data)) return data;
+  }
+  return Array.isArray(release.assets) ? release.assets : [];
+}
+
+async function uploadReleaseAsset(fetchImpl, config, release, assetName, payloadBuffer, signal = null) {
+  const baseUploadUrl = release.upload_url
+    ? String(release.upload_url).replace(/\{[^}]*\}/, '')
+    : `https://uploads.github.com/repos/${config.repo}/releases/${release.id}/assets`;
+  const uploadUrl = `${baseUploadUrl}?name=${encodeURIComponent(assetName)}`;
+
+  const res = await fetchImpl(uploadUrl, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${config.token}`,
+      'User-Agent': 'MoonStomper-AppChatBackup/1.0',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(payloadBuffer.length),
+    },
+    body: payloadBuffer,
+    signal: combineSignals(signal, 45000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Failed to upload asset ${assetName} (HTTP ${res.status}): ${errText}`);
+  }
+  return res.json();
+}
+
+async function downloadReleaseAsset(fetchImpl, config, asset, signal = null) {
+  const assetUrl = asset.url || `https://api.github.com/repos/${config.repo}/releases/assets/${asset.id}`;
+  const baseHeaders = {
+    Accept: 'application/octet-stream',
+    Authorization: `Bearer ${config.token}`,
+    'User-Agent': 'MoonStomper-AppChatBackup/1.0',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+
+  let currentUrl = assetUrl;
+  let currentHeaders = baseHeaders;
+
+  for (let redirects = 0; redirects < 5; redirects++) {
+    const res = await fetchImpl(currentUrl, {
+      method: 'GET',
+      headers: currentHeaders,
+      redirect: 'manual',
+      signal: combineSignals(signal, 30000),
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers?.get?.('location');
+      if (!location) {
+        throw new Error(`Redirect (HTTP ${res.status}) missing location header for asset ${asset.name}`);
+      }
+      const nextUrl = new URL(location, currentUrl);
+      const prevUrl = new URL(currentUrl);
+      if (nextUrl.origin !== prevUrl.origin) {
+        const stripped = { ...currentHeaders };
+        delete stripped.Authorization;
+        currentHeaders = stripped;
+      }
+      currentUrl = nextUrl.toString();
+      continue;
+    }
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Asset download failed for ${asset.name} (HTTP ${res.status}): ${errText}`);
+    }
+
+    const arrayBuf = await res.arrayBuffer();
+    return Buffer.from(arrayBuf);
+  }
+
+  throw new Error(`Too many redirects downloading asset ${asset.name}`);
+}
+
+async function pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepCount, signal = null) {
+  const allAssets = await listReleaseAssets(fetchImpl, config, release, signal).catch(() => []);
+  const candidates = sortSnapshotAssetsNewestFirst(
+    allAssets.some((a) => a.id === uploadedAsset.id || a.name === uploadedAsset.name)
+      ? allAssets
+      : [...allAssets, uploadedAsset]
+  );
+
+  const keepLimit = Math.max(1, keepCount);
+  const toDelete = [];
+  let kept = 0;
+  for (const asset of candidates) {
+    if (asset.id === uploadedAsset.id || asset.name === uploadedAsset.name) {
+      kept++;
+      continue;
+    }
+    if (kept < keepLimit) {
+      kept++;
+      continue;
+    }
+    toDelete.push(asset);
+  }
+
+  let deletedCount = 0;
+  for (const old of toDelete) {
+    try {
+      const delRes = await githubApiFetch(
+        fetchImpl,
+        config.repo,
+        config.token,
+        `releases/assets/${old.id}`,
+        { method: 'DELETE', signal }
+      );
+      if (delRes.ok || delRes.status === 404) {
+        deletedCount++;
+      } else {
+        console.warn(`[AppChatSync] Failed to delete old asset ${old.name} (HTTP ${delRes.status})`);
+      }
+    } catch (err) {
+      console.warn(`[AppChatSync] Error deleting old asset ${old.name}:`, err.message);
+    }
+  }
+  return deletedCount;
+}
+
+/**
+ * Restore app-chat.db at boot BEFORE appChatDb opens SQLite and BEFORE HTTP starts listening.
+ * Skips when local DB exists and is non-empty, or when release/assets do not exist yet.
+ */
+export async function restoreAppChatDbIfNeeded(opts = {}) {
+  const { getAppChatFile, isAppDbOpen } = await import('./appChatDb.js');
+  const targetPath = opts.dbPath || getAppChatFile();
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+
+  try {
+    if (fs.existsSync(targetPath)) {
+      const stat = fs.statSync(targetPath);
+      if (stat.size > 0) {
+        console.log(`[AppChatSync] Local database exists (${stat.size} bytes) — skipping restore.`);
+        _lastRestoreResult = { restored: false, reason: 'already_exists', path: targetPath };
+        return _lastRestoreResult;
+      }
+    }
+  } catch {}
+
+  if (isAppDbOpen() && !opts.dbPath) {
+    console.warn('[AppChatSync] appChatDb connection was already open before restore — skipping overwrite.');
+    _lastRestoreResult = { restored: false, reason: 'already_open', path: targetPath };
+    return _lastRestoreResult;
+  }
+
+  const config = getAppChatBackupConfig();
+  if (!config.configured) {
+    warnDisabledOnce(config.missingReason);
+    _lastRestoreResult = { restored: false, reason: 'unconfigured', detail: config.missingReason };
+    return _lastRestoreResult;
+  }
+
+  try {
+    const release = await getReleaseByTag(fetchImpl, config, opts.signal || null);
+    if (!release) {
+      console.log(`[AppChatSync] Release "${config.tag}" not found in ${config.repo} (first-ever run) — starting fresh database.`);
+      _lastRestoreResult = { restored: false, reason: 'no_release' };
+      return _lastRestoreResult;
+    }
+
+    let assets = Array.isArray(release.assets) ? release.assets : [];
+    if (assets.length === 0 || assets.length >= 30) {
+      assets = await listReleaseAssets(fetchImpl, config, release, opts.signal || null).catch(() => assets);
+    }
+
+    const sortedAssets = sortSnapshotAssetsNewestFirst(assets);
+    if (sortedAssets.length === 0) {
+      console.log(`[AppChatSync] Release "${config.tag}" has no snapshot assets yet — starting fresh database.`);
+      _lastRestoreResult = { restored: false, reason: 'no_asset' };
+      return _lastRestoreResult;
+    }
+
+    let restoredRaw = null;
+    let usedAsset = null;
+    let lastError = null;
+
+    for (const candidate of sortedAssets.slice(0, 2)) {
+      try {
+        const encryptedBuf = await downloadReleaseAsset(fetchImpl, config, candidate, opts.signal || null);
+        restoredRaw = decryptAndDecompressSnapshot(encryptedBuf, config.key);
+        usedAsset = candidate;
+        break;
+      } catch (err) {
+        lastError = err;
+        console.warn(`[AppChatSync] Snapshot candidate ${candidate.name} failed validation:`, err.message);
+      }
+    }
+
+    if (!restoredRaw || !usedAsset) {
+      console.warn(`[AppChatSync] Could not restore from any snapshot asset (${lastError?.message || 'unknown error'}) — starting fresh database.`);
+      _lastRestoreResult = { restored: false, reason: 'restore_failed', error: lastError?.message || 'unknown error' };
+      return _lastRestoreResult;
+    }
+
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+    const tmpPath = `${targetPath}.restore.${process.pid}.${Date.now()}.tmp`;
+    try {
+      fs.writeFileSync(tmpPath, restoredRaw);
+      for (const suffix of ['-wal', '-shm', '-journal']) {
+        try { fs.rmSync(targetPath + suffix, { force: true }); } catch {}
+      }
+      try {
+        fs.renameSync(tmpPath, targetPath);
+      } catch (renameErr) {
+        if (renameErr?.code === 'EXDEV') {
+          fs.copyFileSync(tmpPath, targetPath);
+        } else {
+          throw renameErr;
+        }
+      }
+    } finally {
+      try { fs.rmSync(tmpPath, { force: true }); } catch {}
+    }
+
+    console.log(`✅ [AppChatSync] Restored app-chat.db from ${usedAsset.name} (${restoredRaw.length} bytes).`);
+    _lastRestoreResult = {
+      restored: true,
+      assetName: usedAsset.name,
+      bytes: restoredRaw.length,
+      path: targetPath,
+    };
+    return _lastRestoreResult;
+  } catch (err) {
+    console.warn(`[AppChatSync] Boot restore skipped due to error: ${err.message}`);
+    _lastRestoreResult = { restored: false, reason: 'error', error: err.message };
+    return _lastRestoreResult;
+  }
+}
+
+/**
+ * Take an encrypted snapshot of app-chat.db, upload to GitHub Releases,
+ * and only after upload succeeds, delete older snapshot assets beyond retention.
+ */
+export async function syncAppChatBackupNow(opts = {}) {
+  const config = getAppChatBackupConfig();
+  if (!config.configured) {
+    warnDisabledOnce(config.missingReason);
+    return { success: false, reason: 'unconfigured', detail: config.missingReason };
+  }
+
+  if (_isSyncing) {
+    return { success: false, reason: 'already_syncing' };
+  }
+
+  if (_priorityTimer) {
+    clearTimeout(_priorityTimer);
+    _priorityTimer = null;
+  }
+
+  _isSyncing = true;
+  const hadPriority = _priorityPending;
+  _isDirty = false;
+  _priorityPending = false;
+
+  const fetchImpl = opts.fetchImpl || globalThis.fetch;
+  const keepAssets = opts.keepAssets ?? APP_CHAT_KEEP_ASSETS;
+  const signal = opts.signal || null;
+
+  const run = (async () => {
+    const start = Date.now();
+    try {
+      const rawSnapshot = await snapshotAppChatDb(opts.dbPath || null);
+      if (!rawSnapshot) {
+        _lastBackupTime = Date.now();
+        _lastBackupStatus = 'skipped';
+        _lastBackupError = null;
+        return { success: true, skipped: true, reason: 'no_db_file' };
+      }
+
+      const encryptedPayload = compressAndEncryptSnapshot(rawSnapshot, config.key);
+      const release = await ensureSnapshotRelease(fetchImpl, config, signal);
+      const assetName = nextSnapshotAssetName();
+      const uploadedAsset = await uploadReleaseAsset(fetchImpl, config, release, assetName, encryptedPayload, signal);
+      const deletedCount = await pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepAssets, signal);
+
+      _lastBackupTime = Date.now();
+      _lastBackupStatus = 'success';
+      _lastBackupError = null;
+      _lastBackupAsset = uploadedAsset.name || assetName;
+
+      console.log(
+        `✅ [AppChatSync] Backup uploaded (${_lastBackupAsset}, ${(encryptedPayload.length / 1024).toFixed(1)} KB encrypted, ` +
+        `pruned ${deletedCount} old asset(s), ${Date.now() - start}ms, reason=${opts.reason || 'manual'}).`
+      );
+
+      return {
+        success: true,
+        assetName: _lastBackupAsset,
+        assetId: uploadedAsset.id,
+        rawBytes: rawSnapshot.length,
+        encryptedBytes: encryptedPayload.length,
+        deletedCount,
+        durationMs: Date.now() - start,
+      };
+    } catch (err) {
+      _isDirty = true;
+      if (hadPriority) _priorityPending = true;
+      _lastBackupTime = Date.now();
+      _lastBackupStatus = 'error';
+      _lastBackupError = err?.message || String(err);
+      console.warn(`[AppChatSync] Backup upload failed (${opts.reason || 'manual'}): ${_lastBackupError}`);
+      return { success: false, error: _lastBackupError };
+    } finally {
+      _isSyncing = false;
+      _inFlightSyncPromise = null;
+      if (_schedulerActive && _isDirty && _priorityPending && !_priorityTimer) {
+        schedulePriorityDebounce(_schedulerTimings);
+      }
+    }
+  })();
+
+  _inFlightSyncPromise = run;
+  return run;
+}
+
+function schedulePriorityDebounce(timings = {}) {
+  if (_priorityTimer || !_schedulerActive) return;
+  const minMs = timings.priorityMinMs ?? PRIORITY_DEBOUNCE_MIN_MS;
+  const maxMs = timings.priorityMaxMs ?? PRIORITY_DEBOUNCE_MAX_MS;
+  const delayMs = randomIntInclusive(minMs, maxMs);
+  _priorityTimer = setTimeout(() => {
+    _priorityTimer = null;
+    if (!_schedulerActive || !_isDirty) return;
+    syncAppChatBackupNow({ reason: 'priority' }).catch(() => null);
+  }, delayMs);
+  _priorityTimer.unref?.();
+}
+
+function scheduleNextRegularSync(timings = {}) {
+  if (!_schedulerActive) return;
+  if (_regularTimer) {
+    clearTimeout(_regularTimer);
+    _regularTimer = null;
+  }
+  const minMs = timings.regularMinMs ?? REGULAR_SYNC_MIN_MS;
+  const maxMs = timings.regularMaxMs ?? REGULAR_SYNC_MAX_MS;
+  const delayMs = randomIntInclusive(minMs, maxMs);
+
+  _regularTimer = setTimeout(async () => {
+    _regularTimer = null;
+    if (!_schedulerActive) return;
+    if (_isDirty) {
+      await syncAppChatBackupNow({ reason: 'interval', _timings: timings }).catch(() => null);
+    }
+    scheduleNextRegularSync(timings);
+  }, delayMs);
+  _regularTimer.unref?.();
+}
+
+/**
+ * Mark app-chat.db as having unbacked-up writes.
+ * When priority=true (account signup/password mutations), schedules an earlier
+ * 60-90s debounced sync if the background scheduler is active.
+ */
+export function markAppChatDirty({ priority = false } = {}) {
+  _isDirty = true;
+  if (priority) {
+    _priorityPending = true;
+  }
+  if (!_schedulerActive) return;
+  if (!isAppChatBackupConfigured()) return;
+  if (priority && !_priorityTimer && !_isSyncing) {
+    schedulePriorityDebounce(_schedulerTimings);
+  }
+}
+
+export function startAppChatBackupScheduler(timings = {}) {
+  const config = getAppChatBackupConfig();
+  if (!config.configured) {
+    warnDisabledOnce(config.missingReason);
+    return false;
+  }
+  if (_schedulerActive) return true;
+
+  _schedulerActive = true;
+  _schedulerTimings = timings || {};
+  console.log(
+    `[AppChatSync] Started encrypted Release backup scheduler ` +
+    `(15-25m jitter when dirty, 60-90s priority debounce, repo=${config.repo}, tag=${config.tag}).`
+  );
+  scheduleNextRegularSync(_schedulerTimings);
+  if (_isDirty && _priorityPending && !_priorityTimer && !_isSyncing) {
+    schedulePriorityDebounce(_schedulerTimings);
+  }
+  return true;
+}
+
+export function stopAppChatBackupScheduler() {
+  _schedulerActive = false;
+  _schedulerTimings = {};
+  if (_regularTimer) {
+    clearTimeout(_regularTimer);
+    _regularTimer = null;
+  }
+  if (_priorityTimer) {
+    clearTimeout(_priorityTimer);
+    _priorityTimer = null;
+  }
+}
+
+/**
+ * Flush one final snapshot on SIGTERM/SIGINT if dirty (or await an in-flight upload),
+ * strictly bounded by timeoutMs (~8 seconds) so Render shutdowns complete cleanly.
+ */
+export async function flushAppChatOnShutdown({ timeoutMs = SHUTDOWN_FLUSH_TIMEOUT_MS, ...syncOpts } = {}) {
+  stopAppChatBackupScheduler();
+
+  const config = getAppChatBackupConfig();
+  if (!config.configured) {
+    return { flushed: false, reason: 'unconfigured' };
+  }
+  if (!_isDirty && !_inFlightSyncPromise) {
+    return { flushed: false, reason: 'clean' };
+  }
+
+  const ac = new AbortController();
+  let timedOut = false;
+  let timer = null;
+
+  const timeoutPromise = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      ac.abort(new Error(`app-chat shutdown flush exceeded ${timeoutMs}ms`));
+      resolve({ flushed: false, reason: 'timeout' });
+    }, timeoutMs);
+    timer.unref?.();
+  });
+
+  const flushTask = (async () => {
+    if (_inFlightSyncPromise) {
+      await _inFlightSyncPromise.catch(() => null);
+    }
+    if (timedOut || ac.signal.aborted) {
+      return { flushed: false, reason: 'timeout' };
+    }
+    if (_isDirty) {
+      const res = await syncAppChatBackupNow({
+        reason: 'shutdown',
+        signal: ac.signal,
+        ...syncOpts,
+      });
+      return { flushed: Boolean(res?.success && !res?.skipped), result: res };
+    }
+    return { flushed: true, reason: 'inflight_completed' };
+  })();
+
+  try {
+    const result = await Promise.race([flushTask, timeoutPromise]);
+    if (result?.reason === 'timeout') {
+      console.warn(`[AppChatSync] Shutdown flush timed out after ${timeoutMs}ms — exiting cleanly.`);
+    }
+    return result;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function getAppChatBackupStatus() {
+  const config = getAppChatBackupConfig();
+  return {
+    configured: config.configured,
+    repo: config.repo,
+    tag: config.tag,
+    schedulerActive: _schedulerActive,
+    isDirty: _isDirty,
+    priorityPending: _priorityPending,
+    isSyncing: _isSyncing,
+    hasRegularTimer: Boolean(_regularTimer),
+    hasPriorityTimer: Boolean(_priorityTimer),
+    lastBackupTime: _lastBackupTime,
+    lastBackupStatus: _lastBackupStatus,
+    lastBackupError: _lastBackupError,
+    lastBackupAsset: _lastBackupAsset,
+    lastRestoreResult: _lastRestoreResult,
+  };
+}
+
+export function resetAppChatSyncForTests() {
+  stopAppChatBackupScheduler();
+  _isDirty = false;
+  _priorityPending = false;
+  _isSyncing = false;
+  _inFlightSyncPromise = null;
+  _cachedRawKey = null;
+  _cachedDerivedKey = null;
+  _warnedUnconfiguredReason = null;
+  _lastBackupTime = 0;
+  _lastBackupStatus = 'never';
+  _lastBackupError = null;
+  _lastBackupAsset = null;
+  _lastRestoreResult = null;
+}

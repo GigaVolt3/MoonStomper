@@ -1,0 +1,584 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import Database from 'libsql';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../..');
+
+function createMockGithubReleasesServer({
+  releaseExists = true,
+  assets = [],
+  failUpload = false,
+  uploadDelayMs = 0,
+  requireNoAuthOnRedirect = true,
+} = {}) {
+  let nextAssetId = 1000;
+  let release = releaseExists
+    ? {
+        id: 777,
+        tag_name: 'app-chat-snapshot',
+        upload_url: 'https://uploads.github.com/repos/test-owner/test-repo/releases/777/assets{?name,label}',
+        assets: [...assets],
+      }
+    : null;
+  const calls = [];
+  const assetBodies = new Map();
+  for (const a of assets) {
+    if (a._body) assetBodies.set(a.id, a._body);
+  }
+
+  const makeRes = (status, jsonBody, { headers = new Map(), bodyBuf = null, textStr = '' } = {}) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: {
+      get: (k) => headers.get(String(k).toLowerCase()) ?? null,
+    },
+    json: async () => jsonBody,
+    text: async () => textStr || (jsonBody ? JSON.stringify(jsonBody) : ''),
+    arrayBuffer: async () => {
+      const buf = bodyBuf || Buffer.alloc(0);
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    },
+  });
+
+  const fetchImpl = async (url, init = {}) => {
+    const method = (init.method || 'GET').toUpperCase();
+    const signal = init.signal;
+    if (signal?.aborted) {
+      throw signal.reason || new DOMException('Aborted', 'AbortError');
+    }
+
+    calls.push({ method, url, headers: { ...(init.headers || {}) } });
+
+    if (url.startsWith('https://objects.githubusercontent.com/')) {
+      if (requireNoAuthOnRedirect && init.headers?.Authorization) {
+        return makeRes(400, null, { textStr: 'Authorization header must not be sent on redirect' });
+      }
+      const id = Number(url.split('/').pop());
+      const buf = assetBodies.get(id);
+      if (!buf) return makeRes(404, { message: 'Not Found' });
+      return makeRes(200, null, { bodyBuf: buf });
+    }
+
+    if (method === 'GET' && url.includes('/releases/tags/')) {
+      if (!release) return makeRes(404, { message: 'Not Found' });
+      return makeRes(200, { ...release, assets: [...release.assets] });
+    }
+
+    if (method === 'POST' && /\/releases$/.test(url)) {
+      const parsed = JSON.parse(init.body || '{}');
+      release = {
+        id: 777,
+        tag_name: parsed.tag_name || 'app-chat-snapshot',
+        upload_url: 'https://uploads.github.com/repos/test-owner/test-repo/releases/777/assets{?name,label}',
+        assets: [],
+      };
+      return makeRes(201, { ...release });
+    }
+
+    if (method === 'POST' && url.includes('uploads.github.com/')) {
+      if (uploadDelayMs > 0) {
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, uploadDelayMs);
+          if (signal) {
+            signal.addEventListener('abort', () => {
+              clearTimeout(t);
+              reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+            }, { once: true });
+          }
+        });
+      }
+      if (failUpload) return makeRes(500, { message: 'Simulated upload error' });
+
+      const parsedUrl = new URL(url);
+      const name = parsedUrl.searchParams.get('name');
+      const id = ++nextAssetId;
+      const bodyBuf = Buffer.isBuffer(init.body) ? Buffer.from(init.body) : Buffer.from(init.body || '');
+      assetBodies.set(id, bodyBuf);
+      const assetObj = {
+        id,
+        name,
+        url: `https://api.github.com/repos/test-owner/test-repo/releases/assets/${id}`,
+        created_at: new Date().toISOString(),
+        size: bodyBuf.length,
+      };
+      release.assets.push(assetObj);
+      return makeRes(201, assetObj);
+    }
+
+    if (method === 'GET' && /\/releases\/\d+\/assets/.test(url)) {
+      if (!release) return makeRes(404, { message: 'Not Found' });
+      return makeRes(200, [...release.assets]);
+    }
+
+    if (method === 'GET' && /\/releases\/assets\/\d+$/.test(url)) {
+      const id = Number(url.split('/').pop());
+      const found = release?.assets.find((a) => a.id === id);
+      if (!found) return makeRes(404, { message: 'Not Found' });
+      const headers = new Map([['location', `https://objects.githubusercontent.com/assets/${id}`]]);
+      return makeRes(302, null, { headers });
+    }
+
+    if (method === 'DELETE' && /\/releases\/assets\/\d+$/.test(url)) {
+      const id = Number(url.split('/').pop());
+      if (release) {
+        release.assets = release.assets.filter((a) => a.id !== id);
+      }
+      assetBodies.delete(id);
+      return makeRes(204, null);
+    }
+
+    return makeRes(404, { message: `Unhandled mock route: ${method} ${url}` });
+  };
+
+  return {
+    fetchImpl,
+    calls,
+    getRelease: () => release,
+    getAssetBody: (id) => assetBodies.get(id),
+    setReleaseAssets: (next) => {
+      if (release) release.assets = next;
+    },
+    putAssetBody: (id, buf) => assetBodies.set(id, buf),
+  };
+}
+
+describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () => {
+  const origEnv = { ...process.env };
+  let tempDir;
+  let appChatDb;
+  let syncMod;
+
+  beforeAll(async () => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-appchat-sync-test-'));
+    appChatDb = await import('./appChatDb.js');
+    syncMod = await import('./appChatGithubSync.js');
+  });
+
+  beforeEach(() => {
+    appChatDb.closeAppDb();
+    syncMod.resetAppChatSyncForTests();
+    process.env.MOONSTOMPER_APP_DB = path.join(tempDir, `app-chat-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
+    process.env.GITHUB_DB_REPO = 'test-owner/test-repo';
+    process.env.GITHUB_DB_TOKEN = 'ghp_test_token_not_real';
+    process.env.APP_CHAT_BACKUP_KEY = '0123456789abcdef'.repeat(4);
+    delete process.env.APP_CHAT_RELEASE_TAG;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    appChatDb.closeAppDb();
+    syncMod.resetAppChatSyncForTests();
+  });
+
+  afterAll(() => {
+    appChatDb.closeAppDb();
+    syncMod.resetAppChatSyncForTests();
+    process.env = { ...origEnv };
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {}
+  });
+
+  it('gracefully disables backup/restore without crashing when APP_CHAT_BACKUP_KEY or GitHub creds are missing', async () => {
+    delete process.env.APP_CHAT_BACKUP_KEY;
+    expect(syncMod.isAppChatBackupConfigured()).toBe(false);
+    expect(syncMod.startAppChatBackupScheduler()).toBe(false);
+    await expect(syncMod.restoreAppChatDbIfNeeded()).resolves.toMatchObject({ restored: false, reason: 'unconfigured' });
+    await expect(syncMod.syncAppChatBackupNow()).resolves.toMatchObject({ success: false, reason: 'unconfigured' });
+    await expect(syncMod.flushAppChatOnShutdown()).resolves.toMatchObject({ flushed: false, reason: 'unconfigured' });
+
+    process.env.APP_CHAT_BACKUP_KEY = 'my-secret-passphrase';
+    delete process.env.GITHUB_DB_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    expect(syncMod.isAppChatBackupConfigured()).toBe(false);
+    await expect(syncMod.syncAppChatBackupNow()).resolves.toMatchObject({ success: false, reason: 'unconfigured' });
+  });
+
+  it('supports both 64-char hex keys and scryptSync passphrases and rejects tampering', async () => {
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      ['u1', 'alice', 'Alice', 'hash', 1, 1]
+    );
+    const snap = await syncMod.snapshotAppChatDb();
+    expect(syncMod.isValidSqliteBuffer(snap)).toBe(true);
+
+    const hexKey = syncMod.resolveBackupKey('a'.repeat(64));
+    const passKey = syncMod.resolveBackupKey('human-passphrase-for-backup');
+    expect(hexKey).toHaveLength(32);
+    expect(passKey).toHaveLength(32);
+
+    const enc = syncMod.compressAndEncryptSnapshot(snap, passKey);
+    expect(enc.subarray(0, 15).toString('ascii')).not.toBe('SQLite format 3');
+    expect(syncMod.decryptAndDecompressSnapshot(enc, passKey).equals(snap)).toBe(true);
+    expect(() => syncMod.decryptAndDecompressSnapshot(enc, hexKey)).toThrow();
+
+    const tampered = Buffer.from(enc);
+    tampered[tampered.length - 1] ^= 0x01;
+    expect(() => syncMod.decryptAndDecompressSnapshot(tampered, passKey)).toThrow();
+  });
+
+  it('snapshots WAL data safely via VACUUM INTO and cleans up tmpdir files in finally', async () => {
+    const beforeFiles = new Set(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('app-chat-snapshot-')));
+
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      ['u-wal', 'waluser', 'WAL User', 'hash', 10, 10]
+    );
+    await appChatDb.appRun(
+      `INSERT INTO conversations (id, type, dm_key, created_by, created_at, updated_at)
+       VALUES ('c-wal', 'dm', 'u-wal:u2', 'u-wal', 10, 10)`
+    );
+    await appChatDb.appRun(
+      `INSERT INTO messages (conversation_id, sender_id, content, created_at)
+       VALUES ('c-wal', 'u-wal', 'Persisted via WAL', 10)`
+    );
+
+    const snap = await syncMod.snapshotAppChatDb();
+    expect(syncMod.isValidSqliteBuffer(snap)).toBe(true);
+
+    const afterFiles = new Set(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('app-chat-snapshot-')));
+    expect([...afterFiles].filter((f) => !beforeFiles.has(f))).toEqual([]);
+
+    const verifyPath = path.join(tempDir, 'verify-wal.db');
+    fs.writeFileSync(verifyPath, snap);
+    const checkDb = new Database(verifyPath);
+    try {
+      const msg = checkDb.prepare('SELECT content FROM messages WHERE conversation_id = ?').get('c-wal');
+      expect(msg?.content).toBe('Persisted via WAL');
+      const integrity = checkDb.pragma('integrity_check');
+      expect(integrity[0].integrity_check).toBe('ok');
+    } finally {
+      checkDb.close();
+    }
+  });
+
+  it('uploads new snapshot BEFORE deleting older assets and retains latest 2 rollback assets', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: false });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u1', 'one', 'One', 'hash', 1, 1)`
+    );
+
+    const r1 = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 2 });
+    const r2 = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 2 });
+    const r3 = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 2 });
+
+    expect(r1.success && r2.success && r3.success).toBe(true);
+    const remaining = mock.getRelease().assets;
+    expect(remaining).toHaveLength(2);
+    expect(remaining.map((a) => a.name)).toEqual([r2.assetName, r3.assetName]);
+
+    const uploadIdx = mock.calls.findIndex((c) => c.method === 'POST' && c.url.includes('uploads.github.com'));
+    const deleteIdx = mock.calls.findIndex((c) => c.method === 'DELETE');
+    expect(uploadIdx).toBeGreaterThan(-1);
+    expect(deleteIdx).toBeGreaterThan(uploadIdx);
+  });
+
+  it('does not delete old assets and preserves isDirty when upload fails', async () => {
+    const okMock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u1', 'one', 'One', 'hash', 1, 1)`
+    );
+    const first = await syncMod.syncAppChatBackupNow({ fetchImpl: okMock.fetchImpl });
+    expect(first.success).toBe(true);
+
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Updated' WHERE discord_user_id = 'u1'`
+    );
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(true);
+
+    const failMock = createMockGithubReleasesServer({
+      releaseExists: true,
+      failUpload: true,
+      assets: [...okMock.getRelease().assets],
+    });
+    const failed = await syncMod.syncAppChatBackupNow({ fetchImpl: failMock.fetchImpl });
+    expect(failed.success).toBe(false);
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(true);
+    expect(failMock.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(failMock.getRelease().assets).toHaveLength(1);
+  });
+
+  it('restores newest encrypted asset at boot, skips when local DB exists, and handles first-ever run (404)', async () => {
+    const freshMock = createMockGithubReleasesServer({ releaseExists: false });
+    const freshRes = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: freshMock.fetchImpl });
+    expect(freshRes).toMatchObject({ restored: false, reason: 'no_release' });
+
+    // Create a real DB, back it up via mock server, then wipe local DB and restore
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-restore', 'restored', 'Restored User', 'hash', 100, 100)`
+    );
+    const uploadMock = createMockGithubReleasesServer({ releaseExists: true });
+    const up = await syncMod.syncAppChatBackupNow({ fetchImpl: uploadMock.fetchImpl });
+    expect(up.success).toBe(true);
+
+    // Point MOONSTOMPER_APP_DB to a fresh non-existent target path to simulate cold Render boot
+    const freshDbPath = path.join(tempDir, `cold-boot-${Date.now()}.db`);
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = freshDbPath;
+    expect(fs.existsSync(freshDbPath)).toBe(false);
+
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: uploadMock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: up.assetName });
+    expect(fs.existsSync(freshDbPath)).toBe(true);
+
+    const userRow = await appChatDb.appGet('SELECT username, display_name FROM app_users WHERE discord_user_id = ?', ['u-restore']);
+    expect(userRow).toMatchObject({ username: 'restored', display_name: 'Restored User' });
+
+    // Calling restore again while local DB exists and is non-empty skips restore
+    const skipped = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: uploadMock.fetchImpl });
+    expect(skipped).toMatchObject({ restored: false, reason: 'already_exists' });
+  });
+
+  it('rejects invalid SQLite header during restore and falls back to older safety-net asset', async () => {
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-safe', 'safeuser', 'Safe User', 'hash', 50, 50)`
+    );
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    const good = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 2 });
+    expect(good.success).toBe(true);
+
+    // Inject a newer asset that decrypts & gunzips to non-SQLite garbage
+    const key = syncMod.resolveBackupKey(process.env.APP_CHAT_BACKUP_KEY);
+    const gzGarbage = zlib.gzipSync(Buffer.from('NOT_A_SQLITE_FILE_' + 'x'.repeat(128)));
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
+    const ct = Buffer.concat([cipher.update(gzGarbage), cipher.final()]);
+    const badEnc = Buffer.concat([iv, cipher.getAuthTag(), ct]);
+
+    const badAsset = {
+      id: 9999,
+      name: `app-chat-${Date.now() + 10000}.db.gz.enc`,
+      url: 'https://api.github.com/repos/test-owner/test-repo/releases/assets/9999',
+      created_at: new Date(Date.now() + 10000).toISOString(),
+    };
+    mock.getRelease().assets.push(badAsset);
+    mock.putAssetBody(9999, badEnc);
+
+    const freshDbPath = path.join(tempDir, `fallback-boot-${Date.now()}.db`);
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = freshDbPath;
+
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: mock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: good.assetName });
+  });
+
+  it('marks dirty only on real writes and sets priority=true on app_users signup/password mutations', async () => {
+    // Select on empty DB should not mark dirty
+    await appChatDb.appAll('SELECT * FROM app_users');
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(false);
+
+    // 0-row DELETE/UPDATE should not mark dirty
+    await appChatDb.appRun('DELETE FROM app_users WHERE discord_user_id = ?', ['nonexistent']);
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(false);
+
+    // Real INSERT marks dirty (without priority)
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-dml', 'dml', 'DML', 'hash', 1, 1)`
+    );
+    expect(syncMod.getAppChatBackupStatus()).toMatchObject({ isDirty: true, priorityPending: false });
+
+    // Clear dirty flag and test appAccounts priority mutations
+    syncMod.resetAppChatSyncForTests();
+    const accounts = await import('../services/appAccounts.js');
+    const created = await accounts.createAppUser({
+      discordUserId: '100000000000000901',
+      username: 'prio_user',
+      displayName: 'Priority User',
+      passwordHash: 'hash1',
+    });
+    expect(created.ok).toBe(true);
+    expect(syncMod.getAppChatBackupStatus()).toMatchObject({ isDirty: true, priorityPending: true });
+
+    syncMod.resetAppChatSyncForTests();
+    const pwUpdated = await accounts.updateAppUserPassword('100000000000000901', 'hash2');
+    expect(pwUpdated).toBe(true);
+    expect(syncMod.getAppChatBackupStatus()).toMatchObject({ isDirty: true, priorityPending: true });
+
+    // Transaction mutation marks dirty only after commit
+    syncMod.resetAppChatSyncForTests();
+    await expect(
+      appChatDb.appTransaction((tx) => {
+        tx.prepare('UPDATE app_users SET bio = ? WHERE discord_user_id = ?').run('rolled back', '100000000000000901');
+        throw new Error('force rollback');
+      })
+    ).rejects.toThrow('force rollback');
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(false);
+
+    await appChatDb.appTransaction((tx) => {
+      tx.prepare('UPDATE app_users SET bio = ? WHERE discord_user_id = ?').run('committed', '100000000000000901');
+    });
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(true);
+  });
+
+  it('batches priority signups (60-90s debounce), skips idle cycles, and keeps isDirty=true if written mid-sync', async () => {
+    vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+
+    syncMod.startAppChatBackupScheduler();
+    // Initial recursive timer must be within 15-25 minutes
+    const regCall = setTimeoutSpy.mock.calls.find((c) => c[1] >= syncMod.REGULAR_SYNC_MIN_MS && c[1] <= syncMod.REGULAR_SYNC_MAX_MS);
+    expect(regCall).toBeTruthy();
+
+    // Priority debounce must be within 60-90s and coalesce rapid signups
+    setTimeoutSpy.mockClear();
+    syncMod.markAppChatDirty({ priority: true });
+    syncMod.markAppChatDirty({ priority: true });
+    syncMod.markAppChatDirty({ priority: true });
+    const prioCalls = setTimeoutSpy.mock.calls.filter(
+      (c) => c[1] >= syncMod.PRIORITY_DEBOUNCE_MIN_MS && c[1] <= syncMod.PRIORITY_DEBOUNCE_MAX_MS
+    );
+    expect(prioCalls).toHaveLength(1);
+    setTimeoutSpy.mockRestore();
+    vi.useRealTimers();
+
+    // In-flight lock & mid-sync write retention
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-race', 'race', 'Race User', 'hash', 1, 1)`
+    );
+    const slowMock = createMockGithubReleasesServer({ releaseExists: true, uploadDelayMs: 60 });
+    const firstSync = syncMod.syncAppChatBackupNow({ fetchImpl: slowMock.fetchImpl });
+
+    // Concurrent sync call is blocked by in-flight lock
+    const secondSync = await syncMod.syncAppChatBackupNow({ fetchImpl: slowMock.fetchImpl });
+    expect(secondSync).toMatchObject({ success: false, reason: 'already_syncing' });
+
+    // Write arriving while upload is in-flight keeps isDirty=true after firstSync finishes
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Race Updated' WHERE discord_user_id = 'u-race'`
+    );
+    const firstRes = await firstSync;
+    expect(firstRes.success).toBe(true);
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(true);
+  });
+
+  it('flushes on shutdown when dirty and bounds slow uploads with timeout', async () => {
+    // Clean shutdown skips immediately
+    const clean = await syncMod.flushAppChatOnShutdown({ timeoutMs: 8000 });
+    expect(clean).toMatchObject({ flushed: false, reason: 'clean' });
+
+    // Dirty shutdown uploads snapshot
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-shut', 'shut', 'Shutdown User', 'hash', 1, 1)`
+    );
+    const fastMock = createMockGithubReleasesServer({ releaseExists: true });
+    const flushed = await syncMod.flushAppChatOnShutdown({ timeoutMs: 8000, fetchImpl: fastMock.fetchImpl });
+    expect(flushed).toMatchObject({ flushed: true });
+    expect(fastMock.getRelease().assets).toHaveLength(1);
+    expect(syncMod.getAppChatBackupStatus().isDirty).toBe(false);
+
+    // Slow upload aborts cleanly at timeout
+    await appChatDb.appRun(
+      `UPDATE app_users SET display_name = 'Timeout Test' WHERE discord_user_id = 'u-shut'`
+    );
+    const hungMock = createMockGithubReleasesServer({ releaseExists: true, uploadDelayMs: 5000 });
+    const t0 = Date.now();
+    const timedOut = await syncMod.flushAppChatOnShutdown({ timeoutMs: 80, fetchImpl: hungMock.fetchImpl });
+    expect(timedOut).toMatchObject({ flushed: false, reason: 'timeout' });
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
+  it('server entrypoints await boot restore before starting HTTP and flush on shutdown', () => {
+    const indexSrc = fs.readFileSync(path.join(ROOT, 'src/index.js'), 'utf8');
+    const restorePos = indexSrc.indexOf('restoreAppChatDbIfNeeded()');
+    const dashboardPos = indexSrc.indexOf('startDashboardServer()');
+    expect(restorePos).toBeGreaterThan(-1);
+    expect(dashboardPos).toBeGreaterThan(restorePos);
+    expect(indexSrc).toMatch(/flushAppChatOnShutdown/);
+    expect(indexSrc).toMatch(/closeAppDb/);
+
+    const webCoreSrc = fs.readFileSync(path.join(ROOT, 'src/web-core.js'), 'utf8');
+    const webRestorePos = webCoreSrc.indexOf('restoreAppChatDbIfNeeded()');
+    const webDashPos = webCoreSrc.indexOf('startDashboardServer(dummyClient)');
+    expect(webRestorePos).toBeGreaterThan(-1);
+    expect(webDashPos).toBeGreaterThan(webRestorePos);
+    expect(webCoreSrc).toMatch(/flushAppChatOnShutdown/);
+
+    const accountSrc = fs.readFileSync(path.join(ROOT, 'src/dashboard/routes/account.js'), 'utf8');
+    expect(accountSrc).toMatch(/markAppChatDirty\(\{\s*priority:\s*true\s*\}\)/);
+  });
+
+  it('account.js /api/account/password/verify route triggers priority:true dirty sync', async () => {
+    const express = (await import('express')).default;
+    const cookieParser = (await import('cookie-parser')).default;
+    const { signAuthToken } = await import('../dashboard/authTokens.js');
+    const { registerAccountRoutes } = await import('../dashboard/routes/account.js');
+    const accounts = await import('../services/appAccounts.js');
+
+    const prevJwt = process.env.JWT_SECRET;
+    const prevOtp = process.env.OTP_SECRET;
+    process.env.JWT_SECRET = 'test-secret-key-at-least-32-chars-long';
+    process.env.OTP_SECRET = 'test-otp-secret-key';
+
+    let server;
+    try {
+      const otpByUser = new Map();
+      const app = express();
+      app.use(express.json());
+      app.use(cookieParser());
+      registerAccountRoutes(app, {
+        JWT_SECRET: process.env.JWT_SECRET,
+        OWNER_ID: 'owner-1',
+        getClientInstance: () => null,
+        getIp: () => '127.0.0.1',
+        resolveUser: async () => ({ ok: false, code: 'UNKNOWN_USER', error: 'unused' }),
+        sendOtp: async ({ discordUserId, code, purpose }) => {
+          otpByUser.set(`${discordUserId}:${purpose}`, String(code));
+          return { ok: true };
+        },
+      });
+
+      await new Promise((resolve) => {
+        server = app.listen(0, '127.0.0.1', resolve);
+      });
+      const baseUrl = `http://127.0.0.1:${server.address().port}`;
+      const token = signAuthToken(
+        { userId: '100000000000000777', username: 'pw_route_user', role: 'user' },
+        { expiresIn: '1h', secret: process.env.JWT_SECRET }
+      );
+
+      // Provision user via /me then clear dirty state so we isolate /password/verify
+      const meRes = await fetch(`${baseUrl}/api/account/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(meRes.status).toBe(200);
+      await accounts.createOtpRecord({
+        discordUserId: '100000000000000777',
+        purpose: 'password_reset',
+        payload: { action: 'password_set', passwordHash: await accounts.hashPassword('Starlight9') },
+      }).then((rec) => otpByUser.set('100000000000000777:password_reset', rec.otp));
+
+      syncMod.resetAppChatSyncForTests();
+      expect(syncMod.getAppChatBackupStatus()).toMatchObject({ isDirty: false, priorityPending: false });
+
+      const verifyRes = await fetch(`${baseUrl}/api/account/password/verify`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ otp: otpByUser.get('100000000000000777:password_reset') }),
+      });
+      expect(verifyRes.status).toBe(200);
+      expect(syncMod.getAppChatBackupStatus()).toMatchObject({ isDirty: true, priorityPending: true });
+    } finally {
+      if (server) await new Promise((resolve) => server.close(resolve));
+      if (prevJwt === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = prevJwt;
+      if (prevOtp === undefined) delete process.env.OTP_SECRET;
+      else process.env.OTP_SECRET = prevOtp;
+    }
+  });
+});

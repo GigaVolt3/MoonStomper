@@ -150,7 +150,7 @@ export async function resolveDiscordUser(identifier, { client = getClient() } = 
 function otpMessage(code, purpose) {
   const warning = 'Never share this code with anyone. MoonStomper staff will never ask you for it.';
   if (purpose === 'password_reset') {
-    return `🔐 **MoonStomper password verification**\n\nYour verification code is:\n\n**${code}**\n\nIt expires in 5 minutes and can only be used once. ${warning}\n\nIf you did not request this, you can ignore this message.`;
+    return `🔐 **MoonStomper password reset**\n\nYour verification code is:\n\n**${code}**\n\nIt expires in 5 minutes and can only be used once. ${warning}\n\nIf you did not request this, you can ignore this message.`;
   }
   return `✨ **Welcome to MoonStomper**\n\nYour verification code is:\n\n**${code}**\n\nIt expires in 5 minutes and can only be used once. ${warning}`;
 }

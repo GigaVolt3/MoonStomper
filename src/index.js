@@ -81,6 +81,12 @@ if (PROFILE_RANK >= 1) {
   } catch (err) {
     console.warn('[Startup] Early DB init notice:', err.message);
   }
+  try {
+    const { restoreAppChatDbIfNeeded } = await import('./database/appChatGithubSync.js');
+    await restoreAppChatDbIfNeeded();
+  } catch (err) {
+    console.warn('[AppChatSync] Boot restore notice:', err.message);
+  }
 }
 memCheckpoint('boot:after-initMemoryDb(restore+schema)');
 
@@ -89,6 +95,9 @@ if (PROFILE_RANK >= 2) {
   try {
     const { startDashboardServer } = await import('./dashboard/server.js');
     startDashboardServer();
+    import('./database/appChatGithubSync.js')
+      .then(({ startAppChatBackupScheduler }) => startAppChatBackupScheduler())
+      .catch((err) => console.warn('[AppChatSync] Scheduler start skipped:', err.message));
     import('./utils/groqModelCatalog.js')
       .then(({ startGroqModelCatalog }) => startGroqModelCatalog())
       .catch((err) => console.warn('[GroqCatalog] Startup skipped:', err.message));
@@ -472,6 +481,7 @@ if (PROFILE_RANK >= 3) {
 
 
 const SHUTDOWN_BACKUP_BUDGET_MS = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '6000', 10);
+const APP_CHAT_SHUTDOWN_BUDGET_MS = 8000;
 let isShuttingDown = false;
 
 async function handleShutdown(signal) {
@@ -483,10 +493,11 @@ async function handleShutdown(signal) {
 
 
 
+  const maxBackupBudget = Math.max(SHUTDOWN_BACKUP_BUDGET_MS, APP_CHAT_SHUTDOWN_BUDGET_MS);
   const hardExit = setTimeout(() => {
     console.error('[Shutdown] Budget exhausted — forcing exit.');
     process.exit(0);
-  }, Math.max(3000, SHUTDOWN_BACKUP_BUDGET_MS + 4000));
+  }, Math.max(3000, maxBackupBudget + 4000));
   hardExit.unref?.();
 
   resourceManager.stop();
@@ -517,19 +528,35 @@ async function handleShutdown(signal) {
     const { stopWelcomeDmCacheCleanup } = await import('./database/db.js');
     stopWelcomeDmCacheCleanup();
   } catch {}
+  try {
+    const { stopAppChatBackupScheduler } = await import('./database/appChatGithubSync.js');
+    stopAppChatBackupScheduler();
+  } catch {}
 
 
 
   const backup = import('./utils/syncManager.js')
     .then(m => m.executeShutdownBackup())
     .catch(() => null);
+  const appChatBackup = import('./database/appChatGithubSync.js')
+    .then(m => m.flushAppChatOnShutdown({ timeoutMs: APP_CHAT_SHUTDOWN_BUDGET_MS }))
+    .catch(() => null);
   let backupTimedOut = false;
-  await Promise.race([
-    backup,
-    new Promise((r) => {
-      const t = setTimeout(() => { backupTimedOut = true; r(); }, SHUTDOWN_BACKUP_BUDGET_MS);
-      t.unref?.();
-    }),
+  await Promise.all([
+    Promise.race([
+      backup,
+      new Promise((r) => {
+        const t = setTimeout(() => { backupTimedOut = true; r(); }, SHUTDOWN_BACKUP_BUDGET_MS);
+        t.unref?.();
+      }),
+    ]),
+    Promise.race([
+      appChatBackup,
+      new Promise((r) => {
+        const t = setTimeout(() => r(), APP_CHAT_SHUTDOWN_BUDGET_MS);
+        t.unref?.();
+      }),
+    ]),
   ]);
   if (backupTimedOut) console.warn('[Shutdown] GitHub snapshot exceeded its budget — closing anyway.');
 
@@ -544,6 +571,10 @@ async function handleShutdown(signal) {
   try {
     const { closeClients } = await import('./database/turso.js');
     closeClients();
+  } catch {}
+  try {
+    const { closeAppDb } = await import('./database/appChatDb.js');
+    closeAppDb();
   } catch {}
   try {
     await closeMemoryDb();

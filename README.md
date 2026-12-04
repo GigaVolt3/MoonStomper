@@ -196,6 +196,16 @@ MoonStomper discord bot/
 | `CLOUDFLARE_API_TOKEN` | Cloudflare Workers AI token | **CRITICAL** |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID | -- |
 | `BOT_OWNER_ID` | Bot owner Discord ID | -- |
+| `MOONSTOMPER_APP_DB` | Override the app-chat SQLite database path | -- |
+| `GITHUB_DB_REPO` | Private backup repo (`owner/repo`) for DB snapshots and media | -- |
+| `GITHUB_DB_TOKEN` | GitHub token with contents/release write access to the backup repo | **CRITICAL** |
+| `APP_CHAT_BACKUP_KEY` | 64-char hex key or passphrase for AES-256-GCM app-chat snapshots | **CRITICAL** |
+
+GitHub persistence covers every project SQLite database: `memory.db`/`memory.web.db`
+(all structured tables, including events, tournaments, and wiki), the
+`beta-chat.db` sidecar, and `app-chat.db` (encrypted GitHub Release assets).
+Web and bot replicas pull the GitHub snapshot before pushing local changes, so a
+fresh/stale web replica cannot overwrite tournament results with empty tables.
 
 ---
 

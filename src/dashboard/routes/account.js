@@ -27,6 +27,7 @@ import {
   verifyOtpRecord
 } from '../../services/appAccounts.js';
 import { appRun } from '../../database/appChatDb.js';
+import { markAppChatDirty } from '../../database/appChatGithubSync.js';
 import { hasProfile } from '../../database/db.js';
 
 const SESSION_TTL = '30d';
@@ -250,6 +251,7 @@ export function registerAccountRoutes(app, deps = {}) {
         return res.status(created.code === 'USERNAME_TAKEN' ? 409 : 409).json({ error: created.error, code: created.code });
       }
 
+      markAppChatDirty({ priority: true });
       issueSession(req, res, created.user);
       return res.json({ ok: true, user: publicUser(created.user) });
     } catch (e) {
@@ -389,6 +391,7 @@ export function registerAccountRoutes(app, deps = {}) {
       const updated = await updateAppUserPassword(discordUserId, passwordHash);
       if (!updated) return res.status(500).json({ error: 'Could not update the password. Please try again.' });
 
+      markAppChatDirty({ priority: true });
       const fresh = await getAppUser(discordUserId);
       issueSession(req, res, fresh);
       return res.json({ ok: true, user: publicUser(fresh) });
@@ -533,10 +536,13 @@ export function registerAccountRoutes(app, deps = {}) {
       }
 
       const nextUsername = verified.payload?.username || user.username;
-      await appRun(
+      const updateResult = await appRun(
         'UPDATE app_users SET username = ?, password_hash = ?, updated_at = ? WHERE discord_user_id = ?',
         [nextUsername, passwordHash, Date.now(), String(user.discord_user_id)]
       );
+      if (updateResult?.changes === undefined || updateResult.changes > 0) {
+        markAppChatDirty({ priority: true });
+      }
 
       const fresh = await getAppUser(user.discord_user_id);
       issueSession(req, res, fresh, {

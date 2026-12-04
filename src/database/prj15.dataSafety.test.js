@@ -191,6 +191,22 @@ describe('PRJ-15 #2 — export guard refuses destructive snapshots', () => {
     expect(evaluateExportGuard('t', 0, 4, 0)).toBeNull();
   });
 
+  it('refuses to publish an empty replica (no tables) over the remote schema', async () => {
+    const schemaPath = path.join(LOCAL_STORE_DIR, 'schema.sql');
+    fs.mkdirSync(LOCAL_STORE_DIR, { recursive: true });
+    const sentinel = 'CREATE TABLE remote_guard (id TEXT);';
+    fs.writeFileSync(schemaPath, sentinel, 'utf8');
+    const db = new Database(':memory:');
+
+    const res = await saveAllGithubTables(db);
+    db.close();
+
+    expect(res.success).toBe(false);
+    expect(res.reason).toBe('empty_db');
+    expect(gitState.pushes).toBe(0);
+    expect(fs.readFileSync(schemaPath, 'utf8')).toBe(sentinel);
+  });
+
   it('still exports (and pushes) when every table is healthy', async () => {
     const table = 'prj15_healthy';
     writeRemote(table, [{ id: 'a', v: '1' }]);
@@ -202,6 +218,24 @@ describe('PRJ-15 #2 — export guard refuses destructive snapshots', () => {
     expect(res.success).toBe(true);
     expect(res.guardedTables).toBeUndefined();
     expect(gitState.pushes).toBe(1);
+  });
+
+  it('includes the beta-chat.db sidecar in the full database export', async () => {
+    const table = 'prj15_beta_full';
+    writeRemote(table, [{ id: 'a', v: '1' }]);
+    const db = makeDb(table, [{ id: 'a', v: '1' }]);
+
+    const beta = getBetaDb();
+    beta.prepare(`DELETE FROM ${BETA_TABLE}`).run();
+    beta.prepare(`INSERT INTO ${BETA_TABLE}
+      (guild_id, channel_id, message_id, author_id, username, content, created_at)
+      VALUES ('g1','c1','beta-full-1','u1','tester','hello',1)`).run();
+
+    const res = await saveAllGithubTables(db);
+    db.close();
+
+    expect(res.success).toBe(true);
+    expect(gitState.staged.has(`tables/${BETA_TABLE}.json`)).toBe(true);
   });
 });
 

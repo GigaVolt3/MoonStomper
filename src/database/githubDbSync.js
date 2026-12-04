@@ -1659,14 +1659,19 @@ export async function saveAllGithubTables(dbInstance = null) {
       if (!fs.existsSync(tablesDir)) fs.mkdirSync(tablesDir, { recursive: true });
 
 
+      const tableRows = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
+      const tables = tableRows.map(t => t.name).filter(name => !EXCLUDED_TABLES.has(name));
+      if (tables.length === 0) {
+        // A fresh/empty local replica must never replace the remote schema or
+        // table snapshots. Boot restore handles filling the replica first.
+        console.warn('[GithubDbSync] Export refused: local database has no tables (empty replica). Remote copy kept.');
+        return { success: false, reason: 'empty_db' };
+      }
+      tablesCount = tables.length;
+
       const schemaRows = activeDb.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all();
       const schemaSql = schemaRows.map(r => r.sql + ';').join('\n\n');
       fs.writeFileSync(path.join(LOCAL_STORE_DIR, 'schema.sql'), schemaSql, 'utf8');
-
-
-      const tableRows = activeDb.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
-      const tables = tableRows.map(t => t.name).filter(name => !EXCLUDED_TABLES.has(name));
-      tablesCount = tables.length;
 
 
 
@@ -1720,6 +1725,31 @@ export async function saveAllGithubTables(dbInstance = null) {
           _lastExportRowCounts.set(table, rowCount);
         } catch (tableErr) {
           console.warn(`[GithubDbSync] Error writing table ${table}:`, tableErr.message);
+        }
+      }
+
+      // beta-chat.db is a separate sidecar database, so it never appears in the
+      // memory.db table list above. Include its one synced table in the full export.
+      // Skip it when the main export is incomplete so a guarded run never pushes partial data.
+      if (guardedTables.length === 0) {
+        try {
+          const betaDb = getBetaDb();
+          const betaFilePath = path.join(tablesDir, `${BETA_TABLE}.json`);
+          const betaTmpPath = betaFilePath + '.tmp';
+          healWorktreeFileIfConflicted(betaDb, betaFilePath, BETA_TABLE);
+          streamTableToJson(betaDb, BETA_TABLE, betaTmpPath);
+          writtenPaths.add(`tables/${BETA_TABLE}.json`);
+          let betaChanged = true;
+          try {
+            betaChanged = !filesEqualStreaming(betaFilePath, betaTmpPath);
+          } catch { betaChanged = true; }
+          if (betaChanged) {
+            fs.renameSync(betaTmpPath, betaFilePath);
+          } else {
+            fs.unlinkSync(betaTmpPath);
+          }
+        } catch (betaErr) {
+          console.warn(`[GithubDbSync] Error writing table ${BETA_TABLE}:`, betaErr.message);
         }
       }
 
@@ -1889,6 +1919,22 @@ export async function saveAllGithubTables(dbInstance = null) {
           if (batch.length >= REST_COMMIT_BATCH) await flushBatch();
         } catch (tableErr) {
           console.warn(`[GithubDbSync] Error reading table ${table}:`, tableErr.message);
+        }
+      }
+      if (guardedSet.size === 0) {
+        try {
+          const betaDb = getBetaDb();
+          const betaFilePath = path.join(LOCAL_STORE_DIR, 'tables', `${BETA_TABLE}.json`);
+          const betaRowsCount = streamTableToJson(betaDb, BETA_TABLE, betaFilePath);
+          const betaJson = fs.readFileSync(betaFilePath, 'utf8');
+          const betaSha = computeGitSha(betaJson);
+          if (existingTree.get(`tables/${BETA_TABLE}.json`) !== betaSha) {
+            const sha = await uploadGithubBlob(betaJson);
+            batch.push({ path: `tables/${BETA_TABLE}.json`, sha });
+            batchRows += betaRowsCount;
+          }
+        } catch (betaRestErr) {
+          console.warn(`[GithubDbSync] Error reading table ${BETA_TABLE} via REST:`, betaRestErr.message);
         }
       }
       await flushBatch();
