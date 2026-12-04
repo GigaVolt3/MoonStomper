@@ -16,7 +16,8 @@ void main() {
     expect(ApiEndpoints.accountSignupRequest, '/api/account/signup/request');
     expect(ApiEndpoints.accountSignupVerify, '/api/account/signup/verify');
     expect(ApiEndpoints.accountLogin, '/api/account/login');
-    expect(ApiEndpoints.accountPasswordSet, '/api/account/password/set');
+    expect(ApiEndpoints.accountPasswordRequest, '/api/account/password/request');
+    expect(ApiEndpoints.accountPasswordVerify, '/api/account/password/verify');
     expect(ApiEndpoints.accountResetRequest, '/api/account/reset/request');
     expect(ApiEndpoints.accountResetVerify, '/api/account/reset/verify');
     expect(ApiEndpoints.accountLogout, '/api/account/logout');
@@ -102,7 +103,7 @@ void main() {
     expect(find.text('Sign In'), findsOneWidget);
   });
 
-  testWidgets('SettingsScreen exposes Quick Password Login card',
+  testWidgets('SettingsScreen exposes Quick Password Login OTP card',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -115,6 +116,7 @@ void main() {
     await tester.pump();
     expect(find.text('Quick Password Login'), findsOneWidget);
     expect(find.text('New Password (min 8 chars)'), findsOneWidget);
+    expect(find.text('Send OTP to Discord'), findsOneWidget);
   });
 
   testWidgets('ChatScreen embeds MessagesScreen inside DM mode across viewports',

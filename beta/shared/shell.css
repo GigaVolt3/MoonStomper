@@ -135,6 +135,7 @@ body.auth-pending #app-loader { display: flex !important; }
 #server-list li.dm-home-btn { background:#5865F2; color:#fff; position:relative; overflow:visible; font-size:18px; }
 #server-list li.dm-home-btn .dm-badge { position:absolute; right:-4px; bottom:-4px; background:#f85149; color:#fff; font-size:10px; font-weight:800; padding:1px 5px; border-radius:999px; border:2px solid #0b0e13; line-height:1.2; }
 #server-list li.dm-home-btn .dm-badge[hidden] { display:none !important; }
+#set-pw-otp-row[hidden] { display:none !important; }
 #server-list li.rail-sep { width:28px; height:2px; border-radius:1px; background:var(--border); border:0; pointer-events:none; cursor:default; flex:none; }
 #dm-pane { flex:1; min-width:0; min-height:0; display:none; }
 #dm-pane[hidden] { display:none !important; }

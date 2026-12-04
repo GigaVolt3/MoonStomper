@@ -9,6 +9,7 @@ import {
   createAppUser,
   createOtpRecord,
   ensureAccountForSession,
+  findAppUserByDiscordUsername,
   getAppUser,
   getAppUserByUsername,
   hashPassword,
@@ -26,6 +27,7 @@ import {
   verifyOtpRecord
 } from '../../services/appAccounts.js';
 import { appRun } from '../../database/appChatDb.js';
+import { hasProfile } from '../../database/db.js';
 
 const SESSION_TTL = '30d';
 const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
@@ -297,6 +299,21 @@ export function registerAccountRoutes(app, deps = {}) {
       }
 
       if (!user) {
+        const resolved = await resolveUser(identifier, { client: getClientInstance() });
+        if (resolved?.ok && resolved.user?.id) {
+          user = await getAppUser(resolved.user.id);
+          if (!user && hasProfile(resolved.user.id)) {
+            user = await ensureAccountForSession({
+              userId: resolved.user.id,
+              username: resolved.user.username,
+              displayName: resolved.user.globalName || resolved.user.username,
+              avatar: resolved.user.avatar
+            });
+          }
+        }
+      }
+
+      if (!user) {
         return res.status(404).json({
           error: 'No MoonStomper account is registered for that Discord user.',
           code: 'NO_ACCOUNT'
@@ -395,7 +412,14 @@ export function registerAccountRoutes(app, deps = {}) {
     }
   });
 
-  app.post('/api/account/password/set', async (req, res) => {
+  app.post('/api/account/password/set', async (_req, res) => {
+    return res.status(400).json({
+      error: 'Discord OTP verification is required to set or reset a password.',
+      code: 'OTP_REQUIRED'
+    });
+  });
+
+  app.post('/api/account/password/request', async (req, res) => {
     try {
       const token = tokenFromRequest(req);
       if (!token) return res.status(401).json({ error: 'Unauthorized.' });
@@ -409,7 +433,7 @@ export function registerAccountRoutes(app, deps = {}) {
       const passwordCheck = validatePassword(body.password);
       if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error, field: 'password' });
 
-      let nextUsername = user.username;
+      let nextUsername = null;
       if (body.username !== undefined && String(body.username).trim() !== '') {
         const usernameCheck = validateUsername(body.username);
         if (!usernameCheck.ok) return res.status(400).json({ error: usernameCheck.error, field: 'username' });
@@ -420,6 +444,95 @@ export function registerAccountRoutes(app, deps = {}) {
       }
 
       const passwordHash = await hashPassword(passwordCheck.password);
+      const otpRecord = await createOtpRecord({
+        discordUserId: user.discord_user_id,
+        purpose: 'password_reset',
+        payload: {
+          action: 'password_set',
+          passwordHash,
+          ...(nextUsername ? { username: nextUsername } : {})
+        },
+        ip: getIp(req)
+      });
+      if (!otpRecord.ok) {
+        return res.status(429).json({
+          error: 'Too many code requests. Try again in a few minutes.',
+          code: 'RATE_LIMITED',
+          retryAfterSeconds: Math.ceil((otpRecord.retryAfterMs || 0) / 1000)
+        });
+      }
+
+      const delivery = await sendOtp({
+        discordUserId: user.discord_user_id,
+        code: otpRecord.otp,
+        purpose: 'password_reset',
+        client: getClientInstance()
+      });
+      if (!delivery.ok) {
+        await invalidateOtp(otpRecord.id);
+        const status = delivery.code === 'BOT_OFFLINE' ? 503 : 502;
+        return res.status(status).json(dmFailurePayload(delivery));
+      }
+
+      return res.json({
+        ok: true,
+        discordUser: {
+          discordUserId: user.discord_user_id,
+          username: user.discord_username || user.username,
+          globalName: user.display_name,
+          avatar: user.avatar
+        },
+        expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
+        resendAfterSeconds: Math.round(RESEND_COOLDOWN_MS / 1000)
+      });
+    } catch (e) {
+      if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
+        return res.status(401).json({ error: 'Invalid or expired session.' });
+      }
+      console.error('[Account] password OTP request failed:', e);
+      return res.status(500).json({ error: 'Could not send a verification code. Please try again.' });
+    }
+  });
+
+  app.post('/api/account/password/verify', async (req, res) => {
+    try {
+      const token = tokenFromRequest(req);
+      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+      if (claims.isTestUser) return res.status(403).json({ error: 'Demo accounts cannot set a password.' });
+
+      const user = await ensureAccountForSession(claims);
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
+
+      const body = req.body || {};
+      const otp = String(body.otp || '').trim();
+      if (!/^\d{6}$/.test(otp)) {
+        return res.status(400).json({ error: 'Enter the 6-digit code from Discord.', field: 'otp' });
+      }
+
+      const verified = await verifyOtpRecord({
+        discordUserId: user.discord_user_id,
+        purpose: 'password_reset',
+        otp
+      });
+      if (!verified.ok) {
+        const status = verified.code === 'OTP_EXPIRED' ? 410
+          : verified.code === 'OTP_LOCKED' ? 429
+            : verified.code === 'OTP_MISSING' || verified.code === 'OTP_USED' ? 410 : 400;
+        return res.status(status).json({ error: verified.error, code: verified.code, attemptsLeft: verified.attemptsLeft });
+      }
+
+      let passwordHash = verified.payload?.passwordHash || null;
+      if (!passwordHash && body.password) {
+        const passwordCheck = validatePassword(body.password);
+        if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error, field: 'password' });
+        passwordHash = await hashPassword(passwordCheck.password);
+      }
+      if (!passwordHash) {
+        return res.status(400).json({ error: 'Password data expired. Please request a new code.', code: 'OTP_MISSING' });
+      }
+
+      const nextUsername = verified.payload?.username || user.username;
       await appRun(
         'UPDATE app_users SET username = ?, password_hash = ?, updated_at = ? WHERE discord_user_id = ?',
         [nextUsername, passwordHash, Date.now(), String(user.discord_user_id)]
@@ -436,8 +549,8 @@ export function registerAccountRoutes(app, deps = {}) {
       if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
         return res.status(401).json({ error: 'Invalid or expired session.' });
       }
-      console.error('[Account] password set failed:', e);
-      return res.status(500).json({ error: 'Could not save your password.' });
+      console.error('[Account] password OTP verify failed:', e);
+      return res.status(500).json({ error: 'Could not verify code and save password.' });
     }
   });
 

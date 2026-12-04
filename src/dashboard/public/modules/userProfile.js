@@ -412,9 +412,18 @@ async function renderUserProfile() {
               <label class="form-label" for="account-pw-secret">New Password (min 8 chars)</label>
               <input id="account-pw-secret" type="password" class="form-input" placeholder="Add or update password" autocomplete="new-password" minlength="8" required />
             </div>
+            <div id="account-pw-otp-wrap" class="mt-2 hidden">
+              <label class="form-label" for="account-pw-otp">6-Digit Discord DM Code</label>
+              <div class="flex-row" style="gap: 8px; align-items: center;">
+                <input id="account-pw-otp" type="text" inputmode="numeric" maxlength="6" class="form-input" placeholder="123456" autocomplete="one-time-code" />
+                <button type="button" id="account-pw-verify-btn" class="btn btn-primary btn-sm">Verify &amp; Save</button>
+                <button type="button" id="account-pw-cancel-btn" class="btn btn-secondary btn-sm">Cancel</button>
+              </div>
+              <p class="text-xs text-muted mt-1" id="account-pw-otp-hint">Enter the 6-digit OTP sent to your Discord DMs.</p>
+            </div>
             <div class="mt-2 flex-row" style="gap: 8px; align-items: center;">
-              <button type="submit" id="account-pw-save-btn" class="btn btn-primary btn-sm">Save Password</button>
-              <span class="text-xs text-muted">Log in next time using your Discord username + password.</span>
+              <button type="submit" id="account-pw-save-btn" class="btn btn-primary btn-sm">Send Discord OTP</button>
+              <span class="text-xs text-muted">Requires Discord DM OTP when creating or resetting a password.</span>
             </div>
           </form>
         </div>
@@ -735,20 +744,25 @@ async function renderUserProfile() {
   const pwSecretInput = $('account-pw-secret');
   const pwForm = $('account-pw-form');
   const pwSaveBtn = $('account-pw-save-btn');
+  const pwOtpWrap = $('account-pw-otp-wrap');
+  const pwOtpInput = $('account-pw-otp');
+  const pwVerifyBtn = $('account-pw-verify-btn');
+  const pwCancelBtn = $('account-pw-cancel-btn');
+  const pwOtpHint = $('account-pw-otp-hint');
   if (pwStatusEl && pwForm) {
     api('/api/account/me').then((me) => {
       if (!document.body.contains(pwStatusEl)) return;
       if (me?.user) {
         const dName = me.user.discordUsername || me.user.username || 'your Discord username';
         pwStatusEl.textContent = me.user.hasPassword
-          ? `Password login enabled for Discord username @${dName}. Enter a new password below to update it.`
-          : `No password set yet. Add one below to log in anytime with Discord username @${dName}.`;
+          ? `Password login enabled for Discord username @${dName}. Send an OTP to reset/update it.`
+          : `No password set yet. Enter a password and verify via Discord DM OTP for @${dName}.`;
       } else {
-        pwStatusEl.textContent = 'Set a password to log in directly with your Discord username.';
+        pwStatusEl.textContent = 'Set or reset your password with a Discord DM OTP.';
       }
     }).catch(() => {
       if (document.body.contains(pwStatusEl)) {
-        pwStatusEl.textContent = 'Set a password to log in directly with your Discord username.';
+        pwStatusEl.textContent = 'Set or reset your password with a Discord DM OTP.';
       }
     });
 
@@ -761,24 +775,62 @@ async function renderUserProfile() {
       }
       if (pwSaveBtn) pwSaveBtn.disabled = true;
       try {
-        const res = await api('/api/account/password/set', {
+        const res = await api('/api/account/password/request', {
           method: 'POST',
           body: JSON.stringify({ password }),
         });
         if (res?.ok) {
-          toast('Password login updated!', 'success');
-          if (pwSecretInput) pwSecretInput.value = '';
-          const dName = res.user?.discordUsername || res.user?.username || 'your Discord username';
-          pwStatusEl.textContent = `Password login enabled for Discord username @${dName}.`;
+          toast('6-digit OTP sent to your Discord DMs!', 'success');
+          if (pwOtpWrap) pwOtpWrap.classList.remove('hidden');
+          if (pwOtpInput) { pwOtpInput.value = ''; pwOtpInput.focus(); }
+          if (pwOtpHint) pwOtpHint.textContent = `Code sent to @${res.discordUser?.username || 'Discord'}. Expires in 5 minutes.`;
         } else {
-          toast(res?.error || 'Could not update password.', 'error');
+          toast(res?.error || 'Could not send Discord OTP.', 'error');
         }
       } catch (err) {
-        toast(err?.message || 'Could not update password.', 'error');
+        toast(err?.message || 'Could not send Discord OTP.', 'error');
       } finally {
         if (pwSaveBtn) pwSaveBtn.disabled = false;
       }
     });
+
+    if (pwVerifyBtn) {
+      pwVerifyBtn.addEventListener('click', async () => {
+        const otp = (pwOtpInput?.value || '').trim();
+        if (!/^\d{6}$/.test(otp)) {
+          toast('Enter the 6-digit code from your Discord DMs.', 'warning');
+          return;
+        }
+        pwVerifyBtn.disabled = true;
+        try {
+          const res = await api('/api/account/password/verify', {
+            method: 'POST',
+            body: JSON.stringify({ otp }),
+          });
+          if (res?.ok) {
+            toast('Password verified and saved!', 'success');
+            if (pwSecretInput) pwSecretInput.value = '';
+            if (pwOtpInput) pwOtpInput.value = '';
+            if (pwOtpWrap) pwOtpWrap.classList.add('hidden');
+            const dName = res.user?.discordUsername || res.user?.username || 'your Discord username';
+            pwStatusEl.textContent = `Password login enabled for Discord username @${dName}.`;
+          } else {
+            toast(res?.error || 'Invalid or expired code.', 'error');
+          }
+        } catch (err) {
+          toast(err?.message || 'Could not verify OTP.', 'error');
+        } finally {
+          pwVerifyBtn.disabled = false;
+        }
+      });
+    }
+
+    if (pwCancelBtn) {
+      pwCancelBtn.addEventListener('click', () => {
+        if (pwOtpWrap) pwOtpWrap.classList.add('hidden');
+        if (pwOtpInput) pwOtpInput.value = '';
+      });
+    }
   }
 }
 

@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/app_version.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -105,9 +109,16 @@ class _AccountPasswordCard extends StatefulWidget {
 class _AccountPasswordCardState extends State<_AccountPasswordCard> {
   final TextEditingController _pwCtrl = TextEditingController();
   final TextEditingController _pw2Ctrl = TextEditingController();
+  final TextEditingController _otpCtrl = TextEditingController();
   bool _hasPassword = false;
   bool _saving = false;
+  bool _awaitingOtp = false;
   String? _discordUsername;
+  String? _otpLabel;
+  String? _dmError;
+  String? _dmInviteUrl;
+  Timer? _resendTimer;
+  int _resendSeconds = 0;
 
   @override
   void initState() {
@@ -117,9 +128,29 @@ class _AccountPasswordCardState extends State<_AccountPasswordCard> {
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _pwCtrl.dispose();
     _pw2Ctrl.dispose();
+    _otpCtrl.dispose();
     super.dispose();
+  }
+
+  void _startCooldown(int seconds) {
+    _resendTimer?.cancel();
+    setState(() => _resendSeconds = seconds.clamp(0, 600));
+    if (_resendSeconds <= 0) return;
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_resendSeconds <= 1) {
+        t.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds -= 1);
+      }
+    });
   }
 
   Future<void> _loadStatus() async {
@@ -133,7 +164,7 @@ class _AccountPasswordCardState extends State<_AccountPasswordCard> {
     });
   }
 
-  Future<void> _savePassword() async {
+  Future<void> _requestPasswordOtp() async {
     final String pw = _pwCtrl.text;
     final String pw2 = _pw2Ctrl.text;
     if (pw.length < 8) {
@@ -148,27 +179,83 @@ class _AccountPasswordCardState extends State<_AccountPasswordCard> {
       );
       return;
     }
+    setState(() {
+      _saving = true;
+      _dmError = null;
+      _dmInviteUrl = null;
+    });
+    final AccountAuthResult res =
+        await AuthController.instance.requestPasswordOtp(password: pw);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res.ok) {
+      _otpCtrl.clear();
+      setState(() {
+        _awaitingOtp = true;
+        _otpLabel = res.discordLabel;
+      });
+      _startCooldown(res.resendAfterSeconds);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('6-digit OTP sent to your Discord DMs.')),
+      );
+    } else if (res.code == 'DM_CLOSED' ||
+        (res.inviteUrl != null && res.inviteUrl!.isNotEmpty)) {
+      setState(() {
+        _awaitingOtp = true;
+        _dmError = res.error;
+        _dmInviteUrl = res.inviteUrl;
+      });
+      _startCooldown(0);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.error ?? 'Could not send Discord OTP.')),
+      );
+    }
+  }
+
+  Future<void> _verifyPasswordOtp() async {
+    final String otp = _otpCtrl.text.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter the 6-digit code from Discord DMs.')),
+      );
+      return;
+    }
     setState(() => _saving = true);
     final AccountAuthResult res =
-        await AuthController.instance.setAccountPassword(password: pw);
+        await AuthController.instance.verifyPasswordOtp(otp: otp);
     if (!mounted) return;
     setState(() {
       _saving = false;
       if (res.ok) {
         _hasPassword = true;
+        _awaitingOtp = false;
+        _dmError = null;
+        _dmInviteUrl = null;
+        _resendTimer?.cancel();
+        _resendSeconds = 0;
         _pwCtrl.clear();
         _pw2Ctrl.clear();
+        _otpCtrl.clear();
       }
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           res.ok
-              ? 'Password saved! Sign in anytime with your Discord username.'
-              : (res.error ?? 'Could not save password'),
+              ? 'Password verified & saved! Log in anytime with your Discord username.'
+              : (res.error ?? 'Could not verify code.'),
         ),
       ),
     );
+  }
+
+  Future<void> _openInvite(String url) async {
+    final Uri? uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme) return;
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      await AuthController.openUrlInBrowser(url);
+    }
   }
 
   @override
@@ -195,32 +282,123 @@ class _AccountPasswordCardState extends State<_AccountPasswordCard> {
           const SizedBox(height: 6),
           Text(
             _hasPassword
-                ? 'Password login active for Discord username @$displayUsername.'
-                : 'Add a password to log in with your Discord username (@$displayUsername) without Discord OAuth every time.',
+                ? 'Password login active for Discord username @$displayUsername. Verify via Discord DM OTP to reset or update it.'
+                : 'Add a password to log in with your Discord username (@$displayUsername). Verified via 6-digit Discord DM OTP.',
             style: AppTypography.body13Secondary,
           ),
           const SizedBox(height: 14),
-          AppTextField(
-            label: 'New Password (min 8 chars)',
-            hint: 'Enter password',
-            controller: _pwCtrl,
-            obscureText: true,
-          ),
-          const SizedBox(height: 10),
-          AppTextField(
-            label: 'Confirm Password',
-            hint: 'Repeat password',
-            controller: _pw2Ctrl,
-            obscureText: true,
-          ),
-          const SizedBox(height: 14),
-          AppButton(
-            label: _saving
-                ? 'Saving...'
-                : (_hasPassword ? 'Update Password' : 'Save Password'),
-            variant: AppButtonVariant.primary,
-            onPressed: _saving ? null : _savePassword,
-          ),
+          if (!_awaitingOtp) ...[
+            AppTextField(
+              label: 'New Password (min 8 chars)',
+              hint: 'Enter password',
+              controller: _pwCtrl,
+              obscureText: true,
+            ),
+            const SizedBox(height: 10),
+            AppTextField(
+              label: 'Confirm Password',
+              hint: 'Repeat password',
+              controller: _pw2Ctrl,
+              obscureText: true,
+            ),
+            const SizedBox(height: 14),
+            AppButton(
+              label: _saving ? 'Sending OTP...' : 'Send OTP to Discord',
+              icon: Icons.mark_chat_unread_outlined,
+              variant: AppButtonVariant.primary,
+              onPressed: _saving ? null : _requestPasswordOtp,
+            ),
+          ] else ...[
+            if (_dmError != null) ...[
+              Container(
+                padding: AppSpacing.all12,
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.crimsonGlow,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                      color: AppColors.crimson.withValues(alpha: 0.55)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      _dmError!,
+                      style: const TextStyle(
+                          color: AppColors.crimson, fontSize: 12.5),
+                    ),
+                    if (_dmInviteUrl != null && _dmInviteUrl!.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      AppButton(
+                        label: 'Join Discord Server',
+                        icon: Icons.open_in_new,
+                        variant: AppButtonVariant.secondary,
+                        onPressed: () => _openInvite(_dmInviteUrl!),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ] else ...[
+              Text(
+                _otpLabel != null
+                    ? 'Enter the 6-digit OTP sent to $_otpLabel on Discord.'
+                    : 'Enter the 6-digit OTP sent to your Discord DMs.',
+                style: AppTypography.caption12Secondary,
+              ),
+              const SizedBox(height: 10),
+            ],
+            TextField(
+              controller: _otpCtrl,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              inputFormatters: <TextInputFormatter>[
+                FilteringTextInputFormatter.digitsOnly,
+              ],
+              decoration: const InputDecoration(
+                labelText: '6-Digit Discord OTP',
+                hintText: '123456',
+                counterText: '',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            AppButton(
+              label: _saving ? 'Verifying...' : 'Verify OTP & Save Password',
+              icon: Icons.verified_user_outlined,
+              variant: AppButtonVariant.primary,
+              onPressed: _saving ? null : _verifyPasswordOtp,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                TextButton(
+                  onPressed:
+                      _resendSeconds > 0 || _saving ? null : _requestPasswordOtp,
+                  child: Text(
+                    _resendSeconds > 0
+                        ? 'Resend OTP in ${_resendSeconds}s'
+                        : 'Resend OTP',
+                  ),
+                ),
+                TextButton(
+                  onPressed: _saving
+                      ? null
+                      : () {
+                          _resendTimer?.cancel();
+                          setState(() {
+                            _awaitingOtp = false;
+                            _dmError = null;
+                            _dmInviteUrl = null;
+                            _otpCtrl.clear();
+                          });
+                        },
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

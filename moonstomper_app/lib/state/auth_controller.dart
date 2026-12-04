@@ -674,17 +674,54 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<AccountAuthResult> setAccountPassword({
+  Future<AccountAuthResult> requestPasswordOtp({
     required String password,
     String? username,
   }) async {
     try {
       final dynamic res = await ApiClient.instance.post(
-        ApiEndpoints.accountPasswordSet,
+        ApiEndpoints.accountPasswordRequest,
         body: <String, dynamic>{
           'password': password,
           if (username != null && username.trim().isNotEmpty)
             'username': username.trim(),
+        },
+      );
+      final Map<String, dynamic> data = res is Map<String, dynamic>
+          ? res
+          : const <String, dynamic>{};
+      if (data['ok'] == true) {
+        final Map<String, dynamic>? dUser =
+            data['discordUser'] as Map<String, dynamic>?;
+        final String? uname = dUser?['username']?.toString();
+        final String? gName = dUser?['globalName']?.toString();
+        return AccountAuthResult(
+          ok: true,
+          discordUserId: dUser?['discordUserId']?.toString(),
+          discordLabel: gName != null && uname != null
+              ? '$gName (@$uname)'
+              : (uname != null ? '@$uname' : null),
+          resendAfterSeconds:
+              int.tryParse(data['resendAfterSeconds']?.toString() ?? '') ?? 60,
+        );
+      }
+      return AccountAuthResult(
+        ok: false,
+        error: data['error']?.toString() ?? 'Failed to send verification code',
+      );
+    } catch (e) {
+      return _mapAccountException(e);
+    }
+  }
+
+  Future<AccountAuthResult> verifyPasswordOtp({
+    required String otp,
+  }) async {
+    try {
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.accountPasswordVerify,
+        body: <String, dynamic>{
+          'otp': otp.trim(),
         },
       );
       if (res is Map<String, dynamic> && res['ok'] == true) {
@@ -694,7 +731,7 @@ class AuthController extends ChangeNotifier {
       return AccountAuthResult(
         ok: false,
         error: (res is Map ? res['error']?.toString() : null) ??
-            'Failed to update password',
+            'Failed to verify OTP',
       );
     } catch (e) {
       return _mapAccountException(e);

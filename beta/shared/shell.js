@@ -637,6 +637,8 @@ $('set-pw-save')?.addEventListener('click', async () => {
   const input = $('set-pw-input');
   const status = $('set-pw-status');
   const btn = $('set-pw-save');
+  const otpRow = $('set-pw-otp-row');
+  const otpInput = $('set-pw-otp');
   const pw = input?.value || '';
   if (pw.length < 8) {
     if (status) status.textContent = 'Password must be at least 8 characters.';
@@ -644,7 +646,7 @@ $('set-pw-save')?.addEventListener('click', async () => {
   }
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch((SITE || '') + '/api/account/password/set', {
+    const res = await fetch((SITE || '') + '/api/account/password/request', {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -652,17 +654,61 @@ $('set-pw-save')?.addEventListener('click', async () => {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.ok) {
-      if (input) input.value = '';
-      const dName = data.user?.discordUsername || data.user?.username || 'your Discord username';
-      if (status) status.textContent = `Password saved! You can now log in with @${dName}.`;
+      if (otpRow) otpRow.hidden = false;
+      if (otpInput) { otpInput.value = ''; otpInput.focus(); }
+      const dName = data.discordUser?.username || 'your Discord DMs';
+      if (status) status.textContent = `6-digit OTP sent via Discord DM to @${dName}. Enter it below to save.`;
     } else if (status) {
-      status.textContent = data?.error || 'Could not save password.';
+      status.textContent = data?.error || 'Could not send OTP to Discord.';
     }
   } catch {
-    if (status) status.textContent = 'Could not reach server to save password.';
+    if (status) status.textContent = 'Could not reach server to send OTP.';
   } finally {
     if (btn) btn.disabled = false;
   }
+});
+$('set-pw-verify')?.addEventListener('click', async () => {
+  const pwInput = $('set-pw-input');
+  const otpInput = $('set-pw-otp');
+  const otpRow = $('set-pw-otp-row');
+  const status = $('set-pw-status');
+  const btn = $('set-pw-verify');
+  const otp = (otpInput?.value || '').trim();
+  if (!/^\d{6}$/.test(otp)) {
+    if (status) status.textContent = 'Enter the 6-digit code from your Discord DMs.';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch((SITE || '') + '/api/account/password/verify', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ otp }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok) {
+      if (pwInput) pwInput.value = '';
+      if (otpInput) otpInput.value = '';
+      if (otpRow) otpRow.hidden = true;
+      const dName = data.user?.discordUsername || data.user?.username || 'your Discord username';
+      if (status) status.textContent = `Password saved! You can now log in with @${dName}.`;
+    } else if (status) {
+      status.textContent = data?.error || 'Verification failed.';
+    }
+  } catch {
+    if (status) status.textContent = 'Could not verify OTP.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+$('set-pw-cancel')?.addEventListener('click', () => {
+  const otpRow = $('set-pw-otp-row');
+  const otpInput = $('set-pw-otp');
+  const status = $('set-pw-status');
+  if (otpRow) otpRow.hidden = true;
+  if (otpInput) otpInput.value = '';
+  if (status) status.textContent = 'OTP cancelled. Enter a password and click Send OTP to retry.';
 });
 $('set-close')?.addEventListener('click', () => { $('settings-modal').hidden = true; });
 $('set-close-top')?.addEventListener('click', () => { $('settings-modal').hidden = true; });

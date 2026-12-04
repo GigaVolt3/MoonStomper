@@ -1,5 +1,18 @@
 # MoonStomper Changelog
 
+## [1.0.29] - 2026-12-04
+
+### 🔐 Discord DM OTP Required for Password Creation & Reset
+- **Mandatory OTP on creating, updating, or resetting passwords:** Replaced direct `/api/account/password/set` with `POST /api/account/password/request` and `POST /api/account/password/verify` so adding a new password, changing an existing password in **Settings**, or using **Forgot password?** always dispatches a 6-digit Discord DM OTP to the user's Discord ID before updating credentials.
+- **Web & Flutter Settings UI:** Added inline Discord OTP entry, resend cooldown, closed-DM invite fallback, and verification state directly inside Flutter Settings -> General (`_AccountPasswordCard`), Web/Desktop Beta Settings (`#settings-modal`), and Web Profile (`userProfile.js`).
+- **Forgot Password lookup by Discord username:** `/api/account/reset/request` resolves accounts by Discord username (`discord_username`), normalized handle, or Snowflake ID (and auto-links existing Player Card profiles).
+
+### 🧪 Verification
+- Web/Backend: `check-css-tokens` passed, `node --check` passed on modified JS files, Vitest auth/messaging/contract suites passed (`40/40` tests across 7 suites).
+- Flutter: `flutter analyze --no-pub` 0 errors/warnings in updated files, `flutter test --no-pub` `201/201` passed, `responsive_audit_test` `AUDIT TOTAL=0` across all 11 viewports.
+
+---
+
 ## [1.0.28] - 2026-12-04
 
 ### 👤 Unified Discord & Player Card Accounts

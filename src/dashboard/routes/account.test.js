@@ -173,12 +173,12 @@ describe('account routes', () => {
     expect(logout.cookie).toContain('jwt_token=');
   });
 
-  it('resets a password through a Discord OTP', async () => {
+  it('resets a password through a Discord OTP using Discord username or ID', async () => {
     await signup('moonwalker', 'Moonlight9');
 
     const start = await request('/api/account/reset/request', {
       method: 'POST',
-      body: JSON.stringify({ discordId: '100000000000000201' })
+      body: JSON.stringify({ discordId: 'wanderer' })
     });
     expect(start.status).toBe(200);
     const otp = otpByKey.get('100000000000000201:password_reset');
@@ -197,13 +197,13 @@ describe('account routes', () => {
 
     const oldLogin = await request('/api/account/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier: 'moonwalker', password: 'Moonlight9' })
+      body: JSON.stringify({ identifier: 'wanderer', password: 'Moonlight9' })
     });
     expect(oldLogin.status).toBe(401);
 
     const newLogin = await request('/api/account/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier: 'moonwalker', password: 'NewMoonlight9' })
+      body: JSON.stringify({ identifier: 'wanderer', password: 'NewMoonlight9' })
     });
     expect(newLogin.status).toBe(200);
   });
@@ -249,7 +249,7 @@ describe('account routes', () => {
     expect(profile.data).toMatchObject({ ok: true, user: { displayName: 'Lunar Walker', bio: 'On the moon.' } });
   });
 
-  it('auto-provisions Discord OAuth users and lets them set a password', async () => {
+  it('auto-provisions Discord OAuth users and requires Discord DM OTP to set a password', async () => {
     const { signAuthToken } = await import('../authTokens.js');
     const oauthToken = signAuthToken(
       { userId: '100000000000000299', username: 'discord_first', role: 'user' },
@@ -263,13 +263,30 @@ describe('account routes', () => {
     expect(me.data.user.discordUserId).toBe('100000000000000299');
     expect(me.data.user.hasPassword).toBe(false);
 
-    const setPw = await request('/api/account/password/set', {
+    const directBlocked = await request('/api/account/password/set', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + oauthToken },
       body: JSON.stringify({ password: 'Starlight9' })
     });
-    expect(setPw.status).toBe(200);
-    expect(setPw.data.user.hasPassword).toBe(true);
+    expect(directBlocked.status).toBe(400);
+    expect(directBlocked.data.code).toBe('OTP_REQUIRED');
+
+    const reqOtp = await request('/api/account/password/request', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + oauthToken },
+      body: JSON.stringify({ password: 'Starlight9' })
+    });
+    expect(reqOtp.status).toBe(200);
+    const otp = otpByKey.get('100000000000000299:password_reset');
+    expect(otp).toMatch(/^\d{6}$/);
+
+    const verifyPw = await request('/api/account/password/verify', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + oauthToken },
+      body: JSON.stringify({ otp })
+    });
+    expect(verifyPw.status).toBe(200);
+    expect(verifyPw.data.user.hasPassword).toBe(true);
 
     const pwLoginByDiscordName = await request('/api/account/login', {
       method: 'POST',
