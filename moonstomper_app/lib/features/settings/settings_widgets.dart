@@ -4,10 +4,12 @@ import '../../core/constants/app_version.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
+import '../../state/auth_controller.dart';
 import '../../state/theme_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_text_field.dart';
 import '../../core/theme/app_typography.dart';
 
 class SettingsGeneralTab extends StatelessWidget {
@@ -32,6 +34,8 @@ class SettingsGeneralTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const _AccountPasswordCard(),
+              const SizedBox(height: 16),
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,6 +90,138 @@ class SettingsGeneralTab extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AccountPasswordCard extends StatefulWidget {
+  const _AccountPasswordCard();
+
+  @override
+  State<_AccountPasswordCard> createState() => _AccountPasswordCardState();
+}
+
+class _AccountPasswordCardState extends State<_AccountPasswordCard> {
+  final TextEditingController _pwCtrl = TextEditingController();
+  final TextEditingController _pw2Ctrl = TextEditingController();
+  bool _hasPassword = false;
+  bool _saving = false;
+  String? _discordUsername;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStatus();
+  }
+
+  @override
+  void dispose() {
+    _pwCtrl.dispose();
+    _pw2Ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadStatus() async {
+    final Map<String, dynamic>? me =
+        await AuthController.instance.fetchAccountMe();
+    if (!mounted || me == null) return;
+    setState(() {
+      _hasPassword = me['hasPassword'] == true;
+      _discordUsername = me['discordUsername']?.toString() ??
+          me['username']?.toString();
+    });
+  }
+
+  Future<void> _savePassword() async {
+    final String pw = _pwCtrl.text;
+    final String pw2 = _pw2Ctrl.text;
+    if (pw.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password must be at least 8 characters.')),
+      );
+      return;
+    }
+    if (pw != pw2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Passwords do not match.')),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    final AccountAuthResult res =
+        await AuthController.instance.setAccountPassword(password: pw);
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (res.ok) {
+        _hasPassword = true;
+        _pwCtrl.clear();
+        _pw2Ctrl.clear();
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res.ok
+              ? 'Password saved! Sign in anytime with your Discord username.'
+              : (res.error ?? 'Could not save password'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String displayUsername =
+        _discordUsername ?? AuthController.instance.user?.username ?? 'Discord User';
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.key_rounded, size: 20, color: AppColors.gold),
+              SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Quick Password Login',
+                  style: AppTypography.heading16Bold,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _hasPassword
+                ? 'Password login active for Discord username @$displayUsername.'
+                : 'Add a password to log in with your Discord username (@$displayUsername) without Discord OAuth every time.',
+            style: AppTypography.body13Secondary,
+          ),
+          const SizedBox(height: 14),
+          AppTextField(
+            label: 'New Password (min 8 chars)',
+            hint: 'Enter password',
+            controller: _pwCtrl,
+            obscureText: true,
+          ),
+          const SizedBox(height: 10),
+          AppTextField(
+            label: 'Confirm Password',
+            hint: 'Repeat password',
+            controller: _pw2Ctrl,
+            obscureText: true,
+          ),
+          const SizedBox(height: 14),
+          AppButton(
+            label: _saving
+                ? 'Saving...'
+                : (_hasPassword ? 'Update Password' : 'Save Password'),
+            variant: AppButtonVariant.primary,
+            onPressed: _saving ? null : _savePassword,
+          ),
+        ],
       ),
     );
   }

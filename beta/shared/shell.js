@@ -462,6 +462,19 @@ function openSettings() {
   switchSettingsSubtab('system');
   $('set-version').textContent = '…';
   $('set-note').textContent = '';
+  const pwStatus = $('set-pw-status');
+  if (pwStatus && SITE !== null) {
+    fetch((SITE || '') + '/api/account/me', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => {
+        if (!me?.user) return;
+        const dName = me.user.discordUsername || me.user.username || 'your Discord username';
+        pwStatus.textContent = me.user.hasPassword
+          ? `Password login active for @${dName}. Enter a new password to update.`
+          : `Add a password to log in with Discord username @${dName}.`;
+      })
+      .catch(() => {});
+  }
   const box = $('set-autostart');
   box.checked = false;
   box.disabled = !hasBridge();
@@ -620,6 +633,37 @@ $('set-update-btn')?.addEventListener('click', () => {
   }
 });
 $('settings-btn')?.addEventListener('click', openSettings);
+$('set-pw-save')?.addEventListener('click', async () => {
+  const input = $('set-pw-input');
+  const status = $('set-pw-status');
+  const btn = $('set-pw-save');
+  const pw = input?.value || '';
+  if (pw.length < 8) {
+    if (status) status.textContent = 'Password must be at least 8 characters.';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch((SITE || '') + '/api/account/password/set', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.ok) {
+      if (input) input.value = '';
+      const dName = data.user?.discordUsername || data.user?.username || 'your Discord username';
+      if (status) status.textContent = `Password saved! You can now log in with @${dName}.`;
+    } else if (status) {
+      status.textContent = data?.error || 'Could not save password.';
+    }
+  } catch {
+    if (status) status.textContent = 'Could not reach server to save password.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
 $('set-close')?.addEventListener('click', () => { $('settings-modal').hidden = true; });
 $('set-close-top')?.addEventListener('click', () => { $('settings-modal').hidden = true; });
 $('tab-btn-system')?.addEventListener('click', () => switchSettingsSubtab('system'));

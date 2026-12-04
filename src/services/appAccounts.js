@@ -368,12 +368,13 @@ export async function syncPlayerCardToAppUser(userId, { gameUsername, bio, usern
 }
 
 export async function authenticateAppUser(identifier, password) {
-  const raw = String(identifier || '').trim();
+  const raw = String(identifier || '').trim().replace(/^@/, '');
   let user = null;
   if (isDiscordSnowflake(raw)) {
     user = await getAppUser(raw);
   } else {
-    user = await getAppUserByUsername(raw);
+    user = await findAppUserByDiscordUsername(raw);
+    if (!user) user = await getAppUserByUsername(raw);
   }
   if (!user) {
     await verifyPassword(password, DUMMY_HASH);

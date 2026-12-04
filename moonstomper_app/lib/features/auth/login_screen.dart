@@ -13,9 +13,9 @@ import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
 
-enum _OtpFlowKind { signup, reset }
+enum _OtpFlowKind { reset }
 
-enum _AuthViewMode { main, forgot, otpSignup, pairCode }
+enum _AuthViewMode { main, forgot, pairCode }
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -34,12 +34,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _siPasswordController = TextEditingController();
   final TextEditingController _rpDiscordController = TextEditingController();
 
-  final TextEditingController _suDiscordController = TextEditingController();
-  final TextEditingController _suUsernameController = TextEditingController();
-  final TextEditingController _suDisplayController = TextEditingController();
-  final TextEditingController _suPasswordController = TextEditingController();
-  final TextEditingController _suPassword2Controller = TextEditingController();
-
   final List<TextEditingController> _otpControllers =
       List<TextEditingController>.generate(6, (_) => TextEditingController());
   final List<FocusNode> _otpFocusNodes =
@@ -50,7 +44,6 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isDiscordLoading = false;
   bool _isDemoLoading = false;
   bool _isAccountBusy = false;
-  bool _showIdHelp = false;
 
   _OtpFlowKind? _otpKind;
   String? _pendingDiscordUserId;
@@ -71,11 +64,6 @@ class _LoginScreenState extends State<LoginScreen> {
     _siIdentifierController.dispose();
     _siPasswordController.dispose();
     _rpDiscordController.dispose();
-    _suDiscordController.dispose();
-    _suUsernameController.dispose();
-    _suDisplayController.dispose();
-    _suPasswordController.dispose();
-    _suPassword2Controller.dispose();
     _otpNewPassController.dispose();
     _otpNewPass2Controller.dispose();
     for (final TextEditingController c in _otpControllers) {
@@ -274,62 +262,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _handleSignupSubmit() async {
-    final String discordId = _suDiscordController.text.trim();
-    final String username = _suUsernameController.text.trim();
-    final String displayName = _suDisplayController.text.trim();
-    final String password = _suPasswordController.text;
-    final String password2 = _suPassword2Controller.text;
-
-    if (discordId.isEmpty) {
-      setState(() => _localError = 'Enter your Discord User ID or username.');
-      return;
-    }
-    if (username.isEmpty) {
-      setState(() => _localError = 'Choose an app username.');
-      return;
-    }
-    if (password.length < 8) {
-      setState(
-          () => _localError = 'Password must be at least 8 characters.');
-      return;
-    }
-    if (password != password2) {
-      setState(() => _localError = 'Passwords do not match.');
-      return;
-    }
-
-    setState(() {
-      _isAccountBusy = true;
-      _localError = null;
-    });
-    final AccountAuthResult res = await _auth.requestSignupOtp(
-      discordId: discordId,
-      username: username,
-      displayName: displayName,
-      password: password,
-    );
-    if (!mounted) return;
-    setState(() => _isAccountBusy = false);
-    if (res.ok) {
-      _openOtpPanel(
-        kind: _OtpFlowKind.signup,
-        discordUserId: res.discordUserId,
-        discordLabel: res.discordLabel,
-        resendAfter: res.resendAfterSeconds,
-      );
-    } else if (res.code == 'DM_CLOSED' ||
-        (res.inviteUrl != null && res.inviteUrl!.isNotEmpty)) {
-      _openOtpPanel(
-        kind: _OtpFlowKind.signup,
-        resendAfter: 0,
-        dmFailure: res,
-      );
-    } else {
-      setState(() => _localError = res.error);
-    }
-  }
-
   Future<void> _handleOtpVerify() async {
     final String code = _currentOtpCode();
     if (!RegExp(r'^\d{6}$').hasMatch(code)) {
@@ -341,18 +273,16 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    if (_otpKind == _OtpFlowKind.reset) {
-      final String pass = _otpNewPassController.text;
-      final String pass2 = _otpNewPass2Controller.text;
-      if (pass.length < 8) {
-        setState(
-            () => _localError = 'New password must be at least 8 characters.');
-        return;
-      }
-      if (pass != pass2) {
-        setState(() => _localError = 'New passwords do not match.');
-        return;
-      }
+    final String pass = _otpNewPassController.text;
+    final String pass2 = _otpNewPass2Controller.text;
+    if (pass.length < 8) {
+      setState(
+          () => _localError = 'New password must be at least 8 characters.');
+      return;
+    }
+    if (pass != pass2) {
+      setState(() => _localError = 'New passwords do not match.');
+      return;
     }
 
     setState(() {
@@ -360,16 +290,11 @@ class _LoginScreenState extends State<LoginScreen> {
       _localError = null;
     });
 
-    final AccountAuthResult res = _otpKind == _OtpFlowKind.reset
-        ? await _auth.verifyPasswordReset(
-            discordUserId: _pendingDiscordUserId!,
-            otp: code,
-            password: _otpNewPassController.text,
-          )
-        : await _auth.verifySignupOtp(
-            discordUserId: _pendingDiscordUserId!,
-            otp: code,
-          );
+    final AccountAuthResult res = await _auth.verifyPasswordReset(
+      discordUserId: _pendingDiscordUserId!,
+      otp: code,
+      password: _otpNewPassController.text,
+    );
 
     if (!mounted) return;
     setState(() => _isAccountBusy = false);
@@ -391,16 +316,9 @@ class _LoginScreenState extends State<LoginScreen> {
       _dmErrorMsg = null;
     });
 
-    final AccountAuthResult res = _otpKind == _OtpFlowKind.reset
-        ? await _auth.requestPasswordReset(
-            discordId: _pendingResetIdentifier ?? _rpDiscordController.text,
-          )
-        : await _auth.requestSignupOtp(
-            discordId: _suDiscordController.text,
-            username: _suUsernameController.text,
-            displayName: _suDisplayController.text,
-            password: _suPasswordController.text,
-          );
+    final AccountAuthResult res = await _auth.requestPasswordReset(
+      discordId: _pendingResetIdentifier ?? _rpDiscordController.text,
+    );
 
     if (!mounted) return;
     setState(() => _isAccountBusy = false);
@@ -612,11 +530,6 @@ class _LoginScreenState extends State<LoginScreen> {
           key: const ValueKey<String>('view_forgot'),
           child: _buildForgotView(secondaryText),
         );
-      case _AuthViewMode.otpSignup:
-        return KeyedSubtree(
-          key: const ValueKey<String>('view_otp_signup'),
-          child: _buildSignUpTab(secondaryText),
-        );
       case _AuthViewMode.pairCode:
         return KeyedSubtree(
           key: const ValueKey<String>('view_pair_code'),
@@ -658,7 +571,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Initial sign-up syncs your Discord Player Card automatically. Copy Link for 2nd Browser below if needed.',
+          'New users sign up via Discord. Add a password in Settings afterwards to log in with your Discord username.',
           style: TextStyle(fontSize: 11.5, color: secondaryText, height: 1.35),
           textAlign: TextAlign.center,
         ),
@@ -699,8 +612,8 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 12),
         AppTextField(
-          label: 'Username or Discord ID',
-          hint: 'wanderer or 123456789012345678',
+          label: 'Discord Username',
+          hint: 'your_discord_username',
           controller: _siIdentifierController,
           prefixIcon: const Icon(Icons.person_outline),
         ),
@@ -720,29 +633,17 @@ class _LoginScreenState extends State<LoginScreen> {
           onPressed: _handleSignInSubmit,
         ),
         const SizedBox(height: 4),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            TextButton(
-              onPressed: _isAccountBusy
-                  ? null
-                  : () => setState(() {
-                        _viewMode = _AuthViewMode.forgot;
-                        _localError = null;
-                      }),
-              child: const Text('Forgot password?'),
-            ),
-            TextButton(
-              onPressed: _isAccountBusy
-                  ? null
-                  : () => setState(() {
-                        _viewMode = _AuthViewMode.otpSignup;
-                        _localError = null;
-                      }),
-              child: const Text('Verify with Discord ID'),
-            ),
-          ],
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: _isAccountBusy
+                ? null
+                : () => setState(() {
+                      _viewMode = _AuthViewMode.forgot;
+                      _localError = null;
+                    }),
+            child: const Text('Forgot password?'),
+          ),
         ),
         Divider(color: border, height: 18),
         Wrap(
@@ -873,128 +774,6 @@ class _LoginScreenState extends State<LoginScreen> {
           icon: Icons.send_outlined,
           isLoading: _isAccountBusy,
           onPressed: _handleResetRequest,
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: _isAccountBusy
-              ? null
-              : () => setState(() {
-                    _viewMode = _AuthViewMode.main;
-                    _localError = null;
-                  }),
-          child: const Text('Back to Sign In'),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSignUpTab(Color secondaryText) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Text(
-          'Create Permanent Account',
-          style: AppTypography.heading16Bold,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Verify once via Discord Bot DM OTP to keep your profile, DMs, and groups forever.',
-          style: TextStyle(fontSize: 12.5, color: secondaryText, height: 1.4),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: AppTextField(
-                label: 'Discord User ID or Username',
-                hint: '123456789012345678',
-                controller: _suDiscordController,
-                prefixIcon: const Icon(Icons.fingerprint),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Tooltip(
-              message: 'How to find your Discord User ID',
-              child: IconButton(
-                onPressed: () => setState(() => _showIdHelp = !_showIdHelp),
-                icon: Icon(
-                  _showIdHelp ? Icons.help : Icons.help_outline,
-                  color: AppColors.goldLight,
-                ),
-                tooltip: 'How to copy your Discord User ID',
-              ),
-            ),
-          ],
-        ),
-        if (_showIdHelp) ...[
-          const SizedBox(height: 8),
-          Container(
-            padding: AppSpacing.all12,
-            decoration: BoxDecoration(
-              color: AppColors.violetGlow,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: AppColors.violet.withValues(alpha: 0.45),
-              ),
-            ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'How to copy your Discord User ID',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-                ),
-                SizedBox(height: 4),
-                Text(
-                  '1. Open Discord → User Settings → Advanced.\n'
-                  '2. Enable Developer Mode.\n'
-                  '3. Right-click or tap your profile → Copy User ID.',
-                  style: TextStyle(fontSize: 12, height: 1.4),
-                ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        AppTextField(
-          label: 'App Username',
-          hint: 'wanderer',
-          controller: _suUsernameController,
-          prefixIcon: const Icon(Icons.alternate_email),
-        ),
-        const SizedBox(height: 10),
-        AppTextField(
-          label: 'Display Name (optional)',
-          hint: 'Wandering Blade',
-          controller: _suDisplayController,
-          prefixIcon: const Icon(Icons.badge_outlined),
-        ),
-        const SizedBox(height: 10),
-        AppTextField(
-          label: 'Password',
-          hint: '8+ chars with letter & number',
-          controller: _suPasswordController,
-          obscureText: true,
-          prefixIcon: const Icon(Icons.lock_outline),
-        ),
-        const SizedBox(height: 10),
-        AppTextField(
-          label: 'Confirm Password',
-          hint: 'Repeat password',
-          controller: _suPassword2Controller,
-          obscureText: true,
-          prefixIcon: const Icon(Icons.lock_reset),
-        ),
-        const SizedBox(height: 14),
-        AppButton(
-          label: 'Send OTP via Discord DM',
-          icon: Icons.mark_chat_unread_outlined,
-          isLoading: _isAccountBusy,
-          onPressed: _handleSignupSubmit,
         ),
         const SizedBox(height: 8),
         TextButton(

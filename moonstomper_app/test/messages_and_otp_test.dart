@@ -6,6 +6,7 @@ import 'package:moonstomper_app/features/auth/login_screen.dart';
 import 'package:moonstomper_app/features/chat/chat_screen.dart';
 import 'package:moonstomper_app/features/messages/messages_models.dart';
 import 'package:moonstomper_app/features/messages/messages_screen.dart';
+import 'package:moonstomper_app/features/settings/settings_screen.dart';
 import 'package:moonstomper_app/models/user_model.dart';
 import 'package:moonstomper_app/widgets/responsive_scaffold.dart';
 
@@ -73,7 +74,7 @@ void main() {
   });
 
   testWidgets(
-      'LoginScreen shows simplified Discord + password flow with Forgot & Discord ID links',
+      'LoginScreen shows Discord-only signup + Discord username/password login without ID OTP signup',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
@@ -87,9 +88,10 @@ void main() {
     );
 
     expect(find.text('Continue with Discord'), findsOneWidget);
+    expect(find.text('Discord Username'), findsOneWidget);
     expect(find.text('Sign In'), findsOneWidget);
     expect(find.text('Forgot password?'), findsOneWidget);
-    expect(find.text('Verify with Discord ID'), findsOneWidget);
+    expect(find.text('Verify with Discord ID'), findsNothing);
 
     await tester.tap(find.text('Forgot password?'));
     await tester.pumpAndSettle();
@@ -97,14 +99,22 @@ void main() {
 
     await tester.tap(find.text('Back to Sign In'));
     await tester.pumpAndSettle();
+    expect(find.text('Sign In'), findsOneWidget);
+  });
 
-    await tester.tap(find.text('Verify with Discord ID'));
-    await tester.pumpAndSettle();
-    expect(find.text('Send OTP via Discord DM'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.help_outline));
-    await tester.pumpAndSettle();
-    expect(find.text('How to copy your Discord User ID'), findsOneWidget);
+  testWidgets('SettingsScreen exposes Quick Password Login card',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const Scaffold(
+          body: SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Quick Password Login'), findsOneWidget);
+    expect(find.text('New Password (min 8 chars)'), findsOneWidget);
   });
 
   testWidgets('ChatScreen embeds MessagesScreen inside DM mode across viewports',

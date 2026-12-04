@@ -408,19 +408,13 @@ async function renderUserProfile() {
           <div class="wuxia-section-title"><i data-lucide="key-round"></i> Quick Password Login</div>
           <p class="text-xs text-muted mb-2" id="account-pw-status">Checking login credentials...</p>
           <form id="account-pw-form" class="wuxia-vacation-form">
-            <div class="grid-2" style="gap: 10px;">
-              <div>
-                <label class="form-label" for="account-pw-username">App Handle / Username</label>
-                <input id="account-pw-username" type="text" class="form-input" placeholder="e.g. jianghu_hero" autocomplete="username" />
-              </div>
-              <div>
-                <label class="form-label" for="account-pw-secret">New Password (min 8 chars)</label>
-                <input id="account-pw-secret" type="password" class="form-input" placeholder="Add or update password" autocomplete="new-password" minlength="8" required />
-              </div>
+            <div>
+              <label class="form-label" for="account-pw-secret">New Password (min 8 chars)</label>
+              <input id="account-pw-secret" type="password" class="form-input" placeholder="Add or update password" autocomplete="new-password" minlength="8" required />
             </div>
             <div class="mt-2 flex-row" style="gap: 8px; align-items: center;">
               <button type="submit" id="account-pw-save-btn" class="btn btn-primary btn-sm">Save Password</button>
-              <span class="text-xs text-muted">Allows signing in directly without Discord OAuth every time.</span>
+              <span class="text-xs text-muted">Log in next time using your Discord username + password.</span>
             </div>
           </form>
         </div>
@@ -738,31 +732,29 @@ async function renderUserProfile() {
   }
 
   const pwStatusEl = $('account-pw-status');
-  const pwUserInput = $('account-pw-username');
   const pwSecretInput = $('account-pw-secret');
   const pwForm = $('account-pw-form');
   const pwSaveBtn = $('account-pw-save-btn');
-  if (pwStatusEl && pwUserInput && pwForm) {
+  if (pwStatusEl && pwForm) {
     api('/api/account/me').then((me) => {
       if (!document.body.contains(pwStatusEl)) return;
       if (me?.user) {
-        if (!pwUserInput.value) pwUserInput.value = me.user.username || '';
+        const dName = me.user.discordUsername || me.user.username || 'your Discord username';
         pwStatusEl.textContent = me.user.hasPassword
-          ? `Password login enabled for handle @${me.user.username}. Enter a new password below to update it.`
-          : `No password set yet (signed in with Discord ID ${me.user.discordUserId}). Set one below to sign in without Discord OAuth.`;
+          ? `Password login enabled for Discord username @${dName}. Enter a new password below to update it.`
+          : `No password set yet. Add one below to log in anytime with Discord username @${dName}.`;
       } else {
-        pwStatusEl.textContent = 'Set a password for faster sign-in with your Discord ID or handle.';
+        pwStatusEl.textContent = 'Set a password to log in directly with your Discord username.';
       }
     }).catch(() => {
       if (document.body.contains(pwStatusEl)) {
-        pwStatusEl.textContent = 'Set a password for faster sign-in with your Discord ID or handle.';
+        pwStatusEl.textContent = 'Set a password to log in directly with your Discord username.';
       }
     });
 
     pwForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       const password = pwSecretInput?.value || '';
-      const username = (pwUserInput?.value || '').trim();
       if (password.length < 8) {
         toast('Password must be at least 8 characters.', 'warning');
         return;
@@ -771,12 +763,13 @@ async function renderUserProfile() {
       try {
         const res = await api('/api/account/password/set', {
           method: 'POST',
-          body: JSON.stringify({ password, ...(username ? { username } : {}) }),
+          body: JSON.stringify({ password }),
         });
         if (res?.ok) {
           toast('Password login updated!', 'success');
           if (pwSecretInput) pwSecretInput.value = '';
-          pwStatusEl.textContent = `Password login enabled for handle @${res.user?.username || username || 'account'}.`;
+          const dName = res.user?.discordUsername || res.user?.username || 'your Discord username';
+          pwStatusEl.textContent = `Password login enabled for Discord username @${dName}.`;
         } else {
           toast(res?.error || 'Could not update password.', 'error');
         }

@@ -270,7 +270,7 @@ export function registerAccountRoutes(app, deps = {}) {
       const user = await authenticateAppUser(identifier, password);
       if (!user) {
         noteLoginFailure(ip);
-        return res.status(401).json({ error: 'Invalid username/Discord ID or password.', code: 'INVALID_CREDENTIALS' });
+        return res.status(401).json({ error: 'Invalid Discord username or password.', code: 'INVALID_CREDENTIALS' });
       }
 
       loginAttempts.delete(String(ip || 'unknown'));
@@ -285,12 +285,16 @@ export function registerAccountRoutes(app, deps = {}) {
 
   app.post('/api/account/reset/request', async (req, res) => {
     try {
-      const identifier = String(req.body?.discordId || req.body?.identifier || '').trim();
-      if (!identifier) return res.status(400).json({ error: 'Enter your Discord User ID or username.', field: 'discordId' });
+      const identifier = String(req.body?.discordId || req.body?.identifier || '').trim().replace(/^@/, '');
+      if (!identifier) return res.status(400).json({ error: 'Enter your Discord username or ID.', field: 'discordId' });
 
       let user = null;
-      if (isDiscordSnowflake(identifier)) user = await getAppUser(identifier);
-      else user = await getAppUserByUsername(normalizeUsername(identifier));
+      if (isDiscordSnowflake(identifier)) {
+        user = await getAppUser(identifier);
+      } else {
+        user = await findAppUserByDiscordUsername(identifier);
+        if (!user) user = await getAppUserByUsername(normalizeUsername(identifier));
+      }
 
       if (!user) {
         return res.status(404).json({

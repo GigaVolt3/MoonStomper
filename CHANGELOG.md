@@ -3,17 +3,17 @@
 ## [1.0.28] - 2026-12-04
 
 ### 👤 Unified Discord & Player Card Accounts
-- **Seamless Discord OAuth account provisioning:** Signing in or initially signing up with Discord automatically provisions and links the permanent messaging account with the user's Player Card (`profiles` table), including In-Game Name sync across DMs and Groups (`ensureAccountForSession`, `syncPlayerCardToAppUser`).
-- **Quick Password Login from Profile:** Added `POST /api/account/password/set` and a **Quick Password Login** section inside both Web and Flutter Profile / Player Card screens so users can add or update a handle + password after signing in with Discord and sign in directly next time.
-- **Simplified Login Screen (Web & Flutter):** Replaced the multi-tab login screen with one clean card featuring **Continue with Discord**, inline Username/Discord ID + Password **Sign In**, quiet **Forgot password?** and **Verify with Discord ID** links, plus **Quick Demo** and **Pair Code** actions.
+- **Discord-only initial sign-up & Player Card sync:** Initial sign-up is handled cleanly through **Discord OAuth** (`Continue with Discord`), automatically creating and syncing the user's messaging account with their Player Card (`profiles` table) including In-Game Name sync (`ensureAccountForSession`, `syncPlayerCardToAppUser`).
+- **Add Password in Settings:** Added `POST /api/account/password/set` and a **Quick Password Login** section inside **Settings** (Flutter Settings -> General tab and Web Settings modal / Profile) so users can add a password without Discord OAuth every time.
+- **Simple Discord Username + Password Login:** Removed the separate Discord ID OTP signup form across Web and Flutter login screens. Returning users can sign in directly with **Discord Username + Password** (or `Continue with Discord`), with `Forgot password?` reset available if needed.
 
 ### 💬 DMs & Group Chats Integrated Inside the Discord Clone
 - **Discord Home / DM Switcher (Web & Flutter):** Moved Direct Messages and Group Chats directly inside the Discord Clone UI (`/beta/shell.html` and Flutter `ChatScreen` at `/community-chat`) via the top DM Home button on the far-left Server Rail with live unread badge counts, removing the separate `Messages` navigation tab.
 - **Automatic DM Mode & Unread Badges:** Users with or without Discord servers can switch smoothly between Server Channels and Direct Messages/Group Chats on both Desktop and Mobile viewports.
 
 ### 🧪 Verification
-- Web/Backend: `check-css-tokens` passed, `node --check` passed on all modified JS files, targeted auth/messaging/CSP/tokens Vitest suites passed (51/51 tests across 9 suites).
-- Flutter: `flutter analyze --no-pub` 0 errors/warnings, `flutter test --no-pub` 200/200 passed, `responsive_audit_test` 0 findings across all 11 viewports.
+- Web/Backend: `check-css-tokens` passed, `node --check` passed on all modified JS files, targeted auth/messaging/CSP/tokens Vitest suites passed (40/40 tests across 7 suites).
+- Flutter: `flutter analyze --no-pub` 0 errors/warnings in updated files, `flutter test --no-pub` 201/201 passed, `responsive_audit_test` 0 findings across all 11 viewports.
 
 ---
 

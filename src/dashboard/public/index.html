@@ -120,7 +120,7 @@
           <span class="btn-text" id="login-discord-text">Continue with Discord</span>
           <span class="btn-spinner hidden" id="login-discord-spinner"></span>
         </a>
-        <p class="auth-panel-note auth-note-center">Sign up or sign in instantly — syncs your Discord &amp; Player Card. You can add a password in your profile afterwards.</p>
+        <p class="auth-panel-note auth-note-center">Sign up or sign in with Discord. You can add a password in Settings afterwards.</p>
       </div>
 
       <div class="auth-divider">
@@ -130,8 +130,8 @@
       <div id="auth-panel-signin" class="auth-panel is-active">
         <div id="auth-panel-signin-form">
           <label class="auth-field">
-            <span>Username or Discord ID</span>
-            <input type="text" id="si-identifier" autocomplete="username" placeholder="wanderer or 123456789012345678" />
+            <span>Discord Username</span>
+            <input type="text" id="si-identifier" autocomplete="username" placeholder="your_discord_username" />
           </label>
           <label class="auth-field">
             <span>Password</span>
@@ -140,58 +140,17 @@
           <button type="button" class="login-btn auth-primary-btn" id="si-submit">Sign in</button>
           <div class="auth-otp-footer">
             <button type="button" class="auth-link-btn" id="si-forgot">Forgot password?</button>
-            <button type="button" class="auth-link-btn" id="si-use-otp">Verify with Discord ID</button>
           </div>
         </div>
         <div id="auth-panel-reset" hidden>
           <p class="auth-panel-note">We'll DM a 6-digit reset code to your registered Discord account.</p>
           <label class="auth-field">
-            <span>Discord ID or username</span>
-            <input type="text" id="rp-discord" autocomplete="off" placeholder="123456789012345678" />
+            <span>Discord Username or ID</span>
+            <input type="text" id="rp-discord" autocomplete="off" placeholder="your_discord_username" />
           </label>
           <button type="button" class="login-btn auth-primary-btn" id="rp-submit">Send reset code</button>
           <button type="button" class="auth-link-btn" id="rp-back">Back to sign in</button>
         </div>
-      </div>
-
-      <div id="auth-panel-signup" class="auth-panel" hidden>
-        <div class="auth-discord-id-row">
-          <label class="auth-field auth-field-grow">
-            <span>Discord User ID or username</span>
-            <input type="text" id="su-discord" autocomplete="off" placeholder="123456789012345678" />
-          </label>
-          <button type="button" class="auth-help-btn" id="su-id-help" aria-label="How to find your Discord ID" aria-expanded="false">?</button>
-        </div>
-        <div class="auth-hint hidden" id="su-id-hint">
-          <strong>Copy your Discord User ID</strong>
-          <ol>
-            <li>Open Discord → User Settings → Advanced.</li>
-            <li>Turn on <em>Developer Mode</em>.</li>
-            <li>Right-click your name anywhere and choose <em>Copy User ID</em>.</li>
-          </ol>
-          <span>Your ID is a long number like 123456789012345678. Usernames also work if we can find you in the server.</span>
-        </div>
-        <label class="auth-field">
-          <span>App username</span>
-          <input type="text" id="su-username" autocomplete="username" placeholder="wanderer" />
-        </label>
-        <label class="auth-field">
-          <span>Display name <small>optional</small></span>
-          <input type="text" id="su-display" autocomplete="nickname" placeholder="Wandering Blade" />
-        </label>
-        <div class="auth-field-row">
-          <label class="auth-field">
-            <span>Password</span>
-            <input type="password" id="su-password" autocomplete="new-password" placeholder="8+ characters" />
-          </label>
-          <label class="auth-field">
-            <span>Confirm password</span>
-            <input type="password" id="su-password2" autocomplete="new-password" placeholder="Repeat password" />
-          </label>
-        </div>
-        <p class="auth-password-hint">Use at least 8 characters with a letter and a number.</p>
-        <button type="button" class="login-btn auth-primary-btn" id="su-submit">Send OTP via Discord DM</button>
-        <button type="button" class="auth-link-btn" id="su-back">Back to sign in</button>
       </div>
 
       <div id="auth-panel-otp" class="auth-panel auth-otp-panel" hidden>

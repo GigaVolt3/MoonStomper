@@ -266,17 +266,16 @@ describe('account routes', () => {
     const setPw = await request('/api/account/password/set', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + oauthToken },
-      body: JSON.stringify({ password: 'Starlight9', username: 'star_wanderer' })
+      body: JSON.stringify({ password: 'Starlight9' })
     });
     expect(setPw.status).toBe(200);
     expect(setPw.data.user.hasPassword).toBe(true);
-    expect(setPw.data.user.username).toBe('star_wanderer');
 
-    const pwLogin = await request('/api/account/login', {
+    const pwLoginByDiscordName = await request('/api/account/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier: 'star_wanderer', password: 'Starlight9' })
+      body: JSON.stringify({ identifier: 'discord_first', password: 'Starlight9' })
     });
-    expect(pwLogin.status).toBe(200);
-    expect(pwLogin.data.user.discordUserId).toBe('100000000000000299');
+    expect(pwLoginByDiscordName.status).toBe(200);
+    expect(pwLoginByDiscordName.data.user.discordUserId).toBe('100000000000000299');
   });
 });

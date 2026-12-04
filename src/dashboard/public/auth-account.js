@@ -443,8 +443,6 @@
     });
   });
 
-  var signupButton = document.getElementById('su-submit');
-  if (signupButton) signupButton.addEventListener('click', submitSignup);
   var loginButton = document.getElementById('si-submit');
   if (loginButton) loginButton.addEventListener('click', submitLogin);
   var resetButton = document.getElementById('rp-submit');
@@ -455,33 +453,15 @@
 
   var forgotButton = document.getElementById('si-forgot');
   if (forgotButton) forgotButton.addEventListener('click', function () { showReset(true); });
-  var useOtpButton = document.getElementById('si-use-otp');
-  if (useOtpButton) useOtpButton.addEventListener('click', function () { showPanel('signup'); });
-  var signupBackButton = document.getElementById('su-back');
-  if (signupBackButton) signupBackButton.addEventListener('click', function () { showPanel('signin'); });
   var resetBack = document.getElementById('rp-back');
   if (resetBack) resetBack.addEventListener('click', function () { showReset(false); });
   var otpBack = document.getElementById('otp-back');
   if (otpBack) {
     otpBack.addEventListener('click', function () {
-      var previousKind = state.kind;
       closeOtp();
-      if (previousKind === 'reset') {
-        showPanel('signin');
-        showReset(true);
-      } else {
-        showPanel('signup');
-      }
+      showPanel('signin');
+      showReset(true);
       clearAlert();
-    });
-  }
-
-  var idHelp = document.getElementById('su-id-help');
-  var idHint = document.getElementById('su-id-hint');
-  if (idHelp && idHint) {
-    idHelp.addEventListener('click', function () {
-      var open = idHint.classList.toggle('hidden');
-      idHelp.setAttribute('aria-expanded', open ? 'false' : 'true');
     });
   }
 
