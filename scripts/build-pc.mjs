@@ -28,10 +28,12 @@ function findVpkBinary() {
   ].filter(Boolean);
 
   for (const bin of candidates) {
-    try {
-      execFileSync(bin, ['--version'], { stdio: 'pipe' });
-      return bin;
-    } catch {}
+    for (const probeArg of ['--help', '--version']) {
+      try {
+        execFileSync(bin, [probeArg], { stdio: 'pipe' });
+        return bin;
+      } catch {}
+    }
   }
   return null;
 }
@@ -181,6 +183,7 @@ async function main() {
         '--packVersion', appVer,
         '--packDir', releaseDir,
         '--mainExe', 'moonstomper_app.exe',
+        '--runtime', 'win-x64',
         '--packTitle', 'MoonStomper',
         '--packAuthors', 'MoonStomper',
         '--icon', iconPath,

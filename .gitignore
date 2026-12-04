@@ -124,7 +124,10 @@ SKILL.md
 beta/pc/*.exe
 
 beta/pc/build-manifest.json
+beta/pc/velopack/
 beta/mobile/*.apk
+beta/mobile/patches/
+beta/mobile/previous/
 beta/mobile/www/
 
 
