@@ -292,7 +292,7 @@ function assetEntry(platform, version, localFile) {
 }
 
 export function assetBlock(assets) {
-  const lines = ['**Assets**'];
+  const lines = ['**Downloads**'];
   for (const asset of assets) {
     const size = asset.size ?? fs.statSync(asset.path).size;
     const digest = asset.sha256 ?? sha256(asset.path);
@@ -303,6 +303,29 @@ export function assetBlock(assets) {
     lines.push('', '_Files marked as webpage-shell are legacy and are not version-stamped._');
   }
   return lines.join('\n');
+}
+
+/**
+ * Builds the GitHub release body: user-facing notes first, then the asset
+ * list inside a collapsed block. The SHA-256 lines stay machine-readable for
+ * the update endpoints, but they are not part of the visible release notes.
+ */
+export function releaseBody({ platforms, notes, assets }) {
+  const details = assetBlock(assets);
+  return [
+    `**Platform:** ${platformLabel(platforms)}`,
+    '',
+    notes,
+    '',
+    '---',
+    '',
+    '<details>',
+    '<summary>Download details</summary>',
+    '',
+    details,
+    '',
+    '</details>',
+  ].join('\n');
 }
 
 function stageFiles(assets, tag) {
@@ -410,7 +433,11 @@ function main() {
     return {
       ...release,
       assets,
-      notes: `**Platform:** ${platformLabel(release.platforms)}\n\n${assetBlock(assets)}\n\n${releaseNotes(release.version)}`,
+      notes: releaseBody({
+        platforms: release.platforms,
+        notes: releaseNotes(release.version),
+        assets,
+      }),
     };
   });
 
