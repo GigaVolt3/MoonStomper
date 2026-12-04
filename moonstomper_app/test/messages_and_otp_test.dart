@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/api/api_endpoints.dart';
+import 'package:moonstomper_app/core/services/voice_protocol.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/auth/login_screen.dart';
 import 'package:moonstomper_app/features/chat/chat_screen.dart';
@@ -42,12 +43,19 @@ void main() {
       'id': 'c1',
       'type': 'group',
       'name': 'Moon Squad',
+      'inviteCode': 'inv-xyz',
       'memberCount': 3,
       'unreadCount': 2,
     });
     expect(conv.isGroup, isTrue);
     expect(conv.displayTitle, 'Moon Squad');
+    expect(conv.inviteCode, 'inv-xyz');
     expect(conv.unreadCount, 2);
+
+    expect(
+      voiceRoomForChannel('dm:abc-123', 'abc-123'),
+      'vc-abc-123',
+    );
 
     final DirectMessageItem msg = DirectMessageItem.fromJson(<String, dynamic>{
       'id': 42,

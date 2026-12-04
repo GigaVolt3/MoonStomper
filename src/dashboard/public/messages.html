@@ -42,6 +42,9 @@
         <h1>Messages</h1>
       </div>
       <div class="msg-head-actions">
+        <button type="button" class="msg-icon-btn" id="msg-invites" title="Join or create group invite" aria-label="Group invite links">
+          <i data-lucide="link"></i>
+        </button>
         <button type="button" class="msg-icon-btn" id="msg-new-dm" title="New direct message" aria-label="New direct message">
           <i data-lucide="user-plus"></i>
         </button>
@@ -107,6 +110,9 @@
           <p id="chat-presence">Offline</p>
         </div>
         <div class="msg-head-actions">
+          <button type="button" class="msg-icon-btn" id="chat-vc-btn" title="Start or join P2P voice call" aria-label="Private P2P voice call">
+            <i data-lucide="phone"></i>
+          </button>
           <button type="button" class="msg-icon-btn" id="chat-search-btn" title="Search this chat" aria-label="Search this chat">
             <i data-lucide="search"></i>
           </button>
@@ -118,6 +124,23 @@
           </button>
         </div>
       </header>
+
+      <div id="dm-voice-bar" class="dm-voice-bar hidden" aria-live="polite">
+        <div class="dm-voice-meta">
+          <span class="dm-voice-dot" aria-hidden="true"></span>
+          <div>
+            <strong id="dm-voice-title">Private P2P Voice</strong>
+            <span id="dm-voice-status">Connecting...</span>
+          </div>
+        </div>
+        <div id="dm-voice-peers" class="dm-voice-peers"></div>
+        <div class="dm-voice-actions">
+          <button type="button" class="msg-btn msg-btn-ghost" id="dm-vc-mute">Mute</button>
+          <button type="button" class="msg-btn msg-btn-ghost" id="dm-vc-deafen">Deafen</button>
+          <button type="button" class="msg-btn msg-btn-danger" id="dm-vc-leave">Leave</button>
+        </div>
+        <div id="dm-voice-audio" class="hidden" aria-hidden="true"></div>
+      </div>
 
       <div id="message-search-panel" class="msg-search-panel hidden">
         <div class="msg-search-row">

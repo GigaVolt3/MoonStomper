@@ -1,5 +1,14 @@
 # MoonStomper Changelog
 
+## [1.0.30] - 2026-12-04
+
+### Added
+- **Private Pure-P2P Voice Calls (DMs & Group Chats):** Added direct P2P WebRTC voice calling inside private DMs and Group Chats on both Web (`/messages` & Discord clone shell) and Flutter (`MessagesScreen`), using `dm:<conversationId>` P2P signaling rooms without connecting any Discord bot bridge, with mute, deafen, live peer badges, and leave controls.
+- **Group Invite Link Creation & Solo Invite Groups:** Automatically generates a shareable `inviteCode` on group creation, supports `allowEmpty: true` to create an invite-ready group before adding members, and upgrades the Invite dialog so users can join via invite link/code, copy/rotate the active group's invite link, or create a new group and copy its invite link in one step.
+
+### Fixed
+- **UUID Private Voice Room Authorization:** Fixed `authorizeVoiceRoom` in `src/dashboard/routes/betaVoice.js` so truncated 32-char `vc-...` room names validate cleanly against full 36-char conversation UUIDs for `dm:` calls.
+
 ## [1.0.29] - 2026-12-04
 
 ### 🔐 Discord DM OTP Required for Password Creation & Reset

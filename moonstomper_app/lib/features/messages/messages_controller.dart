@@ -640,10 +640,11 @@ class MessagesController extends ChangeNotifier {
     }
   }
 
-  Future<void> createGroup({
+  Future<ConversationItem?> createGroup({
     required String name,
     String? avatar,
     required List<String> memberIds,
+    bool allowEmpty = false,
   }) async {
     final dynamic res = await ApiClient.instance.post(
       ApiEndpoints.messagesCreateGroup,
@@ -651,6 +652,7 @@ class MessagesController extends ChangeNotifier {
         'name': name.trim(),
         if (avatar != null && avatar.trim().isNotEmpty) 'avatar': avatar.trim(),
         'memberIds': memberIds,
+        if (allowEmpty) 'allowEmpty': true,
       },
     );
     if (res is Map<String, dynamic> &&
@@ -659,7 +661,9 @@ class MessagesController extends ChangeNotifier {
           ConversationItem.fromJson(res['conversation'] as Map<String, dynamic>);
       _upsertConversation(conv);
       await selectConversation(conv.id);
+      return conv;
     }
+    return null;
   }
 
   Future<void> updateGroup({String? name, String? avatar}) async {

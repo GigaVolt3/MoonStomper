@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/services/voice_call_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
+import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'messages_controller.dart';
@@ -48,6 +51,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _showChatSearch = false;
   bool _showEmojiPicker = false;
   bool _showScrollToBottom = false;
+  bool _isVoiceBusy = false;
   List<DirectMessageItem> _searchResults = <DirectMessageItem>[];
   String? _highlightedId;
   Timer? _searchTimer;
@@ -56,14 +60,20 @@ class _MessagesScreenState extends State<MessagesScreen> {
   void initState() {
     super.initState();
     _msgScrollController.addListener(_onScroll);
+    VoiceCallService.instance.revision.addListener(_onVoiceChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _ctrl.initialize();
     });
   }
 
+  void _onVoiceChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     _searchTimer?.cancel();
+    VoiceCallService.instance.revision.removeListener(_onVoiceChanged);
     _ctrl.disconnectWebSocket(resetStatus: false);
     _msgScrollController.removeListener(_onScroll);
     _msgScrollController.dispose();
@@ -316,7 +326,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                   icon: const Icon(Icons.link, size: 19),
                   padding: const EdgeInsets.all(6),
                   constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                  tooltip: 'Join Invite',
+                  tooltip: 'Group Invite Links',
                 ),
               ],
             ),
@@ -664,19 +674,45 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 ),
               ),
               IconButton(
+                onPressed: _isVoiceBusy ? null : () => _togglePrivateVoice(conv),
+                icon: Icon(
+                  VoiceCallService.instance.isConnected &&
+                          VoiceCallService.instance.guildId == 'dm:${conv.id}'
+                      ? Icons.call_end
+                      : Icons.call_outlined,
+                  size: 20,
+                  color: VoiceCallService.instance.isConnected &&
+                          VoiceCallService.instance.guildId == 'dm:${conv.id}'
+                      ? AppColors.crimson
+                      : AppColors.jade,
+                ),
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                tooltip: VoiceCallService.instance.isConnected &&
+                        VoiceCallService.instance.guildId == 'dm:${conv.id}'
+                    ? 'Leave P2P voice call'
+                    : 'Private P2P voice call',
+              ),
+              IconButton(
                 onPressed: () =>
                     setState(() => _showChatSearch = !_showChatSearch),
                 icon: const Icon(Icons.search, size: 20),
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 tooltip: 'Search messages',
               ),
               IconButton(
                 onPressed: () => _openDetails(inlineDetails),
                 icon: const Icon(Icons.info_outline, size: 20),
+                padding: const EdgeInsets.all(6),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 tooltip: 'Conversation details',
               ),
             ],
           ),
         ),
+        if (VoiceCallService.instance.isConnected)
+          _buildPrivateVoiceBar(surface, border),
         if (_showChatSearch)
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -1540,7 +1576,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
               children: [
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Group Name'),
+                  onChanged: (_) => setLocal(() {}),
+                  decoration: const InputDecoration(
+                    labelText: 'Group Name',
+                    helperText:
+                        'Add members now or enter a name to generate a shareable invite link.',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -1593,7 +1634,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: selected.isEmpty
+              onPressed: (selected.isEmpty && nameCtrl.text.trim().isEmpty)
                   ? null
                   : () async {
                       Navigator.pop(ctx);
@@ -1601,6 +1642,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         name: nameCtrl.text,
                         avatar: avatarCtrl.text,
                         memberIds: selected.toList(),
+                        allowEmpty: selected.isEmpty,
                       );
                     },
               child: const Text('Create'),
@@ -1669,41 +1711,320 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
-  Future<void> _openJoinInviteDialog() async {
-    final TextEditingController codeCtrl = TextEditingController();
-    await showDialog<void>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Join Group by Invite'),
-        content: TextField(
-          controller: codeCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Invite code or link',
-            hintText: 'Paste invite code',
+  Future<void> _togglePrivateVoice(ConversationItem conv) async {
+    if (_isVoiceBusy) return;
+    final VoiceCallService voice = VoiceCallService.instance;
+    final String scopeGuild = 'dm:${conv.id}';
+    if (voice.isConnected && voice.guildId == scopeGuild) {
+      await voice.leave();
+      if (mounted) setState(() {});
+      return;
+    }
+    if (!VoiceCallService.testMode) {
+      final PermissionStatus status = await Permission.microphone.request();
+      await Permission.notification.request();
+      if (!status.isGranted) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content:
+                  Text('Microphone permission is required for P2P voice calls.'),
+              backgroundColor: AppColors.crimson,
+            ),
+          );
+        }
+        return;
+      }
+    }
+    setState(() => _isVoiceBusy = true);
+    try {
+      if (voice.isConnected) {
+        await voice.leave();
+      }
+      final AuthController auth = AuthController.instance;
+      await voice.join(
+        guildId: scopeGuild,
+        channelId: conv.id,
+        username: auth.user?.username ?? 'Wanderer',
+        userId: auth.user?.userId,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not start P2P voice call: $e'),
+            backgroundColor: AppColors.crimson,
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isVoiceBusy = false);
+    }
+  }
+
+  Widget _buildPrivateVoiceBar(Color surface, Color border) {
+    final VoiceCallService voice = VoiceCallService.instance;
+    final VoiceSnapshot snap = voice.snapshot;
+    final bool muted = voice.isMuted;
+    final bool deafened = voice.isDeafened;
+    final int count = snap.participants.length + 1;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.jadeGlow,
+        border: Border(bottom: BorderSide(color: border)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.sensors,
+                size: 16,
+                color: snap.localSpeaking ? AppColors.jade : AppColors.gold,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'P2P Voice · $count in call (${snap.quality})',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.jade,
+                ),
+              ),
+            ],
           ),
-          ElevatedButton(
-            onPressed: () async {
-              final String raw = codeCtrl.text.trim();
-              final String code = raw.contains('invite=')
-                  ? raw.split('invite=').last.split('&').first
-                  : raw;
-              Navigator.pop(ctx);
-              if (code.isNotEmpty) {
-                await _ctrl.joinInvite(code);
-              }
-            },
-            child: const Text('Join'),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                onPressed: () async {
+                  await voice.setMuted(!muted);
+                  if (mounted) setState(() {});
+                },
+                icon: Icon(muted ? Icons.mic_off : Icons.mic, size: 18),
+                color: muted ? AppColors.crimson : AppColors.jade,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                tooltip: muted ? 'Unmute' : 'Mute',
+              ),
+              IconButton(
+                onPressed: () async {
+                  await voice.setDeafened(!deafened);
+                  if (mounted) setState(() {});
+                },
+                icon: Icon(
+                    deafened ? Icons.headset_off : Icons.headset,
+                    size: 18),
+                color: deafened ? AppColors.crimson : Colors.white,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                tooltip: deafened ? 'Undeafen' : 'Deafen',
+              ),
+              IconButton(
+                onPressed: () async {
+                  await voice.leave();
+                  if (mounted) setState(() {});
+                },
+                icon: const Icon(Icons.call_end,
+                    size: 18, color: AppColors.crimson),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                tooltip: 'Leave P2P call',
+              ),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _openJoinInviteDialog() async {
+    final TextEditingController codeCtrl = TextEditingController();
+    final TextEditingController groupNameCtrl = TextEditingController();
+    final ConversationItem? active = _ctrl.activeConversation;
+    final bool hasActiveGroup = active != null && active.isGroup;
+    String? activeInviteCode = hasActiveGroup ? active.inviteCode : null;
+    bool creating = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext context, void Function(void Function()) setLocal) {
+          final String? activeLink =
+              (activeInviteCode != null && activeInviteCode!.isNotEmpty)
+                  ? '${ApiClient.instance.baseUrl}/messages?invite=$activeInviteCode'
+                  : null;
+          return AlertDialog(
+            title: const Text('Group Invite Links'),
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 340,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Join with invite code or link',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: codeCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Invite code or link',
+                        hintText: 'Paste invite code',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          final String raw = codeCtrl.text.trim();
+                          final String code = raw.contains('invite=')
+                              ? raw.split('invite=').last.split('&').first
+                              : raw;
+                          Navigator.pop(ctx);
+                          if (code.isNotEmpty) {
+                            await _ctrl.joinInvite(code);
+                          }
+                        },
+                        child: const Text('Join'),
+                      ),
+                    ),
+                    const Divider(height: 22),
+                    if (hasActiveGroup) ...[
+                      Text(
+                        'Share link for ${active.displayTitle}',
+                        style: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 6),
+                      if (activeLink != null) ...[
+                        SelectableText(
+                          activeLink,
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (activeLink != null)
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                Clipboard.setData(
+                                    ClipboardData(text: activeLink));
+                                ScaffoldMessenger.of(this.context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text('Invite link copied.')),
+                                );
+                              },
+                              icon: const Icon(Icons.copy, size: 14),
+                              label: const Text('Copy Link'),
+                            ),
+                          if (_ctrl.myRole == 'admin')
+                            OutlinedButton.icon(
+                              onPressed: () async {
+                                final String? code = await _ctrl.rotateInvite();
+                                if (code != null) {
+                                  setLocal(() => activeInviteCode = code);
+                                }
+                              },
+                              icon: const Icon(Icons.refresh, size: 14),
+                              label: Text(
+                                  activeLink == null ? 'Create Link' : 'New Link'),
+                            ),
+                        ],
+                      ),
+                      const Divider(height: 22),
+                    ],
+                    const Text(
+                      'Create new group invite link',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: groupNameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Group name (optional)',
+                        hintText: 'Party Squad',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      onPressed: creating
+                          ? null
+                          : () async {
+                              setLocal(() => creating = true);
+                              final String groupName =
+                                  groupNameCtrl.text.trim().isNotEmpty
+                                      ? groupNameCtrl.text.trim()
+                                      : 'Invite Group';
+                              try {
+                                final ConversationItem? created =
+                                    await _ctrl.createGroup(
+                                  name: groupName,
+                                  memberIds: const <String>[],
+                                  allowEmpty: true,
+                                );
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                final String? code = created?.inviteCode;
+                                if (code != null && code.isNotEmpty) {
+                                  final String url =
+                                      '${ApiClient.instance.baseUrl}/messages?invite=$code';
+                                  await Clipboard.setData(
+                                      ClipboardData(text: url));
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(this.context)
+                                        .showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                            'Group created & invite link copied!'),
+                                      ),
+                                    );
+                                  }
+                                }
+                              } catch (e) {
+                                setLocal(() => creating = false);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(this.context)
+                                      .showSnackBar(
+                                    SnackBar(content: Text('Failed: $e')),
+                                  );
+                                }
+                              }
+                            },
+                      icon: const Icon(Icons.add_link, size: 16),
+                      label: Text(
+                          creating ? 'Creating...' : 'Create & Copy Invite Link'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
     codeCtrl.dispose();
+    groupNameCtrl.dispose();
   }
 
   bool _sameDay(int a, int b) {

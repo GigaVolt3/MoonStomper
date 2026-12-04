@@ -252,10 +252,10 @@ export async function createDirectConversation(userId, otherUserId) {
   return getConversationDetails(id, userId);
 }
 
-export async function createGroupConversation(userId, { name, memberIds = [], avatar = null } = {}) {
+export async function createGroupConversation(userId, { name, memberIds = [], avatar = null, allowEmpty = false } = {}) {
   const requested = Array.isArray(memberIds) ? memberIds.map(String) : [];
   const unique = [...new Set([String(userId), ...requested.filter(Boolean)])];
-  if (unique.length < 2) fail('Add at least one other member to create a group.', 'NEEDS_MEMBERS');
+  if (unique.length < 2 && !allowEmpty) fail('Add at least one other member to create a group.', 'NEEDS_MEMBERS');
   if (unique.length > MAX_GROUP_MEMBERS) fail(`Groups are limited to ${MAX_GROUP_MEMBERS} members.`, 'TOO_MANY_MEMBERS');
 
   const found = await appAll(
@@ -269,14 +269,15 @@ export async function createGroupConversation(userId, { name, memberIds = [], av
 
   const groupName = String(name || '').trim().slice(0, 64)
     || found.filter(u => u.discord_user_id !== String(userId)).slice(0, 3).map(u => u.display_name || u.username).join(', ')
-    || 'Group chat';
+    || 'Invite Group';
   const safeAvatar = avatar && /^https?:\/\//i.test(String(avatar)) ? String(avatar).slice(0, 500) : null;
 
   const now = Date.now();
   const id = crypto.randomUUID();
+  const inviteCode = crypto.randomBytes(9).toString('base64url');
   await appRun(
-    'INSERT INTO conversations (id, type, name, avatar, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [id, 'group', groupName, safeAvatar, String(userId), now, now]
+    'INSERT INTO conversations (id, type, name, avatar, invite_code, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, 'group', groupName, safeAvatar, inviteCode, String(userId), now, now]
   );
   for (const memberId of unique) {
     await appRun(

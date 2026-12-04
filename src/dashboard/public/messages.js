@@ -43,6 +43,23 @@ const state = {
   typingStopTimer: null,
   lastTypingSent: 0,
   voice: null,
+  vc: {
+    joined: false,
+    conversationId: null,
+    room: null,
+    peerId: null,
+    stream: null,
+    muted: false,
+    deafened: false,
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    peers: new Map(),
+    pcs: new Map(),
+    pendingCandidates: new Map(),
+    makingOffer: new Map(),
+    events: null,
+    pollTimer: null,
+    lastSigId: 0
+  },
   scrollUnread: 0,
   searchTimer: null
 };
@@ -309,6 +326,292 @@ function renderMe() {
   if (name) name.textContent = state.me.displayName || state.me.username || 'Account';
 }
 
+function privateVoiceRoom(conversationId) {
+  return 'vc-' + String(conversationId || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 29);
+}
+
+function updatePrivateVoiceUi() {
+  const bar = $('dm-voice-bar');
+  const btn = $('chat-vc-btn');
+  const statusEl = $('dm-voice-status');
+  const peersEl = $('dm-voice-peers');
+  const titleEl = $('dm-voice-title');
+  const muteBtn = $('dm-vc-mute');
+  const deafBtn = $('dm-vc-deafen');
+  const vc = state.vc;
+  const activeHere = vc.joined && String(vc.conversationId) === String(state.activeId);
+  if (btn) {
+    btn.classList.toggle('is-vc-active', activeHere);
+    btn.title = activeHere ? 'Leave P2P voice call' : 'Start or join P2P voice call';
+  }
+  if (!bar) return;
+  show(bar, vc.joined);
+  if (!vc.joined) return;
+  const conv = conversationById(vc.conversationId) || state.activeConversation;
+  if (titleEl) titleEl.textContent = 'P2P Voice · ' + (conv ? conversationName(conv) : 'Private Call');
+  if (statusEl) {
+    const count = vc.peers.size;
+    statusEl.textContent = vc.deafened
+      ? `Deafened · ${count} in call`
+      : vc.muted
+        ? `Muted · ${count} in call`
+        : `Connected P2P · ${count} in call`;
+  }
+  if (peersEl) {
+    peersEl.innerHTML = [...vc.peers.values()]
+      .map(p => `<span class="dm-voice-peer-pill">${escapeHtml(p.username || 'User')}${String(p.peerId) === String(vc.peerId) ? ' (you)' : ''}</span>`)
+      .join('');
+  }
+  if (muteBtn) muteBtn.textContent = vc.muted ? 'Unmute' : 'Mute';
+  if (deafBtn) deafBtn.textContent = vc.deafened ? 'Undeafen' : 'Deafen';
+}
+
+function cleanupPeerConnection(remoteId) {
+  const vc = state.vc;
+  const entry = vc.pcs.get(remoteId);
+  if (entry) {
+    try { entry.pc.close(); } catch {}
+    if (entry.audio) {
+      try { entry.audio.srcObject = null; entry.audio.remove(); } catch {}
+    }
+    vc.pcs.delete(remoteId);
+  }
+  vc.pendingCandidates.delete(remoteId);
+  vc.makingOffer.delete(remoteId);
+}
+
+async function sendVoiceSignal(to, type, payload) {
+  const vc = state.vc;
+  if (!vc.joined || !vc.room || !vc.peerId) return;
+  try {
+    await api('/api/beta/voice/' + encodeURIComponent(vc.room) + '/signal', {
+      method: 'POST',
+      body: JSON.stringify({ peerId: vc.peerId, to, type, payload })
+    });
+  } catch {}
+}
+
+function getOrCreatePeer(remoteId) {
+  const vc = state.vc;
+  const existing = vc.pcs.get(remoteId);
+  if (existing) return existing;
+  const pc = new RTCPeerConnection({ iceServers: vc.iceServers });
+  const audio = document.createElement('audio');
+  audio.autoplay = true;
+  audio.muted = vc.deafened;
+  const container = $('dm-voice-audio');
+  if (container) container.appendChild(audio);
+
+  if (vc.stream) {
+    vc.stream.getTracks().forEach(track => pc.addTrack(track, vc.stream));
+  }
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate) {
+      sendVoiceSignal(remoteId, 'candidate', {
+        candidate: ev.candidate.candidate,
+        sdpMid: ev.candidate.sdpMid,
+        sdpMLineIndex: ev.candidate.sdpMLineIndex
+      });
+    }
+  };
+  pc.ontrack = (ev) => {
+    if (ev.streams && ev.streams[0]) {
+      audio.srcObject = ev.streams[0];
+      audio.muted = vc.deafened;
+      audio.play().catch(() => {});
+    }
+  };
+  pc.onnegotiationneeded = async () => {
+    if (!vc.joined) return;
+    try {
+      vc.makingOffer.set(remoteId, true);
+      await pc.setLocalDescription();
+      await sendVoiceSignal(remoteId, 'offer', {
+        type: pc.localDescription.type,
+        sdp: pc.localDescription.sdp
+      });
+    } catch {} finally {
+      vc.makingOffer.set(remoteId, false);
+    }
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+      cleanupPeerConnection(remoteId);
+    }
+  };
+  const ctx = { pc, audio };
+  vc.pcs.set(remoteId, ctx);
+  return ctx;
+}
+
+function syncVoiceRoster(peersList) {
+  const vc = state.vc;
+  if (!vc.joined) return;
+  const next = new Map();
+  for (const p of peersList || []) {
+    if (p && p.peerId) next.set(String(p.peerId), p);
+  }
+  vc.peers = next;
+  for (const id of vc.pcs.keys()) {
+    if (!next.has(id)) cleanupPeerConnection(id);
+  }
+  for (const id of next.keys()) {
+    if (id !== vc.peerId && !vc.pcs.has(id)) {
+      getOrCreatePeer(id);
+    }
+  }
+  updatePrivateVoiceUi();
+}
+
+async function handleVoiceSignal(sig) {
+  const vc = state.vc;
+  if (!vc.joined || !sig || sig.from === vc.peerId) return;
+  const idNum = Number(sig.id) || 0;
+  if (idNum && idNum <= vc.lastSigId) return;
+  if (idNum) vc.lastSigId = idNum;
+  const { pc } = getOrCreatePeer(sig.from);
+  const polite = String(vc.peerId) < String(sig.from);
+  try {
+    if (sig.type === 'offer' && sig.payload) {
+      const offerCollision = vc.makingOffer.get(sig.from) || pc.signalingState !== 'stable';
+      if (offerCollision && !polite) return;
+      await pc.setRemoteDescription(sig.payload);
+      await pc.setLocalDescription();
+      await sendVoiceSignal(sig.from, 'answer', {
+        type: pc.localDescription.type,
+        sdp: pc.localDescription.sdp
+      });
+      const q = vc.pendingCandidates.get(sig.from) || [];
+      vc.pendingCandidates.delete(sig.from);
+      for (const c of q) await pc.addIceCandidate(c).catch(() => {});
+    } else if (sig.type === 'answer' && sig.payload) {
+      if (pc.signalingState === 'have-local-offer') {
+        await pc.setRemoteDescription(sig.payload);
+        const q = vc.pendingCandidates.get(sig.from) || [];
+        vc.pendingCandidates.delete(sig.from);
+        for (const c of q) await pc.addIceCandidate(c).catch(() => {});
+      }
+    } else if (sig.type === 'candidate' && sig.payload) {
+      if (pc.remoteDescription) {
+        await pc.addIceCandidate(sig.payload).catch(() => {});
+      } else {
+        const q = vc.pendingCandidates.get(sig.from) || [];
+        if (q.length < 64) { q.push(sig.payload); vc.pendingCandidates.set(sig.from, q); }
+      }
+    }
+  } catch {}
+}
+
+async function pollVoiceInbox() {
+  const vc = state.vc;
+  if (!vc.joined || !vc.room || !vc.peerId) return;
+  try {
+    const data = await api('/api/beta/voice/' + encodeURIComponent(vc.room) + '/inbox?peerId=' + encodeURIComponent(vc.peerId) + '&since=' + vc.lastSigId);
+    if (Array.isArray(data.peers)) syncVoiceRoster(data.peers);
+    for (const sig of data.signals || []) {
+      await handleVoiceSignal(sig);
+    }
+  } catch {}
+}
+
+async function leavePrivateVoice() {
+  const vc = state.vc;
+  const oldRoom = vc.room;
+  const oldPeer = vc.peerId;
+  vc.joined = false;
+  vc.conversationId = null;
+  vc.room = null;
+  vc.peerId = null;
+  vc.muted = false;
+  vc.deafened = false;
+  vc.lastSigId = 0;
+  vc.peers.clear();
+  if (vc.pollTimer) { clearInterval(vc.pollTimer); vc.pollTimer = null; }
+  if (vc.events) { try { vc.events.close(); } catch {} vc.events = null; }
+  for (const id of [...vc.pcs.keys()]) cleanupPeerConnection(id);
+  if (vc.stream) {
+    vc.stream.getTracks().forEach(t => t.stop());
+    vc.stream = null;
+  }
+  updatePrivateVoiceUi();
+  if (oldRoom && oldPeer) {
+    try {
+      await api('/api/beta/voice/' + encodeURIComponent(oldRoom) + '/leave', {
+        method: 'POST',
+        body: JSON.stringify({ peerId: oldPeer })
+      });
+    } catch {}
+  }
+}
+
+async function joinPrivateVoice(conversationId) {
+  if (!conversationId) return;
+  if (typeof RTCPeerConnection === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    toast('WebRTC voice is not supported in this browser.', 'error');
+    return;
+  }
+  if (state.vc.joined) await leavePrivateVoice();
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    toast('Microphone permission is required for P2P voice.', 'error');
+    return;
+  }
+  const room = privateVoiceRoom(conversationId);
+  try {
+    const ice = await api('/api/beta/voice/ice').catch(() => ({}));
+    if (Array.isArray(ice?.iceServers) && ice.iceServers.length) {
+      state.vc.iceServers = ice.iceServers;
+    }
+    const username = (state.me && (state.me.displayName || state.me.username)) || 'User';
+    const joined = await api('/api/beta/voice/' + encodeURIComponent(room) + '/join', {
+      method: 'POST',
+      body: JSON.stringify({
+        username,
+        platform: 'web',
+        guildId: 'dm:' + conversationId,
+        channelId: conversationId
+      })
+    });
+    state.vc.joined = true;
+    state.vc.conversationId = String(conversationId);
+    state.vc.room = room;
+    state.vc.peerId = joined.peerId;
+    state.vc.stream = stream;
+    state.vc.lastSigId = 0;
+    syncVoiceRoster(joined.peers || []);
+
+    const ev = new EventSource('/api/beta/voice/' + encodeURIComponent(room) + '/events?peerId=' + encodeURIComponent(joined.peerId), { withCredentials: true });
+    ev.onmessage = (msg) => {
+      try {
+        const d = JSON.parse(msg.data);
+        if ((d.type === 'snapshot' || d.type === 'roster') && Array.isArray(d.peers)) {
+          syncVoiceRoster(d.peers);
+        } else if (d.type === 'signal' && d.signal) {
+          handleVoiceSignal(d.signal);
+        }
+      } catch {}
+    };
+    state.vc.events = ev;
+    state.vc.pollTimer = setInterval(pollVoiceInbox, 2500);
+    updatePrivateVoiceUi();
+  } catch (error) {
+    stream.getTracks().forEach(t => t.stop());
+    await leavePrivateVoice();
+    toast(error.message || 'Could not start P2P voice call.', 'error');
+  }
+}
+
+function togglePrivateVoice() {
+  if (!state.activeId) return;
+  if (state.vc.joined && String(state.vc.conversationId) === String(state.activeId)) {
+    leavePrivateVoice();
+  } else {
+    joinPrivateVoice(state.activeId);
+  }
+}
+
 function updateChatHead() {
   const conv = state.activeConversation;
   if (!conv) return;
@@ -328,6 +631,7 @@ function updateChatHead() {
     presence.textContent = (conv.memberCount || state.members.length || 0) + ' members';
     presence.classList.remove('is-online');
   }
+  updatePrivateVoiceUi();
 }
 
 function messageAttachmentMarkup(attachment) {
@@ -1732,6 +2036,121 @@ async function searchUsers(query) {
   return Array.isArray(data.users) ? data.users : [];
 }
 
+async function openInviteModal() {
+  const activeGroup = state.activeConversation && state.activeConversation.type === 'group'
+    ? state.activeConversation
+    : null;
+  const activeUrl = activeGroup && activeGroup.inviteCode
+    ? location.origin + '/messages?invite=' + activeGroup.inviteCode
+    : '';
+
+  const modal = openModal({
+    title: 'Group Invite Links',
+    body: `<div class="invite-modal-section">
+        <label class="msg-modal-label" for="join-invite-input">Join with an invite link or code</label>
+        <div class="invite-link-row">
+          <input class="msg-input" id="join-invite-input" placeholder="Paste invite code or link" autocomplete="off" />
+          <button type="button" class="msg-btn msg-btn-primary" id="join-invite-submit">Join</button>
+        </div>
+      </div>
+      <hr class="invite-modal-divider" />
+      <div class="invite-modal-section">
+        ${activeGroup ? `<label class="msg-modal-label">Invite link for ${escapeHtml(conversationName(activeGroup))}</label>
+          <div class="invite-link-row">
+            <input class="msg-input" id="active-invite-url" readonly value="${escapeHtml(activeUrl || 'No invite link yet')}" />
+            <button type="button" class="msg-btn" id="copy-active-invite"${activeUrl ? '' : ' disabled'}>Copy</button>
+            ${state.myRole === 'admin' ? '<button type="button" class="msg-btn" id="rotate-active-invite">New Link</button>' : ''}
+          </div>
+          <hr class="invite-modal-divider" />` : ''}
+        <label class="msg-modal-label" for="create-invite-group-name">Create a new invite link</label>
+        <div class="invite-link-row">
+          <input class="msg-input" id="create-invite-group-name" maxlength="64" placeholder="Group name (e.g. Party Squad)" autocomplete="off" />
+          <button type="button" class="msg-btn msg-btn-primary" id="create-invite-group-btn">Create Link</button>
+        </div>
+      </div>`,
+    footer: '<button type="button" class="msg-btn" data-modal-close>Close</button>'
+  });
+  if (!modal) return;
+  modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
+
+  const joinBtn = modal.root.querySelector('#join-invite-submit');
+  const joinInput = modal.root.querySelector('#join-invite-input');
+  if (joinBtn && joinInput) {
+    joinBtn.addEventListener('click', async () => {
+      const raw = joinInput.value.trim();
+      const code = raw.includes('invite=') ? raw.split('invite=').pop().split('&')[0] : raw;
+      if (!code) return toast('Enter an invite code or link.', 'warning');
+      joinBtn.disabled = true;
+      try {
+        const joined = await api('/api/messages/invites/' + encodeURIComponent(code) + '/join', { method: 'POST' });
+        modal.close();
+        upsertConversation(joined.conversation);
+        await loadConversations();
+        await selectConversation(joined.conversation.id);
+        toast('Joined group!', 'success');
+      } catch (error) {
+        joinBtn.disabled = false;
+        toast(error.message || 'Invalid invite link.', 'error');
+      }
+    });
+  }
+
+  const copyActiveBtn = modal.root.querySelector('#copy-active-invite');
+  const activeUrlInput = modal.root.querySelector('#active-invite-url');
+  if (copyActiveBtn && activeUrlInput) {
+    copyActiveBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(activeUrlInput.value);
+        toast('Invite link copied.', 'success');
+      } catch {
+        toast('Could not copy link.', 'error');
+      }
+    });
+  }
+
+  const rotateBtn = modal.root.querySelector('#rotate-active-invite');
+  if (rotateBtn && activeUrlInput && activeGroup) {
+    rotateBtn.addEventListener('click', async () => {
+      await rotateInvite();
+      const updated = state.activeConversation && state.activeConversation.inviteCode
+        ? location.origin + '/messages?invite=' + state.activeConversation.inviteCode
+        : '';
+      activeUrlInput.value = updated;
+      if (copyActiveBtn) copyActiveBtn.disabled = !updated;
+      if (updated) {
+        try { await navigator.clipboard.writeText(updated); } catch {}
+      }
+    });
+  }
+
+  const createBtn = modal.root.querySelector('#create-invite-group-btn');
+  const createInput = modal.root.querySelector('#create-invite-group-name');
+  if (createBtn && createInput) {
+    createBtn.addEventListener('click', async () => {
+      const groupName = createInput.value.trim() || 'Invite Group';
+      createBtn.disabled = true;
+      try {
+        const data = await api('/api/messages/conversations/group', {
+          method: 'POST',
+          body: JSON.stringify({ name: groupName, memberIds: [], allowEmpty: true })
+        });
+        const code = data.conversation && data.conversation.inviteCode;
+        const shareUrl = code ? location.origin + '/messages?invite=' + code : '';
+        if (shareUrl) {
+          try { await navigator.clipboard.writeText(shareUrl); } catch {}
+        }
+        modal.close();
+        upsertConversation(data.conversation);
+        await selectConversation(data.conversation.id);
+        toast(shareUrl ? 'Group created & invite link copied!' : 'Group created!', 'success');
+      } catch (error) {
+        createBtn.disabled = false;
+        toast(error.message || 'Could not create invite group.', 'error');
+      }
+    });
+  }
+}
+
 async function openNewDM() {
   const modal = openModal({
     title: 'New direct message',
@@ -1800,9 +2219,17 @@ async function openNewGroup() {
   const search = modal.root.querySelector('#group-user-search');
   const chips = modal.root.querySelector('#group-selected');
   const createButton = modal.root.querySelector('[data-create-group]');
+  const nameInputEl = modal.root.querySelector('#group-name');
+  const updateCreateBtn = () => {
+    const hasName = Boolean(nameInputEl && nameInputEl.value.trim().length > 0);
+    createButton.disabled = selected.size === 0 && !hasName;
+  };
+  if (nameInputEl) {
+    nameInputEl.addEventListener('input', updateCreateBtn);
+  }
   const renderChips = () => {
     chips.innerHTML = [...selected.values()].map(user => `<span class="selected-chip">${escapeHtml(user.displayName || user.username)}<button type="button" data-remove-user="${escapeHtml(user.id)}" aria-label="Remove"><i data-lucide="x"></i></button></span>`).join('');
-    createButton.disabled = selected.size === 0;
+    updateCreateBtn();
     refreshIcons();
   };
   chips.addEventListener('click', (event) => {
@@ -1852,7 +2279,8 @@ async function openNewGroup() {
         body: JSON.stringify({
           name: nameInput ? nameInput.value.trim() : '',
           avatar: avatarInput ? avatarInput.value.trim() : '',
-          memberIds: [...selected.keys()]
+          memberIds: [...selected.keys()],
+          allowEmpty: selected.size === 0
         })
       });
       modal.close();
@@ -2011,6 +2439,8 @@ function bindEvents() {
     });
   }
 
+  const invitesBtn = $('msg-invites');
+  if (invitesBtn) invitesBtn.addEventListener('click', openInviteModal);
   const newDm = $('msg-new-dm');
   if (newDm) newDm.addEventListener('click', openNewDM);
   const newGroup = $('msg-new-group');
@@ -2018,10 +2448,35 @@ function bindEvents() {
   const emptyNew = $('msg-empty-new');
   if (emptyNew) emptyNew.addEventListener('click', openNewDM);
 
+  const vcBtn = $('chat-vc-btn');
+  if (vcBtn) vcBtn.addEventListener('click', togglePrivateVoice);
+  const vcMuteBtn = $('dm-vc-mute');
+  if (vcMuteBtn) vcMuteBtn.addEventListener('click', () => {
+    state.vc.muted = !state.vc.muted;
+    if (state.vc.stream) {
+      state.vc.stream.getAudioTracks().forEach(t => { t.enabled = !state.vc.muted; });
+    }
+    updatePrivateVoiceUi();
+  });
+  const vcDeafBtn = $('dm-vc-deafen');
+  if (vcDeafBtn) vcDeafBtn.addEventListener('click', () => {
+    state.vc.deafened = !state.vc.deafened;
+    state.vc.pcs.forEach(entry => {
+      if (entry.audio) entry.audio.muted = state.vc.deafened;
+    });
+    updatePrivateVoiceUi();
+  });
+  const vcLeaveBtn = $('dm-vc-leave');
+  if (vcLeaveBtn) vcLeaveBtn.addEventListener('click', leavePrivateVoice);
+  window.addEventListener('beforeunload', () => {
+    if (state.vc.joined) leavePrivateVoice();
+  });
+
   const logoutBtn = $('msg-logout');
   if (logoutBtn) {
     logoutBtn.addEventListener('click', async () => {
       logoutBtn.disabled = true;
+      if (state.vc.joined) leavePrivateVoice();
       try {
         await api('/api/account/logout', { method: 'POST' });
       } catch { /* clear local state and redirect regardless */ }

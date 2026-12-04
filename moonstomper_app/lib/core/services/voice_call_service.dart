@@ -507,8 +507,8 @@ class VoiceCallService with WidgetsBindingObserver {
     if (_peerId == null || testMode) return;
     final String guild = _guildId ?? '';
     final String user = _userId ?? '';
-    if (guild.isEmpty || user.isEmpty) {
-      _t('discord bridge: no guild/user scope, skipping');
+    if (guild.isEmpty || guild.startsWith('dm:') || user.isEmpty) {
+      _t('discord bridge: skipped (${guild.startsWith('dm:') ? 'private P2P' : 'no scope'})');
       return;
     }
     try {

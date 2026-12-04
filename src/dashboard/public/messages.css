@@ -2078,3 +2078,98 @@
 .details-file-row small {
   color: var(--text-muted);
 }
+
+.msg-icon-btn.is-vc-active {
+  color: var(--green);
+  border-color: rgba(var(--rgb-green-500), 0.45);
+  background: var(--green-bg);
+}
+
+.dm-voice-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.6rem 1rem;
+  background: var(--green-bg);
+  border-bottom: 1px solid rgba(var(--rgb-green-500), 0.35);
+}
+
+.dm-voice-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.dm-voice-meta strong {
+  display: block;
+  font-size: var(--fs-85);
+  color: var(--text-primary);
+}
+
+.dm-voice-meta span {
+  display: block;
+  font-size: var(--fs-74);
+  color: var(--text-secondary);
+}
+
+.dm-voice-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: none;
+}
+
+.dm-voice-peers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  flex: 1;
+}
+
+.dm-voice-peer-pill {
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  font-size: var(--fs-72);
+  color: var(--text-primary);
+}
+
+.dm-voice-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.msg-btn-danger {
+  background: var(--red-bg);
+  border-color: rgba(var(--rgb-red-500), 0.45);
+  color: var(--red);
+}
+
+.invite-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.invite-modal-divider {
+  margin: 0.9rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.invite-link-row {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.invite-link-row .msg-input {
+  flex: 1;
+  min-width: 0;
+}

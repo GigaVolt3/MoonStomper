@@ -1,7 +1,12 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import jwt from 'jsonwebtoken';
 import { registerBetaVoiceRoutes, __testOnly, authorizeVoiceBridge } from './betaVoice.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
+import { resetAppDbForTests, appRun } from '../../database/appChatDb.js';
+import { createDirectConversation } from '../../services/messaging.js';
 
 
 
@@ -106,6 +111,61 @@ beforeEach(() => {
   __testOnly.peerMetrics.clear();
   __testOnly.buckets?.clear?.();
   __testOnly.sseRooms?.clear?.();
+});
+
+describe('private dm/group P2P voice rooms (no bot)', () => {
+  let prevAppDb;
+  let tempDir;
+  let convId;
+  let roomName;
+
+  beforeAll(async () => {
+    prevAppDb = process.env.MOONSTOMPER_APP_DB;
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-dm-vc-'));
+    process.env.MOONSTOMPER_APP_DB = path.join(tempDir, 'test.db');
+    resetAppDbForTests();
+    const now = Date.now();
+    for (const [id, name] of [['u1', 'alice'], ['u2', 'bob'], ['u3', 'outsider']]) {
+      await appRun(
+        `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, name, name, 'hash', now, now]
+      );
+    }
+    const created = await createDirectConversation('u1', 'u2');
+    convId = created.conversation?.id || created.id;
+    roomName = 'vc-' + String(convId).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 29);
+  });
+
+  afterAll(() => {
+    resetAppDbForTests();
+    if (prevAppDb === undefined) delete process.env.MOONSTOMPER_APP_DB;
+    else process.env.MOONSTOMPER_APP_DB = prevAppDb;
+    try { fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  });
+
+  it('allows conversation members to join a dm: P2P voice room without any bot client', async () => {
+    const r = mount({ userId: 'u1', username: 'alice', getClientInstance: () => null });
+    const req = baseReq({
+      params: { room: roomName },
+      body: { guildId: `dm:${convId}`, channelId: convId, displayName: 'Alice' },
+    });
+    const res = await runLast(r.post['/api/beta/voice/:room/join'], req);
+    expect(res.statusCode).toBe(200);
+    expect(res.body.room).toBe(roomName);
+    expect(res.body.peerId).toBeTruthy();
+  });
+
+  it('rejects non-members from joining a dm: P2P voice room', async () => {
+    const r = mount({ userId: 'u3', username: 'outsider', getClientInstance: () => null });
+    const req = baseReq({
+      params: { room: roomName },
+      body: { guildId: `dm:${convId}`, channelId: convId, displayName: 'Outsider' },
+    });
+    const res = await runLast(r.post['/api/beta/voice/:room/join'], req);
+    expect(res.statusCode).toBeGreaterThanOrEqual(403);
+    expect(res.statusCode).toBeLessThan(500);
+  });
 });
 
 describe('beta voice signaling (Phase 0)', () => {

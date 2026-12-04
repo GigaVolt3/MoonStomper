@@ -218,3 +218,58 @@ describe('messaging groups and media', () => {
     await expect(messaging.forwardMessage(1, alice.id, [])).rejects.toMatchObject({ code: 'MESSAGE_NOT_FOUND' });
   });
 });
+
+
+describe('group invite auto-generation and allowEmpty (unit)', () => {
+  let prevAppDb;
+  let tempDir;
+
+  beforeAll(async () => {
+    const fs = await import('fs');
+    const os = await import('os');
+    const path = await import('path');
+    const db = await import('../database/appChatDb.js');
+    prevAppDb = process.env.MOONSTOMPER_APP_DB;
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-messaging-invites-'));
+    process.env.MOONSTOMPER_APP_DB = path.join(tempDir, 'test.db');
+    db.resetAppDbForTests();
+  });
+
+  afterAll(async () => {
+    const fs = await import('fs');
+    const db = await import('../database/appChatDb.js');
+    db.resetAppDbForTests();
+    if (prevAppDb === undefined) delete process.env.MOONSTOMPER_APP_DB;
+    else process.env.MOONSTOMPER_APP_DB = prevAppDb;
+    try { fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  });
+
+  it('auto-generates inviteCode on createGroupConversation and permits allowEmpty: true', async () => {
+    const db = await import('../database/appChatDb.js');
+    const now = Date.now();
+    for (const [id, name] of [['901', 'alice_u'], ['902', 'bob_u'], ['903', 'carol_u']]) {
+      await db.appRun(
+        `INSERT OR REPLACE INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, name, name, 'hash', now, now]
+      );
+    }
+    const { createGroupConversation, joinByInviteCode } = await import('./messaging.js');
+    const regular = await createGroupConversation('901', {
+      name: 'Auto Code Group',
+      memberIds: ['902']
+    });
+    expect(regular.conversation.inviteCode).toBeTruthy();
+
+    const solo = await createGroupConversation('901', {
+      name: 'Solo Party',
+      memberIds: [],
+      allowEmpty: true
+    });
+    expect(solo.conversation.inviteCode).toBeTruthy();
+    expect(solo.conversation.memberCount).toBe(1);
+
+    const joined = await joinByInviteCode('903', solo.conversation.inviteCode);
+    expect(joined.members.map(member => member.id)).toContain('903');
+  });
+});

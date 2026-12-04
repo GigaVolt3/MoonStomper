@@ -798,6 +798,28 @@ export function registerBetaVoiceRoutes(app, ctx) {
       return { status: 400, error: 'guildId required for channel voice rooms.' };
     }
     const bodyChannel = String(body.channelId || '');
+    if (guildId.startsWith('dm:')) {
+      const convId = guildId.slice(3).trim();
+      const expectedRoom = CHANNEL_ROOM_PREFIX +
+        convId.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 29);
+      if (!convId || roomName !== expectedRoom || (bodyChannel && bodyChannel !== convId)) {
+        return { status: 400, error: 'Room does not match private conversation.' };
+      }
+      try {
+        const { getConversationDetails } = await import('../../services/messaging.js');
+        const details = await getConversationDetails(convId, req.user.userId);
+        return {
+          guildId,
+          channelId: convId,
+          channelName: details?.conversation?.title || 'Private Voice',
+        };
+      } catch (e) {
+        return {
+          status: e?.status || 403,
+          error: e?.message || 'No access to this conversation.',
+        };
+      }
+    }
     if (bodyChannel && bodyChannel !== channelId) {
       return { status: 400, error: 'Room does not match channelId.' };
     }

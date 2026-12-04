@@ -227,6 +227,30 @@ describe('messaging routes', () => {
     expect(removed.data.members.map(member => member.id)).not.toContain('100000000000000303');
   });
 
+  it('auto-generates inviteCode on group creation and supports allowEmpty invite groups', async () => {
+    const autoGroup = await request('100000000000000301', '/api/messages/conversations/group', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Auto Invite Squad', memberIds: ['100000000000000302'] })
+    });
+    expect(autoGroup.status).toBe(200);
+    expect(autoGroup.data.conversation.inviteCode).toBeTruthy();
+
+    const emptyGroup = await request('100000000000000301', '/api/messages/conversations/group', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Open Invite Lobby', memberIds: [], allowEmpty: true })
+    });
+    expect(emptyGroup.status).toBe(200);
+    const code = emptyGroup.data.conversation.inviteCode;
+    expect(code).toBeTruthy();
+    expect(emptyGroup.data.conversation.memberCount).toBe(1);
+
+    const joined = await request('100000000000000303', '/api/messages/invites/' + code + '/join', {
+      method: 'POST'
+    });
+    expect(joined.status).toBe(200);
+    expect(joined.data.members.map(member => member.id)).toContain('100000000000000303');
+  });
+
   it('searches users and forwards messages between chats', async () => {
     const dm = await request('100000000000000301', '/api/messages/conversations/dm', {
       method: 'POST',

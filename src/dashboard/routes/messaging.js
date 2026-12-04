@@ -258,7 +258,8 @@ export function registerMessagingRoutes(app, deps = {}) {
     const details = await createGroupConversation(userId, {
       name: req.body?.name,
       memberIds: req.body?.memberIds,
-      avatar: req.body?.avatar
+      avatar: req.body?.avatar,
+      allowEmpty: Boolean(req.body?.allowEmpty)
     });
     const event = { type: 'conversation.created', conversation: details.conversation };
     for (const member of details.members) emitUser(member.id, event);
