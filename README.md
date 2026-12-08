@@ -22,7 +22,7 @@
 
 ## 1. Project Overview
 
-**MoonStomper** is a Discord bot built for the game *Where Winds Meet* (Wuxia MMORPG). It is a single-process Node.js application (~32,000+ lines across ~90 files) combining:
+**MoonStomper** is a Discord bot built for the game *Where Winds Meet* (Wuxia MMORPG). It is a single-process Node.js application combining:
 
 - **Wanderer Nameplate/Profile system** for guild members
 - **AI chatbot** powered by Groq's LLM API with 8-model cascade
@@ -34,6 +34,7 @@
 | Runtime | Node.js 22.12.x (pinned: `engines`, `.nvmrc`, CI, Render) |
 | Module System | ES Modules (`"type": "module"`) |
 | Primary Entry | `src/index.js` (bot + dashboard, single process) |
+| Alternate Entries | `src/bot.js` bot-only (`npm run start:bot`), `src/web.js` web-only (`npm run start:web`) |
 | Dashboard URL | `https://moonstomper.onrender.com` |
 | Dashboard Port | `9303` |
 
@@ -77,94 +78,38 @@
 ## 3. Directory Structure
 
 ```
-MoonStomper discord bot/
-|-- .env                          # Environment variables (secrets)
+MoonStomper/
+|-- .env                          # Environment variables (secrets; template in .env.example)
 |-- .gitignore
-|-- package.json
-|-- run_bot.bat                   # Windows batch launcher (`npm start`)
-|-- ARCHITECTURE_MAP.md
+|-- package.json                  # Scripts, dependencies, Node 22.12.x pin
+|-- render.yaml                   # Render deployment (node src/index.js)
 |
 |-- src/
-|   |-- index.js                  # Main bot entry (phased startup)
-|   |-- bot.js                    # Standalone bot entry
-|   |-- web.js                    # Web process entry (1s delay)
-|   |-- web-core.js               # Web process init (dummy client)
-|   |-- register-commands.js      # Slash command registration
+|   |-- index.js                  # Primary entry: bot + dashboard, phased startup
+|   |-- bot.js                    # Standalone bot entry (npm run start:bot)
+|   |-- web.js                    # Web-only entry (1s delay, then web-core.js)
+|   |-- web-core.js               # Web process init (dummy Discord client)
+|   |-- register-commands.js      # Slash command registration from commands/manifest.json
 |   |
-|   |-- commands/                 # Meta/Admin Commands (16 files)
-|   |   |-- profile.js            # /profile -- Wanderer Nameplate
-|   |   |-- admin.js              # /admin -- Leader panel (591 lines)
-|   |   |-- help.js               # /help -- Context-aware help
-|   |   |-- vacation.js           # /vacation -- Leave of Absence
-|   |   |-- lookup.js             # /lookup -- Member search
-|   |   |-- stats.js              # /stats -- Guild statistics
-|   |   |-- invite.js             # /invite vc -- VC invite
-|   |   |-- key.js                # /key -- API key management
-|   |   |-- status.js             # /status -- AI health
-|   |   |-- register.js           # /register -- Server registration
-|   |   |-- server.js             # /server -- Owner server mgmt
-|   |   |-- playercard.js         # /playercard -- IGN lookup
-|   |   |-- wiki.js               # /wiki -- Wiki link
-|   |   |-- mystats.js            # /mystats -- Personal stats
-|   |   |-- memories.js           # /memories -- AI memory view
-|   |   |-- event.js              # /event -- Event wizard
-|   |
-|   |-- database/
-|   |   |-- db.js                 # Profile/guild DB (899 lines)
-|   |   |-- memoryDb.js           # Memory/personality/wiki DB (2002 lines)
-|   |   |-- eventsDb.js           # Events DB (140 lines)
-|   |   |-- guideSchemas.js       # Wiki schemas (275 lines)
-|   |   |-- personalityEngine.js  # Communication style engine
-|   |   |-- turso.js              # SQLite query bridge & async helpers
-|   |   |-- githubDbSync.js       # GitHub Repository Database Engine
-|   |
-|   |-- events/
-|   |   |-- messageCreate.js      # AI chat handler (782 lines)
-|   |   |-- interactionCreate.js  # Central interaction router
-|   |   |-- guildEvents.js        # Guild lifecycle (295 lines)
-|   |   |-- dashboardEvents.js    # Dashboard subscriptions
-|   |
-|   |-- interactions/
-|   |   |-- buttons.js            # Button handler (1641 lines)
-|   |   |-- selects.js            # Select menu handler (458 lines)
-|   |   |-- modals.js             # Modal handler (298 lines)
-|   |   |-- eventsInteraction.js  # Event interactions (315 lines)
-|   |
-|   |-- services/
-|   |   |-- eventBus.js           # Internal pub/sub
-|   |   |-- botBridge.js          # Dashboard <-> Bot control
-|   |   |-- profileService.js     # Profile CRUD
-|   |   |-- vacationService.js    # Vacation management
-|   |   |-- keyService.js         # API key management
-|   |   |-- guildService.js       # Guild settings
-|   |   |-- inviteService.js      # Invitations
-|   |
-|   |-- utils/                    # 27 utility files
-|   |   |-- groqChat.js           # AI orchestration (1685 lines)
-|   |   |-- modelRouter.js        # 8-model cascade (652 lines)
-|   |   |-- messageClassifier.js  # Message classification (356 lines)
-|   |   |-- modelPipeline.js      # 3-model pipeline
-|   |   |-- mediaHandlers.js      # Image/audio handlers
-|   |   |-- criticPasses.js       # Multi-model debate
-|   |   |-- cloudflareAI.js       # Cloudflare Workers AI
-|   |   |-- resourceManager.js    # CPU/RAM monitoring (418 lines)
-|   |   |-- syncManager.js        # Primary/secondary failover
-|   |   |-- backgroundThinking.js # Background AI processing
-|   |   |-- botDreams.js          # Nightly consolidation
-|   |   |-- maintenance.js        # Daily scheduler
-|   |   |-- nameplate.js          # Profile card builder
-|   |   |-- innerWays.js          # Martial arts defs (396 lines)
-|   |   |-- crypto.js             # AES-256-GCM encryption
-|   |   |-- dbLock.js             # SQLite WAL lock
-|   |   |-- commandQueue.js       # Command queuing
-|   |
+|   |-- commands/                 # Slash commands: one module each + manifest.json
+|   |-- events/                   # Gateway events: message, interaction, guild, dashboard
+|   |-- interactions/             # Buttons, selects, modals, event interactions
+|   |-- services/                 # Domain services: messaging, notifications, voice bridge, presence, ...
+|   |-- utils/                    # Shared helpers: AI pipeline, sync, memory, crypto, metrics, ...
+|   |-- database/                 # libsql engine, repositories, schema migrations, GitHub persistence
 |   |-- dashboard/
-|   |   |-- server.js             # Express server (4476 lines)
-|   |   |-- public/               # SPA frontend
-|   |
-|   |-- workers/
-|       |-- imageWorker.js        # SVG->PNG via sharp
-|       |-- imageWorkerPool.js    # Worker pool
+|   |   |-- server.js             # Express bootstrap: middleware order, inline routes, WebSocket, static
+|   |   |-- routes/               # Extracted route modules (registerXRoutes(app, deps) pattern)
+|   |   |-- middleware/           # Dashboard auth and app auth
+|   |   `-- public/               # SPA frontend: app shell, wiki, chat, tournaments, roster
+|   `-- workers/                  # Image worker pool (sharp)
+|
+|-- moonstomper_app/              # Flutter client (Android / desktop)
+|-- beta/                         # Beta shell clients: PC (Tauri 2 + WebView2) and mobile (Capacitor)
+|-- cloudflare-worker/            # Release/update gateway worker
+|-- eval/                         # AI evaluation harness
+|-- scripts/                      # Build, release, memory and capacity tooling
+`-- docs/                         # Architecture, research, feature docs; reports/ and archive/ hold history
 ```
 
 ---
@@ -213,30 +158,34 @@ fresh/stale web replica cannot overwrite tournament results with empty tables.
 
 ### Production
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| `discord.js` | ^14.26.4 | Discord API framework |
-| `@discordjs/voice` | ^0.19.2 | Voice channel support |
-| `simple-git` | ^3.36.0 | Git Smart HTTP Database Sync |
-| `libsql` | ^0.5.29 | SQLite-compatible DB |
-| `express` | ^5.2.1 | Web server |
-| `express-rate-limit` | ^8.5.2 | API rate limiting |
-| `compression` | ^1.8.1 | HTTP compression |
-| `cookie-parser` | ^1.4.7 | Cookie parsing |
-| `jsonwebtoken` | ^9.0.3 | JWT auth |
-| `ws` | ^8.21.0 | WebSocket |
-| `multer` | ^2.2.0 | File uploads |
-| `sharp` | ^0.33.4 | SVG->PNG processing |
-| `dotenv` | ^16.4.5 | Env loading |
-| `lru-cache` | ^11.5.1 | In-memory caching |
-| `simple-git` | ^3.36.0 | Git auto-update |
+Versions live in `package.json` (single source of truth).
+
+| Package | Purpose |
+|---------|---------|
+| `discord.js` | Discord API framework |
+| `@discordjs/voice` | Voice channel support |
+| `simple-git` | Git Smart HTTP database sync |
+| `libsql` | SQLite-compatible embedded DB |
+| `express` | Web server |
+| `express-rate-limit` | API rate limiting |
+| `cookie-parser` | Cookie parsing |
+| `jsonwebtoken` | JWT auth |
+| `ws` | WebSocket |
+| `multer` | File uploads |
+| `sharp` | SVG->PNG media processing |
+| `dotenv` | Env loading |
+| `lru-cache` | In-memory caching |
+
+HTTP compression is implemented in `src/utils/compression.js`.
 
 ### Dev
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| `eslint` | ^9.0.0 | Linting |
-| `@eslint/js` | ^9.0.0 | ESLint config |
+| Package | Purpose |
+|---------|---------|
+| `eslint` | Linting |
+| `@eslint/js` | ESLint config |
+| `globals` | ESLint global sets |
+| `vitest` | Test runner |
 
 ---
 
@@ -328,7 +277,7 @@ Handles: `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGBREAK`
 
 ## 8. Discord Commands
 
-### Meta/Admin Commands (16)
+### Slash Commands
 
 | Command | File | Description |
 |---------|------|-------------|
@@ -348,6 +297,10 @@ Handles: `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGBREAK`
 | `/mystats` | `commands/mystats.js` | Personal usage stats |
 | `/memories` | `commands/memories.js` | View AI memory about you |
 | `/event` | `commands/event.js` | Event creation wizard |
+| `/giveaway` | `commands/giveaway.js` | Giveaway creation and entry buttons |
+| `/tournament` | `commands/tournament.js` | Tournament setup and bracket management |
+| `/cluster` | `commands/cluster.js` | Cluster telemetry and Render API status (owner) |
+| `/set` | `commands/set.js` | Integration settings (voice bridge channel, ...) |
 
 ---
 
@@ -396,7 +349,7 @@ Reply to User
 
 ## 10. Interaction Handlers
 
-### Buttons (`interactions/buttons.js` -- 1641 lines)
+### Buttons (`interactions/buttons.js`)
 
 | Prefix | Purpose |
 |--------|---------|
@@ -410,7 +363,7 @@ Reply to User
 | `btn_return_leave_*` | Return from leave |
 | `btn_edit_game_username_*` | IGN editing |
 
-### Select Menus (`interactions/selects.js` -- 458 lines)
+### Select Menus (`interactions/selects.js`)
 
 | Prefix | Purpose |
 |--------|---------|
@@ -423,7 +376,7 @@ Reply to User
 | `event_wizard_*` | Event creation |
 | `event_signup_*` | Event participation |
 
-### Modals (`interactions/modals.js` -- 298 lines)
+### Modals (`interactions/modals.js`)
 
 | Prefix | Purpose |
 |--------|---------|
@@ -480,7 +433,7 @@ Fallback 7: allam-2-7b (last resort)
 
 ## 12. Web Dashboard
 
-**Server:** Express v5 (`src/dashboard/server.js` -- 4476 lines)
+**Server:** Express v5 (`src/dashboard/server.js`, with route modules under `src/dashboard/routes/`)
 
 ### Features
 
@@ -493,7 +446,7 @@ Fallback 7: allam-2-7b (last resort)
 - **File Uploads:** Multer-based handling
 - **API Rate Limiting:** Express-rate-limit middleware
 
-### API Routes (80+)
+### API Routes
 
 | Category | Routes |
 |----------|--------|
@@ -575,7 +528,7 @@ Setting `INSTANCES` to an explicit empty value opts out of the cluster (legacy l
 - **GitHub Repository Cloud Store (`sujoykar0308-sys/MoonStomper-Database`):** Every 4 hours, during failover events, and upon graceful shutdown, all 53 SQLite tables are committed as human-readable JSON files + `schema.sql` using Git Smart HTTP.
 - **Instant Cold Start Recovery:** If a node restarts on ephemeral disk, `restoreFromGithubIfConfigured()` pulls and applies the schema and all 53 tables in ~1 second.
 
-### 15.8 GitHub Database Persistence Engine (`turso.js` -- 151 lines)
+### 15.8 GitHub Database Persistence Engine (`turso.js`)
 
 Cloud-synced SQLite with local fallback.
 
@@ -603,7 +556,7 @@ libsql native sync handles replication automatically. Manual sync function is a 
 
 ---
 
-### 15.9 Background Thinking System (`backgroundThinking.js` -- 363 lines)
+### 15.9 Background Thinking System (`backgroundThinking.js`)
 
 Async post-conversation analysis and memory consolidation.
 
@@ -642,7 +595,7 @@ Detects user corrections in history (e.g., "no that's wrong") and stores failure
 
 ---
 
-### 15.10 Profile Card System (`nameplate.js` -- 315 lines)
+### 15.10 Profile Card System (`nameplate.js`)
 
 Discord embed-based profile cards with tier color coding.
 
@@ -691,7 +644,7 @@ WebSocket streams process logs to dashboard admin panel in real-time.
 
 ---
 
-### 15.13 Maintenance Scheduler (`maintenance.js` -- 209 lines)
+### 15.13 Maintenance Scheduler (`maintenance.js`)
 
 Daily automated tasks:
 - API key validation (test each contributed key)
@@ -703,7 +656,7 @@ Daily automated tasks:
 
 ---
 
-### 15.14 Bot Dreams (`botDreams.js` -- 222 lines)
+### 15.14 Bot Dreams (`botDreams.js`)
 
 Nightly memory consolidation system:
 - Deduplicates similar memory facts
@@ -714,4 +667,4 @@ Nightly memory consolidation system:
 
 ---
 
-*Generated from project analysis -- 90+ files, ~32,000 lines of code*
+*Living document -- counts and inventories live in the code, not here.*

@@ -576,19 +576,6 @@ async function renderGuildModules() {
   }
 }
 
-window.requestModule = async function(key, label) {
-  if (!(await showConfirmDialog(`Are you sure you want to request access to the ${label} module?`))) return;
-
-  const result = await api(`/api/guild/${State.currentGuildId}/request-module`, {
-    method: 'POST',
-    body: JSON.stringify({ moduleKey: key, moduleLabel: label })
-  });
-
-  if (result && result.success) {
-    toast(`Request for ${label} sent successfully!`, 'success');
-  }
-};
-
 window.resolveModuleRequest = async function(key, approve) {
   const result = await api(`/api/guild/${State.currentGuildId}/resolve-module-request`, {
     method: 'POST',
