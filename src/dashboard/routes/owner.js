@@ -29,7 +29,10 @@ export function registerOwnerRoutes(app, ctx) {
     memoryAll,
     saveAllGithubTables,
     restoreFromGithubStructured,
-    syncDatabases
+    syncDatabases,
+    markTableDirty,
+    onAdsToggled,
+    onDbRestored
   } = ctx;
 
 
@@ -137,6 +140,25 @@ export function registerOwnerRoutes(app, ctx) {
         console.log(`[Dashboard] Silent mode ${enable ? 'ENABLED' : 'DISABLED'} - bot outbound messages ${enable ? 'suppressed' : 'restored'}.`);
         return res.json({ success: true, message: `Bot messages ${enable ? 'SILENCED (no messages will be sent until resumed)' : 'RESUMED'}!` });
       }
+      if (action === 'ads') {
+        const enable = req.body?.enable;
+        if (typeof enable !== 'boolean') {
+          return res.status(400).json({ error: 'Boolean "enable" field is required' });
+        }
+        await memoryRun(`
+          INSERT INTO system_stats (stat_key, stat_value) VALUES ('ads_enabled', ?)
+          ON CONFLICT(stat_key) DO UPDATE SET stat_value = excluded.stat_value
+        `, [enable ? 'true' : 'false']);
+        onAdsToggled?.(enable);
+        markTableDirty?.('system_stats');
+        saveAllGithubTables?.().catch((e) => console.error('[Dashboard] Ads-toggle GitHub sync failed:', e && e.message));
+        console.log(`[Dashboard] Website ads ${enable ? 'ENABLED' : 'DISABLED'}.`);
+        return res.json({
+          success: true,
+          adsEnabled: enable,
+          message: `Website ads ${enable ? 'ENABLED' : 'DISABLED'} across public & content pages.`
+        });
+      }
       if (action === 'status') {
         const { statusType, activityText } = req.body;
         const ok = botBridge.updatePresence(statusType, activityText);
@@ -166,6 +188,7 @@ export function registerOwnerRoutes(app, ctx) {
       if (action === 'github-restore') {
         const restoreResult = await restoreFromGithubStructured();
         if (restoreResult && restoreResult.success) {
+          await onDbRestored?.();
 
 
 

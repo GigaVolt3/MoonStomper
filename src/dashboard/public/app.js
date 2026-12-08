@@ -5,6 +5,7 @@ import { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, f
 import { delegate } from './js/delegated.js';
 import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
+import { syncRouteAdsState } from './js/ads-guard.js';
 
 if (typeof window !== 'undefined') window.escapeHtml = escHtml;
 
@@ -642,6 +643,9 @@ async function renderNow(fn, pageId, navId, navSignal) {
       document.body.classList.toggle('in-app', sessionStorage.getItem('ms_app') === '1');
     } catch {}
 
+    const baseRoute = typeof pageId === 'string' ? pageId.split('?')[0].toLowerCase() : '';
+    syncRouteAdsState({ baseRoute, adsEnabled: State.adsEnabled, clearPageAds: true });
+
     if (!isWiki) {
       document.body.classList.remove('wiki-theme-dark', 'wiki-theme-light');
     }
@@ -826,6 +830,10 @@ function handleWS(msg) {
   if (msg.event === 'telemetry') {
     State.lastTelemetry = msg.data;
     updateTelemetryDisplay(msg.data);
+  }
+  if (msg.event === 'ads_toggled') {
+    State.adsEnabled = Boolean(msg.enabled);
+    syncRouteAdsState({ baseRoute: State.currentPage, adsEnabled: State.adsEnabled });
   }
 }
 

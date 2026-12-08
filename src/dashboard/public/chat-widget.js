@@ -30,6 +30,7 @@
 
     const root = document.createElement('div');
     root.id = 'ms-chat-widget-root';
+    root.className = 'google-anno-skip';
 
     root.innerHTML = `
       <!-- Floating Launcher Button -->

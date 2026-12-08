@@ -3,6 +3,7 @@ import { navigate, escHtml, appendLogLine, updateTelemetryDisplay, renderSparkli
 import { renderGuildMembers } from './guildManagement.js';
 import { wikiEscape } from '../wiki/helpers.js';
 import { delegate } from '../js/delegated.js';
+import { syncRouteAdsState } from '../js/ads-guard.js';
 
 
 
@@ -39,6 +40,7 @@ delegate('click', {
 
   'owner.download-backup': () => fetch('/api/bot/control/download-backup', { method: 'POST' }).catch(() => {}),
   'owner.toggle-maintenance': (btn) => window.toggleMaintenance(btn.dataset.enabled === 'true'),
+  'owner.toggle-ads': (btn) => window.toggleWebsiteAds(btn.dataset.enabled === 'true'),
   'owner.confirm-restart': () => window.confirmRestart(),
   'owner.close-node-manager': () => window.closeNodeManager(),
   'owner.node-power': (btn) => window.nodePowerAction(btn.dataset.nodeId, btn.dataset.action),
@@ -943,6 +945,26 @@ async function renderOwnerControls() {
         <button class="btn btn-danger w-full" data-click="owner.confirm-restart"><i data-lucide="power" class="icon-sm"></i> Restart Bot Process</button>
       </div>
     </div>
+
+    <div class="section-header mt-4">
+      <div class="section-title">Website &amp; Ads</div>
+    </div>
+    <div class="card mb-3">
+      <div class="card-title mb-2"><i data-lucide="layout"></i> Website Ads (Google AdSense)</div>
+      <div class="text-secondary text-xs mb-2" style="line-height:1.5;">
+        Controls Google AdSense across all public &amp; content pages (Landing, Wiki, Events, Tournaments, Roster, Player Search).
+        Chat/DMs, Admin panels, sidebars, modals, and the PC/Mobile app shells always remain ad-free.
+      </div>
+      <div class="flex items-center gap-2 mb-3">
+        <span>Status:</span>
+        <span class="badge badge-lg ${status.adsEnabled ? 'badge-green' : 'badge-gray'}" id="ads-status-badge">
+          ${status.adsEnabled ? 'ADS ENABLED' : 'ADS DISABLED'}
+        </span>
+      </div>
+      <button class="btn ${status.adsEnabled ? 'btn-outline-danger' : 'btn-success'} w-full" id="owner-toggle-ads-btn" data-click="owner.toggle-ads" data-enabled="${status.adsEnabled ? 'true' : 'false'}">
+        ${status.adsEnabled ? '<i data-lucide="eye-off" class="icon-sm"></i> Disable Website Ads' : '<i data-lucide="eye" class="icon-sm"></i> Enable Website Ads'}
+      </button>
+    </div>
   `;
   initIcons();
 }
@@ -1098,6 +1120,23 @@ window.toggleMaintenance = async function(currentlyEnabled) {
     body: JSON.stringify({ enable })
   });
   if (result && result.success) {
+    toast(result.message, 'success');
+    renderOwnerControls();
+  }
+};
+
+window.toggleWebsiteAds = async function(currentlyEnabled) {
+  const enable = !currentlyEnabled;
+  if (!(await showConfirmDialog(enable
+    ? 'Enable Google AdSense across all public & content website pages? Chat, admin tabs, and native apps stay excluded.'
+    : 'Disable website ads across the entire website?'))) return;
+  const result = await api('/api/bot/control/ads', {
+    method: 'POST',
+    body: JSON.stringify({ enable })
+  });
+  if (result && result.success) {
+    State.adsEnabled = enable;
+    syncRouteAdsState({ baseRoute: State.currentPage, adsEnabled: enable });
     toast(result.message, 'success');
     renderOwnerControls();
   }

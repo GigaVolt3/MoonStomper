@@ -1006,3 +1006,22 @@
       #ranking-rules-modal .modal-body { font-size: 0.85rem; }
       #ranking-rules-modal .modal-body div[style*="grid-template-columns:1fr 1fr"] { grid-template-columns: 1fr !important; }
     }
+
+    .google-auto-placed,
+    ins.adsbygoogle {
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    .google-auto-placed {
+      margin: 1rem auto;
+      border-radius: 12px;
+    }
+
+    ins.adsbygoogle[data-ad-status="unfilled"],
+    .google-anno-skip .google-auto-placed,
+    .google-anno-skip ins.adsbygoogle,
+    .modal-overlay .google-auto-placed,
+    .modal-overlay ins.adsbygoogle {
+      display: none !important;
+    }

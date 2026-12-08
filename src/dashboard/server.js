@@ -19,6 +19,7 @@ import { beginShutdown, armHardExit } from '../utils/shutdown.js';
 import { allowedExtension, ALLOWED_MEDIA_EXTS, ALLOWED_STICKER_EXTS, randomFilename, sanitizeName, resolveUploadedFile, UploadValidationError, safeServingType, safeMediaHeaders } from '../utils/uploadUtils.js';
 
 import { createAuthMiddleware } from './middleware/auth.js';
+import { AD_CSP_EXTRAS, injectAdsenseScript, isAppEmbedQuery } from './adsConfig.js';
 import { registerClusterRoutes } from './routes/cluster.js';
 import { registerOwnerRoutes } from './routes/owner.js';
 import { registerBetaRoutes } from './routes/beta.js';
@@ -541,37 +542,60 @@ export function startDashboardServer(clientInstanceParam) {
   app.use(createTracingMiddleware());
 
 
-  app.use((req, res, next) => {
+  let _adsEnabled = false;
+  let _adsEnabledLoadedAt = 0;
+  const ADS_STATE_TTL_MS = 15 * 1000;
+
+  async function getAdsEnabled({ force = false } = {}) {
+    if (!force && _adsEnabledLoadedAt > 0 && (Date.now() - _adsEnabledLoadedAt) < ADS_STATE_TTL_MS) {
+      return _adsEnabled;
+    }
+    try {
+      const row = await memoryGet("SELECT stat_value FROM system_stats WHERE stat_key = 'ads_enabled'", [], { cacheable: false });
+      _adsEnabled = Boolean(row && row.stat_value === 'true');
+      _adsEnabledLoadedAt = Date.now();
+    } catch {
+      if (_adsEnabledLoadedAt === 0) _adsEnabled = false;
+    }
+    return _adsEnabled;
+  }
+
+  function setAdsEnabledCache(enabled) {
+    _adsEnabled = Boolean(enabled);
+    _adsEnabledLoadedAt = Date.now();
+  }
+
+  getAdsEnabled({ force: true }).catch(() => false);
+
+  const DOC_ASSET_EXT_RE = /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|avif|woff2?|ttf|eot|json|map|txt|mp3|mp4|webm)(?:\?|$)/i;
+
+  app.use(async (req, res, next) => {
 
     const isDynamic = req.path.startsWith('/api') || req.path.startsWith('/auth') || req.path === '/health';
     if (isDynamic) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
+    } else if (!DOC_ASSET_EXT_RE.test(req.path) || req.path.endsWith('.html')) {
+      await getAdsEnabled();
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
+    const allowAdCsp = _adsEnabled &&
+      !isAppEmbedQuery(req.query) &&
+      !req.path.startsWith('/beta') &&
+      !req.path.startsWith('/messages') &&
+      !req.path.startsWith('/wiki-mobile');
+    const adCsp = allowAdCsp ? AD_CSP_EXTRAS : null;
 
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com",
+      "script-src 'self' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com" + (adCsp ? ' ' + adCsp.scriptSrc : ''),
       "worker-src 'self' blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: https: https://cdn.discordapp.com https://media.discordapp.net",
-      "font-src 'self' https://fonts.gstatic.com",
-      "connect-src 'self' wss: https://static.cloudflareinsights.com",
-      "frame-src 'self' https://www.youtube.com https://player.twitch.tv",
+      "font-src 'self' https://fonts.gstatic.com" + (adCsp ? ' ' + adCsp.fontSrc : ''),
+      "connect-src 'self' wss: https://static.cloudflareinsights.com" + (adCsp ? ' ' + adCsp.connectSrc : ''),
+      "frame-src 'self' https://www.youtube.com https://player.twitch.tv" + (adCsp ? ' ' + adCsp.frameSrc : ''),
       "frame-ancestors 'self'"
     ].join('; '));
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2945,7 +2969,8 @@ a:hover{background:#2ea043}
         renderHealth: await getRenderServiceHealth().catch(() => null),
         clusterTelemetry: await fetchClusterTelemetry().catch(() => null),
         maintenanceMode,
-        silentMode
+        silentMode,
+        adsEnabled: await getAdsEnabled({ force: true })
       });
     } catch (err) {
       console.error('[/api/bot/status] ERROR:', err);
@@ -3127,7 +3152,17 @@ a:hover{background:#2ea043}
     memoryAll,
     saveAllGithubTables,
     restoreFromGithubStructured,
-    syncDatabases
+    syncDatabases,
+    markTableDirty: (t) => { try { markTableDirty(t); } catch {} },
+    onAdsToggled: (enabled) => {
+      setAdsEnabledCache(enabled);
+      bumpAppCacheVersion();
+      broadcastWS({ event: 'ads_toggled', enabled: Boolean(enabled) });
+    },
+    onDbRestored: async () => {
+      const enabled = await getAdsEnabled({ force: true });
+      broadcastWS({ event: 'ads_toggled', enabled: Boolean(enabled) });
+    }
   });
 
 
@@ -3472,10 +3507,17 @@ a:hover{background:#2ea043}
     });
   }
 
-  function sendIndexHtml(res) {
+  async function sendIndexHtml(res, req = null) {
     const htmlPath = path.join(__dirname, 'public', 'index.html');
     let html = fs.readFileSync(htmlPath, 'utf8');
     html = bustAssetCache(html);
+    const adsEnabled = await getAdsEnabled();
+    html = injectAdsenseScript(html, {
+      enabled: adsEnabled,
+      reqPath: req?.path || '/',
+      query: req?.query || {},
+      htmlName: 'index.html'
+    });
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -3608,13 +3650,13 @@ a:hover{background:#2ea043}
   }
 
   app.get('/', (req, res) => {
-    sendIndexHtml(res);
+    sendIndexHtml(res, req);
   });
 
 
 
 
-  app.use((req, res, next) => {
+  app.use(async (req, res, next) => {
     const isHtml = req.path.endsWith('.html');
     const isSw = req.path === '/sw.js';
     const isJs = req.path.endsWith('.js') && !isSw;
@@ -3646,6 +3688,13 @@ a:hover{background:#2ea043}
     }
     if (isHtml) {
       src = bustAssetCache(src);
+      const adsEnabled = await getAdsEnabled();
+      src = injectAdsenseScript(src, {
+        enabled: adsEnabled,
+        reqPath: req.path,
+        query: req.query,
+        htmlName: path.basename(filePath)
+      });
       res.setHeader('Cache-Control', 'no-cache, must-revalidate, max-age=0');
     } else {
 
@@ -6410,10 +6459,17 @@ a:hover{background:#2ea043}
     res.type('html').send(html);
   });
 
-  app.get('/roster/:eventId', (req, res) => {
+  app.get('/roster/:eventId', async (req, res) => {
     const rosterPath = path.join(__dirname, 'public', 'roster.html');
     let html = fs.readFileSync(rosterPath, 'utf8');
     html = bustAssetCache(html);
+    const adsEnabled = await getAdsEnabled();
+    html = injectAdsenseScript(html, {
+      enabled: adsEnabled,
+      reqPath: req.path,
+      query: req.query,
+      htmlName: 'roster.html'
+    });
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -6421,10 +6477,17 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/tournament/:eventId', (req, res) => {
+  app.get('/tournament/:eventId', async (req, res) => {
     const tourneyPath = path.join(__dirname, 'public', 'tournament.html');
     let html = fs.readFileSync(tourneyPath, 'utf8');
     html = bustAssetCache(html);
+    const adsEnabled = await getAdsEnabled();
+    html = injectAdsenseScript(html, {
+      enabled: adsEnabled,
+      reqPath: req.path,
+      query: req.query,
+      htmlName: 'tournament.html'
+    });
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -7101,8 +7164,9 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/api/system/version', (req, res) => {
-    res.json({ version: BUILD_VERSION, timestamp: Date.now() });
+  app.get('/api/system/version', async (req, res) => {
+    const adsEnabled = await getAdsEnabled();
+    res.json({ version: BUILD_VERSION, adsEnabled, timestamp: Date.now() });
   });
 
   app.post('/api/system/bump-cache-version', optionalAuth, (req, res) => {
@@ -7165,7 +7229,7 @@ a:hover{background:#2ea043}
 
   app.use((req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/auth')) return next();
-    sendIndexHtml(res);
+    sendIndexHtml(res, req);
   });
 
 

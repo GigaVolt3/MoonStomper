@@ -667,3 +667,35 @@ body.mobile-nav-open { overflow: hidden; }
 
   .mobile-nav-backdrop { display: none !important; }
 }
+
+.google-auto-placed,
+ins.adsbygoogle {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.google-auto-placed {
+  margin: 1rem auto;
+  border-radius: var(--radius);
+}
+
+ins.adsbygoogle[data-ad-status="unfilled"] {
+  display: none !important;
+}
+
+body.ads-disabled .google-auto-placed,
+body.ads-disabled ins.adsbygoogle,
+body.ads-excluded .google-auto-placed,
+body.ads-excluded ins.adsbygoogle,
+body.in-app .google-auto-placed,
+body.in-app ins.adsbygoogle,
+.google-anno-skip .google-auto-placed,
+.google-anno-skip ins.adsbygoogle,
+.modal-backdrop .google-auto-placed,
+.cmd-palette-overlay .google-auto-placed,
+.sidebar .google-auto-placed,
+.topbar .google-auto-placed,
+.mobile-top-nav .google-auto-placed,
+#ms-chat-widget-root .google-auto-placed {
+  display: none !important;
+}

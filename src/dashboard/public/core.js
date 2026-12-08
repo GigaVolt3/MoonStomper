@@ -1,10 +1,12 @@
 import { escapeHtml } from './js/render-safe.js';
+import { syncRouteAdsState } from './js/ads-guard.js';
 
 const State = {
   user: null,
   currentPage: null,
   currentGuildId: null,
   ws: null,
+  adsEnabled: undefined,
   perfHistory: { cpu: [], ram: [], timestamps: [] },
   dbBrowser: { dbType: 'memory', table: null, page: 1 },
 };
@@ -170,7 +172,7 @@ function showModal(title, contentHtml, onConfirm, onCancel = null, confirmText =
   if (currentModal) closeModal();
 
   const overlay = document.createElement('div');
-  overlay.className = 'modal-backdrop';
+  overlay.className = 'modal-backdrop google-anno-skip';
 
   const modal = document.createElement('div');
   modal.className = 'modal';
@@ -744,6 +746,10 @@ async function checkGlobalWebCacheVersion() {
     if (!contentType.includes('application/json')) return;
 
     const data = await res.json();
+    if (data && typeof data.adsEnabled === 'boolean') {
+      State.adsEnabled = data.adsEnabled;
+      syncRouteAdsState({ baseRoute: State.currentPage, adsEnabled: data.adsEnabled });
+    }
     if (data && data.version && (typeof data.version === 'number' || typeof data.version === 'string')) {
       const serverVer = String(data.version);
       if (!serverVer || serverVer === 'undefined' || serverVer === 'null') return;

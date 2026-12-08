@@ -5,10 +5,25 @@
   document.documentElement.setAttribute('data-theme', theme);
 })();
 
+(function markExcludedAdRouteEarly() {
+  try {
+    var search = typeof location !== 'undefined' && typeof location.search === 'string' ? location.search : '';
+    var path = typeof location !== 'undefined' && typeof location.pathname === 'string' ? location.pathname.toLowerCase() : '';
+    var inApp = search.indexOf('app=1') !== -1 || (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('ms_app') === '1');
+    var excludedPath = /^\/(?:owner-|wiki-admin|guild-|user-chat|messages|wiki-mobile)/i.test(path);
+    if (inApp || excludedPath) {
+      document.documentElement.setAttribute('data-ads-excluded', '1');
+    }
+  } catch {}
+})();
+
 
 
 
 document.addEventListener('DOMContentLoaded', function () {
+  if (document.documentElement.getAttribute('data-ads-excluded') === '1' && document.body) {
+    document.body.classList.add('ads-excluded');
+  }
   function enable(link) {
     if (link.dataset.mediaOnload) link.media = link.dataset.mediaOnload;
   }

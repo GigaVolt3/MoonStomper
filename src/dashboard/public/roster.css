@@ -205,3 +205,20 @@ body { line-height: normal; }
       .event-title { font-size: 1.3rem; }
       .cta-banner { flex-direction: column; }
     }
+
+    .google-auto-placed,
+    ins.adsbygoogle {
+      max-width: 100%;
+      overflow: hidden;
+    }
+
+    .google-auto-placed {
+      margin: 1rem auto;
+      border-radius: 14px;
+    }
+
+    ins.adsbygoogle[data-ad-status="unfilled"],
+    .google-anno-skip .google-auto-placed,
+    .google-anno-skip ins.adsbygoogle {
+      display: none !important;
+    }
