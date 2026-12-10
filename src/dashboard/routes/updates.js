@@ -152,6 +152,42 @@ export function registerUpdateRoutes(app) {
               const sha = shaForAsset(releaseInfo.releaseNotes, asset.name);
               if (sha) releaseInfo.sha256 = sha;
             }
+
+            // Differential metadata must not depend on the GitHub API pickup
+            // above: that call fails whenever this host has no effective
+            // token for the (private) repo, which silently forced every
+            // client into full downloads. The worker manifests are public,
+            // so build the same summary from them here.
+            try {
+              if (asset) {
+                const manifestEndpoint = releasePlatform === 'mobile'
+                  ? `${workerBase}/android/manifest.json`
+                  : `${workerBase}/windows/releases.win.json`;
+                const workerManifest = await getJson(manifestEndpoint);
+                const synthPicked = {
+                  version: workerTag.version,
+                  platform: releasePlatform,
+                  asset,
+                  release: {
+                    body: releaseInfo.releaseNotes || '',
+                    assets: Array.isArray(workerData.assets) ? workerData.assets : [],
+                  },
+                };
+                releaseInfo.differential = buildDifferentialSummary({
+                  releasePlatform,
+                  workerBase,
+                  picked: synthPicked,
+                  releases: [],
+                  workerManifest,
+                });
+                if (workerManifest && typeof workerManifest.isMandatory === 'boolean') {
+                  releaseInfo.isMandatory = releaseInfo.isMandatory || workerManifest.isMandatory;
+                }
+                if (workerManifest && workerManifest.minSupportedVersion) {
+                  releaseInfo.minSupportedVersion = workerManifest.minSupportedVersion;
+                }
+              }
+            } catch (_) {}
           }
         } catch (_) {}
 
@@ -251,14 +287,26 @@ function parseReleasePolicy(body) {
 function buildDifferentialSummary({ releasePlatform, workerBase, picked, releases, workerManifest }) {
   if (releasePlatform === 'mobile') {
     if (workerManifest && workerManifest.full) {
+      // Patch/full entries from the raw published manifest carry fileName
+      // but no URL; the app planner skips URL-less patches and falls back
+      // to a full download. Fill URLs the same way the worker does.
+      const patches = (Array.isArray(workerManifest.patches) ? workerManifest.patches : [])
+        .map((p) => ({
+          ...p,
+          url: p.url || `${workerBase}/android/patches/${encodeURIComponent(p.fileName || '')}`,
+        }));
       return {
         engine: 'bsdiff4',
         manifestUrl: `${workerBase}/android/manifest.json`,
         packageId: workerManifest.packageId || 'com.moonstomper.chat',
         signingCertSha256: workerManifest.signingCertSha256 || null,
         targetVersionCode: workerManifest.versionCode || null,
-        full: workerManifest.full,
-        patches: Array.isArray(workerManifest.patches) ? workerManifest.patches : [],
+        full: {
+          ...workerManifest.full,
+          url: workerManifest.full.url
+            || `${workerBase}/android/apks/${encodeURIComponent(workerManifest.full.fileName || '')}`,
+        },
+        patches,
       };
     }
 
@@ -304,7 +352,11 @@ function buildDifferentialSummary({ releasePlatform, workerBase, picked, release
 
   // Windows / Velopack
   if (workerManifest && Array.isArray(workerManifest.Assets)) {
-    const fullPkg = workerManifest.Assets.find(
+    const velopackAssets = workerManifest.Assets.map((a) => ({
+      ...a,
+      url: a.url || `${workerBase}/windows/packages/${encodeURIComponent(a.FileName || a.fileName || '')}`,
+    }));
+    const fullPkg = velopackAssets.find(
       (a) => a && String(a.Type).toLowerCase() === 'full' && compareVersions(a.Version, picked.version) === 0,
     );
     return {
@@ -315,7 +367,7 @@ function buildDifferentialSummary({ releasePlatform, workerBase, picked, release
       setupSha256: workerManifest.setup?.sha256 || shaForAsset(picked.release.body, picked.asset.name),
       portableUrl: workerManifest.portable?.url || null,
       fullPackage: fullPkg || null,
-      velopackAssets: workerManifest.Assets,
+      velopackAssets,
     };
   }
 
