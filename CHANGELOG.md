@@ -4,6 +4,9 @@ User-facing release notes. Every entry describes what changed for you, not how i
 
 ## [1.0.35] - 2026-12-10
 
+### ✨ New Features
+- Push notifications have been rebuilt so alerts arrive more reliably on phone and desktop, including when the app is closed, with richer previews and clearer controls.
+
 ### 🚀 Improvements
 - Audio device settings are now available everywhere you are in a voice call, on phone and computer — switch microphone or speaker without leaving the call, in server voice channels and private calls alike.
 
