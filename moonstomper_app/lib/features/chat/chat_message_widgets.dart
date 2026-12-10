@@ -439,6 +439,10 @@ class ChatTextStage extends StatelessWidget {
     required this.onSendMessage,
     required this.onShowMentionPicker,
     required this.onTranslateToChanged,
+    this.showHeader = true,
+    this.showJumpToLatest = false,
+    this.jumpUnreadCount = 0,
+    this.onJumpToLatest,
   });
 
   final ChannelModel? channel;
@@ -467,14 +471,22 @@ class ChatTextStage extends StatelessWidget {
   final VoidCallback onSendMessage;
   final VoidCallback onShowMentionPicker;
   final ValueChanged<String> onTranslateToChanged;
+  final bool showHeader;
+  final bool showJumpToLatest;
+  final int jumpUnreadCount;
+  final VoidCallback? onJumpToLatest;
 
   @override
   Widget build(BuildContext context) {
     final bool showWideHeaderExtras = MediaQuery.sizeOf(context).width >= 900;
+    final bool compact = Responsive.isCompact(context);
     return Container(
       color: AppColors.discordChat,
-      child: Column(
+      child: Stack(
         children: [
+          Column(
+        children: [
+          if (showHeader)
           Container(
             height: 48,
             padding: AppSpacing.h16,
@@ -711,6 +723,7 @@ class ChatTextStage extends StatelessWidget {
                   onPressed: guild == null ? null : onShowMentionPicker,
                 ),
 
+                if (!compact)
                 PopupMenuButton<String>(
                   tooltip: 'Translate into',
                   icon: const Icon(Icons.language,
@@ -746,6 +759,36 @@ class ChatTextStage extends StatelessWidget {
               ],
             ),
           ),
+        ],
+          ),
+          if (showJumpToLatest)
+            Positioned(
+              right: 16,
+              bottom: 76,
+              child: Material(
+                color: AppColors.discordBlurple,
+                elevation: 4,
+                borderRadius: BorderRadius.circular(999),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: onJumpToLatest,
+                  child: Padding(
+                    padding: AppSpacing.h12v8,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.arrow_downward, size: 16, color: Colors.white),
+                        const SizedBox(width: 6),
+                        Text(
+                          jumpUnreadCount > 0 ? '$jumpUnreadCount new' : 'Latest',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

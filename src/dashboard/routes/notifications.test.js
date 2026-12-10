@@ -44,6 +44,8 @@ function parsedChunks(res) {
 describe('Notification API & Settings', () => {
   let routes;
   let mem;
+  let fakeBot;
+  let fakeGuild;
 
   beforeEach(() => {
     routes = { get: {}, post: {}, put: {}, delete: {} };
@@ -109,6 +111,14 @@ describe('Notification API & Settings', () => {
         modules TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS user_discord_tokens (
+        user_id TEXT PRIMARY KEY,
+        access_token_enc TEXT NOT NULL,
+        refresh_token_enc TEXT DEFAULT '',
+        expires_at INTEGER DEFAULT 0,
+        scopes TEXT DEFAULT '',
+        updated_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS profiles (
         user_id TEXT PRIMARY KEY,
         username TEXT NOT NULL,
@@ -145,6 +155,36 @@ describe('Notification API & Settings', () => {
       delete: (p, ...h) => { routes.delete[p] = h; }
     };
 
+    fakeGuild = {
+      id: 'g_moon',
+      name: 'Moon Sect Guild',
+      memberCount: 42,
+      ownerId: 'owner-1',
+      iconURL: () => 'https://icon.png',
+      members: {
+        me: { id: 'bot-1' },
+        cache: new Map(),
+        add: vi.fn(async () => ({ id: 'u123' })),
+      },
+      channels: {
+        cache: new Map([['chan-1', {
+          id: 'chan-1',
+          isTextBased: true,
+          isVoiceBased: () => false,
+          permissionsFor: () => ({ has: () => true }),
+          createInvite: async () => ({ url: 'https://discord.gg/test-invite' }),
+        }]]),
+      },
+    };
+    const fakeOwnerUser = { id: 'owner-1', send: vi.fn(async () => ({})) };
+    fakeBot = {
+      guilds: { cache: new Map([['g_moon', fakeGuild]]) },
+      users: {
+        cache: new Map([['owner-1', fakeOwnerUser]]),
+        fetch: async (id) => fakeOwnerUser.id === id ? fakeOwnerUser : null,
+      },
+    };
+
     const ctx = {
       requireAuth: auth.requireAuth,
       optionalAuth: auth.optionalAuth,
@@ -152,7 +192,8 @@ describe('Notification API & Settings', () => {
       memoryGet: async (sql, args = []) => mem.prepare(sql).get(...args) ?? null,
       memoryAll: async (sql, args = []) => mem.prepare(sql).all(...args),
       memoryRun: async (sql, args = []) => mem.prepare(sql).run(...args),
-      markTableDirty: vi.fn()
+      markTableDirty: vi.fn(),
+      getClientInstance: () => fakeBot
     };
 
     registerNotificationRoutes(app, ctx);
@@ -579,7 +620,9 @@ describe('Notification API & Settings', () => {
       expect(disc.body.success).toBe(true);
       expect(disc.body.servers).toHaveLength(1);
       expect(disc.body.servers[0].id).toBe('g_moon');
-      expect(disc.body.servers[0].joiningPolicy).toBe('request_to_join');
+      expect(disc.body.servers[0].joiningPolicy.policy).toBe('request_to_join');
+      expect(disc.body.servers[0].userStatus).toBe('none');
+      expect(disc.body.servers[0].requestId).toBeNull();
       expect(disc.body.servers[0].hasJoined).toBe(false);
     });
 
@@ -631,6 +674,88 @@ describe('Notification API & Settings', () => {
       });
       expect(res.statusCode).toBe(403);
       expect(res.body.error).toContain('not accepting new members');
+    });
+
+    it('never lists unapproved guilds the bot merely sits in', async () => {
+      fakeBot.guilds.cache.set('g_secret', { id: 'g_secret', name: 'Secret Guild', memberCount: 7 });
+      const disc = await invoke('get', '/api/servers/discover');
+      const ids = disc.body.servers.map(s => s.id);
+      expect(ids).toContain('g_moon');
+      expect(ids).not.toContain('g_secret');
+    });
+
+    it('notifies the Discord server owner (in-app + DM) on a pending request', async () => {
+      const res = await invoke('post', '/api/servers/g_moon/join-request', {
+        body: { reason: 'please let me in' }
+      });
+      expect(res.body.status).toBe('pending');
+
+      const ownerRow = mem.prepare(
+        "SELECT title FROM user_notifications WHERE user_id = 'owner-1' AND category = 'membership_requests'"
+      ).get();
+      expect(ownerRow?.title).toContain('Moon Sect Guild');
+
+      const ownerUser = fakeBot.users.cache.get('owner-1');
+      expect(ownerUser.send).toHaveBeenCalledTimes(1);
+      expect(ownerUser.send.mock.calls[0][0]).toContain('join request');
+    });
+
+    it('bot-adds the user on auto-accept when a guilds.join token is stored', async () => {
+      mem.prepare(`
+        INSERT INTO user_discord_tokens (user_id, access_token_enc, refresh_token_enc, expires_at, scopes, updated_at)
+        VALUES ('u123', 'test-access-token', '', ?, 'identify guilds guilds.join', 1000)
+      `).run(Date.now() + 3600000);
+
+      await invoke('post', '/api/guild/g_moon/joining-policy', {
+        body: { policy: 'allow_automatically' }
+      });
+
+      const res = await invoke('post', '/api/servers/g_moon/join-request', {
+        body: { reason: 'Instant join' }
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.body.status).toBe('approved');
+      expect(res.body.added).toBe(true);
+      expect(res.body.inviteUrl).toBeNull();
+      expect(fakeGuild.members.add).toHaveBeenCalledWith('u123', { accessToken: 'test-access-token' });
+    });
+
+    it('bot-adds the user when an administrator approves the request', async () => {
+      mem.prepare(`
+        INSERT INTO user_discord_tokens (user_id, access_token_enc, refresh_token_enc, expires_at, scopes, updated_at)
+        VALUES ('u123', 'test-access-token', '', ?, 'identify guilds guilds.join', 1000)
+      `).run(Date.now() + 3600000);
+
+      const res = await invoke('post', '/api/servers/g_moon/join-request', {
+        body: { reason: 'Take me in' }
+      });
+      const appRes = await invoke('post', '/api/guild/g_moon/join-requests/' + res.body.requestId + '/approve', {
+        body: {}
+      });
+      expect(appRes.statusCode).toBe(200);
+      expect(appRes.body.added).toBe(true);
+      expect(fakeGuild.members.add).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to an invite when no bot-add token is stored', async () => {
+      const res = await invoke('post', '/api/servers/g_moon/join-request', {
+        body: { reason: 'Take me in' }
+      });
+      const appRes = await invoke('post', '/api/guild/g_moon/join-requests/' + res.body.requestId + '/approve', {
+        body: {}
+      });
+      expect(appRes.body.added).toBe(false);
+      expect(appRes.body.inviteUrl).toBe('https://discord.gg/test-invite');
+      expect(fakeGuild.members.add).not.toHaveBeenCalled();
+    });
+
+    it('rejects join requests from users who are already members', async () => {
+      fakeGuild.members.cache.set('u123', { id: 'u123' });
+      const res = await invoke('post', '/api/servers/g_moon/join-request', {
+        body: { reason: 'again?' }
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.body.status).toBe('member');
     });
   });
 

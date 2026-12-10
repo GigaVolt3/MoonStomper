@@ -38,6 +38,7 @@ import { isUserActive } from '../services/discordPresence.js';
 import { createTracingMiddleware, tracingRecord } from '../utils/tracer.js';
 import { APP_LINK_CODES_SCHEMA_SQL, APP_LINK_CODE_COLUMN_MIGRATIONS, MEDIA_CHUNKS_SCHEMA_SQL, WIKI_MEDIA_COLUMNS, CUSTOM_STICKER_COLUMNS } from '../database/schema/features.js';
 import { createCompression } from '../utils/compression.js';
+import { encryptApiKey, isEncryptionConfigured } from '../utils/crypto.js';
 
 
 
@@ -1094,7 +1095,7 @@ export function startDashboardServer(clientInstanceParam) {
       ? `${state}.${Buffer.from(safeNext, 'utf8').toString('base64url')}`
       : state;
     const redirectURI = `${hostURI}/auth/callback`;
-    return `https://discord.com/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=identify%20guilds&state=${stateFull}`;
+    return `https://discord.com/oauth2/authorize?client_id=${process.env.DISCORD_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=identify%20guilds%20guilds.join&state=${stateFull}`;
   };
 
 
@@ -1243,6 +1244,34 @@ a:hover{background:#2ea043}
         const { ensureAccountForSession } = await import('../services/appAccounts.js');
         await ensureAccountForSession(payload);
       } catch {}
+
+      // Store Discord OAuth token (guilds.join) encrypted so the bot can add
+      // this user to a guild directly when a discovery join is approved.
+      // Non-fatal: without it, approvals fall back to a single-use invite.
+      try {
+        if (isEncryptionConfigured() && tokenData.access_token) {
+          const tokenNow = Date.now();
+          memoryDb.prepare(`
+            INSERT INTO user_discord_tokens (user_id, access_token_enc, refresh_token_enc, expires_at, scopes, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              access_token_enc = excluded.access_token_enc,
+              refresh_token_enc = excluded.refresh_token_enc,
+              expires_at = excluded.expires_at,
+              scopes = excluded.scopes,
+              updated_at = excluded.updated_at
+          `).run(
+            userData.id,
+            encryptApiKey(tokenData.access_token),
+            tokenData.refresh_token ? encryptApiKey(tokenData.refresh_token) : '',
+            tokenNow + ((Number(tokenData.expires_in) || 0) * 1000),
+            tokenData.scope || 'identify guilds guilds.join',
+            tokenNow
+          );
+        }
+      } catch (tokenStoreErr) {
+        console.warn('[OAuth] Failed to store Discord token for guild join:', tokenStoreErr.message);
+      }
 
       const token = signAuthToken(payload, { expiresIn: '7d', secret: JWT_SECRET });
 

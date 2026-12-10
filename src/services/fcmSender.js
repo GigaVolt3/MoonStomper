@@ -90,13 +90,28 @@ export function buildPushBody({ token, title, message, data = {} }) {
 
 
 
-  const android = { priority: 'HIGH' };
-
-
-  if (stringData.channelId) android.collapse_key = 'chan_' + stringData.channelId;
+  // Notification + data payload: the OS displays the tray notification when
+  // the app is backgrounded/killed (reliable on OEM builds), while the data
+  // payload still reaches Dart handlers (foreground onMessage, tap routing,
+  // and the background handler for data-only legacy messages). No
+  // collapse_key: collapsing per channel silently drops all but the latest
+  // message while the device is offline.
+  const android = {
+    priority: 'HIGH',
+    notification: {
+      channel_id: 'messages',
+      notification_priority: 'PRIORITY_HIGH',
+      visibility: 'PUBLIC',
+      sound: 'default'
+    }
+  };
   return {
     message: {
       token,
+      notification: {
+        title: stringData.title || 'MoonStomper',
+        body: stringData.body || ''
+      },
       data: stringData,
       android
     }

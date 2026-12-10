@@ -56,9 +56,26 @@ class NotificationModel {
       data = json['data'] as Map<String, dynamic>;
     }
 
-    final String? gId = json['guild_id']?.toString() ?? data['guildId']?.toString() ?? data['guild_id']?.toString();
-    final String? cId = json['channel_id']?.toString() ?? data['channelId']?.toString() ?? data['channel_id']?.toString();
-    final String? mId = json['message_id']?.toString() ?? data['messageId']?.toString() ?? data['message_id']?.toString();
+    final Map<String, dynamic> guildObj = json['guild'] is Map<String, dynamic>
+        ? json['guild'] as Map<String, dynamic>
+        : <String, dynamic>{};
+    final Map<String, dynamic> channelObj = json['channel'] is Map<String, dynamic>
+        ? json['channel'] as Map<String, dynamic>
+        : <String, dynamic>{};
+    final String? gId = json['guildId']?.toString() ??
+        json['guild_id']?.toString() ??
+        guildObj['id']?.toString() ??
+        data['guildId']?.toString() ??
+        data['guild_id']?.toString();
+    final String? cId = json['channelId']?.toString() ??
+        json['channel_id']?.toString() ??
+        channelObj['id']?.toString() ??
+        data['channelId']?.toString() ??
+        data['channel_id']?.toString();
+    final String? mId = json['messageId']?.toString() ??
+        json['message_id']?.toString() ??
+        data['messageId']?.toString() ??
+        data['message_id']?.toString();
     final String? slug = data['slug']?.toString() ?? data['pageSlug']?.toString();
     final String? eId = data['eventId']?.toString() ?? data['event_id']?.toString();
 

@@ -8,6 +8,12 @@ const Map<String, bool> defaultNotificationCategories = <String, bool>{
   'join_request_decisions': true,
   'mention': true,
   'dm': true,
+  'message': true,
+  'reply': true,
+  'reaction': true,
+  'vc_call': true,
+  'vc_activity': true,
+  'friend_request': true,
   'system': true,
   'app_updates': true,
 };
@@ -51,6 +57,31 @@ const Map<String, Map<String, String>> notificationCategoryMeta =
     'title': 'Direct Messages & Whispers',
     'desc': 'Private 1-on-1 communications and direct whispers.',
   },
+  'message': {
+    'title': 'Channel Messages',
+    'desc':
+        'A notification for every message in channels you have not muted (per-channel levels still apply).',
+  },
+  'reply': {
+    'title': 'Replies to You',
+    'desc': 'When someone replies directly to one of your messages.',
+  },
+  'reaction': {
+    'title': 'Reactions',
+    'desc': 'Reactions added to your messages.',
+  },
+  'vc_call': {
+    'title': 'Voice Call Invites',
+    'desc': 'Incoming voice channel call invites.',
+  },
+  'vc_activity': {
+    'title': 'Voice Activity',
+    'desc': 'Members joining or leaving voice channels.',
+  },
+  'friend_request': {
+    'title': 'Friend Requests',
+    'desc': 'New friend requests and accepted requests.',
+  },
   'system': {
     'title': 'System & Security Alerts',
     'desc':
@@ -71,6 +102,13 @@ class NotificationSettingsValues {
     required this.dnd,
     required this.quietHoursEnabled,
     required this.categories,
+    this.desktopNativeEnabled = true,
+    this.badgeEnabled = true,
+    this.previewEnabled = true,
+    this.soundVolume = 0.8,
+    this.durationSeconds = 5,
+    this.quietHoursStart = '22:00',
+    this.quietHoursEnd = '08:00',
   });
 
   final bool masterEnabled;
@@ -80,7 +118,17 @@ class NotificationSettingsValues {
   final bool dnd;
   final bool quietHoursEnabled;
   final Map<String, bool> categories;
+  final bool desktopNativeEnabled;
+  final bool badgeEnabled;
+  final bool previewEnabled;
+  final double soundVolume;
+  final int durationSeconds;
+  final String quietHoursStart;
+  final String quietHoursEnd;
 }
+
+bool _isTimeString(String value) =>
+    RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(value);
 
 NotificationSettingsValues parseNotificationSettings(
     Map<String, dynamic> res) {
@@ -93,15 +141,32 @@ NotificationSettingsValues parseNotificationSettings(
 
   bool dnd = false;
   bool quietHours = false;
+  String quietStart = '22:00';
+  String quietEnd = '08:00';
   final dynamic sr = s['smartRules'];
   if (sr is Map) {
     dnd = sr['dnd'] == true;
     if (sr['quietHours'] is Map) {
       quietHours = sr['quietHours']['enabled'] == true;
+      final String st = sr['quietHours']['start']?.toString() ?? '';
+      final String en = sr['quietHours']['end']?.toString() ?? '';
+      if (_isTimeString(st)) quietStart = st;
+      if (_isTimeString(en)) quietEnd = en;
     }
   } else {
     dnd = s['dnd_enabled'] == true;
   }
+
+  final bool desktopNative =
+      s['desktopNativeEnabled'] ?? s['desktop_native_enabled'] ?? true;
+  final bool badge = s['badgeEnabled'] ?? s['badge_enabled'] ?? true;
+  final bool preview = s['previewEnabled'] ?? s['preview_enabled'] ?? true;
+  final double volumeRaw =
+      s['soundVolume'] is num ? (s['soundVolume'] as num).toDouble() : 0.8;
+  final double volume = volumeRaw.clamp(0.0, 1.0);
+  final int durationRaw =
+      s['durationSeconds'] is num ? (s['durationSeconds'] as num).toInt() : 5;
+  final int duration = durationRaw.clamp(1, 60);
 
   final Map<String, bool> categories =
       Map<String, bool>.from(defaultNotificationCategories);
@@ -124,6 +189,13 @@ NotificationSettingsValues parseNotificationSettings(
     dnd: dnd,
     quietHoursEnabled: quietHours,
     categories: categories,
+    desktopNativeEnabled: desktopNative,
+    badgeEnabled: badge,
+    previewEnabled: preview,
+    soundVolume: volume,
+    durationSeconds: duration,
+    quietHoursStart: quietStart,
+    quietHoursEnd: quietEnd,
   );
 }
 
@@ -135,15 +207,31 @@ Map<String, dynamic> buildNotificationSettingsPayload({
   required bool dnd,
   required bool quietHoursEnabled,
   required Map<String, bool> categorySettings,
+  bool desktopNativeEnabled = true,
+  bool badgeEnabled = true,
+  bool previewEnabled = true,
+  double soundVolume = 0.8,
+  int durationSeconds = 5,
+  String quietHoursStart = '22:00',
+  String quietHoursEnd = '08:00',
 }) {
   return <String, dynamic>{
     'masterEnabled': masterEnabled,
     'inAppEnabled': inAppEnabled,
     'mobilePushEnabled': pushEnabled,
+    'desktopNativeEnabled': desktopNativeEnabled,
+    'badgeEnabled': badgeEnabled,
+    'previewEnabled': previewEnabled,
+    'soundVolume': soundVolume.clamp(0.0, 1.0),
+    'durationSeconds': durationSeconds.clamp(1, 60),
     'soundEnabled': soundEnabled,
     'smartRules': <String, dynamic>{
       'dnd': dnd,
-      'quietHours': <String, dynamic>{'enabled': quietHoursEnabled},
+      'quietHours': <String, dynamic>{
+        'enabled': quietHoursEnabled,
+        'start': _isTimeString(quietHoursStart) ? quietHoursStart : '22:00',
+        'end': _isTimeString(quietHoursEnd) ? quietHoursEnd : '08:00',
+      },
     },
     'categories': <String, dynamic>{
       for (final entry in categorySettings.entries)

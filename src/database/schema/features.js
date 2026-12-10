@@ -104,7 +104,17 @@ export const NOTIFICATION_SCHEMA_STATEMENTS = [
     updated_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_join_requests_guild ON server_join_requests (guild_id, status)`,
-  `CREATE INDEX IF NOT EXISTS idx_join_requests_user ON server_join_requests (user_id, status)`
+  `CREATE INDEX IF NOT EXISTS idx_join_requests_user ON server_join_requests (user_id, status)`,
+  // Discord OAuth tokens (guilds.join) so the bot can add an approved member
+  // directly. Encrypted at rest; intentionally NOT in githubDbSync lists.
+  `CREATE TABLE IF NOT EXISTS user_discord_tokens (
+    user_id TEXT PRIMARY KEY,
+    access_token_enc TEXT NOT NULL,
+    refresh_token_enc TEXT DEFAULT '',
+    expires_at INTEGER DEFAULT 0,
+    scopes TEXT DEFAULT '',
+    updated_at INTEGER NOT NULL
+  )`
 ];
 
 export const NOTIFICATION_COLUMN_MIGRATIONS = [

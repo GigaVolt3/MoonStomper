@@ -12,6 +12,7 @@ import '../chat/chat_voice_widgets.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/utils/responsive.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/skeleton_loader.dart';
@@ -52,6 +53,12 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _showChatSearch = false;
   bool _showEmojiPicker = false;
   bool _showScrollToBottom = false;
+  int _pendingBelow = 0;
+  bool _loadingOlder = false;
+  String? _seenConvId;
+  String _seenFirstId = '';
+  String _seenLastId = '';
+  int _seenCount = 0;
   bool _isVoiceBusy = false;
   String? _voiceBusyConvId;
   List<DirectMessageItem> _searchResults = <DirectMessageItem>[];
@@ -62,6 +69,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   void initState() {
     super.initState();
     _msgScrollController.addListener(_onScroll);
+    _ctrl.addListener(_onCtrlChanged);
     VoiceCallService.instance.revision.addListener(_onVoiceChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _ctrl.initialize();
@@ -77,6 +85,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     _searchTimer?.cancel();
     VoiceCallService.instance.revision.removeListener(_onVoiceChanged);
     _ctrl.disconnectWebSocket(resetStatus: false);
+    _ctrl.removeListener(_onCtrlChanged);
     _msgScrollController.removeListener(_onScroll);
     _msgScrollController.dispose();
     _composerController.dispose();
@@ -89,8 +98,77 @@ class _MessagesScreenState extends State<MessagesScreen> {
     if (!_msgScrollController.hasClients) return;
     final ScrollPosition pos = _msgScrollController.position;
     final bool farFromBottom = pos.maxScrollExtent - pos.pixels > 160;
-    if (farFromBottom != _showScrollToBottom) {
-      setState(() => _showScrollToBottom = farFromBottom);
+    if (farFromBottom != _showScrollToBottom ||
+        (!farFromBottom && _pendingBelow != 0)) {
+      setState(() {
+        _showScrollToBottom = farFromBottom;
+        if (!farFromBottom) _pendingBelow = 0;
+      });
+    }
+    if (pos.pixels <= 120) {
+      unawaited(_maybeLoadOlder(pos));
+    }
+  }
+
+  // Discord parity for incoming messages: follow to bottom only when the
+  // reader is already at the latest messages; otherwise count them on the
+  // jump pill instead of yanking the scroll position. Prepends (load-older)
+  // and edits are ignored — detected via first/last message id tracking.
+  void _onCtrlChanged() {
+    if (!mounted) return;
+    final String? convId = _ctrl.activeId;
+    final List<DirectMessageItem> msgs = _ctrl.messages;
+    if (convId != _seenConvId) {
+      _seenConvId = convId;
+      _seenCount = msgs.length;
+      _seenFirstId = msgs.isEmpty ? '' : msgs.first.id;
+      _seenLastId = msgs.isEmpty ? '' : msgs.last.id;
+      if (_pendingBelow != 0) setState(() => _pendingBelow = 0);
+      return;
+    }
+    if (msgs.isEmpty) {
+      _seenCount = 0;
+      _seenFirstId = '';
+      _seenLastId = '';
+      return;
+    }
+    final String firstId = msgs.first.id;
+    final String lastId = msgs.last.id;
+    final bool appended = _seenLastId.isNotEmpty &&
+        lastId != _seenLastId &&
+        firstId == _seenFirstId;
+    final int delta = msgs.length - _seenCount;
+    _seenCount = msgs.length;
+    _seenFirstId = firstId;
+    _seenLastId = lastId;
+    if (!appended || delta <= 0) return;
+    if (!_showScrollToBottom) {
+      _scrollToBottom();
+    } else {
+      setState(() => _pendingBelow += delta);
+    }
+  }
+
+  Future<void> _maybeLoadOlder(ScrollPosition pos) async {
+    if (_loadingOlder || !_ctrl.hasMore) return;
+    final String? cid = _ctrl.activeId;
+    if (cid == null || _ctrl.messages.isEmpty) return;
+    _loadingOlder = true;
+    final double prevPixels = pos.pixels;
+    final double prevMax = pos.maxScrollExtent;
+    final String before = _ctrl.messages.first.id;
+    try {
+      await _ctrl.loadMessages(cid, before: before);
+    } catch (_) {
+    } finally {
+      _loadingOlder = false;
+    }
+    if (!mounted || !_msgScrollController.hasClients) return;
+    final double delta =
+        _msgScrollController.position.maxScrollExtent - prevMax;
+    if (delta > 0) {
+      _msgScrollController.jumpTo((prevPixels + delta)
+          .clamp(0, _msgScrollController.position.maxScrollExtent));
     }
   }
 
@@ -139,6 +217,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
     _composerController.clear();
     final bool ok = await _ctrl.sendOrEditMessage(text);
     if (ok) {
+      if (_pendingBelow != 0) setState(() => _pendingBelow = 0);
       _scrollToBottom();
     } else if (mounted && _ctrl.error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -211,8 +290,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
         return LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) {
             final double width = constraints.maxWidth;
-            final bool wideDesktop = width >= 1040;
-            final bool showSplit = width >= 720;
+            // Same breakpoints as every other page (Responsive), so DMs do
+            // not flip layout at a width nothing else recognises.
+            final bool wideDesktop = width >= Responsive.expandedBreakpoint;
+            final bool showSplit = width >= Responsive.compactBreakpoint;
 
             if (!showSplit) {
               return Scaffold(
@@ -797,11 +878,40 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 Positioned(
                   right: 16,
                   bottom: 16,
-                  child: FloatingActionButton.small(
-                    onPressed: _scrollToBottom,
-                    backgroundColor: AppColors.violet,
-                    foregroundColor: Colors.white,
-                    child: const Icon(Icons.arrow_downward, size: 18),
+                  child: Material(
+                    color: AppColors.violet,
+                    elevation: 4,
+                    borderRadius: BorderRadius.circular(999),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        if (_pendingBelow != 0) {
+                          setState(() => _pendingBelow = 0);
+                        }
+                        _scrollToBottom();
+                      },
+                      child: Padding(
+                        padding: AppSpacing.h12v8,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.arrow_downward,
+                                size: 16, color: Colors.white),
+                            const SizedBox(width: 6),
+                            Text(
+                              _pendingBelow > 0
+                                  ? '$_pendingBelow new'
+                                  : 'Latest',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -1831,6 +1941,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
           color: AppColors.jadeGlow,
           border: Border(bottom: BorderSide(color: border)),
         );
+    // Connected to a different private conversation: say so instead of
+    // showing this conversation's call controls against the wrong chat.
     if (voice.guildId != 'dm:${conv.id}') {
       return Container(
         width: double.infinity,

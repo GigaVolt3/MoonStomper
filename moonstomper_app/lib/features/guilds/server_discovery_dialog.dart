@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -84,8 +85,10 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
   Future<void> _handleJoinRequest(Map<String, dynamic> server) async {
     final String guildId = server['id']?.toString() ?? '';
     final String serverName = server['name']?.toString() ?? 'Server';
-    final Map<String, dynamic> policy = (server['joiningPolicy'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-    final String policyType = policy['policy']?.toString() ?? 'request_to_join';
+    final dynamic policyRaw = server['joiningPolicy'];
+    final String policyType = policyRaw is Map
+        ? (policyRaw['policy']?.toString() ?? 'request_to_join')
+        : (policyRaw?.toString() ?? 'request_to_join');
 
     String reason = '';
 
@@ -148,9 +151,12 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
           final String status = res['status']?.toString() ?? 'pending';
           if (status == 'approved') {
             final String? invite = res['inviteUrl']?.toString();
+            final bool added = res['added'] == true;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
-                content: Text(invite != null ? 'Joined successfully! Discord invite: $invite' : 'Joined successfully!'),
+                content: Text(added
+                    ? 'Added to $serverName! You are now a member.'
+                    : (invite != null ? 'Approved! Discord invite: $invite' : 'Approved! Check your notifications.')),
               ),
             );
             await GuildController.instance.fetchGuilds();
@@ -284,12 +290,23 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                               final String name = s['name']?.toString() ?? 'Server';
                               final String? icon = s['icon']?.toString();
                               final int memberCount = s['memberCount'] is int ? s['memberCount'] as int : 0;
-                              final String userStatus = s['userStatus']?.toString() ?? 'none';
-                              final String? requestId = s['requestId']?.toString();
+                              final Map<String, dynamic>? myRequest =
+                                  (s['myRequest'] as Map<String, dynamic>?) ??
+                                      (s['myRequest'] is Map
+                                          ? (s['myRequest'] as Map).cast<String, dynamic>()
+                                          : null);
+                              final String userStatus = s['userStatus']?.toString() ??
+                                  (s['hasJoined'] == true
+                                      ? 'member'
+                                      : (myRequest?['status']?.toString() ?? 'none'));
+                              final String? requestId = s['requestId']?.toString() ??
+                                  myRequest?['id']?.toString();
+                              final String? inviteUrl = myRequest?['inviteUrl']?.toString();
 
-                              final Map<String, dynamic> policy =
-                                  (s['joiningPolicy'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-                              final String policyType = policy['policy']?.toString() ?? 'request_to_join';
+                              final dynamic policyRaw = s['joiningPolicy'];
+                              final String policyType = policyRaw is Map
+                                  ? (policyRaw['policy']?.toString() ?? 'request_to_join')
+                                  : (policyRaw?.toString() ?? 'request_to_join');
 
                               final bool isProcessing = _processingGuildId == guildId ||
                                   (_processingGuildId != null && _processingGuildId == requestId);
@@ -345,6 +362,8 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                               const AppBadge(label: 'MEMBER', variant: AppBadgeVariant.jade)
                                             else if (userStatus == 'pending')
                                               const AppBadge(label: 'REQUEST PENDING', variant: AppBadgeVariant.gold)
+                                            else if (userStatus == 'approved')
+                                              const AppBadge(label: 'APPROVED', variant: AppBadgeVariant.jade)
                                             else if (policyType == 'allow_automatically')
                                               const AppBadge(label: 'OPEN JOIN', variant: AppBadgeVariant.azure)
                                             else if (policyType == 'disable_joining')
@@ -384,6 +403,14 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
                                         variant: AppButtonVariant.outline,
                                         isLoading: isProcessing,
                                         onPressed: requestId != null ? () => _handleCancelRequest(requestId) : null,
+                                      );
+                                    } else if (userStatus == 'approved' && inviteUrl != null) {
+                                      actionButtonWidget = AppButton(
+                                        label: 'Open Invite',
+                                        icon: Icons.open_in_new,
+                                        variant: AppButtonVariant.primary,
+                                        onPressed: () =>
+                                            launchUrl(Uri.parse(inviteUrl)),
                                       );
                                     } else if (policyType == 'disable_joining') {
                                       actionButtonWidget = const AppButton(

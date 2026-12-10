@@ -806,6 +806,12 @@ export function createNotificationEngine({
           'DELETE FROM user_push_tokens WHERE device_id = ? AND user_id != ?',
           [devId, uid]
         );
+        // Drop this user's stale tokens for the same device (e.g. after an
+        // FCM token refresh) so dead tokens don't accumulate until prune.
+        await memoryRun(
+          'DELETE FROM user_push_tokens WHERE device_id = ? AND user_id = ? AND token != ?',
+          [devId, uid, String(token)]
+        );
       }
     } catch {}
 
@@ -935,9 +941,9 @@ export function createNotificationEngine({
       const data = {
         payload: JSON.stringify(row),
         notificationId: String(row.id || ''),
-        guildId: String(row.guildId || ''),
-        channelId: String(row.channelId || ''),
-        messageId: String(row.messageId || ''),
+        guildId: String(row.guildId || row.guild_id || ''),
+        channelId: String(row.channelId || row.channel_id || ''),
+        messageId: String(row.messageId || row.message_id || ''),
         deepLink: JSON.stringify(row.deepLink || null),
         subType: String(row.subType || row.category || ''),
         priority: String(row.priority || 'normal')

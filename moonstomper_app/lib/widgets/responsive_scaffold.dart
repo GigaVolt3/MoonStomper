@@ -648,9 +648,14 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             : 0;
 
     return Scaffold(
-      appBar: AppBar(
+      // Server (chat) mode owns its single Discord-style header inside
+      // ChatCompactChrome; a second AppBar here squeezed the message list.
+      // Portal access stays one tap away via the drawer that header opens.
+      appBar: isServerMode
+          ? null
+          : AppBar(
         title: Text(
-          isServerMode ? 'Discord Server' : _getRouteTitle(widget.currentRoute),
+          _getRouteTitle(widget.currentRoute),
           style: AppTypography.heading15Bold,
         ),
         actions: [

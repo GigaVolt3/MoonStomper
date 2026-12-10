@@ -1,14 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:local_notifier/local_notifier.dart';
 import 'package:go_router/go_router.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
-import '../../core/storage/local_storage.dart';
+import '../../core/notifications/notification_display_service.dart';
+import '../../core/notifications/notification_hub.dart';
+import '../../core/notifications/notification_settings_cache.dart';
+import '../../core/notifications/push_notification_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/notification_model.dart';
@@ -40,8 +41,22 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   bool _inAppEnabled = true;
   bool _pushEnabled = true;
   bool _soundEnabled = true;
+  bool _desktopNativeEnabled = true;
+  bool _badgeEnabled = true;
+  bool _previewEnabled = true;
+  double _soundVolume = 0.8;
+  int _durationSeconds = 5;
   bool _dnd = false;
   bool _quietHoursEnabled = false;
+  String _quietHoursStart = '22:00';
+  String _quietHoursEnd = '08:00';
+  String? _lastSavedLabel;
+
+  // This-device push diagnostics (Settings tab card).
+  String _pushPermissionLabel = 'unknown';
+  String? _pushTokenPreview;
+  bool? _thisDeviceRegistered;
+  bool _pushSupported = false;
   final Map<String, bool> _categorySettings =
       Map<String, bool>.from(defaultNotificationCategories);
 
@@ -63,9 +78,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   bool _isLoadingAdvanced = false;
 
 
-  http.Client? _notificationStreamClient;
-  StreamSubscription<String>? _notificationStreamSub;
-  Timer? _notificationReconnectTimer;
+  StreamSubscription<Map<String, dynamic>>? _hubSub;
+  Timer? _saveDebounceTimer;
+  void Function()? _hubUnreadListener;
 
   @override
   void initState() {
@@ -75,7 +90,21 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     _fetchSettings();
     _initServerPreferences();
     _fetchAdvanced();
-    _startNotificationStream();
+    _refreshDeviceStatus();
+    unawaited(NotificationHub.instance.start());
+    _hubSub = NotificationHub.instance.events.listen((Map<String, dynamic> row) {
+      if (mounted) {
+        _fetchNotifications();
+        _fetchUnread();
+      }
+    });
+    _hubUnreadListener = () {
+      if (mounted) {
+        setState(() => _unreadCount = NotificationHub.instance.unreadCount.value);
+      }
+    };
+    NotificationHub.instance.unreadCount.addListener(_hubUnreadListener!);
+    _unreadCount = NotificationHub.instance.unreadCount.value;
   }
 
   Future<void> _initServerPreferences() async {
@@ -92,9 +121,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
   @override
   void dispose() {
-    _notificationReconnectTimer?.cancel();
-    _notificationStreamSub?.cancel();
-    _notificationStreamClient?.close();
+    _saveDebounceTimer?.cancel();
+    _hubSub?.cancel();
+    if (_hubUnreadListener != null) {
+      NotificationHub.instance.unreadCount.removeListener(_hubUnreadListener!);
+    }
     _tabController.dispose();
     super.dispose();
   }
@@ -131,8 +162,15 @@ class _NotificationsScreenState extends State<NotificationsScreen>
           _inAppEnabled = v.inAppEnabled;
           _pushEnabled = v.pushEnabled;
           _soundEnabled = v.soundEnabled;
+          _desktopNativeEnabled = v.desktopNativeEnabled;
+          _badgeEnabled = v.badgeEnabled;
+          _previewEnabled = v.previewEnabled;
+          _soundVolume = v.soundVolume;
+          _durationSeconds = v.durationSeconds;
           _dnd = v.dnd;
           _quietHoursEnabled = v.quietHoursEnabled;
+          _quietHoursStart = v.quietHoursStart;
+          _quietHoursEnd = v.quietHoursEnd;
           for (final entry in v.categories.entries) {
             _categorySettings[entry.key] = entry.value;
           }
@@ -141,35 +179,153 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     } catch (_) {}
   }
 
-  Future<void> _saveSettings() async {
+  NotificationSettingsValues _currentSettingsValues() {
+    return NotificationSettingsValues(
+      masterEnabled: _masterEnabled,
+      inAppEnabled: _inAppEnabled,
+      pushEnabled: _pushEnabled,
+      soundEnabled: _soundEnabled,
+      dnd: _dnd,
+      quietHoursEnabled: _quietHoursEnabled,
+      categories: Map<String, bool>.from(_categorySettings),
+      desktopNativeEnabled: _desktopNativeEnabled,
+      badgeEnabled: _badgeEnabled,
+      previewEnabled: _previewEnabled,
+      soundVolume: _soundVolume,
+      durationSeconds: _durationSeconds,
+      quietHoursStart: _quietHoursStart,
+      quietHoursEnd: _quietHoursEnd,
+    );
+  }
+
+  /// Auto-save: toggles save themselves (debounced) so navigating away can
+  /// never silently drop changes — the old manual Save button was the main
+  /// "settings don't stick" complaint.
+  void _scheduleSettingsSave() {
+    _saveDebounceTimer?.cancel();
+    _saveDebounceTimer = Timer(const Duration(milliseconds: 600), () {
+      unawaited(_saveSettings(showFeedback: false));
+    });
+  }
+
+  Future<void> _saveSettings({bool showFeedback = true}) async {
     setState(() => _isSavingSettings = true);
     try {
+      final NotificationSettingsValues values = _currentSettingsValues();
       final Map<String, dynamic> body = buildNotificationSettingsPayload(
-        masterEnabled: _masterEnabled,
-        inAppEnabled: _inAppEnabled,
-        pushEnabled: _pushEnabled,
-        soundEnabled: _soundEnabled,
-        dnd: _dnd,
-        quietHoursEnabled: _quietHoursEnabled,
-        categorySettings: _categorySettings,
+        masterEnabled: values.masterEnabled,
+        inAppEnabled: values.inAppEnabled,
+        pushEnabled: values.pushEnabled,
+        soundEnabled: values.soundEnabled,
+        dnd: values.dnd,
+        quietHoursEnabled: values.quietHoursEnabled,
+        categorySettings: values.categories,
+        desktopNativeEnabled: values.desktopNativeEnabled,
+        badgeEnabled: values.badgeEnabled,
+        previewEnabled: values.previewEnabled,
+        soundVolume: values.soundVolume,
+        durationSeconds: values.durationSeconds,
+        quietHoursStart: values.quietHoursStart,
+        quietHoursEnd: values.quietHoursEnd,
       );
 
       await ApiClient.instance
           .post(ApiEndpoints.notificationsSettings, body: body);
+      await NotificationSettingsCache.instance.update(values);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Notification settings updated successfully.')),
-        );
+        final DateTime now = DateTime.now();
+        final String hh = now.hour.toString().padLeft(2, '0');
+        final String mm = now.minute.toString().padLeft(2, '0');
+        setState(() => _lastSavedLabel = 'Saved $hh:$mm');
+        if (showFeedback) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Notification settings updated successfully.')),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save settings: $e')),
-        );
+        setState(() => _lastSavedLabel = 'Save failed — will retry on next change');
+        if (showFeedback) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to save settings: $e')),
+          );
+        }
       }
     } finally {
       if (mounted) setState(() => _isSavingSettings = false);
+    }
+  }
+
+  Future<void> _onPushToggled(bool value) async {
+    setState(() => _pushEnabled = value);
+    if (value) {
+      final String? permission =
+          await PushNotificationService.instance.ensurePermission();
+      await PushNotificationService.instance.registerTokenWithBackend();
+      if (mounted) {
+        setState(() => _pushPermissionLabel = permission ?? _pushPermissionLabel);
+      }
+      await _refreshDeviceStatus();
+    }
+    _scheduleSettingsSave();
+  }
+
+  Future<void> _refreshDeviceStatus() async {
+    try {
+      final PushDeviceStatus status =
+          await PushNotificationService.instance.deviceStatus();
+      if (!mounted) return;
+      bool? thisDevice;
+      final String? preview = status.tokenPreview;
+      if (preview != null && _diag['tokens'] is List<dynamic>) {
+        thisDevice = (_diag['tokens'] as List<dynamic>).any((dynamic t) =>
+            t is Map<dynamic, dynamic> && t['tokenPreview']?.toString() == preview);
+      } else if (status.registeredOnServer) {
+        thisDevice = true;
+      }
+      setState(() {
+        _pushSupported = status.supported;
+        _pushPermissionLabel = status.permission;
+        _pushTokenPreview = preview;
+        _thisDeviceRegistered = thisDevice;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _requestPushPermission() async {
+    final String? permission =
+        await PushNotificationService.instance.ensurePermission();
+    await PushNotificationService.instance.registerTokenWithBackend();
+    if (mounted) {
+      setState(() => _pushPermissionLabel = permission ?? _pushPermissionLabel);
+    }
+    await _refreshDeviceStatus();
+    if (mounted) {
+      _notify(permission == 'denied'
+          ? 'Permission denied by the system. Enable notifications in system settings.'
+          : 'Push permission updated: ${permission ?? 'unknown'}');
+    }
+  }
+
+  Future<void> _openSystemSettings() async {
+    try {
+      await openAppSettings();
+    } catch (e) {
+      if (mounted) _notify('Could not open system settings: $e', isError: true);
+    }
+  }
+
+  Future<void> _reregisterDevice() async {
+    final bool ok = await PushNotificationService.instance.registerTokenWithBackend();
+    await _fetchDiagnostics();
+    await _refreshDeviceStatus();
+    if (mounted) {
+      _notify(ok
+          ? 'Device push token re-registered with the server.'
+          : 'Re-registration failed (not logged in, or push unsupported on this device).',
+          isError: !ok);
     }
   }
 
@@ -228,39 +384,39 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
-  Future<void> _sendTestNotification() async {
+  /// Server round-trip test: creates a real notification row, which the
+  /// server fans out over SSE (desktop/foreground) and FCM (mobile,
+  /// including with the app killed).
+  Future<void> _sendServerTest() async {
     try {
       await ApiClient.instance.post(
         '/api/notifications/test',
         body: <String, dynamic>{
-          'title': 'Test Push Notification',
-          'message': 'Real-time notification pipeline verified end to end.',
+          'title': 'MoonStomper test push',
+          'message': 'Server push pipeline check — this arrived through the live notification channel.',
           'category': 'system'
         },
       );
-      if (Platform.isWindows) {
-
-
-        await LocalNotifier.instance.setup(appName: 'MoonStomper');
-        await LocalNotification(
-          title: 'Test Push Notification',
-          body: 'Real-time notification pipeline verified end to end.',
-        ).show();
-      }
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text(
-                  'Dispatched test notification to active device listeners.')),
-        );
+        _notify(Platform.isWindows
+            ? 'Server test sent — an OS toast should appear while the app is running.'
+            : 'Server test sent via FCM — check the notification shade (works with the app closed).');
       }
       await _fetchNotifications();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Test notification failed: $e')),
-        );
-      }
+      if (mounted) _notify('Server test failed: $e', isError: true);
+    }
+  }
+
+  /// Pure local display test: verifies OS notification rendering on this
+  /// device without any server round-trip.
+  Future<void> _sendLocalTest() async {
+    final bool shown = await NotificationDisplayService.instance.showLocalTest();
+    if (mounted) {
+      _notify(shown
+          ? 'Local notification displayed on this device.'
+          : 'Local notification was not displayed (blocked or unsupported here).',
+          isError: !shown);
     }
   }
 
@@ -282,73 +438,6 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       );
       await _fetchNotifications();
     } catch (_) {}
-  }
-
-  void _startNotificationStream() {
-    _notificationStreamSub?.cancel();
-    _notificationStreamClient?.close();
-    final String? token =
-        LocalStorage.instance.getSecureToken('auth_token');
-    if (token == null || token.isEmpty) return;
-
-    final Uri uri = Uri.parse(
-      '${ApiClient.instance.baseUrl}${ApiEndpoints.notificationsStream}',
-    );
-    final http.Client client = http.Client();
-    _notificationStreamClient = client;
-    final http.Request request = http.Request('GET', uri)
-      ..headers.addAll(<String, String>{
-        'Accept': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Authorization': 'Bearer $token',
-        'Cookie': 'jwt_token=$token',
-      });
-
-    client.send(request).then((http.StreamedResponse response) {
-      if (response.statusCode != 200) {
-        client.close();
-        _scheduleNotificationReconnect();
-        return;
-      }
-      _notificationStreamSub = response.stream
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
-          .listen(
-        (String line) {
-          if (!line.startsWith('data: ') || !mounted) return;
-          final String payload = line.substring(6).trim();
-          if (payload.isEmpty || payload == ': ping') return;
-          try {
-            final dynamic decoded = jsonDecode(payload);
-            if (decoded is! Map<String, dynamic>) return;
-            final String type = decoded['type']?.toString() ?? '';
-            if (type == 'state') {
-              final dynamic unread = decoded['unread'];
-              if (unread is num) {
-                setState(() => _unreadCount = unread.toInt());
-              }
-            } else if (type == 'notif') {
-              _fetchNotifications();
-              _fetchUnread();
-            }
-          } catch (_) {}
-        },
-        onError: (_) => _scheduleNotificationReconnect(),
-        onDone: () => _scheduleNotificationReconnect(),
-        cancelOnError: true,
-      );
-    }).catchError((dynamic _) {
-      client.close();
-      _scheduleNotificationReconnect();
-    });
-  }
-
-  void _scheduleNotificationReconnect() {
-    if (!mounted) return;
-    _notificationReconnectTimer?.cancel();
-    _notificationReconnectTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted) _startNotificationStream();
-    });
   }
 
   Future<void> _fetchAdvanced() async {
@@ -405,6 +494,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         useCache: false,
       );
       if (mounted) setState(() => _diag = NotificationParsers.diagnostics(res));
+      await _refreshDeviceStatus();
     } catch (_) {}
   }
 
@@ -621,8 +711,15 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 inAppEnabled: _inAppEnabled,
                 pushEnabled: _pushEnabled,
                 soundEnabled: _soundEnabled,
+                desktopNativeEnabled: _desktopNativeEnabled,
+                badgeEnabled: _badgeEnabled,
+                previewEnabled: _previewEnabled,
+                soundVolume: _soundVolume,
+                durationSeconds: _durationSeconds,
                 dnd: _dnd,
                 quietHoursEnabled: _quietHoursEnabled,
+                quietHoursStart: _quietHoursStart,
+                quietHoursEnd: _quietHoursEnd,
                 categorySettings: _categorySettings,
                 guilds: _guildCtrl.guilds,
                 selectedGuildId: _selectedGuildId,
@@ -633,16 +730,71 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 isLoadingServerPrefs: _isLoadingServerPrefs,
                 isSavingServerPrefs: _isSavingServerPrefs,
                 isSavingSettings: _isSavingSettings,
-                onMasterChanged: (v) =>
-                    setState(() => _masterEnabled = v),
-                onPushChanged: (v) => setState(() => _pushEnabled = v),
-                onInAppChanged: (v) => setState(() => _inAppEnabled = v),
-                onSoundChanged: (v) => setState(() => _soundEnabled = v),
-                onDndChanged: (v) => setState(() => _dnd = v),
-                onQuietHoursChanged: (v) =>
-                    setState(() => _quietHoursEnabled = v),
-                onCategoryChanged: (key, value) =>
-                    setState(() => _categorySettings[key] = value),
+                lastSavedLabel: _lastSavedLabel,
+                pushSupported: _pushSupported,
+                pushPermissionLabel: _pushPermissionLabel,
+                pushTokenPreview: _pushTokenPreview,
+                thisDeviceRegistered: _thisDeviceRegistered,
+                fcmServerConfigured: _diag['fcmConfigured'] == true,
+                registeredDeviceCount: _diag['tokenCount'] is int
+                    ? _diag['tokenCount'] as int
+                    : 0,
+                onMasterChanged: (v) {
+                  setState(() => _masterEnabled = v);
+                  _scheduleSettingsSave();
+                },
+                onPushChanged: (v) => unawaited(_onPushToggled(v)),
+                onInAppChanged: (v) {
+                  setState(() => _inAppEnabled = v);
+                  _scheduleSettingsSave();
+                },
+                onSoundChanged: (v) {
+                  setState(() => _soundEnabled = v);
+                  _scheduleSettingsSave();
+                },
+                onDesktopNativeChanged: (v) {
+                  setState(() => _desktopNativeEnabled = v);
+                  _scheduleSettingsSave();
+                },
+                onBadgeChanged: (v) {
+                  setState(() => _badgeEnabled = v);
+                  _scheduleSettingsSave();
+                },
+                onPreviewChanged: (v) {
+                  setState(() => _previewEnabled = v);
+                  _scheduleSettingsSave();
+                },
+                onSoundVolumeChanged: (v) {
+                  setState(() => _soundVolume = v);
+                  _scheduleSettingsSave();
+                },
+                onDurationChanged: (v) {
+                  setState(() => _durationSeconds = v.round());
+                  _scheduleSettingsSave();
+                },
+                onDndChanged: (v) {
+                  setState(() => _dnd = v);
+                  _scheduleSettingsSave();
+                },
+                onQuietHoursChanged: (v) {
+                  setState(() => _quietHoursEnabled = v);
+                  _scheduleSettingsSave();
+                },
+                onQuietHoursStartChanged: (v) {
+                  setState(() => _quietHoursStart = v);
+                  _scheduleSettingsSave();
+                },
+                onQuietHoursEndChanged: (v) {
+                  setState(() => _quietHoursEnd = v);
+                  _scheduleSettingsSave();
+                },
+                onCategoryChanged: (key, value) {
+                  setState(() => _categorySettings[key] = value);
+                  _scheduleSettingsSave();
+                },
+                onRequestPushPermission: () => unawaited(_requestPushPermission()),
+                onOpenSystemSettings: () => unawaited(_openSystemSettings()),
+                onReregisterDevice: () => unawaited(_reregisterDevice()),
                 onGuildSelected: (val) {
                   setState(() => _selectedGuildId = val);
                   _fetchServerPreferences(val);
@@ -655,8 +807,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 onServerMentionsChanged: (v) =>
                     setState(() => _serverMentions = v),
                 onSaveServerPreferences: _saveServerPreferences,
-                onSaveSettings: _saveSettings,
-                onSendTestNotification: _sendTestNotification,
+                onSaveSettings: () => unawaited(_saveSettings()),
+                onSendServerTest: _sendServerTest,
+                onSendLocalTest: _sendLocalTest,
               ),
               NotificationsAdvancedTab(
                 isLoadingAdvanced: _isLoadingAdvanced,

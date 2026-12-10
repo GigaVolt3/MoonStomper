@@ -146,8 +146,11 @@ Server → FCM v1 → device, zero dependencies (no `firebase-admin`):
 
 - `src/services/fcmSender.js` — RS256 service-account JWT (cached, −60s skew)
   → oauth2 token exchange → `POST …/v1/projects/{id}/messages:send` with
-  notification-type message (`notification` + `data.payload` JSON,
-  `channel_id: messages`, icon `ic_stat_moon`, HIGH priority).
+  notification+data message (`notification` + `data.payload` JSON,
+  `channel_id: messages`, HIGH priority, **no collapse_key** — collapsing
+  per channel dropped all but the latest message while offline).
+  The OS renders the tray notification when backgrounded/killed; Dart
+  handlers still get the data payload (foreground `onMessage`, tap routing).
   `UNREGISTERED` / invalid-registration-token responses → `{invalid:true}`.
 - Hook points in `notificationEngine.js`: `onStoredMessage` (insert success)
   and `announce()` → `pushDeliver(userId, row)` — skips
@@ -175,6 +178,57 @@ Credentials (never commit — `.env` + `.secrets/` gitignored):
 | Render dashboard | Same two env vars — `.env` is not tracked, add them manually. |
 | Android build | `google-services.json` (tracked — repo is private). |
 
+## Flutter app (moonstomper_app)
+
+Native client in `moonstomper_app/` — separate from the web/Capacitor paths
+above, same server APIs. Files in `lib/core/notifications/`:
+
+| Piece | Location |
+|---|---|
+| Firebase options (from `android/app/google-services.json`, project `moonstep-c8169`) | `firebase_options.dart` |
+| FCM token/permission/tap handling (official `firebase_messaging`) | `push_notification_service.dart` |
+| Background data-only handler (shows local notification) | `notification_background.dart` |
+| OS display: `flutter_local_notifications` (Android/iOS), `local_notifier` (Windows toasts) | `notification_display_service.dart` |
+| App-level SSE hub (always-on stream, unread count, dedupe vs FCM) | `notification_hub.dart` |
+| Local settings gate cache (offline/cold-start, mirrors `evaluateDelivery`) | `notification_settings_cache.dart` |
+| Payload parsing (nested `payload` JSON, snake_case rows, deep links) | `push_payload.dart` |
+
+Behavior:
+
+- **Android**: `POST_NOTIFICATIONS` is requested via FCM when not yet
+  decided (after login). Token registered immediately on launch, on
+  `onTokenRefresh`, and after login (`AuthController` hooks); server
+  `mobilePushEnabled` gates FCM sends, registration stays in place.
+  Foreground arrivals display via `flutter_local_notifications` on channel
+  `messages` (icon `@drawable/ic_stat_moon`); background/killed arrivals
+  are rendered by the OS. Taps route via `getInitialMessage` /
+  `onMessageOpenedApp` / local-notification tap to chat/events/wiki.
+  The old hand-written Java FCM service + MethodChannel bridge were
+  removed (lost warm-tap payloads, never requested permission, raced
+  token registration) — do not reintroduce a second `MESSAGING_EVENT`
+  service; the plugin owns it.
+- **Windows desktop**: no FCM (no token registered). The SSE hub is
+  connected for the whole session (started in `main()` + auth hooks,
+  stopped on logout/session-expire) and `notif` events become WinRT
+  toasts via `local_notifier` — this requires the app process running
+  (minimized/tray is fine; fully closed = no delivery until next launch,
+  then unread/history sync catches up). Clicking a toast focuses/routes.
+- **Settings UI** (Notification Center → Settings tab): auto-saves on
+  toggle (debounced, with saved-time label), all 16 server categories,
+  desktop-native/badge/preview toggles, sound volume, toast duration,
+  quiet-hours start/end pickers, a This Device card (platform, OS
+  permission, FCM token preview, server registration, FCM configured,
+  device count — buttons: request permission, open system settings,
+  re-register), plus Server Push Test (real round-trip) and Local
+  Notification Test (display-only) buttons.
+- **Dedupe**: FCM foreground and SSE can both deliver the same row; the
+  display service keeps a bounded presented-id set. Android
+  backgrounded/paused SSE display is suppressed (FCM owns the tray).
+- `firebase_messaging` 17 deprecates `getToken`/`onTokenRefresh` in
+  favor of `register()`/`onRegistered`, which emit **Installation IDs,
+  not registration tokens** — our server sends to registration tokens,
+  so the deprecated APIs stay (documented ignores in the service).
+
 ## Platform limitations (known, documented)
 
 | Platform | Works | Limitation |
@@ -183,7 +237,9 @@ Credentials (never commit — `.env` + `.secrets/` gitignored):
 | Web (tab hidden/unfocused) | OS notifications via Web Notifications API | **No background/killed-tab push.** Web Push needs VAPID + service-worker subscription; `src/dashboard/public/sw.js` handler exists but is dead code until VAPID keys are provisioned. |
 | Windows desktop (WebView2 wrapper) | tray balloon, click → deep link (window focuses app) | Balloon only fires while wrapper runs; single pending deepLink (last notification wins). Notification is not a Windows toast-center entry. |
 | Android (Capacitor) | local notifications (backgrounded), **FCM push (backgrounded + killed)**, tap → deep link, haptics, `POST_NOTIFICATIONS` | FCM push needs a real registered device token — test with the installed APK, not the web view. Foreground arrivals via `pushNotificationReceived` dedupe against SSE via `presentedIds`. |
-| iOS | not targeted | APNs credentials absent. |
+| Android (Flutter) | **FCM push (foreground display, backgrounded + killed tray)**, runtime permission prompt, tap → route, token auto-refresh | Same registered-token requirement; verify on a real device (`GET /api/notifications/tokens` + Settings → This Device card). |
+| Windows (Flutter) | WinRT toasts from the live SSE hub, click → route | Process must be running; no closed-app push (would need a background service/MSIX). |
+| iOS | not targeted | No `ios/` Flutter target exists and APNs credentials are absent — `pushDeliver` only sends to `android` platform tokens. |
 
 Other fixed constraints:
 
@@ -243,6 +299,7 @@ no such table` / `no such table: user_notifications` in web logs.
 ## QA
 
 - Backend: `npx vitest run src/services/notificationEngine.test.js src/dashboard/routes/notifications.test.js src/services/fcmSender.test.js`.
+- Flutter: `flutter analyze` + `flutter test test/push_notification_service_test.dart test/notification_parity_test.dart` in `moonstomper_app/`; `flutter build apk --debug` and `flutter build windows --debug` must stay green.
 - Regression: `npx vitest run src/dashboard/routes/beta.test.js src/database/githubDbSync.test.js src/database/memoryDb.schema.test.js src/database/memoryDb.recovery.test.js`.
 - Full: `npm test` + `npm run lint`.
 - Device: install APK → open chat → `GET /api/notifications/tokens` shows the

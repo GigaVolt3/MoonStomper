@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
@@ -167,8 +169,15 @@ class NotificationsSettingsTab extends StatelessWidget {
     required this.inAppEnabled,
     required this.pushEnabled,
     required this.soundEnabled,
+    required this.desktopNativeEnabled,
+    required this.badgeEnabled,
+    required this.previewEnabled,
+    required this.soundVolume,
+    required this.durationSeconds,
     required this.dnd,
     required this.quietHoursEnabled,
+    required this.quietHoursStart,
+    required this.quietHoursEnd,
     required this.categorySettings,
     required this.guilds,
     required this.selectedGuildId,
@@ -179,12 +188,26 @@ class NotificationsSettingsTab extends StatelessWidget {
     required this.isLoadingServerPrefs,
     required this.isSavingServerPrefs,
     required this.isSavingSettings,
+    required this.lastSavedLabel,
+    required this.pushSupported,
+    required this.pushPermissionLabel,
+    required this.pushTokenPreview,
+    required this.thisDeviceRegistered,
+    required this.fcmServerConfigured,
+    required this.registeredDeviceCount,
     required this.onMasterChanged,
     required this.onPushChanged,
     required this.onInAppChanged,
     required this.onSoundChanged,
+    required this.onDesktopNativeChanged,
+    required this.onBadgeChanged,
+    required this.onPreviewChanged,
+    required this.onSoundVolumeChanged,
+    required this.onDurationChanged,
     required this.onDndChanged,
     required this.onQuietHoursChanged,
+    required this.onQuietHoursStartChanged,
+    required this.onQuietHoursEndChanged,
     required this.onCategoryChanged,
     required this.onGuildSelected,
     required this.onServerMutedChanged,
@@ -193,16 +216,34 @@ class NotificationsSettingsTab extends StatelessWidget {
     required this.onServerMentionsChanged,
     required this.onSaveServerPreferences,
     required this.onSaveSettings,
-    required this.onSendTestNotification,
+    required this.onSendServerTest,
+    required this.onSendLocalTest,
+    required this.onRequestPushPermission,
+    required this.onOpenSystemSettings,
+    required this.onReregisterDevice,
   });
 
   final bool masterEnabled;
   final bool inAppEnabled;
   final bool pushEnabled;
   final bool soundEnabled;
+  final bool desktopNativeEnabled;
+  final bool badgeEnabled;
+  final bool previewEnabled;
+  final double soundVolume;
+  final int durationSeconds;
   final bool dnd;
   final bool quietHoursEnabled;
+  final String quietHoursStart;
+  final String quietHoursEnd;
   final Map<String, bool> categorySettings;
+  final String? lastSavedLabel;
+  final bool pushSupported;
+  final String pushPermissionLabel;
+  final String? pushTokenPreview;
+  final bool? thisDeviceRegistered;
+  final bool fcmServerConfigured;
+  final int registeredDeviceCount;
   final List<GuildModel> guilds;
   final String? selectedGuildId;
   final bool serverMuted;
@@ -216,8 +257,15 @@ class NotificationsSettingsTab extends StatelessWidget {
   final ValueChanged<bool> onPushChanged;
   final ValueChanged<bool> onInAppChanged;
   final ValueChanged<bool> onSoundChanged;
+  final ValueChanged<bool> onDesktopNativeChanged;
+  final ValueChanged<bool> onBadgeChanged;
+  final ValueChanged<bool> onPreviewChanged;
+  final ValueChanged<double> onSoundVolumeChanged;
+  final ValueChanged<double> onDurationChanged;
   final ValueChanged<bool> onDndChanged;
   final ValueChanged<bool> onQuietHoursChanged;
+  final ValueChanged<String> onQuietHoursStartChanged;
+  final ValueChanged<String> onQuietHoursEndChanged;
   final void Function(String key, bool value) onCategoryChanged;
   final ValueChanged<String> onGuildSelected;
   final ValueChanged<bool> onServerMutedChanged;
@@ -226,7 +274,69 @@ class NotificationsSettingsTab extends StatelessWidget {
   final ValueChanged<bool> onServerMentionsChanged;
   final VoidCallback onSaveServerPreferences;
   final VoidCallback onSaveSettings;
-  final VoidCallback onSendTestNotification;
+  final VoidCallback onSendServerTest;
+  final VoidCallback onSendLocalTest;
+  final VoidCallback onRequestPushPermission;
+  final VoidCallback onOpenSystemSettings;
+  final VoidCallback onReregisterDevice;
+
+  String get _permissionDisplay {
+    switch (pushPermissionLabel) {
+      case 'authorized':
+        return 'Granted';
+      case 'denied':
+        return 'Denied — enable in system settings';
+      case 'notDetermined':
+        return 'Not asked yet';
+      case 'provisional':
+        return 'Provisional';
+      case 'unsupported':
+        return 'Not applicable on desktop (OS toasts instead)';
+      default:
+        return pushPermissionLabel;
+    }
+  }
+
+  Future<void> _pickTime(
+    BuildContext context,
+    String initial,
+    ValueChanged<String> onChanged,
+  ) async {
+    final List<String> parts = initial.split(':');
+    final TimeOfDay initialTime = TimeOfDay(
+      hour: int.tryParse(parts.elementAtOrNull(0) ?? '') ?? 22,
+      minute: int.tryParse(parts.elementAtOrNull(1) ?? '') ?? 0,
+    );
+    final TimeOfDay? picked = await showTimePicker(
+      context: context,
+      initialTime: initialTime,
+    );
+    if (picked == null) return;
+    final String hh = picked.hour.toString().padLeft(2, '0');
+    final String mm = picked.minute.toString().padLeft(2, '0');
+    onChanged('$hh:$mm');
+  }
+
+  Widget _statusRow(IconData icon, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 16, color: AppColors.gold),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: AppTypography.body13Primary)),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: AppTypography.body13Secondary,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -242,13 +352,95 @@ class NotificationsSettingsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    const Text('This Device',
+                        style: AppTypography.heading16Bold),
+                    const SizedBox(height: 8),
+                    _statusRow(
+                      Icons.devices,
+                      'Platform',
+                      Platform.isWindows
+                          ? 'Windows desktop — OS toasts via live connection'
+                          : Platform.isAndroid
+                              ? 'Android — FCM push + OS tray notifications'
+                              : 'Mobile — FCM push',
+                    ),
+                    _statusRow(Icons.verified_user_outlined,
+                        'OS notification permission', _permissionDisplay),
+                    if (pushSupported) ...[
+                      _statusRow(
+                        Icons.key_outlined,
+                        'FCM token (this device)',
+                        pushTokenPreview ?? 'Not available yet',
+                      ),
+                      _statusRow(
+                        Icons.cloud_done_outlined,
+                        'Registered on server',
+                        thisDeviceRegistered == true
+                            ? 'Yes'
+                            : thisDeviceRegistered == false
+                                ? 'No — tap Re-register'
+                                : 'Unknown',
+                      ),
+                    ],
+                    _statusRow(
+                      Icons.cloud_outlined,
+                      'Server FCM configured',
+                      fcmServerConfigured ? 'Yes' : 'No',
+                    ),
+                    _statusRow(
+                      Icons.devices_other_outlined,
+                      'Your registered devices',
+                      '$registeredDeviceCount',
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: <Widget>[
+                        if (pushSupported) ...[
+                          AppButton(
+                            label: 'Request Permission',
+                            icon: Icons.notifications_active_outlined,
+                            variant: AppButtonVariant.secondary,
+                            onPressed: onRequestPushPermission,
+                          ),
+                          AppButton(
+                            label: 'Open System Settings',
+                            icon: Icons.settings_outlined,
+                            variant: AppButtonVariant.outline,
+                            onPressed: onOpenSystemSettings,
+                          ),
+                          AppButton(
+                            label: 'Re-register Device',
+                            icon: Icons.refresh,
+                            variant: AppButtonVariant.outline,
+                            onPressed: onReregisterDevice,
+                          ),
+                        ] else
+                          AppButton(
+                            label: 'Open System Settings',
+                            icon: Icons.settings_outlined,
+                            variant: AppButtonVariant.outline,
+                            onPressed: onOpenSystemSettings,
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Master Delivery Switches',
+                        const Text('Master Delivery Switches',
                             style: AppTypography.heading16Bold),
                         AppBadge(
-                            label: 'ACTIVE', variant: AppBadgeVariant.gold),
+                            label: masterEnabled ? 'ACTIVE' : 'MUTED',
+                            variant: AppBadgeVariant.gold),
                       ],
                     ),
                     const SizedBox(height: 14),
@@ -284,6 +476,60 @@ class NotificationsSettingsTab extends StatelessWidget {
                       value: soundEnabled,
                       activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onSoundChanged : null,
+                    ),
+                    SwitchListTile(
+                      title: Text(Platform.isWindows
+                          ? 'Desktop OS Toasts'
+                          : 'OS Tray Notifications'),
+                      subtitle: Text(Platform.isWindows
+                          ? 'Show Windows toast notifications from the live connection.'
+                          : 'Show tray notifications on this device (in addition to FCM delivery).'),
+                      value: desktopNativeEnabled,
+                      activeThumbColor: AppColors.gold,
+                      onChanged:
+                          masterEnabled ? onDesktopNativeChanged : null,
+                    ),
+                    SwitchListTile(
+                      title: const Text('Unread Badges'),
+                      subtitle: const Text(
+                          'Show unread counts on the app icon and notification center.'),
+                      value: badgeEnabled,
+                      activeThumbColor: AppColors.gold,
+                      onChanged: masterEnabled ? onBadgeChanged : null,
+                    ),
+                    SwitchListTile(
+                      title: const Text('Message Preview'),
+                      subtitle: const Text(
+                          'Show message text inside OS notifications. When off, only a generic line is shown.'),
+                      value: previewEnabled,
+                      activeThumbColor: AppColors.gold,
+                      onChanged: masterEnabled ? onPreviewChanged : null,
+                    ),
+                    ListTile(
+                      title: Text(
+                          'Sound volume — ${(soundVolume * 100).round()}%'),
+                      subtitle: Slider(
+                        value: soundVolume,
+                        min: 0,
+                        max: 1,
+                        divisions: 10,
+                        activeColor: AppColors.gold,
+                        onChanged: masterEnabled && soundEnabled
+                            ? onSoundVolumeChanged
+                            : null,
+                      ),
+                    ),
+                    ListTile(
+                      title: Text('In-app toast duration — ${durationSeconds}s'),
+                      subtitle: Slider(
+                        value: durationSeconds.toDouble(),
+                        min: 1,
+                        max: 30,
+                        divisions: 29,
+                        activeColor: AppColors.gold,
+                        onChanged:
+                            masterEnabled ? onDurationChanged : null,
+                      ),
                     ),
                   ],
                 ),
@@ -430,35 +676,81 @@ class NotificationsSettingsTab extends StatelessWidget {
                       onChanged: onDndChanged,
                     ),
                     SwitchListTile(
-                      title:
-                          const Text('Scheduled Quiet Hours (22:00 – 08:00)'),
+                      title: Text(
+                          'Scheduled Quiet Hours ($quietHoursStart – $quietHoursEnd)'),
                       subtitle: const Text(
-                          'Automatically suppress non-urgent alert chimes overnight.'),
+                          'Automatically suppress non-urgent alerts overnight. Urgent notifications still arrive.'),
                       value: quietHoursEnabled,
                       activeThumbColor: AppColors.gold,
                       onChanged: onQuietHoursChanged,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.bedtime_outlined,
+                          color: AppColors.gold),
+                      title: const Text('Quiet hours start'),
+                      trailing: TextButton(
+                        onPressed: quietHoursEnabled
+                            ? () => _pickTime(
+                                context, quietHoursStart, onQuietHoursStartChanged)
+                            : null,
+                        child: Text(quietHoursStart),
+                      ),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.wb_sunny_outlined,
+                          color: AppColors.gold),
+                      title: const Text('Quiet hours end'),
+                      trailing: TextButton(
+                        onPressed: quietHoursEnabled
+                            ? () => _pickTime(
+                                context, quietHoursEnd, onQuietHoursEndChanged)
+                            : null,
+                        child: Text(quietHoursEnd),
+                      ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 24),
               Row(
-                children: [
+                children: <Widget>[
+                  const Icon(Icons.cloud_done_outlined,
+                      size: 16, color: AppColors.gold),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: AppButton(
-                      label: 'Save Preferences',
-                      icon: Icons.save,
-                      variant: AppButtonVariant.primary,
-                      isLoading: isSavingSettings,
-                      onPressed: onSaveSettings,
+                    child: Text(
+                      isSavingSettings
+                          ? 'Saving…'
+                          : (lastSavedLabel ??
+                              'Changes save automatically.'),
+                      style: AppTypography.caption12Secondary,
                     ),
                   ),
-                  const SizedBox(width: 14),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: <Widget>[
                   AppButton(
-                    label: 'Send Test Notification',
+                    label: 'Save Preferences',
+                    icon: Icons.save,
+                    variant: AppButtonVariant.primary,
+                    isLoading: isSavingSettings,
+                    onPressed: onSaveSettings,
+                  ),
+                  AppButton(
+                    label: 'Server Push Test',
                     icon: Icons.send,
                     variant: AppButtonVariant.outline,
-                    onPressed: onSendTestNotification,
+                    onPressed: onSendServerTest,
+                  ),
+                  AppButton(
+                    label: 'Local Notification Test',
+                    icon: Icons.notifications_none,
+                    variant: AppButtonVariant.outline,
+                    onPressed: onSendLocalTest,
                   ),
                 ],
               ),

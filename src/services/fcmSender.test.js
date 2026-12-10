@@ -71,7 +71,7 @@ describe('fcmSender', () => {
   });
 
   describe('buildPushBody', () => {
-    it('builds a data-only message (native service owns the tray)', () => {
+    it('builds a notification+data message on the messages channel', () => {
       const body = buildPushBody({
         token: 'tok1',
         title: 'T',
@@ -80,15 +80,17 @@ describe('fcmSender', () => {
       });
       expect(body.message.token).toBe('tok1');
 
-      expect(body.message.notification).toBeUndefined();
-      expect(body.message.android.notification).toBeUndefined();
+      expect(body.message.notification).toEqual({ title: 'T', body: 'M' });
+      expect(body.message.android.notification.channel_id).toBe('messages');
+      expect(body.message.android.notification.notification_priority).toBe('PRIORITY_HIGH');
       expect(body.message.data.payload).toBe('{"a":1}');
       expect(body.message.data.count).toBe('3');
       expect(body.message.data.title).toBe('T');
       expect(body.message.data.body).toBe('M');
       expect(body.message.android.priority).toBe('HIGH');
 
-      expect(body.message.android.collapse_key).toBe('chan_c42');
+      // No per-channel collapse: every message must deliver while offline.
+      expect(body.message.android.collapse_key).toBeUndefined();
     });
 
     it('explicit data.title/body win over flat params', () => {
@@ -97,7 +99,7 @@ describe('fcmSender', () => {
       expect(body.message.data.body).toBe('Y');
     });
 
-    it('omits collapse_key when there is no channel (DM/test rows)', () => {
+    it('never sets collapse_key (DM/test rows included)', () => {
       const body = buildPushBody({ token: 'tok1', title: 'T', message: 'M', data: { channelId: '' } });
       expect(body.message.android.collapse_key).toBeUndefined();
       const body2 = buildPushBody({ token: 'tok1', title: 'T', message: 'M', data: {} });

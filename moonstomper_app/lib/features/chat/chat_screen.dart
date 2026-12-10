@@ -86,10 +86,103 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _localSpeaking = false;
   String _voiceQuality = 'idle';
 
+  bool _showJumpPill = false;
+  int _pendingBelow = 0;
+  bool _loadingOlder = false;
+  bool _hasMoreHistory = true;
+
+  bool get _isAtBottom {
+    if (!_scrollController.hasClients) return true;
+    final ScrollPosition pos = _scrollController.position;
+    return pos.maxScrollExtent - pos.pixels < 250;
+  }
+
+  void _onChatScroll() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final ScrollPosition pos = _scrollController.position;
+    final bool away = pos.maxScrollExtent - pos.pixels > 300;
+    if (away != _showJumpPill || (!away && _pendingBelow != 0)) {
+      setState(() {
+        _showJumpPill = away;
+        if (!away) _pendingBelow = 0;
+      });
+    }
+    if (pos.pixels <= 120) {
+      unawaited(_loadOlderMessages());
+    }
+  }
+
+  Future<void> _loadOlderMessages() async {
+    if (_loadingOlder || !_hasMoreHistory || _messages.isEmpty) return;
+    final GuildModel? guild = _guildCtrl.currentGuild;
+    final ChannelModel? channel = _guildCtrl.currentChannel;
+    if (guild == null || channel == null || channel.isVoice) return;
+    final ChatMessageModel oldest = _messages.first;
+    final String before = (oldest.messageId != null &&
+            oldest.messageId!.isNotEmpty)
+        ? oldest.messageId!
+        : oldest.effectiveId;
+    if (before.isEmpty || before == '0') return;
+
+    _loadingOlder = true;
+    final double prevPixels = _scrollController.hasClients
+        ? _scrollController.position.pixels
+        : 0;
+    final double prevMax = _scrollController.hasClients
+        ? _scrollController.position.maxScrollExtent
+        : 0;
+    try {
+      final dynamic res = await ApiClient.instance.get(
+        ApiEndpoints.betaMessages(guild.id, channel.id,
+            limit: 50, before: before),
+        useCache: false,
+      );
+      List<ChatMessageModel> older = <ChatMessageModel>[];
+      if (res is List<dynamic>) {
+        older = res
+            .whereType<Map<String, dynamic>>()
+            .map((m) => ChatMessageModel.fromJson(m))
+            .toList();
+      } else if (res is Map<String, dynamic> &&
+          res['messages'] is List<dynamic>) {
+        older = (res['messages'] as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .map((m) => ChatMessageModel.fromJson(m))
+            .toList();
+      }
+      if (!mounted) return;
+      older.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      final Set<String> existing =
+          _messages.map((m) => m.effectiveId).toSet();
+      final List<ChatMessageModel> fresh = older
+          .where((m) => !existing.contains(m.effectiveId))
+          .toList();
+      if (fresh.isEmpty) {
+        setState(() => _hasMoreHistory = false);
+        return;
+      }
+      if (fresh.length < 50) _hasMoreHistory = false;
+      setState(() => _messages.insertAll(0, fresh));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_scrollController.hasClients) return;
+        final double delta =
+            _scrollController.position.maxScrollExtent - prevMax;
+        if (delta > 0) {
+          _scrollController
+              .jumpTo((prevPixels + delta).clamp(0, _scrollController.position.maxScrollExtent));
+        }
+      });
+    } catch (_) {
+    } finally {
+      _loadingOlder = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _isDmMode = widget.initialDmMode;
+    _scrollController.addListener(_onChatScroll);
     _guildCtrl.addListener(_onGuildStateChanged);
     _dmCtrl.addListener(_onDmStateChanged);
     VoiceCallService.instance.revision.addListener(_onVoiceStateChanged);
@@ -218,16 +311,26 @@ class _ChatScreenState extends State<ChatScreen> {
 
                 final ChatMessageModel newMsg = ChatMessageModel.fromJson(data);
                 if (mounted) {
+                  // Discord parity: only auto-scroll when already at the
+                  // latest messages; otherwise badge the jump-to-latest pill.
+                  final bool wasAtBottom = _isAtBottom;
+                  bool isNew = false;
                   setState(() {
                     final int idx = _messages
                         .indexWhere((m) => m.effectiveId == newMsg.effectiveId);
                     if (idx >= 0) {
                       _messages[idx] = newMsg;
                     } else {
+                      isNew = true;
                       _messages.add(newMsg);
+                      if (!wasAtBottom) _pendingBelow++;
                     }
                   });
-                  _scrollToBottom();
+                  if (wasAtBottom) {
+                    _scrollToBottom();
+                  } else if (isNew) {
+                    setState(() => _showJumpPill = true);
+                  }
                 }
               }
             } catch (_) {}
@@ -267,17 +370,23 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _mergeMessages(List<ChatMessageModel> incoming) {
-    bool hasNew = false;
+    final bool wasAtBottom = _isAtBottom;
+    int added = 0;
     for (final ChatMessageModel m in incoming) {
       if (!_messages.any((ex) => ex.effectiveId == m.effectiveId)) {
         _messages.add(m);
-        hasNew = true;
+        added++;
       }
     }
-    if (hasNew && mounted) {
+    if (added > 0 && mounted) {
       _messages.sort((a, b) => a.timestamp.compareTo(b.timestamp));
-      setState(() {});
-      _scrollToBottom();
+      setState(() {
+        if (!wasAtBottom) {
+          _pendingBelow += added;
+          _showJumpPill = true;
+        }
+      });
+      if (wasAtBottom) _scrollToBottom();
     }
   }
 
@@ -395,6 +504,9 @@ class _ChatScreenState extends State<ChatScreen> {
           _messages.clear();
           _messages.addAll(msgs);
           _isLoading = false;
+          _pendingBelow = 0;
+          _showJumpPill = false;
+          _hasMoreHistory = msgs.length >= 60;
         });
 
         _scrollToBottom();
@@ -486,6 +598,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (!_messages.any((m) => m.effectiveId == sentMsg.effectiveId)) {
           setState(() {
             _messages.add(sentMsg);
+            _pendingBelow = 0;
           });
           _scrollToBottom();
           _scheduleChannelReadMark(guild.id, channel.id);
@@ -1132,6 +1245,12 @@ class _ChatScreenState extends State<ChatScreen> {
       onTranslateToChanged: (String value) {
         if (mounted) setState(() => _translateTo = value);
       },
+      // Compact chrome draws the single Discord-style header (menu +
+      // #channel + refresh); the stage header would duplicate it.
+      showHeader: !Responsive.isCompact(context),
+      showJumpToLatest: _showJumpPill,
+      jumpUnreadCount: _pendingBelow,
+      onJumpToLatest: _scrollToBottom,
     );
   }
 
@@ -1189,6 +1308,8 @@ class _ChatScreenState extends State<ChatScreen> {
         onToggleMic: _toggleMicMute,
         onToggleDeafen: _toggleDeafen,
         onLeaveVoice: _leaveVoiceChannel,
+        onRefreshChannel: _loadMessages,
+        isDmChatOpen: effectiveDmMode && _dmCtrl.activeId != null,
       );
     }
 

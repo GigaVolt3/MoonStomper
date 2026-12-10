@@ -11,6 +11,7 @@ import {
 } from '../../services/notificationDefaults.js';
 import { createNotificationEngine } from '../../services/notificationEngine.js';
 import { PermissionFlagsBits } from '../../utils/discordConstants.js';
+import { decryptApiKey, encryptApiKey } from '../../utils/crypto.js';
 
 export {
   DEFAULT_NOTIFICATION_SETTINGS,
@@ -32,6 +33,168 @@ export function registerNotificationRoutes(app, deps) {
   });
 
   const guildAuth = requireGuildAccess || requireAuth;
+
+  // --- Discovery join helpers -------------------------------------------------
+  // Bot-add requires the user's stored Discord OAuth token (guilds.join
+  // scope, saved encrypted at login). Returns null when unavailable (user
+  // has not re-logged in since the scope was added) — callers then fall
+  // back to a single-use invite link, which always works.
+  async function getStoredDiscordAccessToken(userId) {
+    try {
+      const row = await memoryGet(
+        'SELECT access_token_enc, refresh_token_enc, expires_at FROM user_discord_tokens WHERE user_id = ?',
+        [userId]
+      );
+      if (!row?.access_token_enc) return null;
+      let accessToken = decryptApiKey(row.access_token_enc);
+      const expiringSoon = row.expires_at && Number(row.expires_at) < Date.now() + 60000;
+      if (expiringSoon && row.refresh_token_enc) {
+        try {
+          const refreshToken = decryptApiKey(row.refresh_token_enc);
+          const resp = await fetch('https://discord.com/api/v10/oauth2/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              client_id: process.env.DISCORD_CLIENT_ID,
+              client_secret: process.env.DISCORD_CLIENT_SECRET,
+              grant_type: 'refresh_token',
+              refresh_token: refreshToken
+            })
+          });
+          if (resp.ok) {
+            const tokenData = await resp.json();
+            accessToken = tokenData.access_token;
+            await memoryRun(
+              `UPDATE user_discord_tokens SET access_token_enc = ?, refresh_token_enc = ?, expires_at = ?, updated_at = ? WHERE user_id = ?`,
+              [
+                encryptApiKey(tokenData.access_token),
+                tokenData.refresh_token ? encryptApiKey(tokenData.refresh_token) : row.refresh_token_enc,
+                Date.now() + ((Number(tokenData.expires_in) || 0) * 1000),
+                Date.now(),
+                userId
+              ]
+            );
+          } else if (row.expires_at && Number(row.expires_at) < Date.now()) {
+            return null;
+          }
+        } catch (refreshErr) {
+          console.warn('[Join] Discord token refresh failed:', refreshErr.message);
+          if (row.expires_at && Number(row.expires_at) < Date.now()) return null;
+        }
+      }
+      return accessToken || null;
+    } catch (err) {
+      console.warn('[Join] Failed to load stored Discord token:', err.message);
+      return null;
+    }
+  }
+
+  async function tryBotAddMemberToGuild(guild, userId) {
+    if (!guild || typeof guild.members?.add !== 'function') return { added: false };
+    try {
+      if (guild.members.cache?.has?.(userId)) return { added: false, alreadyMember: true };
+    } catch {}
+    const accessToken = await getStoredDiscordAccessToken(userId);
+    if (!accessToken) return { added: false, noToken: true };
+    try {
+      await guild.members.add(userId, { accessToken });
+      return { added: true };
+    } catch (err) {
+      console.warn(`[Join] Bot could not add user ${userId} to guild ${guild.id}:`, err.message);
+      return { added: false, error: err.message };
+    }
+  }
+
+  async function createJoinInviteUrl(guild, autoInviteChannelId, reasonText) {
+    if (!guild) return null;
+    try {
+      let targetChannel = null;
+      if (autoInviteChannelId) {
+        targetChannel = guild.channels?.cache?.get?.(autoInviteChannelId) || null;
+      }
+      const allChannels = typeof guild.channels?.cache?.values === 'function'
+        ? [...guild.channels.cache.values()]
+        : [];
+      if (!targetChannel) {
+        targetChannel = allChannels.find(c =>
+          c.isTextBased && !c.isVoiceBased?.() &&
+          c.permissionsFor?.(guild.members?.me)?.has?.(PermissionFlagsBits.CreateInstantInvite)
+        ) || null;
+      }
+      if (!targetChannel) {
+        targetChannel = allChannels.find(c =>
+          c.permissionsFor?.(guild.members?.me)?.has?.(PermissionFlagsBits.CreateInstantInvite)
+        ) || null;
+      }
+      if (targetChannel && typeof targetChannel.createInvite === 'function') {
+        const inv = await targetChannel.createInvite({
+          maxAge: 86400,
+          maxUses: 1,
+          unique: true,
+          reason: reasonText
+        });
+        return inv?.url || null;
+      }
+    } catch (invErr) {
+      console.warn('[Join] Invite generation warning:', invErr.message);
+    }
+    return null;
+  }
+
+  // Notify everyone who can act on a request (Discord owner, admins with
+  // ManageGuild/Administrator in the bot cache, and the MoonStomper guild
+  // approver) in-app, plus a Discord DM to the server owner.
+  async function notifyMembershipRequestOwners({ guild, guildId, guildName, requesterName, requesterUserId, reason, requestId }) {
+    const recipientIds = new Set();
+    if (guild?.ownerId) recipientIds.add(String(guild.ownerId));
+    try {
+      const appRow = await memoryGet('SELECT approved_by FROM guild_approval WHERE guild_id = ?', [guildId]);
+      if (appRow?.approved_by) recipientIds.add(String(appRow.approved_by));
+    } catch {}
+    try {
+      const members = guild?.members?.cache;
+      const values = typeof members?.values === 'function' ? [...members.values()] : [];
+      for (const m of values) {
+        if (recipientIds.size >= 10) break;
+        const perms = m?.permissions;
+        const hasAdmin = typeof perms?.has === 'function'
+          ? (perms.has(PermissionFlagsBits.Administrator) || perms.has(PermissionFlagsBits.ManageGuild))
+          : false;
+        if (hasAdmin && m?.id) recipientIds.add(String(m.id));
+      }
+    } catch {}
+
+    for (const recipientId of recipientIds) {
+      try {
+        await engine.dispatchNotification({
+          userId: recipientId,
+          category: 'membership_requests',
+          subType: 'membership_requests',
+          title: `New Join Request: ${guildName}`,
+          message: `${requesterName} requested to join ${guildName}.${reason ? ` Note: "${reason}"` : ''}`,
+          data: { guildId, requestId, requesterUserId },
+          priority: 'normal'
+        });
+      } catch {}
+    }
+
+    if (guild?.ownerId) {
+      try {
+        const botClient = deps.getClientInstance?.() || null;
+        const ownerUser = botClient?.users?.cache?.get?.(String(guild.ownerId))
+          || await botClient?.users?.fetch?.(String(guild.ownerId)).catch(() => null);
+        if (typeof ownerUser?.send === 'function') {
+          await ownerUser.send(
+            `🌙 **MoonStomper join request for ${guildName}**\n` +
+            `${requesterName} wants to join your server.${reason ? `\nNote: "${reason}"` : ''}\n` +
+            `Approve or decline in MoonStomper → Server Admin → Joining & Requests. ` +
+            `On approval the bot adds them to the server automatically (or sends them an invite if direct add is unavailable).`
+          );
+        }
+      } catch {}
+    }
+    return [...recipientIds];
+  }
 
 
   app.get('/api/notifications/settings', requireAuth, async (req, res) => {
@@ -345,7 +508,10 @@ export function registerNotificationRoutes(app, deps) {
 
       if (botClient && botClient.guilds && botClient.guilds.cache) {
         for (const [gid, g] of botClient.guilds.cache.entries()) {
-          const existing = guildMap.get(gid) || { id: gid, name: g.name, icon: null };
+          // Only approved guilds appear in discovery — a guild the bot merely
+          // sits in must never leak into the list before approval.
+          const existing = guildMap.get(gid);
+          if (!existing) continue;
           existing.name = g.name;
           existing.memberCount = g.memberCount || 0;
           existing.botPresent = true;
@@ -381,6 +547,10 @@ export function registerNotificationRoutes(app, deps) {
         const p = policyMap.get(gid);
         const reqInfo = userReqByGuild.get(gid);
         const isMember = userGuilds.has(gid) || (Boolean(botClient?.guilds?.cache?.get(gid)?.members?.cache?.has(userId)));
+        const policy = p?.policy || DEFAULT_JOINING_POLICY;
+        // Clients (web + Flutter) key off userStatus/requestId and
+        // joiningPolicy.policy — emit that shape, keep legacy fields too.
+        const userStatus = isMember ? 'member' : (reqInfo?.status || 'none');
 
         servers.push({
           id: s.id,
@@ -388,7 +558,9 @@ export function registerNotificationRoutes(app, deps) {
           icon: s.icon,
           memberCount: s.memberCount,
           botPresent: s.botPresent,
-          joiningPolicy: p?.policy || DEFAULT_JOINING_POLICY,
+          joiningPolicy: { policy, rulesText: p?.rules_text || '' },
+          userStatus,
+          requestId: reqInfo?.status === 'pending' ? reqInfo.id : (reqInfo?.id || null),
           rules: p?.rules_text || '',
           hasJoined: isMember,
           myRequest: reqInfo ? {
@@ -399,6 +571,12 @@ export function registerNotificationRoutes(app, deps) {
           } : null
         });
       }
+
+      const policyRank = { allow_automatically: 0, request_to_join: 1, disable_joining: 2 };
+      servers.sort((a, b) =>
+        ((policyRank[a.joiningPolicy.policy] ?? 1) - (policyRank[b.joiningPolicy.policy] ?? 1)) ||
+        ((b.memberCount || 0) - (a.memberCount || 0))
+      );
 
       res.json({ success: true, servers });
     } catch (err) {
@@ -412,7 +590,7 @@ export function registerNotificationRoutes(app, deps) {
     try {
       const { guildId } = req.params;
       const userId = req.user.userId;
-      const reason = String(req.body?.reason || '').trim();
+      const reason = String(req.body?.reason || '').trim().slice(0, 500);
 
 
       const polRow = await memoryGet(
@@ -426,58 +604,56 @@ export function registerNotificationRoutes(app, deps) {
       }
 
 
-      const existing = await memoryGet(
-        "SELECT id, status FROM server_join_requests WHERE guild_id = ? AND user_id = ? AND status = 'pending'",
-        [guildId, userId]
+      const approvedGuild = await memoryGet(
+        "SELECT guild_id FROM guild_approval WHERE guild_id = ? AND status = 'approved'",
+        [guildId]
       );
-      if (existing) {
-        return res.status(409).json({ error: 'You already have a pending join request for this server.' });
+      if (!approvedGuild) {
+        return res.status(404).json({ error: 'Server not found in discovery.' });
       }
 
       const botClient = deps.getClientInstance?.() || null;
       const targetGuild = botClient?.guilds?.cache?.get(guildId);
       const guildName = targetGuild?.name || 'Discord Server';
+
+      const alreadyMember = (req.user.guilds || []).some(g => String(g.id) === String(guildId))
+        || Boolean(targetGuild?.members?.cache?.has?.(userId));
+      if (alreadyMember) {
+        return res.status(409).json({ success: false, status: 'member', error: 'You are already a member of this server.' });
+      }
+
+      const latest = await memoryGet(
+        'SELECT id, status, invite_url, invite_expires_at FROM server_join_requests WHERE guild_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1',
+        [guildId, userId]
+      );
+      if (latest?.status === 'pending') {
+        return res.status(409).json({ error: 'You already have a pending join request for this server.' });
+      }
+      if (latest?.status === 'approved' && (!latest.invite_expires_at || latest.invite_expires_at > Date.now())) {
+        const addAttempt = await tryBotAddMemberToGuild(targetGuild, userId);
+        return res.json({
+          success: true,
+          status: 'approved',
+          added: Boolean(addAttempt.added || addAttempt.alreadyMember),
+          inviteUrl: addAttempt.added ? null : latest.invite_url,
+          message: 'Your join request was already approved.'
+        });
+      }
+
       const now = Date.now();
       const requestId = crypto.randomUUID();
 
       if (policy === 'allow_automatically') {
-        let inviteUrl = null;
-        try {
-          if (targetGuild) {
-            let targetChannel = null;
-            if (polRow?.auto_invite_channel_id) {
-              targetChannel = targetGuild.channels?.cache?.get(polRow.auto_invite_channel_id);
-            }
-            if (!targetChannel) {
-              targetChannel = targetGuild.channels?.cache?.find(c =>
-                c.isTextBased && !c.isVoiceBased?.() &&
-                c.permissionsFor(targetGuild.members.me)?.has(PermissionFlagsBits.CreateInstantInvite)
-              );
-            }
-            if (!targetChannel) {
-              targetChannel = targetGuild.channels?.cache?.find(c =>
-                c.permissionsFor(targetGuild.members.me)?.has(PermissionFlagsBits.CreateInstantInvite)
-              );
-            }
-            if (targetChannel && typeof targetChannel.createInvite === 'function') {
-              const inv = await targetChannel.createInvite({
-                maxAge: 86400,
-                maxUses: 1,
-                unique: true,
-                reason: `Automatic membership join for ${req.user.username || userId}`
-              });
-              inviteUrl = inv?.url || null;
-            }
-          }
-        } catch (invErr) {
-          console.warn('[Join Request] Auto-invite creation warning:', invErr.message);
-        }
+        const addAttempt = await tryBotAddMemberToGuild(targetGuild, userId);
+        const inviteUrl = (addAttempt.added || addAttempt.alreadyMember)
+          ? null
+          : await createJoinInviteUrl(targetGuild, polRow?.auto_invite_channel_id, `Automatic membership join for ${req.user.username || userId}`);
 
         const expiresAt = now + 86400000;
         await memoryRun(
           `INSERT INTO server_join_requests (id, guild_id, user_id, status, reason, decision_by, decision_reason, invite_url, invite_expires_at, created_at, updated_at)
-           VALUES (?, ?, ?, 'approved', ?, 'system', 'Automatically approved', ?, ?, ?, ?)`,
-          [requestId, guildId, userId, reason, inviteUrl, expiresAt, now, now]
+           VALUES (?, ?, ?, 'approved', ?, 'system', ?, ?, ?, ?, ?)`,
+          [requestId, guildId, userId, reason, (addAttempt.added || addAttempt.alreadyMember) ? 'Automatically approved — added by bot' : 'Automatically approved', inviteUrl, expiresAt, now, now]
         );
         try { markTableDirty?.('server_join_requests'); } catch {}
 
@@ -487,8 +663,10 @@ export function registerNotificationRoutes(app, deps) {
             category: 'join_request_decisions',
             subType: 'join_request_decision',
             title: `Joined ${guildName}`,
-            message: `You have been automatically approved to join ${guildName}! Click below to accept the invitation.`,
-            data: { guildId, inviteUrl, status: 'approved' },
+            message: (addAttempt.added || addAttempt.alreadyMember)
+              ? `You have been added to ${guildName}!`
+              : `You have been automatically approved to join ${guildName}! Open your invitation to join.`,
+            data: { guildId, inviteUrl, added: Boolean(addAttempt.added || addAttempt.alreadyMember), status: 'approved' },
             priority: 'normal'
           });
         } catch {}
@@ -496,8 +674,11 @@ export function registerNotificationRoutes(app, deps) {
         return res.json({
           success: true,
           status: 'approved',
+          added: Boolean(addAttempt.added || addAttempt.alreadyMember),
           inviteUrl,
-          message: 'Your join request was automatically approved!'
+          message: (addAttempt.added || addAttempt.alreadyMember)
+            ? `You have been added to ${guildName}!`
+            : 'Your join request was automatically approved!'
         });
       }
 
@@ -509,21 +690,15 @@ export function registerNotificationRoutes(app, deps) {
       );
       try { markTableDirty?.('server_join_requests'); } catch {}
 
-      try {
-        const requesterName = req.user.username || 'A wanderer';
-        const appRow = await memoryGet('SELECT approved_by FROM guild_approval WHERE guild_id = ?', [guildId]);
-        if (appRow?.approved_by) {
-          await engine.dispatchNotification({
-            userId: appRow.approved_by,
-            category: 'membership_requests',
-            subType: 'membership_requests',
-            title: `New Join Request: ${guildName}`,
-            message: `${requesterName} requested to join ${guildName}.${reason ? ` Note: "${reason}"` : ''}`,
-            data: { guildId, requestId, requesterUserId: userId },
-            priority: 'normal'
-          });
-        }
-      } catch {}
+      await notifyMembershipRequestOwners({
+        guild: targetGuild,
+        guildId,
+        guildName,
+        requesterName: req.user.username || 'A wanderer',
+        requesterUserId: userId,
+        reason,
+        requestId
+      });
 
       res.json({
         success: true,
@@ -604,39 +779,30 @@ export function registerNotificationRoutes(app, deps) {
       const targetGuild = botClient?.guilds?.cache?.get(guildId);
       const guildName = targetGuild?.name || 'Discord Server';
 
+      // Bot-add first (user consented guilds.join at login); invite fallback.
+      const addAttempt = await tryBotAddMemberToGuild(targetGuild, requestRow.user_id);
+      const botAdded = Boolean(addAttempt.added || addAttempt.alreadyMember);
       let inviteUrl = null;
-      try {
-        if (targetGuild) {
-          let targetChannel = targetGuild.channels?.cache?.find(c =>
-            c.isTextBased && !c.isVoiceBased?.() &&
-            c.permissionsFor(targetGuild.members.me)?.has(PermissionFlagsBits.CreateInstantInvite)
-          );
-          if (!targetChannel) {
-            targetChannel = targetGuild.channels?.cache?.find(c =>
-              c.permissionsFor(targetGuild.members.me)?.has(PermissionFlagsBits.CreateInstantInvite)
-            );
-          }
-          if (targetChannel && typeof targetChannel.createInvite === 'function') {
-            const inv = await targetChannel.createInvite({
-              maxAge: 86400,
-              maxUses: 1,
-              unique: true,
-              reason: `Approved membership request for user ${requestRow.user_id}`
-            });
-            inviteUrl = inv?.url || null;
-          }
-        }
-      } catch (invErr) {
-        console.warn('[Join Request] Invite generation warning:', invErr.message);
+      if (!botAdded) {
+        const polRow = await memoryGet(
+          'SELECT auto_invite_channel_id FROM guild_joining_policy WHERE guild_id = ?',
+          [guildId]
+        ).catch(() => null);
+        inviteUrl = await createJoinInviteUrl(
+          targetGuild,
+          polRow?.auto_invite_channel_id,
+          `Approved membership request for user ${requestRow.user_id}`
+        );
       }
 
       const now = Date.now();
       const expiresAt = now + 86400000;
+      const baseDecisionReason = String(req.body?.reason || 'Approved by administrator').slice(0, 500);
       await memoryRun(
         `UPDATE server_join_requests
          SET status = 'approved', decision_by = ?, decision_reason = ?, invite_url = ?, invite_expires_at = ?, updated_at = ?
          WHERE id = ?`,
-        [req.user.userId, req.body?.reason || 'Approved by administrator', inviteUrl, expiresAt, now, requestId]
+        [req.user.userId, botAdded ? `${baseDecisionReason} (added by bot)` : baseDecisionReason, inviteUrl, expiresAt, now, requestId]
       );
       try { markTableDirty?.('server_join_requests'); } catch {}
 
@@ -646,13 +812,15 @@ export function registerNotificationRoutes(app, deps) {
           category: 'join_request_decisions',
           subType: 'join_request_decision',
           title: `Membership Approved: ${guildName}`,
-          message: `Your request to join ${guildName} has been approved! Use your invitation link to join.`,
-          data: { guildId, requestId, inviteUrl, status: 'approved' },
+          message: botAdded
+            ? `Your request to join ${guildName} was approved — you have been added to the server!`
+            : `Your request to join ${guildName} has been approved! Use your invitation link to join.`,
+          data: { guildId, requestId, inviteUrl, added: botAdded, status: 'approved' },
           priority: 'normal'
         });
       } catch {}
 
-      res.json({ success: true, status: 'approved', inviteUrl });
+      res.json({ success: true, status: 'approved', added: botAdded, inviteUrl });
     } catch (err) {
       console.error('[Servers] Approve join request failed:', err);
       res.status(500).json({ error: 'Failed to approve join request' });
@@ -867,18 +1035,29 @@ export function registerNotificationRoutes(app, deps) {
           message: 'Version 1.0.0 notification & floating overlay system is now active!',
           subType: 'announcement',
           sender: { username: 'System', avatar: null }
+        },
+        system: {
+          title: 'Test Push Notification',
+          message: 'Real-time notification pipeline verified end to end.',
+          subType: 'system',
+          sender: { username: 'System', avatar: null }
         }
       };
 
       const template = sampleData[category] || sampleData.mention;
       const notifId = 'notif_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
 
+      // Honor caller-provided title/message (Flutter test button sends its
+      // own copy; ignoring it showed the canned mention template instead).
+      const customTitle = typeof req.body?.title === 'string' && req.body.title.trim() ? req.body.title.trim().slice(0, 200) : null;
+      const customMessage = typeof req.body?.message === 'string' && req.body.message.trim() ? req.body.message.trim().slice(0, 1000) : null;
+
       const notification = {
         id: notifId,
         category,
         subType: template.subType,
-        title: template.title,
-        message: template.message,
+        title: customTitle || template.title,
+        message: customMessage || template.message,
         sender: template.sender,
         actions: template.actions || [{ id: 'view', label: 'View', action: 'view', style: 'primary' }],
         timestamp: Date.now(),

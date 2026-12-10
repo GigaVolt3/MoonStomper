@@ -6,6 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'core/api/api_client.dart';
 import 'core/cache/cache_database.dart';
 import 'core/cache/sync_service.dart';
+import 'core/notifications/notification_display_service.dart';
+import 'core/notifications/notification_hub.dart';
+import 'core/notifications/notification_settings_cache.dart';
 import 'core/notifications/push_notification_service.dart';
 import 'core/router/app_router.dart';
 import 'models/user_model.dart';
@@ -99,6 +102,14 @@ void main(List<String> args) async {
 
   AuthController.instance.initDeepLinkListener();
 
+  // Notifications: load the settings gate cache, set up OS display
+  // (Android local notifications / Windows toasts), and keep the live
+  // SSE hub connected for the whole session when logged in.
+  await NotificationSettingsCache.instance.loadFromLocalStorage();
+  await NotificationDisplayService.instance.init();
+  if (AuthController.instance.user != null) {
+    unawaited(NotificationHub.instance.start());
+  }
 
   UserResolverService.prewarm();
 
@@ -144,26 +155,35 @@ class MoonStomperApp extends StatefulWidget {
 class _MoonStomperAppState extends State<MoonStomperApp> {
   late final GoRouter _router;
 
+  void _routeFromNotificationPayload(Map<String, dynamic> payload) {
+    final String? channelId = payload['channelId']?.toString();
+    final String? eventId = payload['eventId']?.toString();
+    final String? pageSlug = payload['pageSlug']?.toString();
+    if (channelId != null && channelId.isNotEmpty) {
+      _router.go('/community-chat');
+    } else if (eventId != null && eventId.isNotEmpty) {
+      _router.go('/tournaments?eventId=$eventId');
+    } else if (pageSlug != null && pageSlug.isNotEmpty) {
+      _router.go('/wiki');
+    } else {
+      _router.go('/notifications');
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _router = AppRouter.createRouter();
-    PushNotificationService.instance.initialize(
-      onNotificationTap: (payload) {
-        final String? channelId = payload['channelId']?.toString();
-        final String? eventId = payload['eventId']?.toString();
-        final String? pageSlug = payload['pageSlug']?.toString();
-        if (channelId != null && channelId.isNotEmpty) {
-          _router.go('/community-chat');
-        } else if (eventId != null && eventId.isNotEmpty) {
-          _router.go('/tournaments?eventId=$eventId');
-        } else if (pageSlug != null && pageSlug.isNotEmpty) {
-          _router.go('/wiki');
-        } else {
-          _router.go('/notifications');
-        }
-      },
-    );
+    NotificationDisplayService.instance.setTapHandler(_routeFromNotificationPayload);
+    final Map<String, dynamic>? pendingLocal = NotificationDisplayService.instance.consumePendingTap();
+    if (pendingLocal != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _routeFromNotificationPayload(pendingLocal));
+    }
+    PushNotificationService.instance.initialize(onNotificationTap: _routeFromNotificationPayload);
+    final Map<String, dynamic>? pendingPush = PushNotificationService.instance.consumePendingTap();
+    if (pendingPush != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _routeFromNotificationPayload(pendingPush));
+    }
   }
 
   @override

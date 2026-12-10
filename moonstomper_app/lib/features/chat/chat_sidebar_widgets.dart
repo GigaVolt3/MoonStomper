@@ -705,6 +705,8 @@ class ChatCompactChrome extends StatelessWidget {
     this.isDmMode = false,
     this.dmUnreadCount = 0,
     this.onSelectDms,
+    this.onRefreshChannel,
+    this.isDmChatOpen = false,
   });
 
   final List<GuildModel> guilds;
@@ -727,12 +729,24 @@ class ChatCompactChrome extends StatelessWidget {
   final bool isDmMode;
   final int dmUnreadCount;
   final VoidCallback? onSelectDms;
+  final VoidCallback? onRefreshChannel;
+  final bool isDmChatOpen;
 
   @override
   Widget build(BuildContext context) {
     final GuildModel? guild = currentGuild;
     final ChannelModel? channel = currentChannel;
-    final List<ChannelModel> channels = guild?.channels ?? <ChannelModel>[];
+
+    // Open DM conversation gets the full phone width (Discord mobile);
+    // the pane back button returns to the list, where the rail reappears.
+    if (isDmChatOpen) {
+      return Column(
+        children: [
+          if (activeVoiceChannel != null) _compactVoiceBar(),
+          Expanded(child: stage),
+        ],
+      );
+    }
 
     return Row(
       children: [
@@ -852,107 +866,195 @@ class ChatCompactChrome extends StatelessWidget {
           child: Column(
             children: [
               if (!isDmMode)
-                SizedBox(
-                  height: 46,
-                  child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  itemCount: channels.length + 1,
-                  separatorBuilder: (_, __) => const SizedBox(width: 6),
-                  itemBuilder: (context, idx) {
-                    if (idx == 0) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
+                Container(
+                  height: 52,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: AppColors.discordSidebar, width: 1),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.menu, size: 22, color: AppColors.discordTextActive),
+                        tooltip: 'All pages',
+                        onPressed: () => Scaffold.of(context).openDrawer(),
+                      ),
+                      Expanded(
                         child: InkWell(
-                          onTap: guild == null ? null : onShowServerMenu,
+                          onTap: () => _showCompactChannelSheet(context),
                           borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppColors.discordSidebar,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                             child: Row(
-                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 110),
-                                  child: Text(
-                                    guild?.name ?? 'No server',
-                                    style: const TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.discordTextActive),
-                                    overflow: TextOverflow.ellipsis,
+                                Icon(
+                                  channel?.isVoice == true
+                                      ? Icons.volume_up
+                                      : (channel?.isAnnouncement ?? false
+                                          ? Icons.campaign
+                                          : Icons.tag),
+                                  size: 18,
+                                  color: AppColors.discordTextMuted,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        channel != null ? channel.name : 'select-a-channel',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.discordTextActive,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
+                                      Text(
+                                        guild?.name ?? 'No server',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.discordTextMuted,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const Icon(Icons.expand_more,
-                                    size: 14, color: AppColors.discordTextMuted),
+                                const Icon(Icons.expand_more, size: 18, color: AppColors.discordTextMuted),
                               ],
                             ),
                           ),
                         ),
-                      );
-                    }
-                    final ChannelModel c = channels[idx - 1];
-                    final bool selected = c.id == channel?.id;
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: InkWell(
-                        onTap: () async {
-                          if (c.id == channel?.id) return;
-                          await onSelectChannel(c);
-                        },
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: AppSpacing.h12,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? AppColors.discordChannelSelected
-                                : AppColors.discordSidebar,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                c.isVoice
-                                    ? Icons.volume_up
-                                    : (c.isAnnouncement
-                                        ? Icons.campaign
-                                        : Icons.tag),
-                                size: 14,
-                                color: selected
-                                    ? AppColors.discordTextActive
-                                    : AppColors.discordTextMuted,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                c.name,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: selected
-                                      ? AppColors.discordTextActive
-                                      : AppColors.discordTextMuted,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
-                    );
-                  },
+                      if (onRefreshChannel != null)
+                        IconButton(
+                          icon: const Icon(Icons.refresh, size: 19, color: AppColors.discordTextNormal),
+                          tooltip: 'Refresh messages',
+                          onPressed: onRefreshChannel,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              if (!isDmMode) const SizedBox.shrink(),
               if (activeVoiceChannel != null) _compactVoiceBar(),
               Expanded(child: stage),
             ],
           ),
         ),
       ],
+    );
+  }
+
+  void _showCompactChannelSheet(BuildContext context) {
+    final GuildModel? guild = currentGuild;
+    final List<ChannelModel> channels = guild?.channels ?? <ChannelModel>[];
+    final List<ChannelModel> textChannels =
+        channels.where((ChannelModel c) => !c.isVoice).toList();
+    final List<ChannelModel> voiceChannels =
+        channels.where((ChannelModel c) => c.isVoice).toList();
+
+    Widget channelTile(ChannelModel c) {
+      final bool selected = c.id == currentChannel?.id;
+      return ListTile(
+        leading: Icon(
+          c.isVoice
+              ? Icons.volume_up
+              : (c.isAnnouncement ? Icons.campaign : Icons.tag),
+          size: 20,
+          color: selected ? AppColors.discordTextActive : AppColors.discordTextMuted,
+        ),
+        title: Text(
+          c.name,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? AppColors.discordTextActive : AppColors.discordTextNormal,
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: selected ? const Icon(Icons.check, size: 18, color: AppColors.discordBlurple) : null,
+        selected: selected,
+        selectedTileColor: AppColors.discordChannelSelected,
+        onTap: () async {
+          Navigator.of(context).pop();
+          if (c.id != currentChannel?.id) {
+            await onSelectChannel(c);
+          }
+        },
+      );
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.darkSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (BuildContext ctx) {
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.75),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  title: Text(
+                    guild?.name ?? 'No server',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.discordTextActive),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: const Text('Channels', style: TextStyle(fontSize: 12, color: AppColors.discordTextMuted)),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.more_horiz, color: AppColors.discordTextMuted),
+                    tooltip: 'Server menu',
+                    onPressed: guild == null
+                        ? null
+                        : () {
+                            Navigator.of(ctx).pop();
+                            onShowServerMenu();
+                          },
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    children: [
+                      if (textChannels.isNotEmpty) ...[
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
+                          child: Text('TEXT CHANNELS',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.discordTextMuted)),
+                        ),
+                        ...textChannels.map(channelTile),
+                      ],
+                      if (voiceChannels.isNotEmpty) ...[
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(16, 10, 16, 4),
+                          child: Text('VOICE CHANNELS',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.discordTextMuted)),
+                        ),
+                        ...voiceChannels.map(channelTile),
+                      ],
+                      if (channels.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('No channels on this server yet.', style: TextStyle(color: AppColors.discordTextMuted)),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

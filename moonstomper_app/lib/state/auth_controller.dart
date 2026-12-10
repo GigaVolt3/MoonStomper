@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import '../core/api/api_client.dart';
 import '../core/api/api_endpoints.dart';
 import '../core/cache/cache_database.dart';
+import '../core/notifications/notification_hub.dart';
+import '../core/notifications/notification_settings_cache.dart';
 import '../core/notifications/push_notification_service.dart';
 import '../core/services/voice_call_service.dart';
 import '../core/storage/local_storage.dart';
@@ -120,6 +122,7 @@ class AuthController extends ChangeNotifier {
         _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
         _errorMessage = null;
         PushNotificationService.instance.registerTokenWithBackend();
+        unawaited(NotificationHub.instance.start());
         notifyListeners();
         return true;
       } else {
@@ -437,6 +440,7 @@ class AuthController extends ChangeNotifier {
       _setUser(UserModel.fromJson(res['user'] as Map<String, dynamic>));
       _errorMessage = null;
       PushNotificationService.instance.registerTokenWithBackend();
+      unawaited(NotificationHub.instance.start());
       notifyListeners();
       return true;
     }
@@ -652,6 +656,7 @@ class AuthController extends ChangeNotifier {
   }
 
   void handleSessionExpired([String? message]) {
+    unawaited(NotificationHub.instance.stop());
     _setUser(null);
     ApiClient.instance.setAuthToken(null);
     unawaited(_purgeSessionStorage());
@@ -742,6 +747,8 @@ class AuthController extends ChangeNotifier {
 
   Future<void> logout() async {
     _leaveVoice();
+    await NotificationHub.instance.stop();
+    await NotificationSettingsCache.instance.clear();
     try {
       await PushNotificationService.instance.unregisterTokenWithBackend();
     } catch (_) {}
