@@ -13,6 +13,11 @@ env
 *.key
 *.pfx
 *.p12
+# Code signing keys/credentials (never commit; CI uses GitHub Secrets instead)
+*.jks
+*.keystore
+key.properties
+*.b64.txt
 *credentials*.json
 *service-account*.json
 *serviceAccount*.json

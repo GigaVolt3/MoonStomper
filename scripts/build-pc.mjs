@@ -56,6 +56,64 @@ function findMakensis() {
   return null;
 }
 
+function findSignTool() {
+  if (process.env.SIGNTOOL_PATH && fs.existsSync(process.env.SIGNTOOL_PATH)) {
+    return process.env.SIGNTOOL_PATH;
+  }
+  try {
+    execSync('where signtool', { stdio: 'pipe' });
+    return 'signtool';
+  } catch {}
+  const kitsRoot = 'C:\\Program Files (x86)\\Windows Kits\\10\\bin';
+  try {
+    const versions = fs.readdirSync(kitsRoot).sort().reverse();
+    for (const ver of versions) {
+      const candidate = path.join(kitsRoot, ver, 'x64', 'signtool.exe');
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  } catch {}
+  return null;
+}
+
+// Optional Authenticode signing. Active only when WINDOWS_PFX_PATH points at a
+// .pfx (local file or a CI temp file decoded from WINDOWS_PFX_BASE64); requires
+// WINDOWS_PFX_PASSWORD. Returns false (unsigned build continues) when unset.
+function signWindowsBinary(filePath) {
+  const pfxPath = process.env.WINDOWS_PFX_PATH || '';
+  if (!pfxPath) return false;
+  const password = process.env.WINDOWS_PFX_PASSWORD || '';
+  if (!password) {
+    fail('WINDOWS_PFX_PATH is set but WINDOWS_PFX_PASSWORD is empty; refusing to build unsigned when signing was requested.');
+  }
+  if (!fs.existsSync(pfxPath)) {
+    fail(`WINDOWS_PFX_PATH does not exist: ${pfxPath}`);
+  }
+  const signtool = findSignTool();
+  if (!signtool) {
+    fail('signtool.exe not found; install the Windows SDK or set SIGNTOOL_PATH.');
+  }
+  console.log(`[Build] Authenticode-signing ${path.basename(filePath)} ...`);
+  execFileSync(
+    signtool,
+    [
+      'sign',
+      '/fd', 'SHA256',
+      '/f', pfxPath,
+      '/p', password,
+      '/tr', 'http://timestamp.digicert.com',
+      '/td', 'SHA256',
+      filePath,
+    ],
+    { stdio: 'inherit' },
+  );
+  try {
+    execFileSync(signtool, ['verify', '/v', filePath], { stdio: 'pipe' });
+  } catch {
+    console.warn('[Build] signtool verify reported a chain warning (common for self-signed certs); signature was still applied.');
+  }
+  return true;
+}
+
 async function fetchPreviousVelopackNupkgs({ repo, currentVersion, velopackDir, historyWindow = 5 }) {
   fs.mkdirSync(velopackDir, { recursive: true });
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_MEDIA_TOKEN || '';
@@ -152,6 +210,9 @@ async function main() {
     fail(`Missing compiled executable in ${path.relative(ROOT, releaseDir)}`);
   }
 
+  // Sign before packaging so Velopack/NSIS ship the signed binary.
+  signWindowsBinary(path.join(releaseDir, 'moonstomper_app.exe'));
+
   const betaPcDir = path.join(ROOT, 'beta/pc');
   const velopackDir = path.join(betaPcDir, 'velopack');
   fs.mkdirSync(betaPcDir, { recursive: true });
@@ -223,6 +284,9 @@ async function main() {
       fail(`Missing or empty Velopack Setup.exe: ${veloSetup}`);
     }
 
+    // Sign before hashing into velopackInfo so the manifest matches the shipped file.
+    signWindowsBinary(veloSetup);
+
     velopackInfo = {
       feedFile: 'releases.win.json',
       fullNupkg: path.basename(fullNupkg),
@@ -258,6 +322,8 @@ async function main() {
       fail(`NSIS reported success but ${path.relative(ROOT, builtInstaller)} is missing or empty`);
     }
     fs.copyFileSync(builtInstaller, publishedInstaller);
+    // Sign before the manifest SHA256 is computed below.
+    signWindowsBinary(publishedInstaller);
   } else if (velopackInfo) {
     fs.copyFileSync(path.join(velopackDir, velopackInfo.setupExe), publishedInstaller);
   } else {

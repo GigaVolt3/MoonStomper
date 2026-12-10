@@ -77,6 +77,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.41.9'
@@ -86,25 +87,30 @@ jobs:
       - name: Install bsdiff
         run: sudo apt-get update && sudo apt-get install -y bsdiff
 
+      # Decodes the SAME keystore used for local builds (see moonstomper_app/android/key.properties)
+      # to a temp file and exposes it via ANDROID_* env vars; build.gradle.kts falls back to
+      # these when no local key.properties is present. Canonical secret names are ANDROID_*;
+      # legacy KEYSTORE_* names are still accepted.
       - name: Decode signing keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::KEYSTORE_BASE64 secret is required for signed Android releases."
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for signed Android releases (base64 of the same keystore used locally)."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > moonstomper_app/android/upload-keystore.jks
+          KEYSTORE_PATH="$RUNNER_TEMP/upload-keystore.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           {
-            echo "storeFile=upload-keystore.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > moonstomper_app/android/key.properties
+            echo "ANDROID_KEYSTORE_FILE=$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
 
       - name: Build signed release APK
         working-directory: moonstomper_app
@@ -153,9 +159,25 @@ jobs:
       - run: dotnet tool install -g vpk
       - run: choco install nsis --no-progress -y
 
+      # Optional Authenticode signing: only when WINDOWS_PFX_BASE64 is configured.
+      # Decoded to a temp file on the runner; scripts/build-pc.mjs signs via signtool.
+      - name: Decode Windows signing certificate (optional)
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            Write-Host "::warning::WINDOWS_PFX_BASE64 is not set; building unsigned EXE (existing behavior)."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "moonstomper-signing.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+          "WINDOWS_PFX_PATH=$pfxPath" >> $env:GITHUB_ENV
+
       - name: Build Windows app, Velopack packages & deltas
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: node scripts/build-pc.mjs --fetch-previous --velopack
 
       - uses: actions/upload-artifact@v4

@@ -1,3 +1,4 @@
+import java.io.File
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -16,19 +17,55 @@ val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties()
 var hasReleaseSigning = false
 var releaseStoreFile: java.io.File? = null
+var releaseStorePassword: String? = null
+var releaseKeyAlias: String? = null
+var releaseKeyPassword: String? = null
 
+fun enableSigningIfComplete(
+    candidateStoreFile: java.io.File?,
+    storePassword: String?,
+    keyAlias: String?,
+    keyPassword: String?,
+): Boolean {
+    val complete = candidateStoreFile != null &&
+        candidateStoreFile.exists() &&
+        !storePassword.isNullOrBlank() &&
+        !keyAlias.isNullOrBlank() &&
+        !keyPassword.isNullOrBlank()
+    if (complete) {
+        releaseStoreFile = candidateStoreFile
+        releaseStorePassword = storePassword
+        releaseKeyAlias = keyAlias
+        releaseKeyPassword = keyPassword
+    }
+    return complete
+}
+
+// 1) Local development: android/key.properties (gitignored) wins when complete.
 if (keystorePropertiesFile.exists()) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
     val storeFilePath = keystoreProperties.getProperty("storeFile")
     val candidateStoreFile = storeFilePath?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
-    hasReleaseSigning = candidateStoreFile != null &&
-        candidateStoreFile.exists() &&
-        !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
-        !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
-        !keystoreProperties.getProperty("keyPassword").isNullOrBlank()
-    if (hasReleaseSigning) {
-        releaseStoreFile = candidateStoreFile
-    }
+    hasReleaseSigning = enableSigningIfComplete(
+        candidateStoreFile,
+        keystoreProperties.getProperty("storePassword"),
+        keystoreProperties.getProperty("keyAlias"),
+        keystoreProperties.getProperty("keyPassword"),
+    )
+}
+
+// 2) CI/cloud fallback: env vars pointing at a decoded keystore (GitHub Actions
+//    decodes ANDROID_KEYSTORE_BASE64 to a temp file; no secrets in tracked files).
+if (!hasReleaseSigning) {
+    val envStoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { File(it) }
+    hasReleaseSigning = enableSigningIfComplete(
+        envStoreFile,
+        System.getenv("ANDROID_KEYSTORE_PASSWORD"),
+        System.getenv("ANDROID_KEY_ALIAS"),
+        System.getenv("ANDROID_KEY_PASSWORD"),
+    )
 }
 
 android {
@@ -40,6 +77,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Required by flutter_local_notifications (desugar_jdk_libs below).
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -53,10 +92,10 @@ android {
         }
         if (hasReleaseSigning) {
             create("release") {
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
                 storeFile = releaseStoreFile
-                storePassword = keystoreProperties.getProperty("storePassword")
+                storePassword = releaseStorePassword
             }
         }
     }
@@ -92,17 +131,21 @@ gradle.taskGraph.whenReady {
     }
     if (releaseRequested && !hasReleaseSigning) {
         throw GradleException(
-            "Release signing is not configured. Copy android/key.properties.example " +
+            "Release signing is not configured. Locally: copy android/key.properties.example " +
                 "to android/key.properties and set storeFile, storePassword, keyAlias " +
-                "and keyPassword (or provide the equivalent CI secrets). Keep the " +
-                "keystore and key.properties out of git."
+                "and keyPassword. In CI: set ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, " +
+                "ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. Keep the keystore and " +
+                "key.properties out of git."
         )
     }
 }
 
 dependencies {
-    implementation("com.google.firebase:firebase-messaging:24.0.0")
+    // Firebase Messaging comes from the firebase_messaging Flutter plugin
+    // (the previous hand-pinned 24.0.0 here shadowed its version with the
+    // custom Java service, which has been removed in favor of FlutterFire).
     implementation("androidx.core:core-ktx:1.13.1")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {

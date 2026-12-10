@@ -57,3 +57,7 @@ services:
         value: main
       - key: APP_CHAT_BACKUP_KEY
         sync: false
+      - key: FCM_PROJECT_ID
+        sync: false
+      - key: FCM_SERVICE_ACCOUNT_JSON
+        sync: false
