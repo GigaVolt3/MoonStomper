@@ -52,6 +52,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
   bool _showEmojiPicker = false;
   bool _showScrollToBottom = false;
   bool _isVoiceBusy = false;
+  String? _voiceBusyConvId;
   List<DirectMessageItem> _searchResults = <DirectMessageItem>[];
   String? _highlightedId;
   Timer? _searchTimer;
@@ -675,23 +676,33 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ),
               IconButton(
                 onPressed: _isVoiceBusy ? null : () => _togglePrivateVoice(conv),
-                icon: Icon(
-                  VoiceCallService.instance.isConnected &&
-                          VoiceCallService.instance.guildId == 'dm:${conv.id}'
-                      ? Icons.call_end
-                      : Icons.call_outlined,
-                  size: 20,
-                  color: VoiceCallService.instance.isConnected &&
-                          VoiceCallService.instance.guildId == 'dm:${conv.id}'
-                      ? AppColors.crimson
-                      : AppColors.jade,
-                ),
+                icon: _isVoiceBusy && _voiceBusyConvId == conv.id
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(AppColors.jade),
+                        ),
+                      )
+                    : Icon(
+                        VoiceCallService.instance.isConnected &&
+                                VoiceCallService.instance.guildId == 'dm:${conv.id}'
+                            ? Icons.call_end
+                            : Icons.call_outlined,
+                        size: 22,
+                        color: VoiceCallService.instance.isConnected &&
+                                VoiceCallService.instance.guildId == 'dm:${conv.id}'
+                            ? AppColors.crimson
+                            : AppColors.jade,
+                      ),
                 padding: const EdgeInsets.all(6),
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 tooltip: VoiceCallService.instance.isConnected &&
                         VoiceCallService.instance.guildId == 'dm:${conv.id}'
-                    ? 'Leave P2P voice call'
-                    : 'Private P2P voice call',
+                    ? 'Leave private voice call'
+                    : 'Start private voice call',
               ),
               IconButton(
                 onPressed: () =>
@@ -712,7 +723,9 @@ class _MessagesScreenState extends State<MessagesScreen> {
           ),
         ),
         if (VoiceCallService.instance.isConnected)
-          _buildPrivateVoiceBar(surface, border),
+          _buildPrivateVoiceBar(surface, border, conv)
+        else if (_isVoiceBusy && _voiceBusyConvId == conv.id)
+          _buildConnectingVoiceBar(surface, border),
         if (_showChatSearch)
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -1736,7 +1749,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
         return;
       }
     }
-    setState(() => _isVoiceBusy = true);
+    setState(() {
+      _isVoiceBusy = true;
+      _voiceBusyConvId = conv.id;
+    });
     try {
       if (voice.isConnected) {
         await voice.leave();
@@ -1750,95 +1766,171 @@ class _MessagesScreenState extends State<MessagesScreen> {
       );
     } catch (e) {
       if (mounted) {
+        final String raw = e.toString();
+        final String friendly =
+            (raw.contains('403') ||
+                raw.toLowerCase().contains('no access') ||
+                raw.toLowerCase().contains('permission denied'))
+            ? 'You do not have access to this voice call.'
+            : 'Could not start the voice call. Please try again.';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not start P2P voice call: $e'),
+            content: Text(friendly),
             backgroundColor: AppColors.crimson,
           ),
         );
       }
     } finally {
-      if (mounted) setState(() => _isVoiceBusy = false);
+      if (mounted) {
+        setState(() {
+          _isVoiceBusy = false;
+          _voiceBusyConvId = null;
+        });
+      }
     }
   }
 
-  Widget _buildPrivateVoiceBar(Color surface, Color border) {
-    final VoiceCallService voice = VoiceCallService.instance;
-    final VoiceSnapshot snap = voice.snapshot;
-    final bool muted = voice.isMuted;
-    final bool deafened = voice.isDeafened;
-    final int count = snap.participants.length + 1;
+  Widget _buildConnectingVoiceBar(Color surface, Color border) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.jadeGlow,
         border: Border(bottom: BorderSide(color: border)),
       ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.sensors,
-                size: 16,
-                color: snap.localSpeaking ? AppColors.jade : AppColors.gold,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'P2P Voice · $count in call (${snap.quality})',
-                style: const TextStyle(
+      child: const Row(
+        children: <Widget>[
+          SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              valueColor: AlwaysStoppedAnimation<Color>(AppColors.jade),
+            ),
+          ),
+          SizedBox(width: 10),
+          Text(
+            'Connecting private voice…',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.jade,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPrivateVoiceBar(
+      Color surface, Color border, ConversationItem conv) {
+    final VoiceCallService voice = VoiceCallService.instance;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    BoxDecoration barDecoration() => BoxDecoration(
+          color: AppColors.jadeGlow,
+          border: Border(bottom: BorderSide(color: border)),
+        );
+    if (voice.guildId != 'dm:${conv.id}') {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: barDecoration(),
+        child: Row(
+          children: <Widget>[
+            const Icon(Icons.sensors, size: 16, color: AppColors.jade),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'In a private voice call in another conversation',
+                style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   color: AppColors.jade,
                 ),
+                overflow: TextOverflow.ellipsis,
               ),
-            ],
+            ),
+            IconButton(
+              onPressed: () async {
+                await voice.leave();
+                if (mounted) setState(() {});
+              },
+              icon: const Icon(Icons.call_end, size: 20),
+              color: AppColors.crimson,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              tooltip: 'Leave voice call',
+            ),
+          ],
+        ),
+      );
+    }
+    final VoiceSnapshot snap = voice.snapshot;
+    final bool muted = voice.isMuted;
+    final bool deafened = voice.isDeafened;
+    final List<String> names = snap.participants
+        .map((p) => p.username)
+        .where((String n) => n.isNotEmpty)
+        .toList();
+    final String label =
+        names.isEmpty ? 'Private voice · in call' : 'Private voice · ${names.join(', ')}';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: barDecoration(),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            Icons.sensors,
+            size: 18,
+            color: snap.localSpeaking ? AppColors.jade : AppColors.gold,
           ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                onPressed: () async {
-                  await voice.setMuted(!muted);
-                  if (mounted) setState(() {});
-                },
-                icon: Icon(muted ? Icons.mic_off : Icons.mic, size: 18),
-                color: muted ? AppColors.crimson : AppColors.jade,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                tooltip: muted ? 'Unmute' : 'Mute',
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.jade,
               ),
-              IconButton(
-                onPressed: () async {
-                  await voice.setDeafened(!deafened);
-                  if (mounted) setState(() {});
-                },
-                icon: Icon(
-                    deafened ? Icons.headset_off : Icons.headset,
-                    size: 18),
-                color: deafened ? AppColors.crimson : Colors.white,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                tooltip: deafened ? 'Undeafen' : 'Deafen',
-              ),
-              IconButton(
-                onPressed: () async {
-                  await voice.leave();
-                  if (mounted) setState(() {});
-                },
-                icon: const Icon(Icons.call_end,
-                    size: 18, color: AppColors.crimson),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                tooltip: 'Leave P2P call',
-              ),
-            ],
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          IconButton(
+            onPressed: () async {
+              await voice.setMuted(!muted);
+              if (mounted) setState(() {});
+            },
+            icon: Icon(muted ? Icons.mic_off : Icons.mic, size: 20),
+            color: muted ? AppColors.crimson : AppColors.jade,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            tooltip: muted ? 'Unmute' : 'Mute',
+          ),
+          IconButton(
+            onPressed: () async {
+              await voice.setDeafened(!deafened);
+              if (mounted) setState(() {});
+            },
+            icon: Icon(deafened ? Icons.headset_off : Icons.headset, size: 20),
+            color: deafened
+                ? AppColors.crimson
+                : (isDark ? Colors.white : AppColors.textPrimaryLight),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            tooltip: deafened ? 'Undeafen' : 'Deafen',
+          ),
+          IconButton(
+            onPressed: () async {
+              await voice.leave();
+              if (mounted) setState(() {});
+            },
+            icon: const Icon(Icons.call_end, size: 20),
+            style: IconButton.styleFrom(
+              backgroundColor: AppColors.crimson,
+              foregroundColor: Colors.white,
+              shape: const CircleBorder(),
+            ),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            tooltip: 'Leave voice call',
           ),
         ],
       ),

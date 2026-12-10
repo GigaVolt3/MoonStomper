@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/auth/login_screen.dart';
+import 'package:moonstomper_app/features/chat/chat_voice_widgets.dart';
+import 'package:moonstomper_app/models/guild_model.dart';
 import 'package:moonstomper_app/features/events/events_screen.dart';
 import 'package:moonstomper_app/features/notifications/notifications_screen.dart';
 import 'package:moonstomper_app/features/tournaments/tournament_screen.dart';
@@ -110,6 +112,47 @@ void main() {
       expect(find.text('Quick Demo'), findsNothing);
       expect(find.text('Pair Code'), findsOneWidget);
       expect(find.text('Login with Discord'), findsOneWidget);
+    });
+
+    testWidgets('ChatVoiceStage shows Joining state while connecting', (WidgetTester tester) async {
+      Widget stage({required bool connecting}) {
+        return buildTestableWidget(
+          ChatVoiceStage(
+            voiceChan: const ChannelModel(id: 'vc1', name: 'Lounge', type: 'voice'),
+            guild: null,
+            isConnected: false,
+            renderers: const {},
+            roster: const [],
+            selfName: 'You',
+            voiceParticipants: const [],
+            micMuted: false,
+            deafened: false,
+            localSpeaking: false,
+            voiceQuality: 'P2P',
+            isBotActionLoading: false,
+            pttEnabled: false,
+            isConnecting: connecting,
+            onJoinVoice: (_) {},
+            onLeaveVoice: () {},
+            onToggleMic: () {},
+            onToggleDeafen: () {},
+            onShowAudioSettings: () {},
+            onSummonBot: (_) {},
+            onDisconnectBot: () {},
+            outputDevices: const [],
+            selectedOutputDeviceId: null,
+            onSelectOutput: (_) {},
+          ),
+        );
+      }
+
+      await tester.pumpWidget(stage(connecting: true));
+      expect(find.text('Joining…'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+
+      await tester.pumpWidget(stage(connecting: false));
+      expect(find.text('Joining…'), findsNothing);
+      expect(find.textContaining('Join'), findsWidgets);
     });
 
     testWidgets('WikiScreen renders loading skeletons and reacts gracefully', (WidgetTester tester) async {

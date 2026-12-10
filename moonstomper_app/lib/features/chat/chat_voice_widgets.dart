@@ -34,6 +34,7 @@ class ChatVoiceStage extends StatelessWidget {
     required this.onSelectOutput,
     required this.onSummonBot,
     required this.onDisconnectBot,
+    this.isConnecting = false,
   });
 
   final ChannelModel voiceChan;
@@ -59,6 +60,7 @@ class ChatVoiceStage extends StatelessWidget {
   final List<MediaDeviceInfo> outputDevices;
   final String? selectedOutputDeviceId;
   final void Function(String deviceId) onSelectOutput;
+  final bool isConnecting;
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +187,9 @@ class ChatVoiceStage extends StatelessWidget {
                       onPointerCancel: (_) =>
                           VoiceCallService.instance.setPushToTalk(false),
                       child: Container(
-                        padding: AppSpacing.h10v6,
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: AppSpacing.h14v10,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: localSpeaking
                               ? AppColors.jade
@@ -219,15 +223,29 @@ class ChatVoiceStage extends StatelessWidget {
                       foregroundColor: Colors.white,
                       padding: AppSpacing.h14v8,
                     ),
-                    icon: const Icon(Icons.phone, size: 16),
-                    label: wide
-                        ? const Text('Join Voice (P2P)',
+                    icon: isConnecting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(Colors.white),
+                            ),
+                          )
+                        : const Icon(Icons.phone, size: 16),
+                    label: isConnecting
+                        ? const Text('Joining…',
                             style: TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.bold))
-                        : const Text('Join',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold)),
-                    onPressed: () => onJoinVoice(voiceChan),
+                        : wide
+                            ? const Text('Join Voice (P2P)',
+                                style: TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.bold))
+                            : const Text('Join',
+                                style: TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.bold)),
+                    onPressed: isConnecting ? null : () => onJoinVoice(voiceChan),
                   ),
                 ],
               ],
@@ -396,7 +414,7 @@ class ChatVoiceStage extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
-                                  'Click "Join Voice" above to hop in and speak via P2P audio.',
+                                  'Tap Join above to hop in and speak via P2P audio.',
                                   style: AppTypography.body13Secondary,
                                 ),
                               ],

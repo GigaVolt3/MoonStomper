@@ -970,9 +970,15 @@ class _ChatScreenState extends State<ChatScreen> {
         _isVoiceConnecting = false;
         _voiceJoinStarted = false;
       });
+      final String raw = e.toString();
+      final String friendly = (raw.contains('403') ||
+              raw.toLowerCase().contains('no access') ||
+              raw.toLowerCase().contains('permission denied'))
+          ? 'You do not have access to this voice channel.'
+          : 'Could not join voice. Please try again.';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not join voice: $e'),
+          content: Text(friendly),
           backgroundColor: AppColors.crimson,
         ),
       );
@@ -1242,6 +1248,7 @@ class _ChatScreenState extends State<ChatScreen> {
         onSelectOutput: _selectVoiceOutput,
         onSummonBot: (ChannelModel vc) => _summonBotToVoice(vc.id),
         onDisconnectBot: _disconnectBotFromVoice,
+        isConnecting: _isVoiceConnecting,
       );
     }
     return ChatTextStage(

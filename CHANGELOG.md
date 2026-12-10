@@ -2,6 +2,15 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.34] - 2026-12-10
+
+### 🎨 UI & Experience
+- Private voice calls are easier to use: bigger call buttons, a clear connecting spinner, and the call bar now shows who is in the call and only appears in the right conversation.
+- Voice channel join button now shows progress while connecting instead of looking unresponsive.
+
+### 🐛 Bug Fixes
+- Voice call error messages are now plain language instead of technical details.
+
 ## [1.0.33] - 2026-12-10
 
 ### 🚀 Improvements
