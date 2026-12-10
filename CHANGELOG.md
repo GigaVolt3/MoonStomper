@@ -2,6 +2,30 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.37] - 2026-12-11
+
+### ✨ New Features
+- Private messages now send proper notifications on phone and desktop, just like server mentions. Tapping one opens the conversation right away.
+- Starting a private voice call now rings the other person with an urgent alert, so they can join you straight away.
+
+### 🚀 Improvements
+- Private messages and calls always alert you, even while you are online in Discord. They belong to this app, so Discord activity no longer holds them back.
+- Private chat alerts follow your existing notification choices, including previews and sounds, and clear themselves once you have read the conversation.
+
+### 🐛 Bug Fixes
+- Fixed a case where phone notifications could be missed on a fresh install while the app was closed.
+
+## [1.0.36] - 2026-12-10
+
+### ✨ New Features
+- Phone push notifications now use proper background delivery, so mentions and alerts reach your notification shade even when the app is closed. Tapping one opens the right place.
+- Desktop (Windows) now shows real system toast notifications for mentions and alerts while the app is running — no need to keep the notification screen open.
+
+### 🚀 Improvements
+- Notification settings save themselves as you change them, and now cover every category (channel messages, replies, reactions, voice activity and more).
+- New "This Device" section shows your notification permission, push registration, and server status, with one-tap fixes when something is off.
+- Quiet hours can now be set to your own start and end times, and message previews in notifications can be turned off for privacy.
+
 ## [1.0.35] - 2026-12-10
 
 ### ✨ New Features

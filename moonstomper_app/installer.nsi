@@ -8,7 +8,7 @@
 !insertmacro un.GetOptions
 
 !ifndef APPVER
-  !define APPVER "1.0.35"
+  !define APPVER "1.0.37"
 !endif
 
 Name "MoonStomper"
@@ -17,6 +17,10 @@ InstallDir "$LOCALAPPDATA\Programs\MoonStomper"
 InstallDirRegKey HKCU "Software\MoonStomper" "InstallDir"
 RequestExecutionLevel user
 Unicode True
+; zlib: fastest decompression at install time (lzma would trade installer
+; size for noticeably slower extraction on user machines).
+SetCompressor zlib
+SetDatablockOptimize on
 
 
 !define MUI_ICON "windows\runner\resources\app_icon.ico"
@@ -35,8 +39,8 @@ FunctionEnd
 !insertmacro KillAppInstancesMacro "un."
 
 
-!insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_DIRECTORY
+; One-click install: no Welcome/Directory wizard pages. $INSTDIR defaults to
+; $LOCALAPPDATA\Programs\MoonStomper (registry override handled in .onInit).
 !insertmacro MUI_PAGE_INSTFILES
 
 
@@ -71,7 +75,9 @@ Section "Application" SecApp
   Call CloseRunningApp
 
   SetOutPath "$INSTDIR"
-  File /r "build\windows\x64\runner\Release\*.*"
+  ; Exclude PDB debug symbols: several MB of files users never need at
+  ; runtime, and every extracted file costs a Defender scan.
+  File /r /x "*.pdb" "build\windows\x64\runner\Release\*.*"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\MoonStomper" "InstallDir" "$INSTDIR"
