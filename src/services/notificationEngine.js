@@ -638,6 +638,31 @@ export function createNotificationEngine({
     }
   }
 
+  // App-internal DM/call rows have no guild/channel; conversationId lives in
+  // data_json (top-level key written by dispatchNotification callers).
+  async function markDirectRead(userId, conversationId) {
+    await ensureSchema();
+    const uid = String(userId);
+    const cid = String(conversationId || '');
+    if (!cid) return { marked: 0 };
+    try {
+      const r = await memoryRun(
+        `UPDATE user_notifications SET is_read = 1
+         WHERE user_id = ? AND is_read = 0 AND category IN ('dm', 'vc_call')
+           AND data_json LIKE ?`,
+        [uid, `%"conversationId":"${cid}"%`]
+      );
+      const marked = Number(r?.changes ?? r?.rowsAffected ?? 0);
+      if (marked > 0) dirty('user_notifications');
+      const total = (await getUnreadCounts([uid])).get(uid) || 0;
+      emitToUser(uid, { type: 'state', unread: total, marked });
+      return { marked, unread: total };
+    } catch (err) {
+      console.warn('[NotificationEngine] markDirectRead failed:', err.message);
+      return { marked: 0 };
+    }
+  }
+
   async function getChannelRead(userId, guildId, channelId) {
     await ensureSchema();
     try {
@@ -892,6 +917,18 @@ export function createNotificationEngine({
         const sm = await settingsFor([uid]);
         userSettings = sm.get(uid) || DEFAULT_NOTIFICATION_SETTINGS;
       } catch {}
+      // Direct/app-internal rows (DMs, private-chat calls) are exempt from the
+      // Discord-active and backlog gates below: they have nothing to do with
+      // the user's Discord presence and must always reach the phone, like
+      // Discord DMs. Dispatched rows are snake_case with subType in data_json.
+      let parsedData = {};
+      try { parsedData = row.data_json ? JSON.parse(row.data_json) : {}; } catch {}
+      const rowSubType = String(row.subType || parsedData.subType || row.category || '');
+      const rowPriority = String(row.priority || parsedData.priority || '');
+      const rowConversationId = String(
+        parsedData.conversationId || parsedData.deepLink?.conversationId || row.conversationId || ''
+      );
+      const isDirect = rowSubType === 'dm' || rowSubType === 'vc_call';
       if (userSettings) {
         if (userSettings.mobilePushEnabled === false) return;
         const sr = userSettings.smartRules || {};
@@ -899,7 +936,7 @@ export function createNotificationEngine({
         if (row.channelId && row.guildId && isChannelOpen(uid, row.guildId, row.channelId)) return;
 
 
-        if (row.priority !== 'urgent') {
+        if (row.priority !== 'urgent' && rowPriority !== 'urgent' && !isDirect) {
           const cap = Number(sr.pushBacklogCap ?? 5);
           if (cap > 0) {
             try {
@@ -910,7 +947,7 @@ export function createNotificationEngine({
         }
 
 
-        if (sr.suppressWhenDiscordActive !== false && row.channelId && row.priority !== 'urgent') {
+        if (!isDirect && sr.suppressWhenDiscordActive !== false && row.channelId && row.priority !== 'urgent' && rowPriority !== 'urgent') {
           try {
             if (await isUserActive(uid)) return;
           } catch {}
@@ -944,9 +981,10 @@ export function createNotificationEngine({
         guildId: String(row.guildId || row.guild_id || ''),
         channelId: String(row.channelId || row.channel_id || ''),
         messageId: String(row.messageId || row.message_id || ''),
-        deepLink: JSON.stringify(row.deepLink || null),
-        subType: String(row.subType || row.category || ''),
-        priority: String(row.priority || 'normal')
+        deepLink: JSON.stringify(row.deepLink || parsedData.deepLink || null),
+        conversationId: rowConversationId,
+        subType: rowSubType,
+        priority: rowPriority || 'normal'
       };
       for (const t of tokens) {
         const res = await pushSend({ token: t.token, title: row.title, message: row.message, data });
@@ -1122,6 +1160,7 @@ export function createNotificationEngine({
     getUnreadCounts,
     markRead,
     markChannelRead,
+    markDirectRead,
     getChannelRead,
     setChannelMute,
     listChannelMutes,

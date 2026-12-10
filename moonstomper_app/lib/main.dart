@@ -18,6 +18,7 @@ import 'core/storage/local_storage.dart';
 import 'core/theme/app_theme.dart';
 import 'core/updates/update_service.dart';
 import 'core/services/voice_call_service.dart';
+import 'features/messages/messages_controller.dart';
 import 'state/auth_controller.dart';
 import 'state/theme_controller.dart';
 
@@ -159,7 +160,10 @@ class _MoonStomperAppState extends State<MoonStomperApp> {
     final String? channelId = payload['channelId']?.toString();
     final String? eventId = payload['eventId']?.toString();
     final String? pageSlug = payload['pageSlug']?.toString();
-    if (channelId != null && channelId.isNotEmpty) {
+    final String? conversationId = payload['conversationId']?.toString();
+    if (conversationId != null && conversationId.isNotEmpty) {
+      _router.go('/community-chat?dm=1&conversationId=$conversationId');
+    } else if (channelId != null && channelId.isNotEmpty) {
       _router.go('/community-chat');
     } else if (eventId != null && eventId.isNotEmpty) {
       _router.go('/tournaments?eventId=$eventId');
@@ -174,6 +178,8 @@ class _MoonStomperAppState extends State<MoonStomperApp> {
   void initState() {
     super.initState();
     _router = AppRouter.createRouter();
+    NotificationDisplayService.instance.activeConversationIdProvider =
+        () => MessagesController.instance.activeId;
     NotificationDisplayService.instance.setTapHandler(_routeFromNotificationPayload);
     final Map<String, dynamic>? pendingLocal = NotificationDisplayService.instance.consumePendingTap();
     if (pendingLocal != null) {

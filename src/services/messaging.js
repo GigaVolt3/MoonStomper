@@ -41,8 +41,10 @@ export function userSummary(row) {
   if (!row) return null;
   return {
     id: row.discord_user_id || row.user_id,
-    username: row.username || null,
-    displayName: row.display_name || row.username || 'Unknown',
+    // Public handle is the Discord username; app username is only a fallback.
+    username: row.discord_username || row.username || null,
+    appUsername: row.username || null,
+    displayName: row.display_name || row.discord_username || row.username || 'Unknown',
     avatar: row.avatar || null,
     lastSeenAt: row.last_seen_at || null
   };
@@ -85,7 +87,7 @@ async function requireAdmin(conversationId, userId) {
 
 export async function getMemberRows(conversationId) {
   return appAll(
-    `SELECT cm.user_id, cm.role, cm.joined_at, u.username, u.display_name, u.avatar, u.last_seen_at
+    `SELECT cm.user_id, cm.role, cm.joined_at, u.username, u.discord_username, u.display_name, u.avatar, u.last_seen_at
      FROM conversation_members cm
      LEFT JOIN app_users u ON u.discord_user_id = cm.user_id
      WHERE cm.conversation_id = ?
@@ -97,8 +99,9 @@ export async function getMemberRows(conversationId) {
 function memberSummary(row) {
   return {
     id: row.user_id,
-    username: row.username || null,
-    displayName: row.display_name || row.username || 'Unknown',
+    username: row.discord_username || row.username || null,
+    appUsername: row.username || null,
+    displayName: row.display_name || row.discord_username || row.username || 'Unknown',
     avatar: row.avatar || null,
     role: row.role,
     joinedAt: row.joined_at,
@@ -153,7 +156,7 @@ function conversationSummary(conversation, members, unreadCount, viewerId) {
 async function membersByConversation(conversationIds) {
   if (!conversationIds.length) return new Map();
   const rows = await appAll(
-    `SELECT cm.conversation_id, cm.user_id, cm.role, cm.joined_at, u.username, u.display_name, u.avatar, u.last_seen_at
+    `SELECT cm.conversation_id, cm.user_id, cm.role, cm.joined_at, u.username, u.discord_username, u.display_name, u.avatar, u.last_seen_at
      FROM conversation_members cm
      LEFT JOIN app_users u ON u.discord_user_id = cm.user_id
      WHERE cm.conversation_id IN (${placeholders(conversationIds.length)})
@@ -259,7 +262,7 @@ export async function createGroupConversation(userId, { name, memberIds = [], av
   if (unique.length > MAX_GROUP_MEMBERS) fail(`Groups are limited to ${MAX_GROUP_MEMBERS} members.`, 'TOO_MANY_MEMBERS');
 
   const found = await appAll(
-    `SELECT discord_user_id, display_name, username FROM app_users
+    `SELECT discord_user_id, display_name, username, discord_username FROM app_users
      WHERE discord_user_id IN (${placeholders(unique.length)})`,
     unique
   );
@@ -268,7 +271,7 @@ export async function createGroupConversation(userId, { name, memberIds = [], av
   if (missing.length) fail('Some selected users do not have an account.', 'USER_NOT_FOUND', 404);
 
   const groupName = String(name || '').trim().slice(0, 64)
-    || found.filter(u => u.discord_user_id !== String(userId)).slice(0, 3).map(u => u.display_name || u.username).join(', ')
+    || found.filter(u => u.discord_user_id !== String(userId)).slice(0, 3).map(u => u.display_name || u.discord_username || u.username).join(', ')
     || 'Invite Group';
   const safeAvatar = avatar && /^https?:\/\//i.test(String(avatar)) ? String(avatar).slice(0, 500) : null;
 
@@ -484,7 +487,7 @@ async function reactionsFor(messageIds, viewerId) {
 async function receiptsFor(messageIds) {
   if (!messageIds.length) return new Map();
   const rows = await appAll(
-    `SELECT mr.message_id, mr.user_id, mr.delivered_at, mr.seen_at, u.username, u.display_name, u.avatar
+    `SELECT mr.message_id, mr.user_id, mr.delivered_at, mr.seen_at, u.username, u.discord_username, u.display_name, u.avatar
      FROM message_receipts mr
      LEFT JOIN app_users u ON u.discord_user_id = mr.user_id
      WHERE mr.message_id IN (${placeholders(messageIds.length)})`,
@@ -495,8 +498,9 @@ async function receiptsFor(messageIds) {
     if (!map.has(row.message_id)) map.set(row.message_id, []);
     map.get(row.message_id).push({
       userId: row.user_id,
-      username: row.username,
-      displayName: row.display_name || row.username,
+      username: row.discord_username || row.username,
+      appUsername: row.username,
+      displayName: row.display_name || row.discord_username || row.username,
       avatar: row.avatar,
       deliveredAt: row.delivered_at,
       seenAt: row.seen_at
@@ -527,8 +531,8 @@ function mapMessage(row, viewerId, ctx) {
       deleted: Boolean(row.reply_deleted_at),
       sender: {
         id: row.reply_sender_id,
-        username: row.reply_sender_username,
-        displayName: row.reply_sender_display_name || row.reply_sender_username || 'Unknown',
+        username: row.reply_sender_discord_username || row.reply_sender_username,
+        displayName: row.reply_sender_display_name || row.reply_sender_discord_username || row.reply_sender_username || 'Unknown',
         avatar: row.reply_sender_avatar || null
       }
     };
@@ -539,8 +543,8 @@ function mapMessage(row, viewerId, ctx) {
     conversationId: row.conversation_id,
     sender: {
       id: row.sender_id,
-      username: row.sender_username,
-      displayName: row.sender_display_name || row.sender_username || 'Unknown',
+      username: row.sender_discord_username || row.sender_username,
+      displayName: row.sender_display_name || row.sender_discord_username || row.sender_username || 'Unknown',
       avatar: row.sender_avatar || null
     },
     content: row.content || '',
@@ -561,10 +565,10 @@ function mapMessage(row, viewerId, ctx) {
 
 const MESSAGE_SELECT = `
   SELECT m.*,
-    su.username AS sender_username, su.display_name AS sender_display_name, su.avatar AS sender_avatar,
+    su.username AS sender_username, su.discord_username AS sender_discord_username, su.display_name AS sender_display_name, su.avatar AS sender_avatar,
     r.id AS reply_message_id, r.sender_id AS reply_sender_id, r.content AS reply_content,
     r.kind AS reply_kind, r.deleted_at AS reply_deleted_at,
-    ru.username AS reply_sender_username, ru.display_name AS reply_sender_display_name, ru.avatar AS reply_sender_avatar
+    ru.username AS reply_sender_username, ru.discord_username AS reply_sender_discord_username, ru.display_name AS reply_sender_display_name, ru.avatar AS reply_sender_avatar
   FROM messages m
   LEFT JOIN app_users su ON su.discord_user_id = m.sender_id
   LEFT JOIN messages r ON r.id = m.reply_to_id
@@ -747,7 +751,7 @@ export async function forwardMessage(messageId, userId, conversationIds = []) {
   if (targets.length > 10) fail('You can forward to 10 chats at a time.', 'TOO_MANY_TARGETS');
 
   const sourceAttachments = (await attachmentsFor([Number(messageId)])).get(Number(messageId)) || [];
-  const forwardedFrom = row.sender_display_name || row.sender_username || 'a user';
+  const forwardedFrom = row.sender_display_name || row.sender_discord_username || row.sender_username || 'a user';
   const sent = [];
   for (const target of targets) {
     await requireMembership(target, userId);
@@ -870,7 +874,7 @@ export async function searchUsers(userId, query, limit = 20) {
   const size = clampLimit(limit, 20, 50);
   if (!q) {
     const rows = await appAll(
-      `SELECT discord_user_id, username, display_name, avatar, last_seen_at FROM app_users
+      `SELECT discord_user_id, username, discord_username, display_name, avatar, last_seen_at FROM app_users
        WHERE discord_user_id <> ? ORDER BY last_seen_at DESC, created_at DESC LIMIT ?`,
       [String(userId), size]
     );
@@ -878,12 +882,12 @@ export async function searchUsers(userId, query, limit = 20) {
   }
   const like = `%${escapeLike(q)}%`;
   const rows = await appAll(
-    `SELECT discord_user_id, username, display_name, avatar, last_seen_at FROM app_users
+    `SELECT discord_user_id, username, discord_username, display_name, avatar, last_seen_at FROM app_users
      WHERE discord_user_id <> ?
-       AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' OR discord_user_id LIKE ? ESCAPE '\\')
-     ORDER BY CASE WHEN username = ? COLLATE NOCASE THEN 0 ELSE 1 END, username ASC
+       AND (username LIKE ? ESCAPE '\\' OR discord_username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' OR discord_user_id LIKE ? ESCAPE '\\')
+     ORDER BY CASE WHEN username = ? COLLATE NOCASE OR discord_username = ? COLLATE NOCASE THEN 0 ELSE 1 END, username ASC
      LIMIT ?`,
-    [String(userId), like, like, like, q, size]
+    [String(userId), like, like, like, like, q, q, size]
   );
   return rows.map(userSummary);
 }
@@ -907,7 +911,7 @@ export async function listConversationMedia(conversationId, userId, limit = 60) 
   await requireMembership(conversationId, userId);
   const rows = await appAll(
     `SELECT a.*, m.sender_id, m.created_at AS message_created_at,
-       u.display_name AS sender_display_name, u.username AS sender_username
+       u.display_name AS sender_display_name, u.username AS sender_username, u.discord_username AS sender_discord_username
      FROM message_attachments a
      JOIN messages m ON m.id = a.message_id AND m.deleted_at IS NULL
      LEFT JOIN app_users u ON u.discord_user_id = m.sender_id
@@ -928,7 +932,7 @@ export async function listConversationMedia(conversationId, userId, limit = 60) 
     createdAt: row.message_created_at,
     sender: {
       id: row.sender_id,
-      displayName: row.sender_display_name || row.sender_username || 'Unknown'
+      displayName: row.sender_display_name || row.sender_discord_username || row.sender_username || 'Unknown'
     }
   }));
 }

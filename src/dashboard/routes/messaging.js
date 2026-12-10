@@ -117,7 +117,120 @@ function emitUser(userId, event) {
 }
 
 export function registerMessagingRoutes(app, deps = {}) {
-  const { requireAppAccount } = deps;
+  const { requireAppAccount, engine } = deps;
+
+  // App-internal notifications (DMs, private-chat calls). These never touch
+  // Discord presence: rows carry no guild/channel, category dm/vc_call, so
+  // the engine's Discord-active and backlog gates exempt them by design.
+  // Fire-and-forget: a notification failure must never break message send.
+  function directPreview(message) {
+    const text = String(message?.content || '').trim();
+    if (text) return text.length > 200 ? text.slice(0, 200) + '…' : text;
+    switch (message?.kind) {
+      case 'image': return '[Photo]';
+      case 'audio': return '[Voice message]';
+      case 'video': return '[Video]';
+      case 'mixed': return '[Attachment]';
+      default: return '[Attachment]';
+    }
+  }
+
+  async function notifyDirectMessage(message) {
+    if (!engine || typeof engine.dispatchNotification !== 'function') return;
+    if (!message?.conversationId || !message?.sender?.id) return;
+    try {
+      const conversationId = String(message.conversationId);
+      const senderId = String(message.sender.id);
+      const senderName = message.sender.displayName || message.sender.username || 'Member';
+      const memberIds = await conversationMemberIds(conversationId);
+      const recipients = [...new Set(memberIds.map(String))]
+        .filter((id) => id && id !== senderId);
+      if (!recipients.length) return;
+
+      let conversationType = 'dm';
+      let title = senderName;
+      try {
+        const details = await getConversationDetails(conversationId, senderId);
+        conversationType = details.conversation.type || 'dm';
+        if (conversationType === 'group') {
+          title = details.conversation.title || senderName;
+        }
+      } catch {}
+
+      const preview = directPreview(message);
+      const body = conversationType === 'group' ? `${senderName}: ${preview}` : preview;
+      const results = await Promise.allSettled(recipients.map((userId) => engine.dispatchNotification({
+        userId,
+        id: `dm_${conversationId}_${message.id}_${userId}`,
+        category: 'dm',
+        subType: 'dm',
+        title,
+        message: body,
+        priority: 'high',
+        data: {
+          conversationId,
+          conversation: { id: conversationId, type: conversationType, title },
+          sender: {
+            id: senderId,
+            username: message.sender.username || senderName,
+            displayName: senderName,
+            avatar: message.sender.avatar || null
+          },
+          messageId: String(message.id),
+          deepLink: { view: 'messages', conversationId, messageId: String(message.id) }
+        }
+      })));
+      const failed = results.filter((r) => r.status === 'rejected').length;
+      if (failed) console.warn(`[Messages] direct notification failed for ${failed}/${recipients.length} recipients`);
+    } catch (err) {
+      console.warn('[Messages] direct notification failed:', err.message);
+    }
+  }
+
+  const callNotifyAt = new Map();
+  async function notifyPrivateCall(conversation, caller, callerName) {
+    if (!engine || typeof engine.dispatchNotification !== 'function') return 0;
+    const conversationId = String(conversation.id);
+    const callerId = String(caller);
+    const throttleKey = `${callerId}:${conversationId}`;
+    const now = Date.now();
+    if (now - (callNotifyAt.get(throttleKey) || 0) < 30000) return 0;
+    callNotifyAt.set(throttleKey, now);
+
+    const memberIds = await conversationMemberIds(conversationId);
+    const recipients = [...new Set(memberIds.map(String))]
+      .filter((id) => id && id !== callerId);
+    if (!recipients.length) return 0;
+
+    const isGroup = conversation.type === 'group';
+    const title = isGroup ? (conversation.title || 'Group chat') : callerName;
+    const body = isGroup
+      ? `${callerName} started a voice call`
+      : `${callerName} is calling you`;
+    const results = await Promise.allSettled(recipients.map((userId) => engine.dispatchNotification({
+      userId,
+      category: 'vc_call',
+      subType: 'vc_call',
+      title,
+      message: body,
+      priority: 'urgent',
+      data: {
+        conversationId,
+        conversation: { id: conversationId, type: conversation.type || 'dm', title },
+        sender: { id: callerId, username: callerName, displayName: callerName },
+        deepLink: { view: 'messages', conversationId }
+      }
+    })));
+    const sent = results.filter((r) => r.status === 'fulfilled').length;
+    if (sent > 0) {
+      emitConversation(conversationId, {
+        type: 'call.started',
+        conversationId,
+        caller: { id: callerId, displayName: callerName }
+      });
+    }
+    return sent;
+  }
 
   const storage = multer.diskStorage({
     destination(req, file, cb) {
@@ -359,6 +472,7 @@ export function registerMessagingRoutes(app, deps = {}) {
       attachments: req.body?.attachments
     });
     emitConversation(req.params.id, { type: 'message.created', conversationId: String(req.params.id), message });
+    notifyDirectMessage(message).catch(() => {});
     res.status(201).json({ message });
   }));
 
@@ -381,7 +495,24 @@ export function registerMessagingRoutes(app, deps = {}) {
     const userId = req.appUser.discord_user_id;
     const result = await markConversationRead(req.params.id, userId, req.body?.messageId);
     emitConversation(req.params.id, { type: 'read.updated', ...result });
+    try { await engine?.markDirectRead?.(userId, String(req.params.id)); } catch {}
     res.json(result);
+  }));
+
+  // Private-chat voice call ring: client calls this after joining the call.
+  // Urgent vc_call rows bypass Discord-active/backlog suppression entirely.
+  app.post('/api/messages/conversations/:id/call', requireAppAccount, asyncHandler(async (req, res) => {
+    const userId = String(req.appUser.discord_user_id);
+    const details = await getConversationDetails(req.params.id, userId);
+    const caller = details.members.find((m) => String(m.id) === userId);
+    const callerName = caller?.displayName || caller?.username || 'Member';
+    let notified = 0;
+    try {
+      notified = await notifyPrivateCall(details.conversation, userId, callerName);
+    } catch (err) {
+      console.warn('[Messages] private call notification failed:', err.message);
+    }
+    res.json({ ok: true, notified });
   }));
 
   app.patch('/api/messages/messages/:id', requireAppAccount, asyncHandler(async (req, res) => {
@@ -407,6 +538,7 @@ export function registerMessagingRoutes(app, deps = {}) {
         conversationId: message.conversationId,
         message
       });
+      notifyDirectMessage(message).catch(() => {});
     }
     res.json({ messages });
   }));

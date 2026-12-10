@@ -133,6 +133,35 @@ server. Badge = `serverUnread + localUnread` (local part is ephemeral by design)
   on the next channel visit (no flash-clear flicker).
 - Opening the notification center marks **all** rows read (local + server).
 
+## Private chats — app DM/group messages & calls (internal, not Discord)
+
+App-internal conversations (`src/services/messaging.js`, routes in
+`src/dashboard/routes/messaging.js`) notify through the same engine via
+`dispatchNotification`, fire-and-forget after the message is stored:
+
+- **DM/group message**: one row per other member — category/subType `dm`,
+  priority `high`, deterministic id `dm_<conv>_<msg>_<uid>`, title = sender
+  (DM) or group title, body = content preview (or `[Photo]` etc. for
+  attachment-only). Forwards notify too. Wired in `server.js`
+  (`registerMessagingRoutes(app, { requireAppAccount, engine })`).
+- **Private-chat call**: client POSTs `/api/messages/conversations/:id/call`
+  after joining the voice room; server rings other members with an urgent
+  `vc_call` row (30s per-caller throttle) and emits hub event `call.started`.
+- **Exemptions**: `dm`/`vc_call` rows carry no guild/channel and are exempt
+  in `pushDeliver` from both the Discord-active gate and the backlog cap —
+  pushing while the user is online in Discord is correct for internal chats.
+  Master/category/DND/quiet-hours delivery rules still apply.
+- **Read state**: `POST …/conversations/:id/read` also calls engine
+  `markDirectRead(userId, conversationId)`, clearing that conversation's
+  dm/vc_call rows (matched on `data_json.conversationId`).
+- **Deep links**: `data.deepLink = {view:'messages', conversationId, messageId}`;
+  FCM flat data carries `conversationId`. Flutter parses it in
+  `push_payload.dart`, routes to `/community-chat?dm=1&conversationId=…`, and
+  `ChatScreen(initialConversationId:)` opens that conversation. Web shell maps
+  view `messages` → `main` (no DM surface in beta shell; avoids blank view).
+  `NotificationDisplayService.show` suppresses display when that conversation
+  is already open (`activeConversationIdProvider`, set in `main.dart`).
+
 ## Mobile push (FCM)
 
 Server → FCM v1 → device, zero dependencies (no `firebase-admin`):

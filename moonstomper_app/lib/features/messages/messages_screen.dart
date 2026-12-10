@@ -7,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/api/api_endpoints.dart';
 import '../../core/services/voice_call_service.dart';
 import '../chat/chat_voice_widgets.dart';
 import '../../core/theme/app_colors.dart';
@@ -1835,6 +1836,17 @@ class _MessagesScreenState extends State<MessagesScreen> {
     );
   }
 
+  Future<void> _notifyPrivateCallStarted(String conversationId) async {
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.messagesCall(conversationId),
+        body: <String, dynamic>{},
+      );
+    } catch (_) {
+      // Ring notification is best-effort; the call room is already joined.
+    }
+  }
+
   Future<void> _togglePrivateVoice(ConversationItem conv) async {
     if (_isVoiceBusy) return;
     final VoiceCallService voice = VoiceCallService.instance;
@@ -1875,6 +1887,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
         username: auth.user?.username ?? 'Wanderer',
         userId: auth.user?.userId,
       );
+      unawaited(_notifyPrivateCallStarted(conv.id));
     } catch (e) {
       if (mounted) {
         final String raw = e.toString();

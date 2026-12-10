@@ -71,6 +71,8 @@ class AppRouter {
               path: '/community-chat',
               builder: (context, state) => ChatScreen(
                 initialDmMode: state.uri.queryParameters['dm'] == '1',
+                initialConversationId:
+                    state.uri.queryParameters['conversationId'],
               ),
             ),
             GoRoute(

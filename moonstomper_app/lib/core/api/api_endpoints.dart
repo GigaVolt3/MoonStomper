@@ -53,6 +53,7 @@ class ApiEndpoints {
   static String messagesList(String id) => '/api/messages/conversations/$id/messages';
   static String messagesSearch(String id) => '/api/messages/conversations/$id/messages/search';
   static String messagesRead(String id) => '/api/messages/conversations/$id/read';
+  static String messagesCall(String id) => '/api/messages/conversations/$id/call';
   static String messagesMedia(String id) => '/api/messages/conversations/$id/media';
   static String messagesPins(String id) => '/api/messages/conversations/$id/pins';
   static const String messagesUsersSearch = '/api/messages/users/search';

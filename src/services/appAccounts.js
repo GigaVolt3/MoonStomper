@@ -112,7 +112,10 @@ export function publicUser(user, cardOverride = undefined) {
   const bio = (playerCard && playerCard.bio) ? playerCard.bio : (user.bio || '');
   return {
     discordUserId: user.discord_user_id,
-    username: user.username,
+    // Canonical public identity is the Discord handle, identical no matter
+    // whether the user signed in via Discord OAuth or ID/password.
+    username: user.discord_username || user.username,
+    appUsername: user.username,
     displayName,
     avatar: user.avatar || null,
     discordUsername: user.discord_username || null,
@@ -129,7 +132,12 @@ export function sessionPayload(user, extras = {}) {
   const playerCard = safePlayerCard(user.discord_user_id);
   return {
     userId: user.discord_user_id,
-    username: user.username,
+    // Match the Discord OAuth token shape: `username` is the Discord handle
+    // in both login methods. The MoonStomper app username stays available
+    // as `appUsername` (and remains a valid password-login identifier).
+    username: user.discord_username || user.username,
+    appUsername: user.username,
+    discordUsername: user.discord_username || null,
     displayName: (playerCard && playerCard.gameUsername) || user.display_name,
     avatar: user.avatar || null,
     role: extras.role || 'user',
@@ -307,7 +315,13 @@ export async function ensureAccountForSession(claims = {}) {
     || 'Wanderer';
   const preferredBio = (card && card.bio) || '';
   const avatar = claims.avatar || null;
-  const discordUsername = claims.username || null;
+  // `claims.username` means different things per session source: the Discord
+  // handle on OAuth tokens, the MoonStomper app username on password tokens
+  // (sessionPayload). Only an explicit `discordUsername` claim may overwrite
+  // the stored Discord username of an existing account; `claims.username`
+  // is only a fallback when creating a brand-new row.
+  const explicitDiscordUsername = claims.discordUsername || null;
+  const discordUsername = explicitDiscordUsername || claims.username || null;
   const now = Date.now();
 
   const existing = await getAppUser(uid);
@@ -315,7 +329,7 @@ export async function ensureAccountForSession(claims = {}) {
     const nextDisplay = (card && card.gameUsername) ? card.gameUsername : existing.display_name;
     const nextBio = (card && card.bio) ? card.bio : existing.bio;
     const nextAvatar = avatar || existing.avatar;
-    const nextDiscordName = discordUsername || existing.discord_username;
+    const nextDiscordName = explicitDiscordUsername || existing.discord_username;
     if (
       nextDisplay !== existing.display_name ||
       nextBio !== existing.bio ||
@@ -372,22 +386,35 @@ export async function syncPlayerCardToAppUser(userId, { gameUsername, bio, usern
 
 export async function authenticateAppUser(identifier, password) {
   const raw = String(identifier || '').trim().replace(/^@/, '');
-  let user = null;
+  // An identifier can match one account's Discord username and another
+  // account's app username. Try every candidate and accept the one whose
+  // password actually verifies, instead of failing on the first hit.
+  const candidates = [];
+  const seen = new Set();
+  const addCandidate = (user) => {
+    if (user && !seen.has(user.discord_user_id)) {
+      seen.add(user.discord_user_id);
+      candidates.push(user);
+    }
+  };
   if (isDiscordSnowflake(raw)) {
-    user = await getAppUser(raw);
+    addCandidate(await getAppUser(raw));
   } else {
-    user = await findAppUserByDiscordUsername(raw);
-    if (!user) user = await getAppUserByUsername(raw);
+    addCandidate(await findAppUserByDiscordUsername(raw));
+    addCandidate(await getAppUserByUsername(raw));
   }
-  if (!user) {
+  if (!candidates.length) {
     await verifyPassword(password, DUMMY_HASH);
     return null;
   }
-  const ok = await verifyPassword(password, user.password_hash);
-  if (!ok) return null;
-  const now = Date.now();
-  await appRun('UPDATE app_users SET last_login_at = ?, updated_at = ? WHERE discord_user_id = ?', [now, now, user.discord_user_id]);
-  return { ...user, last_login_at: now };
+  for (const user of candidates) {
+    const ok = await verifyPassword(password, user.password_hash);
+    if (!ok) continue;
+    const now = Date.now();
+    await appRun('UPDATE app_users SET last_login_at = ?, updated_at = ? WHERE discord_user_id = ?', [now, now, user.discord_user_id]);
+    return { ...user, last_login_at: now };
+  }
+  return null;
 }
 
 export async function updateAppUserPassword(discordUserId, passwordHash) {

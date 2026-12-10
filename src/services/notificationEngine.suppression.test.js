@@ -196,6 +196,92 @@ describe('notificationEngine anti-spam suppression', () => {
     expect(ctx.events.filter(([, ev]) => ev.type === 'notif')).toHaveLength(1);
   });
 
+  it('dm dispatch bypasses discord-active AND backlog gates', async () => {
+    const isUserActive = vi.fn(async () => true);
+    const ctx = setup({ guild, pushSend, engineOpts: { isUserActive } });
+    seedUnread(ctx.mem, 'u_mage', 9);
+    mem2tokens(ctx.mem);
+
+    const { notifId, delivery } = await ctx.engine.dispatchNotification({
+      userId: 'u_mage',
+      id: 'dm_conv1_42_u_mage',
+      category: 'dm',
+      subType: 'dm',
+      title: 'Elfy',
+      message: 'hello there',
+      priority: 'high',
+      data: {
+        conversationId: 'conv1',
+        sender: { id: 'u_elf', displayName: 'Elfy' },
+        messageId: '42',
+        deepLink: { view: 'messages', conversationId: 'conv1', messageId: '42' }
+      }
+    });
+    expect(delivery.alert).toBe(true);
+    await tick(60);
+
+    expect(ctx.events.filter(([, ev]) => ev.type === 'notif')).toHaveLength(1);
+    expect(pushSend).toHaveBeenCalledTimes(1);
+    const pushArg = pushSend.mock.calls[0][0];
+    expect(pushArg.data.conversationId).toBe('conv1');
+    expect(pushArg.data.subType).toBe('dm');
+    expect(JSON.parse(pushArg.data.deepLink).conversationId).toBe('conv1');
+
+    const row = ctx.mem.prepare('SELECT category, is_read FROM user_notifications WHERE id = ?')
+      .get(notifId);
+    expect(row.category).toBe('dm');
+    expect(row.is_read).toBe(0);
+    // Direct rows never consult Discord presence.
+    expect(isUserActive).not.toHaveBeenCalled();
+  });
+
+  it('vc_call dispatch bypasses backlog and carries urgent priority to push', async () => {
+    const ctx = setup({ guild, pushSend, engineOpts: { isUserActive: vi.fn(async () => true) } });
+    seedUnread(ctx.mem, 'u_mage', 9);
+    mem2tokens(ctx.mem);
+
+    await ctx.engine.dispatchNotification({
+      userId: 'u_mage',
+      category: 'vc_call',
+      subType: 'vc_call',
+      title: 'Elfy',
+      message: 'Elfy is calling you',
+      priority: 'urgent',
+      data: { conversationId: 'conv1', deepLink: { view: 'messages', conversationId: 'conv1' } }
+    });
+    await tick(60);
+
+    expect(pushSend).toHaveBeenCalledTimes(1);
+    expect(pushSend.mock.calls[0][0].data.priority).toBe('urgent');
+    expect(pushSend.mock.calls[0][0].data.subType).toBe('vc_call');
+  });
+
+  it('markDirectRead clears only that conversation dm/call rows', async () => {
+    const ctx = setup({ guild, pushSend });
+    await ctx.engine.dispatchNotification({
+      userId: 'u_mage', id: 'dm_conv1_1_u_mage', category: 'dm', subType: 'dm',
+      title: 'Elfy', message: 'a', priority: 'high',
+      data: { conversationId: 'conv1' }
+    });
+    await ctx.engine.dispatchNotification({
+      userId: 'u_mage', id: 'dm_conv2_2_u_mage', category: 'dm', subType: 'dm',
+      title: 'Elfy', message: 'b', priority: 'high',
+      data: { conversationId: 'conv2' }
+    });
+    await ctx.engine.dispatchNotification({
+      userId: 'u_mage', id: 'call_conv1_u_mage', category: 'vc_call', subType: 'vc_call',
+      title: 'Elfy', message: 'calling', priority: 'urgent',
+      data: { conversationId: 'conv1' }
+    });
+
+    const res = await ctx.engine.markDirectRead('u_mage', 'conv1');
+    expect(res.marked).toBe(2);
+    expect(res.unread).toBe(1);
+
+    const again = await ctx.engine.markDirectRead('u_mage', 'conv1');
+    expect(again.marked).toBe(0);
+  });
+
   function mem2tokens(mem) {
     mem.prepare(`INSERT INTO user_push_tokens
       (id, user_id, platform, token, device_id, created_at, updated_at)

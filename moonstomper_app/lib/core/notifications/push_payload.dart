@@ -22,6 +22,7 @@ class PushPayload {
     this.messageId,
     this.eventId,
     this.pageSlug,
+    this.conversationId,
   });
 
   final String notificationId;
@@ -35,6 +36,7 @@ class PushPayload {
   final String? messageId;
   final String? eventId;
   final String? pageSlug;
+  final String? conversationId;
 
   bool get isUrgent => priority == 'urgent' || priority == 'critical';
 
@@ -52,6 +54,8 @@ class PushPayload {
       if (messageId != null && messageId!.isNotEmpty) 'messageId': messageId,
       if (eventId != null && eventId!.isNotEmpty) 'eventId': eventId,
       if (pageSlug != null && pageSlug!.isNotEmpty) 'pageSlug': pageSlug,
+      if (conversationId != null && conversationId!.isNotEmpty)
+        'conversationId': conversationId,
     };
   }
 }
@@ -87,6 +91,7 @@ PushPayload parsePushData(
   final Map<String, dynamic> nested = _asMap(data['payload']);
   final Map<String, dynamic> deepLink = _asMap(nested['deepLink'] ?? data['deepLink']);
   final Map<String, dynamic> dataJson = _asMap(nested['data_json']);
+  final Map<String, dynamic> dataJsonDeepLink = _asMap(dataJson['deepLink']);
   final Map<String, dynamic> guildObj = _asMap(nested['guild']);
   final Map<String, dynamic> channelObj = _asMap(nested['channel']);
 
@@ -145,6 +150,13 @@ PushPayload parsePushData(
     ]),
     eventId: pick(<dynamic>[nested['eventId'], data['eventId'], dataJson['eventId']]),
     pageSlug: pick(<dynamic>[nested['pageSlug'], data['pageSlug'], nested['slug'], dataJson['pageSlug']]),
+    conversationId: pick(<dynamic>[
+      data['conversationId'],
+      deepLink['conversationId'],
+      dataJsonDeepLink['conversationId'],
+      dataJson['conversationId'],
+      nested['conversationId'],
+    ]),
   );
 }
 
@@ -153,6 +165,7 @@ PushPayload parsePushData(
 /// `deliveryAlert` is the server delivery verdict (null when absent).
 ({PushPayload payload, bool? deliveryAlert}) parseServerRow(Map<String, dynamic> row) {
   final Map<String, dynamic> dataJson = _asMap(row['data_json']);
+  final Map<String, dynamic> dataJsonDeepLink = _asMap(dataJson['deepLink']);
   final Map<String, dynamic> deepLink = _asMap(row['deepLink'] ?? dataJson['deepLink']);
   final Map<String, dynamic> guildObj = _asMap(row['guild']);
   final Map<String, dynamic> channelObj = _asMap(row['channel']);
@@ -179,6 +192,12 @@ PushPayload parsePushData(
       messageId: pick(<dynamic>[row['messageId'], row['message_id'], deepLink['messageId'], dataJson['messageId']]),
       eventId: pick(<dynamic>[row['eventId'], dataJson['eventId']]),
       pageSlug: pick(<dynamic>[row['pageSlug'], row['slug'], dataJson['pageSlug']]),
+      conversationId: pick(<dynamic>[
+        row['conversationId'],
+        deepLink['conversationId'],
+        dataJsonDeepLink['conversationId'],
+        dataJson['conversationId'],
+      ]),
     ),
     deliveryAlert: delivery['alert'] == false ? false : (delivery['alert'] == true ? true : null),
   );

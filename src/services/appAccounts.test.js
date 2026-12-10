@@ -94,6 +94,62 @@ describe('appAccounts users and sessions', () => {
     expect(session).toMatchObject({ userId: '100000000000000001', appAccount: true, role: 'user' });
   });
 
+  it('keeps discord username synced after a password-login session is ensured', async () => {
+    const created = await accounts.createAppUser({
+      discordUserId: '100000000000000050',
+      username: 'wandererx',
+      displayName: 'Wanderer X',
+      passwordHash: await accounts.hashPassword('Moonlight9'),
+      discordUsername: 'sujoy_discord'
+    });
+    expect(created.ok).toBe(true);
+
+    // Password-login sessions carry the app username in `username`; ensuring
+    // such a session (appAuth / /api/account/me) must not overwrite the
+    // stored Discord username with the app username.
+    const session = accounts.sessionPayload(created.user);
+    const ensured = await accounts.ensureAccountForSession(session);
+    expect(ensured.discord_username).toBe('sujoy_discord');
+
+    // Canonical identity is the Discord handle in both login methods:
+    // session claims and the public account view must present the Discord
+    // username, with the MoonStomper app username kept only as appUsername.
+    expect(session.username).toBe('sujoy_discord');
+    expect(session.discordUsername).toBe('sujoy_discord');
+    expect(session.appUsername).toBe('wandererx');
+    const publicView = accounts.publicUser(ensured);
+    expect(publicView.username).toBe('sujoy_discord');
+    expect(publicView.discordUsername).toBe('sujoy_discord');
+    expect(publicView.appUsername).toBe('wandererx');
+    expect(publicView.discordUserId).toBe('100000000000000050');
+
+    expect(await accounts.authenticateAppUser('sujoy_discord', 'Moonlight9')).toBeTruthy();
+    expect(await accounts.authenticateAppUser('wandererx', 'Moonlight9')).toBeTruthy();
+    expect(await accounts.authenticateAppUser('100000000000000050', 'Moonlight9')).toBeTruthy();
+  });
+
+  it('authenticates by app username even when another account uses it as discord username', async () => {
+    const first = await accounts.createAppUser({
+      discordUserId: '100000000000000060',
+      username: 'shared_handle',
+      displayName: 'First',
+      passwordHash: await accounts.hashPassword('Moonlight9'),
+      discordUsername: 'first_discord'
+    });
+    const second = await accounts.createAppUser({
+      discordUserId: '100000000000000061',
+      username: 'second_user',
+      displayName: 'Second',
+      passwordHash: await accounts.hashPassword('OtherMoon9'),
+      discordUsername: 'shared_handle'
+    });
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+
+    const authed = await accounts.authenticateAppUser('shared_handle', 'Moonlight9');
+    expect(authed?.discord_user_id).toBe('100000000000000060');
+  });
+
   it('updates profile fields and passwords', async () => {
     const user = await accounts.createAppUser({
       discordUserId: '100000000000000010',

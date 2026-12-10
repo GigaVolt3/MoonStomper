@@ -533,7 +533,11 @@ function handleNotificationAction(actionName, notif) {
 export function handleDeepLink(deepLink) {
   if (!deepLink) return;
   if (deepLink.view) {
-    window.__moonstomperSwitchView?.(deepLink.view);
+    // Web shell only has chat/voice/main (setView blanks on unknown views).
+    // App DM/call deep links (view 'messages') land on main; the DM surface
+    // itself lives in the Flutter app.
+    const view = deepLink.view === 'messages' ? 'main' : deepLink.view;
+    window.__moonstomperSwitchView?.(view);
   }
   if (deepLink.channelId && window.__moonstomperSelectChannel) {
     window.__moonstomperSelectChannel(deepLink.channelId);

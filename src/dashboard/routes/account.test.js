@@ -137,7 +137,9 @@ describe('account routes', () => {
       body: JSON.stringify({ discordUserId: '100000000000000201', otp })
     });
     expect(verified.status).toBe(200);
-    expect(verified.data.user).toMatchObject({ username: 'moonwalker', displayName: 'The Wanderer' });
+    // Canonical identity is the Discord handle ('wanderer' from the resolved
+    // Discord user); the chosen app username is kept as appUsername.
+    expect(verified.data.user).toMatchObject({ username: 'wanderer', appUsername: 'moonwalker', displayName: 'The Wanderer' });
     expect(verified.cookie).toContain('jwt_token=');
 
     const me = await request('/api/account/me', { headers: { Cookie: verified.cookie } });

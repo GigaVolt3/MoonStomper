@@ -28,9 +28,14 @@ import 'chat_voice_widgets.dart';
 import '../../core/theme/app_typography.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, this.initialDmMode = false});
+  const ChatScreen({
+    super.key,
+    this.initialDmMode = false,
+    this.initialConversationId,
+  });
 
   final bool initialDmMode;
+  final String? initialConversationId;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -187,6 +192,10 @@ class _ChatScreenState extends State<ChatScreen> {
     _dmCtrl.addListener(_onDmStateChanged);
     VoiceCallService.instance.revision.addListener(_onVoiceStateChanged);
     _initChat();
+    final String? deepLinkConversation = widget.initialConversationId;
+    if (deepLinkConversation != null && deepLinkConversation.isNotEmpty) {
+      unawaited(_dmCtrl.selectConversation(deepLinkConversation));
+    }
   }
 
   @override
@@ -194,6 +203,12 @@ class _ChatScreenState extends State<ChatScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialDmMode != oldWidget.initialDmMode && widget.initialDmMode) {
       setState(() => _isDmMode = true);
+    }
+    final String? deepLinkConversation = widget.initialConversationId;
+    if (deepLinkConversation != null &&
+        deepLinkConversation.isNotEmpty &&
+        deepLinkConversation != oldWidget.initialConversationId) {
+      unawaited(_dmCtrl.selectConversation(deepLinkConversation));
     }
   }
 

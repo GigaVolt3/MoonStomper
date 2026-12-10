@@ -71,6 +71,20 @@ void main() {
       expect(payload.toTapPayload()['channelId'], 'chan_announcements');
     });
 
+    test('decodes dm conversationId from flat data and tap payload', () {
+      final PushPayload payload = parsePushData(<String, dynamic>{
+        'notificationId': 'dm_conv1_42_u2',
+        'conversationId': 'conv1',
+        'subType': 'dm',
+        'priority': 'high',
+        'payload':
+            '{"id":"dm_conv1_42_u2","title":"Alice","message":"hello there","category":"dm","data_json":"{\\"subType\\":\\"dm\\",\\"conversationId\\":\\"conv1\\",\\"deepLink\\":{\\"view\\":\\"messages\\",\\"conversationId\\":\\"conv1\\"}}"}',
+      });
+      expect(payload.conversationId, 'conv1');
+      expect(payload.subType, 'dm');
+      expect(payload.toTapPayload()['conversationId'], 'conv1');
+    });
+
     test('defaults title when nothing is present', () {
       final PushPayload payload = parsePushData(<String, dynamic>{});
       expect(payload.title, 'MoonStomper');
@@ -112,6 +126,21 @@ void main() {
       expect(parsed.payload.channelId, 'c7');
       expect(parsed.payload.eventId, 'ev_1');
       expect(parsed.deliveryAlert, isFalse);
+    });
+
+    test('reads dm dispatched rows with conversationId deep link', () {
+      final ({PushPayload payload, bool? deliveryAlert}) parsed =
+          parseServerRow(<String, dynamic>{
+        'id': 'dm_conv9_7_u2',
+        'category': 'dm',
+        'title': 'Alice',
+        'message': 'are you there?',
+        'data_json':
+            '{"subType":"dm","priority":"high","conversationId":"conv9","delivery":{"alert":true},"deepLink":{"view":"messages","conversationId":"conv9","messageId":"7"}}',
+      });
+      expect(parsed.payload.conversationId, 'conv9');
+      expect(parsed.payload.subType, 'dm');
+      expect(parsed.payload.toTapPayload()['conversationId'], 'conv9');
     });
   });
 

@@ -1232,6 +1232,7 @@ a:hover{background:#2ea043}
       const payload = {
         userId: userData.id,
         username: userData.username,
+        discordUsername: userData.username,
         avatar: userData.avatar
           ? `https://cdn.discordapp.com/avatars/${userData.id}/${userData.avatar}.png`
           : 'https://cdn.discordapp.com/embed/avatars/0.png',
@@ -1330,11 +1331,29 @@ a:hover{background:#2ea043}
       const game_username = profile?.game_username || null;
       const game_uid = profile?.game_uid || null;
 
+      // Canonical identity is the Discord account: `username` is the Discord
+      // handle no matter whether this session came from Discord OAuth or
+      // ID/password login (legacy password tokens carry the app username).
+      let displayUsername = decoded.discordUsername || decoded.username;
+      let appUsername = decoded.appUsername || null;
+      let discordUsername = decoded.discordUsername || null;
+      try {
+        const { getAppUser } = await import('../services/appAccounts.js');
+        const appUser = await getAppUser(decoded.userId).catch(() => null);
+        if (appUser) {
+          displayUsername = appUser.discord_username || displayUsername;
+          discordUsername = appUser.discord_username || discordUsername;
+          appUsername = appUser.username || appUsername;
+        }
+      } catch {}
+
       return res.json({
         loggedIn: true,
         user: {
           userId: decoded.userId,
-          username: decoded.username,
+          username: displayUsername,
+          appUsername,
+          discordUsername,
           avatar: decoded.avatar,
           role: decoded.role,
           game_username,
@@ -3220,7 +3239,7 @@ a:hover{background:#2ea043}
     getClientInstance: () => getClientInstance() || clientInstance
   });
 
-  registerMessagingRoutes(app, { requireAppAccount });
+  registerMessagingRoutes(app, { requireAppAccount, engine: notificationEngine });
 
   registerBetaRoutes(app, {
     requireAuth,

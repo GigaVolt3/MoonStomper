@@ -9,6 +9,9 @@ let uploadDir;
 let db;
 let server;
 let baseUrl;
+const dispatched = [];
+const directReads = [];
+let fakeEngine;
 
 function startServer(app) {
   return new Promise((resolve) => {
@@ -67,7 +70,17 @@ beforeAll(async () => {
     req.appUser = { discord_user_id: String(userId) };
     next();
   };
-  registerMessagingRoutes(app, { requireAppAccount });
+  fakeEngine = {
+    dispatchNotification: vi.fn(async (row) => {
+      dispatched.push(row);
+      return { notifId: row.id || 'fake-id', delivery: { alert: true } };
+    }),
+    markDirectRead: vi.fn(async (userId, conversationId) => {
+      directReads.push([String(userId), String(conversationId)]);
+      return { marked: 1, unread: 0 };
+    })
+  };
+  registerMessagingRoutes(app, { requireAppAccount, engine: fakeEngine });
   app.use((error, req, res, next) => {
     res.status(500).json({ error: error.message });
   });
@@ -75,6 +88,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  dispatched.length = 0;
+  directReads.length = 0;
   await cleanup();
   await addUser('100000000000000301', 'alice', 'Alice');
   await addUser('100000000000000302', 'bob', 'Bob');
@@ -281,5 +296,86 @@ describe('messaging routes', () => {
     });
     expect(deleted.status).toBe(200);
     expect(deleted.data.scope).toBe('everyone');
+  });
+
+  it('dispatches a dm notification to the other member only, and clears it on read', async () => {
+    const created = await request('100000000000000301', '/api/messages/conversations/dm', {
+      method: 'POST',
+      body: JSON.stringify({ userId: '100000000000000302' })
+    });
+    const conversationId = created.data.conversation.id;
+
+    const sent = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/messages', {
+      method: 'POST',
+      body: JSON.stringify({ content: 'ping for tests' })
+    });
+    expect(sent.status).toBe(201);
+    // notifyDirectMessage is fire-and-forget; let it land.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]).toMatchObject({
+      userId: '100000000000000302',
+      category: 'dm',
+      subType: 'dm',
+      priority: 'high',
+      title: 'Alice',
+      message: 'ping for tests'
+    });
+    expect(dispatched[0].id).toBe(`dm_${conversationId}_${sent.data.message.id}_100000000000000302`);
+    expect(dispatched[0].data.conversationId).toBe(conversationId);
+    expect(dispatched[0].data.deepLink).toEqual({
+      view: 'messages',
+      conversationId,
+      messageId: String(sent.data.message.id)
+    });
+    expect(dispatched[0].guildId).toBeUndefined();
+    expect(dispatched[0].channelId).toBeUndefined();
+
+    const read = await request('100000000000000302', '/api/messages/conversations/' + conversationId + '/read', {
+      method: 'POST',
+      body: JSON.stringify({ messageId: sent.data.message.id })
+    });
+    expect(read.status).toBe(200);
+    expect(directReads).toEqual([['100000000000000302', conversationId]]);
+  });
+
+  it('dispatches an urgent vc_call notification for private-chat calls, throttled', async () => {
+    const created = await request('100000000000000301', '/api/messages/conversations/dm', {
+      method: 'POST',
+      body: JSON.stringify({ userId: '100000000000000302' })
+    });
+    const conversationId = created.data.conversation.id;
+
+    const call = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/call', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    expect(call.status).toBe(200);
+    expect(call.data.notified).toBe(1);
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]).toMatchObject({
+      userId: '100000000000000302',
+      category: 'vc_call',
+      subType: 'vc_call',
+      priority: 'urgent',
+      title: 'Alice',
+      message: 'Alice is calling you'
+    });
+    expect(dispatched[0].data.conversationId).toBe(conversationId);
+
+    const again = await request('100000000000000301', '/api/messages/conversations/' + conversationId + '/call', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    expect(again.status).toBe(200);
+    expect(again.data.notified).toBe(0);
+    expect(dispatched).toHaveLength(1);
+
+    const outsider = await request('100000000000000303', '/api/messages/conversations/' + conversationId + '/call', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    expect(outsider.status).toBe(403);
   });
 });

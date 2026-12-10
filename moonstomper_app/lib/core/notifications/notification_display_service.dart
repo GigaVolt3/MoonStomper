@@ -32,6 +32,11 @@ class NotificationDisplayService {
   void Function(Map<String, dynamic> tapPayload)? _onTap;
   Map<String, dynamic>? _pendingTap;
 
+  /// Set by the app shell: returns the currently open private-chat
+  /// conversation id, if any. DM/call alerts for that conversation are
+  /// suppressed here because the user is already looking at it.
+  String? Function()? activeConversationIdProvider;
+
   final List<String> _presentedQueue = <String>[];
   static const int _maxPresented = 250;
 
@@ -72,6 +77,23 @@ class NotificationDisplayService {
             } catch (_) {}
           },
         );
+        // Create the channel up front: FCM tray delivery while the app is
+        // killed targets channel 'messages' and is dropped on Android 8+
+        // if the channel does not exist yet (fresh install, no foreground
+        // notification shown so far).
+        if (Platform.isAndroid) {
+          await _plugin
+              .resolvePlatformSpecificImplementation<
+                  AndroidFlutterLocalNotificationsPlugin>()
+              ?.createNotificationChannel(
+                const AndroidNotificationChannel(
+                  channelId,
+                  'Chat Messages',
+                  description: 'Mentions, replies, and community alerts',
+                  importance: Importance.high,
+                ),
+              );
+        }
       }
     } catch (e) {
       debugPrint('[NotificationDisplayService] init failed: $e');
@@ -134,6 +156,12 @@ class NotificationDisplayService {
   Future<bool> show(PushPayload payload, {bool? deliveryAlert, bool force = false}) async {
     if (!isSupported) return false;
     await init();
+    if (!force &&
+        payload.conversationId != null &&
+        payload.conversationId!.isNotEmpty &&
+        activeConversationIdProvider?.call() == payload.conversationId) {
+      return false;
+    }
     final NotificationSettingsCache cache = NotificationSettingsCache.instance;
 
     if (!force &&
