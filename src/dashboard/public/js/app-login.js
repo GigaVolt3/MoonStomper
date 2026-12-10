@@ -48,13 +48,7 @@
   } catch {}
   setTimeout(function () {
     if (st && st.textContent.indexOf('Connected') === -1) {
-      st.textContent = 'Authentication complete! Return to MoonStomper.';
+      st.textContent = 'Authentication complete! Tap "Open MoonStomper App" to finish.';
     }
   }, 1500);
-
-
-  var signInLink = document.getElementById('signin-link');
-  if (signInLink) {
-    signInLink.addEventListener('click', function () { this.select(); });
-  }
 })();

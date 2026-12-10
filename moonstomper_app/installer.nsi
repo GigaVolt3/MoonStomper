@@ -8,7 +8,7 @@
 !insertmacro un.GetOptions
 
 !ifndef APPVER
-  !define APPVER "1.0.31"
+  !define APPVER "1.0.32"
 !endif
 
 Name "MoonStomper"

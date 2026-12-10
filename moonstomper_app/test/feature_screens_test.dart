@@ -104,11 +104,12 @@ void main() {
 
 
       expect(find.text('MoonStomper'), findsOneWidget);
-      expect(find.textContaining('Where Winds Meet Community Portal'), findsOneWidget);
+      expect(find.textContaining('One login covers community chat, wiki and dashboard'), findsOneWidget);
       expect(find.text('Discord'), findsOneWidget);
-      expect(find.text('Quick Demo'), findsOneWidget);
+      // Quick Demo is hidden unless compiled with SHOW_DEMO_LOGIN=true.
+      expect(find.text('Quick Demo'), findsNothing);
       expect(find.text('Pair Code'), findsOneWidget);
-      expect(find.text('Continue with Discord'), findsOneWidget);
+      expect(find.text('Login with Discord'), findsOneWidget);
     });
 
     testWidgets('WikiScreen renders loading skeletons and reacts gracefully', (WidgetTester tester) async {

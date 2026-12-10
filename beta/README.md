@@ -90,21 +90,26 @@ Release a new build: bump `beta/version.json` → rebuild that platform
 One **Login with Discord** button everywhere, different path per shell:
 
 - **PC exe / desktop:** direct Discord OAuth top-level in the same WebView
-  (`/auth/login?next=/beta/shell.html`). Same cookie jar — no code, no
-  manual field (the gate's code box is removed at parse time on PC).
+  (`/auth/login?next=/beta/shell.html`). Same cookie jar — one button, no
+  code field ever shown.
 - **APK:** `/auth/app-login` in a Custom Tab (Discord blocks OAuth inside
-  embedded mobile WebViews). The site shows a **12-digit code** (60 s TTL);
-  the app watches the clipboard via the Capacitor Clipboard plugin and
-  auto-redeems at `/auth/device?code=`, manual paste as fallback.
+  embedded mobile WebViews). After Discord auth the browser page silently
+  deep-links back (`moonstomper://auth`, redeemed by `MainActivity` at
+  `/auth/device?code=`) and the app opens already signed in — nothing to
+  type. Fallbacks, in order: clipboard watch (Capacitor Clipboard, polls
+  while the gate is shown) and a manual 12-digit code field under the gate
+  button (mobile only). The browser page shows the code small, only as a
+  fallback reference.
 
-Codes are `crypto.randomInt` 12-digit, single-use, redeem rate-limited per IP
-(60/5 min), so online guessing is dead. Failures bounce to the shell gate
-with "copy a fresh one" instead of a dead page.
+Codes are `crypto.randomInt` 12-digit, single-use, 60 s TTL, redeem
+rate-limited per IP (60/5 min), so online guessing is dead. Failures bounce
+to the shell gate instead of a dead page.
 
 Robustness: a stale or double-fired link lands on the shell gate with
 "already used or expired — tap once more" instead of a dead page.
-Already-logged-in users never see it. Desktops get a "Continue here instead"
-fallback (same cookie jar, no code needed).
+Already-logged-in users never see the gate. Platform detection is Capacitor
+first, then OS UA tokens only — a custom app UA token must never route the
+PC exe into the mobile path.
 
 ## Discord mirror (servers, channels, roles, texts)
 

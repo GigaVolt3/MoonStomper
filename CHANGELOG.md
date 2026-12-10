@@ -2,6 +2,16 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.32] - 2026-12-10
+
+### 🎨 UI & Experience
+- Signing in is now one tap everywhere: after approving in Discord, the app returns automatically — nothing to copy or type.
+- If the automatic return ever fails, a code field on the login screen lets you finish signing in manually.
+- Login buttons and messages now use the same wording across the app and website, so signing in feels the same everywhere.
+
+### 🐛 Bug Fixes
+- Fixed a case where the sign-in screen could hang silently after timing out instead of telling you to try again.
+
 ## [1.0.31] - 2026-12-05
 
 ### ✨ New Features

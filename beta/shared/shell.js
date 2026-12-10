@@ -108,7 +108,9 @@ function isMobileApp() {
   try {
     if (window.Capacitor?.Plugins?.Browser && window.Capacitor?.Plugins?.Clipboard) return true;
   } catch {}
-  return /Android|iPhone|iPad|iPod|MoonStomperApp/i.test(navigator.userAgent);
+  // OS tokens only: a custom app token in the UA must never make the PC exe
+  // (Edge WebView2 UA) take the mobile Custom-Tab/clipboard path.
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 }
 
 function baseSite() {
@@ -185,16 +187,27 @@ async function clipCheck() {
   } catch {}
 }
 
+// Manual code entry is a recovery path only: shown on mobile (where the
+// browser return can fail), never on PC (direct OAuth always returns).
+function syncGateManualRow() {
+  const mobile = isMobileApp();
+  const row = $('gate-manual');
+  const note = $('gate-manual-note');
+  if (row) row.hidden = !mobile;
+  if (note) note.hidden = !mobile;
+}
+
 function startClipWatch() {
   stopClipWatch();
   const desc = $('gate-desc');
+  syncGateManualRow();
   if (!isMobileApp()) {
     setGateStatus('');
     if (desc) desc.textContent = 'Sign in with Discord — you will be dropped right into chat.';
     return;
   }
 
-  if (desc) desc.textContent = 'Sign in with Discord — authorize in your browser to return automatically.';
+  if (desc) desc.textContent = 'Sign in with Discord. You will come right back here — nothing to type.';
   setGateStatus('');
   clipCheck();
   clipTimer = setInterval(clipCheck, 2000);
@@ -209,12 +222,12 @@ function loginViaBrowser() {
     return;
   }
   if (!isMobileApp()) {
-
+    setGateStatus('Opening Discord login…');
     location.href = base + '/auth/login?next=' + encodeURIComponent('/beta/shell.html');
     return;
   }
 
-  setGateStatus('Opening Discord login in browser… You will be returned here automatically.');
+  setGateStatus('Signing you in with Discord… you will be back here automatically.');
   const url = base + '/auth/app-login';
   try {
     if (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Browser) {
@@ -294,6 +307,7 @@ function showGate(message) {
   closeDrop();
   const gate = $('login-gate');
   gate.hidden = false;
+  syncGateManualRow();
   const err = $('gate-err');
   if (message) {
     err.textContent = message;
@@ -421,6 +435,19 @@ $('sw-chat').addEventListener('click', () => setView('chat'));
 $('sw-voice')?.addEventListener('click', () => setView('voice'));
 $('sw-main').addEventListener('click', () => setView('main'));
 $('gate-browser').addEventListener('click', loginViaBrowser);
+
+function submitGateCode() {
+  const input = $('gate-code');
+  if (!input) return;
+  if (!redeemCode(input.value)) {
+    setGateStatus('Enter the 12-digit code from the browser page.');
+    input.focus();
+  }
+}
+$('gate-code-btn')?.addEventListener('click', submitGateCode);
+$('gate-code')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitGateCode();
+});
 $('logout-btn').addEventListener('click', logoutTopLevel);
 
 

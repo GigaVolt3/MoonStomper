@@ -13,6 +13,10 @@ import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
 
+/// Quick Demo is a test affordance only: hidden in production builds,
+/// compiled in only when explicitly requested (--dart-define=SHOW_DEMO_LOGIN=true).
+const bool _showDemoLogin = bool.fromEnvironment('SHOW_DEMO_LOGIN');
+
 enum _OtpFlowKind { reset }
 
 enum _AuthViewMode { main, forgot, pairCode }
@@ -123,9 +127,9 @@ class _LoginScreenState extends State<LoginScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Sign-in link copied!\nOpen in any browser (Chrome, Firefox, Edge, or Incognito) to sign in with your desired Discord account.',
+          'Sign-in link copied! Open it in any browser to sign in, then return here.',
         ),
-        duration: Duration(seconds: 4),
+        duration: Duration(seconds: 3),
         backgroundColor: AppColors.darkSurface,
       ),
     );
@@ -434,7 +438,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Where Winds Meet Community Portal · Discord Mirror',
+                      'One login covers community chat, wiki and dashboard.',
                       style: TextStyle(
                         fontSize: 13.5,
                         color: secondaryText,
@@ -562,7 +566,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 10),
         AppButton(
-          label: 'Continue with Discord',
+          label: 'Login with Discord',
           icon: Icons.sports_esports,
           customBackgroundColor: AppColors.discordBlurple,
           customForegroundColor: Colors.white,
@@ -571,26 +575,9 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          'New users sign up via Discord. Add a password in Settings afterwards to log in with your Discord username.',
+          'New here? Discord creates your account. You will come right back — nothing to type.',
           style: TextStyle(fontSize: 11.5, color: secondaryText, height: 1.35),
           textAlign: TextAlign.center,
-        ),
-        Center(
-          child: InkWell(
-            onTap: _copyDiscordLoginLink,
-            borderRadius: BorderRadius.circular(6),
-            child: const Padding(
-              padding: AppSpacing.h8v4,
-              child: Text(
-                'Copy Discord browser link',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.goldLight,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ),
         ),
         const SizedBox(height: 12),
         Row(
@@ -651,11 +638,12 @@ class _LoginScreenState extends State<LoginScreen> {
           spacing: 12,
           runSpacing: 4,
           children: [
-            TextButton.icon(
-              onPressed: _isDemoLoading ? null : _handleDemoLogin,
-              icon: const Icon(Icons.flash_on_outlined, size: 15),
-              label: Text(_isDemoLoading ? 'Starting...' : 'Quick Demo'),
-            ),
+            if (_showDemoLogin)
+              TextButton.icon(
+                onPressed: _isDemoLoading ? null : _handleDemoLogin,
+                icon: const Icon(Icons.flash_on_outlined, size: 15),
+                label: Text(_isDemoLoading ? 'Starting...' : 'Quick Demo'),
+              ),
             TextButton.icon(
               onPressed: () => setState(() {
                 _viewMode = _AuthViewMode.pairCode;
@@ -707,38 +695,20 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _copyDiscordLoginLink,
-                  icon: const Icon(Icons.link, size: 15),
-                  label: const Text('Copy Browser Link'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.goldLight,
-                    side: BorderSide(
-                      color: AppColors.gold.withValues(alpha: 0.5),
-                    ),
-                    padding: AppSpacing.v10,
-                  ),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _copyDiscordLoginLink,
+              icon: const Icon(Icons.link, size: 15),
+              label: const Text('Copy Browser Link'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.goldLight,
+                side: BorderSide(
+                  color: AppColors.gold.withValues(alpha: 0.5),
                 ),
+                padding: AppSpacing.v10,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _handlePasteAndLogin,
-                  icon: const Icon(Icons.content_paste, size: 15),
-                  label: const Text('Auto-Paste Code'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.discordBlurple,
-                    side: BorderSide(
-                      color: AppColors.discordBlurple.withValues(alpha: 0.5),
-                    ),
-                    padding: AppSpacing.v10,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ],
       ),
@@ -1024,7 +994,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Enter the code generated from the web portal login.',
+          'Enter the code from the browser page.',
           style: AppTypography.caption12Secondary,
           textAlign: TextAlign.center,
         ),
@@ -1034,6 +1004,8 @@ class _LoginScreenState extends State<LoginScreen> {
           hint: '123456789012',
           controller: _codeController,
           prefixIcon: const Icon(Icons.lock_outline),
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
         ),
         const SizedBox(height: 14),
         Row(

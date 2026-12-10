@@ -11,6 +11,7 @@ class AppTextField extends StatelessWidget {
   final Widget? prefixIcon;
   final Widget? suffixIcon;
   final TextInputType? keyboardType;
+  final Iterable<String>? autofillHints;
 
   const AppTextField({
     super.key,
@@ -24,6 +25,7 @@ class AppTextField extends StatelessWidget {
     this.prefixIcon,
     this.suffixIcon,
     this.keyboardType,
+    this.autofillHints,
   });
 
   @override
@@ -35,6 +37,7 @@ class AppTextField extends StatelessWidget {
       onChanged: onChanged,
       validator: validator,
       keyboardType: keyboardType,
+      autofillHints: autofillHints,
       decoration: InputDecoration(
         hintText: hint,
         prefixIcon: prefixIcon,

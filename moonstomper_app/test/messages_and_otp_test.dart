@@ -96,7 +96,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Continue with Discord'), findsOneWidget);
+    expect(find.text('Login with Discord'), findsOneWidget);
     expect(find.text('Discord Username'), findsOneWidget);
     expect(find.text('Sign In'), findsOneWidget);
     expect(find.text('Forgot password?'), findsOneWidget);

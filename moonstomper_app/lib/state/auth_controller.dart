@@ -237,6 +237,8 @@ class AuthController extends ChangeNotifier {
       if (receivedCode != null) {
         return await redeemDeviceCode(receivedCode);
       }
+      _errorMessage =
+          'Sign-in timed out or the code expired. Tap Login with Discord to try again.';
       return false;
     } catch (e) {
       _errorMessage = 'Discord authorization failed: $e';
