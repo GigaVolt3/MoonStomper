@@ -16,6 +16,7 @@ import {
   waitForSyncIdle,
   _setSyncFlagsForTests,
   LOCAL_STORE_DIR,
+  EXCLUDED_TABLES,
 } from './githubDbSync.js';
 import {
   githubFetchWithRetry,
@@ -34,6 +35,8 @@ import {
 } from './appChatGithubSync.js';
 import { flushAllBeforeExit, _resetExitFlushForTests } from '../utils/shutdown.js';
 import { parseMutatedTable, registerLocalDbs, memoryRun } from './turso.js';
+import { initializeMemorySchemas, saveUserMemory, saveServerMemory, parseMutatedTableForDirty } from './memoryDb.js';
+import { betaRun, BETA_TABLE } from './betaChatDb.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -198,46 +201,37 @@ describe('empty-overwrite protection', () => {
   });
 
   it('failed boot restore blocks main-DB pushes (fresh store)', async () => {
-    vi.resetModules();
-    const freshDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ghdb-fresh-'));
-    process.env.GITHUB_DB_LOCAL_DIR = freshDir;
-    process.env.GITHUB_DB_TOKEN = 'ghp_test_token_not_real';
-    process.env.GITHUB_DB_REPO = 'test-owner/test-repo';
-    try {
-      const gh = await import('./githubDbSync.js');
-      const mockDb = {
-        exec: vi.fn(),
-        transaction: vi.fn((cb) => () => cb()),
-        prepare: vi.fn().mockReturnValue({ run: vi.fn(), all: vi.fn().mockReturnValue([]), get: vi.fn() }),
-      };
-      globalThis.fetch = vi.fn(async () => ({
-        ok: false,
-        status: 404,
-        headers: { get: () => null },
-        json: async () => ({}),
-        text: async () => '',
-      }));
-      const res = await gh.restoreFromGithubStructured(mockDb, [], {
-        ensureRepo: async () => { throw new Error('no git cache in test'); },
-      });
-      expect(res.success).toBe(false);
-      expect(gh.isGithubExportBlocked()).toBe(true);
+    resetExportGuardState();
+    // Simulate a fresh boot store: no cached schema/tables to fall back on.
+    try { fs.rmSync(path.join(LOCAL_STORE_DIR, 'schema.sql'), { force: true }); } catch {}
+    try { fs.rmSync(path.join(LOCAL_STORE_DIR, 'tables'), { recursive: true, force: true }); } catch {}
+    const mockDb = {
+      exec: vi.fn(),
+      transaction: vi.fn((cb) => () => cb()),
+      prepare: vi.fn().mockReturnValue({ run: vi.fn(), all: vi.fn().mockReturnValue([]), get: vi.fn() }),
+    };
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      json: async () => ({}),
+      text: async () => '',
+    }));
+    const res = await restoreFromGithubStructured(mockDb, [], {
+      ensureRepo: async () => { throw new Error('no git cache in test'); },
+    });
+    expect(res.success).toBe(false);
+    expect(isGithubExportBlocked()).toBe(true);
 
-      const push = await gh.saveAllGithubTables(mockDb);
-      expect(push).toMatchObject({ success: false, reason: 'boot_restore_failed' });
+    const push = await saveAllGithubTables(mockDb);
+    expect(push).toMatchObject({ success: false, reason: 'boot_restore_failed' });
 
-      const flush = await gh.flushDirtyTables();
-      expect(flush).toMatchObject({ success: false, reason: 'boot_restore_failed' });
+    const flush = await flushDirtyTables();
+    expect(flush).toMatchObject({ success: false, reason: 'boot_restore_failed' });
 
-      // Remote untouched: no mutating GitHub call was made.
-      const fetchMock = globalThis.fetch;
-      expect(fetchMock.mock.calls.some((c) => String(c[1]?.method || 'GET') !== 'GET')).toBe(false);
-    } finally {
-      delete process.env.GITHUB_DB_LOCAL_DIR;
-      process.env.GITHUB_DB_LOCAL_DIR = LOCAL_STORE_DIR;
-      fs.rmSync(freshDir, { recursive: true, force: true });
-      vi.resetModules();
-    }
+    // Remote untouched: no mutating GitHub call was made.
+    const fetchMock = globalThis.fetch;
+    expect(fetchMock.mock.calls.some((c) => String(c[1]?.method || 'GET') !== 'GET')).toBe(false);
   });
 
   it('appChat refuses uploads after failed boot restore and keeps 5 assets', async () => {
@@ -299,5 +293,56 @@ describe('shutdown race hardening', () => {
     expect(src).toMatch(/SHUTDOWN_BACKUP_BUDGET_MS \|\| '18000'/);
     expect(src).toMatch(/flushAllBeforeExit\('uncaughtException'/);
     expect(src).toMatch(/flushAllBeforeExit\('oom-guard'/);
+  });
+});
+
+describe('complete-database dirty coverage (no table left behind)', () => {
+  async function waitForDirty(table, timeoutMs = 3000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (getDirtyTables().includes(table)) return true;
+      await sleep(50);
+    }
+    return getDirtyTables().includes(table);
+  }
+
+  it('export excludes only derived SQLite internals — app_link_codes included', () => {
+    expect(EXCLUDED_TABLES.has('app_link_codes')).toBe(false);
+    expect(EXCLUDED_TABLES.has('sqlite_sequence')).toBe(true);
+    expect(EXCLUDED_TABLES.has('sqlite_stat1')).toBe(true);
+    expect(EXCLUDED_TABLES.size).toBe(2);
+  });
+
+  it('memoryDb proxy marks every internal write path dirty (memories, counters, profiles)', async () => {
+    expect(parseMutatedTableForDirty("INSERT OR REPLACE INTO user_memories (user_id) VALUES (?)")).toBe('user_memories');
+    expect(parseMutatedTableForDirty("UPDATE system_stats SET stat_value = ?")).toBe('system_stats');
+    expect(parseMutatedTableForDirty("DELETE FROM chat_history WHERE id = ?")).toBe('chat_history');
+    expect(parseMutatedTableForDirty('SELECT * FROM profiles')).toBeNull();
+
+    // Internal memoryDb writes bypass turso.memoryRun — they go through the
+    // db proxy, which must mark their tables dirty for the coalesced flush.
+    initializeMemorySchemas();
+    saveUserMemory('burst-user-1', 'likes tea');
+    expect(await waitForDirty('user_memories')).toBe(true);
+
+    saveServerMemory('burst-guild-1', 'server fact');
+    expect(await waitForDirty('server_memories')).toBe(true);
+  });
+
+  it('beta sidecar writes mark beta_discord_messages dirty', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'beta-db-'));
+    const prevEnv = process.env.MOONSTOMPER_BETA_CHAT_DB;
+    process.env.MOONSTOMPER_BETA_CHAT_DB = path.join(tmpDir, 'beta-chat.db');
+    try {
+      await betaRun(
+        `INSERT INTO ${BETA_TABLE} (guild_id, channel_id, message_id, author_id, username, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ['g1', 'c1', 'm1', 'u1', 'someone', 'hello', Date.now()],
+      );
+      expect(await waitForDirty(BETA_TABLE)).toBe(true);
+    } finally {
+      if (prevEnv === undefined) delete process.env.MOONSTOMPER_BETA_CHAT_DB;
+      else process.env.MOONSTOMPER_BETA_CHAT_DB = prevEnv;
+      try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); } catch {}
+    }
   });
 });

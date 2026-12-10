@@ -632,7 +632,9 @@ let _lastPullError = null;
 let _lastPullTablesCount = 0;
 let _lastPullRowsCount = 0;
 
-const EXCLUDED_TABLES = new Set(['sqlite_sequence', 'sqlite_stat1', 'app_link_codes']);
+// Complete-database export: every user table is synced. Only derived SQLite
+// internals are excluded (sqlite_sequence is repaired on restore instead).
+export const EXCLUDED_TABLES = new Set(['sqlite_sequence', 'sqlite_stat1']);
 
 
 

@@ -585,6 +585,39 @@ function getCurrentRaw() {
   return (typeof rawDb !== 'undefined' && rawDb) ? rawDb : db;
 }
 
+// Complete-database dirty tracking: every mutation through the db proxy
+// (all memoryDb internals, db.js, eventsDb, personalityEngine — they all
+// share this proxy) marks its table dirty for the coalesced GitHub flush.
+// Lazy dynamic import avoids a static cycle with githubDbSync.
+let __ghSyncModPromise = null;
+function markTableDirtyLazy(table) {
+  if (!table) return;
+  try {
+    __ghSyncModPromise ??= import('./githubDbSync.js').catch(() => null);
+    __ghSyncModPromise.then(m => { try { m?.markTableDirty(table); } catch {} }).catch(() => null);
+  } catch {}
+}
+
+export function parseMutatedTableForDirty(sql) {
+  const s = String(sql || '');
+  const create = s.match(/\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  if (create) return create[1];
+  const m =
+    s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
+    s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
+    s.match(/\bdelete\s+from\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
+    s.match(/\bdrop\s+table\s+(?:if\s+exists\s+)?["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  return m ? m[1] : null;
+}
+
+function markDirtyForExecSql(sql) {
+  for (const segment of String(sql || '').split(';')) {
+    const trimmed = segment.trim();
+    if (!/^(insert|update|delete|replace|create|alter|drop)\b/i.test(trimmed)) continue;
+    markTableDirtyLazy(parseMutatedTableForDirty(trimmed));
+  }
+}
+
 function createDbProxy(targetDb) {
   const handler = {
     get(target, prop, receiver) {
@@ -600,10 +633,14 @@ function createDbProxy(targetDb) {
         }
         if (prop === 'exec' || prop === 'pragma' || prop === 'sync') {
           return function (...args) {
-            return executeWithRetry(function () {
+            const result = executeWithRetry(function () {
               const t = getCurrentRaw();
               return t[prop](...args);
             }, null, args);
+            if (prop === 'exec' && typeof args[0] === 'string') {
+              try { markDirtyForExecSql(args[0]); } catch {}
+            }
+            return result;
           };
         }
         if (prop === 'transaction') {
@@ -629,13 +666,21 @@ function createStmtProxy(stmt, sql) {
       const origMethod = target[prop];
       if (typeof origMethod === 'function' && (prop === 'get' || prop === 'all' || prop === 'run' || prop === 'iterate' || prop === 'raw' || prop === 'pluck')) {
         return function (...args) {
-          return executeWithRetry(function () {
+          const result = executeWithRetry(function () {
 
 
             const fresh = getCurrentRaw().prepare(sql);
             const m = fresh[prop];
             return typeof m === 'function' ? m.apply(fresh, args) : fresh;
           }, null, args);
+          if (prop === 'run') {
+            try {
+              if (!result || result.changes === undefined || result.changes > 0) {
+                markTableDirtyLazy(parseMutatedTableForDirty(sql));
+              }
+            } catch {}
+          }
+          return result;
         };
       }
       return Reflect.get(target, prop, receiver);

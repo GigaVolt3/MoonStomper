@@ -46,7 +46,7 @@ export function getBetaDb() {
     try { db.pragma('mmap_size = 0'); } catch {}
     try { db.pragma('busy_timeout = 5000'); } catch {}
     try { db.pragma('wal_autocheckpoint = 200'); } catch {}
-    try { db.pragma('journal_size_limit = 0'); } catch {}
+    try { db.pragma('journal_size_limit = 67108864'); } catch {}
     try { db.pragma('soft_heap_limit = 8388608'); } catch {}
     ensureBetaSchema(db);
   }
@@ -74,8 +74,20 @@ export async function betaGet(sql, args = []) {
 export async function betaAll(sql, args = []) {
   return withBetaRetry(() => getBetaDb().prepare(sql).all(...args));
 }
+// The beta DB has exactly one user table; every mutation marks it dirty for
+// the coalesced GitHub flush (lazy import avoids the githubDbSync cycle).
+let __ghSyncModPromise = null;
+function markBetaDirty() {
+  try {
+    __ghSyncModPromise ??= import('./githubDbSync.js').catch(() => null);
+    __ghSyncModPromise.then(m => { try { m?.markTableDirty(BETA_TABLE); } catch {} }).catch(() => null);
+  } catch {}
+}
+
 export async function betaRun(sql, args = []) {
-  return withBetaRetry(() => getBetaDb().prepare(sql).run(...args));
+  const result = await withBetaRetry(() => getBetaDb().prepare(sql).run(...args));
+  if (!result || result.changes === undefined || result.changes > 0) markBetaDirty();
+  return result;
 }
 
 
@@ -105,6 +117,7 @@ export function syncBetaTable(rows) {
         r.avatar ?? null, r.color ?? null, r.content, r.reply_to ?? null, r.created_at);
     }
   })(valid);
+  markBetaDirty();
   return valid.length;
 }
 
@@ -130,6 +143,7 @@ export function pruneBetaTable(keepMessageIds) {
   if (gone.length) {
     const del = d.prepare(`DELETE FROM ${BETA_TABLE} WHERE message_id = ?`);
     d.transaction((list) => { for (const id of list) del.run(id); })(gone);
+    markBetaDirty();
   }
   return gone.length;
 }

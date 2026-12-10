@@ -275,8 +275,13 @@ describe('PRJ-15 #3 — armed reconciliation propagates deletes', () => {
   });
 });
 
-describe('PRJ-36 — app_link_codes is schema-only in the GitHub export', () => {
-  it('excludes the table from row export, leaves its remote JSON untouched, and keeps the DDL in schema.sql', async () => {
+describe('PRJ-36 (superseded) — complete-database export includes app_link_codes rows', () => {
+  // Policy change (owner directive): the GitHub snapshot is the COMPLETE
+  // database — every user table exports, none is schema-only. app_link_codes
+  // rows are safe to persist: redemption enforces a 60s age limit and
+  // deletes on use (dashboard/server.js), so restored codes are inert.
+  // Only derived SQLite internals (sqlite_sequence/sqlite_stat1) stay excluded.
+  it('exports app_link_codes rows alongside every other table and keeps the DDL in schema.sql', async () => {
     const tablesDir = path.join(LOCAL_STORE_DIR, 'tables');
     fs.mkdirSync(tablesDir, { recursive: true });
     const remote = path.join(tablesDir, 'app_link_codes.json');
@@ -286,7 +291,6 @@ describe('PRJ-36 — app_link_codes is schema-only in the GitHub export', () => 
       device_id: null, host: null
     };
     fs.writeFileSync(remote, JSON.stringify([staleRow], null, 2), 'utf8');
-    const before = fs.readFileSync(remote, 'utf8');
 
     const db = new Database(':memory:');
     db.exec(`CREATE TABLE app_link_codes (
@@ -303,18 +307,22 @@ describe('PRJ-36 — app_link_codes is schema-only in the GitHub export', () => 
     )`);
     db.exec(`CREATE TABLE profiles (user_id TEXT PRIMARY KEY, username TEXT NOT NULL)`);
     db.prepare('INSERT INTO profiles (user_id, username) VALUES (?, ?)').run('u1', 'alice');
+    db.prepare('INSERT INTO app_link_codes (code, user_id, username, role, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run('live-code', 'u1', 'alice', 'user', Date.now());
 
     const res = await saveAllGithubTables(db);
     db.close();
 
     expect(res.success).toBe(true);
     expect(res.guardedTables).toBeUndefined();
-    expect(res.tablesCount).toBe(1);
-    expect(res.rowsCount).toBe(1);
+    expect(res.tablesCount).toBe(2);
+    expect(res.rowsCount).toBe(2);
     expect(isDbLocked()).toBe(false);
-    expect(gitState.staged.has('tables/app_link_codes.json')).toBe(false);
+    expect(gitState.staged.has('tables/app_link_codes.json')).toBe(true);
     expect(gitState.staged.has('tables/profiles.json')).toBe(true);
-    expect(fs.readFileSync(remote, 'utf8')).toBe(before);
+    const exportedCodes = JSON.parse(fs.readFileSync(remote, 'utf8'));
+    expect(exportedCodes).toHaveLength(1);
+    expect(exportedCodes[0].code).toBe('live-code');
     const schema = fs.readFileSync(path.join(LOCAL_STORE_DIR, 'schema.sql'), 'utf8');
     expect(schema).toContain('CREATE TABLE app_link_codes');
   });
