@@ -1,5 +1,5 @@
 import { resolveSite, startReprobe } from './resolver.js?v=44';
-import { initChat, setSite, navigateToChannel } from './chat.js?v=50';
+import { initChat, setSite, navigateToChannel } from './chat.js?v=51';
 import { initNotificationService, openNotificationCenter, notify, handleDeepLink } from './notifications.js?v=43';
 import { initVoiceOverlay, updateVoiceOverlayState } from './voiceOverlay.js?v=42';
 import { renderNotificationSettingsTab } from './notificationSettings.js?v=42';

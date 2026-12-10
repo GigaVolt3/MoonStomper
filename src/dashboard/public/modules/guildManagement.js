@@ -81,7 +81,9 @@ async function openServerDiscoveryModal() {
     </div>
     <div style="display: flex; flex-direction: column; gap: 0.75rem; max-height: 480px; overflow-y: auto;">
       ${servers.map(s => {
-        const policy = s.joiningPolicy?.policy || 'request_to_join';
+        const policy = (typeof s.joiningPolicy === 'string' ? s.joiningPolicy : s.joiningPolicy?.policy) || 'request_to_join';
+        const userStatus = s.userStatus || (s.hasJoined ? 'member' : (s.myRequest?.status || 'none'));
+        const requestId = s.requestId || s.myRequest?.id || '';
         return `
           <div class="card" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem;">
             <div style="display: flex; align-items: center; gap: 0.75rem;">
@@ -92,9 +94,11 @@ async function openServerDiscoveryModal() {
               </div>
             </div>
             <div>
-              ${s.userStatus === 'member' ? badge('Joined', 'green') :
-                s.userStatus === 'pending' ? `
-                  <button class="btn btn-sm btn-secondary btn-cancel-req" data-req-id="${s.requestId}">Cancel Request</button>
+              ${userStatus === 'member' ? badge('Joined', 'green') :
+                userStatus === 'pending' ? `
+                  <button class="btn btn-sm btn-secondary btn-cancel-req" data-req-id="${escHtml(requestId)}">Cancel Request</button>
+                ` : userStatus === 'approved' && s.myRequest?.inviteUrl ? `
+                  <a class="btn btn-sm btn-primary" href="${escHtml(s.myRequest.inviteUrl)}" target="_blank" rel="noopener">Open Invite</a>
                 ` : policy === 'disable_joining' ? badge('Closed', 'gray') : `
                   <button class="btn btn-sm btn-primary btn-join-req" data-guild-id="${escHtml(s.id)}" data-policy="${escHtml(policy)}">${policy === 'allow_automatically' ? 'Join Server' : 'Request to Join'}</button>
                 `}
@@ -116,8 +120,9 @@ async function openServerDiscoveryModal() {
       const pol = b.dataset.policy;
       let reason = '';
       if (pol === 'request_to_join') {
-        reason = prompt('Enter your In-Game Name (IGN) or note for the server leaders:') || '';
-        if (reason === null) return;
+        const entered = prompt('Enter your In-Game Name (IGN) or note for the server leaders:');
+        if (entered === null) { b.disabled = false; return; }
+        reason = entered;
       }
       b.disabled = true;
       try {
@@ -126,8 +131,12 @@ async function openServerDiscoveryModal() {
           body: JSON.stringify({ reason })
         });
         if (joinRes && joinRes.success) {
-          if (joinRes.status === 'approved' && joinRes.inviteUrl) {
-            toast(`Joined! Discord invite: ${joinRes.inviteUrl}`, 'success');
+          if (joinRes.status === 'approved' && joinRes.added) {
+            toast('Added to the server! You are now a member.', 'success');
+          } else if (joinRes.status === 'approved' && joinRes.inviteUrl) {
+            toast(`Approved! Discord invite: ${joinRes.inviteUrl}`, 'success');
+          } else if (joinRes.status === 'approved') {
+            toast('Approved! Check your notifications for next steps.', 'success');
           } else {
             toast('Membership request submitted successfully!', 'success');
           }

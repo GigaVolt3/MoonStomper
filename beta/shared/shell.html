@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>MoonStomper Chat (Beta)</title>
-<link rel="stylesheet" href="./shell.css?v=50" />
+<link rel="stylesheet" href="./shell.css?v=51" />
 <link rel="stylesheet" href="./chat.css?v=49" />
 <link rel="stylesheet" href="./voice.css?v=42" />
 <link rel="stylesheet" href="./notifications.css?v=42" />
@@ -130,12 +130,13 @@
     </aside>
     <div id="chan-backdrop" aria-hidden="true"></div>
     <section id="chat-pane">
-      <div id="chat-head"><button id="chat-back-btn" type="button" aria-label="Open channel list" aria-expanded="false" aria-controls="channels">☰</button><span id="chat-title"># general</span><span id="chat-topic"></span><button id="chat-notif-btn" title="Notification level for this channel" style="margin-left:auto;align-self:center;background:#21262d;border:1px solid var(--border);color:var(--text);border-radius:6px;padding:2px 8px;font-size:14px;cursor:pointer;line-height:1.4;">🔔</button></div>
+      <div id="chat-head"><button id="chat-back-btn" type="button" aria-label="Open channel list" aria-expanded="false" aria-controls="channels">☰</button><span id="chat-title"># general</span><span id="chat-topic"></span><button id="chat-search-toggle" type="button" title="Search this channel" aria-label="Search this channel" aria-expanded="false">🔍</button><button id="chat-notif-btn" title="Notification level for this channel" style="align-self:center;background:#21262d;border:1px solid var(--border);color:var(--text);border-radius:6px;padding:2px 8px;font-size:14px;cursor:pointer;line-height:1.4;">🔔</button></div>
       <div id="chat-tools">
         <button id="btn-more" hidden>↑ Load older</button>
         <input id="chat-search" type="search" placeholder="Search this channel…" autocomplete="off" />
       </div>
       <div id="messages" aria-live="polite"></div>
+      <button type="button" id="jump-latest" hidden aria-label="Jump to latest messages">↓ <span id="jump-latest-count"></span>Latest</button>
       <div id="reply-bar" hidden><span></span><button id="reply-cancel" title="Cancel reply">✕</button></div>
       <div id="mention-autocomplete" hidden></div>
       <form id="send-form">

@@ -29,6 +29,7 @@ let mentionEnd = -1;
 let me = '';
 let myAvatar = '';
 let unread = 0;
+let belowCount = 0;
 let offlineQueue = [];
 try { offlineQueue = JSON.parse(localStorage.getItem('ms_beta_queue') || '[]'); } catch {}
 const byMid = new Map();
@@ -279,10 +280,19 @@ function dayDivider(ts) {
   return `<div class="day-div">${esc(d)}</div>`;
 }
 
+function paintJumpPill(away) {
+  const pill = $('jump-latest');
+  if (!pill) return;
+  pill.hidden = !away;
+  const count = $('jump-latest-count');
+  if (count) count.textContent = belowCount > 0 ? `${belowCount} new · ` : '';
+}
+
 function appendMessages(rows, replace = false) {
   const box = $('messages');
-  if (replace) { box.innerHTML = ''; dayDivider._last = ''; byMid.clear(); maxSeenMid = '0'; minSeenMid = '0'; }
+  if (replace) { box.innerHTML = ''; dayDivider._last = ''; byMid.clear(); maxSeenMid = '0'; minSeenMid = '0'; belowCount = 0; }
   let atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 250;
+  let added = 0;
   for (const m of rows) {
 
     if (m.message_id && byMid.has(m.message_id) && !replace) continue;
@@ -291,11 +301,13 @@ function appendMessages(rows, replace = false) {
     if (!m.message_id && m.id && m.id <= lastId && !replace) continue;
     if (m.created_at) box.insertAdjacentHTML('beforeend', dayDivider(m.created_at));
     box.insertAdjacentHTML('beforeend', bubble(m));
+    if (!m.pending) added++;
     if (m.id) { lastId = Math.max(lastId, m.id); if (!oldestId) oldestId = m.id; else oldestId = Math.min(oldestId, m.id); }
     if (!replace && !m.pending && document.hidden) { unread++; document.title = `(${unread}) MoonStomper Chat`; }
   }
   if (maxSeenMid !== '0') scheduleMarkRead();
-  if (replace || atBottom) box.scrollTop = box.scrollHeight;
+  if (replace || atBottom) { box.scrollTop = box.scrollHeight; belowCount = 0; paintJumpPill(false); }
+  else if (added > 0) { belowCount += added; paintJumpPill(true); }
   const more = $('btn-more');
   if (more) more.hidden = !hasMore;
   resolveUnfurls(box);
@@ -1194,6 +1206,28 @@ export function initChat() {
   });
   document.addEventListener('click', closeNotifMenu);
   $('btn-more')?.addEventListener('click', loadMore);
+  // Discord parity: only the message list scrolls; pill appears when away
+  // from the latest messages and jumps back in one tap.
+  const msgBox = $('messages');
+  let pillAway = false;
+  msgBox?.addEventListener('scroll', () => {
+    const away = msgBox.scrollHeight - msgBox.scrollTop - msgBox.clientHeight > 300;
+    if (away !== pillAway) { pillAway = away; if (!away) belowCount = 0; paintJumpPill(away); }
+    else if (away && belowCount > 0) paintJumpPill(true);
+  }, { passive: true });
+  $('jump-latest')?.addEventListener('click', () => {
+    if (!msgBox) return;
+    msgBox.scrollTo({ top: msgBox.scrollHeight, behavior: 'smooth' });
+    belowCount = 0;
+    pillAway = false;
+    paintJumpPill(false);
+  });
+  $('chat-search-toggle')?.addEventListener('click', () => {
+    const pane = $('chat-pane');
+    const open = pane?.classList.toggle('tools-open') ?? false;
+    $('chat-search-toggle')?.setAttribute('aria-expanded', String(open));
+    if (open) $('chat-search')?.focus();
+  });
   window.addEventListener('ms-tr-prefs', refreshTrButtons);
   $('chat-search')?.addEventListener('input', ev => {
     const q = ev.target.value.toLowerCase();
@@ -1284,6 +1318,7 @@ export function initChat() {
       content, reply_to: payload.reply_to, created_at: Date.now(), pending: pendingId,
     };
     appendMessages([pendingRow]);
+    { const box = $('messages'); if (box) { box.scrollTop = box.scrollHeight; belowCount = 0; paintJumpPill(false); } }
     const dropPending = () => {
       byMid.delete(pendingId);
       document.querySelector(`.msg[data-pending="${CSS.escape(pendingId)}"]`)?.remove();

@@ -624,6 +624,14 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
 
 
 @media (max-width: 960px) {
+  /* Card is taller than small viewports: top-align so it scrolls from the
+     very top instead of cropping under the fixed mobile nav (z 100). */
+  .login-screen {
+    align-items: flex-start;
+    z-index: 110;
+    padding-top: calc(var(--topbar-height, 70px) + 1rem);
+    padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
   .login-container {
     flex-direction: column;
     gap: 1.5rem;

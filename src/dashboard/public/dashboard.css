@@ -401,7 +401,9 @@
 @media (max-width: 768px) {
   :root {
     --content-pad: 0.85rem;
-    --topbar-height: 54px;
+    /* <=1024px the visible top chrome is the fixed 70px mobile nav
+       (layout.css), so panels sized with --topbar-height fit one viewport. */
+    --topbar-height: 70px;
   }
 
   html {

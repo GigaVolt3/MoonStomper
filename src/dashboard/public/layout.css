@@ -506,6 +506,10 @@ body.in-app #dl-wrap { display: none !important; }
 
 @media (max-width: 1024px) {
 
+  /* Mobile chrome is the fixed 70px nav below (desktop topbar is hidden),
+     so viewport-height math everywhere must use this value, not 54/56px. */
+  :root { --topbar-height: 70px; }
+
   .sidebar { display: none !important; }
 
 
@@ -517,7 +521,7 @@ body.in-app #dl-wrap { display: none !important; }
     padding-bottom: env(safe-area-inset-bottom);
   }
   .page-content {
-    margin-top: 70px;
+    margin-top: var(--topbar-height);
   }
 
 
@@ -525,7 +529,7 @@ body.in-app #dl-wrap { display: none !important; }
     display: flex;
     position: fixed;
     top: 0; left: 0; right: 0;
-    height: 70px;
+    height: var(--topbar-height);
     background: var(--bg-base);
     background: color-mix(in srgb, var(--bg-base) 88%, transparent);
     backdrop-filter: blur(12px);
