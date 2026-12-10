@@ -733,6 +733,20 @@ void main() {
   });
 
   group('Unified UpdateService & UI (critical call protection + progress)', () {
+    test('auto-download defaults to enabled; explicit opt-out is preserved', () {
+      addTearDown(() {
+        // Restore default-on for other tests sharing the in-memory store.
+        UpdateService.forTesting().autoDownload = true;
+      });
+      final UpdateService service = UpdateService.forTesting();
+      // Nothing stored yet in a fresh install: automatic inside the app.
+      expect(service.autoDownload, isTrue);
+      service.autoDownload = false;
+      expect(service.autoDownload, isFalse);
+      service.autoDownload = true;
+      expect(service.autoDownload, isTrue);
+    });
+
     testWidgets('blocks install during active voice call and renders unified differential UI', (WidgetTester tester) async {
       bool voiceActive = true;
       final Uint8List newBytes = base64Decode(_newB64);

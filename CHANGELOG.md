@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.33] - 2026-12-10
+
+### 🚀 Improvements
+- Updates now download automatically in the background when they are available, so the small patch is ready when you are. You can turn this off anytime in Settings.
+- Desktop installs that are switching to the faster update system now explain clearly that this one download is larger than usual, and that future updates will be small patches.
+
 ## [1.0.32] - 2026-12-10
 
 ### 🎨 UI & Experience

@@ -227,6 +227,19 @@ class SettingsUpdatesTab extends StatelessWidget {
                                         : AppColors.textMutedDark,
                                   ),
                                 ),
+                                if (isUpdateAvailable &&
+                                    updateService.deliveryMode ==
+                                        UpdateDeliveryMode.migration) ...[
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    'One-time switch to the faster update system. This download is larger than usual — future updates will be small patches.',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.textMutedDark,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

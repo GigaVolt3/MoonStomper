@@ -170,7 +170,10 @@ class UpdateService extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get autoDownload => LocalStorage.instance.getBool('update_auto_download') ?? false;
+  // Automatic by default: startup check pre-downloads delta patches (or the
+  // one-time Windows migration setup) in the background. An explicit toggle
+  // in Settings stores false and is preserved as opt-out.
+  bool get autoDownload => LocalStorage.instance.getBool('update_auto_download') ?? true;
   set autoDownload(bool v) {
     LocalStorage.instance.setBool('update_auto_download', v);
     notifyListeners();
