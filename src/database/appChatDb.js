@@ -194,7 +194,7 @@ export function getAppDb() {
     try { db.pragma('mmap_size = 0'); } catch {}
     try { db.pragma('busy_timeout = 5000'); } catch {}
     try { db.pragma('wal_autocheckpoint = 200'); } catch {}
-    try { db.pragma('journal_size_limit = 0'); } catch {}
+    try { db.pragma('journal_size_limit = 67108864'); } catch {}
     try { db.pragma('soft_heap_limit = 8388608'); } catch {}
     try { db.pragma('foreign_keys = ON'); } catch {}
     ensureAppSchema(db);

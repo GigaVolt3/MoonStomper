@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { deny } from './routeHelpers.js';
+import { flushAllBeforeExit } from '../../utils/shutdown.js';
 
 
 
@@ -55,10 +56,9 @@ export function registerOwnerRoutes(app, ctx) {
         if (!withOpLock('restart')) return res.status(409).json({ error: 'A restart is already in progress.' });
         res.json({ success: true, message: 'Restarting the service...' });
         console.log('[Dashboard] Administrator requested service restart.');
-        setTimeout(() => {
+        setTimeout(async () => {
           globalThis.__setExitReason?.('owner-restart-request');
-
-
+          await flushAllBeforeExit('owner-restart').catch(() => null);
           process.exit(0);
         }, 500);
         setTimeout(() => releaseOpLock('restart'), 30000).unref?.();
@@ -74,10 +74,11 @@ export function registerOwnerRoutes(app, ctx) {
           if (err1) { console.error(`[Dashboard] git reset failed: ${err1.message}`); finish(); return; }
           execFile('git', ['pull', '--rebase', 'origin', 'main'], gitOpts, (err2) => {
             if (err2) { console.error(`[Dashboard] git pull failed: ${err2.message}`); finish(); return; }
-            execFile('npm', ['install'], { cwd, windowsHide: true, timeout: 300000 }, (err3) => {
+            execFile('npm', ['install'], { cwd, windowsHide: true, timeout: 300000 }, async (err3) => {
               finish();
               if (err3) { console.error(`[Dashboard] npm install failed: ${err3.message}`); return; }
-              console.log('[Dashboard] Update complete. Exiting so the orchestrator starts the updated service...');
+              console.log('[Dashboard] Update complete. Flushing DB snapshot before exit so the orchestrator starts the updated service...');
+              await flushAllBeforeExit('owner-update-bot').catch(() => null);
               globalThis.__setExitReason?.('owner-update-bot');
               process.exit(0);
             });

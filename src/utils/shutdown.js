@@ -4,6 +4,76 @@ export function beginShutdown(globalObj = globalThis) {
   return true;
 }
 
+// Idempotent, re-entrancy-guarded flush coordinator shared by every exit
+// path (signals, uncaughtException, OOM, owner restart, git-update restart).
+// Production callers pass no deps and get: main-DB GitHub backup
+// (executeShutdownBackup) + appChat shutdown flush, then DB close, all
+// bounded by budgetMs. Tests inject flushMain/flushAppChat spies.
+let exitFlushPromise = null;
+
+export function flushAllBeforeExit(reason = 'exit', deps = {}) {
+  if (exitFlushPromise) return exitFlushPromise;
+  exitFlushPromise = (async () => {
+    const budgetMs = deps.budgetMs ?? 20000;
+    const doFlush = async () => {
+      if (typeof deps.flushMain === 'function') {
+        await deps.flushMain(reason).catch(() => null);
+      } else {
+        try {
+          const m = await import('./syncManager.js');
+          await m.executeShutdownBackup();
+        } catch {}
+      }
+      if (typeof deps.flushAppChat === 'function') {
+        await deps.flushAppChat(reason).catch(() => null);
+      } else {
+        try {
+          const m = await import('../database/appChatGithubSync.js');
+          await m.flushAppChatOnShutdown({ timeoutMs: 8000 });
+        } catch {}
+      }
+    };
+    let flushed = true;
+    try {
+      const raced = await Promise.race([
+        doFlush().then(() => true),
+        new Promise((resolve) => {
+          const t = setTimeout(() => resolve(false), budgetMs);
+          t?.unref?.();
+        }),
+      ]);
+      flushed = raced;
+      if (!raced) {
+        console.error(`[Shutdown] flushAllBeforeExit(${reason}) exceeded ${budgetMs}ms budget — exiting anyway.`);
+      }
+    } catch {}
+
+    const shouldClose = deps.closeAll !== undefined
+      ? deps.closeAll
+      : !(typeof deps.flushMain === 'function' || typeof deps.flushAppChat === 'function');
+    if (shouldClose) {
+      try {
+        const m = await import('../database/memoryDb.js');
+        await m.closeDb();
+      } catch {}
+      try {
+        const m = await import('../database/appChatDb.js');
+        m.closeAppDb();
+      } catch {}
+      try {
+        const m = await import('../database/turso.js');
+        m.closeClients();
+      } catch {}
+    }
+    return flushed;
+  })();
+  return exitFlushPromise;
+}
+
+export function _resetExitFlushForTests() {
+  exitFlushPromise = null;
+}
+
 export function armHardExit({
   setTimeoutFn = setTimeout,
   clearTimeoutFn = clearTimeout,

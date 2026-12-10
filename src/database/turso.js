@@ -157,11 +157,29 @@ export async function memoryAll(sql, args = [], opts = {}) {
   return db.prepare(sql).all(...args);
 }
 
+export function parseMutatedTable(sql) {
+  const s = String(sql || '');
+  const m =
+    s.match(/\binto\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
+    s.match(/\bupdate\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i) ||
+    s.match(/\bdelete\s+from\s+["'`]?([A-Za-z_][A-Za-z0-9_]*)/i);
+  return m ? m[1] : null;
+}
+
+function markDirtyForSql(sql) {
+  const table = parseMutatedTable(sql);
+  if (!table) return;
+  import('./githubDbSync.js').then(m => m.markTableDirty(table)).catch(() => null);
+}
+
 export async function memoryRun(sql, args = [], opts = {}) {
   const db = localMemoryDb || (await import('./memoryDb.js')).rawDb;
   if (!db) throw new Error('Memory database not initialized');
   const res = db.prepare(sql).run(...args);
-  if (res && res.changes > 0) triggerMemorySync().catch(() => null);
+  if (res && res.changes > 0) {
+    triggerMemorySync().catch(() => null);
+    markDirtyForSql(sql);
+  }
   return { rowsAffected: res.changes, lastInsertRowid: BigInt(res.lastInsertRowid || 0) };
 }
 
@@ -200,6 +218,9 @@ export async function memoryBatch(statements, opts = {}) {
 
   tx(statements);
   triggerMemorySync().catch(() => null);
+  for (const stmt of statements) {
+    markDirtyForSql(typeof stmt === 'string' ? stmt : stmt?.sql);
+  }
   return { success: true };
 }
 

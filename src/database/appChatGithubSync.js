@@ -5,17 +5,22 @@ import zlib from 'zlib';
 import crypto from 'crypto';
 import Database from 'libsql';
 import { getGithubDbConfig } from './githubDbSync.js';
+import { githubFetchWithRetry } from '../utils/githubRateGuard.js';
 
 export const APP_CHAT_RELEASE_TAG = process.env.APP_CHAT_RELEASE_TAG || 'app-chat-snapshot';
 export const APP_CHAT_KEEP_ASSETS = Math.min(
   5,
-  Math.max(1, parseInt(process.env.APP_CHAT_BACKUP_KEEP_ASSETS || '2', 10) || 2)
+  Math.max(1, parseInt(process.env.APP_CHAT_BACKUP_KEEP_ASSETS || '5', 10) || 5)
 );
 
 export const REGULAR_SYNC_MIN_MS = 15 * 60 * 1000;
 export const REGULAR_SYNC_MAX_MS = 25 * 60 * 1000;
-export const PRIORITY_DEBOUNCE_MIN_MS = 60 * 1000;
-export const PRIORITY_DEBOUNCE_MAX_MS = 90 * 1000;
+export const PRIORITY_DEBOUNCE_MIN_MS = 120 * 1000;
+export const PRIORITY_DEBOUNCE_MAX_MS = 180 * 1000;
+// Hard floor between scheduler-driven uploads: 1,000 simultaneous signups
+// coalesce into one Release upload per window, not one per user.
+export const APP_CHAT_MIN_SYNC_INTERVAL_MS =
+  parseInt(process.env.APP_CHAT_MIN_SYNC_INTERVAL_MS || '', 10) || 150 * 1000;
 export const SHUTDOWN_FLUSH_TIMEOUT_MS = 8000;
 
 const AES_ALGORITHM = 'aes-256-gcm';
@@ -42,6 +47,24 @@ let _lastAssetTs = 0;
 let _warnedUnconfiguredReason = null;
 
 let _lastBackupTime = 0;
+let _lastUploadStartedAt = 0;
+// Set when boot restore could not recover the remote snapshot. Uploads are
+// refused while set so an empty local DB can never evict the last good
+// remote snapshot via retention pruning.
+let _bootRestoreFailed = false;
+
+export function isAppChatBootRestoreFailed() {
+  return _bootRestoreFailed;
+}
+
+export function _setAppChatBootRestoreFailedForTests(value) {
+  _bootRestoreFailed = Boolean(value);
+}
+
+export function _setAppChatLastUploadForTests(ts) {
+  _lastUploadStartedAt = Number(ts) || 0;
+}
+
 let _lastBackupStatus = 'never';
 let _lastBackupError = null;
 let _lastBackupAsset = null;
@@ -253,12 +276,12 @@ function combineSignals(userSignal, timeoutMs) {
 async function githubApiFetch(fetchImpl, repo, token, endpoint, { method = 'GET', body = null, signal = null, timeoutMs = GITHUB_REQUEST_TIMEOUT_MS } = {}) {
   const url = `https://api.github.com/repos/${repo}/${endpoint.replace(/^\/+/, '')}`;
   const headers = githubHeaders(token, body ? { 'Content-Type': 'application/json' } : {});
-  return fetchImpl(url, {
+  return githubFetchWithRetry(fetchImpl, url, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
     signal: combineSignals(signal, timeoutMs),
-  });
+  }, { mutating: method !== 'GET' });
 }
 
 async function getReleaseByTag(fetchImpl, config, signal = null) {
@@ -354,7 +377,7 @@ async function uploadReleaseAsset(fetchImpl, config, release, assetName, payload
     : `https://uploads.github.com/repos/${config.repo}/releases/${release.id}/assets`;
   const uploadUrl = `${baseUploadUrl}?name=${encodeURIComponent(assetName)}`;
 
-  const res = await fetchImpl(uploadUrl, {
+  const res = await githubFetchWithRetry(fetchImpl, uploadUrl, {
     method: 'POST',
     headers: {
       Accept: 'application/vnd.github+json',
@@ -366,7 +389,7 @@ async function uploadReleaseAsset(fetchImpl, config, release, assetName, payload
     },
     body: payloadBuffer,
     signal: combineSignals(signal, 45000),
-  });
+  }, { mutating: true });
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
@@ -388,7 +411,7 @@ async function downloadReleaseAsset(fetchImpl, config, asset, signal = null) {
   let currentHeaders = baseHeaders;
 
   for (let redirects = 0; redirects < 5; redirects++) {
-    const res = await fetchImpl(currentUrl, {
+    const res = await githubFetchWithRetry(fetchImpl, currentUrl, {
       method: 'GET',
       headers: currentHeaders,
       redirect: 'manual',
@@ -538,6 +561,7 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     }
 
     if (!restoredRaw || !usedAsset) {
+      _bootRestoreFailed = true;
       console.warn(`[AppChatSync] Could not restore from any snapshot asset (${lastError?.message || 'unknown error'}) — starting fresh database.`);
       _lastRestoreResult = { restored: false, reason: 'restore_failed', error: lastError?.message || 'unknown error' };
       return _lastRestoreResult;
@@ -565,6 +589,7 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
       try { fs.rmSync(tmpPath, { force: true }); } catch {}
     }
 
+    _bootRestoreFailed = false;
     console.log(`✅ [AppChatSync] Restored app-chat.db from ${usedAsset.name} (${restoredRaw.length} bytes).`);
     _lastRestoreResult = {
       restored: true,
@@ -574,6 +599,7 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     };
     return _lastRestoreResult;
   } catch (err) {
+    _bootRestoreFailed = true;
     console.warn(`[AppChatSync] Boot restore skipped due to error: ${err.message}`);
     _lastRestoreResult = { restored: false, reason: 'error', error: err.message };
     return _lastRestoreResult;
@@ -595,6 +621,29 @@ export async function syncAppChatBackupNow(opts = {}) {
     return { success: false, reason: 'already_syncing' };
   }
 
+  // Empty-overwrite hard stop: boot restore failed -> never upload (an empty
+  // local DB would evict the last good remote snapshot via pruning).
+  if (_bootRestoreFailed) {
+    return { success: false, reason: 'boot_restore_failed' };
+  }
+
+  // Coalescing cooldown for scheduler-driven syncs: at most one upload per
+  // APP_CHAT_MIN_SYNC_INTERVAL_MS window no matter how many users write.
+  // Direct/manual/shutdown calls (opts.force) bypass the cooldown only.
+  const __now = Date.now();
+  const __minInterval = opts.minIntervalMs ?? APP_CHAT_MIN_SYNC_INTERVAL_MS;
+  if (
+    !opts.force &&
+    (opts.reason === 'priority' || opts.reason === 'interval') &&
+    _lastUploadStartedAt &&
+    __now - _lastUploadStartedAt < __minInterval
+  ) {
+    _isDirty = true;
+    if (_schedulerActive) schedulePriorityDebounce(_schedulerTimings);
+    return { success: false, reason: 'cooldown', retryAfterMs: __minInterval - (__now - _lastUploadStartedAt) };
+  }
+  _lastUploadStartedAt = Date.now();
+
   if (_priorityTimer) {
     clearTimeout(_priorityTimer);
     _priorityTimer = null;
@@ -612,6 +661,22 @@ export async function syncAppChatBackupNow(opts = {}) {
   const run = (async () => {
     const start = Date.now();
     try {
+      // Refuse to replace a restored-from-remote database with an empty one.
+      if (_lastRestoreResult?.restored) {
+        let __rowTotal = null;
+        try {
+          const appChatDb = await import('./appChatDb.js');
+          if (appChatDb.isAppDbOpen()) {
+            const h = appChatDb.getAppDb();
+            __rowTotal = h.prepare('SELECT (SELECT COUNT(*) FROM app_users) + (SELECT COUNT(*) FROM messages) AS c').get()?.c ?? 0;
+          }
+        } catch {}
+        if (__rowTotal === 0) {
+          _isDirty = true;
+          console.error('[AppChatSync] Upload refused: restored database is empty (empty_snapshot_refused). Remote snapshots untouched.');
+          return { success: false, reason: 'empty_snapshot_refused' };
+        }
+      }
       const rawSnapshot = await snapshotAppChatDb(opts.dbPath || null);
       if (!rawSnapshot) {
         _lastBackupTime = Date.now();
@@ -789,6 +854,7 @@ export async function flushAppChatOnShutdown({ timeoutMs = SHUTDOWN_FLUSH_TIMEOU
     if (_isDirty) {
       const res = await syncAppChatBackupNow({
         reason: 'shutdown',
+        force: true,
         signal: ac.signal,
         ...syncOpts,
       });
@@ -830,6 +896,8 @@ export function getAppChatBackupStatus() {
 
 export function resetAppChatSyncForTests() {
   stopAppChatBackupScheduler();
+  _bootRestoreFailed = false;
+  _lastUploadStartedAt = 0;
   _isDirty = false;
   _priorityPending = false;
   _isSyncing = false;

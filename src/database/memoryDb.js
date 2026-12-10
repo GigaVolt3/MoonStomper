@@ -454,7 +454,7 @@ try { rawDb.pragma('foreign_keys = ON'); } catch {}
 
 
 try { rawDb.pragma('wal_autocheckpoint = 200'); } catch {}
-try { rawDb.pragma('journal_size_limit = 0'); } catch {}
+try { rawDb.pragma('journal_size_limit = 67108864'); } catch {}
 
 
 try { rawDb.pragma('threads = 0'); } catch {}
@@ -699,6 +699,15 @@ let lastMemorySyncTime = 0;
 let lastMemorySyncStatus = 'never';
 let lastMemorySyncError = null;
 let lastMemorySyncDurationMs = 0;
+
+export function getMemoryUserTableCount() {
+  try {
+    const row = db.prepare("SELECT count(*) as count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('system_stats', 'chat_history', 'welcome_dm_sent', 'profiles', 'guild_config', 'user_personality', 'user_memories', 'server_memories')").get();
+    return row?.count || 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function getMemorySyncStats() {
   return {
@@ -956,6 +965,9 @@ function flushChatHistory() {
 
     pendingChatHistory.length = 0;
     channelsToPrune.clear();
+    // Chats must reach GitHub on the next coalesced dirty-table tick (60-90s),
+    // not only on the 4h full sweep.
+    void import('./githubDbSync.js').then(m => m.markTableDirty('chat_history')).catch(() => null);
   } catch (e) {
     if (e.code !== 'SQLITE_BUSY' && !e.message.includes('database is locked')) {
       console.error('[MemoryDB] flushChatHistory error:', e);
@@ -1049,9 +1061,9 @@ export function initializeMemorySchemas() {
 export function addHistoryMessage(channelId, userId, username, role, content, modelUsed = null, category = null) {
 
 
-  if (pendingChatHistory.length >= 500) {
+  if (pendingChatHistory.length >= 1000) {
     try { flushChatHistory(); } catch {}
-    if (pendingChatHistory.length >= 500) pendingChatHistory.shift();
+    if (pendingChatHistory.length >= 1000) pendingChatHistory.shift();
   }
   pendingChatHistory.push({
     channelId, userId, username, role, content, timestamp: Date.now(), modelUsed, category
@@ -2107,7 +2119,7 @@ export function reopenMemoryDb() {
       reopenedDb.pragma('temp_store = FILE');
       reopenedDb.pragma('mmap_size = 0');
       reopenedDb.pragma('wal_autocheckpoint = 200');
-      reopenedDb.pragma('journal_size_limit = 0');
+      reopenedDb.pragma('journal_size_limit = 67108864');
       reopenedDb.pragma('threads = 0');
       reopenedDb.pragma('soft_heap_limit = 8388608');
     }

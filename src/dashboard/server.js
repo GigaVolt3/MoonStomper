@@ -362,6 +362,9 @@ async function computeUserRole(userId, guildsData) {
 }
 
 let isServerStarted = false;
+// Set true only once HTTP is actually listening (all entry points complete
+// DB hydration before binding). /health returns 503 until then.
+let hydrationComplete = false;
 
 
 
@@ -1569,6 +1572,9 @@ a:hover{background:#2ea043}
 
 
   app.get('/health', async (req, res) => {
+    if (!hydrationComplete) {
+      return res.status(503).json({ status: 'starting', hydrated: false });
+    }
 
 
 
@@ -7292,6 +7298,7 @@ a:hover{background:#2ea043}
   } catch {}
 
   server.listen(PORT, HOST, () => {
+    hydrationComplete = true;
     console.log(`📡 [Dashboard] Production web server listening at http://${HOST}:${PORT}`);
 
 
@@ -7333,7 +7340,8 @@ a:hover{background:#2ea043}
 
   let _shuttingDown = false;
   const gracefulShutdown = (signal) => {
-    if (_shuttingDown) process.exit(0);
+    const embedded = Boolean(globalThis.__embeddedDashboard);
+    if (_shuttingDown) { if (!embedded) process.exit(0); return; }
     _shuttingDown = true;
     console.log(`[Dashboard] Received ${signal} — closing HTTP server...`);
     try { wss?.close(); } catch {}
@@ -7343,7 +7351,7 @@ a:hover{background:#2ea043}
     if (!beginShutdown()) return;
     globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
 
-    const cancelHardExit = armHardExit({ delayMs: 9000 });
+    const cancelHardExit = embedded ? (() => {}) : armHardExit({ delayMs: 9000 });
     const finalize = async () => {
       try {
         const { stopAppChatBackupScheduler, flushAppChatOnShutdown } = await import('../database/appChatGithubSync.js');
@@ -7357,8 +7365,16 @@ a:hover{background:#2ea043}
     };
     finalize().finally(() => {
       try {
-        server.close(() => { cancelHardExit(); process.exit(0); });
+        server.close(() => {
+          if (embedded) {
+            console.log('[Dashboard] HTTP closed (embedded mode — process exit owned by host process).');
+            return;
+          }
+          cancelHardExit();
+          process.exit(0);
+        });
       } catch {
+        if (embedded) return;
         cancelHardExit();
         process.exit(0);
       }

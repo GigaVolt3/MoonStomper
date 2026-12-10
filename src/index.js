@@ -9,6 +9,7 @@ import 'dotenv/config';
 import { closeDb as closeMemoryDb, initMemoryDb, registerCacheManager as registerMemoryCacheManager } from './database/memoryDb.js';
 
 import resourceManager, { StartupScheduler } from './utils/resourceManager.js';
+import { flushAllBeforeExit } from './utils/shutdown.js';
 
 
 
@@ -19,6 +20,9 @@ import resourceManager, { StartupScheduler } from './utils/resourceManager.js';
 import fs from 'fs';
 globalThis.__exitReason = 'unset';
 globalThis.__setExitReason = (r) => { globalThis.__exitReason = r; };
+// Dashboard embedded in this process: its signal handler closes HTTP only
+// and never calls process.exit (index.js owns shutdown below).
+globalThis.__embeddedDashboard = true;
 process.on('exit', (code) => {
   try {
     fs.writeSync(2, `\n[Exit] process exiting code=${code} reason=${globalThis.__exitReason}\n`);
@@ -53,7 +57,7 @@ console.log(`[Resource] RAM ceiling ${resourceManager.memoryLimitMb}MB (cgroup/e
 resourceManager.on('oomApproaching', (rssMb, limitMb) => {
   console.error(`[OOMGuard] RSS ${rssMb}MB at ceiling (${limitMb}MB) — forcing traced restart`);
   globalThis.__setExitReason(`oom-guard:${rssMb}mb-of-${limitMb}mb`);
-  setTimeout(() => process.exit(70), 1500);
+  flushAllBeforeExit('oom-guard', { budgetMs: 8000 }).finally(() => process.exit(70));
 });
 
 
@@ -86,6 +90,20 @@ if (PROFILE_RANK >= 1) {
     await restoreAppChatDbIfNeeded();
   } catch (err) {
     console.warn('[AppChatSync] Boot restore notice:', err.message);
+  }
+}
+// Fail-fast: never serve an empty DB when GitHub is the durable store.
+// Platform restart (Render) retries hydration instead of serving empty state
+// that could later overwrite the remote snapshot.
+if (PROFILE_RANK >= 1) {
+  try {
+    const { isGithubDbConfigured, isGithubExportBlocked } = await import('./database/githubDbSync.js');
+    if (isGithubDbConfigured() && isGithubExportBlocked()) {
+      console.error('[Startup] GitHub DB configured but boot restore failed (exports blocked) — exiting so the platform restarts instead of serving empty/stale state.');
+      process.exit(1);
+    }
+  } catch (err) {
+    console.warn('[Startup] Empty-DB fail-fast check skipped:', err.message);
   }
 }
 memCheckpoint('boot:after-initMemoryDb(restore+schema)');
@@ -136,7 +154,7 @@ scheduler.addPhase('Services', [
 
   async () => {
     const { syncDatabases } = await import('./database/turso.js');
-    syncDatabases().catch(err => console.warn('[Startup] Deferred DB sync notice:', err.message));
+    await syncDatabases().catch(err => console.warn('[Startup] DB sync notice:', err.message));
   },
 ], { concurrency: 2, delay: 500, dependsOn: ['Core'] });
 
@@ -480,7 +498,7 @@ if (PROFILE_RANK >= 3) {
 
 
 
-const SHUTDOWN_BACKUP_BUDGET_MS = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '6000', 10);
+const SHUTDOWN_BACKUP_BUDGET_MS = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '18000', 10);
 const APP_CHAT_SHUTDOWN_BUDGET_MS = 8000;
 let isShuttingDown = false;
 
@@ -497,7 +515,7 @@ async function handleShutdown(signal) {
   const hardExit = setTimeout(() => {
     console.error('[Shutdown] Budget exhausted — forcing exit.');
     process.exit(0);
-  }, Math.max(3000, maxBackupBudget + 4000));
+  }, Math.max(3000, maxBackupBudget + 7000));
   hardExit.unref?.();
 
   resourceManager.stop();
@@ -600,8 +618,8 @@ process.on('uncaughtException', (error) => {
   if (heartbeatInterval) { clearInterval(heartbeatInterval); }
   if (dailySyncInterval) { clearInterval(dailySyncInterval); }
 
-
-  try { client.destroy(); } catch {}
-  try { closeMemoryDb().catch(() => null); } catch {}
-  process.exit(1);
+  flushAllBeforeExit('uncaughtException', { budgetMs: 10000 }).finally(() => {
+    try { client.destroy(); } catch {}
+    process.exit(1);
+  });
 });

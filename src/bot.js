@@ -40,6 +40,7 @@ import { startBridgeServer } from './services/voiceBridge.js';
 await initMemoryDb();
 
 import { startSyncManager, isBotActive, executeShutdownBackup, registerActivationCallback, stopSyncManager } from './utils/syncManager.js';
+import { flushAllBeforeExit } from './utils/shutdown.js';
 import { startClusterMonitor } from './utils/instanceRegistry.js';
 import { recordPresence, primeFromClient } from './services/discordPresence.js';
 
@@ -344,17 +345,10 @@ process.on('uncaughtException', (error) => {
   if (dailySyncInterval) { clearInterval(dailySyncInterval); dailySyncInterval = null; }
   stopSyncManager();
   stopWelcomeDmCacheCleanup();
-  try { client.destroy(); } catch {}
-  try {
-
-    import('./database/turso.js').then(m => m.closeClients()).catch(() => null);
-  } catch {}
-  try {
-    closeMemoryDb().catch(() => null);
-  } catch (dbErr) {
-    console.error("❌ Error closing databases during crash:", dbErr.message);
-  }
-  process.exit(1);
+  flushAllBeforeExit('uncaughtException', { budgetMs: 10000 }).finally(() => {
+    try { client.destroy(); } catch {}
+    process.exit(1);
+  });
 });
 
 

@@ -404,6 +404,9 @@ export async function startSyncManager(client) {
     if (BOT_ROLE === 'PRIMARY') {
       botState = 'ACTIVE';
       await triggerActivationCallback();
+      // DB backup schedulers must run even without a sync channel — otherwise
+      // an ACTIVE primary would never push to GitHub except at shutdown.
+      await startDbSyncSchedulers();
     } else {
       botState = 'STANDBY';
       console.log(`[SyncManager] No sync channel available. ${BOT_ROLE} staying silent (STANDBY) to avoid double-running with the PRIMARY. Set DISCORD_SYNC_CHANNEL_ID to a channel all cluster bots can read.`);
@@ -461,7 +464,7 @@ async function startDbSyncSchedulers() {
   dbSyncStarted = true;
   try {
     const m = await import('../database/githubDbSync.js');
-    m.startPriorityDbSyncScheduler(30000);
+    m.startPriorityDbSyncScheduler(parseInt(process.env.GITHUB_DB_PRIORITY_INTERVAL_MS, 10) || 75000);
     m.startGithubDbBackupScheduler(4 * 60 * 60 * 1000);
   } catch (err) {
     dbSyncStarted = false;
@@ -832,21 +835,32 @@ export async function handleSyncCommand(message) {
 
 export async function executeShutdownBackup() {
   const memoryPath = path.resolve(__dirname, '../database/memory.db');
-  if (!fs.existsSync(memoryPath)) return;
+  const webMemoryPath = path.resolve(__dirname, '../database/memory.web.db');
+  if (!fs.existsSync(memoryPath) && !fs.existsSync(webMemoryPath)) return;
 
   try {
-
-
-
-
-    const { saveAllGithubTables, flushDirtyTables } = await import('../database/githubDbSync.js');
-    await flushDirtyTables().catch(() => null);
-    await saveAllGithubTables().catch(() => null);
+    const { saveAllGithubTables, flushDirtyTables, waitForSyncIdle } = await import('../database/githubDbSync.js');
+    // Never snapshot over (or into) an in-flight periodic sync: wait for it
+    // to finish, then flush dirty tables, then take the final snapshot.
+    if (typeof waitForSyncIdle === 'function') {
+      await waitForSyncIdle(15000).catch(() => null);
+    }
+    let flushed = await flushDirtyTables().catch(() => null);
+    if (flushed && !Array.isArray(flushed) && flushed.reason === 'already_syncing') {
+      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(15000).catch(() => null);
+      flushed = await flushDirtyTables().catch(() => null);
+    }
+    let saved = await saveAllGithubTables().catch(() => null);
+    if (saved && saved.reason === 'already_syncing') {
+      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(15000).catch(() => null);
+      saved = await saveAllGithubTables().catch(() => null);
+    }
+    if (saved && saved.success === false && saved.reason && saved.reason !== 'empty_db') {
+      console.warn('[SyncManager] GitHub shutdown snapshot incomplete:', saved.reason || saved.error || 'unknown');
+    }
   } catch (err) {
     console.warn('[SyncManager] GitHub shutdown snapshot skipped:', err.message);
   }
-
-
 }
 
 
@@ -943,6 +957,7 @@ async function checkForGitUpdates() {
 
 
 
+      await executeShutdownBackup().catch(() => null);
       globalThis.__setExitReason?.('git-update-restart');
       process.exit(0);
     }

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { syncDatabases } from './database/turso.js';
 import { closeDb as closeMemoryDb, initMemoryDb } from './database/memoryDb.js';
+import { flushAllBeforeExit } from './utils/shutdown.js';
 
 
 
@@ -87,9 +88,20 @@ async function startWeb() {
   }
 
 
+  try {
+    const { isGithubDbConfigured, isGithubExportBlocked } = await import('./database/githubDbSync.js');
+    if (isGithubDbConfigured() && isGithubExportBlocked()) {
+      console.error('[Startup] GitHub DB configured but boot restore failed (exports blocked) — exiting so the platform restarts instead of serving empty/stale state.');
+      process.exit(1);
+    }
+  } catch (err) {
+    console.warn('[Startup] Empty-DB fail-fast check skipped:', err.message);
+  }
+
   fetchAndCacheAvatars().catch(() => {});
 
   try {
+    globalThis.__embeddedDashboard = true;
     const { startDashboardServer } = await import('./dashboard/server.js');
 
     const dummyClient = {
@@ -119,6 +131,12 @@ async function startWeb() {
     import('./database/appChatGithubSync.js')
       .then(({ startAppChatBackupScheduler }) => startAppChatBackupScheduler())
       .catch((err) => console.warn('[AppChatSync] Scheduler start skipped:', err.message));
+    import('./database/githubDbSync.js')
+      .then((m) => {
+        m.startPriorityDbSyncScheduler(parseInt(process.env.GITHUB_DB_PRIORITY_INTERVAL_MS, 10) || 75000);
+        m.startGithubDbBackupScheduler(4 * 60 * 60 * 1000);
+      })
+      .catch((err) => console.warn('[GithubDbSync] Scheduler start skipped:', err.message));
     import('./utils/groqModelCatalog.js')
       .then(({ startGroqModelCatalog }) => startGroqModelCatalog())
       .catch((err) => console.warn('[GroqCatalog] Startup skipped:', err.message));
@@ -136,11 +154,9 @@ async function handleShutdown(signal) {
   globalThis.__setExitReason?.(`signal:${signal}`);
   console.log(`\n🛑 Received signal ${signal}. Shutting down gracefully...`);
 
-  try {
-    const { stopAppChatBackupScheduler, flushAppChatOnShutdown } = await import('./database/appChatGithubSync.js');
-    stopAppChatBackupScheduler();
-    await flushAppChatOnShutdown({ timeoutMs: 8000 });
-  } catch {}
+  // flushAllBeforeExit runs executeShutdownBackup (main DB) plus
+  // flushAppChatOnShutdown for the encrypted app-chat snapshot.
+  await flushAllBeforeExit(signal).catch(() => null);
 
   try {
     const { closeClients } = await import('./database/turso.js');
@@ -170,7 +186,7 @@ process.on('unhandledRejection', (reason, promise) => {
 
 process.on('uncaughtException', (error) => {
   console.error('⚠️ Uncaught Exception:', error);
-  process.exit(1);
+  flushAllBeforeExit('uncaughtException', { budgetMs: 10000 }).finally(() => process.exit(1));
 });
 
 startWeb();
