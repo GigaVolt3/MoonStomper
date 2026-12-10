@@ -164,11 +164,15 @@ async function fetchPreviousApksFromGitHub({ repo, currentVersion, previousDir, 
 
   const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, { headers });
   if (!res.ok) {
-    console.warn(`[AndroidPatch] Could not list releases from ${repo} (HTTP ${res.status}); continuing without remote bases.`);
-    return;
+    // Fail closed: falling back to unverified local bases can generate patches
+    // against APK bytes no user has installed (wrong-base patch bug).
+    throw new Error(
+      `[AndroidPatch] Could not list releases from ${repo} (HTTP ${res.status}). Refusing to generate patches from unverified local bases; set GITHUB_TOKEN (e.g. GITHUB_TOKEN=$(gh auth token)) and retry.`,
+    );
   }
   const releases = await res.json();
   let fetched = 0;
+  const verifiedBases = new Map();
 
   for (const rel of releases) {
     if (!rel || rel.draft || rel.prerelease) continue;
@@ -184,7 +188,25 @@ async function fetchPreviousApksFromGitHub({ repo, currentVersion, previousDir, 
     if (!apkAsset) continue;
 
     const dest = path.join(previousDir, `MoonStomper-${ver}.apk`);
-    if (!fs.existsSync(dest)) {
+    // Never trust a cached base APK blindly: a stale local build with the same
+    // filename produces a patch that reconstructs garbage on users' phones
+    // (installed APK is the published asset), failing SHA verification and
+    // silently falling back to a full download. Validate size + asset digest.
+    const expectedSha =
+      typeof apkAsset.digest === 'string' && apkAsset.digest.startsWith('sha256:')
+        ? apkAsset.digest.slice('sha256:'.length).toLowerCase()
+        : null;
+    const cacheValid =
+      fs.existsSync(dest) &&
+      (typeof apkAsset.size !== 'number' || fs.statSync(dest).size === apkAsset.size) &&
+      (!expectedSha || sha256File(dest) === expectedSha);
+    if (!cacheValid) {
+      if (fs.existsSync(dest)) {
+        console.warn(
+          `[AndroidPatch] Cached ${dest} does not match release asset ${apkAsset.name} (size/sha256); discarding and re-downloading.`,
+        );
+        fs.unlinkSync(dest);
+      }
       console.log(`[AndroidPatch] Downloading previous APK ${apkAsset.name} (v${ver})...`);
       const dlHeaders = { 'User-Agent': 'MoonStomper-Release-Automation', Accept: 'application/octet-stream' };
       if (token) dlHeaders.Authorization = `token ${token}`;
@@ -195,10 +217,17 @@ async function fetchPreviousApksFromGitHub({ repo, currentVersion, previousDir, 
       }
       const buf = Buffer.from(await dlRes.arrayBuffer());
       fs.writeFileSync(dest, buf);
+      if (expectedSha && sha256File(dest) !== expectedSha) {
+        console.warn(`[AndroidPatch] Downloaded ${apkAsset.name} SHA-256 mismatch; discarding.`);
+        fs.unlinkSync(dest);
+        continue;
+      }
     }
+    verifiedBases.set(ver, expectedSha || sha256File(dest));
     fetched++;
     if (fetched >= historyWindow) break;
   }
+  return verifiedBases;
 }
 
 export async function generateAndroidPatches(opts) {
@@ -222,13 +251,18 @@ export async function generateAndroidPatches(opts) {
   const fullSha = sha256File(targetApkDest);
   const certSha = opts.signingCertSha256 || extractSigningCertSha256(targetApkDest);
 
+  let verifiedBases = null;
   if (opts.fetchPrevious) {
-    await fetchPreviousApksFromGitHub({
+    verifiedBases = await fetchPreviousApksFromGitHub({
       repo: opts.repo,
       currentVersion: version,
       previousDir: opts.previousDir,
       historyWindow: opts.historyWindow,
     });
+  } else {
+    console.warn(
+      '[AndroidPatch] WARNING: --fetch-previous not set; patch bases in previousDir are NOT verified against published release assets. A stale local build here generates patches that fail on users phones.',
+    );
   }
 
   const prevFiles = fs.existsSync(opts.previousDir)
@@ -239,8 +273,38 @@ export async function generateAndroidPatches(opts) {
           version: f.match(/^MoonStomper-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.apk$/i)[1],
         }))
         .filter((entry) => entry.version !== version)
+        // Deterministic selection: newest versions first (readdir order is unspecified).
+        .sort((a, b) => {
+          const pa = a.version.split(/[-.]/).map((s) => Number(s) || 0);
+          const pb = b.version.split(/[-.]/).map((s) => Number(s) || 0);
+          for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+            const d = (pb[i] || 0) - (pa[i] || 0);
+            if (d) return d;
+          }
+          return 0;
+        })
         .slice(0, opts.historyWindow)
     : [];
+
+  // Hard guarantee: with --fetch-previous, every base must be a digest-verified
+  // published asset. Anything else aborts generation instead of emitting a
+  // patch against bytes no installed user actually has.
+  if (verifiedBases) {
+    for (const prev of prevFiles) {
+      const expected = verifiedBases.get(prev.version);
+      if (!expected) {
+        throw new Error(
+          `[AndroidPatch] Refusing patch from unverified base v${prev.version} (${prev.file}): not among digest-verified fetched releases. Remove it from previousDir or check --history-window/fetch.`,
+        );
+      }
+      const actual = sha256File(prev.file);
+      if (actual !== expected) {
+        throw new Error(
+          `[AndroidPatch] Base APK SHA-256 mismatch for v${prev.version}: expected ${expected}, got ${actual}. Refusing to generate a patch against the wrong base.`,
+        );
+      }
+    }
+  }
 
   const patches = [];
   if (prevFiles.length > 0) {

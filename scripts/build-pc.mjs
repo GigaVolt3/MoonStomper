@@ -125,12 +125,16 @@ async function fetchPreviousVelopackNupkgs({ repo, currentVersion, velopackDir, 
 
   const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`, { headers });
   if (!res.ok) {
-    console.warn(`[Build] Could not query previous releases from ${repo} (HTTP ${res.status}); building full Velopack package without deltas.`);
-    return;
+    // Fail closed: falling back to unverified local bases can emit Velopack
+    // deltas against packages no user has installed (wrong-base delta bug).
+    throw new Error(
+      `[Build] Could not query previous releases from ${repo} (HTTP ${res.status}). Refusing to build deltas from unverified local bases; set GITHUB_TOKEN (e.g. GITHUB_TOKEN=$(gh auth token)) and retry.`,
+    );
   }
 
   const releases = await res.json();
   let fetched = 0;
+  const verifiedBases = new Set();
 
   for (const rel of releases) {
     if (!rel || rel.draft || rel.prerelease) continue;
@@ -146,7 +150,23 @@ async function fetchPreviousVelopackNupkgs({ repo, currentVersion, velopackDir, 
     if (!fullNupkg) continue;
 
     const dest = path.join(velopackDir, fullNupkg.name);
-    if (!fs.existsSync(dest)) {
+    // Same stale-cache hazard as Android patch bases: a mismatched cached
+    // full NUPKG yields deltas that fail reconstruction on user machines.
+    const expectedSha =
+      typeof fullNupkg.digest === 'string' && fullNupkg.digest.startsWith('sha256:')
+        ? fullNupkg.digest.slice('sha256:'.length).toLowerCase()
+        : null;
+    const cacheValid =
+      fs.existsSync(dest) &&
+      (typeof fullNupkg.size !== 'number' || fs.statSync(dest).size === fullNupkg.size) &&
+      (!expectedSha || sha256File(dest) === expectedSha);
+    if (!cacheValid) {
+      if (fs.existsSync(dest)) {
+        console.warn(
+          `[Build] Cached ${dest} does not match release asset ${fullNupkg.name} (size/sha256); discarding and re-downloading.`,
+        );
+        fs.unlinkSync(dest);
+      }
       console.log(`[Build] Downloading previous Velopack base ${fullNupkg.name}...`);
       const dlHeaders = { 'User-Agent': 'MoonStomper-Release-Automation', Accept: 'application/octet-stream' };
       if (token) dlHeaders.Authorization = `token ${token}`;
@@ -156,7 +176,13 @@ async function fetchPreviousVelopackNupkgs({ repo, currentVersion, velopackDir, 
         continue;
       }
       fs.writeFileSync(dest, Buffer.from(await dlRes.arrayBuffer()));
+      if (expectedSha && sha256File(dest) !== expectedSha) {
+        console.warn(`[Build] Downloaded ${fullNupkg.name} SHA-256 mismatch; discarding.`);
+        fs.unlinkSync(dest);
+        continue;
+      }
     }
+    verifiedBases.add(fullNupkg.name.toLowerCase());
 
     const feedAsset = (rel.assets || []).find((a) => a && a.name === 'releases.win.json');
     if (feedAsset && fetched === 0) {
@@ -171,6 +197,7 @@ async function fetchPreviousVelopackNupkgs({ repo, currentVersion, velopackDir, 
     fetched++;
     if (fetched >= historyWindow) break;
   }
+  return verifiedBases;
 }
 
 async function main() {
@@ -227,12 +254,38 @@ async function main() {
 
   if (vpkBin) {
     fs.mkdirSync(velopackDir, { recursive: true });
+    let verifiedBases = new Set();
     if (fetchPrev) {
-      await fetchPreviousVelopackNupkgs({
-        repo: 'GigaVolt3/MoonStomper',
-        currentVersion: appVer,
-        velopackDir,
-      });
+      try {
+        verifiedBases =
+          (await fetchPreviousVelopackNupkgs({
+            repo: 'GigaVolt3/MoonStomper',
+            currentVersion: appVer,
+            velopackDir,
+          })) || new Set();
+      } catch (err) {
+        fail(err.message);
+      }
+    } else {
+      console.warn(
+        '[Build] WARNING: --fetch-previous not set; no Velopack delta bases will be trusted. Unverified previous packages in the output dir are purged so vpk cannot emit a delta against an unverified local build.',
+      );
+    }
+    // Hard guarantee: vpk pack --delta uses whatever *-full.nupkg sits in the
+    // output dir. Only digest-verified published releases may remain, so a
+    // delta can never be generated against bytes users do not have installed.
+    // Without --fetch-previous this degrades safely to a full-only package.
+    for (const entry of fs.readdirSync(velopackDir)) {
+      const isPackage = /^MoonStomper-.*-(full|delta)\.nupkg$/i.test(entry);
+      const isStaleFeed = entry.toLowerCase() === 'releases.win.json' && !fetchPrev;
+      if ((isPackage && !verifiedBases.has(entry.toLowerCase())) || isStaleFeed) {
+        console.warn(
+          `[Build] Purging unverified Velopack artifact ${entry} from output dir (delta bases must be digest-verified published releases).`,
+        );
+        try {
+          fs.unlinkSync(path.join(velopackDir, entry));
+        } catch {}
+      }
     }
 
     const iconPath = path.join(ROOT, 'moonstomper_app/windows/runner/resources/app_icon.ico');
