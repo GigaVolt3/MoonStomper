@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/services/voice_call_service.dart';
+import '../chat/chat_voice_widgets.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
@@ -1851,6 +1852,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ),
             ),
             IconButton(
+              onPressed: () => showVoiceAudioSettingsDialog(context),
+              icon: const Icon(Icons.tune, size: 20),
+              color: AppColors.jade,
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              tooltip: 'Audio devices & voice processing',
+            ),
+            IconButton(
               onPressed: () async {
                 await voice.leave();
                 if (mounted) setState(() {});
@@ -1895,6 +1903,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
               ),
               overflow: TextOverflow.ellipsis,
             ),
+          ),
+          IconButton(
+            onPressed: () => showVoiceAudioSettingsDialog(context),
+            icon: const Icon(Icons.tune, size: 20),
+            color: AppColors.jade,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            tooltip: 'Audio devices & voice processing',
           ),
           IconButton(
             onPressed: () async {

@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.35] - 2026-12-10
+
+### 🚀 Improvements
+- Audio device settings are now available everywhere you are in a voice call, on phone and computer — switch microphone or speaker without leaving the call, in server voice channels and private calls alike.
+
 ## [1.0.34] - 2026-12-10
 
 ### 🎨 UI & Experience

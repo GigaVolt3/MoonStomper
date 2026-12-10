@@ -155,6 +155,47 @@ void main() {
       expect(find.textContaining('Join'), findsWidgets);
     });
 
+    testWidgets('ChatVoiceStage exposes audio devices dialog on narrow screens', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(
+          ChatVoiceStage(
+            voiceChan: const ChannelModel(id: 'vc1', name: 'Lounge', type: 'voice'),
+            guild: null,
+            isConnected: true,
+            renderers: const {},
+            roster: const ['You'],
+            selfName: 'You',
+            voiceParticipants: const [],
+            micMuted: false,
+            deafened: false,
+            localSpeaking: false,
+            voiceQuality: 'P2P',
+            isBotActionLoading: false,
+            pttEnabled: false,
+            onJoinVoice: (_) {},
+            onLeaveVoice: () {},
+            onToggleMic: () {},
+            onToggleDeafen: () {},
+            onShowAudioSettings: () => showVoiceAudioSettingsDialog(
+              tester.element(find.byType(ChatVoiceStage)),
+            ),
+            onSummonBot: (_) {},
+            onDisconnectBot: () {},
+            outputDevices: const [],
+            selectedOutputDeviceId: null,
+            onSelectOutput: (_) {},
+          ),
+        ),
+      );
+
+      // Default test surface is narrow (<900): tune must still be reachable.
+      expect(find.byIcon(Icons.tune), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.tune));
+      await tester.pumpAndSettle();
+      expect(find.text('Voice audio'), findsOneWidget);
+      expect(find.text('Devices'), findsOneWidget);
+    });
+
     testWidgets('WikiScreen renders loading skeletons and reacts gracefully', (WidgetTester tester) async {
       await tester.pumpWidget(
         buildTestableWidget(const WikiScreen()),

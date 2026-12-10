@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -14,7 +13,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/services/voice_call_service.dart';
 import '../../core/services/voice_protocol.dart';
-import '../../core/services/voice_settings.dart';
 import '../../core/utils/responsive.dart';
 import '../../models/chat_message_model.dart';
 import '../../models/guild_model.dart';
@@ -1025,155 +1023,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
 
 
-  Future<void> _showVoiceAudioSettings() async {
-    final VoiceCallService voice = VoiceCallService.instance;
-    final VoiceSettings s = voice.settings;
-    await showDialog<void>(
-      context: context,
-      builder: (BuildContext context) {
-        return StatefulBuilder(builder: (context, setState) {
-          Widget toggle(String label, bool value, ValueChanged<bool> onChanged) {
-            return SwitchListTile(
-              dense: true,
-              title: Text(label, style: AppTypography.body13),
-              value: value,
-              onChanged: (bool v) {
-                setState(() => onChanged(v));
-                _onVoiceStateChanged();
-              },
-            );
-          }
-
-          return AlertDialog(
-            title: const Text('Voice audio'),
-            content: SingleChildScrollView(
-              child: SizedBox(
-                width: 320,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Devices', style: AppTypography.label13SemiBold),
-                        TextButton.icon(
-                          onPressed: () async {
-                            await voice.refreshDevices();
-                            if (!mounted) return;
-                            setState(() {});
-                          },
-                          icon: const Icon(Icons.refresh, size: 16),
-                          label: const Text('Refresh'),
-                        ),
-                      ],
-                    ),
-                    toggle('Push to talk (hold PTT)', s.pttEnabled,
-                        (v) => s.pttEnabled = v),
-                    if (defaultTargetPlatform != TargetPlatform.windows)
-                      toggle('Voice activity detection', s.vadEnabled,
-                          (v) => s.vadEnabled = v),
-                    if (defaultTargetPlatform != TargetPlatform.windows) ...[
-                      Text('Input sensitivity ${(s.sensitivity * 100).round()}%',
-                          style: AppTypography.caption12),
-                      Slider(
-                        value: s.sensitivity,
-                        min: 0.002,
-                        max: 0.08,
-                        onChanged: (double v) =>
-                            setState(() => s.sensitivity = v),
-                      ),
-                    ],
-                    Text('Output volume ${(s.outputVolume * 100).round()}%',
-                        style: AppTypography.caption12),
-                    Slider(
-                      value: s.outputVolume,
-                      min: 0,
-                      max: 1,
-                      onChanged: (double v) {
-                        setState(() => s.outputVolume = v);
-                        voice.setOutputVolume(v);
-                      },
-                    ),
-                    const Divider(),
-                    toggle('Bridge app audio to Discord bot',
-                        s.discordBridgeEnabled, (v) {
-                      s.discordBridgeEnabled = v;
-                      unawaited(voice.setDiscordBridge(v));
-                    }),
-                    toggle('Echo cancellation', s.echoCancellation, (v) {
-                      s.echoCancellation = v;
-                      voice.reapplyAudioConstraints();
-                    }),
-                    toggle('Noise suppression', s.noiseSuppression, (v) {
-                      s.noiseSuppression = v;
-                      voice.reapplyAudioConstraints();
-                    }),
-                    toggle('Automatic gain control', s.autoGainControl, (v) {
-                      s.autoGainControl = v;
-                      voice.reapplyAudioConstraints();
-                    }),
-                    if (voice.snapshot.inputDevices.isNotEmpty)
-                      DropdownButton<String>(
-                        isExpanded: true,
-                        hint: const Text('Microphone'),
-                        value: s.inputDeviceId,
-                        items: voice.snapshot.inputDevices
-                            .map((d) => DropdownMenuItem<String>(
-                                value: d.deviceId,
-                                child: Text(d.label.isEmpty
-                                    ? 'Microphone ${d.deviceId.substring(0, 6)}'
-                                    : d.label,
-                                    overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: (String? id) {
-                          if (id == null) return;
-                          voice.switchAudioInput(id);
-                          setState(() {});
-                        },
-                      ),
-                    if (voice.snapshot.outputDevices.isNotEmpty)
-                      DropdownButton<String>(
-                        isExpanded: true,
-                        hint: const Text('Speaker'),
-                        value: s.outputDeviceId,
-                        items: voice.snapshot.outputDevices
-                            .map((d) => DropdownMenuItem<String>(
-                                value: d.deviceId,
-                                child: Text(d.label.isEmpty
-                                    ? 'Speaker ${d.deviceId.substring(0, 6)}'
-                                    : d.label,
-                                    overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: (String? id) async {
-                          if (id == null) return;
-                          final bool ok = await voice.switchAudioOutput(id);
-                          if (!mounted || !context.mounted) return;
-                          setState(() {});
-                          if (!ok) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                    'Could not switch audio output. Reconnect the device and try again.'),
-                                backgroundColor: AppColors.crimson,
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Done')),
-            ],
-          );
-        });
-      },
-    );
-  }
+  Future<void> _showVoiceAudioSettings() =>
+      showVoiceAudioSettingsDialog(context);
 
   Future<void> _summonBotToVoice(String channelId) async {
     setState(() => _isBotActionLoading = true);
