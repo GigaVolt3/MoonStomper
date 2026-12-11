@@ -370,7 +370,6 @@ class WindowsVelopackUpdater {
           env: env,
           baseNupkg: baseNupkg,
           deltaChain: plan.deltaChain,
-          allAssets: assets,
           targetFull: targetFull,
           targetFullFile: targetFullFile,
           allowedHosts: allowedHosts,
@@ -423,7 +422,6 @@ class WindowsVelopackUpdater {
     required WindowsEnvironmentPaths env,
     required File baseNupkg,
     required List<VelopackAssetEntry> deltaChain,
-    required List<VelopackAssetEntry> allAssets,
     required VelopackAssetEntry targetFull,
     required File targetFullFile,
     required Set<String> allowedHosts,
@@ -494,20 +492,19 @@ class WindowsVelopackUpdater {
 
         onProgress?.call(UpdateStatus.verifying, (i + 1) / deltaChain.length, i + 1, deltaChain.length);
 
-        final VelopackAssetEntry? expectedFullMeta = isLast
-            ? targetFull
-            : allAssets.cast<VelopackAssetEntry?>().firstWhere(
-                  (VelopackAssetEntry? a) =>
-                      a != null && a.isFull && compareSemanticVersions(a.version, delta.version) == 0,
-                  orElse: () => null,
-                );
-
-        if (expectedFullMeta?.sha256 != null && expectedFullMeta!.sha256!.isNotEmpty) {
-          final String actualSha = await ResumableDownloader.computeFileSha256(tmpOut);
-          if (actualSha != expectedFullMeta.sha256!.toLowerCase()) {
-            await tmpOut.delete();
-            throw Exception('Reconstructed NUPKG SHA-256 mismatch for v${delta.version}');
-          }
+        // Velopack's `patch` command repacks the reconstructed NUPKG as a
+        // fresh zip, so its bytes (entry timestamps/metadata) legitimately
+        // differ from the published full package — comparing the whole-file
+        // SHA-256 against the feed therefore always fails and silently
+        // forced a full download after every delta. Content integrity is
+        // already enforced by Velopack itself: `patch` verifies every
+        // file's `.shasum` entry while applying the delta bundle, and
+        // `apply` re-verifies the package before installing. A successful
+        // exit code plus non-empty output is the correct gate here. (The
+        // whole-file SHA check remains valid for direct downloads, where
+        // the bytes come straight from the published package.)
+        if (await tmpOut.length() == 0) {
+          throw Exception('Update.exe patch produced empty output for v${delta.version}');
         }
 
         if (await nextOut.exists()) await nextOut.delete();

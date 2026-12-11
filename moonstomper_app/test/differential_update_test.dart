@@ -604,7 +604,7 @@ void main() {
       expect(updater.detectEnvironment(executablePath: nsisExe.path).mode, WindowsInstallMode.legacyNsis);
     });
 
-    test('chains multi-hop Velopack deltas, verifies reconstructed NUPKG and passes --waitPid', () async {
+    test('chains multi-hop Velopack deltas, accepts repacked NUPKG bytes and passes --waitPid', () async {
       final Directory veloRoot = Directory('${tempDir.path}/MoonStomper')..createSync();
       final File updateExe = File('${veloRoot.path}${Platform.pathSeparator}Update.exe')
         ..writeAsStringSync('stub');
@@ -678,7 +678,10 @@ void main() {
               'Type': 'Full',
               'FileName': 'MoonStomper-1.0.30-full.nupkg',
               'Size': 24500000,
-              'SHA256': crypto.sha256.convert(full30).toString(),
+              // Published-full SHA intentionally differs from the bytes the
+              // fake `Update.exe patch` writes: Velopack repacks the zip, so
+              // reconstructed bytes never match the published package hash.
+              'SHA256': crypto.sha256.convert(utf8.encode('published-full-30-bytes')).toString(),
             },
             <String, dynamic>{
               'PackageId': 'MoonStomper',
@@ -694,7 +697,7 @@ void main() {
               'Type': 'Full',
               'FileName': 'MoonStomper-1.0.31-full.nupkg',
               'Size': 25000000,
-              'SHA256': crypto.sha256.convert(full31).toString(),
+              'SHA256': crypto.sha256.convert(utf8.encode('published-full-31-bytes')).toString(),
             },
             <String, dynamic>{
               'PackageId': 'MoonStomper',
