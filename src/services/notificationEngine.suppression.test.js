@@ -38,6 +38,16 @@ function setup({ guild = null, pushSend = undefined, engineOpts = {} } = {}) {
     CREATE TABLE user_push_tokens (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, platform TEXT NOT NULL,
       token TEXT NOT NULL, device_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE user_server_notification_settings (
+      user_id TEXT NOT NULL, guild_id TEXT NOT NULL, settings_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, guild_id));
+    CREATE TABLE user_channel_mutes (
+      user_id TEXT NOT NULL, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+      muted_at INTEGER, PRIMARY KEY (user_id, guild_id, channel_id));
+    CREATE TABLE user_channel_levels (
+      user_id TEXT NOT NULL, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+      level TEXT NOT NULL, updated_at INTEGER,
+      PRIMARY KEY (user_id, guild_id, channel_id));
   `);
   const client = { guilds: { cache: new Map(guild ? [['g1', guild]] : []) } };
   const events = [];
@@ -280,6 +290,102 @@ describe('notificationEngine anti-spam suppression', () => {
 
     const again = await ctx.engine.markDirectRead('u_mage', 'conv1');
     expect(again.marked).toBe(0);
+  });
+
+  it('master disabled stores row with alert=false: no toast, no push', async () => {
+    const ctx = setup({ guild, pushSend });
+    ctx.mem.prepare(`INSERT INTO user_notification_settings (user_id, settings_json, updated_at)
+      VALUES ('u_mage', ?, ?)`).run(JSON.stringify({ masterEnabled: false }), Date.now());
+    mem2tokens(ctx.mem);
+
+    const created = await ctx.engine.onStoredMessage({
+      guildId: 'g1', channelId: 'c1', messageRow: msg()
+    });
+    expect(created).toHaveLength(1);
+    const stored = ctx.mem.prepare('SELECT data_json FROM user_notifications WHERE id = ?').get(created[0]);
+    expect(JSON.parse(stored.data_json).delivery.alert).toBe(false);
+    expect(JSON.parse(stored.data_json).delivery.reason).toBe('master_disabled');
+    expect(ctx.events.filter(([, ev]) => ev.type === 'notif')).toHaveLength(0);
+    await tick(60);
+    expect(pushSend).not.toHaveBeenCalled();
+  });
+
+  it('mobilePushEnabled=false blocks FCM push but keeps the in-app event', async () => {
+    const ctx = setup({ guild, pushSend });
+    ctx.mem.prepare(`INSERT INTO user_notification_settings (user_id, settings_json, updated_at)
+      VALUES ('u_mage', ?, ?)`).run(JSON.stringify({ mobilePushEnabled: false }), Date.now());
+    mem2tokens(ctx.mem);
+
+    const created = await ctx.engine.onStoredMessage({
+      guildId: 'g1', channelId: 'c1', messageRow: msg()
+    });
+    expect(created).toHaveLength(1);
+    expect(ctx.events.filter(([, ev]) => ev.type === 'notif')).toHaveLength(1);
+    await tick(60);
+    expect(pushSend).not.toHaveBeenCalled();
+  });
+
+  it('guild-muted (APK isMuted shape) drops channel-message rows entirely', async () => {
+    const ctx = setup({ guild, pushSend });
+    ctx.mem.prepare(`INSERT INTO user_server_notification_settings (user_id, guild_id, settings_json, updated_at)
+      VALUES ('u_mage', 'g1', ?, ?)`).run(JSON.stringify({ isMuted: true }), Date.now());
+    mem2tokens(ctx.mem);
+
+    const created = await ctx.engine.onStoredMessage({
+      guildId: 'g1', channelId: 'c1', messageRow: msg()
+    });
+    expect(created).toHaveLength(0);
+    expect(ctx.events.filter(([, ev]) => ev.type === 'notif')).toHaveLength(0);
+    await tick(60);
+    expect(pushSend).not.toHaveBeenCalled();
+  });
+
+  it('dispatchNotification honors guild mute saved in APK shape (isMuted)', async () => {
+    const ctx = setup({ guild, pushSend });
+    ctx.mem.prepare(`INSERT INTO user_server_notification_settings (user_id, guild_id, settings_json, updated_at)
+      VALUES ('u_mage', 'g1', ?, ?)`).run(JSON.stringify({ isMuted: true, mentionsEnabled: true }), Date.now());
+    mem2tokens(ctx.mem);
+
+    const { delivery } = await ctx.engine.dispatchNotification({
+      userId: 'u_mage', category: 'mention', subType: 'mention',
+      title: 'Mention', message: 'hi', guildId: 'g1', channelId: 'c1'
+    });
+    expect(delivery.alert).toBe(false);
+    expect(delivery.reason).toBe('server_muted');
+    await tick(60);
+    expect(pushSend).not.toHaveBeenCalled();
+  });
+
+  it('route-merged prefs blob: APK mentionsEnabled=false beats default categories.mentions=true', async () => {
+    const ctx = setup({ guild, pushSend });
+    // Shape actually stored by the settings route: web defaults merged with
+    // the APK flat payload, both key sets present.
+    ctx.mem.prepare(`INSERT INTO user_server_notification_settings (user_id, guild_id, settings_json, updated_at)
+      VALUES ('u_mage', 'g1', ?, ?)`)
+      .run(JSON.stringify({
+        muted: false, isMuted: false,
+        categories: { events: true, tournaments: true, announcements: true, membership_requests: true, mentions: true },
+        eventsEnabled: true, tournamentsEnabled: true, mentionsEnabled: false
+      }), Date.now());
+    mem2tokens(ctx.mem);
+
+    const created = await ctx.engine.onStoredMessage({
+      guildId: 'g1', channelId: 'c1', messageRow: msg()
+    });
+    expect(created).toHaveLength(1);
+    const stored = ctx.mem.prepare('SELECT data_json FROM user_notifications WHERE id = ?').get(created[0]);
+    expect(JSON.parse(stored.data_json).delivery.alert).toBe(false);
+    expect(JSON.parse(stored.data_json).delivery.reason).toBe('server_category_disabled');
+    expect(ctx.events.filter(([, ev]) => ev.type === 'notif')).toHaveLength(0);
+    await tick(60);
+    expect(pushSend).not.toHaveBeenCalled();
+
+    const { delivery } = await ctx.engine.dispatchNotification({
+      userId: 'u_mage', category: 'mention', subType: 'mention',
+      title: 'Mention', message: 'hi', guildId: 'g1', channelId: 'c1'
+    });
+    expect(delivery.alert).toBe(false);
+    expect(delivery.reason).toBe('server_category_disabled');
   });
 
   function mem2tokens(mem) {

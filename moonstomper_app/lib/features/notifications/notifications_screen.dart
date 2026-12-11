@@ -51,6 +51,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   String _quietHoursStart = '22:00';
   String _quietHoursEnd = '08:00';
   String? _lastSavedLabel;
+  bool _settingsEdited = false;
 
   // This-device push diagnostics (Settings tab card).
   String _pushPermissionLabel = 'unknown';
@@ -121,7 +122,14 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
   @override
   void dispose() {
+    // Flush a pending debounced save instead of dropping it: toggling a
+    // switch and leaving the screen within 600ms previously lost the
+    // change silently (the next notification still arrived).
+    final bool pendingSave = _saveDebounceTimer?.isActive == true;
     _saveDebounceTimer?.cancel();
+    if (pendingSave) {
+      unawaited(_saveSettings(showFeedback: false));
+    }
     _hubSub?.cancel();
     if (_hubUnreadListener != null) {
       NotificationHub.instance.unreadCount.removeListener(_hubUnreadListener!);
@@ -155,7 +163,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     try {
       final dynamic res = await ApiClient.instance
           .get(ApiEndpoints.notificationsSettings, useCache: false);
-      if (res is Map<String, dynamic> && mounted) {
+      // A slow fetch must never overwrite a toggle the user already flipped.
+      if (res is Map<String, dynamic> && mounted && !_settingsEdited) {
         final NotificationSettingsValues v = parseNotificationSettings(res);
         setState(() {
           _masterEnabled = v.masterEnabled;
@@ -202,6 +211,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   /// never silently drop changes — the old manual Save button was the main
   /// "settings don't stick" complaint.
   void _scheduleSettingsSave() {
+    _settingsEdited = true;
+    // Gate OS display on the new values immediately. Previously the cache
+    // only updated after a successful POST, so a slow/failed save left
+    // foreground notifications ungated despite the toggle being off.
+    unawaited(NotificationSettingsCache.instance.update(_currentSettingsValues()));
     _saveDebounceTimer?.cancel();
     _saveDebounceTimer = Timer(const Duration(milliseconds: 600), () {
       unawaited(_saveSettings(showFeedback: false));
@@ -209,7 +223,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   }
 
   Future<void> _saveSettings({bool showFeedback = true}) async {
-    setState(() => _isSavingSettings = true);
+    if (mounted) setState(() => _isSavingSettings = true);
     try {
       final NotificationSettingsValues values = _currentSettingsValues();
       final Map<String, dynamic> body = buildNotificationSettingsPayload(
@@ -260,6 +274,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
 
   Future<void> _onPushToggled(bool value) async {
     setState(() => _pushEnabled = value);
+    if (!value) {
+      unawaited(NotificationDisplayService.instance.cancelAll());
+    }
     if (value) {
       final String? permission =
           await PushNotificationService.instance.ensurePermission();
@@ -529,9 +546,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
-  Future<void> _setLevel(String channelId, String level) async {
-    final String? guildId = _selectedGuildId;
-    if (guildId == null || channelId.isEmpty) return;
+  Future<void> _setLevel(String guildId, String channelId, String level) async {
+    if (guildId.isEmpty || channelId.isEmpty) return;
     try {
       await ApiClient.instance.post(
         ApiEndpoints.notificationsLevels,
@@ -547,9 +563,8 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
-  Future<void> _setMute(String channelId, bool muted) async {
-    final String? guildId = _selectedGuildId;
-    if (guildId == null || channelId.isEmpty) return;
+  Future<void> _setMute(String guildId, String channelId, bool muted) async {
+    if (guildId.isEmpty || channelId.isEmpty) return;
     try {
       if (muted) {
         await ApiClient.instance.post(
@@ -742,6 +757,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 onMasterChanged: (v) {
                   setState(() => _masterEnabled = v);
                   _scheduleSettingsSave();
+                  if (!v) {
+                    unawaited(NotificationDisplayService.instance.cancelAll());
+                  }
                 },
                 onPushChanged: (v) => unawaited(_onPushToggled(v)),
                 onInAppChanged: (v) {
@@ -816,7 +834,11 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 unreadCount: _unreadCount,
                 guildChannels:
                     _guildCtrl.currentGuild?.channels ?? <dynamic>[],
-                selectedGuildId: _selectedGuildId,
+                // The channel list comes from the current guild, so the
+                // guild id handed to level/mute writes must be that same
+                // guild — previously the (possibly different) settings-tab
+                // selection was used and writes landed on the wrong guild.
+                selectedGuildId: _guildCtrl.currentGuild?.id ?? _selectedGuildId,
                 levels: _levels,
                 mutes: _mutes,
                 diag: _diag,

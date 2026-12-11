@@ -109,6 +109,33 @@ scopes — the ids encode the scope:
   default select + override list with per-row "Use default").
 - `GET` without `?channel` returns `effective: null` (listing only).
 
+### Per-guild server preferences (`user_server_notification_settings`)
+
+Per-user, per-guild toggles (the APK "Mute Entire Server" + events /
+tournaments / mentions switches). Two writers store **different shapes** in
+the same JSON column: the web dashboard writes `{muted, categories:{...}}`,
+the APK writes flat `{isMuted, eventsEnabled, tournamentsEnabled,
+mentionsEnabled}` — and the save route merges either onto the defaults, so
+stored rows usually carry **both** key sets. All reads go through
+`normalizeServerPreferences()` in `notificationEngine.js`, which accepts
+both shapes; flat APK keys win over merged-in defaults (a default
+`categories.events=true` must not override an explicit
+`eventsEnabled=false`). Checking only `muted` silently ignored every
+APK-saved guild mute — the original bug behind "I muted the server in the
+APK but channel notifications kept coming".
+
+- **Chat fan-out** (`onStoredMessage`): a muted guild drops the recipient
+  entirely (no row, no badge, no push — same as a channel mute).
+  Non-mute toggles are passed to `evaluateDelivery` as `serverPreferences`,
+  so e.g. server-level mentions-off stores the row with `alert=false`.
+- **Dispatched rows** (`dispatchNotification`): same normalization;
+  muted/category-off yields `delivery.alert=false` (`server_muted` /
+  `server_category_disabled`) and a `quiet_notif` instead of a push.
+- APK side: the settings cache updates **optimistically** on toggle (the
+  debounced POST no longer gates foreground display), a pending save is
+  flushed on screen dispose, and turning master/push off cancels
+  already-shown tray notifications (`NotificationDisplayService.cancelAll`).
+
 ### Delivery rules (per device, in `presentFromServer`)
 
 1. Row recorded in drawer history always (refresh-proof, deduped by id).

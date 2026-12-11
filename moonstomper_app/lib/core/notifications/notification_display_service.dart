@@ -230,6 +230,20 @@ class NotificationDisplayService {
     }
   }
 
+  /// Clears every tray notification shown so far. Called when the user
+  /// turns notifications off so already-shown alerts do not linger in the
+  /// shade after the settings change.
+  Future<void> cancelAll() async {
+    _presentedQueue.clear();
+    if (kIsWeb || Platform.isWindows) return;
+    try {
+      await init();
+      await _plugin.cancelAll();
+    } catch (e) {
+      debugPrint('[NotificationDisplayService] cancelAll failed: $e');
+    }
+  }
+
   /// Direct local test that bypasses the settings gate (used by the
   /// "Local notification test" button to verify OS display itself).
   Future<bool> showLocalTest() {

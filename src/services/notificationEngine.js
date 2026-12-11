@@ -127,6 +127,45 @@ export function evaluateDelivery(settings, {
   return out;
 }
 
+/**
+ * Normalizes a stored per-guild server-preferences row into the shape
+ * evaluateDelivery consumes ({ muted, categories: {events|tournaments|
+ * announcement|membership_requests|mention: bool} }).
+ *
+ * Two writers exist: the web dashboard stores {muted, categories:{...}}
+ * (DEFAULT_SERVER_NOTIFICATION_SETTINGS shape), while the APK stores flat
+ * {isMuted, eventsEnabled, tournamentsEnabled, mentionsEnabled}. Merging
+ * keeps both key sets side by side, so reads must accept either — checking
+ * only `muted` silently ignored every APK-saved guild mute.
+ */
+export function normalizeServerPreferences(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const srcCats = (raw.categories && typeof raw.categories === 'object') ? raw.categories : {};
+  const pick = (...vals) => {
+    for (const v of vals) {
+      if (v !== undefined && v !== null) return v;
+    }
+    return undefined;
+  };
+  const categories = {};
+  const put = (key, ...vals) => {
+    const v = pick(...vals);
+    if (v !== undefined) categories[key] = v;
+  };
+  // Flat APK keys first: stored rows are route-merged blobs that also carry
+  // the web-shape defaults (e.g. categories.events=true next to an APK-saved
+  // eventsEnabled=false), so the explicit flat key must win over defaults.
+  put('events', raw.eventsEnabled, srcCats.events);
+  put('tournaments', raw.tournamentsEnabled, srcCats.tournaments);
+  put('announcement', raw.announcementsEnabled, srcCats.announcement, srcCats.announcements);
+  put('membership_requests', raw.membershipRequestsEnabled, raw.membership_requests_enabled, srcCats.membership_requests);
+  put('mention', raw.mentionsEnabled, srcCats.mention, srcCats.mentions);
+  return {
+    muted: raw.muted === true || raw.isMuted === true,
+    categories
+  };
+}
+
 export function createNotificationEngine({
   memoryGet,
   memoryAll,
@@ -392,7 +431,29 @@ export function createNotificationEngine({
       );
     } catch {}
     const muted = new Set((mutedRows || []).map((r) => r.user_id));
-    const targets = recipients.filter((r) => !muted.has(r.userId));
+    const channelLive = recipients.filter((r) => !muted.has(r.userId));
+    if (!channelLive.length) return created;
+
+    // Per-guild server preferences (the APK "Mute Entire Server" switch and
+    // per-server category toggles). A muted guild drops the row entirely —
+    // no badge, no toast, no push — matching channel-mute semantics. The
+    // normalized prefs are also passed to evaluateDelivery so per-server
+    // category toggles (e.g. mentions) suppress alerts for this guild.
+    const guildPrefs = new Map();
+    try {
+      const placeholders = channelLive.map(() => '?').join(',');
+      const prefRows = await memoryAll(
+        `SELECT user_id, settings_json FROM user_server_notification_settings
+         WHERE guild_id = ? AND user_id IN (${placeholders})`,
+        [String(guildId), ...channelLive.map((t) => String(t.userId))]
+      );
+      for (const r of prefRows || []) {
+        try {
+          guildPrefs.set(String(r.user_id), normalizeServerPreferences(JSON.parse(r.settings_json || '{}')));
+        } catch {}
+      }
+    } catch {}
+    const targets = channelLive.filter((r) => guildPrefs.get(String(r.userId))?.muted !== true);
     if (!targets.length) return created;
 
     const settingsMap = await settingsFor(targets.map((t) => t.userId));
@@ -411,7 +472,10 @@ export function createNotificationEngine({
       const uid = String(t.userId);
       const settings = settingsMap.get(t.userId) || DEFAULT_NOTIFICATION_SETTINGS;
       const priority = t.subType === 'mention' || t.subType === 'reply' ? 'high' : 'normal';
-      const delivery = evaluateDelivery(settings, { subType: t.subType, priority, now: now() });
+      const delivery = evaluateDelivery(settings, {
+        subType: t.subType, priority, now: now(),
+        serverPreferences: guildPrefs.get(uid) || null
+      });
       const sr = settings.smartRules || {};
 
 
@@ -931,6 +995,10 @@ export function createNotificationEngine({
       const isDirect = rowSubType === 'dm' || rowSubType === 'vc_call';
       if (userSettings) {
         if (userSettings.mobilePushEnabled === false) return;
+        // Re-checked against fresh settings: a row created before the user
+        // flipped the master switch off must not reach the tray either.
+        // (Urgent/critical rows bypass, mirroring evaluateDelivery.)
+        if (userSettings.masterEnabled === false && rowPriority !== 'urgent' && rowPriority !== 'critical') return;
         const sr = userSettings.smartRules || {};
 
         if (row.channelId && row.guildId && isChannelOpen(uid, row.guildId, row.channelId)) return;
@@ -1048,7 +1116,7 @@ export function createNotificationEngine({
         [uid, String(guildId)]
       );
       if (prefRow?.settings_json) {
-        try { serverPreferences = mergeSettings(DEFAULT_SERVER_NOTIFICATION_SETTINGS, JSON.parse(prefRow.settings_json)); } catch {}
+        try { serverPreferences = normalizeServerPreferences(mergeSettings(DEFAULT_SERVER_NOTIFICATION_SETTINGS, JSON.parse(prefRow.settings_json))); } catch {}
       }
     }
 

@@ -477,18 +477,19 @@ class NotificationsSettingsTab extends StatelessWidget {
                       activeThumbColor: AppColors.gold,
                       onChanged: masterEnabled ? onSoundChanged : null,
                     ),
-                    SwitchListTile(
-                      title: Text(Platform.isWindows
-                          ? 'Desktop OS Toasts'
-                          : 'OS Tray Notifications'),
-                      subtitle: Text(Platform.isWindows
-                          ? 'Show Windows toast notifications from the live connection.'
-                          : 'Show tray notifications on this device (in addition to FCM delivery).'),
-                      value: desktopNativeEnabled,
-                      activeThumbColor: AppColors.gold,
-                      onChanged:
-                          masterEnabled ? onDesktopNativeChanged : null,
-                    ),
+                    // Windows-only: on mobile this toggle consulted nothing
+                    // (the push toggle and the server gate own tray delivery),
+                    // so it only added a switch that appeared to do nothing.
+                    if (Platform.isWindows)
+                      SwitchListTile(
+                        title: const Text('Desktop OS Toasts'),
+                        subtitle: const Text(
+                            'Show Windows toast notifications from the live connection.'),
+                        value: desktopNativeEnabled,
+                        activeThumbColor: AppColors.gold,
+                        onChanged:
+                            masterEnabled ? onDesktopNativeChanged : null,
+                      ),
                     SwitchListTile(
                       title: const Text('Unread Badges'),
                       subtitle: const Text(
@@ -652,8 +653,10 @@ class NotificationsSettingsTab extends StatelessWidget {
                             'Receive alerts for ${entry.key}.'),
                         value: entry.value,
                         activeColor: AppColors.gold,
-                        onChanged: (v) =>
-                            onCategoryChanged(entry.key, v ?? true),
+                        onChanged: masterEnabled
+                            ? (v) =>
+                                onCategoryChanged(entry.key, v ?? true)
+                            : null,
                       ),
                     ],
                   ],
@@ -792,8 +795,8 @@ class NotificationsAdvancedTab extends StatelessWidget {
   final VoidCallback onRefreshUnread;
   final VoidCallback onRefreshDiagnostics;
   final VoidCallback onDeleteHistory;
-  final void Function(String channelId, String level) onSetLevel;
-  final void Function(String channelId, bool muted) onSetMute;
+  final void Function(String guildId, String channelId, String level) onSetLevel;
+  final void Function(String guildId, String channelId, bool muted) onSetMute;
   final VoidCallback onReset;
 
   @override
@@ -803,7 +806,6 @@ class NotificationsAdvancedTab extends StatelessWidget {
     }
     final List<dynamic> channels = guildChannels
         .where((dynamic c) => c.isVoice != true)
-        .take(12)
         .toList();
 
     String levelFor(String channelId) {
@@ -909,11 +911,16 @@ class NotificationsAdvancedTab extends StatelessWidget {
                                         DropdownMenuItem<String>(
                                             value: 'none', child: Text('None')),
                                       ],
-                                      onChanged: (String? value) {
-                                        if (value != null) {
-                                          onSetLevel(channel.id, value);
-                                        }
-                                      },
+                                      onChanged: selectedGuildId == null
+                                          ? null
+                                          : (String? value) {
+                                              if (value != null) {
+                                                onSetLevel(
+                                                    selectedGuildId!,
+                                                    channel.id,
+                                                    value);
+                                              }
+                                            },
                                     ),
                                   ],
                                 ),
@@ -921,8 +928,10 @@ class NotificationsAdvancedTab extends StatelessWidget {
                                   title: const Text('Mute this channel'),
                                   value: mutedFor(channel.id),
                                   activeThumbColor: AppColors.gold,
-                                  onChanged: (bool value) =>
-                                      onSetMute(channel.id, value),
+                                  onChanged: selectedGuildId == null
+                                      ? null
+                                      : (bool value) => onSetMute(
+                                          selectedGuildId!, channel.id, value),
                                 ),
                               ],
                             ),
