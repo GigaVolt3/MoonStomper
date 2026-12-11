@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.42] - 2026-12-11
+
+### 🐛 Bug Fixes
+- Android updates now apply the downloaded small patch and install without downloading the whole application again.
+
 ## [1.0.41] - 2026-12-11
 
 ### 🐛 Bug Fixes
