@@ -9,13 +9,16 @@ import { releaseBody } from '../../../scripts/publish-release.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..', '..');
 const CHANGELOG = readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
+const PKG_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 describe('user-facing release notes', () => {
   it('keeps every historical release user-friendly and consistently formatted', () => {
     const { releases, errors } = validateReleaseNotes(CHANGELOG);
     expect(errors).toEqual([]);
     expect(releases.length).toBeGreaterThanOrEqual(29);
-    expect(releases[0].version).toBe('1.0.31');
+    // Newest changelog entry must match the shipped package version (this
+    // assertion previously hardcoded '1.0.31' and rotted on every release).
+    expect(releases[0].version).toBe(PKG_VERSION);
     expect(releases.at(-1).version).toBe('1.0.3');
   });
 

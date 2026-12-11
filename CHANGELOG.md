@@ -2,6 +2,13 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.38] - 2026-12-11
+
+### 🐛 Bug Fixes
+- Turning notifications off now reliably stops them. Muting a whole server, muting a single channel, or switching notifications off in settings is respected right away — including in the background and with the app closed.
+- Notification choices save the moment you change them, so leaving the settings screen quickly no longer loses the change.
+- Alerts already showing clear themselves when you turn notifications off.
+
 ## [1.0.37] - 2026-12-11
 
 ### ✨ New Features
