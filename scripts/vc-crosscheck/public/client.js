@@ -43,7 +43,7 @@ class Connection {
 
   bindDc(dc) {
     dc.onopen = () => dc.send(JSON.stringify({ t: 'state', peer: this.client.id, muted: false, deafened: false }));
-    dc.onmessage = (e) => { this.ctrl = (this.ctrl || 0) + 1; };
+    dc.onmessage = () => { this.ctrl = (this.ctrl || 0) + 1; };
   }
 
   async onTrack(ev) {
@@ -54,7 +54,7 @@ class Connection {
     el.muted = true;
     el.srcObject = stream;
     document.body.appendChild(el);
-    try { await el.play(); } catch (_) {}
+    try { await el.play(); } catch {}
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     await ctx.resume();
     const analyser = ctx.createAnalyser();
@@ -79,7 +79,7 @@ class Connection {
   async handle(sig) {
     if (sig.type === 'candidate') {
       if (this.pc.remoteDescription) {
-        try { await this.pc.addIceCandidate(sig.payload); } catch (_) {}
+        try { await this.pc.addIceCandidate(sig.payload); } catch {}
       } else {
         this.pending.push(sig.payload);
       }
@@ -88,12 +88,12 @@ class Connection {
     if (sig.type === 'offer' || sig.type === 'answer') {
       if (sig.type === 'offer' && this.pc.signalingState !== 'stable') {
         if (this.client.id > sig.from) {
-          try { await this.pc.setLocalDescription({ type: 'rollback' }); } catch (_) {}
+          try { await this.pc.setLocalDescription({ type: 'rollback' }); } catch {}
         } else return;
       }
       await this.pc.setRemoteDescription(sig.payload);
       for (const c of this.pending.splice(0)) {
-        try { await this.pc.addIceCandidate(c); } catch (_) {}
+        try { await this.pc.addIceCandidate(c); } catch {}
       }
       if (sig.type === 'offer') {
         const answer = await this.pc.createAnswer();

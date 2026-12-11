@@ -62,7 +62,6 @@ const before = rss();
 const t0 = Date.now();
 const r = streamRestoreTableFile(db, 'user_notifications', jsonPath, { maxRecordsPerBatch: batchOpt });
 console.log(`batch_records=${batchOpt}`);
-const peak = { rss: rss() };
 console.log(`restored rows=${r.rows} batches=${r.batches} dur_ms=${Date.now() - t0}`);
 stage('after-restore');
 console.log(`delta_rss=${rss() - before}MB for ${(fs.statSync(jsonPath).size / MB).toFixed(1)}MB file`);

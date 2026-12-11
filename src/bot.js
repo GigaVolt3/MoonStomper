@@ -184,7 +184,7 @@ async function activateBot(c) {
 
 
   (async () => {
-    for (const [guildId, guild] of c.guilds.cache) {
+    for (const [, guild] of c.guilds.cache) {
 
       const approval = getGuildApproval(guild.id);
       if (approval.status === 'unknown') {
@@ -255,7 +255,7 @@ client.once('clientReady', async (c) => {
   heartbeatInterval = setInterval(async () => {
     if (!isBotActive()) return;
     console.log('🔄 [Heartbeat] Running 30-minute sync sweep...');
-    for (const [guildId, guild] of c.guilds.cache) {
+    for (const [, guild] of c.guilds.cache) {
       await syncActiveMemberThreads(guild).catch(err => {
         console.error(`❌ [Heartbeat] Error syncing guild ${guild.name}:`, err);
       });
@@ -305,7 +305,7 @@ async function handleShutdown(signal) {
 
 
   try {
-    for (const [guildId, guild] of client.guilds.cache) {
+    for (const [, guild] of client.guilds.cache) {
       setStatusChannelOffline(guild).catch(() => null);
     }
   } catch {}

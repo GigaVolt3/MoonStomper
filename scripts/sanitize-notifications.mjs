@@ -1,6 +1,5 @@
 import Database from 'libsql';
 import fs from 'fs';
-import path from 'path';
 
 console.log('=== SANITIZING USER_NOTIFICATIONS TABLE ===');
 
