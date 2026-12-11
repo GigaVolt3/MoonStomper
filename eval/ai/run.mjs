@@ -6,7 +6,6 @@ import { scores, accuracy, failures, round3, pct, table } from './lib/metrics.mj
 import { installGroqStub, setResponder, resetStub, stubCalls, uninstallGroqStub } from './lib/groq-stub.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, '..', '..');
 
 process.env.GROQ_API_KEY = process.env.GROQ_API_KEY || 'gsk_eval_stub_key_never_sent';
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';

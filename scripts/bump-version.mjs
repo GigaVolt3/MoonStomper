@@ -63,7 +63,7 @@ const versionJsonPath = path.join(ROOT, 'beta/version.json');
 let versionJson = { pc: '1.0.0', mobile: '0.1.34' };
 try {
   versionJson = JSON.parse(fs.readFileSync(versionJsonPath, 'utf8'));
-} catch (e) {
+} catch {
   console.warn('[Version] Could not read beta/version.json, using defaults.');
 }
 
@@ -71,7 +71,7 @@ const packageJsonPath = path.join(ROOT, 'package.json');
 let packageJson = { version: '1.0.0' };
 try {
   packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
-} catch (e) {
+} catch {
   console.warn('[Version] Could not read package.json, using defaults.');
 }
 
@@ -84,7 +84,7 @@ try {
   if (match) {
     currentBuildNumber = parseInt(match[2], 10) || 1;
   }
-} catch (e) {
+} catch {
   console.warn('[Version] Could not read moonstomper_app/pubspec.yaml');
 }
 

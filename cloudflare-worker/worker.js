@@ -171,7 +171,7 @@ async function getCachedReleases(repo, ghToken, ctx) {
     if (cached) {
       return await cached.json();
     }
-  } catch (_) {}
+  } catch {}
 
   const headers = {
     'User-Agent': 'MoonStomper-Worker-Installer',
@@ -193,7 +193,7 @@ async function getCachedReleases(repo, ghToken, ctx) {
     if (ctx && ctx.waitUntil) {
       ctx.waitUntil(cache.put(cacheKey, cacheResponse));
     }
-  } catch (_) {}
+  } catch {}
 
   return releases;
 }
@@ -697,7 +697,7 @@ async function handleInstallerVersion(request, env, ctx, url) {
   try {
     const cached = await cache.match(cacheKey);
     if (cached) return cached;
-  } catch (_) {}
+  } catch {}
 
   const headers = { 'User-Agent': 'MoonStomper-Worker', Accept: 'application/vnd.github.v3+json' };
   if (ghToken) headers.Authorization = `token ${ghToken}`;
@@ -744,7 +744,7 @@ async function handleInstallerVersion(request, env, ctx, url) {
     if (ctx && ctx.waitUntil) {
       ctx.waitUntil(cache.put(cacheKey, versionRes.clone()));
     }
-  } catch (_) {}
+  } catch {}
 
   return versionRes;
 }
