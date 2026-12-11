@@ -287,18 +287,22 @@ class StreamingBZip2Reader {
 
   /// Ensures all remaining bytes in the bzip2 stream (including the end-of-stream
   /// combined CRC32 trailer) are consumed and valid.
+  ///
+  /// Callers stop reading exactly when they have consumed the expected
+  /// uncompressed size, which can leave BWT symbols unwalked that produce
+  /// zero output bytes (e.g. a trailing RLE count byte of 0). So instead of
+  /// treating leftover symbols as corruption, drain the decoder: walking
+  /// those symbols also finalizes the last block (CRC check) and reads the
+  /// end-of-stream combined CRC. Any further *output* byte is a real error.
   void verifyEndOfStream() {
-    _finalizeActiveBlockIfComplete();
-    if (_hasActiveBlock && (_decodedCount < _nBlock || _rlePendingRepeats > 0)) {
-      throw const BZip2FormatException('Unexpected trailing uncompressed bytes in bzip2 stream');
-    }
-    if (!_eos) {
-      final Uint8List probe = Uint8List(1);
+    final Uint8List probe = Uint8List(1);
+    while (!_eos) {
       final int extra = readInto(probe, 0, 1);
       if (extra > 0) {
         throw const BZip2FormatException('Unexpected trailing payload in bzip2 stream');
       }
     }
+    _finalizeActiveBlockIfComplete();
   }
 
   /// Reads exact [length] bytes, throwing if EOF is reached early.

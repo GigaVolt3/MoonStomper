@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/core/updates/bsdiff_patcher.dart';
+import 'package:moonstomper_app/core/updates/bzip2_decoder.dart';
 import 'package:moonstomper_app/core/updates/update_service.dart';
 import 'package:moonstomper_app/features/settings/settings_updates_tab.dart';
 
@@ -133,6 +134,40 @@ void main() {
       expect(actual, equals(expectedNew));
       expect(progressSteps, isNotEmpty);
       expect(progressSteps.last, closeTo(1.0, 0.01));
+    });
+
+    test('verifyEndOfStream drains zero-output symbols but rejects real trailing payload', () async {
+      final Uint8List patchBytes = base64Decode(_patchB64);
+      final hdr = BsdiffPatcher.readHeader(
+        Uint8List.fromList(patchBytes.sublist(0, BsdiffPatcher.headerSize)),
+        patchBytes.length,
+      );
+      final int diffStart = BsdiffPatcher.headerSize + hdr.ctrlLen;
+      final int extraStart = diffStart + hdr.diffLen;
+      final File slice = File('${tempDir.path}/diff-slice.bz2')
+        ..writeAsBytesSync(patchBytes.sublist(diffStart, extraStart));
+      final RandomAccessFile raf = slice.openSync(mode: FileMode.read);
+      addTearDown(() async => raf.closeSync());
+
+      // Consuming only part of the stream leaves real output behind:
+      // verification must still reject it.
+      final StreamingBZip2Reader partial = StreamingBZip2Reader(raf, 0, slice.lengthSync());
+      final Uint8List one = Uint8List(1);
+      expect(partial.readInto(one, 0, 1), 1);
+      expect(() => partial.verifyEndOfStream(), throwsA(isA<BZip2FormatException>()));
+
+      // Draining to the exact uncompressed size verifies cleanly even when
+      // zero-output BWT symbols remain (regression: GNU bsdiff patches for
+      // large files ended with an RLE count byte of 0).
+      final StreamingBZip2Reader drained = StreamingBZip2Reader(raf, 0, slice.lengthSync());
+      final Uint8List buf = Uint8List(1024);
+      int total = 0;
+      int n = 0;
+      while ((n = drained.readInto(buf, 0, buf.length)) > 0) {
+        total += n;
+      }
+      expect(total, greaterThan(0));
+      expect(() => drained.verifyEndOfStream(), returnsNormally);
     });
 
     test('rejects corrupted header, truncated stream and cancelled reconstruction cleanly', () async {
