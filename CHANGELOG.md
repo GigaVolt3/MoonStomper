@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.40] - 2026-12-11
+
+### 🐛 Bug Fixes
+- PC updates now finish installing the small downloaded update instead of downloading the whole application again.
+
 ## [1.0.39] - 2026-12-11
 
 ### 🐛 Bug Fixes
