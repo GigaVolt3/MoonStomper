@@ -98,7 +98,10 @@ const EXCLUDED_LOCAL_KEYS = new Set([
   'INSTANCE_PRIORITY',
   'BOT_ROLE',
   'RENDER_API_KEY',
-  'RENDER_SERVICE_ID'
+  'RENDER_SERVICE_ID',
+  // Local-only: dashboard refuses to boot with DEV_MODE=true when
+  // NODE_ENV=production, so syncing the local .env value breaks deploys.
+  'DEV_MODE'
 ]);
 
 async function syncAllRenderServices() {
