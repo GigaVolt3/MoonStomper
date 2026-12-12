@@ -12,7 +12,7 @@
 }
 
 .auth-tab {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0.45rem 0.35rem;
   border: 1px solid transparent;
   border-radius: calc(var(--radius) - 3px);
@@ -233,6 +233,12 @@
   border-color: var(--accent);
   background: rgba(var(--rgb-purple-500), 0.2);
   color: var(--text-primary);
+}
+
+.auth-primary-btn:focus-visible,
+.auth-secondary-btn:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .auth-link-btn {

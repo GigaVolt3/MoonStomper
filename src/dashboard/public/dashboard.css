@@ -84,6 +84,9 @@
   gap: 0.25rem;
   align-items: center;
 }
+.tag-input-container:focus-within {
+  box-shadow: var(--focus-ring);
+}
 .tag-list {
   display: flex;
   flex-wrap: wrap;

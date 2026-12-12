@@ -5713,3 +5713,10 @@
     background-color: rgba(var(--rgb-gold-500), 0.22);
   }
 }
+
+/* Phase 1 (append-only): reduced motion for wiki infinite animations. */
+@media (prefers-reduced-motion: reduce) {
+  .wiki-skeleton-line { animation: none !important; }
+  .wiki-drop-indicator { animation: none !important; }
+  .wiki-target-highlight { animation: none !important; }
+}

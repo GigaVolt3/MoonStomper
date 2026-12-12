@@ -83,7 +83,7 @@
   flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
   outline: none;
-  width: 36px; height: 36px;
+  width: 40px; height: 40px; min-width: 40px; min-height: 40px;
 }
 .sidebar-toggle svg { width: 20px; height: 20px; pointer-events: none; }
 
@@ -325,7 +325,8 @@ body.in-app #dl-wrap { display: none !important; }
 .btn-icon {
   display: inline-flex; align-items: center; justify-content: center;
   background: transparent; border: 1px solid var(--border);
-  color: var(--text-secondary); width: 36px; height: 36px;
+  color: var(--text-secondary); width: 40px; height: 40px;
+  min-width: 40px; min-height: 40px;
   border-radius: var(--radius-sm); cursor: pointer;
   transition: all var(--transition);
 }
@@ -340,7 +341,10 @@ body.in-app #dl-wrap { display: none !important; }
   .btn-icon {
     width: 44px;
     height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
+  .btn-sm { min-height: 44px; }
 }
 
 

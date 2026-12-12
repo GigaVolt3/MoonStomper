@@ -42,6 +42,7 @@
 .modal-title { font-weight: 700; font-size: var(--fs-115); color: var(--text-primary); }
 .modal-close {
   background: none; border: none; color: var(--text-secondary);
+  min-width: 40px; min-height: 40px;
   cursor: pointer; padding: 0.4rem; border-radius: var(--radius-sm);
   font-size: var(--fs-140); transition: all var(--transition);
   display: flex; align-items: center; justify-content: center;
@@ -76,10 +77,13 @@
 .toast-dismiss {
   background: none; border: none; color: var(--text-muted); cursor: pointer;
   font-size: var(--fs-120); line-height: 1; padding: 0 0 0 0.5rem;
-  opacity: 0; transition: opacity 0.2s;
+  min-width: 40px; min-height: 40px;
+  display: inline-flex; align-items: center; justify-content: center;
+  opacity: 0.7; transition: opacity 0.2s;
 }
 .toast:hover .toast-dismiss { opacity: 1; }
 .toast-dismiss:hover { color: var(--text-primary); }
+.toast-dismiss:focus-visible { box-shadow: var(--focus-ring); outline: none; opacity: 1; }
 .toast-action {
   background: var(--bg-raised); border: 1px solid var(--border);
   color: var(--accent); cursor: pointer; font-size: var(--fs-80); font-weight: 600;

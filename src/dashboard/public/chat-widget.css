@@ -464,6 +464,12 @@ body[data-page^="wiki"] #ms-chat-widget-root {
   outline: 2px solid var(--color-gold-500);
   outline-offset: 2px;
 }
+.ms-chat-launcher:focus-visible,
+.ms-chat-send-btn:focus-visible,
+.ms-rcmd-btn:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
 
 .ms-msg-row.bot .ms-msg-bubble {
   background: rgba(var(--rgb-white), 0.05);

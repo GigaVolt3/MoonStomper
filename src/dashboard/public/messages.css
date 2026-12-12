@@ -2173,3 +2173,12 @@
   flex: 1;
   min-width: 0;
 }
+
+/* Phase 1 (append-only): reduced motion for messages infinite animations.
+   Recording indicator becomes static (colour/border kept, pulse removed). */
+@media (prefers-reduced-motion: reduce) {
+  .typing-dots span { animation: none !important; }
+  .msg-icon-btn.is-recording { animation: none !important; }
+  .msg-skeleton { animation: none !important; }
+  .msg-spinner { animation: none !important; }
+}

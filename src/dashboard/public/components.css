@@ -249,7 +249,7 @@ tbody tr:hover { background: var(--bg-raised); }
 
 .btn-icon-only { flex: 0 0 auto; padding: 0.65rem 0.8rem; }
 
-.btn-sm { padding: 0.4rem 0.85rem; font-size: var(--fs-80); border-radius: var(--radius-sm); gap: 0.4rem; }
+.btn-sm { padding: 0.4rem 0.85rem; font-size: var(--fs-80); border-radius: var(--radius-sm); gap: 0.4rem; min-height: 40px; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; box-shadow: none; }
 
 @media (hover: hover) {
@@ -753,6 +753,7 @@ select.input { cursor: pointer; }
 @media (hover: hover) {
   .guild-card:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 12px 30px rgba(var(--rgb-black),0.5); }
 }
+.guild-card:focus-visible { box-shadow: var(--focus-ring); outline: none; }
 .guild-card-header { display: flex; align-items: center; gap: 1rem; }
 .guild-icon {
   width: 52px; height: 52px; border-radius: var(--radius);
@@ -901,6 +902,7 @@ select.input { cursor: pointer; }
 
 .card summary::-webkit-details-marker { display: none; }
 .card summary { outline: none; }
+.card summary:focus-visible { box-shadow: var(--focus-ring); outline: none; }
 .help-chevron { transition: transform 0.2s ease; opacity: 0.6; }
 .card[open] .help-chevron { transform: rotate(180deg); }
 

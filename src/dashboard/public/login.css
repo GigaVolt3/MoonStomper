@@ -100,7 +100,7 @@
 
 .hero-subtitle {
   font-size: var(--fs-88);
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -327,6 +327,10 @@
   cursor: pointer;
   font-family: inherit;
   border: none;
+  outline: none;
+}
+.login-btn:focus-visible {
+  box-shadow: var(--focus-ring);
   outline: none;
 }
 
