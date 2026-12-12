@@ -11,7 +11,10 @@
     let canManageTournament = false;
 
 
-    function esc(str) { return window.escapeHtml(str); }
+    function esc(str) {
+      if (typeof window.escapeHtml === 'function') return window.escapeHtml(str);
+      return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
 
 
 

@@ -41,6 +41,18 @@ describe('CSP: no inline scripts or inline event handlers', () => {
     expect(matches).toEqual([]);
   });
 
+  it('no public html file contains an inline <script> with a body (CSP blocks them)', () => {
+    const offenders = [];
+    for (const file of walk(PUBLIC_DIR)) {
+      if (!file.endsWith('.html')) continue;
+      const source = fs.readFileSync(file, 'utf8');
+      const matches = source.match(INLINE_SCRIPT) || [];
+      const withBody = matches.filter(m => /<script(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/i.exec(m)?.[1]?.trim());
+      if (withBody.length) offenders.push(path.relative(PUBLIC_DIR, file));
+    }
+    expect(offenders).toEqual([]);
+  });
+
   it('index.html loads the synchronous boot script from a file', () => {
     expect(indexHtml).toMatch(/<script src="\/js\/boot\.js"><\/script>/);
   });
