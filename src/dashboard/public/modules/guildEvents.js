@@ -77,9 +77,10 @@ export async function renderGuildEvents() {
 
 
   const header = el('div', 'page-header');
-  const serverOptionsHtml = guilds.map(g =>
-    `<option value="${escapeHtml(g.id)}" ${g.id === guildId ? 'selected' : ''}>${escapeHtml(g.name)}</option>`
-  ).join('');
+  const serverOptionsHtml = guilds.map(g => {
+    const displayName = g.name && g.name !== 'Unknown' ? g.name : 'Select a server';
+    return `<option value="${escapeHtml(g.id)}" ${g.id === guildId ? 'selected' : ''}>${escapeHtml(displayName)}</option>`;
+  }).join('');
 
   header.innerHTML = `
     <div class="page-header-actions">

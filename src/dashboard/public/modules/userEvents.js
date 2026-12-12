@@ -348,7 +348,7 @@ function renderEventsList() {
         ? `<img src="${escHtml(r.emoji)}" alt="Role Icon" style="width:15px; height:15px; border-radius:4px; object-fit:cover;" data-error="user.events.icon-fallback" />`
         : escHtml(r.emoji || '');
 
-      return `<span class="chip ${isMyRole ? 'chip-brand' : (isRoleFull ? 'chip-muted' : '')}">
+      return `<span class="chip ${isMyRole ? 'chip-brand' : (isRoleFull ? 'chip-muted' : '')}${r.current_slots === 0 ? ' role-pill-empty' : ''}">
         ${roleIconHtml} <strong>${escHtml(r.name)}</strong> (${slotText})
       </span>`;
     }).join(' ');
@@ -388,7 +388,7 @@ function renderEventsList() {
           ${recurrenceBadge}
 
           <div class="event-card-meta">
-            <div>⏰ <strong>Start:</strong> ${startTimeStr}</div>
+            <div><i data-lucide="alarm-clock" style="width:14px; height:14px; vertical-align:-2px;" aria-hidden="true"></i> <strong>Start:</strong> ${startTimeStr}</div>
             <div><strong>Capacity:</strong> ${capacityStr} ${isFull ? '<span class="event-full">(FULL)</span>' : ''}</div>
           </div>
 
@@ -445,6 +445,7 @@ function renderEventsList() {
 
 
   verifyRosterExistence();
+  initIcons();
 
 
   const urlParams = new URLSearchParams(window.location.search);

@@ -333,7 +333,7 @@ select.input { cursor: pointer; }
 .demo-card-actions { display: flex; gap: 0.85rem; justify-content: center; flex-wrap: wrap; }
 
 
-.events-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; }
+.events-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1.25rem; }
 .filter-label { font-size: var(--fs-85); font-weight: 600; color: var(--text-secondary); }
 .filter-label + .input { min-width: 170px; }
 
@@ -341,7 +341,9 @@ select.input { cursor: pointer; }
 .event-recurrence { font-size: var(--fs-80); color: var(--info); font-weight: 600; display: flex; align-items: center; gap: 0.3rem; margin-bottom: 0.5rem; }
 .event-desc { font-size: var(--fs-88); color: var(--text-secondary); margin-bottom: 0.75rem; line-height: 1.5; }
 .event-full { color: var(--danger); font-weight: 700; }
-.event-roles { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.5rem; }
+.event-roles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; margin-top: 0.5rem; }
+.event-roles .chip { min-width: 0; justify-content: center; white-space: normal; text-align: center; }
+.event-roles .chip.role-pill-empty { opacity: 0.55; }
 .event-banner { height: 120px; background-size: cover; background-position: center; border-bottom: 1px solid var(--border); flex-shrink: 0; }
 
 
