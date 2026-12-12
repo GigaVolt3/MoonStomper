@@ -2,6 +2,17 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.43] - 2026-12-12
+
+### 🐛 Bug Fixes
+- The /set voice command now only works for server leaders and administrators, as intended.
+- The /admin database commands now only work for the bot owner, and database sync and restore ask you to confirm first. Nothing changes until you confirm.
+- Error messages across the bot, website, and apps now say what went wrong and what to do next, instead of showing technical details.
+
+### 🎨 UI & Experience
+- Wording across the bot commands, website, and apps is now shorter and plainer, and the same words are used for the same things everywhere. For example, time away is now called leave, and your player card is called your profile.
+- Setup and error screens in the apps use clearer icons and messages.
+
 ## [1.0.42] - 2026-12-11
 
 ### 🐛 Bug Fixes
