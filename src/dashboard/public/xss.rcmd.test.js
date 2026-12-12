@@ -6,7 +6,7 @@ import { fileURLToPath } from 'url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(__dirname, '..', 'public');
 
-const RCMD_MARKER = '📍 **Recommended Wiki Guide Sections:**';
+const RCMD_MARKER = '**Recommended wiki guide sections:**';
 
 
 

@@ -6,7 +6,7 @@ import { resolveListResponse, listErrorHtml, EVENTS_LOAD_ERROR } from '../js/lis
 
 
 delegate('error', {
-  'user.events.icon-fallback': (element) => { element.replaceWith('🎭'); },
+  'user.events.icon-fallback': (element) => { element.replaceWith(''); },
 });
 
 
@@ -60,10 +60,10 @@ function applyRosterFlags(grid) {
     if (!btn || !rosterMissingIds.has(btn.dataset.id)) return;
     btn.disabled = true;
     btn.title = 'This event no longer exists — roster unavailable';
-    btn.textContent = '⚠️ Unavailable';
+    btn.textContent = 'Unavailable';
     if (!card.querySelector('.roster-missing-note')) {
       const note = el('div', 'roster-missing-note');
-      note.textContent = '⚠️ This event is no longer available';
+      note.textContent = 'This event is no longer available';
       card.appendChild(note);
     }
   });
@@ -141,14 +141,14 @@ function renderPageLayout() {
   }
 
   const serverSelectOptionsHtml = uniqueServers.map(s =>
-    `<option value="${escHtml(s.id)}" ${selectedServerFilter === s.id ? 'selected' : ''}>🏰 ${escHtml(s.name)}</option>`
+    `<option value="${escHtml(s.id)}" ${selectedServerFilter === s.id ? 'selected' : ''}>${escHtml(s.name)}</option>`
   ).join('');
 
 
   const header = el('div', 'page-header');
   header.innerHTML = `
     <div>
-      <div class="page-header-title">📅 Community Events & Signups</div>
+      <div class="page-header-title">Community Events & Signups</div>
       <p class="page-header-sub">Browse upcoming server events, register with your preferred role, and manage your signups.</p>
     </div>
     <div class="page-header-actions">
@@ -164,7 +164,7 @@ function renderPageLayout() {
         My Signups (${cachedUserEvents.filter(e => e.my_registration).length})
       </button>
       <button class="btn ${currentFilter === 'history' ? 'btn-primary' : 'btn-secondary'}" id="btn-filter-history">
-        📜 Event History (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) < Date.now() && e.status !== 'paused').length})
+        Event history (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) < Date.now() && e.status !== 'paused').length})
       </button>
       ${(State.user?.role === 'owner' || State.user?.role === 'server_admin') ? `
         <button class="btn btn-primary" id="btn-create-event-direct" style="display:inline-flex; align-items:center; gap:6px;">
@@ -183,9 +183,9 @@ function renderPageLayout() {
   historyTypeBar.style.cssText = `display:${currentFilter === 'history' ? 'flex' : 'none'}; flex-wrap:wrap; margin:8px 0 0;`;
   historyTypeBar.innerHTML = `
     <button class="btn btn-sm ${selectedHistoryType === 'all' ? 'btn-primary' : 'btn-secondary'}" data-htype="all">All History (${cachedUserEvents.filter(e => { const isPast = (e.start_time || e.timestamp) < Date.now(); return isPast && e.status !== 'paused'; }).length})</button>
-    <button class="btn btn-sm ${selectedHistoryType === 'standard' ? 'btn-primary' : 'btn-secondary'}" data-htype="standard">📅 Standard (${cachedUserEvents.filter(e => { const isPast = (e.start_time || e.timestamp) < Date.now(); return isPast && e.status !== 'paused' && (e.event_type || 'standard') === 'standard'; }).length})</button>
-    <button class="btn btn-sm ${selectedHistoryType === 'giveaway' ? 'btn-primary' : 'btn-secondary'}" data-htype="giveaway">🎉 Giveaway (${cachedUserEvents.filter(e => { const isPast = (e.start_time || e.timestamp) < Date.now(); return isPast && e.status !== 'paused' && e.event_type === 'giveaway'; }).length})</button>
-    <button class="btn btn-sm ${selectedHistoryType === 'tournament' ? 'btn-primary' : 'btn-secondary'}" data-htype="tournament">⚔️ Tournament (${cachedUserEvents.filter(e => { const isPast = (e.start_time || e.timestamp) < Date.now(); return isPast && e.status !== 'paused' && e.event_type === 'tournament'; }).length})</button>
+    <button class="btn btn-sm ${selectedHistoryType === 'standard' ? 'btn-primary' : 'btn-secondary'}" data-htype="standard">Standard (${cachedUserEvents.filter(e => { const isPast = (e.start_time || e.timestamp) < Date.now(); return isPast && e.status !== 'paused' && (e.event_type || 'standard') === 'standard'; }).length})</button>
+    <button class="btn btn-sm ${selectedHistoryType === 'giveaway' ? 'btn-primary' : 'btn-secondary'}" data-htype="giveaway">Giveaway (${cachedUserEvents.filter(e => { const isPast = (e.start_time || e.timestamp) < Date.now(); return isPast && e.status !== 'paused' && e.event_type === 'giveaway'; }).length})</button>
+    <button class="btn btn-sm ${selectedHistoryType === 'tournament' ? 'btn-primary' : 'btn-secondary'}" data-htype="tournament">Tournament (${cachedUserEvents.filter(e => { const isPast = (e.start_time || e.timestamp) < Date.now(); return isPast && e.status !== 'paused' && e.event_type === 'tournament'; }).length})</button>
   `;
   container.appendChild(historyTypeBar);
   historyTypeBar.addEventListener('click', (e) => {
@@ -295,7 +295,7 @@ function renderEventsList() {
       : (currentFilter === 'registered' ? 'You have not registered for any upcoming events yet.' : 'There are currently no active events scheduled.');
     grid.innerHTML = `
       <div class="empty-state" style="padding:4rem 1.5rem;">
-        <div class="empty-icon">📅</div>
+        <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
         <div class="empty-title">${currentFilter === 'history' ? 'No Past Event History' : (currentFilter === 'registered' ? 'No Active Event Signups' : 'No Upcoming Events')}</div>
         <div class="empty-sub">${noEventsMsg}</div>
       </div>
@@ -320,25 +320,25 @@ function renderEventsList() {
 
     let statusBadge = '<span class="badge badge-secondary">Not Registered</span>';
     if (ev.status === 'paused') {
-      statusBadge = '<span class="badge badge-danger">⏸️ Suspended / Paused</span>';
+      statusBadge = '<span class="badge badge-danger">Suspended / Paused</span>';
       stateClass = 'is-paused';
     } else if (myReg && myReg.status === 'accepted') {
       if (myReg.approval_status === 'pending') {
-        statusBadge = '<span class="badge badge-warning">⏳ Pending Approval</span>';
+        statusBadge = '<span class="badge badge-warning">Pending Approval</span>';
       } else {
-        statusBadge = `<span class="badge badge-success">✅ Signed Up${myReg.role_selected ? `: ${escHtml(myReg.role_selected)}` : ''}</span>`;
+        statusBadge = `<span class="badge badge-success">Signed Up${myReg.role_selected ? `: ${escHtml(myReg.role_selected)}` : ''}</span>`;
       }
       stateClass = 'is-accepted';
     } else if (currentFilter === 'history') {
-      statusBadge = '<span class="badge badge-warning">⚠️ Missed Event</span>';
+      statusBadge = '<span class="badge badge-warning">Missed Event</span>';
       stateClass = 'is-missed';
     } else if (myReg) {
       if (myReg.status === 'waitlist') {
-        statusBadge = '<span class="badge badge-warning">⏳ On Waitlist</span>';
+        statusBadge = '<span class="badge badge-warning">On Waitlist</span>';
       } else if (myReg.status === 'tentative') {
-        statusBadge = '<span class="badge badge-info">❓ Tentative (Maybe)</span>';
+        statusBadge = '<span class="badge badge-info">Tentative (Maybe)</span>';
       } else if (myReg.status === 'declined') {
-        statusBadge = '<span class="badge badge-secondary">❌ Declined</span>';
+        statusBadge = '<span class="badge badge-secondary">Declined</span>';
       }
     }
 
@@ -350,7 +350,7 @@ function renderEventsList() {
       const isRoleFull = r.is_full;
       const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escHtml(r.emoji)}" alt="Role Icon" style="width:15px; height:15px; border-radius:4px; object-fit:cover;" data-error="user.events.icon-fallback" />`
-        : escHtml(r.emoji || '🎭');
+        : escHtml(r.emoji || '');
 
       return `<span class="chip ${isMyRole ? 'chip-brand' : (isRoleFull ? 'chip-muted' : '')}">
         ${roleIconHtml} <strong>${escHtml(r.name)}</strong> (${slotText})
@@ -359,22 +359,22 @@ function renderEventsList() {
 
     const serverIconHtml = ev.guild_icon
       ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:17px; height:17px; border-radius:50%; object-fit:cover;" />`
-      : '🏰';
+      : '';
 
     let recurrenceBadge = '';
     if (ev.recurrence_type && ev.recurrence_type !== 'none') {
       const daysStr = Array.isArray(ev.recurrence_days) && ev.recurrence_days.length > 0 ? ` (${ev.recurrence_days.join(', ')})` : '';
       const weeksStr = ev.recurrence_weeks > 0 ? ` for ${ev.recurrence_weeks} weeks` : ' (Indefinitely)';
-      recurrenceBadge = `<div class="event-recurrence">🔄 Repeats ${escHtml(ev.recurrence_type)}${escHtml(daysStr)}${escHtml(weeksStr)}</div>`;
+      recurrenceBadge = `<div class="event-recurrence">Repeats ${escHtml(ev.recurrence_type)}${escHtml(daysStr)}${escHtml(weeksStr)}</div>`;
     }
 
     const isPaused = ev.status === 'paused';
     const signupBtnHtml = isPaused
-      ? `<button class="btn btn-secondary" disabled>⏸️ Signups On Hold</button>`
-      : `<button class="btn btn-primary btn-signup-event" data-id="${escHtml(ev.id)}">${myReg ? '✏️ Edit Signup' : '📝 Register Now'}</button>`;
+      ? `<button class="btn btn-secondary" disabled>Signups On Hold</button>`
+      : `<button class="btn btn-primary btn-signup-event" data-id="${escHtml(ev.id)}">${myReg ? 'Edit Signup' : 'Register Now'}</button>`;
 
     const tourneyBtnHtml = ev.event_type === 'tournament'
-      ? `<a href="/tournament/${escHtml(ev.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-danger" title="View Live Tournament Brackets & Matches">⚔️ Bracket ↗</a>`
+      ? `<a href="/tournament/${escHtml(ev.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-danger" title="View Live Tournament Brackets & Matches">Bracket ↗</a>`
       : '';
 
     card.innerHTML = `
@@ -393,7 +393,7 @@ function renderEventsList() {
 
           <div class="event-card-meta">
             <div>⏰ <strong>Start:</strong> ${startTimeStr}</div>
-            <div>👥 <strong>Capacity:</strong> ${capacityStr} ${isFull ? '<span class="event-full">(FULL)</span>' : ''}</div>
+            <div><strong>Capacity:</strong> ${capacityStr} ${isFull ? '<span class="event-full">(FULL)</span>' : ''}</div>
           </div>
 
           ${ev.description ? `<p class="event-desc">${escHtml(ev.description)}</p>` : ''}
@@ -405,9 +405,9 @@ function renderEventsList() {
           ${signupBtnHtml}
           ${tourneyBtnHtml}
           <button class="btn btn-secondary btn-view-public-roster" data-id="${escHtml(ev.id)}" title="View Event Roster & Signups">
-            📋 Roster
+            Roster
           </button>
-          ${myReg ? `<button class="btn btn-danger btn-icon-only btn-cancel-signup" data-id="${escHtml(ev.id)}" title="Cancel Registration" aria-label="Cancel registration">🚪</button>` : ''}
+          ${myReg ? `<button class="btn btn-danger btn-icon-only btn-cancel-signup" data-id="${escHtml(ev.id)}" title="Cancel Registration" aria-label="Cancel registration">Cancel signup</button>` : ''}
         </div>
 
       </div>
@@ -473,9 +473,9 @@ async function openRegistrationModal(ev) {
   const userIgn = State.user?.game_username?.trim();
   if (!userIgn) {
     showModal(
-      '⚠️ Player Card / IGN Required',
-      `<p style="font-size:0.95rem; line-height:1.5;">You must set your <strong>In-Game Name (IGN)</strong> on your Player Card before registering for community events.</p>
-       <p style="font-size:0.88rem; color:var(--text-muted); margin-top:8px;">Please navigate to <strong>My Profile</strong> to configure your IGN.</p>`,
+      'Player card required',
+      `<p style="font-size:0.95rem; line-height:1.5;">Set your <strong>in-game name</strong> on your profile before registering for events.</p>
+       <p style="font-size:0.88rem; color:var(--text-muted); margin-top:8px;">Go to <strong>My Profile</strong> to set it.</p>`,
       () => {
         closeModal();
         navigate('user-profile');
@@ -499,14 +499,14 @@ async function openRegistrationModal(ev) {
 
   const serverIconHtml = ev.guild_icon
     ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:20px; height:20px; border-radius:50%; object-fit:cover;" />`
-    : '🏰';
+    : '';
 
   const rolesHtml = roles.length > 0 ? roles.map((r, idx) => {
     const isSelected = myReg?.role_selected === r.name || (idx === 0 && !myReg);
     const isFull = r.is_full;
     const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
       ? `<img src="${escHtml(r.emoji)}" alt="Role Icon" style="width:22px; height:22px; border-radius:4px; object-fit:cover;" data-error="user.events.icon-fallback" />`
-      : `<span style="font-size:1.2rem;">${escHtml(r.emoji || '🎭')}</span>`;
+      : `<span style="font-size:1.2rem;">${escHtml(r.emoji || '')}</span>`;
 
     return `
       <label class="role-option ${isSelected ? 'selected' : ''}">
@@ -543,7 +543,7 @@ async function openRegistrationModal(ev) {
   modal.innerHTML = `
     <div class="modal-header">
       <div>
-        <h2 class="modal-title">📝 Event Registration</h2>
+        <h2 class="modal-title">Event Registration</h2>
         <p class="modal-subtitle">
           <span class="chip chip-brand">${serverIconHtml} <span>${escHtml(ev.guild_name || 'MoonStep Server')}</span></span>
           <span>&bull;</span>
@@ -560,9 +560,9 @@ async function openRegistrationModal(ev) {
       <div class="form-group">
         <label class="form-label">Your Attendance Status</label>
         <select class="input" id="reg-status-select" style="width:100%; font-weight:600;">
-          <option value="accepted" ${!myReg || myReg.status === 'accepted' || myReg.status === 'waitlist' ? 'selected' : ''}>✅ Attending (Register)</option>
-          <option value="tentative" ${myReg?.status === 'tentative' ? 'selected' : ''}>❓ Tentative (Maybe)</option>
-          <option value="declined" ${myReg?.status === 'declined' ? 'selected' : ''}>❌ Declined (Not Attending)</option>
+          <option value="accepted" ${!myReg || myReg.status === 'accepted' || myReg.status === 'waitlist' ? 'selected' : ''}>Attending (Register)</option>
+          <option value="tentative" ${myReg?.status === 'tentative' ? 'selected' : ''}>Tentative (Maybe)</option>
+          <option value="declined" ${myReg?.status === 'declined' ? 'selected' : ''}>Declined (Not Attending)</option>
         </select>
       </div>
 
@@ -577,7 +577,7 @@ async function openRegistrationModal(ev) {
       <!-- Custom Fields Section -->
       ${fields.length > 0 ? `
         <div class="form-group" style="border-top:1px solid var(--border); padding-top:1rem;">
-          <label class="form-label">📋 Event Registration Form</label>
+          <label class="form-label">Event Registration Form</label>
           <div>${fieldsHtml}</div>
         </div>
       ` : ''}
@@ -627,11 +627,11 @@ async function openRegistrationModal(ev) {
 
     if (res && res.success) {
       if (res.status === 'waitlist') {
-        toast('Event full — you have been placed on the waitlist!', 'info');
+        toast('Event full — you have been placed on the waitlist', 'info');
       } else if (res.approval_status === 'pending') {
         toast('Registration submitted! Pending host approval.', 'info');
       } else {
-        toast('Registration updated!');
+        toast('Registration updated');
       }
     } else {
       toast(res?.error || 'Failed to submit registration.', 'error');
@@ -653,24 +653,24 @@ export async function openPublicRosterModal(ev) {
 
   const serverIconHtml = ev.guild_icon
     ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:20px; height:20px; border-radius:50%; object-fit:cover;" />`
-    : '🏰';
+    : '';
 
   const tourneyBtnModalHtml = ev.event_type === 'tournament'
-    ? `<a href="/tournament/${escHtml(ev.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger">⚔️ Tournament Bracket ↗</a>`
+    ? `<a href="/tournament/${escHtml(ev.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger">Tournament Bracket ↗</a>`
     : '';
 
   modal.innerHTML = `
     <div class="modal-header" style="flex-wrap:wrap;">
       <div>
         <div class="chip chip-brand">${serverIconHtml} <span>${escHtml(ev.guild_name || 'MoonStep Server')}</span></div>
-        <h2 class="modal-title">📋 ${escHtml(ev.title)} — Event Roster</h2>
+        <h2 class="modal-title">${escHtml(ev.title)} — Event roster</h2>
       </div>
       <div class="modal-header-actions">
         ${tourneyBtnModalHtml}
         <a href="/roster/${escHtml(ev.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" title="Open public shareable web page in a new tab">
-          🔗 Shareable Link ↗
+          Shareable link
         </a>
-        <button class="btn btn-sm btn-secondary" id="btn-copy-roster-link" title="Copy Shareable Link">📋 Copy Link</button>
+        <button class="btn btn-sm btn-secondary" id="btn-copy-roster-link" title="Copy Shareable Link">Copy Link</button>
         <button class="modal-close" id="roster-close" aria-label="Close">✕</button>
       </div>
     </div>
@@ -689,7 +689,7 @@ export async function openPublicRosterModal(ev) {
   modal.querySelector('#btn-copy-roster-link')?.addEventListener('click', () => {
     const shareUrl = `${window.location.origin}/roster/${ev.id}`;
     navigator.clipboard.writeText(shareUrl).then(() => {
-      toast('📋 Shareable roster link copied to clipboard!');
+      toast('Shareable roster link copied to clipboard');
     }).catch(() => {
       prompt('Shareable Roster Link:', shareUrl);
     });
@@ -706,7 +706,7 @@ export async function openPublicRosterModal(ev) {
     rosterCheckedIds.add(ev.id);
     const grid = $('user-events-grid');
     if (grid) applyRosterFlags(grid);
-    rosterContent.innerHTML = '<div class="empty-state" style="color:var(--danger)"><div class="empty-icon">🔍</div><div class="empty-title">Event Not Found</div><div class="empty-sub">This event no longer exists — its roster was removed.</div></div>';
+    rosterContent.innerHTML = '<div class="empty-state" style="color:var(--danger)"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div class="empty-title">Event Not Found</div><div class="empty-sub">This event no longer exists — its roster was removed.</div></div>';
     return;
   }
 
@@ -734,12 +734,12 @@ export async function openPublicRosterModal(ev) {
   `;
 
   if (eventRoles.length > 0) {
-    html += `<h4 class="roster-section-title">🎭 Signed-Up Classes & Roles</h4>`;
+    html += `<h4 class="roster-section-title">Signed-Up Classes & Roles</h4>`;
     eventRoles.forEach(r => {
       const roleParticipants = accepted.filter(p => p.role_selected === r.name);
       const roleIconHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escHtml(r.emoji)}" alt="Icon" style="width:18px; height:18px; border-radius:4px; object-fit:cover;" data-error="user.events.icon-fallback" />`
-        : escHtml(r.emoji || '🎭');
+        : escHtml(r.emoji || '');
 
       const maxStr = r.max_slots > 0 ? `(${roleParticipants.length}/${r.max_slots})` : `(${roleParticipants.length})`;
 
@@ -752,7 +752,7 @@ export async function openPublicRosterModal(ev) {
             <div class="chip-row">
               ${roleParticipants.map(p => `
                 <span class="chip chip-brand">
-                  👤 ${escHtml(p.username)} ${p.check_in_time ? '📍' : ''}
+                  ${escHtml(p.username)}${p.check_in_time ? ' (checked in)' : ''}
                 </span>
               `).join('')}
             </div>
@@ -763,10 +763,10 @@ export async function openPublicRosterModal(ev) {
   } else {
     html += `
       <div class="roster-role-block">
-        <h4 class="roster-section-title">👥 Registered Members</h4>
+        <h4 class="roster-section-title">Registered Members</h4>
         ${accepted.length > 0 ? `
           <div class="chip-row">
-            ${accepted.map(p => `<span class="chip chip-brand">👤 ${escHtml(p.username)}</span>`).join('')}
+            ${accepted.map(p => `<span class="chip chip-brand">${escHtml(p.username)}</span>`).join('')}
           </div>
         ` : '<span class="text-muted text-sm">No signups yet.</span>'}
       </div>

@@ -1161,7 +1161,7 @@ describe('beta voice real middleware wiring', () => {
     ]) {
       const res = await runLast(r[method][path], baseReq({ auth: false, params: { room: 'vc-beta' } }));
       expect(res.statusCode, `${method.toUpperCase()} ${path}`).toBe(401);
-      expect(res.body.error).toBe('Unauthorized.');
+      expect(res.body.error).toBe('Sign in required.');
     }
   });
 
@@ -1171,7 +1171,7 @@ describe('beta voice real middleware wiring', () => {
       headers: { authorization: 'Bearer forged.token.value' },
     }));
     expect(res.statusCode).toBe(401);
-    expect(res.body.error).toBe('Invalid or expired session.');
+    expect(res.body.error).toBe('Your session has expired. Sign in again.');
   });
 
   it('runs the real CORS middleware: configured exact origin + 204 preflight', async () => {

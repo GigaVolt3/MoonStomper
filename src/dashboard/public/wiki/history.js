@@ -86,7 +86,7 @@ window.wikiRollback = async function(pageId, targetVersion) {
     body: JSON.stringify({ target_version: targetVersion })
   });
   if (res?.success) {
-    toast('Restored to v' + targetVersion + '!', 'success');
+    toast('Restored to v' + targetVersion + '', 'success');
     document.getElementById('wiki-history-overlay')?.remove();
     const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
     if (page) wikiLoadPageContent(page);

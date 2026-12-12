@@ -340,7 +340,7 @@ describe('requireGuildAccess — live verification and TTL cache', () => {
     const { requireGuildAccess } = build({ client });
     const { res, next } = await run(requireGuildAccess, makeReq(adminToken(), { guildId: 'guild-1' }));
     expect(res.statusCode).toBe(403);
-    expect(res.body.error).toMatch(/not in this server/i);
+    expect(res.body.error).toMatch(/do not have permission/i);
     expect(next).not.toHaveBeenCalled();
   });
 

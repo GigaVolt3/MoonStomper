@@ -10,13 +10,13 @@ export function tokenFromRequest(req) {
 export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
   async function requireAppAccount(req, res, next) {
     const token = tokenFromRequest(req);
-    if (!token) return res.status(401).json({ error: 'Unauthorized.', code: 'NO_SESSION' });
+    if (!token) return res.status(401).json({ error: 'Sign in required.', code: 'NO_SESSION' });
 
     let decoded;
     try {
       decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
     } catch {
-      return res.status(401).json({ error: 'Invalid or expired session.', code: 'INVALID_SESSION' });
+      return res.status(401).json({ error: 'Your session has expired. Sign in again.', code: 'INVALID_SESSION' });
     }
     if (decoded?.isTestUser) {
       return res.status(403).json({

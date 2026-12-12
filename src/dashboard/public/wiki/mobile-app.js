@@ -534,7 +534,7 @@ window.mobileUploadMedia = async function(e, fieldKey) {
         fieldEl.dispatchEvent(new Event('input', { bubbles: true }));
         fieldEl.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      toast('Uploaded!', 'success');
+      toast('Uploaded', 'success');
     } catch (err) {
       toast('Upload failed: ' + err.message, 'error');
     }
@@ -582,6 +582,7 @@ function deleteBlock(idx) {
   var type = blockLabel(blocks[idx].type);
   document.getElementById('confirm-title').textContent = 'Delete Block';
   document.getElementById('confirm-msg').textContent = 'Remove this ' + type + ' block?';
+  document.getElementById('confirm-yes').textContent = 'Delete block';
   overlay._callback = function(yes) {
     closeOverlay('confirm-overlay');
     if (yes) {
@@ -648,12 +649,13 @@ async function doSave() {
 
 
 
-function confirmDialog(title, message) {
+function confirmDialog(title, message, confirmLabel) {
   return new Promise(function(resolve) {
     var overlay = document.getElementById('confirm-overlay');
     if (!overlay) { resolve(false); return; }
     document.getElementById('confirm-title').textContent = title;
     document.getElementById('confirm-msg').innerHTML = message;
+    document.getElementById('confirm-yes').textContent = confirmLabel || 'Continue';
     overlay._callback = function(yes) {
       closeOverlay('confirm-overlay');
       resolve(!!yes);
@@ -679,7 +681,8 @@ async function finishSave(reason) {
           'This page has been updated by someone else since you started editing.' +
           '<br><br>Their version: v' + latest.version +
           '<br>Your base version: v' + currentPageVersion +
-          '<br><br>Continue submitting your changes?'
+          '<br><br>Continue submitting your changes?',
+          'Submit my edit'
         );
         if (!proceed) return;
       }
@@ -690,7 +693,7 @@ async function finishSave(reason) {
     await api('POST', '/api/wiki/pages/' + pageRef + '/edit-request', {
       blocks: blocks, new_content_blocks: blocks, reason: reason || ''
     });
-    toast('Saved!', 'success');
+    toast('Saved', 'success');
     editMode = false;
     $('#btn-edit').textContent = 'Edit';
     $('#btn-add').style.display = 'none';

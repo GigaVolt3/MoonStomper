@@ -15,7 +15,7 @@ window.wikiSaveBlocks = function() {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay wiki-overlay';
   overlay.id = 'wiki-save-overlay';
-  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:400px;"><div class="wiki-edit-modal-header"><h3>Submit Changes</h3><button class="btn btn-secondary btn-sm" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay">\u2715</button></div><div class="wiki-edit-modal-body wiki-ed-fields"><label>Describe your changes (required)<textarea id="wiki-save-reason" class="wiki-input wiki-textarea" rows="3" placeholder="e.g. Added section on GvG builds"></textarea></label></div><div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay">Cancel</button><button class="btn btn-primary" data-click="wiki.save.submit">Submit</button></div></div>';
+  overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:400px;"><div class="wiki-edit-modal-header"><h3>Submit edit</h3><button class="btn btn-secondary btn-sm" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay">\u2715</button></div><div class="wiki-edit-modal-body wiki-ed-fields"><label>Describe your changes (required)<textarea id="wiki-save-reason" class="wiki-input wiki-textarea" rows="3" placeholder="e.g. Added section on GvG builds"></textarea></label></div><div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.save.close-overlay" data-overlay-id="wiki-save-overlay">Cancel</button><button class="btn btn-primary" data-click="wiki.save.submit">Submit edit</button></div></div>';
   document.body.appendChild(overlay);
 };
 
@@ -51,7 +51,7 @@ window.wikiExecuteSaveBlocks = async function() {
 
   if (res?.success) {
     document.getElementById('wiki-save-overlay')?.remove();
-    toast('Edit submitted for review!', 'success');
+    toast('Edit submitted for review', 'success');
     clearDraft(page.id);
     wikiExitEditMode();
   } else {

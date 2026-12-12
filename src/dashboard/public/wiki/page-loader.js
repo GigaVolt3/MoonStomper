@@ -371,7 +371,7 @@ export async function wikiLoadNavPage(page, btn) {
 
   const fullPage = await api('/api/wiki/pages/' + encodeURIComponent(page.slug), { timeout: 20000 });
   if (!fullPage) {
-    contentArea.innerHTML = '<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Page not found</div><p class="empty-desc">This page may have been deleted or you may not have access.</p></div>';
+    contentArea.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div class="empty-title">Page not found</div><p class="empty-desc">This page may have been deleted or you may not have access.</p></div>';
     btn.remove();
     return;
   }
@@ -395,7 +395,7 @@ window.wikiRequestApproval = async function(pageId) {
   if (!(await showConfirmDialog('Send an approval request to the admin?'))) return;
   const res = await api('/api/wiki/pages/' + pageId + '/request-approval', { method: 'POST' });
   if (res?.success) {
-    toast('Approval request sent to admin!', 'success');
+    toast('Approval request sent to admin', 'success');
   } else {
     toast(res?.error || 'Failed to send request', 'error');
   }

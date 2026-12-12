@@ -683,7 +683,7 @@ function messageReceiptMarkup(message) {
       const label = (member && (member.displayName || member.username)) || 'Seen';
       return `<span class="msg-receipt-avatar" title="Seen by ${escapeHtml(label)}">${url ? `<img src="${escapeHtml(url)}" alt="" />` : escapeHtml(initials(label))}</span>`;
     }).join('');
-    return `<span class="seen">✓✓ Seen</span><span class="msg-receipt-avatars">${avatars}</span>`;
+    return `<span class="seen">Seen</span><span class="msg-receipt-avatars">${avatars}</span>`;
   }
   if (Array.isArray(message.deliveredTo) && message.deliveredTo.length) {
     return '✓✓ Delivered';
@@ -2087,7 +2087,7 @@ async function openInviteModal() {
         upsertConversation(joined.conversation);
         await loadConversations();
         await selectConversation(joined.conversation.id);
-        toast('Joined group!', 'success');
+        toast('Joined group', 'success');
       } catch (error) {
         joinBtn.disabled = false;
         toast(error.message || 'Invalid invite link.', 'error');
@@ -2142,7 +2142,7 @@ async function openInviteModal() {
         modal.close();
         upsertConversation(data.conversation);
         await selectConversation(data.conversation.id);
-        toast(shareUrl ? 'Group created & invite link copied!' : 'Group created!', 'success');
+        toast(shareUrl ? 'Group created & invite link copied' : 'Group created', 'success');
       } catch (error) {
         createBtn.disabled = false;
         toast(error.message || 'Could not create invite group.', 'error');

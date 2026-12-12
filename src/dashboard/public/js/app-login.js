@@ -26,7 +26,7 @@
     copyBtn.addEventListener('click', function () {
       try {
         navigator.clipboard.writeText(code).then(function () {
-          copyBtn.textContent = '✓ Copied Code!';
+          copyBtn.textContent = 'Copied Code!';
         });
       } catch {}
     });
@@ -36,7 +36,7 @@
     try {
       fetch('http://127.0.0.1:' + port + '/callback?code=' + encodeURIComponent(code), { mode: 'no-cors' })
         .then(function () {
-          if (st) st.textContent = '✓ Connected to MoonStomper app!';
+          if (st) st.textContent = 'Connected to MoonStomper app!';
         })
         .catch(function () {});
     } catch {}

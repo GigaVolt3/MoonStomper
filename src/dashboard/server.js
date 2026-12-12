@@ -412,7 +412,8 @@ async function voiceStatus() {
     }
     return { available: true, bindings: out };
   } catch (err) {
-    return { available: false, error: err.message };
+    console.error('[VoiceStatus] Failed to load voice bindings:', err);
+    return { available: false, error: 'Voice status unavailable.' };
   }
 }
 
@@ -5832,7 +5833,7 @@ a:hover{background:#2ea043}
         const judges = await getTournamentJudges(req.params.eventId);
         const scopedUser = { ...req.user, managedGuilds: [] };
         if (!(await checkCanManageEvent(scopedUser, existing, judges))) {
-          return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can edit this event.' });
+          return res.status(403).json({ error: 'You do not have permission to edit this event. Only the event creator, judges, server admins, or the bot owner can.' });
         }
       }
 
@@ -6846,7 +6847,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized to manage roles.' });
+        return res.status(403).json({ error: 'You do not have permission to manage roles.' });
       }
 
       const updates = req.body?.participants || [];
@@ -6889,7 +6890,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized to generate 3v3 teams.' });
+        return res.status(403).json({ error: 'You do not have permission to generate 3v3 teams.' });
       }
 
       const { generateBalanced3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
@@ -6963,7 +6964,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can manage matches.' });
+        return res.status(403).json({ error: 'You do not have permission to manage matches. Only the event creator, assigned judges, server admins, or the bot owner can.' });
       }
 
       const { generateInitialTournamentMatches } = await import('../services/eventSyncService.js');
@@ -6990,7 +6991,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can declare match winners.' });
+        return res.status(403).json({ error: 'You do not have permission to declare match winners. Only the event creator, assigned judges, server admins, or the bot owner can.' });
       }
 
 
@@ -7034,7 +7035,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Assigned Judges, Server Owner/Admins of this server, or Bot Owner can skip cooldowns.' });
+        return res.status(403).json({ error: 'You do not have permission to skip cooldowns. Only the event creator, assigned judges, server admins, or the bot owner can.' });
       }
 
       await updateMatchCooldown(matchId, 0);
@@ -7061,7 +7062,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can cancel matches.' });
+        return res.status(403).json({ error: 'You do not have permission to cancel matches. Only the event creator, judges, server admins, or the bot owner can.' });
       }
 
       const { cancelTournamentMatchById } = await import('../services/eventSyncService.js');
@@ -7084,7 +7085,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can end the tournament.' });
+        return res.status(403).json({ error: 'You do not have permission to end this tournament. Only the event creator, judges, server admins, or the bot owner can.' });
       }
 
       const { endTournament } = await import('../services/eventSyncService.js');
@@ -7107,7 +7108,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can restart tournament rounds.' });
+        return res.status(403).json({ error: 'You do not have permission to restart tournament rounds. Only the event creator, judges, server admins, or the bot owner can.' });
       }
 
       const { restartTournamentRound } = await import('../services/eventSyncService.js');
@@ -7132,7 +7133,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can re-open or change match winners.' });
+        return res.status(403).json({ error: 'You do not have permission to re-open or change match winners. Only the event creator, judges, server admins, or the bot owner can.' });
       }
 
       const { reopenOrChangeMatchWinner } = await import('../services/eventSyncService.js');
@@ -7159,7 +7160,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can assign judges.' });
+        return res.status(403).json({ error: 'You do not have permission to assign judges. Only the event creator, judges, server admins, or the bot owner can.' });
       }
 
       const userId = req.user ? req.user.userId : null;
@@ -7183,7 +7184,7 @@ a:hover{background:#2ea043}
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Event Creator, Judges, Server Owner/Admins of this server, or Bot Owner can remove judges.' });
+        return res.status(403).json({ error: 'You do not have permission to remove judges. Only the event creator, judges, server admins, or the bot owner can.' });
       }
 
       await removeTournamentJudge(req.params.eventId, judgeUserId);
@@ -7202,7 +7203,7 @@ a:hover{background:#2ea043}
     try {
       const userId = req.user ? String(req.user.userId) : null;
       const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner' || req.user.isAdmin);
-      if (!isOwner) return res.status(403).json({ error: '❌ Unauthorized.' });
+      if (!isOwner) return res.status(403).json({ error: 'You do not have permission to do that.' });
       const { getSyncStatus } = await import('../database/turso.js');
       const { getMemorySyncStats } = await import('../database/memoryDb.js');
       res.json({
@@ -7229,7 +7230,7 @@ a:hover{background:#2ea043}
       const isOwner = userId && (userId === String(OWNER_ID) || req.user.role === 'owner' || req.user.isAdmin);
 
       if (!isOwner) {
-        return res.status(403).json({ error: '❌ Unauthorized. Only the Bot Owner can bump the web cache version.' });
+        return res.status(403).json({ error: 'Only the bot owner can update the web cache version.' });
       }
 
       const newVersion = bumpAppCacheVersion();
@@ -7248,7 +7249,7 @@ a:hover{background:#2ea043}
     try {
       const userId = req.user ? req.user.userId : null;
       const isOwner = userId && (req.user.role === 'owner' || String(userId) === String(OWNER_ID));
-      if (!isOwner) return res.status(403).json({ error: '❌ Bot Owner access required' });
+      if (!isOwner) return res.status(403).json({ error: 'You do not have permission to do that.' });
 
       const { getDbMode, getMonthlyWriteCount } = await import('../database/turso.js');
 

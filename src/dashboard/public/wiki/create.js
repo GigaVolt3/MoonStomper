@@ -367,7 +367,7 @@ window.wikiSubmitCreate = async function() {
   const res = await api('/api/wiki/pages', { method: 'POST', body: JSON.stringify(data) });
   if (res?.success) {
     document.getElementById('wiki-create-overlay')?.remove();
-    toast('Draft saved successfully!', 'success');
+    toast('Draft saved successfully', 'success');
     renderWiki();
   } else {
     toast(res?.error || 'Failed to create page', 'error');

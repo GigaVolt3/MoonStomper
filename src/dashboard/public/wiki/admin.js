@@ -5,7 +5,7 @@ import { delegate } from '../js/delegated.js';
 export async function renderWikiAdmin() {
   ensureWikiV2Css();
   const container = $('page-content');
-  container.innerHTML = '<div class="wiki-admin-dashboard"><div class="wiki-admin-hero"><h2>Wiki Admin Dashboard</h2><p>Manage pages, review edits, and monitor community contributions.</p><div class="wiki-admin-tabs"><button class="btn btn-sm btn-primary" data-click="wiki.admin.tab" data-tab="overview">Overview</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="ai-knowledge">🧠 AI Knowledge</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="changes">Pending Edits</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="categories">Categories</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="pages">All Pages</button></div></div><div id="wiki-admin-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div></div>';
+  container.innerHTML = '<div class="wiki-admin-dashboard"><div class="wiki-admin-hero"><h2>Wiki Admin Dashboard</h2><p>Manage pages, review edits, and monitor community contributions.</p><div class="wiki-admin-tabs"><button class="btn btn-sm btn-primary" data-click="wiki.admin.tab" data-tab="overview">Overview</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="ai-knowledge">AI Knowledge</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="changes">Pending Edits</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="categories">Categories</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="pages">All Pages</button></div></div><div id="wiki-admin-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div></div>';
   wikiAdminTab('overview');
 }
 window.wikiAdminTab = wikiAdminTab;
@@ -37,11 +37,11 @@ async function wikiAdminTab(tab, btn) {
 
       html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">';
       html += '<h3 style="margin:0;">Pending AI Knowledge Proposals (' + proposals.length + ')</h3>';
-      html += '<button class="btn btn-sm btn-secondary" data-click="wiki.admin.reindex">⚡ Reindex Knowledge Base</button>';
+      html += '<button class="btn btn-sm btn-secondary" data-click="wiki.admin.reindex">Reindex Knowledge Base</button>';
       html += '</div>';
 
       if (!proposals.length) {
-        html += '<div class="wiki-empty-changes"><h3>✨ All Knowledge Synchronized!</h3><p>No pending AI update proposals. The bot is continuously observing chat and screenshots for new discoveries.</p></div>';
+        html += '<div class="wiki-empty-changes"><h3>All Knowledge Synchronized!</h3><p>No pending AI update proposals. The bot is continuously observing chat and screenshots for new discoveries.</p></div>';
       } else {
         html += '<div class="wiki-proposals-list" style="display:flex;flex-direction:column;gap:14px;">';
         proposals.forEach(p => {
@@ -135,7 +135,7 @@ async function wikiAdminTab(tab, btn) {
         var paginationHtml = totalPages > 1 ? '<div class="pagination" style="margin-top:16px;">' + Array.from({length: totalPages}, function(_, i) {
           return '<button class="page-btn' + (i === pageIdx ? ' active' : '') + '" data-click="wiki.admin.pages-nav" data-page="' + i + '">' + (i + 1) + '</button>';
         }).join('') + '</div>' : '';
-        return '<p style="margin-bottom:12px;color:var(--text-muted);">' + window.adminWikiPagesList.length + ' total pages. Showing ' + (start + 1) + '-' + Math.min(start + pageSize, window.adminWikiPagesList.length) + '.</p><div class="wiki-admin-table-wrap"><table class="wiki-table"><thead><tr><th>Title</th><th>Category</th><th>Sort</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + slice.map(function(p, idxWithinSlice) { const globalIdx = start + idxWithinSlice; return '<tr draggable="true" data-drag-index="' + globalIdx + '" data-drag-type="page" style="cursor:grab;"><td data-label="Title"><strong>' + wikiEscape(p.title) + '</strong></td><td data-label="Category">' + wikiEscape(p.category) + '</td><td data-label="Sort">' + (p.sort_order || 0) + '</td><td data-label="Status">' + (p.locked ? '<span style="color:var(--warning)">Locked</span>' : p.needs_update ? '<span style="color:var(--danger)">Outdated</span>' : '<span style="color:var(--success)">OK</span>') + '</td><td data-label="Actions"><span class="wiki-muted" style="font-size:0.8em;padding:4px;">\u2630 Drag to sort</span><button class="btn btn-sm btn-secondary" data-click="wiki.admin.search-navigate" data-slug="' + wikiEscape(p.slug) + '">View</button>' + (p.locked ? '<button class="btn btn-sm btn-warning" data-click="wiki.admin.toggle-lock" data-page-id="' + wikiEscape(p.id) + '">Unlock</button>' : '') + '<button class="btn btn-sm btn-danger" data-click="wiki.admin.delete-page" data-page-id="' + wikiEscape(p.id) + '" data-page-title="' + wikiEscape(p.title) + '">Delete</button></td></tr>'; }).join('') + '</tbody></table></div>' + paginationHtml;
+        return '<p style="margin-bottom:12px;color:var(--text-muted);">' + window.adminWikiPagesList.length + ' total pages. Showing ' + (start + 1) + '-' + Math.min(start + pageSize, window.adminWikiPagesList.length) + '.</p><div class="wiki-admin-table-wrap"><table class="wiki-table"><thead><tr><th>Title</th><th>Category</th><th>Sort</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + slice.map(function(p, idxWithinSlice) { const globalIdx = start + idxWithinSlice; return '<tr draggable="true" data-drag-index="' + globalIdx + '" data-drag-type="page" style="cursor:grab;"><td data-label="Title"><strong>' + wikiEscape(p.title) + '</strong></td><td data-label="Category">' + wikiEscape(p.category) + '</td><td data-label="Sort">' + (p.sort_order || 0) + '</td><td data-label="Status">' + (p.locked ? '<span style="color:var(--warning)">Locked</span>' : p.needs_update ? '<span style="color:var(--danger)">Outdated</span>' : '<span style="color:var(--success)">Up to date</span>') + '</td><td data-label="Actions"><span class="wiki-muted" style="font-size:0.8em;padding:4px;">\u2630 Drag to sort</span><button class="btn btn-sm btn-secondary" data-click="wiki.admin.search-navigate" data-slug="' + wikiEscape(p.slug) + '">View</button>' + (p.locked ? '<button class="btn btn-sm btn-warning" data-click="wiki.admin.toggle-lock" data-page-id="' + wikiEscape(p.id) + '">Unlock</button>' : '') + '<button class="btn btn-sm btn-danger" data-click="wiki.admin.delete-page" data-page-id="' + wikiEscape(p.id) + '" data-page-title="' + wikiEscape(p.title) + '">Delete</button></td></tr>'; }).join('') + '</tbody></table></div>' + paginationHtml;
       }
       content.innerHTML = renderPagesTable(0);
       wikiWireDragReorder(content);
@@ -187,7 +187,7 @@ window.wikiAdminSaveCategory = async function() {
   const res = await api('/api/wiki/categories', { method: 'POST', body: JSON.stringify({ name: name, description: document.getElementById('wiki-cat-desc')?.value?.trim() || '' }) });
   if (res?.success) {
     document.getElementById('wiki-cat-overlay')?.remove();
-    toast('Category created!', 'success');
+    toast('Category created', 'success');
     wikiAdminTab('categories', document.querySelector('.wiki-admin-tabs button:nth-child(3)'));
   } else {
     toast(res?.error || 'Failed to create category', 'error');
@@ -246,11 +246,11 @@ window.wikiAdminTriggerReindex = async function(btn) {
   if (btn) { btn.disabled = true; btn.innerText = 'Indexing...'; }
   const res = await api('/api/wiki/ai/reindex', { method: 'POST' });
   if (res?.totalIndexed !== undefined) {
-    toast('Indexed ' + res.totalIndexed + ' entities across wiki pages!', 'success');
+    toast('Indexed ' + res.totalIndexed + ' entities across wiki pages', 'success');
     wikiAdminTab('ai-knowledge');
   } else {
     toast(res?.error || 'Reindexing failed', 'error');
-    if (btn) { btn.disabled = false; btn.innerText = '⚡ Reindex Knowledge Base'; }
+    if (btn) { btn.disabled = false; btn.innerText = 'Reindex knowledge base'; }
   }
 };
 

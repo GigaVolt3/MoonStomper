@@ -251,6 +251,7 @@ export function registerUpdateRoutes(app) {
         checkedAt: now
       });
     } catch (err) {
+      console.error('[Updates] Manifest check failed:', err);
       res.json({
         currentVersion: installedVersion,
         installedVersion,
@@ -265,7 +266,7 @@ export function registerUpdateRoutes(app) {
         sha256: null,
         isMandatory: false,
         updateAvailable: false,
-        error: err.message
+        error: 'Could not reach the update server.'
       });
     }
   };

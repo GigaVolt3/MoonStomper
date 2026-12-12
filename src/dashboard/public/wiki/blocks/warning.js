@@ -8,10 +8,7 @@ registry.register('warning', {
   defaults: { title: 'Warning', content: 'Important information...', variant: 'warning' },
   render(d) {
     var typeClass = 'wiki-callout-' + (d.variant || 'warning');
-    var icons = { warning: '⚠️', info: 'ℹ️', success: '✅', danger: '🚨' };
-    var icon = icons[d.variant] || icons.warning;
     return '<div class="wiki-callout ' + typeClass + '">' +
-      '<div class="wiki-callout-icon">' + icon + '</div>' +
       '<div class="wiki-callout-text">' +
         (d.title ? '<strong>' + wikiEscape(d.title) + '</strong>' : '') +
         (d.content ? '<div class="wiki-callout-body">' + wikiRenderRichText(d.content) + '</div>' : '') +

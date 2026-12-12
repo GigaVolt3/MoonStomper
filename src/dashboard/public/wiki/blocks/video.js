@@ -28,7 +28,7 @@ window.wikiVideoUploadToSrc = function(file) {
       urlEl.value = res.url;
       urlEl.dispatchEvent(new Event('input', { bubbles: true }));
       urlEl.dispatchEvent(new Event('change', { bubbles: true }));
-      toast('Video uploaded!', 'success');
+      toast('Video uploaded', 'success');
     } else {
       toast(res && res.error || 'Upload failed', 'error');
     }

@@ -25,7 +25,7 @@ window.wikiPostComment = async function(pageId) {
   if (res?.success) {
     input.value = '';
     wikiLoadPageContent(getActiveWikiPage());
-    toast('Comment posted!', 'success');
+    toast('Comment posted', 'success');
   } else {
     toast(res?.error || 'Failed to post comment', 'error');
   }
@@ -49,7 +49,7 @@ window.wikiSubmitReply = async function(pageId, parentId, btn) {
   });
   if (res?.success) {
     wikiLoadPageContent(getActiveWikiPage());
-    toast('Reply posted!', 'success');
+    toast('Reply posted', 'success');
   } else {
     toast(res?.error || 'Failed to post reply', 'error');
   }
@@ -107,7 +107,7 @@ window.wikiSubmitSuggest = async function() {
   });
   if (res?.success) {
     document.getElementById('wiki-suggest-overlay')?.remove();
-    toast('Suggestion submitted for review!', 'success');
+    toast('Suggestion submitted for review', 'success');
   } else {
     toast(res?.error || 'Failed to submit', 'error');
   }

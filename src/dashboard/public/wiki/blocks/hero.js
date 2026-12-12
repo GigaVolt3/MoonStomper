@@ -29,7 +29,7 @@ window.wikiHeroUploadToBg = function(file) {
       bg.value = res.url;
       bg.dispatchEvent(new Event('input', { bubbles: true }));
       bg.dispatchEvent(new Event('change', { bubbles: true }));
-      toast('Background uploaded!', 'success');
+      toast('Background uploaded', 'success');
     } else {
       toast(res && res.error || 'Upload failed', 'error');
     }

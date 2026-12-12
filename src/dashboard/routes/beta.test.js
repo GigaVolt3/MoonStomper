@@ -1047,7 +1047,7 @@ describe('beta mirror real middleware wiring', () => {
         params: { guildId: 'g1' },
       }));
       expect(res.statusCode, path).toBe(401);
-      expect(res.body.error).toBe('Unauthorized.');
+      expect(res.body.error).toBe('Sign in required.');
     }
   });
 
@@ -1057,7 +1057,7 @@ describe('beta mirror real middleware wiring', () => {
       headers: { authorization: 'Bearer forged.token.value' },
     }));
     expect(res.statusCode).toBe(401);
-    expect(res.body.error).toBe('Invalid or expired session.');
+    expect(res.body.error).toBe('Your session has expired. Sign in again.');
   });
 
   it('reaches the real message validator only with a valid session', async () => {

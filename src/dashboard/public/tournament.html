@@ -27,7 +27,7 @@
       </div>
       <div style="display:flex; align-items:center; gap:12px;">
         <button type="button" id="theme-toggle-btn" data-click="tournament.toggle-theme" style="background:var(--bg-card); border:1px solid var(--border-color); color:var(--text-main); padding:6px 14px; border-radius:8px; cursor:pointer; font-size:0.85rem; display:flex; align-items:center; gap:6px;">
-          <span id="theme-icon">🌓</span> <span id="theme-text">Toggle Theme</span>
+          <span id="theme-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></span> <span id="theme-text">Toggle Theme</span>
         </button>
       </div>
     </nav>
@@ -38,33 +38,33 @@
     <div id="panel-3v3-roles-container" style="display:none;"></div>
 
     <section class="section" id="podium-container" style="display:none;">
-      <div class="section-title">🏆 Final Podium Standings</div>
+      <div class="section-title">Final Podium Standings</div>
       <div class="podium-grid" id="podium-grid"></div>
     </section>
 
     <section class="section">
       <div class="section-header">
-        <div class="section-title">⚔️ Live Match Brackets &amp; Progression</div>
+        <div class="section-title">Live Match Brackets &amp; Progression</div>
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span id="live-indicator"></span>
-          <button type="button" id="btn-generate-matches-web" class="btn-generate">🎲 Generate Matches</button>
-          <button type="button" id="btn-restart-matches-web" class="btn-restart" style="display:none;">🔄 Restart...</button>
-          <button type="button" id="btn-end-tournament" class="btn-end" style="display:none;">🏁 End Tournament</button>
-          <button type="button" id="btn-owner-bump-cache" class="btn-restart" style="display:none; background:rgba(var(--rgb-tour-purple), 0.25); color:var(--color-tour-purple-pale); border:1px solid rgba(var(--rgb-tour-purple), 0.45);" title="Bot Owner Only: Bump Web Version to force-refresh client browser caches">🚀 Bump Web Version</button>
+          <button type="button" id="btn-generate-matches-web" class="btn-generate">Generate Matches</button>
+          <button type="button" id="btn-restart-matches-web" class="btn-restart" style="display:none;">Restart...</button>
+          <button type="button" id="btn-end-tournament" class="btn-end" style="display:none;">End Tournament</button>
+          <button type="button" id="btn-owner-bump-cache" class="btn-restart" style="display:none; background:rgba(var(--rgb-tour-purple), 0.25); color:var(--color-tour-purple-pale); border:1px solid rgba(var(--rgb-tour-purple), 0.45);" title="Bot Owner Only: Bump Web Version to force-refresh client browser caches">Bump Web Version</button>
         </div>
       </div>
       <div class="bracket-controls-bar google-anno-skip" id="bracket-controls-bar" style="display:none;">
         <div class="bracket-controls-left">
-          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-in" title="Zoom In">🔍 +</button>
+          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-in" title="Zoom in">Zoom in +</button>
           <span class="btn-zoom-val" id="zoom-level-display">100%</span>
-          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-out" title="Zoom Out">🔍 -</button>
-          <button type="button" class="btn-bracket-ctrl" id="btn-fit-screen" title="Fit Bracket to Screen Viewport">📐 Fit View</button>
-          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-reset" title="Reset View (100%)">🔄 Reset</button>
+          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-out" title="Zoom out">Zoom out -</button>
+          <button type="button" class="btn-bracket-ctrl" id="btn-fit-screen" title="Fit Bracket to Screen Viewport">Fit View</button>
+          <button type="button" class="btn-bracket-ctrl" id="btn-zoom-reset" title="Reset View (100%)">Reset</button>
           <span style="width:1px; height:22px; background:rgba(var(--rgb-white), 0.12);"></span>
-          <button type="button" class="btn-bracket-ctrl" id="btn-trace-toggle" title="Toggle player path tracing — hover or click a player name to highlight their tournament path (disabled by default)">👁 Trace Path</button>
+          <button type="button" class="btn-bracket-ctrl" id="btn-trace-toggle" title="Toggle player path tracing — hover or click a player name to highlight their tournament path (disabled by default)">Trace Path</button>
         </div>
         <div class="bracket-controls-right">
-          <span class="pan-hint">💡 Drag canvas or scroll to pan around</span>
+          <span class="pan-hint">Drag canvas or scroll to pan around</span>
         </div>
       </div>
 
@@ -80,8 +80,8 @@
 
     <section class="section" id="scoreboard-section">
       <div class="section-header">
-        <div class="section-title">📊 Tournament Scoreboard &amp; Player Standings</div>
-        <button type="button" class="btn-help-rules" data-click="tournament.open-rules" title="Click to view Ranking &amp; Tie-Breaker Rules">❓ How Rankings Work</button>
+        <div class="section-title">Tournament Scoreboard &amp; Player Standings</div>
+        <button type="button" class="btn-help-rules" data-click="tournament.open-rules" title="Click to view Ranking &amp; Tie-Breaker Rules">How Rankings Work</button>
       </div>
       <div class="table-responsive">
         <table class="scoreboard-table" id="scoreboard-table">
@@ -104,7 +104,7 @@
         </table>
       </div>
       <div id="unavailable-section" style="display:none; margin-top:16px;">
-        <div class="section-title" style="font-size:0.95rem;">🚫 Unavailable / Not Competing</div>
+        <div class="section-title" style="font-size:0.95rem;">Unavailable / Not Competing</div>
         <div class="table-responsive">
           <table class="scoreboard-table">
             <thead>
@@ -122,8 +122,8 @@
 
     <section class="section">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
-        <div class="section-title" style="margin-bottom:0;">⚖️ Assigned Tournament Judges</div>
-        <button type="button" id="btn-add-judge-web" class="btn-restart" style="display:none; font-size:0.82rem; padding:6px 14px;">➕ Assign Judge</button>
+        <div class="section-title" style="margin-bottom:0;">Assigned Tournament Judges</div>
+        <button type="button" id="btn-add-judge-web" class="btn-restart" style="display:none; font-size:0.82rem; padding:6px 14px;">Assign Judge</button>
       </div>
       <div class="pills-list" id="judges-grid">
         <div style="color:var(--text-muted);">No judges assigned yet.</div>
@@ -131,7 +131,7 @@
     </section>
 
     <section class="section">
-      <div class="section-title" style="margin-bottom:14px;">👥 Registered Competitors (<span id="player-count">0</span>)</div>
+      <div class="section-title" style="margin-bottom:14px;">Registered Competitors (<span id="player-count">0</span>)</div>
       <div class="pills-list" id="players-grid">
         <div style="color:var(--text-muted);">No competitors registered yet.</div>
       </div>
@@ -146,7 +146,7 @@
   <div class="modal-overlay google-anno-skip" id="history-modal" data-click="tournament.history-overlay" style="display:none;">
     <div class="modal-card">
       <div class="modal-header">
-        <div class="modal-title" id="modal-player-name">📜 Player Battle History</div>
+        <div class="modal-title" id="modal-player-name">Player Battle History</div>
         <button type="button" class="modal-close" data-click="tournament.close-history">&times;</button>
       </div>
       <div class="modal-body">
@@ -173,15 +173,15 @@
   <div class="modal-overlay google-anno-skip" id="rank-reason-modal" data-click="tournament.rank-reason-overlay" style="display:none;">
     <div class="modal-card" style="max-width:640px;">
       <div class="modal-header">
-        <div class="modal-title" id="rank-reason-title">❓ Rank Explanation</div>
+        <div class="modal-title" id="rank-reason-title">Rank Explanation</div>
         <button type="button" class="modal-close" data-click="tournament.close-rank-reason">&times;</button>
       </div>
       <div class="modal-body">
         <div class="player-summary-bar" id="rank-reason-summary"></div>
         <div id="rank-reason-body"></div>
         <div style="margin-top:14px; font-size:0.8rem; color:var(--text-muted); line-height:1.5;">
-          💡 Tie-break order: Placement Deciders → Podium Locks → Head-to-Head → Furthest Round → Wins → Losses → Strength of Schedule (SOS) → Eliminated Later.
-          <div><button type="button" class="btn-help-rules" style="margin-top:8px; font-size:0.75rem;" data-click="tournament.reason-to-rules">📖 Full Ranking Rules</button></div>
+          Tie-break order: Placement Deciders → Podium Locks → Head-to-Head → Furthest Round → Wins → Losses → Strength of Schedule (SOS) → Eliminated Later.
+          <div><button type="button" class="btn-help-rules" style="margin-top:8px; font-size:0.75rem;" data-click="tournament.reason-to-rules">Full Ranking Rules</button></div>
         </div>
       </div>
     </div>
@@ -192,17 +192,17 @@
     <div class="modal-card" style="max-width:740px; max-height:88vh; overflow-y:auto; border:1px solid rgba(var(--rgb-white), 0.15); box-shadow:0 16px 48px rgba(var(--rgb-black), 0.6);">
       <div class="modal-header" style="border-bottom:1px solid rgba(var(--rgb-white), 0.1); padding-bottom:12px;">
         <div class="modal-title" style="font-size:1.15rem; font-weight:700; display:flex; align-items:center; gap:8px;">
-          <span>❓</span> Official Tournament &amp; Matchmaking Engine Rules
+          Official tournament and matchmaking rules
         </div>
         <button type="button" class="modal-close" data-click="tournament.close-rules">&times;</button>
       </div>
       <div class="modal-body" style="line-height:1.65; color:var(--color-neutral-300); font-size:0.92rem; padding-top:16px;">
         <div style="background:rgba(var(--rgb-tour-gold), 0.1); border-left:4px solid var(--color-tour-gold); padding:12px 16px; border-radius:6px; margin-bottom:20px; color:var(--color-tour-amber); font-weight:600;">
-          🏆 MoonStomper Tournament Engine guarantees maximum competitive integrity using global optimal matchmaking, fair rest rotation, and esports tie-breakers.
+          MoonStomper matchmaking uses fair placement, rest rotation, and tie-breakers for every match.
         </div>
 
 
-        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">⚙️ Matchmaking &amp; Bracket Principles</h4>
+        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">Matchmaking &amp; Bracket Principles</h4>
         <ul style="padding-left:18px; display:flex; flex-direction:column; gap:8px; margin-bottom:20px; font-size:0.88rem;">
           <li><strong style="color:var(--color-tour-blue);">• Structural BYEs (Round 1 Only):</strong> Bracket padding BYEs are distributed in Round 1 ONLY to reach the nearest power-of-2 field size. Zero structural BYEs exist after Round 1.</li>
           <li><strong style="color:var(--color-tour-green);">• Fair Rest Rotation:</strong> Unavoidable remainder rests in loss buckets use fair rotation candidate sorting (<code>lastRestRound</code>, fewest total rests, most played). REST awards 0 wins and 0 losses.</li>
@@ -213,52 +213,52 @@
         </ul>
 
 
-        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">🗂️ Round Types &amp; What They Mean</h4>
+        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">Round Types &amp; What They Mean</h4>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:20px; font-size:0.85rem;">
           <div style="background:rgba(var(--rgb-tour-blue), 0.12); border:1px solid rgba(var(--rgb-tour-blue), 0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:var(--color-tour-blue); font-weight:700; margin-bottom:4px;">🏹 Winners Round (W-R)</div>
+            <div style="color:var(--color-tour-blue); font-weight:700; margin-bottom:4px;">Winners Round (W-R)</div>
             Both competitors are undefeated (0 losses). Loser drops to the Losers bracket and gains 1 life used.
           </div>
           <div style="background:rgba(var(--rgb-tour-red), 0.12); border:1px solid rgba(var(--rgb-tour-red), 0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:var(--color-tour-red); font-weight:700; margin-bottom:4px;">💀 Losers Round (L-R)</div>
+            <div style="color:var(--color-tour-red); font-weight:700; margin-bottom:4px;">Losers Round (L-R)</div>
             Both competitors have ≥1 loss. Loser is immediately eliminated (all lives used).
           </div>
           <div style="background:rgba(var(--rgb-tour-purple), 0.12); border:1px solid rgba(var(--rgb-tour-purple), 0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:var(--color-tour-purple); font-weight:700; margin-bottom:4px;">⚡ Mixed Round</div>
+            <div style="color:var(--color-tour-purple); font-weight:700; margin-bottom:4px;">Mixed Round</div>
             One competitor from Winners meets one from Losers. Loser is eliminated; winner advances.
           </div>
           <div style="background:rgba(var(--rgb-tour-green), 0.12); border:1px solid rgba(var(--rgb-tour-green), 0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:var(--color-tour-green); font-weight:700; margin-bottom:4px;">⚔️ Semi / Quarter-Finals</div>
+            <div style="color:var(--color-tour-green); font-weight:700; margin-bottom:4px;">Semi / Quarter-Finals</div>
             Named milestone rounds approaching the Grand Final based on remaining field size.
           </div>
           <div style="background:rgba(var(--rgb-tour-gold), 0.12); border:1px solid rgba(var(--rgb-tour-gold), 0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:var(--color-tour-gold); font-weight:700; margin-bottom:4px;">🏆 Grand Final (Series)</div>
+            <div style="color:var(--color-tour-gold); font-weight:700; margin-bottom:4px;">Grand Final (Series)</div>
             The same two finalists keep playing consecutive Grand Final games until one competitor reaches 0 lives. Each replay is another Grand Final game — never a separate "Bracket Reset" round.
           </div>
           <div style="background:rgba(var(--rgb-tour-green), 0.12); border:1px solid rgba(var(--rgb-tour-green), 0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:var(--color-tour-green); font-weight:700; margin-bottom:4px;">❤️ Life Hearts</div>
+            <div style="color:var(--color-tour-green); font-weight:700; margin-bottom:4px;">Life Hearts</div>
             Every match node shows one white text heart per tournament life (<code>max_lives</code>). When a player loses, their heart becomes a broken (struck-through) white heart. Hearts are plain text glyphs — never colored emoji.
           </div>
           <div style="background:rgba(var(--rgb-tour-gold), 0.18); border:1px solid rgba(var(--rgb-tour-gold), 0.4); border-radius:8px; padding:10px 12px; grid-column:1/-1;">
-            <div style="color:var(--color-tour-sky); font-weight:700; margin-bottom:4px;">🏅 Placement Resolution (Deadlock Only)</div>
+            <div style="color:var(--color-tour-sky); font-weight:700; margin-bottom:4px;">Placement Resolution (Deadlock Only)</div>
             Created <strong>only</strong> when the final standings contain a deadlock that the tiebreaker chain cannot settle (same furthest round, same wins, no decisive head-to-head). One placement match per tied position. Placement matches do <strong>NOT</strong> consume tournament lives and can <strong>never</strong> generate another match.
           </div>
         </div>
 
 
-        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">⏱️ Scheduling Fairness &amp; Cooldown System</h4>
+        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">Scheduling Fairness &amp; Cooldown System</h4>
         <ul style="padding-left:18px; display:flex; flex-direction:column; gap:8px; margin-bottom:20px; font-size:0.88rem;">
           <li><strong style="color:var(--color-tour-blue);">• Back-to-Back Cooldown (5 min):</strong> If a competitor just played in the previous round and has no free recovery round, a mandatory 5-minute rest is applied before their next match. Other ready matches in that round continue normally.</li>
           <li><strong style="color:var(--color-tour-orange);">• Pre-Grand Final Break (10 min):</strong> A 10-minute preparation break is automatically applied before the Grand Final so both finalists enter fully rested.</li>
           <li><strong style="color:var(--color-tour-purple);">• Inter-Game Final Break (5 min):</strong> A 5-minute cooldown precedes each subsequent Grand Final game to maintain equal conditions.</li>
-          <li><strong style="color:var(--color-tour-green);">• Host Override:</strong> Hosts and judges can skip any active cooldown early via the <strong>[ ⏩ Skip Cooldown ]</strong> button shown on the match card during a break.</li>
+          <li><strong style="color:var(--color-tour-green);">• Host Override:</strong> Hosts and judges can skip any active cooldown early via the <strong>Skip cooldown</strong> button shown on the match card during a break.</li>
         </ul>
 
 
-        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">📊 Ranking &amp; Tie-Breaker Priority (Highest → Lowest)</h4>
+        <h4 style="color:var(--color-white); margin:0 0 10px; font-size:1.02rem; display:flex; align-items:center; gap:6px;">Ranking &amp; Tie-Breaker Priority (Highest → Lowest)</h4>
         <ol style="padding-left:20px; display:flex; flex-direction:column; gap:9px; font-size:0.88rem; margin-bottom:24px;">
           <li><strong style="color:var(--color-tour-gold);">Locked Final Placement</strong> — Placements written by the Placement Phase (deadlock resolution) or the Grand Finals podium are absolute and override all tiebreakers.</li>
-          <li><strong style="color:var(--color-tour-gold);">Grand Finals Podium (1st &amp; 2nd)</strong> — 🥇 Champion and 🥈 Runner-Up determined exclusively by the Grand Finals series.</li>
+          <li><strong style="color:var(--color-tour-gold);">Grand Finals Podium (1st &amp; 2nd)</strong> — Champion and runner-up determined exclusively by the Grand Finals series.</li>
           <li><strong style="color:var(--color-tour-blue);">Direct Head-to-Head (H2H)</strong> — If two tied competitors faced each other directly, their match result settles the tie.</li>
           <li><strong style="color:var(--color-tour-green);">Furthest Round Reached</strong> — The competitor who advanced deeper into the bracket ranks higher. <em>Takes strict precedence over win rate and SOS.</em></li>
           <li><strong style="color:var(--color-tour-purple);">Total Match Wins (W)</strong> — More victories break ties among competitors who reached the same round.</li>

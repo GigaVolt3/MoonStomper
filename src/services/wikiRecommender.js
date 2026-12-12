@@ -751,7 +751,7 @@ export function buildWikiGuideSynthesis(query, recommendations) {
 
 ${bodyContent}
 
-📍 **Recommended Wiki Guide Sections:**${cardsHtml}`;
+**Recommended wiki guide sections:**${cardsHtml}`;
 }
 
 
@@ -828,7 +828,7 @@ Strict Grounding Rules:
         .map((r, i) => `${i + 1}. ${r.pageTitle || 'Wiki'} — ${r.sectionTitle || 'Details'}`)
         .join('\n');
       const cardsHtml = formatRecommendationCards(recommendations);
-      return `${text}\n\n**Sources:**\n${sources}\n\n📍 **Recommended Wiki Guide Sections:**${cardsHtml}`;
+      return `${text}\n\n**Sources:**\n${sources}\n\n**Recommended wiki guide sections:**${cardsHtml}`;
     }
   } catch (err) {
     console.warn('[Wiki AI Synthesis] Fallback to deterministic synthesis:', err.message);

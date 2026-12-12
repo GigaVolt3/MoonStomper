@@ -138,7 +138,7 @@ function uploadFile(file, grid, onSelect) {
     body: formData
   }).then(function(res) {
     if (res?.success) {
-      toast('Uploaded successfully!', 'success');
+      toast('Uploaded successfully', 'success');
       loadMediaItems(grid, 0, mediaState.search);
       if (onSelect) {
         onSelect({ url: res.url, id: res.id, filename: res.filename });

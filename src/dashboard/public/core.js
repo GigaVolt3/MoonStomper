@@ -41,7 +41,7 @@ const NAV_CONFIG = {
 
     { section: 'PERSONAL' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications & Updates' },
+    { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
     { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
     { id: 'user-activity', icon: 'activity', label: 'My Activity' },
@@ -58,7 +58,7 @@ const NAV_CONFIG = {
 
     { section: 'PERSONAL' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications & Updates' },
+    { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
     { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
     { id: 'user-activity', icon: 'activity', label: 'My Activity' },
@@ -83,7 +83,7 @@ const NAV_CONFIG = {
 
     { section: 'PERSONAL' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications & Updates' },
+    { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
     { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
     { id: 'user-activity', icon: 'activity', label: 'My Activity' },
@@ -527,7 +527,7 @@ function armStuckSkeletonWatch(onRetry) {
     if (!host || !host.querySelector('.skeleton-page')) return;
     host.innerHTML =
       '<div class="empty-state" style="text-align:center;padding:48px 24px">' +
-      '<div style="font-size:2rem;margin-bottom:12px">⚠️</div>' +
+      '<div style="margin-bottom:12px"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>' +
       '<h2 style="margin:0 0 8px">Could not load this page</h2>' +
       '<p style="color:var(--text-muted);margin:0 0 20px;max-width:420px;margin-inline:auto">' +
       'The server did not respond. It may be restarting after a deploy.</p>' +
@@ -650,7 +650,7 @@ function initIcons(root) {
 }
 
 function ErrorState(title, detail) {
-  return '<div class="empty-state" style="color:var(--red)"><div class="empty-icon">⚠️</div><div class="empty-title">' + title + '</div>' + (detail ? '<div class="empty-sub">' + detail + '</div>' : '') + '</div>';
+  return '<div class="empty-state" style="color:var(--red)"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div><div class="empty-title">' + title + '</div>' + (detail ? '<div class="empty-sub">' + detail + '</div>' : '') + '</div>';
 }
 
 

@@ -8,11 +8,8 @@ registry.register('callout', {
   defaults: { title: '', content: '', variant: 'info' },
   render(d) {
     var variant = d.variant || 'info';
-    var icons = { info: 'ℹ️', tip: '💡', warning: '⚠️', danger: '🚨', note: '📝' };
-    var icon = icons[variant] || icons.info;
     var cls = 'wiki-callout wiki-callout-' + variant;
     return '<div class="' + cls + '">' +
-      '<div class="wiki-callout-icon">' + icon + '</div>' +
       '<div class="wiki-callout-text">' +
         (d.title ? '<strong>' + wikiEscape(d.title) + '</strong>' : '') +
         (d.content ? '<div class="wiki-callout-body">' + wikiRenderRichText(d.content) + '</div>' : '') +

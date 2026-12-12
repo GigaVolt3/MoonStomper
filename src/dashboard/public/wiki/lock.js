@@ -55,7 +55,7 @@ window.wikiTogglePublish = async function(pageId, status) {
     body: JSON.stringify({ status: status })
   });
   if (res?.success) {
-    toast(status === 'published' ? 'Page published!' : 'Page unpublished to draft.', 'success');
+    toast(status === 'published' ? 'Page published' : 'Page unpublished to draft.', 'success');
     const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
     if (page) {
       wikiLoadPageContent(page);

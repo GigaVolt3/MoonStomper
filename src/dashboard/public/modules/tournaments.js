@@ -30,8 +30,8 @@ export async function renderTournaments() {
     <div class="controls-bar" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:20px;">
       <div class="filter-tabs" style="display:flex; gap:6px; background:var(--bg-surface); padding:4px; border-radius:10px; border:1px solid var(--border); flex-wrap:wrap;">
         <button class="btn btn-sm ${currentFilter === 'all' ? 'btn-primary' : 'btn-ghost'}" data-filter="all">All Tournaments</button>
-        <button class="btn btn-sm ${currentFilter === 'active' ? 'btn-primary' : 'btn-ghost'}" data-filter="active">⚔️ Active / Upcoming</button>
-        <button class="btn btn-sm ${currentFilter === 'completed' ? 'btn-primary' : 'btn-ghost'}" data-filter="completed">🏆 Completed</button>
+        <button class="btn btn-sm ${currentFilter === 'active' ? 'btn-primary' : 'btn-ghost'}" data-filter="active">Active / Upcoming</button>
+        <button class="btn btn-sm ${currentFilter === 'completed' ? 'btn-primary' : 'btn-ghost'}" data-filter="completed">Completed</button>
       </div>
       <div style="position:relative; min-width:200px; flex:1 1 240px; max-width:100%;">
         <input type="text" id="tournament-search-input" class="form-control" placeholder="Search tournaments..." value="${escHtml(searchQuery)}" style="padding-left:36px; width:100%;" />
@@ -222,7 +222,7 @@ function renderTournamentCards() {
       const tourneyId = btn.dataset.id;
       const url = `${window.location.origin}/tournament/${tourneyId}`;
       navigator.clipboard.writeText(url).then(() => {
-        toast('Bracket link copied to clipboard!');
+        toast('Bracket link copied to clipboard');
       }).catch(() => {
         toast('Failed to copy link', 'error');
       });

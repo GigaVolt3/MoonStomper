@@ -194,13 +194,13 @@ export function createAuthMiddleware(deps) {
 
   function requireAuth(req, res, next) {
     const token = getToken(req);
-    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    if (!token) return res.status(401).json({ error: 'Sign in required.' });
     try {
       req.user = verifyToken(token);
       next();
     } catch (e) {
       res.clearCookie('jwt_token');
-      return res.status(401).json({ error: 'Invalid or expired session.' });
+      return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
     }
   }
 
@@ -218,11 +218,11 @@ export function createAuthMiddleware(deps) {
 
   async function requireServerAdmin(req, res, next) {
     const token = getToken(req);
-    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    if (!token) return res.status(401).json({ error: 'Sign in required.' });
     try {
       const decoded = verifyToken(token);
       if (decoded.role !== 'server_admin' && decoded.role !== 'owner') {
-        return res.status(403).json({ error: 'Forbidden. Server Admin or Owner access required.' });
+        return res.status(403).json({ error: 'You do not have permission to do that.' });
       }
       req.user = decoded;
 
@@ -239,37 +239,37 @@ export function createAuthMiddleware(deps) {
       const verdict = await verifyServerAdminLive(decoded, 'server_admin access');
       if (verdict === 'unverifiable') return replyUnverifiable(res);
       if (verdict === 'denied') {
-        return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on any server.' });
+        return res.status(403).json({ error: 'You do not have permission to do that. Sign in again if your permissions changed.' });
       }
 
       return next();
     } catch (e) {
       res.clearCookie('jwt_token');
-      return res.status(401).json({ error: 'Invalid or expired session.' });
+      return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
     }
   }
 
 
   function requireOwner(req, res, next) {
     const token = getToken(req);
-    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    if (!token) return res.status(401).json({ error: 'Sign in required.' });
     try {
       const decoded = verifyToken(token);
       if (decoded.role !== 'owner') {
-        return res.status(403).json({ error: 'Forbidden. Bot Owner access required.' });
+        return res.status(403).json({ error: 'You do not have permission to do that.' });
       }
       req.user = decoded;
       next();
     } catch (e) {
       res.clearCookie('jwt_token');
-      return res.status(401).json({ error: 'Invalid or expired session.' });
+      return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
     }
   }
 
 
   async function requireGuildAccess(req, res, next) {
     const token = getToken(req);
-    if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+    if (!token) return res.status(401).json({ error: 'Sign in required.' });
     try {
       const decoded = verifyToken(token);
       req.user = decoded;
@@ -280,12 +280,12 @@ export function createAuthMiddleware(deps) {
 
       const { guildId } = req.params;
       if (decoded.role !== 'server_admin') {
-        return res.status(403).json({ error: 'Forbidden. Server Admin or Owner access required.' });
+        return res.status(403).json({ error: 'You do not have permission to do that.' });
       }
 
       const managedGuilds = decoded.managedGuilds || [];
       if (!managedGuilds.includes(guildId)) {
-        return res.status(403).json({ error: 'Forbidden. You do not manage this server.' });
+        return res.status(403).json({ error: 'You do not have permission to do that.' });
       }
 
 
@@ -305,7 +305,7 @@ export function createAuthMiddleware(deps) {
 
       const guild = clientInstance.guilds?.cache?.get(guildId);
       if (!guild) {
-        return res.status(403).json({ error: 'Forbidden. Bot is not in this server.' });
+        return res.status(403).json({ error: 'You do not have permission to do that.' });
       }
 
       const result = await fetchMember(guild, decoded.userId);
@@ -319,14 +319,14 @@ export function createAuthMiddleware(deps) {
         return replyUnverifiable(res);
       }
       if (!result.member || !result.member.permissions.has('Administrator')) {
-        return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on this server.' });
+        return res.status(403).json({ error: 'You do not have permission to do that. Sign in again if your permissions changed.' });
       }
 
       rememberVerification(cacheKey);
       return next();
     } catch (e) {
       res.clearCookie('jwt_token');
-      return res.status(401).json({ error: 'Invalid or expired session.' });
+      return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
     }
   }
 
@@ -335,7 +335,7 @@ export function createAuthMiddleware(deps) {
   function requireWikiRole(minRole) {
     return async (req, res, next) => {
       const token = getToken(req);
-      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      if (!token) return res.status(401).json({ error: 'Sign in required.' });
       try {
         const decoded = verifyToken(token);
         req.user = decoded;
@@ -356,7 +356,7 @@ export function createAuthMiddleware(deps) {
           const verdict = await verifyServerAdminLive(decoded, 'wiki admin access');
           if (verdict === 'unverifiable') return replyUnverifiable(res);
           if (verdict === 'denied') {
-            return res.status(403).json({ error: 'Forbidden. You are no longer an administrator on any server.' });
+            return res.status(403).json({ error: 'You do not have permission to do that. Sign in again if your permissions changed.' });
           }
           return next();
         }
@@ -376,10 +376,10 @@ export function createAuthMiddleware(deps) {
         const requiredLevel = ROLE_HIERARCHY[minRole] ?? 0;
 
         if (userLevel >= requiredLevel) return next();
-        return res.status(403).json({ error: `Forbidden. Requires wiki role: ${minRole}` });
+        return res.status(403).json({ error: 'You do not have permission to do that.' });
       } catch (e) {
         res.clearCookie('jwt_token');
-        return res.status(401).json({ error: 'Invalid or expired session.' });
+        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
       }
     };
   }

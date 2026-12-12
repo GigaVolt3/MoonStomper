@@ -425,7 +425,7 @@ export function registerAccountRoutes(app, deps = {}) {
   app.post('/api/account/password/request', async (req, res) => {
     try {
       const token = tokenFromRequest(req);
-      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      if (!token) return res.status(401).json({ error: 'Sign in required.' });
       const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
       if (claims.isTestUser) return res.status(403).json({ error: 'Demo accounts cannot set a password.' });
 
@@ -490,7 +490,7 @@ export function registerAccountRoutes(app, deps = {}) {
       });
     } catch (e) {
       if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
-        return res.status(401).json({ error: 'Invalid or expired session.' });
+        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
       }
       console.error('[Account] password OTP request failed:', e);
       return res.status(500).json({ error: 'Could not send a verification code. Please try again.' });
@@ -500,7 +500,7 @@ export function registerAccountRoutes(app, deps = {}) {
   app.post('/api/account/password/verify', async (req, res) => {
     try {
       const token = tokenFromRequest(req);
-      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      if (!token) return res.status(401).json({ error: 'Sign in required.' });
       const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
       if (claims.isTestUser) return res.status(403).json({ error: 'Demo accounts cannot set a password.' });
 
@@ -553,7 +553,7 @@ export function registerAccountRoutes(app, deps = {}) {
       return res.json({ ok: true, user: publicUser(fresh) });
     } catch (e) {
       if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
-        return res.status(401).json({ error: 'Invalid or expired session.' });
+        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
       }
       console.error('[Account] password OTP verify failed:', e);
       return res.status(500).json({ error: 'Could not verify code and save password.' });
@@ -563,7 +563,7 @@ export function registerAccountRoutes(app, deps = {}) {
   app.patch('/api/account/profile', async (req, res) => {
     try {
       const token = tokenFromRequest(req);
-      if (!token) return res.status(401).json({ error: 'Unauthorized.' });
+      if (!token) return res.status(401).json({ error: 'Sign in required.' });
       const claims = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
       if (claims.isTestUser) return res.status(403).json({ error: 'No app account.', code: 'NO_APP_ACCOUNT' });
       await ensureAccountForSession(claims);
@@ -591,7 +591,7 @@ export function registerAccountRoutes(app, deps = {}) {
       return res.json({ ok: true, user: publicUser(updated) });
     } catch (e) {
       if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
-        return res.status(401).json({ error: 'Invalid or expired session.' });
+        return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
       }
       console.error('[Account] profile update failed:', e);
       return res.status(500).json({ error: 'Could not update your profile.' });

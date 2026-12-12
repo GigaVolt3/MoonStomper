@@ -768,7 +768,7 @@ describe('Notification API & Settings', () => {
     it('rejects an unauthenticated request with 401', async () => {
       const res = await invoke('get', '/api/notifications/settings', { auth: false });
       expect(res.statusCode).toBe(401);
-      expect(res.body.error).toBe('Unauthorized.');
+      expect(res.body.error).toBe('Sign in required.');
     });
 
     it('rejects a fake token with 401', async () => {
@@ -784,7 +784,7 @@ describe('Notification API & Settings', () => {
         headers: { authorization: `Bearer ${userToken}` },
       });
       expect(res.statusCode).toBe(403);
-      expect(res.body.error).toContain('Server Admin or Owner access required');
+      expect(res.body.error).toContain('do not have permission');
     });
 
     it('rejects a server_admin token for a guild it does not manage with 403', async () => {
@@ -793,7 +793,7 @@ describe('Notification API & Settings', () => {
         headers: { authorization: `Bearer ${otherAdmin}` },
       });
       expect(res.statusCode).toBe(403);
-      expect(res.body.error).toContain('do not manage this server');
+      expect(res.body.error).toContain('do not have permission');
     });
 
     it('lets the real validator run only after auth passes', async () => {

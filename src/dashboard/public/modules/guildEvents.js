@@ -8,7 +8,7 @@ import { listErrorHtml } from '../js/list-state.js';
 
 
 delegate('error', {
-  'guild.events.icon-fallback': (element) => { element.replaceWith('🎭'); },
+  'guild.events.icon-fallback': (element) => { element.replaceWith(''); },
   'guild.events.hide-broken-icon': (element) => { element.style.display = 'none'; },
 });
 
@@ -59,9 +59,9 @@ export async function renderGuildEvents() {
   if (guilds.length === 0) {
     container.innerHTML = `
       <div class="card demo-card">
-        <div class="demo-card-icon">🏰</div>
+        <div class="demo-card-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div>
         <h2>No Managed Servers Found</h2>
-        <p class="demo-card-desc">You must be a Server Owner or Server Admin to manage events for a server.</p>
+        <p class="demo-card-desc">Only server admins can manage events for a server.</p>
       </div>
     `;
     return;
@@ -78,12 +78,12 @@ export async function renderGuildEvents() {
 
   const header = el('div', 'page-header');
   const serverOptionsHtml = guilds.map(g =>
-    `<option value="${escapeHtml(g.id)}" ${g.id === guildId ? 'selected' : ''}>🏰 ${escapeHtml(g.name)}</option>`
+    `<option value="${escapeHtml(g.id)}" ${g.id === guildId ? 'selected' : ''}>${escapeHtml(g.name)}</option>`
   ).join('');
 
   header.innerHTML = `
     <div>
-      <div class="page-header-title">📅 Event Management</div>
+      <div class="page-header-title">Event Management</div>
       <p class="page-header-sub">Create and manage server events, registration fields, participant rosters, waitlists, and exports.</p>
     </div>
     <div class="page-header-actions">
@@ -103,17 +103,17 @@ export async function renderGuildEvents() {
   const eventsCard = el('div', 'card');
   eventsCard.innerHTML = `
     <div class="card-header">
-      <h3 class="card-header-title">📅 Server Events</h3>
+      <h3 class="card-header-title">Server Events</h3>
       <div class="flex gap-2">
         <button class="btn btn-sm btn-primary" id="filter-tab-active" aria-pressed="true">Upcoming &amp; Active</button>
-        <button class="btn btn-sm btn-secondary" id="filter-tab-history" aria-pressed="false">📜 Event History</button>
+        <button class="btn btn-sm btn-secondary" id="filter-tab-history" aria-pressed="false">Event History</button>
       </div>
     </div>
     <div id="history-type-tabs" class="flex gap-2" style="display:none; padding:8px 16px; border-bottom:1px solid var(--border); flex-wrap:wrap;">
       <button class="btn btn-sm btn-primary" data-history-type="all" aria-pressed="true">All History</button>
-      <button class="btn btn-sm btn-secondary" data-history-type="standard" aria-pressed="false">📅 Standard</button>
-      <button class="btn btn-sm btn-secondary" data-history-type="giveaway" aria-pressed="false">🎉 Giveaway</button>
-      <button class="btn btn-sm btn-secondary" data-history-type="tournament" aria-pressed="false">⚔️ Tournament</button>
+      <button class="btn btn-sm btn-secondary" data-history-type="standard" aria-pressed="false">Standard</button>
+      <button class="btn btn-sm btn-secondary" data-history-type="giveaway" aria-pressed="false">Giveaway</button>
+      <button class="btn btn-sm btn-secondary" data-history-type="tournament" aria-pressed="false">Tournament</button>
     </div>
     <div class="table-responsive table-responsive-cards">
       <table class="table" id="events-table">
@@ -255,7 +255,7 @@ export async function renderGuildEvents() {
       body: JSON.stringify({ name })
     });
     if (res && res.success) {
-      toast('Template created!');
+      toast('Template created');
       loadTemplates(targetGuildId);
     }
   });
@@ -367,19 +367,19 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
     let statusBadgeHtml = '';
 
     if (ev.status === 'completed') {
-      statusBadgeHtml = '<span class="badge badge-success">🏆 Completed</span>';
+      statusBadgeHtml = '<span class="badge badge-success">Completed</span>';
       rowTint = 'row-tint-green';
     } else if (ev.status === 'cancelled') {
-      statusBadgeHtml = '<span class="badge badge-danger">❌ Cancelled</span>';
+      statusBadgeHtml = '<span class="badge badge-danger">Cancelled</span>';
       rowTint = 'row-tint-red';
     } else if (ev.status === 'deleted') {
-      statusBadgeHtml = '<span class="badge badge-secondary">🗑️ Archived</span>';
+      statusBadgeHtml = '<span class="badge badge-secondary">Archived</span>';
       rowTint = 'row-tint-gray';
     } else if (isPaused) {
-      statusBadgeHtml = '<span class="badge badge-danger">⏸️ Suspended / Paused</span>';
+      statusBadgeHtml = '<span class="badge badge-danger">Suspended / Paused</span>';
       rowTint = 'row-tint-red';
     } else if (isPast || filterMode === 'history') {
-      statusBadgeHtml = '<span class="badge badge-warning">📜 Past Event</span>';
+      statusBadgeHtml = '<span class="badge badge-warning">Past Event</span>';
       rowTint = 'row-tint-yellow';
     } else {
       statusBadgeHtml = `<span class="badge badge-success">${escapeHtml(ev.status)}</span>`;
@@ -421,7 +421,7 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
         body: JSON.stringify({ status: newStatus })
       });
       if (res && res.success) {
-        toast(`Event ${newStatus === 'paused' ? 'paused and put on hold' : 'resumed'}!`);
+        toast(`Event ${newStatus === 'paused' ? 'paused and put on hold' : 'resumed'}`);
         loadEvents(guildId, filterMode);
       }
     });
@@ -507,26 +507,26 @@ async function openEventEditorModal(guildId, eventId) {
         <div class="form-group span-2">
           <label class="form-label" for="evt-type">Event Type *</label>
           <select class="input" id="evt-type">
-            <option value="standard" ${event.event_type === 'standard' || !event.event_type ? 'selected' : ''}>📅 Standard Guild Event</option>
-            <option value="giveaway" ${event.event_type === 'giveaway' ? 'selected' : ''}>🎉 Giveaway (Random Winner)</option>
-            <option value="tournament" ${event.event_type === 'tournament' ? 'selected' : ''}>⚔️ Tournament (PvP Matchmaking)</option>
+            <option value="standard" ${event.event_type === 'standard' || !event.event_type ? 'selected' : ''}>Standard Guild Event</option>
+            <option value="giveaway" ${event.event_type === 'giveaway' ? 'selected' : ''}>Giveaway (Random Winner)</option>
+            <option value="tournament" ${event.event_type === 'tournament' ? 'selected' : ''}>Tournament (PvP Matchmaking)</option>
           </select>
         </div>
 
         <div id="evt-type-options-container" class="form-panel form-panel-danger span-2" style="display:${event.event_type && event.event_type !== 'standard' ? 'block' : 'none'}; margin-top:0;">
           <div id="evt-giveaway-options" class="form-grid" style="display:${event.event_type === 'giveaway' ? 'grid' : 'none'};">
             <div class="form-group">
-              <label class="form-label" for="evt-giveaway-reward">🎁 Prize / Reward</label>
+              <label class="form-label" for="evt-giveaway-reward">Prize / Reward</label>
               <input type="text" class="input" id="evt-giveaway-reward" value="${escapeHtml(event.reward || '')}" placeholder="e.g. 500 Gold / Discord Nitro / Special Title">
             </div>
             <div class="form-group">
-              <label class="form-label" for="evt-giveaway-winners">🏆 Number of Winners</label>
+              <label class="form-label" for="evt-giveaway-winners">Number of Winners</label>
               <input type="number" class="input" id="evt-giveaway-winners" value="${event.winner_count || 1}" min="1">
             </div>
           </div>
           <div id="evt-tournament-options" class="form-grid" style="display:${event.event_type === 'tournament' ? 'grid' : 'none'};">
             <div class="form-group">
-              <label class="form-label" for="evt-tournament-format">🎮 Tournament Format (PvP)</label>
+              <label class="form-label" for="evt-tournament-format">Tournament Format (PvP)</label>
               <select class="input" id="evt-tournament-format">
                 <option value="1v1" ${event.tournament_format === '1v1' || !event.tournament_format ? 'selected' : ''}>1v1 (Duel / Pairs)</option>
                 <option value="1v1v1" ${event.tournament_format === '1v1v1' ? 'selected' : ''}>1v1v1 (3-way Free-For-All)</option>
@@ -534,7 +534,7 @@ async function openEventEditorModal(guildId, eventId) {
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="evt-tournament-lives">💥 Player Lives &amp; Elimination Rules</label>
+              <label class="form-label" for="evt-tournament-lives">Player Lives &amp; Elimination Rules</label>
               <select class="input" id="evt-tournament-lives">
                 <option value="1" ${!event.max_lives || event.max_lives === 1 ? 'selected' : ''}>1 Life (Single Elimination — Knockout on 1st Loss)</option>
                 <option value="2" ${event.max_lives === 2 ? 'selected' : ''}>2 Lives (Double Elimination — Knockout on 2nd Loss)</option>
@@ -542,7 +542,7 @@ async function openEventEditorModal(guildId, eventId) {
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label" for="evt-tournament-reward">🏆 Championship Reward</label>
+              <label class="form-label" for="evt-tournament-reward">Championship Reward</label>
               <input type="text" class="input" id="evt-tournament-reward" value="${escapeHtml(event.reward || '')}" placeholder="e.g. Champion Trophy + 2,000 Gold">
             </div>
           </div>
@@ -554,7 +554,6 @@ async function openEventEditorModal(guildId, eventId) {
 
         <!-- Template header / selector -->
         <div class="form-panel-header">
-          <span style="font-size:1.15rem;">📐</span>
           <div style="flex:1;">
             <div class="form-panel-title">Event Template</div>
             <div class="form-panel-desc">Choose a saved template to auto-fill registration roles, or configure manually below.</div>
@@ -570,7 +569,7 @@ async function openEventEditorModal(guildId, eventId) {
 
           <div class="form-group">
             <label class="form-label" for="evt-start">
-              Start Date &amp; Time * <span class="field-note">(📍 Your Timezone: ${escapeHtml(browserTzStr)})</span>
+              Start Date &amp; Time * <span class="field-note">(your timezone: ${escapeHtml(browserTzStr)})</span>
             </label>
             <input type="datetime-local" class="input" id="evt-start" value="${event.start_time}" required>
             <span class="field-hint">Select date &amp; time in your local time; it will be converted globally for all Discord users.</span>
@@ -620,21 +619,21 @@ async function openEventEditorModal(guildId, eventId) {
 
           <div class="checkbox-row form-panel form-panel-warning span-2" style="padding:0.65rem 0.9rem; margin-top:0;">
             <input type="checkbox" id="evt-ping-everyone" ${event.ping_everyone ? 'checked' : ''}>
-            <label for="evt-ping-everyone" style="font-weight:700; color:var(--warning); cursor:pointer;">📢 Mention @everyone when posting/updating event embed in Discord channel</label>
+            <label for="evt-ping-everyone" style="font-weight:700; color:var(--warning); cursor:pointer;">Mention @everyone when posting/updating event embed in Discord channel</label>
           </div>
 
           <!-- ── Event Channel Configuration ─────────────────────── -->
           <div id="evt-channel-config-wrapper" class="form-panel form-panel-brand span-2" style="margin-top:0.25rem;">
             <div class="checkbox-row" style="margin-bottom:0.6rem;">
               <input type="checkbox" id="evt-channel-enable">
-              <label for="evt-channel-enable" style="font-weight:700; font-size:0.95rem;">🔗 Enable Event Channel (Connect participants in text/voice)</label>
+              <label for="evt-channel-enable" style="font-weight:700; font-size:0.95rem;">Enable Event Channel (Connect participants in text/voice)</label>
             </div>
             <div id="evt-channel-options" style="display:none; padding-top:0.25rem; border-top:1px solid var(--brand-border);">
               <!-- Text channel row -->
               <div style="margin-top:0.65rem;">
                 <div class="checkbox-row" style="margin-bottom:0.5rem;">
                   <input type="checkbox" id="evt-ch-text-enable">
-                  <label for="evt-ch-text-enable">💬 Text Channel</label>
+                  <label for="evt-ch-text-enable">Text Channel</label>
                 </div>
                 <div id="evt-ch-text-options" style="display:none; margin-left:1.5rem; flex-direction:column; gap:0.5rem;">
                   <div class="flex gap-4">
@@ -657,7 +656,7 @@ async function openEventEditorModal(guildId, eventId) {
               <div style="margin-top:0.75rem;">
                 <div class="checkbox-row" style="margin-bottom:0.5rem;">
                   <input type="checkbox" id="evt-ch-voice-enable">
-                  <label for="evt-ch-voice-enable">🔊 Voice Channel</label>
+                  <label for="evt-ch-voice-enable">Voice Channel</label>
                 </div>
                 <div id="evt-ch-voice-options" style="display:none; margin-left:1.5rem; flex-direction:column; gap:0.5rem;">
                   <div class="flex gap-4">
@@ -671,7 +670,7 @@ async function openEventEditorModal(guildId, eventId) {
                   <div id="evt-ch-voice-dedicated" style="display:none;">
                     <select class="input" id="evt-ch-voice-channel">
                       <option value="">-- Select Voice Channel --</option>
-                      ${cachedChannelsAndRoles.channels.filter(c => c.type === 2).map(c => `<option value="${escapeHtml(c.id)}">🔊 ${escapeHtml(c.name)}</option>`).join('')}
+                      ${cachedChannelsAndRoles.channels.filter(c => c.type === 2).map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('')}
                     </select>
                   </div>
                 </div>
@@ -683,7 +682,7 @@ async function openEventEditorModal(guildId, eventId) {
           <div class="form-panel span-2" style="margin-top:0.25rem;">
             <div class="form-panel-header">
               <div style="font-weight:700; font-size:0.95rem; display:flex; align-items:center; gap:0.4rem;">
-                <span>🔄 Advanced Event Recurrence</span>
+                <span>Advanced Event Recurrence</span>
                 <span class="text-muted" style="font-size:0.75rem; font-weight:normal;">(Optional - Schedule repeating events)</span>
               </div>
             </div>
@@ -719,7 +718,7 @@ async function openEventEditorModal(guildId, eventId) {
                       return `
                         <label class="day-pill">
                           <input type="checkbox" class="evt-rec-day" value="${day.id}" ${isChecked ? 'checked' : ''}>
-                          <span>📅 ${day.name}</span>
+                          <span>${day.name}</span>
                         </label>
                       `;
                     }).join('')}
@@ -732,11 +731,11 @@ async function openEventEditorModal(guildId, eventId) {
                 <div class="flex gap-4" style="flex-wrap:wrap; margin-top:0.35rem;">
                   <label class="checkbox-row">
                     <input type="radio" name="evt-apply-scope" value="series" checked>
-                    <span>🔁 All sessions in this series <span class="text-muted">(recommended)</span></span>
+                    <span>All sessions in this series <span class="text-muted">(recommended)</span></span>
                   </label>
                   <label class="checkbox-row">
                     <input type="radio" name="evt-apply-scope" value="this">
-                    <span>✏️ Only this session</span>
+                    <span>Only this session</span>
                   </label>
                 </div>
                 <span class="field-hint">Per-session state (status, start time, winners, podium) is never overwritten either way.</span>
@@ -749,10 +748,10 @@ async function openEventEditorModal(guildId, eventId) {
           <div class="form-section">
             <div class="form-section-header">
               <div>
-                <div class="form-section-title">🎭 Role-Based Registration (Classes)</div>
+                <div class="form-section-title">Role-Based Registration (Classes)</div>
                 <div class="form-section-desc">Set role names and click the icon button to pick standard emojis, or upload custom server stickers / emoji!</div>
               </div>
-              <button type="button" class="btn btn-sm btn-secondary" id="btn-add-event-role">➕ Add Role</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-add-event-role">Add Role</button>
             </div>
             <div id="event-roles-container" class="flex flex-col" style="gap:0.5rem;"></div>
           </div>
@@ -760,8 +759,8 @@ async function openEventEditorModal(guildId, eventId) {
           <!-- Custom Registration Fields -->
           <div class="form-section">
             <div class="form-section-header">
-              <div class="form-section-title">📋 Custom Registration Fields</div>
-              <button type="button" class="btn btn-sm btn-secondary" id="btn-add-field">➕ Add Field</button>
+              <div class="form-section-title">Custom Registration Fields</div>
+              <button type="button" class="btn btn-sm btn-secondary" id="btn-add-field">Add Field</button>
             </div>
             <div id="custom-fields-container" class="flex flex-col" style="gap:0.65rem;"></div>
           </div>
@@ -845,7 +844,7 @@ async function openEventEditorModal(guildId, eventId) {
 
       const iconDisplayHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escapeHtml(r.emoji)}" alt="Sticker" style="width:24px; height:24px; border-radius:4px; object-fit:cover;" data-error="guild.events.icon-fallback" />`
-        : `<span style="font-size:1.3rem;">${escapeHtml(r.emoji || '🎭')}</span>`;
+        : `<span style="font-size:1.3rem;">${escapeHtml(r.emoji || '')}</span>`;
 
       row.innerHTML = `
         <button type="button" class="btn btn-secondary btn-open-role-picker role-picker-btn" data-idx="${idx}" title="Click to select Emoji or Custom Sticker Icon">
@@ -858,7 +857,7 @@ async function openEventEditorModal(guildId, eventId) {
           <input type="number" class="input role-slots input-narrow" value="${r.max_slots || 0}" min="0" placeholder="0=∞">
           <span class="text-muted text-xs">0 = unlimited</span>
         </div>
-        <button type="button" class="btn btn-sm btn-danger btn-remove-event-role" data-idx="${idx}">🗑️</button>
+        <button type="button" class="btn btn-sm btn-danger btn-remove-event-role" data-idx="${idx}">Remove</button>
       `;
 
       row.querySelector('.role-name').addEventListener('input', e => { eventRolesState[idx].name = e.target.value; });
@@ -909,7 +908,7 @@ async function openEventEditorModal(guildId, eventId) {
         <label class="checkbox-row" style="font-size:0.85rem; gap:0.25rem;">
           <input type="checkbox" class="field-required" ${f.required ? 'checked' : ''}> Required
         </label>
-        <button type="button" class="btn btn-sm btn-danger btn-remove-field" data-idx="${idx}">🗑️</button>
+        <button type="button" class="btn btn-sm btn-danger btn-remove-field" data-idx="${idx}">Remove</button>
       `;
 
       fieldCard.querySelector('.field-label').addEventListener('input', (e) => { fieldsState[idx].label = e.target.value; });
@@ -942,7 +941,7 @@ async function openEventEditorModal(guildId, eventId) {
     const originalBtnText = submitBtn ? submitBtn.innerHTML : 'Save &amp; Sync Event';
     if (submitBtn) {
       submitBtn.disabled = true;
-      submitBtn.innerHTML = '⏳ Saving &amp; Syncing to Discord...';
+      submitBtn.innerHTML = 'Saving &amp; Syncing to Discord...';
     }
 
     try {
@@ -1019,7 +1018,7 @@ async function openEventEditorModal(guildId, eventId) {
             body: JSON.stringify({ roles: validRoles, apply_to: payload.apply_to })
           });
         }
-        toast(eventId ? (payload.apply_to === 'this' ? '✅ Event updated (this session only) & synced to Discord!' : '✅ Event updated & synced to Discord!') : '✅ Event created & published!');
+        toast(eventId ? (payload.apply_to === 'this' ? 'Event updated (this session only) & synced to Discord' : 'Event updated & synced to Discord') : 'Event created & published');
         closeModal();
         loadEvents(guildId);
       } else {
@@ -1027,14 +1026,14 @@ async function openEventEditorModal(guildId, eventId) {
           submitBtn.disabled = false;
           submitBtn.innerHTML = originalBtnText;
         }
-        toast('❌ Failed to save event: ' + (res?.error || 'Unknown error'), 'error');
+        toast('Failed to save event: ' + (res?.error || 'Unknown error'), 'error');
       }
     } catch (err) {
       if (submitBtn) {
         submitBtn.disabled = false;
         submitBtn.innerHTML = originalBtnText;
       }
-      toast('❌ Error saving event: ' + err.message, 'error');
+      toast('Error saving event: ' + err.message, 'error');
     }
   });
 }
@@ -1084,7 +1083,7 @@ async function openRosterModal(guildId, eventId) {
           <td><span class="badge ${p.status === 'accepted' ? 'success' : (p.status === 'waitlist' ? 'warning' : 'secondary')}">${p.status}</span></td>
           <td>${p.role_selected ? `<span class="badge info">${escapeHtml(p.role_selected)}</span>` : '-'}</td>
           <td><span class="badge ${approvalStatus === 'approved' ? 'success' : (approvalStatus === 'pending' ? 'warning' : 'danger')}">${approvalStatus}</span></td>
-          <td>${isCheckedIn ? '✅ Checked-in' : '❌ Not checked'}</td>
+          <td>${isCheckedIn ? 'Checked-in' : 'Not checked'}</td>
           ${fieldCells}
           <td style="text-align:right;">
             <div style="display:flex; gap:4px; justify-content:flex-end;">
@@ -1098,20 +1097,20 @@ async function openRosterModal(guildId, eventId) {
   }
 
   const tourneyLinkBtnHtml = event.event_type === 'tournament'
-    ? `<a href="/tournament/${eventId}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger">⚔️ View Tournament Page & Brackets ↗</a>`
+    ? `<a href="/tournament/${eventId}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger">View Tournament Page & Brackets ↗</a>`
     : '';
 
   modal.innerHTML = `
     <div class="modal-header" style="flex-wrap:wrap;">
       <div>
-        <h2 class="modal-title">👥 Participant Roster: ${escapeHtml(event.title)}</h2>
+        <h2 class="modal-title">Participant Roster: ${escapeHtml(event.title)}</h2>
         <p class="text-secondary text-sm">Total Registrations: ${participants.length}</p>
       </div>
       <div class="flex gap-2" style="flex-wrap:wrap;">
         ${tourneyLinkBtnHtml}
-        <a href="/roster/${eventId}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">🌐 View Public Roster ↗</a>
-        <a href="/api/guild/${guildId}/events/${eventId}/export?format=csv" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">📥 Export CSV</a>
-        <a href="/api/guild/${guildId}/events/${eventId}/export?format=json" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">📄 Export JSON</a>
+        <a href="/roster/${eventId}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">View Public Roster ↗</a>
+        <a href="/api/guild/${guildId}/events/${eventId}/export?format=csv" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">Export CSV</a>
+        <a href="/api/guild/${guildId}/events/${eventId}/export?format=json" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">Export JSON</a>
         <button class="modal-close" id="roster-close" aria-label="Close">✕</button>
       </div>
     </div>
@@ -1145,19 +1144,19 @@ async function openRosterModal(guildId, eventId) {
     judgesSection.innerHTML = `
       <div class="form-panel-header">
         <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
-          <span class="form-panel-title">⚖️ Tournament Judges Management</span>
+          <span class="form-panel-title">Tournament Judges Management</span>
           <span class="text-muted" style="font-size:0.8rem; font-weight:normal;">(Judges can generate matches and declare match winners)</span>
         </div>
       </div>
       <div class="form-panel-body">
         <div class="judge-add-row">
           <input type="text" class="input" id="judge-user-id-input" placeholder="Enter Discord User ID to assign as Judge">
-          <button type="button" class="btn btn-sm btn-primary" id="btn-add-judge-submit">➕ Add Judge</button>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-add-judge-submit">Add Judge</button>
         </div>
         <div id="judges-chips-container" class="chip-row">
           ${judgesList.length > 0 ? judgesList.map(j => `
             <span class="chip">
-              <span>👤 ID: ${j}</span>
+              <span>ID: ${j}</span>
               <button type="button" class="btn-remove-judge chip-del" data-uid="${j}" aria-label="Remove judge">✕</button>
             </span>
           `).join('') : '<span class="text-muted text-sm">No judges assigned yet.</span>'}
@@ -1168,17 +1167,17 @@ async function openRosterModal(guildId, eventId) {
 
     judgesSection.querySelector('#btn-add-judge-submit').addEventListener('click', async () => {
       const inputVal = judgesSection.querySelector('#judge-user-id-input').value.trim();
-      if (!inputVal) return toast('Please enter a valid User ID', 'error');
+      if (!inputVal) return toast('Enter a valid user ID.', 'error');
       const res = await api(`/api/guild/${guildId}/events/${eventId}/judges`, {
         method: 'POST',
         body: JSON.stringify({ userId: inputVal })
       });
       if (res && res.success) {
-        toast('✅ Judge assigned successfully!');
+        toast('Judge assigned successfully');
         closeModal();
         openRosterModal(guildId, eventId);
       } else {
-        toast('❌ Failed to assign judge', 'error');
+        toast('Failed to assign judge', 'error');
       }
     });
 
@@ -1187,7 +1186,7 @@ async function openRosterModal(guildId, eventId) {
         const uid = btn.dataset.uid;
         const res = await api(`/api/guild/${guildId}/events/${eventId}/judges/${uid}`, { method: 'DELETE' });
         if (res && res.success) {
-          toast('✅ Judge removed!');
+          toast('Judge removed');
           closeModal();
           openRosterModal(guildId, eventId);
         }
@@ -1208,7 +1207,7 @@ async function openRosterModal(guildId, eventId) {
         body: JSON.stringify({ approval_status: 'approved', auto_role_id: event.auto_role_id })
       });
       if (res && res.success) {
-        toast('Participant approved!');
+        toast('Participant approved');
         closeModal();
         openRosterModal(guildId, eventId);
       }
@@ -1267,8 +1266,8 @@ function loadTemplates(guildId, preFetched = null) {
         <td data-label="Count" style="color:var(--text-muted); font-size:0.85rem; white-space:nowrap;">${roleCount} role${roleCount !== 1 ? 's' : ''}</td>
         <td data-label="Actions" style="text-align:right;">
           <div class="flex gap-2 justify-end">
-            <button class="btn btn-sm btn-primary btn-tpl-edit" data-id="${escapeHtml(tpl.id)}">✏️ Edit</button>
-            <button class="btn btn-sm btn-danger btn-tpl-delete" data-id="${escapeHtml(tpl.id)}" data-name="${escapeHtml(tpl.name)}">🗑️</button>
+            <button class="btn btn-sm btn-primary btn-tpl-edit" data-id="${escapeHtml(tpl.id)}">Edit</button>
+            <button class="btn btn-sm btn-danger btn-tpl-delete" data-id="${escapeHtml(tpl.id)}" data-name="${escapeHtml(tpl.name)}">Delete</button>
           </div>
         </td>
       `;
@@ -1311,7 +1310,7 @@ async function openTemplateEditorModal(guildId, tpl) {
   modal.innerHTML = `
     <div class="modal-header">
       <div>
-        <h2 class="modal-title">✏️ Edit Template</h2>
+        <h2 class="modal-title">Edit Template</h2>
         <p class="text-muted" style="font-size:0.82rem;margin:3px 0 0;">Define reusable roles that can be applied to any event.</p>
       </div>
       <button class="modal-close" id="tpl-close" aria-label="Close">✕</button>
@@ -1325,17 +1324,17 @@ async function openTemplateEditorModal(guildId, tpl) {
 
       <div class="form-section-header" style="margin-bottom:0.65rem;">
         <div>
-          <div class="form-section-title">🎭 Roles</div>
+          <div class="form-section-title">Roles</div>
           <div class="form-section-desc">Users will pick one of these when registering for an event that uses this template.</div>
         </div>
-        <button type="button" class="btn btn-sm btn-primary" id="tpl-add-role">➕ Add Role</button>
+        <button type="button" class="btn btn-sm btn-primary" id="tpl-add-role">Add Role</button>
       </div>
 
       <div id="tpl-roles-container" class="flex flex-col" style="gap:0.5rem;min-height:40px;"></div>
 
       <div class="modal-actions">
         <button type="button" class="btn btn-secondary" id="tpl-cancel">Cancel</button>
-        <button type="button" class="btn btn-primary" id="tpl-save">💾 Save Template</button>
+        <button type="button" class="btn btn-primary" id="tpl-save">Save Template</button>
       </div>
     </div>
   `;
@@ -1350,7 +1349,7 @@ async function openTemplateEditorModal(guildId, tpl) {
     const container = modal.querySelector('#tpl-roles-container');
     container.innerHTML = '';
     if (rolesState.length === 0) {
-      container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem;">No roles yet. Click ➕ Add Role to define who can sign up for events using this template.</p>';
+      container.innerHTML = '<p style="color:var(--text-muted);font-size:0.85rem;">No roles yet. Click <strong>Add role</strong> to define who can sign up for events using this template.</p>';
       return;
     }
     rolesState.forEach((r, idx) => {
@@ -1358,7 +1357,7 @@ async function openTemplateEditorModal(guildId, tpl) {
 
       const roleIconBtnHtml = r.emoji && (r.emoji.startsWith('http') || r.emoji.startsWith('/uploads') || r.emoji.startsWith('/api/stickers') || r.emoji.startsWith('data:'))
         ? `<img src="${escapeHtml(r.emoji)}" alt="Icon" style="width:24px; height:24px; border-radius:4px; object-fit:cover;" data-error="guild.events.icon-fallback" />`
-        : `<span style="font-size:1.2rem;">${escapeHtml(r.emoji || '🎭')}</span>`;
+        : `<span style="font-size:1.2rem;">${escapeHtml(r.emoji || '')}</span>`;
 
       row.innerHTML = `
         <button type="button" class="btn btn-secondary btn-tpl-pick-emoji" title="Pick Role Icon / Custom Sticker" style="padding:0.25rem; width:40px; height:38px; display:flex; align-items:center; justify-content:center;">
@@ -1373,7 +1372,7 @@ async function openTemplateEditorModal(guildId, tpl) {
           <input type="checkbox" class="r-required" id="r-req-${idx}" ${r.required ? 'checked' : ''}>
           <label for="r-req-${idx}" class="text-muted text-xs">Req.</label>
         </div>
-        <button type="button" class="btn btn-sm btn-danger r-del">🗑️</button>
+        <button type="button" class="btn btn-sm btn-danger r-del">Remove</button>
       `;
 
       row.querySelector('.btn-tpl-pick-emoji').addEventListener('click', () => {
@@ -1417,7 +1416,7 @@ async function openTemplateEditorModal(guildId, tpl) {
       body: JSON.stringify({ name, roles: validRoles })
     });
     if (res && res.success) {
-      toast(`Template "${name}" saved with ${validRoles.length} role(s)!`);
+      toast(`Template "${name}" saved with ${validRoles.length} role(s)`);
       closeModal();
       loadTemplates(guildId);
     }
@@ -1437,20 +1436,20 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
 
   modal.innerHTML = `
     <div class="modal-header" style="padding:1.25rem 1.5rem;">
-      <h3 class="modal-title">🎭 Select Role Icon / Custom Emoji</h3>
+      <h3 class="modal-title">Select Role Icon / Custom Emoji</h3>
       <button class="modal-close" id="picker-close-x" aria-label="Close">✕</button>
     </div>
 
     <div style="padding:0 1.5rem; flex:1; display:flex; flex-direction:column; min-height:0;">
     <!-- Tab Navigation Buttons -->
     <div class="tab-row">
-      <button class="btn btn-sm btn-primary" id="picker-tab-emojis">😀 Standard Emojis</button>
-      <button class="btn btn-sm btn-secondary" id="picker-tab-stickers">🖼️ Custom Server Icons</button>
+      <button class="btn btn-sm btn-primary" id="picker-tab-emojis">Standard Emojis</button>
+      <button class="btn btn-sm btn-secondary" id="picker-tab-stickers">Custom Server Icons</button>
     </div>
 
     <!-- Tab Content 1: Standard Emojis -->
     <div id="picker-content-emojis" class="flex flex-col" style="flex:1; overflow:hidden;">
-      <input type="text" id="emoji-search-input" class="input" placeholder="🔍 Search emojis (e.g. Tank, Healer, Shield, Sword)..." style="margin-bottom:0.75rem;">
+      <input type="text" id="emoji-search-input" class="input" placeholder="Search emojis (e.g. Tank, Healer, Shield, Sword)..." style="margin-bottom:0.75rem;">
       <div id="emoji-grid-container" class="picker-grid" style="flex:1; overflow-y:auto;"></div>
     </div>
 
@@ -1458,7 +1457,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
     <div id="picker-content-stickers" style="display:none; flex-direction:column; flex:1; overflow:hidden;">
       <div class="flex justify-between items-center" style="margin-bottom:0.6rem; gap:0.5rem;">
         <span class="text-muted text-sm" id="sticker-limit-info">Loading custom icons...</span>
-        <button class="btn btn-sm btn-primary" id="btn-upload-emoji" title="Upload a custom server emoji — every server gets 50 emoji slots">😀 Upload Emoji</button>
+        <button class="btn btn-sm btn-primary" id="btn-upload-emoji" title="Upload a custom server emoji — every server gets 50 emoji slots">Upload Emoji</button>
         <input type="file" id="emoji-file-input" accept="image/*" style="display:none;">
       </div>
       <div id="stickers-grid-container" class="sticker-grid" style="flex:1; overflow-y:auto;"></div>
@@ -1475,7 +1474,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
 
   const EMOJI_CATEGORIES = [
     {
-      name: '⚔️ RPG & Combat',
+      name: 'RPG & Combat',
       emojis: [
         { emoji: '🛡️', tags: 'shield tank defense guard paladin' },
         { emoji: '💚', tags: 'healer health green heart medic support' },
@@ -1505,7 +1504,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
       ]
     },
     {
-      name: '🎮 Gaming & Badges',
+      name: 'Gaming & Badges',
       emojis: [
         { emoji: '🏆', tags: 'trophy mvp winner' },
         { emoji: '📌', tags: 'pin note' },
@@ -1528,7 +1527,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
       ]
     },
     {
-      name: '😃 Symbols & Reactions',
+      name: 'Symbols & Reactions',
       emojis: [
         { emoji: '✅', tags: 'check confirm yes' },
         { emoji: '❌', tags: 'cancel cross no' },
@@ -1653,7 +1652,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
     if (guildItems.length === 0) {
       stickersGrid.innerHTML = `
         <div class="empty-state" style="padding:2rem 1rem;">
-          <div class="empty-icon">🖼️</div>
+          <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
           <div class="empty-title">No custom icons uploaded yet.</div>
           <div class="empty-sub">Upload an emoji (appears in Discord chat + role icons). Server Owners / Admins can add up to 50 emojis per server!</div>
         </div>
@@ -1693,7 +1692,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
         if (delBtn) {
           delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            if (!confirm(`Delete ${isEmoji ? 'emoji' : 'sticker'} "${st.name}"?`)) return;
+            if (!confirm(`Delete ${isEmoji ? 'emoji' : 'sticker'} "${st.name}"? This cannot be undone.`)) return;
 
 
             const res = st.untracked
@@ -1712,10 +1711,10 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
       });
     };
 
-    renderIconCards('😀 Custom Server Emojis', emojis);
+    renderIconCards('Custom server emojis', emojis);
 
 
-    renderIconCards('🖼️ Custom Server Stickers', stickers);
+    renderIconCards('Custom server stickers', stickers);
   }
 
 
@@ -1746,7 +1745,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
     if (emojiUploading) return;
     emojiUploading = true;
     btnEmoji.disabled = true;
-    btnEmoji.textContent = '⏳ Uploading...';
+    btnEmoji.textContent = 'Uploading...';
 
     const formData = new FormData();
     formData.append('file', file);
@@ -1774,7 +1773,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
     } finally {
       emojiUploading = false;
       btnEmoji.disabled = false;
-      btnEmoji.textContent = '😀 Upload Emoji';
+      btnEmoji.textContent = 'Upload Emoji';
       emojiInput.value = '';
     }
   });

@@ -16,7 +16,7 @@ export async function renderOwnerStorage() {
   if (!overview) {
     $('page-content').innerHTML = `
       <div class="card">
-        <p class="text-secondary">⚠️ Failed to load storage overview. Check server logs and credentials.</p>
+        <p class="text-secondary">Failed to load storage overview. Check server logs and credentials.</p>
       </div>
     `;
     return;
@@ -42,7 +42,7 @@ export async function renderOwnerStorage() {
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
       <div>
-        <div class="page-header-title">🗄️ Storage & Media Management</div>
+        <div class="page-header-title">Storage & Media Management</div>
         <p class="page-header-sub">Persistent binary storage powered by GitHub Releases. All media is retained permanently and streamed through Cloudflare Worker.</p>
       </div>
       <div style="display: flex; gap: 0.5rem; align-items: center;">
@@ -264,7 +264,7 @@ function bindEvents() {
           body: JSON.stringify({ assetIds: ids })
         });
         if (res && res.success) {
-          toast(`Deleted ${res.deletedCount} assets and reclaimed ${fmtBytes(res.reclaimedBytes || 0)}!`, 'success');
+          toast(`Deleted ${res.deletedCount} assets and reclaimed ${fmtBytes(res.reclaimedBytes || 0)}`, 'success');
           selectedFileIds.clear();
           renderOwnerStorage();
         } else {
@@ -390,7 +390,7 @@ async function loadFiles() {
     if (copyBtn) {
       copyBtn.addEventListener('click', () => {
         navigator.clipboard.writeText(f.serving_url || f.url || window.location.origin + '/v1/media/' + f.id);
-        toast('Gateway media URL copied to clipboard!', 'info');
+        toast('Gateway media URL copied to clipboard', 'info');
       });
     }
   });

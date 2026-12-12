@@ -361,7 +361,7 @@ describe('demoted admin is refused on tournament management routes', () => {
       headers: bearer(demotedAdminOfGuildA())
     });
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toMatch(/Unauthorized/i);
+    expect((await res.json()).error).toMatch(/do not have permission/i);
   });
 
   it('refuses end with a stale managedGuilds claim', async () => {

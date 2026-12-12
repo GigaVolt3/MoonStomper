@@ -33,7 +33,7 @@ window.wikiGalleryUploadToSrc = function(file, idx) {
       src.value = res.url;
       src.dispatchEvent(new Event('input', { bubbles: true }));
       src.dispatchEvent(new Event('change', { bubbles: true }));
-      toast('Image uploaded!', 'success');
+      toast('Image uploaded', 'success');
     } else {
       toast(res && res.error || 'Upload failed', 'error');
     }

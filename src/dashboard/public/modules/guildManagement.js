@@ -9,7 +9,7 @@ async function renderGuildSelect() {
   if (!guilds) return;
 
   if (guilds.length === 0) {
-    $('page-content').innerHTML = `<div class="card"><div class="empty-state"><div class="empty-icon">🏰</div><div class="empty-title">No Servers Found</div><div class="empty-sub">You are not an admin of any approved MoonStomper server.</div></div></div>`;
+    $('page-content').innerHTML = `<div class="card"><div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div><div class="empty-title">No Servers Found</div><div class="empty-sub">You are not an admin of any approved MoonStomper server.</div></div></div>`;
     return;
   }
 
@@ -20,7 +20,7 @@ async function renderGuildSelect() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2" style="display: flex; justify-content: space-between; align-items: flex-start;">
-      <div><div class="page-header-title">🏰 My Servers</div><p class="page-header-sub">Select a server to manage</p></div>
+      <div><div class="page-header-title">My Servers</div><p class="page-header-sub">Select a server to manage</p></div>
       <button id="btn-discover-servers" class="btn btn-secondary">
         <i data-lucide="compass"></i> Discover Public Servers
       </button>
@@ -43,7 +43,7 @@ async function renderGuildSelect() {
     const modList = Object.entries(modules).filter(([k,v]) => v && managedModules.includes(k)).map(([k]) => badge(escHtml(k), 'blue')).join(' ');
     card.innerHTML = `
       <div class="guild-card-header">
-        ${g.icon ? `<img src="${escHtml(g.icon)}" class="guild-icon" alt="${escHtml(g.name)}" />` : `<div class="guild-icon">🏰</div>`}
+        ${g.icon ? `<img src="${escHtml(g.icon)}" class="guild-icon" alt="${escHtml(g.name)}" />` : `<div class="guild-icon">${escHtml(((g.name || '?').trim().charAt(0) || '?').toUpperCase())}</div>`}
         <div>
           <div class="guild-name">${escHtml(g.name)}</div>
           <div class="guild-meta">${fmt(g.memberCount)} members</div>
@@ -87,7 +87,7 @@ async function openServerDiscoveryModal() {
         return `
           <div class="card" style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem;">
             <div style="display: flex; align-items: center; gap: 0.75rem;">
-              ${s.icon ? `<img src="${escHtml(s.icon)}" style="width: 40px; height: 40px; border-radius: 8px; object-fit: cover;" />` : `<div style="width: 40px; height: 40px; border-radius: 8px; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center;">🏰</div>`}
+              ${s.icon ? `<img src="${escHtml(s.icon)}" style="width: 40px; height: 40px; border-radius: 8px; object-fit: cover;" />` : `<div style="width: 40px; height: 40px; border-radius: 8px; background: var(--bg-overlay); display: flex; align-items: center; justify-content: center;">${escHtml(((s.name || '?').trim().charAt(0) || '?').toUpperCase())}</div>`}
               <div>
                 <div style="font-weight: 600;">${escHtml(s.name)}</div>
                 <div class="text-secondary" style="font-size: 0.8rem;">${fmt(s.memberCount)} members &middot; ${policy === 'allow_automatically' ? 'Open Access' : policy === 'disable_joining' ? 'Closed' : 'Request to Join'}</div>
@@ -132,13 +132,13 @@ async function openServerDiscoveryModal() {
         });
         if (joinRes && joinRes.success) {
           if (joinRes.status === 'approved' && joinRes.added) {
-            toast('Added to the server! You are now a member.', 'success');
+            toast('Added to the server. You are now a member.', 'success');
           } else if (joinRes.status === 'approved' && joinRes.inviteUrl) {
-            toast(`Approved! Discord invite: ${joinRes.inviteUrl}`, 'success');
+            toast(`Approved. Discord invite: ${joinRes.inviteUrl}`, 'success');
           } else if (joinRes.status === 'approved') {
-            toast('Approved! Check your notifications for next steps.', 'success');
+            toast('Approved. Check your notifications for the next steps.', 'success');
           } else {
-            toast('Membership request submitted successfully!', 'success');
+            toast('Membership request submitted successfully', 'success');
           }
           closeModal();
           renderGuildSelect();
@@ -213,7 +213,7 @@ async function renderGuildOverview() {
         <div class="stat-value text-green">${s.commandSuccessRate}%</div>
       </div>
       <div class="stat-card cyan">
-        <div class="stat-label">On Vacation</div>
+        <div class="stat-label">On leave</div>
         <div class="stat-value">${s.vacationingMembers}</div>
       </div>
       <div class="stat-card purple">
@@ -223,14 +223,13 @@ async function renderGuildOverview() {
     </div>
 
     <div class="access-banner info mb-3">
-      <span>🛡️</span>
       <span>You are viewing <strong>${escHtml(g.name)}</strong>. You can manage membership policies, notifications, modules, and member activity.</span>
     </div>
 
     <div class="flex gap-2 flex-wrap mb-4">
-      <button class="btn btn-primary" data-click="guild.navigate" data-route="guild-members">👥 View Members</button>
-      <button class="btn btn-secondary" data-click="guild.navigate" data-route="guild-modules">🔧 Manage Modules</button>
-      <button class="btn btn-secondary" data-click="guild.navigate" data-route="guild-analytics">📉 Analytics</button>
+      <button class="btn btn-primary" data-click="guild.navigate" data-route="guild-members">View Members</button>
+      <button class="btn btn-secondary" data-click="guild.navigate" data-route="guild-modules">Manage Modules</button>
+      <button class="btn btn-secondary" data-click="guild.navigate" data-route="guild-analytics">Analytics</button>
       ${State.user.role !== 'owner' ? '' : `<button class="btn btn-secondary" data-click="guild.navigate" data-route="guild-select">← Back to Servers</button>`}
     </div>
 
@@ -345,7 +344,7 @@ async function renderGuildOverview() {
       body: JSON.stringify({ policy: selected, requiresReason: selected === 'request_to_join' })
     });
     if (res && res.success) {
-      toast('Joining policy updated successfully!', 'success');
+      toast('Joining policy updated successfully', 'success');
     } else {
       toast(res?.error || 'Failed to update joining policy', 'error');
     }
@@ -361,7 +360,7 @@ async function renderGuildOverview() {
           body: '{}'
         });
         if (res && res.success) {
-          toast(`Request approved! Invite: ${res.inviteUrl || 'Generated'}`, 'success');
+          toast(`Request approved. Invite: ${res.inviteUrl || 'Generated'}`, 'success');
           renderGuildOverview();
         } else {
           toast(res?.error || 'Failed to approve request', 'error');
@@ -407,7 +406,7 @@ async function renderGuildOverview() {
       body: JSON.stringify(payload)
     });
     if (res && res.success) {
-      toast('Server notification policy saved!', 'success');
+      toast('Server notification policy saved', 'success');
     } else {
       toast(res?.error || 'Failed to save policy', 'error');
     }
@@ -424,8 +423,8 @@ async function renderGuildMembers() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">👥 Away Members</div>
-        <p class="page-header-sub">${members.length} member${members.length !== 1 ? 's' : ''} currently on vacation or leave</p>
+        <div class="page-header-title">Away Members</div>
+        <p class="page-header-sub">${members.length} member${members.length !== 1 ? 's' : ''} currently on leave</p>
       </div>
       <div class="page-header-actions">
         <button class="btn btn-secondary btn-sm" data-click="guild.navigate" data-route="guild-overview">← Back</button>
@@ -433,7 +432,7 @@ async function renderGuildMembers() {
     </div>
 
     ${members.length === 0 ? `
-    <div class="card"><div class="empty-state"><i data-lucide="check-circle" class="empty-icon" style="color:var(--green)"></i><div class="empty-title">All Members Active</div><div class="empty-sub">No members are currently on vacation or leave.</div></div></div>
+    <div class="card"><div class="empty-state"><i data-lucide="check-circle" class="empty-icon" style="color:var(--green)"></i><div class="empty-title">All Members Active</div><div class="empty-sub">No members are currently on leave.</div></div></div>
     ` : `
     <div id="members-grid" class="grid-auto">
       ${members.map(m => {
@@ -443,11 +442,11 @@ async function renderGuildMembers() {
         return `
         <div class="member-card col">
           <div class="member-row">
-            ${m.avatar ? `<img src="${escHtml(m.avatar)}" class="member-avatar" alt="${escHtml(m.username)}" />` : `<div class="member-avatar">👤</div>`}
+            ${m.avatar ? `<img src="${escHtml(m.avatar)}" class="member-avatar" alt="${escHtml(m.username)}" />` : `<div class="member-avatar">${escHtml(((m.username || '?').trim().charAt(0) || '?').toUpperCase())}</div>`}
             <div class="member-meta">
               <div class="member-name truncate">${escHtml(m.username)}</div>
               <div class="member-sub">
-                ${isVac ? badge('🏖️ Vacation', 'cyan') : badge('📋 Leave', 'purple')}
+                ${isVac ? badge('Leave', 'cyan') : badge('Leave', 'purple')}
               </div>
               <div class="member-date">
                 ${isVac ? `Until: ${vac.end_date ? new Date(vac.end_date).toLocaleString(undefined, {year: 'numeric', month: 'short', day: 'numeric', hour:'2-digit', minute:'2-digit'}) : '—'}` : `Return: ${leave.return_date ? new Date(leave.return_date).toLocaleString(undefined, {year: 'numeric', month: 'short', day: 'numeric', hour:'2-digit', minute:'2-digit'}) : '—'}`}
@@ -456,7 +455,7 @@ async function renderGuildMembers() {
             </div>
           </div>
           <button class="btn btn-secondary btn-sm w-full" data-clear-vacation="${escHtml(m.userId)}">
-            ❌ Clear Away Status
+            Clear leave status
           </button>
         </div>`;
       }).join('')}
@@ -492,7 +491,7 @@ async function renderGuildModules() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
-      <div><div class="page-header-title">🔧 Modules & Settings</div><p class="page-header-sub">Enable or disable features for this server</p></div>
+      <div><div class="page-header-title">Modules & Settings</div><p class="page-header-sub">Enable or disable features for this server</p></div>
       <div class="page-header-actions">
         <button class="btn btn-secondary btn-sm" data-click="guild.navigate" data-route="guild-overview">← Back</button>
       </div>
@@ -502,8 +501,8 @@ async function renderGuildModules() {
       <div class="card" style="grid-column: 1 / -1; margin-bottom: 1rem;">
         <div class="card-title mb-1">Feature Modules</div>
         ${[
-          { key: 'nameplate', label: '🪪 Nameplates', desc: 'Allow members to register and display nameplates' },
-          { key: 'ai', label: '🤖 AI Chat', desc: 'Enable AI conversation features in this server' },
+          { key: 'nameplate', label: 'Profiles', desc: 'Allow members to register and display profiles' },
+          { key: 'ai', label: 'AI Chat', desc: 'Enable AI conversation features in this server' },
         ].map(mod => {
           const isLocked = State.user.role !== 'owner' && mod.key !== 'nameplate';
           const isRequested = State.user.role === 'owner' && cfg.module_requests && cfg.module_requests.includes(mod.key);
@@ -557,7 +556,7 @@ async function renderGuildModules() {
             : 'No key stored. The bot uses its own key.'}</div>
           ${cfg.groq_api_key_set ? '<button class="btn btn-secondary btn-sm" id="cfg-groq-api-key-clear" type="button">Remove stored key</button>' : ''}
         </div>
-        <button class="btn btn-primary w-full" id="save-config-btn" data-click="guild.config.save">💾 Save Config</button>
+        <button class="btn btn-primary w-full" id="save-config-btn" data-click="guild.config.save">Save Config</button>
       </div>
     </div>
   `;
@@ -592,7 +591,7 @@ window.resolveModuleRequest = async function(key, approve) {
   });
 
   if (result && result.success) {
-    toast(`Module request ${approve ? 'approved' : 'rejected'} successfully!`, 'success');
+    toast(`Module request ${approve ? 'approved' : 'rejected'} successfully`, 'success');
     navigate('guild-modules');
   }
 };
@@ -645,7 +644,7 @@ window.requestModule = async function(moduleKey, moduleLabel) {
     body: JSON.stringify({ moduleKey, moduleLabel })
   });
   if (result?.success) {
-    toast(`Request for ${moduleLabel} sent to Bot Owner!`, 'success');
+    toast(`Request for ${moduleLabel} sent to Bot Owner`, 'success');
   }
 };
 
@@ -661,7 +660,7 @@ window.saveConfig = async function() {
     body: JSON.stringify({ config })
   });
   if (result?.success) {
-    toast('Config saved!', 'success');
+    toast('Config saved', 'success');
     feedbackBtn(document.getElementById('save-config-btn'), 'Saved!');
   }
 };
@@ -676,7 +675,7 @@ async function renderGuildAnalytics() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
-      <div><div class="page-header-title">📉 Server Analytics</div><p class="page-header-sub">Command usage statistics for this server</p></div>
+      <div><div class="page-header-title">Server Analytics</div><p class="page-header-sub">Command usage statistics for this server</p></div>
       <div class="page-header-actions">
         <button class="btn btn-secondary btn-sm" data-click="guild.navigate" data-route="guild-overview">← Back</button>
       </div>
@@ -691,7 +690,7 @@ async function renderGuildAnalytics() {
 
     <div class="grid-2 mb-2">
       <div class="card">
-        <div class="card-title mb-2">📅 7-Day Activity</div>
+        <div class="card-title mb-2">7-Day Activity</div>
         <div class="bar-chart">
           ${(data.dailyActivity || []).map(d => `
             <div class="bar" style="height:${Math.max(4, (d.total/maxTotal)*76)}px">
@@ -704,7 +703,7 @@ async function renderGuildAnalytics() {
         </div>
       </div>
       <div class="card">
-        <div class="card-title mb-2">🏆 Top Users</div>
+        <div class="card-title mb-2">Top Users</div>
         ${(data.topUsers || []).slice(0, 5).map((u, i) => `
           <div class="flex justify-between items-center mb-1">
             <div class="flex items-center gap-1">
@@ -718,7 +717,7 @@ async function renderGuildAnalytics() {
     </div>
 
     <div class="card">
-      <div class="card-title mb-2">⚡ Most Used Commands</div>
+      <div class="card-title mb-2">Most Used Commands</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Command</th><th>Uses</th><th>Avg Time</th><th>Success Rate</th></tr></thead>
@@ -757,7 +756,7 @@ async function renderGuildLogs() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">📋 Command Logs</div>
+        <div class="page-header-title">Command Logs</div>
         <p class="page-header-sub">${logs.length} recent command${logs.length !== 1 ? 's' : ''}</p>
       </div>
       <div class="page-header-actions">
@@ -776,7 +775,7 @@ async function renderGuildLogs() {
             <td><code>/${escHtml(l.command_name)}</code></td>
             <td>${escHtml(UserNamesCache[l.user_id] || l.username || l.user_id || '?')}</td>
             <td style="font-size:.8rem">${ago(l.timestamp)}</td>
-            <td>${l.success ? badge('✅ OK', 'green') : badge('❌ Failed', 'red')}</td>
+            <td>${l.success ? badge('OK', 'green') : badge('Failed', 'red')}</td>
             <td style="font-size:.8rem">${l.execution_time || 0}ms</td>
           </tr>`).join('')}
         </tbody>

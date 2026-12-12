@@ -49,7 +49,7 @@ export async function renderUserNotifications() {
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
       <div>
-        <div class="page-header-title">🔔 Notifications & Application Settings</div>
+        <div class="page-header-title">Notifications & Application Settings</div>
         <p class="page-header-sub">Manage notification preferences, test push alerts, inspect updates, and configure local cache retention.</p>
       </div>
       <div>
@@ -310,7 +310,7 @@ function bindSettingsEvents(s) {
           })
         });
         if (res && res.success) {
-          toast('Test notification dispatched successfully!', 'success');
+          toast('Test notification dispatched successfully', 'success');
 
           if ('Notification' in window && Notification.permission === 'granted') {
             new Notification('MoonStomper Alert', {
@@ -339,7 +339,7 @@ function bindSettingsEvents(s) {
       }
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
-        toast('Browser notifications enabled!', 'success');
+        toast('Browser notifications enabled', 'success');
         renderUserNotifications();
       } else {
         toast('Notification permission was denied in your browser.', 'error');
@@ -378,7 +378,7 @@ function bindSettingsEvents(s) {
           body: JSON.stringify(payload)
         });
         if (res && res.success) {
-          toast('Notification preferences saved!', 'success');
+          toast('Notification preferences saved', 'success');
         } else {
           toast(res?.error || 'Failed to save preferences', 'error');
         }
@@ -397,9 +397,9 @@ function bindSettingsEvents(s) {
       try {
         const res = await api('/api/version/check?force=true');
         if (res && res.updateAvailable) {
-          toast(`New version v${res.latestVersion} available!`, 'success');
+          toast(`New version v${res.latestVersion} available`, 'success');
         } else {
-          toast('Application is up to date!', 'info');
+          toast('Application is up to date', 'info');
         }
         renderUserNotifications();
       } catch {
@@ -419,7 +419,7 @@ function bindSettingsEvents(s) {
           if (k.includes('media') || k.includes('image')) await caches.delete(k);
         }
       }
-      toast('Media image cache cleared!', 'success');
+      toast('Media image cache cleared', 'success');
     });
   }
 
@@ -433,7 +433,7 @@ function bindSettingsEvents(s) {
           if (k && k.startsWith('msg_cache_')) toDelete.push(k);
         }
         toDelete.forEach(k => localStorage.removeItem(k));
-        toast('Message cache cleared!', 'success');
+        toast('Message cache cleared', 'success');
       } catch {
         toast('Failed to clear message cache', 'error');
       }
@@ -456,7 +456,7 @@ function bindSettingsEvents(s) {
           if (k && !preserveKeys.includes(k)) toDelete.push(k);
         }
         toDelete.forEach(k => localStorage.removeItem(k));
-        toast('All local application cache cleared!', 'success');
+        toast('All local application cache cleared', 'success');
       } catch {
         toast('Failed to clear cache', 'error');
       }

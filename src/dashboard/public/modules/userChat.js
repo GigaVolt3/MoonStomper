@@ -68,7 +68,7 @@ async function renderUserChat() {
         <div style="display: flex; gap: 0.5rem; align-items: center;">
           <div class="model-select-wrapper">
             <select id="chat-model-select" class="wuxia-input-select" ${isContributor ? '' : 'disabled'}>
-              ${isContributor ? '<option value="">Auto Selection</option>' : '<option value="">🔒 Auto (Contribute to Unlock)</option>'}
+              ${isContributor ? '<option value="">Auto Selection</option>' : '<option value="">Auto (Contribute to Unlock)</option>'}
               ${models.map(m => `<option value="${escHtml(m)}" ${State.selectedModel === m ? 'selected' : ''}>${escHtml(getCleanModelName(m))}</option>`).join('')}
             </select>
           </div>
@@ -101,7 +101,7 @@ async function renderUserChat() {
     const res = await api('/api/user/chat/clear', { method: 'POST' });
     if (res && res.success) {
       $('chat-messages').innerHTML = '';
-      toast('Chat history cleared!', 'success');
+      toast('Chat history cleared', 'success');
     }
   });
 
@@ -268,7 +268,7 @@ async function renderUserChat() {
 
 
                 finalizeStreamBubble(assistantBubbleId, assistantBodyEl,
-                  renderAssistantContent(fullReply) + `<div class="model-badge">⚠️ ${escHtml(data.error || 'Response was cut short.')}</div>`);
+                  renderAssistantContent(fullReply) + `<div class="model-badge">${escHtml(data.error || 'Response was cut short. Please try again.')}</div>`);
               }
             }
           } catch {}
@@ -295,7 +295,7 @@ async function renderUserChat() {
       if (stoppedByUser || err?.name === 'AbortError') {
         if (assistantBubbleId && assistantBodyEl && fullReply) {
           finalizeStreamBubble(assistantBubbleId, assistantBodyEl,
-            renderAssistantContent(fullReply) + `<div class="model-badge">⏹️ Stopped — your message was saved, send again to continue.</div>`);
+            renderAssistantContent(fullReply) + `<div class="model-badge">Stopped — your message was saved, send again to continue.</div>`);
         } else {
           if (assistantBubbleId) { const row = $(assistantBubbleId); if (row) row.remove(); }
           appendBubble('system-error', '⏹️ Generation stopped. Your message was saved — send again whenever ready.', Date.now());
@@ -342,7 +342,7 @@ function formatChatContent(content) {
   return escaped;
 }
 
-var RCMD_MARKER = '📍 **Recommended Wiki Guide Sections:**';
+var RCMD_MARKER = '**Recommended wiki guide sections:**';
 
 
 

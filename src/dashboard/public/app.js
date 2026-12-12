@@ -56,7 +56,7 @@ async function init() {
   }
   $('nav-username').textContent = State.user.username;
   const badgeEl = $('nav-role-badge');
-  const roleName = State.user.isTestUser ? '🧪 Demo' : ({ owner: '⭐ Owner', server_admin: '🛡️ Server Admin', user: '👤 Member' }[State.user.role] || State.user.role);
+  const roleName = State.user.isTestUser ? 'Demo' : ({ owner: 'Owner', server_admin: 'Server Admin', user: 'Member' }[State.user.role] || State.user.role);
   badgeEl.textContent = roleName;
   badgeEl.className = State.user.isTestUser ? 'user-badge test' : `user-badge ${State.user.role}`;
 
@@ -590,7 +590,7 @@ export async function navigate(pageId, pushState = true) {
     rendered = await renderRoute(fn, pageId, navId, navSignal);
   }
   else {
-    rendered = await renderRoute(() => setLoading('<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Page not found</div></div>'), pageId, navId, navSignal);
+    rendered = await renderRoute(() => setLoading('<div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div class="empty-title">Page not found</div></div>'), pageId, navId, navSignal);
   }
 
 

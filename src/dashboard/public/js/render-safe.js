@@ -59,9 +59,10 @@ function badge(text, type = 'gray') {
 
 export function guildHeaderHtml({ icon, name, memberCountLabel, approvalStatus, modules = [] }) {
   const safeName = escapeHtml(name);
+  const initial = escapeHtml((name || '?').trim().charAt(0).toUpperCase() || '?');
   const avatar = icon
-    ? `<img src="${escapeHtml(icon)}" class="profile-avatar" alt="${safeName}" style="border-radius:12px" data-error="guild.avatar.fallback" /><div class="profile-avatar" style="border-radius:12px;display:none;align-items:center;justify-content:center;font-size:2rem;background:var(--bg-overlay)">🏰</div>`
-    : `<div class="profile-avatar" style="border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:2rem;background:var(--bg-overlay)">🏰</div>`;
+    ? `<img src="${escapeHtml(icon)}" class="profile-avatar" alt="${safeName}" style="border-radius:12px" data-error="guild.avatar.fallback" /><div class="profile-avatar" style="border-radius:12px;display:none;align-items:center;justify-content:center;font-size:2rem;background:var(--bg-overlay)">${initial}</div>`
+    : `<div class="profile-avatar" style="border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:2rem;background:var(--bg-overlay)">${initial}</div>`;
   const moduleBadges = modules.map((key) => badge(key, 'blue')).join('');
   return `
     <div class="profile-header mb-2">
@@ -97,15 +98,15 @@ export function eventRowHtml(ev, opts) {
   const id = escapeHtml(ev.id);
 
   const togglePauseBtnHtml = isPaused
-    ? `<button class="btn btn-sm btn-success btn-pause-event" data-id="${id}" title="Resume event signups">▶️ Resume</button>`
-    : `<button class="btn btn-sm btn-warning btn-pause-event" data-id="${id}" title="Pause event signups">⏸️ Pause</button>`;
+    ? `<button class="btn btn-sm btn-success btn-pause-event" data-id="${id}" title="Resume event signups">Resume</button>`
+    : `<button class="btn btn-sm btn-warning btn-pause-event" data-id="${id}" title="Pause event signups">Pause</button>`;
 
   const typeBadgeHtml = ev.event_type === 'tournament'
-    ? ' <span class="badge badge-danger">⚔️ Tournament</span>'
-    : (ev.event_type === 'giveaway' ? ' <span class="badge badge-warning">🎉 Giveaway</span>' : '');
+    ? ' <span class="badge badge-danger">Tournament</span>'
+    : (ev.event_type === 'giveaway' ? ' <span class="badge badge-warning">Giveaway</span>' : '');
 
   const tourneyMatchBtnHtml = ev.event_type === 'tournament'
-    ? `<a href="/tournament/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger" title="View Live Match Progress & Brackets">⚔️ Matches & Brackets ↗</a>`
+    ? `<a href="/tournament/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger" title="View Live Match Progress & Brackets">Matches & Brackets ↗</a>`
     : '';
 
   return `
@@ -117,11 +118,11 @@ export function eventRowHtml(ev, opts) {
       <td data-label="Actions" style="text-align:right;">
         <div class="flex gap-2 justify-end items-center">
           ${tourneyMatchBtnHtml}
-          <button class="btn btn-sm btn-secondary btn-edit-event" data-id="${id}" title="Edit">⚙️ Edit</button>
-          <a href="/roster/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" title="Roster">👥 Roster ↗</a>
-          <button class="btn btn-sm btn-secondary btn-roster-event" data-id="${id}" title="Manage Approvals & Attendance Check-ins">🛠️ Admin Roster</button>
+          <button class="btn btn-sm btn-secondary btn-edit-event" data-id="${id}" title="Edit">Edit</button>
+          <a href="/roster/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" title="Roster">Roster ↗</a>
+          <button class="btn btn-sm btn-secondary btn-roster-event" data-id="${id}" title="Manage Approvals & Attendance Check-ins">Admin Roster</button>
           ${togglePauseBtnHtml}
-          <button class="btn btn-sm btn-danger btn-delete-event" data-id="${id}" title="Delete">🗑️</button>
+          <button class="btn btn-sm btn-danger btn-delete-event" data-id="${id}" title="Delete">Delete</button>
         </div>
       </td>
   `;

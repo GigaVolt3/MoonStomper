@@ -74,13 +74,13 @@ delegate('error', {
 async function renderOwnerOverview() {
   setLoading();
   const [status, analytics] = await Promise.all([api('/api/bot/status'), api('/api/bot/analytics')]);
-  if (!status) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">⚠️ Failed to load bot status. Check server logs.</p></div>`; return; }
-  if (!analytics) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">⚠️ Failed to load analytics data. Check server logs.</p></div>`; return; }
+  if (!status) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load bot status. Check server logs.</p></div>`; return; }
+  if (!analytics) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load analytics data. Check server logs.</p></div>`; return; }
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">🌐 Global Overview</div>
+        <div class="page-header-title">Global Overview</div>
         <p class="page-header-sub">Live health and activity across the entire MoonStomper fleet. You have full system access — all actions take effect immediately.</p>
       </div>
     </div>
@@ -163,14 +163,14 @@ async function renderOwnerOverview() {
 async function renderOwnerAnalytics() {
   setLoading();
   const data = await api('/api/bot/analytics');
-  if (!data) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">⚠️ Failed to load analytics. Check server logs for errors in <code>/api/bot/analytics</code>.</p></div>`; return; }
+  if (!data) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load analytics. Check server logs for errors in <code>/api/bot/analytics</code>.</p></div>`; return; }
 
   const maxTotal = Math.max(...(data.failuresHistory || []).map(d => d.total), 1);
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">📊 Global Analytics</div>
+        <div class="page-header-title">Global Analytics</div>
         <p class="page-header-sub">Command usage, success rates, and top contributors across all servers.</p>
       </div>
     </div>
@@ -215,7 +215,7 @@ async function renderOwnerAnalytics() {
         <div class="card-title mb-2"><i data-lucide="award"></i> Top Users (Global)</div>
         ${(data.topUsers || []).length === 0 ? `
           <div class="empty-state" style="padding:1rem 0;">
-            <div class="empty-icon">👤</div>
+            <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
             <div class="empty-title">No user activity yet</div>
             <div class="empty-sub">Command usage will appear here once members start using the bot.</div>
           </div>
@@ -269,7 +269,7 @@ async function renderOwnerServers() {
       </div>
       <div class="card">
         <div class="empty-state">
-          <div class="empty-icon">🏰</div>
+          <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div>
           <div class="empty-title">No Servers Yet</div>
           <div class="empty-sub">The bot is not registered in any approved servers. Invite it to a server to get started.</div>
         </div>
@@ -328,7 +328,7 @@ function renderOwnerConsole() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">🖥️ Live Console</div>
+        <div class="page-header-title">Live Console</div>
         <p class="page-header-sub">Real-time process logs, telemetry gauges, and an interactive terminal.</p>
       </div>
     </div>
@@ -479,7 +479,7 @@ async function renderOwnerDatabase() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">🗄️ DB Explorer</div>
+        <div class="page-header-title">DB Explorer</div>
         <p class="page-header-sub">Browse live SQLite tables, search rows, and export data (JSON / CSV).</p>
       </div>
     </div>
@@ -611,12 +611,12 @@ async function renderOwnerSystem() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">🖧 System Stats</div>
+        <div class="page-header-title">System Stats</div>
         <p class="page-header-sub">Runtime environment, running code version, AI model performance, and API key pool health.</p>
       </div>
     </div>
     <div class="card mb-2">
-      <div class="card-title mb-2">📌 Running Version</div>
+      <div class="card-title mb-2">Running Version</div>
       ${ver.source === 'git' ? `
         <div class="row-divider" style="font-size:.85rem">
           <span class="text-secondary font-mono">commit</span>
@@ -675,7 +675,7 @@ async function renderOwnerSystem() {
 
     <div class="grid-2 mb-2">
       <div class="card">
-        <div class="card-title mb-2">⚙️ System Stats</div>
+        <div class="card-title mb-2">System Stats</div>
         ${Object.entries(stats).map(([k, v]) => `
           <div class="row-divider" style="font-size:.85rem">
             <span class="text-secondary font-mono">${k}</span>
@@ -684,7 +684,7 @@ async function renderOwnerSystem() {
         `).join('') || '<div class="text-muted">No system stats</div>'}
       </div>
       <div class="card">
-        <div class="card-title mb-2">🤖 AI Model Performance</div>
+        <div class="card-title mb-2">AI Model Performance</div>
         ${models.slice(0, 8).map(m => `
           <div class="flex justify-between items-center mb-1">
             <span class="truncate text-secondary font-mono" style="font-size:.75rem;max-width:160px">${escHtml(m.model_name)}</span>
@@ -700,7 +700,7 @@ async function renderOwnerSystem() {
     </div>
 
     <div class="card">
-      <div class="card-title mb-2">🔑 Contributed API Keys (${keys.total})</div>
+      <div class="card-title mb-2">Contributed API Keys (${keys.total})</div>
       <p class="text-secondary text-sm">Manage the key pool — review contributors, revoke or restore keys — on the <button class="btn btn-secondary btn-sm" data-click="owner.navigate" data-page="owner-keys">Contributed Keys</button> page.</p>
     </div>
   `;
@@ -718,7 +718,7 @@ async function renderOwnerControls() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">🎛️ Bot Controls</div>
+        <div class="page-header-title">Bot Controls</div>
         <p class="page-header-sub">Control bot presence, system maintenance, and cluster hosting. All actions take effect immediately and cannot be undone.</p>
       </div>
     </div>
@@ -784,7 +784,7 @@ async function renderOwnerControls() {
                 <tr style="border-bottom: 1px solid var(--border-color, var(--color-owner-surface));">
                   <td style="padding: 10px 8px;">
                     <div style="font-weight:600; display:flex; align-items:center; gap:6px;">
-                      ${n.priority === 1 ? '👑' : n.priority <= 6 ? '⚡' : '🛡️'} ${escHtml(n.name)}
+                      ${n.priority === 1 ? 'Primary' : n.priority <= 6 ? 'Backup' : 'Local'} — ${escHtml(n.name)}
                       ${isPrimaryTarget ? '<span class="badge badge-sm badge-green">PRIMARY WEB</span>' : ''}
                     </div>
                     <div class="text-secondary text-xs mt-1">
@@ -871,7 +871,7 @@ async function renderOwnerControls() {
       <div class="card">
         <div class="card-title mb-2"><i data-lucide="settings"></i> System Actions</div>
         <div class="action-stack">
-          <button class="btn btn-outline-purple" data-click="owner.bump-cache"><i data-lucide="zap" class="icon-sm"></i> 🚀 Bump Web Version (Clear All Page Caches)</button>
+          <button class="btn btn-outline-purple" data-click="owner.bump-cache"><i data-lucide="zap" class="icon-sm"></i>Bump Web Version (Clear All Page Caches)</button>
           <button class="btn btn-outline-accent" data-click="owner.confirm-update"><i data-lucide="download" class="icon-sm"></i> Force Sync & Update</button>
           <button class="btn btn-outline-danger" data-click="owner.audit-deps" title="Read-only report — nothing is changed. Upgrades are a deliberate deploy-time decision."><i data-lucide="shield-alert" class="icon-sm"></i> Audit Dependencies (report only)</button>
           <button class="btn btn-secondary" data-click="owner.reload-commands"><i data-lucide="refresh-cw" class="icon-sm"></i> Reload Commands</button>
@@ -1011,10 +1011,10 @@ window.bumpWebCacheVersion = async function() {
   if (!(await showConfirmDialog('Are you sure you want to bump the Website Cache Version? All connected user browser tabs across the ENTIRE website will automatically hard-reload fresh code & clear stale browser caches.'))) return;
   const result = await api('/api/system/bump-cache-version', { method: 'POST' });
   if (result?.success) {
-    toast(result.message || '🚀 Web cache version bumped! Re-loading website...', 'success');
+    toast(result.message || 'Web cache version bumped! Re-loading website...', 'success');
     setTimeout(() => location.reload(true), 1200);
   } else {
-    toast('❌ ' + (result?.error || 'Failed to bump web cache version'), 'error');
+    toast('' + (result?.error || 'Failed to bump web cache version'), 'error');
   }
 };
 
@@ -1030,14 +1030,14 @@ async function renderOwnerKeys() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">🗝️ Contributed API Keys</div>
+        <div class="page-header-title">Contributed API Keys</div>
         <p class="page-header-sub">${keys.length} key${keys.length !== 1 ? 's' : ''} contributed</p>
       </div>
     </div>
     ${keys.length === 0 ? `
       <div class="card">
         <div class="empty-state">
-          <div class="empty-icon">🗝️</div>
+          <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></div>
           <div class="empty-title">No Keys Yet</div>
           <div class="empty-sub">No users have contributed API keys. Contributors unlock model selection in AI Chat.</div>
         </div>
@@ -1054,12 +1054,12 @@ async function renderOwnerKeys() {
             <td data-label="Contributor"><strong>${escHtml(UserNamesCache[k.owner_id] || k.owner_id)}</strong></td>
             <td data-label="Provider">${escHtml(k.provider || 'Groq')}</td>
             <td data-label="Key Preview"><code class="text-xs font-mono">${escHtml(k.key_hint || '****...')}</code></td>
-            <td data-label="Status">${k.status === 'ACTIVE' ? badge('✅ Active', 'green') : badge('❌ Revoked', 'red')}</td>
+            <td data-label="Status">${k.status === 'ACTIVE' ? badge('Active', 'green') : badge('Revoked', 'red')}</td>
             <td data-label="Added" class="text-xs">${ago(k.created_at)}</td>
             <td data-label="Actions">
               ${k.status === 'ACTIVE'
-                ? `<button class="btn btn-danger btn-sm" data-revoke-key="${escHtml(k.id)}">🔒 Revoke</button>`
-                : `<button class="btn btn-success btn-sm" data-restore-key="${escHtml(k.id)}">🔓 Restore</button>`}
+                ? `<button class="btn btn-danger btn-sm" data-revoke-key="${escHtml(k.id)}">Revoke</button>`
+                : `<button class="btn btn-success btn-sm" data-restore-key="${escHtml(k.id)}">Restore</button>`}
             </td>
           </tr>`).join('')}
         </tbody>
@@ -1088,7 +1088,7 @@ async function renderOwnerKeys() {
 }
 
 window.adminClearVacation = async function(targetUserId, guildId) {
-  if (!targetUserId) { toast('No user ID found', 'error'); return; }
+  if (!targetUserId) { toast('User not found.', 'error'); return; }
   if (!(await showConfirmDialog("Force-clear this member's vacation/leave status?"))) return;
   const gId = guildId || State.currentGuildId;
   const res = await api(`/api/guild/${gId}/vacation/clear`, {
@@ -1149,7 +1149,7 @@ window.triggerGithubSync = async function() {
     body: JSON.stringify({ action: 'github-sync' })
   });
   if (res && res.success) {
-    toast(res.message || 'GitHub sync completed!', 'success');
+    toast(res.message || 'GitHub sync completed', 'success');
     renderOwnerControls();
   } else {
     toast(res?.error || 'GitHub sync failed', 'error');
@@ -1164,7 +1164,7 @@ window.triggerGithubRestore = async function() {
     body: JSON.stringify({ action: 'github-restore' })
   });
   if (res && res.success) {
-    toast(res.message || 'Database restored successfully!', 'success');
+    toast(res.message || 'Database restored successfully', 'success');
     renderOwnerControls();
   } else {
     toast(res?.error || 'GitHub restore failed', 'error');
@@ -1176,7 +1176,7 @@ window.wakeRenderNode = async function(nodeId) {
     toast('Waking node...', 'info');
     const result = await api(`/api/cluster/wake/${nodeId}`, { method: 'POST' });
     if (result && result.success) {
-      toast(result.message || 'Wake ping sent!', 'success');
+      toast(result.message || 'Wake ping sent', 'success');
       setTimeout(renderOwnerControls, 1500);
     } else {
       toast(result?.error || 'Failed to wake node', 'error');
@@ -1195,7 +1195,7 @@ window.manageRenderNode = async function(nodeId) {
   overlay.innerHTML = `
     <div class="modal modal-lg" role="dialog" aria-modal="true" aria-label="Manage render node">
       <div class="modal-header">
-        <div class="modal-title">🖥️ Manage ${escHtml(nodeId)}</div>
+        <div class="modal-title">Manage ${escHtml(nodeId)}</div>
         <button class="modal-close" data-click="owner.close-node-manager" aria-label="Close">✕</button>
       </div>
       <div class="modal-body" id="node-manager-body"><div class="text-muted">Loading node details...</div></div>
@@ -1242,10 +1242,10 @@ window.refreshNodeManager = async function(nodeId, minutes) {
       <div class="row-divider"><span class="text-secondary font-mono">finished</span><strong>${dep.finishedAt ? escHtml(dep.finishedAt.slice(0, 19).replace('T', ' ')) : '—'}</strong></div>
     </div>
     <div class="mb-2" style="display:flex; gap:.5rem; flex-wrap:wrap;">
-      <button class="btn btn-sm btn-secondary" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="wake">⚡ Wake</button>
-      <button class="btn btn-sm btn-secondary" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="resume">▶ Resume</button>
-      <button class="btn btn-sm btn-outline-danger" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="suspend">⏸ Suspend</button>
-      <button class="btn btn-sm btn-outline-danger" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="restart">🔄 Restart</button>
+      <button class="btn btn-sm btn-secondary" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="wake">Wake</button>
+      <button class="btn btn-sm btn-secondary" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="resume">Resume</button>
+      <button class="btn btn-sm btn-outline-danger" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="suspend">Suspend</button>
+      <button class="btn btn-sm btn-outline-danger" data-click="owner.node-power" data-node-id="${escHtml(id)}" data-action="restart">Restart</button>
     </div>
     <div class="mb-2" style="display:flex; gap:.5rem; align-items:center;">
       <label class="form-label" for="node-log-minutes" style="margin:0">Logs (last</label>

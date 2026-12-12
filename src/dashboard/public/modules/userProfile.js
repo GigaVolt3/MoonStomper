@@ -75,7 +75,7 @@ function renderIgnGateCard() {
   if (!container) return;
   container.innerHTML = `
     <div class="card ign-gate-card">
-      <div class="ign-gate-card-icon" aria-hidden="true">🪪</div>
+      <div class="ign-gate-card-icon" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
       <h2 class="ign-gate-card-title">Set up your nameplate</h2>
       <p class="ign-gate-card-text">
         Your nameplate stays hidden until you set an in-game name. Nothing else is blocked -
@@ -168,11 +168,11 @@ async function renderUserProfile() {
     if (State.user.isTestUser) {
       $('page-content').innerHTML = `
         <div class="card demo-card">
-          <div class="demo-card-icon">🧪</div>
+          <div class="demo-card-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
           <h2>Demo Mode</h2>
           <p class="demo-card-desc">
             You are viewing the dashboard in demo mode.<br>
-            Sign in with Discord to set up your Nameplate and access all features.
+            Sign in with Discord to set up your profile.
           </p>
           <div class="demo-card-actions">
             <a href="/auth/login" class="btn btn-primary">Login with Discord</a>
@@ -238,15 +238,15 @@ async function renderUserProfile() {
                 <span class="wuxia-ign">${escHtml(prof.game_username) || 'Unregistered IGN'}</span>
                 <button id="open-edit-profile-btn" class="wuxia-edit-icon" title="Edit IGN and Bio"><i data-lucide="edit-2" ></i></button>
               </div>
-              <div class="wuxia-uid-row">🪪 In-Game UID: ${prof.game_uid ? escHtml(prof.game_uid) : 'Not set'}</div>
+              <div class="wuxia-uid-row">In-Game UID: ${prof.game_uid ? escHtml(prof.game_uid) : 'Not set'}</div>
             </div>
           </div>
           <div class="wuxia-sect-meta">
             <div class="wuxia-sect-title">${prof.sect && prof.sect !== 'None' ? escHtml(prof.sect) : 'Sectless Wanderer'}</div>
             <div class="wuxia-realm-badge tier-bg-${highestTier}">${realmName} (Tier ${highestTier})</div>
             <div class="wuxia-status-badges">
-              ${vac.on_vacation ? '<span class="wuxia-badge vacation">🏖️ Vacation</span>' : ''}
-              ${leave.on_leave ? '<span class="wuxia-badge leave">📋 Leave</span>' : ''}
+              ${vac.on_vacation ? '<span class="wuxia-badge vacation">Leave</span>' : ''}
+              ${leave.on_leave ? '<span class="wuxia-badge leave">Leave</span>' : ''}
             </div>
           </div>
         </div>
@@ -323,14 +323,14 @@ async function renderUserProfile() {
               <div class="rel-title">Daoist Partners (${(prof.partners || []).length})</div>
               <div class="rel-list">
                 ${(prof.partners || []).length === 0 ? '<span class="rel-empty">No partners bound</span>' :
-                  prof.partners.map(id => `<span class="rel-tag partner">👤 <span class="font-mono">${escHtml(UserNamesCache[id] || id)}</span></span>`).join('')}
+                  prof.partners.map(id => `<span class="rel-tag partner"><span class="font-mono">${escHtml(UserNamesCache[id] || id)}</span></span>`).join('')}
               </div>
             </div>
             <div class="relationship-box">
               <div class="rel-title">Disciples (${(prof.disciples || []).length})</div>
               <div class="rel-list">
                 ${(prof.disciples || []).length === 0 ? '<span class="rel-empty">No disciples registered</span>' :
-                  prof.disciples.map(id => `<span class="rel-tag disciple">🎓 <span class="font-mono">${escHtml(UserNamesCache[id] || id)}</span></span>`).join('')}
+                  prof.disciples.map(id => `<span class="rel-tag disciple"><span class="font-mono">${escHtml(UserNamesCache[id] || id)}</span></span>`).join('')}
               </div>
             </div>
           </div>
@@ -338,10 +338,10 @@ async function renderUserProfile() {
 
         ${vac.on_vacation || leave.on_leave ? `
           <div class="wuxia-section mt-2">
-            <div class="wuxia-section-title"><i data-lucide="calendar" ></i> Leave / Vacation Details</div>
+            <div class="wuxia-section-title"><i data-lucide="calendar" ></i> Leave details</div>
             <div class="wuxia-leave-box">
               ${vac.on_vacation ? `
-                <div><i data-lucide="palmtree" ></i> <strong>Vacation Period</strong>: ${escHtml(vac.start_date || '—')} to ${escHtml(vac.end_date || '—')}</div>
+                <div><i data-lucide="palmtree" ></i> <strong>Leave period</strong>: ${escHtml(vac.start_date || '—')} to ${escHtml(vac.end_date || '—')}</div>
                 <div><i data-lucide="file-text" ></i> <strong>Reason</strong>: <em>${vac.is_private ? '<i data-lucide="lock" ></i> Private' : escHtml(vac.reason || 'None')}</em></div>
               ` : `
                 <div><i data-lucide="clipboard" ></i> <strong>Leave Return Date</strong>: ${escHtml(leave.return_date || '—')}</div>
@@ -355,16 +355,16 @@ async function renderUserProfile() {
     </div>
 
         <div class="wuxia-section mt-2">
-          <div class="wuxia-section-title"><i data-lucide="palmtree" ></i> Vacation & Leave Management</div>
+          <div class="wuxia-section-title"><i data-lucide="palmtree" ></i> Leave management</div>
           ${vac.on_vacation ? `
             <div class="wuxia-leave-box" style="margin-bottom:.75rem">
-              <div><i data-lucide="calendar" ></i> <strong>Currently on Vacation</strong></div>
+              <div><i data-lucide="calendar" ></i> <strong>Currently on leave</strong></div>
               <div style="margin-top:.35rem">Ends: ${escHtml(vac.end_date || '—')} — ${escHtml(vac.duration_raw || '')}</div>
               <div style="margin-top:.25rem;font-size:.8rem;color:var(--text-muted)">${vac.is_private ? '<i data-lucide="lock" ></i> Reason: Private' : ('Reason: ' + escHtml(vac.reason || 'None'))}</div>
             </div>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-              <button id="end-vacation-btn" class="wuxia-btn primary" style="max-width:230px"><i data-lucide="log-in" ></i> End Vacation & Return</button>
-              <button id="extend-vacation-btn" class="wuxia-btn secondary" style="max-width:230px"><i data-lucide="clock" ></i> Extend Vacation</button>
+              <button id="end-vacation-btn" class="wuxia-btn primary" style="max-width:230px"><i data-lucide="log-in" ></i> End leave and return</button>
+              <button id="extend-vacation-btn" class="wuxia-btn secondary" style="max-width:230px"><i data-lucide="clock" ></i> Extend leave</button>
             </div>
           ` : leave.on_leave ? `
             <div class="wuxia-leave-box" style="margin-bottom:.75rem">
@@ -393,13 +393,13 @@ async function renderUserProfile() {
               </div>
               <div class="wuxia-form-group">
                 <label for="vac-reason"><i data-lucide="file-text" ></i> Reason</label>
-                <input type="text" id="vac-reason" class="form-control" placeholder="Why are you going on vacation?" />
+                <input type="text" id="vac-reason" class="form-control" placeholder="Why are you going on leave?" />
               </div>
               <div class="wuxia-form-group" style="display:flex;align-items:center;gap:.5rem">
                 <input type="checkbox" id="vac-private" />
                 <label for="vac-private" style="cursor:pointer;margin:0"><i data-lucide="lock" ></i> Keep reason private</label>
               </div>
-              <button type="submit" class="wuxia-btn primary mt-1" style="max-width:180px">File Vacation</button>
+              <button type="submit" class="wuxia-btn primary mt-1" style="max-width:180px">Record leave</button>
             </form>
           `}
         </div>
@@ -440,11 +440,11 @@ async function renderUserProfile() {
     const modal = el('div', 'modal modal-md');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('aria-label', 'Edit Wanderer Nameplate');
+    modal.setAttribute('aria-label', 'Edit profile');
 
     modal.innerHTML = `
       <div class="modal-header">
-        <h2 class="modal-title">Edit Wanderer Nameplate</h2>
+        <h2 class="modal-title">Edit profile</h2>
         <button id="close-edit-modal-btn" class="modal-close" aria-label="Close">✕</button>
       </div>
       <form id="edit-profile-form">
@@ -507,7 +507,7 @@ async function renderUserProfile() {
         </div>
         <div class="modal-actions">
           <button type="button" id="cancel-edit-modal-btn" class="btn btn-secondary">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Nameplate</button>
+          <button type="submit" class="btn btn-primary">Save profile</button>
         </div>
       </form>
     `;
@@ -665,7 +665,7 @@ async function renderUserProfile() {
       if (res && res.success) {
         if (State.user) State.user.game_username = game_username;
         if (State.user) State.user.game_uid = game_uid;
-        toast('Wanderer nameplate updated successfully!', 'success');
+        toast('Profile saved.', 'success');
         closeNameplateModal();
         renderUserProfile();
       } else {
@@ -682,7 +682,7 @@ async function renderUserProfile() {
     endVacBtn.addEventListener('click', async () => {
       if (!(await showConfirmDialog('End your vacation now?'))) return;
       const res = await api('/api/user/vacation/end', { method: 'POST' });
-      if (res && res.success) { toast(res.message || 'Vacation ended!', 'success'); }
+      if (res && res.success) { toast(res.message || 'Vacation ended', 'success'); }
       renderUserProfile();
     });
   }
@@ -708,7 +708,7 @@ async function renderUserProfile() {
             body: JSON.stringify({ duration })
           });
           if (res && res.success) {
-            toast('Vacation extended!', 'success');
+            toast('Vacation extended', 'success');
             renderUserProfile();
             return true;
           } else {
@@ -735,7 +735,7 @@ async function renderUserProfile() {
         method: 'POST',
         body: JSON.stringify({ duration, reason, isPrivate })
       });
-      if (res && res.success) { toast(res.message || 'Vacation filed!', 'success'); }
+      if (res && res.success) { toast(res.message || 'Vacation filed', 'success'); }
       renderUserProfile();
     });
   }
@@ -780,7 +780,7 @@ async function renderUserProfile() {
           body: JSON.stringify({ password }),
         });
         if (res?.ok) {
-          toast('6-digit OTP sent to your Discord DMs!', 'success');
+          toast('6-digit OTP sent to your Discord DMs', 'success');
           if (pwOtpWrap) pwOtpWrap.classList.remove('hidden');
           if (pwOtpInput) { pwOtpInput.value = ''; pwOtpInput.focus(); }
           if (pwOtpHint) pwOtpHint.textContent = `Code sent to @${res.discordUser?.username || 'Discord'}. Expires in 5 minutes.`;
@@ -808,7 +808,7 @@ async function renderUserProfile() {
             body: JSON.stringify({ otp }),
           });
           if (res?.ok) {
-            toast('Password verified and saved!', 'success');
+            toast('Password verified and saved', 'success');
             if (pwSecretInput) pwSecretInput.value = '';
             if (pwOtpInput) pwOtpInput.value = '';
             if (pwOtpWrap) pwOtpWrap.classList.add('hidden');

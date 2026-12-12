@@ -258,9 +258,10 @@ export function registerMessagingRoutes(app, deps = {}) {
     upload(req, res, async (err) => {
       if (err) {
         if (err instanceof multer.MulterError) {
+          if (err.code !== 'LIMIT_FILE_SIZE') console.warn('[Messages] Upload failed:', err.message);
           const message = err.code === 'LIMIT_FILE_SIZE'
             ? 'Files must be 25 MB or smaller.'
-            : 'Upload failed: ' + err.message;
+            : 'Upload failed. Check the file and try again.';
           return res.status(400).json({ error: message, code: err.code });
         }
         return sendMessagingError(res, err);

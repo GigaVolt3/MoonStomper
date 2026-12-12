@@ -101,7 +101,7 @@ export function registerNotificationRoutes(app, deps) {
       return { added: true };
     } catch (err) {
       console.warn(`[Join] Bot could not add user ${userId} to guild ${guild.id}:`, err.message);
-      return { added: false, error: err.message };
+      return { added: false, error: 'Could not add the user to the server.' };
     }
   }
 

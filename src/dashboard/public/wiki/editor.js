@@ -2757,7 +2757,7 @@ window.wikiJsonSubmitEdit = function() {
     body: JSON.stringify(payload)
   }).then(r => r.json().catch(() => ({ error: 'Invalid response from server' }))).then(res => {
     if (res.error) throw new Error(res.error);
-    toast('Changes saved successfully!', 'success');
+    toast('Changes saved successfully', 'success');
     localStorage.removeItem('wiki_json_draft_' + pageRef);
 
 

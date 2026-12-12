@@ -23,11 +23,11 @@ async function fetchAndRender(query) {
   if (q === _lastQuery) return;
   _lastQuery = q;
 
-  grid.innerHTML = '<div class="empty-state"><div class="empty-icon">🔍</div><div class="empty-title">Searching…</div></div>';
+  grid.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div class="empty-title">Searching…</div></div>';
 
   const data = await api(`/api/player-search?q=${encodeURIComponent(q)}`);
   if (!data) {
-    grid.innerHTML = '<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Search failed — try again</div></div>';
+    grid.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div><div class="empty-title">Search failed — try again</div></div>';
     return;
   }
 
@@ -41,7 +41,7 @@ async function fetchAndRender(query) {
   if (!results.length) {
     grid.innerHTML = `
       <div class="empty-state">
-        <div class="empty-icon">🕵️</div>
+        <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
         <div class="empty-title">No players found</div>
         <p class="text-secondary" style="font-size:.85rem">No member matches “${esc(q)}”. Try fewer letters — typos are forgiven up to a point.</p>
       </div>`;
@@ -51,8 +51,8 @@ async function fetchAndRender(query) {
   grid.innerHTML = results.map(r => {
     const avatar = r.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png';
     const statusBadges = [
-      r.onVacation ? badge('🏝️ Vacation', 'cyan') : '',
-      r.onLeave ? badge('🌙 Leave', 'purple') : ''
+      r.onVacation ? badge('Vacation', 'cyan') : '',
+      r.onLeave ? badge('Leave', 'purple') : ''
     ].filter(Boolean).join(' ');
     return `
       <div class="ps-card">
@@ -65,7 +65,7 @@ async function fetchAndRender(query) {
           </div>
         </div>
         <div class="ps-meta">
-          ${r.sect ? `<span class="ps-chip">⛩️ ${esc(r.sect)}</span>` : ''}
+          ${r.sect ? `<span class="ps-chip">${esc(r.sect)}</span>` : ''}
           ${r.game_uid ? `<span class="ps-chip mono">UID ${esc(r.game_uid)}</span>` : ''}
           ${statusBadges}
         </div>

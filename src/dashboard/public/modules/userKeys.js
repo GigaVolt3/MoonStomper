@@ -19,7 +19,7 @@ async function renderUserKeys() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">🔑 API Keys</div>
+        <div class="page-header-title">API Keys</div>
         <p class="page-header-sub">Contribute or manage API keys to keep the AI active and unlock premium models</p>
       </div>
     </div>
@@ -28,7 +28,7 @@ async function renderUserKeys() {
       <!-- Left Column: Add Key & Guide -->
       <div class="guide-col">
         <div class="card">
-          <div class="card-title mb-1">➕ Contribute Groq API Key</div>
+          <div class="card-title mb-1">Contribute Groq API Key</div>
           <p class="text-secondary mb-2 text-sm" style="line-height: 1.4;">
             Getting a Groq API key is completely free. No credit card required. Visit the <a href="https://console.groq.com/" target="_blank" rel="noopener noreferrer" class="text-accent font-semibold link-underline">Groq Console</a> to generate one, then paste it below.
           </p>
@@ -47,7 +47,7 @@ async function renderUserKeys() {
 
         <details class="card" id="user-keys-help" style="border-top: 3px solid var(--purple);">
           <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:.5rem;user-select:none;">
-            <span class="card-title" style="font-size:0.95rem;display:flex;align-items:center;gap:.5rem;margin:0">ℹ️ How to get an API key</span>
+            <span class="card-title" style="font-size:0.95rem;display:flex;align-items:center;gap:.5rem;margin:0">How to get an API key</span>
             <span class="help-chevron" aria-hidden="true">▾</span>
           </summary>
           <ol class="step-list" style="margin-top:.75rem">
@@ -57,13 +57,13 @@ async function renderUserKeys() {
           </ol>
           <hr class="divider" style="margin:.75rem 0; opacity: 0.4;" />
           <div class="card-title mb-1" style="font-size:0.9rem;display:flex;align-items:center;gap:.5rem;color:var(--yellow)">
-            <span>⚠️ Crucial: Enable All Models</span>
+            <span>Crucial: Enable All Models</span>
           </div>
           <p class="text-secondary text-sm" style="line-height:1.4;margin-bottom:.5rem">
             By default, Groq restricts new API keys from using certain models. Follow these steps so MoonStomper can run correctly:
           </p>
           <ol class="step-list">
-            <li>Click the <strong>Settings (⚙️ Gear)</strong> icon in the top-right corner of the Groq Console.</li>
+            <li>Click the <strong>Settings (gear)</strong> icon in the top-right corner of the Groq Console.</li>
             <li>Click on the <strong>Limits</strong> tab located specifically under the <strong>PROJECT</strong> section in the sidebar.</li>
             <li>Scroll down to the <strong>Allowed Models</strong> section and click <strong>Edit</strong>.</li>
             <li>Check and enable <strong>all available models</strong> (especially <code>openai/gpt-oss-20b</code>, <code>qwen/qwen3.6-27b</code>, and <code>openai/gpt-oss-120b</code>), then click <strong>Save</strong>!</li>
@@ -78,7 +78,7 @@ async function renderUserKeys() {
 
           ${keys.length === 0 ? `
             <div class="empty-state">
-              <div class="empty-icon">🔑</div>
+              <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></div>
               <div class="empty-title">No API Keys Contributed</div>
               <div class="empty-sub">Enter a key on the left to activate your custom model selection.</div>
             </div>
@@ -157,7 +157,7 @@ async function renderUserKeys() {
         });
 
         if (res && res.success) {
-          toast('API Key contributed successfully!', 'success');
+          toast('API Key contributed successfully', 'success');
           input.value = '';
           await renderUserKeys();
         } else {

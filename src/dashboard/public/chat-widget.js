@@ -75,13 +75,13 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2 2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM4 11v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2z"/></svg>
             </div>
             <div class="ms-msg-bubble">
-              📖 <strong>Wiki Guide Navigator</strong><br>
+              <strong>Wiki guide navigator</strong><br>
               Type any question, weapon, stat, or mechanic (or upload gear screenshots) and I'll find and spotlight the exact Wiki guide section for you.
               <div class="ms-chat-suggestions">
-                <button type="button" class="ms-chat-chip" data-prompt="Best beginner build">⚔️ Best beginner build</button>
-                <button type="button" class="ms-chat-chip" data-prompt="Top weapons tier list">🗡️ Weapon tier list</button>
-                <button type="button" class="ms-chat-chip" data-prompt="Best PvE gear sets">🛡️ Best PvE gear sets</button>
-                <button type="button" class="ms-chat-chip" data-prompt="Inner Ways guide">🌀 Inner Ways guide</button>
+                <button type="button" class="ms-chat-chip" data-prompt="Best beginner build">Best beginner build</button>
+                <button type="button" class="ms-chat-chip" data-prompt="Top weapons tier list">Weapon tier list</button>
+                <button type="button" class="ms-chat-chip" data-prompt="Best PvE gear sets">Best PvE gear sets</button>
+                <button type="button" class="ms-chat-chip" data-prompt="Inner Ways guide">Inner Ways guide</button>
               </div>
               <span class="ms-msg-time">Just now</span>
             </div>
@@ -143,14 +143,14 @@
 
 
     clearBtn.addEventListener('click', async () => {
-      if (confirm('Clear your chat history?')) {
+      if (confirm('Clear your chat history? This cannot be undone.')) {
         try {
           await fetch('/api/user/chat/clear', { method: 'POST' });
           const messagesContainer = document.getElementById('ms-chat-messages');
           messagesContainer.innerHTML = `
             <div class="ms-msg-row bot">
               <div class="ms-msg-bubble">
-                ⚔️ Chat history cleared. How may I assist you today?
+                Chat history cleared.
               </div>
             </div>
           `;
@@ -209,7 +209,7 @@
         const pageSlug = btn.dataset.slug || card?.dataset.pageSlug || '';
         const sectionId = btn.dataset.section || card?.dataset.sectionId || '';
         const blockId = btn.dataset.block || card?.dataset.blockId || '';
-        const title = btn.dataset.title || card?.querySelector('.ms-rcmd-section-title')?.textContent?.replace(/^📍\s*/, '') || '';
+        const title = btn.dataset.title || card?.querySelector('.ms-rcmd-section-title')?.textContent?.replace(/^\s*/, '') || '';
         jumpToWiki(pageSlug, sectionId, blockId, title);
       });
     }
@@ -386,8 +386,8 @@
 
 
                 bubbleEl.innerHTML = accumulatedText
-                  ? renderBotReply(accumulatedText) + `<br><em>⚠️ ${escapeHtml(data.error || 'Response was cut short. Please try again.')}</em>`
-                  : `⚠️ <em>${escapeHtml(data.error || 'Inner energy disrupted. Please try again.')}</em>`;
+                  ? renderBotReply(accumulatedText) + `<br><em>${escapeHtml(data.error || 'Response was cut short. Please try again.')}</em>`
+                  : `<em>${escapeHtml(data.error || 'Something went wrong. Please try again.')}</em>`;
                 scrollToBottom();
               }
             } catch (e) {}
@@ -397,7 +397,7 @@
     } catch (err) {
       if (typingRow) {
         const bubble = typingRow.querySelector('.ms-msg-bubble');
-        bubble.innerHTML = `❌ <em>My inner energy is in turmoil... (${escapeHtml(err.message)})</em>`;
+        bubble.innerHTML = `<em>Could not load the response. Please try again.</em>`;
       }
     } finally {
       sendBtn.disabled = false;
@@ -441,7 +441,7 @@
 
 
 
-  var RCMD_MARKER = '📍 **Recommended Wiki Guide Sections:**';
+  var RCMD_MARKER = '**Recommended wiki guide sections:**';
   function renderBotReply(content) {
     if (!content) return '';
     var s = String(content);
