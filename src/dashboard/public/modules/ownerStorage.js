@@ -61,12 +61,8 @@ export async function renderOwnerStorage() {
             ${badge(escHtml(quota.tier), quota.tier === 'NORMAL' ? 'green' : quota.tier.includes('WARNING') ? 'yellow' : 'red')}
           </div>
           <div class="text-secondary" style="font-size: 0.85rem; margin-top: 0.25rem;">
-            Used: <strong>${fmtBytes(quota.usedBytes)}</strong> / 8.00 GB (${quota.percentUsed}% consumed) &middot; Available: <strong>${fmtBytes(quota.availableBytes)}</strong>
+            Used: <strong>${fmtBytes(quota.usedBytes)}</strong> / 8.00 GB (${quota.percentUsed}% consumed) &middot; Available: <strong>${fmtBytes(quota.availableBytes)}</strong> &middot; ${fmt(overview.totalFiles || 0)} files stored
           </div>
-        </div>
-        <div style="text-align: right;">
-          <div style="font-size: 1.25rem; font-weight: 700; color: ${barColor};">${quota.percentUsed}%</div>
-          <div class="text-secondary" style="font-size: 0.75rem;">${fmt(overview.totalFiles || 0)} files stored</div>
         </div>
       </div>
       <div style="height: 12px; background: rgba(var(--rgb-white), 0.08); border-radius: 6px; overflow: hidden;">
@@ -75,38 +71,35 @@ export async function renderOwnerStorage() {
     </div>
 
     <!-- Storage Provider Inventory Breakdown -->
-    <div class="grid-4 mb-4">
-      <div class="stat-card">
-        <div class="stat-label">GitHub Media Store</div>
-        <div class="stat-value">${fmtBytes(overview.providers?.githubMedia?.usedBytes || 0)}</div>
-        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
-          ${escHtml(overview.providers?.githubMedia?.repository || 'GigaVolt3/MoonStomper-Media')}
-        </div>
-        <i data-lucide="hard-drive" class="stat-bg-icon"></i>
+    <div class="card mb-4">
+      <div class="card-title mb-2">Storage Providers</div>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary">GitHub Media Store</span>
+        <span style="text-align:right">
+          <strong>${fmtBytes(overview.providers?.githubMedia?.usedBytes || 0)}</strong>
+          <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(overview.providers?.githubMedia?.repository || 'GigaVolt3/MoonStomper-Media')}</div>
+        </span>
       </div>
-      <div class="stat-card purple">
-        <div class="stat-label">App Installer Releases</div>
-        <div class="stat-value">${fmtBytes(overview.providers?.installerReleases?.estimatedBytes || 0)}</div>
-        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
-          ${escHtml(overview.providers?.installerReleases?.repository || 'GigaVolt3/MoonStomper')} (${overview.providers?.installerReleases?.retainedReleases || 2} retained)
-        </div>
-        <i data-lucide="package" class="stat-bg-icon"></i>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary">App Installer Releases</span>
+        <span style="text-align:right">
+          <strong>${fmtBytes(overview.providers?.installerReleases?.estimatedBytes || 0)}</strong>
+          <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(overview.providers?.installerReleases?.repository || 'GigaVolt3/MoonStomper')} (${overview.providers?.installerReleases?.retainedReleases || 2} retained)</div>
+        </span>
       </div>
-      <div class="stat-card green">
-        <div class="stat-label">Database Repository</div>
-        <div class="stat-value">${fmtBytes(overview.providers?.databaseRepository?.estimatedBytes || 0)}</div>
-        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
-          ${escHtml(overview.providers?.databaseRepository?.repository || 'sujoykar0308-sys/MoonStomper-Database')}
-        </div>
-        <i data-lucide="database" class="stat-bg-icon"></i>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary">Database Repository</span>
+        <span style="text-align:right">
+          <strong>${fmtBytes(overview.providers?.databaseRepository?.estimatedBytes || 0)}</strong>
+          <div class="text-secondary" style="font-size: 0.75rem;">${escHtml(overview.providers?.databaseRepository?.repository || 'sujoykar0308-sys/MoonStomper-Database')}</div>
+        </span>
       </div>
-      <div class="stat-card">
-        <div class="stat-label">Local Server Cache</div>
-        <div class="stat-value">${fmtBytes(overview.providers?.localServerStorage?.tempBytes || 0)}</div>
-        <div class="text-secondary" style="font-size: 0.75rem; margin-top: 0.25rem;">
-          Ephemeral Render temp
-        </div>
-        <i data-lucide="server" class="stat-bg-icon"></i>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary">Local Server Cache</span>
+        <span style="text-align:right">
+          <strong>${fmtBytes(overview.providers?.localServerStorage?.tempBytes || 0)}</strong>
+          <div class="text-secondary" style="font-size: 0.75rem;">Ephemeral Render temp</div>
+        </span>
       </div>
     </div>
 

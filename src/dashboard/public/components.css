@@ -55,11 +55,6 @@
   animation: statBarIn 0.7s var(--ease-out) var(--stagger-delay, 0ms) both;
   transition: box-shadow 0.2s ease;
 }
-.stat-card.green::before { color: var(--green); }
-.stat-card.yellow::before { color: var(--yellow); }
-.stat-card.red::before { color: var(--red); }
-.stat-card.purple::before { color: var(--purple); }
-.stat-card.cyan::before { color: var(--cyan); }
 .stat-card:hover::before { box-shadow: 0 0 14px currentColor; }
 @keyframes statBarIn { to { transform: scaleX(1); } }
 

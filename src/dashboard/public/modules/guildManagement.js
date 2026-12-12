@@ -208,15 +208,15 @@ async function renderGuildOverview() {
         <div class="stat-label">Commands (7d)</div>
         <div class="stat-value">${fmt(s.commandsLast7d)}</div>
       </div>
-      <div class="stat-card green">
+      <div class="stat-card">
         <div class="stat-label">Success Rate</div>
-        <div class="stat-value text-green">${s.commandSuccessRate}%</div>
+        <div class="stat-value text-green">${s.commandsLast7d ? s.commandSuccessRate + '%' : '—'}</div>
       </div>
-      <div class="stat-card cyan">
+      <div class="stat-card">
         <div class="stat-label">On leave</div>
         <div class="stat-value">${s.vacationingMembers}</div>
       </div>
-      <div class="stat-card purple">
+      <div class="stat-card">
         <div class="stat-label">Registered</div>
         <div class="stat-value">${s.registeredMembers}</div>
       </div>
@@ -681,9 +681,9 @@ async function renderGuildAnalytics() {
 
     <div class="grid-4 mb-2">
       <div class="stat-card"><div class="stat-label">Total Commands</div><div class="stat-value">${fmt(data.total)}</div></div>
-      <div class="stat-card green"><div class="stat-label">Success Rate</div><div class="stat-value text-green">${data.successRate}%</div></div>
-      <div class="stat-card red"><div class="stat-label">Total Failures</div><div class="stat-value text-red">${fmt(data.failures)}</div></div>
-      <div class="stat-card cyan"><div class="stat-label">Commands Today</div><div class="stat-value">${fmt(data.today)}</div></div>
+      <div class="stat-card"><div class="stat-label">Success Rate</div><div class="stat-value text-green">${data.total ? data.successRate + '%' : '—'}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Failures</div><div class="stat-value text-red">${fmt(data.failures)}</div></div>
+      <div class="stat-card"><div class="stat-label">Commands Today</div><div class="stat-value">${fmt(data.today)}</div></div>
     </div>
 
     <div class="grid-2 mb-2">

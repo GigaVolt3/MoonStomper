@@ -28,12 +28,10 @@ async function wikiAdminTab(tab, btn) {
 
       const proposals = proposalsData?.proposals || [];
 
-      let html = '<div class="wiki-admin-stats" style="margin-bottom:20px;">';
-      html += '<div class="wiki-stat-card"><span>Indexed Entities</span><strong>' + (stats.totalEntities || 0) + '</strong></div>';
-      html += '<div class="wiki-stat-card"><span>Observed Facts</span><strong>' + (stats.totalObservations || 0) + '</strong></div>';
+      let html = '<div class="wiki-admin-stats" style="margin-bottom:20px;grid-template-columns:repeat(auto-fill,minmax(150px,220px));">';
       html += '<div class="wiki-stat-card"><span>Pending Proposals</span><strong style="color:var(--warning);">' + (stats.pendingProposals || 0) + '</strong></div>';
-      html += '<div class="wiki-stat-card"><span>Approved AI Edits</span><strong style="color:var(--success);">' + (stats.approvedProposals || 0) + '</strong></div>';
       html += '</div>';
+      html += '<div class="wiki-admin-breakdown"><div class="wiki-breakdown-item"><span>Indexed Entities</span><strong>' + (stats.totalEntities || 0) + '</strong></div><div class="wiki-breakdown-item"><span>Observed Facts</span><strong>' + (stats.totalObservations || 0) + '</strong></div><div class="wiki-breakdown-item"><span>Approved AI Edits</span><strong>' + (stats.approvedProposals || 0) + '</strong></div></div>';
 
       html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">';
       html += '<h3 style="margin:0;">Pending AI Knowledge Proposals (' + proposals.length + ')</h3>';
@@ -78,7 +76,7 @@ async function wikiAdminTab(tab, btn) {
     case 'overview': {
       const stats = await api('/api/wiki/admin/stats');
       if (!stats) { content.innerHTML = '<p class="wiki-muted">Failed to load stats.</p>'; return; }
-      content.innerHTML = '<div class="wiki-admin-stats"><div class="wiki-stat-card"><span>Total Pages</span><strong>' + stats.totalPages + '</strong></div><div class="wiki-stat-card"><span>Pending Edits</span><strong>' + stats.pendingEdits + '</strong></div><div class="wiki-stat-card"><span>Outdated Pages</span><strong>' + stats.outdatedPages + '</strong></div><div class="wiki-stat-card"><span>Active Contributors</span><strong>' + stats.activeContributors + '</strong></div><div class="wiki-stat-card"><span>Total Contributors</span><strong>' + stats.totalContributors + '</strong></div><div class="wiki-stat-card"><span>Total Edits</span><strong>' + stats.totalEdits + '</strong></div><div class="wiki-stat-card"><span>Locked Pages</span><strong>' + stats.lockedPages + '</strong></div><div class="wiki-stat-card"><span>Categories</span><strong>' + stats.categories + '</strong></div></div>' + (stats.pageBreakdown?.length ? '<h3 style="margin:24px 0 12px;">Pages by Category</h3><div class="wiki-admin-breakdown">' + stats.pageBreakdown.map(function(b) { return '<div class="wiki-breakdown-item"><span>' + wikiEscape(b.category) + '</span><strong>' + b.count + '</strong></div>'; }).join('') + '</div>' : '');
+      content.innerHTML = '<div class="wiki-admin-stats" style="grid-template-columns:repeat(auto-fill,minmax(150px,220px));"><div class="wiki-stat-card"><span>Pending Edits</span><strong>' + stats.pendingEdits + '</strong></div></div><div class="wiki-admin-breakdown"><div class="wiki-breakdown-item"><span>Total Pages</span><strong>' + stats.totalPages + '</strong></div><div class="wiki-breakdown-item"><span>Outdated Pages</span><strong>' + stats.outdatedPages + '</strong></div><div class="wiki-breakdown-item"><span>Active Contributors</span><strong>' + stats.activeContributors + '</strong></div><div class="wiki-breakdown-item"><span>Total Contributors</span><strong>' + stats.totalContributors + '</strong></div><div class="wiki-breakdown-item"><span>Total Edits</span><strong>' + stats.totalEdits + '</strong></div><div class="wiki-breakdown-item"><span>Locked Pages</span><strong>' + stats.lockedPages + '</strong></div><div class="wiki-breakdown-item"><span>Categories</span><strong>' + stats.categories + '</strong></div></div>' + (stats.pageBreakdown?.length ? '<h3 style="margin:24px 0 12px;">Pages by Category</h3><div class="wiki-admin-breakdown">' + stats.pageBreakdown.map(function(b) { return '<div class="wiki-breakdown-item"><span>' + wikiEscape(b.category) + '</span><strong>' + b.count + '</strong></div>'; }).join('') + '</div>' : '');
       break;
     }
 

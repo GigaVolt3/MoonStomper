@@ -106,7 +106,7 @@ async function renderOwnerOverview() {
         <div class="stat-value" id="tele-uptime">${fmtUptime(status.uptime)}</div>
         <i data-lucide="clock" class="stat-bg-icon"></i>
       </div>
-      <div class="stat-card green">
+      <div class="stat-card">
         <div class="stat-label">WS Ping</div>
         <div class="stat-value text-green" id="tele-ping">${status.ping}ms</div>
         <i data-lucide="activity" class="stat-bg-icon"></i>
@@ -116,7 +116,7 @@ async function renderOwnerOverview() {
         <div class="stat-value">${fmt(status.counts.guilds)}</div>
         <i data-lucide="server" class="stat-bg-icon"></i>
       </div>
-      <div class="stat-card purple">
+      <div class="stat-card">
         <div class="stat-label">Total Members</div>
         <div class="stat-value">${fmt(status.counts.members)}</div>
         <i class="stat-bg-icon" data-lucide="users"></i>
@@ -132,17 +132,17 @@ async function renderOwnerOverview() {
         <div class="stat-value">${fmt(analytics.total)}</div>
         <i data-lucide="hash" class="stat-bg-icon"></i>
       </div>
-      <div class="stat-card green">
+      <div class="stat-card">
         <div class="stat-label">Success Rate</div>
         <div class="stat-value text-green">${analytics.successRate}%</div>
         <i data-lucide="check-circle-2" class="stat-bg-icon"></i>
       </div>
-      <div class="stat-card red">
+      <div class="stat-card">
         <div class="stat-label">Failures</div>
         <div class="stat-value text-red">${fmt(analytics.failures)}</div>
         <i data-lucide="alert-triangle" class="stat-bg-icon"></i>
       </div>
-      <div class="stat-card cyan">
+      <div class="stat-card">
         <div class="stat-label">Today</div>
         <div class="stat-value">${fmt(analytics.today)}</div>
         <i data-lucide="calendar" class="stat-bg-icon"></i>
@@ -171,22 +171,18 @@ async function renderOwnerAnalytics() {
       <div class="stat-card">
         <div class="stat-label">All-Time Commands</div>
         <div class="stat-value">${fmt(data.total)}</div>
+        <div class="stat-sub">today: ${fmt(data.today)}</div>
         <i data-lucide="bar-chart" class="stat-bg-icon"></i>
       </div>
-      <div class="stat-card green">
+      <div class="stat-card">
         <div class="stat-label">Success Rate</div>
         <div class="stat-value text-green">${data.successRate}%</div>
         <i data-lucide="check-circle" class="stat-bg-icon"></i>
       </div>
-      <div class="stat-card red">
+      <div class="stat-card">
         <div class="stat-label">All-Time Failures</div>
         <div class="stat-value text-red">${fmt(data.failures)}</div>
         <i data-lucide="alert-triangle" class="stat-bg-icon"></i>
-      </div>
-      <div class="stat-card cyan">
-        <div class="stat-label">Today</div>
-        <div class="stat-value">${fmt(data.today)}</div>
-        <i data-lucide="calendar" class="stat-bg-icon"></i>
       </div>
     </div>
 
@@ -228,17 +224,16 @@ async function renderOwnerAnalytics() {
       <div class="card-title mb-2"><i data-lucide="zap"></i> Top Commands (Global)</div>
       <div class="table-wrap table-responsive-cards">
         <table>
-          <thead><tr><th>Command</th><th>Uses</th><th>Avg Time</th><th>Success</th><th>Progress</th></tr></thead>
+          <thead><tr><th>Command</th><th>Uses</th><th>Avg Time</th><th>Success</th></tr></thead>
           <tbody>
             ${(data.mostUsed || []).length === 0 ? `
-              <tr><td colspan="5" class="text-center text-muted" style="padding:1.25rem;">No command activity yet</td></tr>
+              <tr><td colspan="4" class="text-center text-muted" style="padding:1.25rem;">No command activity yet</td></tr>
             ` : (data.mostUsed || []).map(c => `
               <tr>
                 <td data-label="Command" class="mono">/${escHtml(c.command_name)}</td>
                 <td data-label="Uses">${fmt(c.count)}</td>
                 <td data-label="Avg Time" class="mono">${(c.avgTime || 0).toFixed(0)}ms</td>
                 <td data-label="Success">${(c.successRate||100).toFixed(1)}%</td>
-                <td data-label="Progress"><div class="progress-bar-wrap" style="width:80px"><div class="progress-bar ${c.successRate >= 90 ? 'green' : c.successRate >= 70 ? '' : 'red'}" style="width:${c.successRate?.toFixed(0)||100}%"></div></div></td>
               </tr>
             `).join('')}
           </tbody>
@@ -319,32 +314,22 @@ async function renderOwnerServers() {
 
 function renderOwnerConsole() {
   $('page-content').innerHTML = `
-    <div class="telemetry-grid mb-2">
-      <div class="gauge-card">
-        <div class="gauge-label">CPU Usage</div>
-        <div class="gauge-value" id="tele-cpu">—</div>
-        <div class="gauge-sparkline" id="spark-cpu"></div>
-      </div>
-      <div class="gauge-card">
-        <div class="gauge-label">Heap Memory</div>
-        <div class="gauge-value" id="tele-mem-used">—</div>
-        <div class="gauge-sparkline" id="spark-ram"></div>
-      </div>
-      <div class="gauge-card">
-        <div class="gauge-label">WS Ping</div>
-        <div class="gauge-value" id="tele-ping">—</div>
-      </div>
-      <div class="gauge-card">
-        <div class="gauge-label">Event Loop Latency</div>
-        <div class="gauge-value" id="tele-event-loop">—</div>
-      </div>
-      <div class="gauge-card">
-        <div class="gauge-label">Memory DB Latency</div>
-        <div class="gauge-value" id="tele-db-mem">—</div>
-      </div>
-      <div class="gauge-card">
-        <div class="gauge-label">Uptime</div>
-        <div class="gauge-value" id="tele-uptime">—</div>
+    <div class="card mb-2">
+      <div class="flex flex-wrap gap-1" style="align-items:center;font-size:.85rem">
+        <span class="text-secondary">CPU Usage:</span>
+        <strong class="mono" id="tele-cpu">—</strong>
+        <span class="gauge-sparkline" id="spark-cpu" style="width:56px;height:36px;vertical-align:middle;margin-left:.25rem"></span>
+        <span class="text-secondary" style="margin-left:1rem">Heap Memory:</span>
+        <strong class="mono" id="tele-mem-used">—</strong>
+        <span class="gauge-sparkline" id="spark-ram" style="width:56px;height:36px;vertical-align:middle;margin-left:.25rem"></span>
+        <span class="text-secondary" style="margin-left:1rem">WS Ping:</span>
+        <strong class="mono" id="tele-ping">—</strong>
+        <span class="text-secondary" style="margin-left:1rem">Event Loop Latency:</span>
+        <strong class="mono" id="tele-event-loop">—</strong>
+        <span class="text-secondary" style="margin-left:1rem">Memory DB Latency:</span>
+        <strong class="mono" id="tele-db-mem">—</strong>
+        <span class="text-secondary" style="margin-left:1rem">Uptime:</span>
+        <strong class="mono" id="tele-uptime">—</strong>
       </div>
     </div>
 
@@ -613,22 +598,33 @@ async function renderOwnerSystem() {
         </div>` : ''}
       ` : '<div class="text-muted">Version info unavailable (no git checkout on this host).</div>'}
     </div>
-    <div class="grid-4 mb-2">
+    <div class="card mb-2">
+      <div class="card-title mb-2">Runtime</div>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary font-mono">Node Version</span>
+        <strong class="font-mono">${data.nodeVersion}</strong>
+      </div>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary font-mono">Platform</span>
+        <strong class="font-mono">${data.platform} / ${data.arch}</strong>
+      </div>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary font-mono">Host</span>
+        <strong class="font-mono">${escHtml(data.hostname || '—')}</strong>
+      </div>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary font-mono">Environment</span>
+        <strong class="font-mono">${escHtml(rt.env || '—')}</strong>
+      </div>
+      <div class="row-divider" style="font-size:.85rem">
+        <span class="text-secondary font-mono">Database Backend</span>
+        <strong class="font-mono">${rt.dbMode === 'sqlite' ? 'SQLite + GitHub' : escHtml(rt.dbMode || 'SQLite + GitHub')}</strong>
+      </div>
+    </div>
+    <div class="grid-3 mb-2">
       <div class="stat-card">
-        <div class="stat-label">Node Version</div>
-        <div class="stat-value stat-value-md">${data.nodeVersion}</div>
-      </div>
-      <div class="stat-card green">
-        <div class="stat-label">Platform</div>
-        <div class="stat-value stat-value-md">${data.platform} / ${data.arch}</div>
-      </div>
-      <div class="stat-card cyan">
         <div class="stat-label">API Keys (Active)</div>
         <div class="stat-value">${keys.active}/${keys.total}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Database Backend</div>
-        <div class="stat-value stat-value-sm">${rt.dbMode === 'sqlite' ? 'SQLite + GitHub' : escHtml(rt.dbMode || 'SQLite + GitHub')}</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Uptime</div>
@@ -637,14 +633,6 @@ async function renderOwnerSystem() {
       <div class="stat-card">
         <div class="stat-label">Memory (heap)</div>
         <div class="stat-value stat-value-md">${rt.heapUsedMB != null ? fmt(rt.heapUsedMB) + ' MB' : '—'}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Environment</div>
-        <div class="stat-value stat-value-md">${escHtml(rt.env || '—')}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Host</div>
-        <div class="stat-value stat-value-sm">${escHtml(data.hostname || '—')}</div>
       </div>
     </div>
 
