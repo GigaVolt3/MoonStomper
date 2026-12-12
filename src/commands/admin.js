@@ -137,11 +137,16 @@ export async function execute(interaction) {
   }
 
 
-  if (!isLeaderOrAdmin(interaction) && !isBotOwner(interaction)) {
+  const sub = interaction.options.getSubcommand(false);
+
+  // The bot owner bypasses the Leader/Admin gate only for the
+  // owner-only subcommands. Every other subcommand still requires
+  // the Leader role or Administrator permission, owner included.
+  const OWNER_ONLY_SUBS = ['db-status', 'db-sync', 'db-pull', 'bump-web-version'];
+  const isOwnerSub = OWNER_ONLY_SUBS.includes(sub);
+  if (!isLeaderOrAdmin(interaction) && !(isOwnerSub && isBotOwner(interaction))) {
     return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
   }
-
-  const sub = interaction.options.getSubcommand();
 
 
   if (sub === 'bump-web-version') {

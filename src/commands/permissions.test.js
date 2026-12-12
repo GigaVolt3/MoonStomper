@@ -170,6 +170,24 @@ describe('/admin owner-only subcommands', () => {
     expect(calls.reply[0].embeds[0].title).toBe('Database backup status');
   });
 
+  it.each(['set-leave-channel', 'sync'])('%s still denies the bot owner without Administrator or Leader', async (sub) => {
+    const { interaction, calls } = makeInteraction({ userId: OWNER_ID, subcommand: sub });
+    await adminExecute(interaction);
+    expect(calls.reply[0].content).toBe('You do not have permission to use this command.');
+  });
+
+  it('db-pull reaches confirmation for the bot owner without Administrator or Leader', async () => {
+    const cancelClick = click('owner_db_cancel', OWNER_ID);
+    const { interaction, calls } = makeInteraction({
+      userId: OWNER_ID,
+      subcommand: 'db-pull',
+      component: { interaction: cancelClick },
+    });
+    await adminExecute(interaction);
+    expect(calls.reply[0].content).toContain('replaces the local database');
+    expect(restoreFromGithubStructured).not.toHaveBeenCalled();
+  });
+
   it('bump-web-version allows the bot owner', async () => {
     const { interaction, calls } = makeInteraction({ userId: OWNER_ID, administrator: true, subcommand: 'bump-web-version' });
     await adminExecute(interaction);
