@@ -220,16 +220,19 @@ colour/height token values only. Confirm with user at Phase 1 stop if unclear.
 
 ### Phase 2 — visual noise
 
-- [ ] Remove aurora `body::before/::after` blobs + login orbs + roster orbs; keep single static radial wash.
-- [ ] Glass trim: content surfaces solid (`--surface-solid`); remove `.btn-secondary` backdrop blur and chat-window blur; keep sidebar/topbar/modal blur.
-- [ ] One primary per screen: Download Apps → secondary style; selected tabs → segmented control (keep `aria-pressed`); row-level primaries demoted (approve rows, roster buttons).
-- [ ] Entrance animations: remove blanket `.page-content>*` replay — first-mount only or delete; cap stagger; don't re-count numbers/tween telemetry on re-render/poll.
-- [ ] Spring easing off layout props (sidebar width/margin, switch knob) → `--ease-out`.
-- [ ] Hover lift off non-clickable cards/stat-cards/bars; wrap remaining hovers in `@media (hover:hover)`; chart bar values visible/keyboard-reachable.
-- [ ] Duplicate titles: remove in-page H1 or topbar title per screen (keep one hierarchy).
-- [ ] Filler subtitles: delete/replace with one actionable line per screen (inventory above).
-- [ ] `transition: all` → explicit property lists on interactive components touched.
-- [ ] Tests + screenshots (390/1440 dark+light spot checks).
+- [x] Remove aurora `body::before/::after` blobs + login orbs + roster orbs; keep single static radial wash. *(done 000d16e: body::before/after + keyframes deleted, login orbs + roster orbs removed from HTML/CSS; static radial wash kept design-tokens.css:543)*
+- [x] Glass trim: content surfaces solid (`--surface-solid`); remove `.btn-secondary` backdrop blur and chat-window blur; keep sidebar/topbar/modal blur. *(done 000d16e: card family → --surface-solid; .btn-secondary + chat-window blur removed (chat window solid --color-chat-850 to keep gold-on-dark); sidebar/topbar/modal blur kept)*
+- [x] One primary per screen: Download Apps → secondary style; selected tabs → segmented control (keep `aria-pressed`); row-level primaries demoted (approve rows, roster buttons). *(done 000d16e tabs segmented + 31a9aa8 Download→secondary, join-approve/roster/template-edit demoted. Tournament-page tabs deferred to Phase 3)*
+- [x] Entrance animations: remove blanket `.page-content>*` replay — first-mount only or delete; cap stagger; don't re-count numbers/tween telemetry on re-render/poll. *(done 000d16e blanket fadeUp+stagger deleted, rowIn/growBar delays removed; 31a9aa8 countUp/telemetry first-mount-only. First-load skeleton/spinner/appBootIn kept)*
+- [x] Spring easing off layout props (sidebar width/margin, switch knob) → `--ease-out`. *(done 000d16e: sidebar/margin/toggle/switch → --ease-out; --ease-spring token retained for modal/launcher transforms)*
+- [x] Hover lift off non-clickable cards/stat-cards/bars; wrap remaining hovers in `@media (hover:hover)`; chart bar values visible/keyboard-reachable. *(done 000d16e non-clickable lifts removed; remaining hover-transforms wrapped in @media(hover:hover); bars keep tooltip, value labels remain Phase 3 screens territory)*
+- [x] Duplicate titles: remove in-page H1 or topbar title per screen (keep one hierarchy). *(done 31a9aa8: topbar title is now the single h1 (index.html); 13 in-page duplicate titles removed after sole-source checks; dynamic-count and warning subtitles kept. ownerStorage done by main agent)*
+- [x] Filler subtitles: delete/replace with one actionable line per screen (inventory above). *(done 31a9aa8: 8 filler subs removed; sole-source subs kept — guild-select action hint, Bot Controls irreversible warning, dynamic counts, search-tolerance/memory-provenance/key-motive notes)*
+- [x] `transition: all` → explicit property lists on interactive components touched. *(done 000d16e on touched components only, explicit property lists)*
+- [x] Tests + screenshots (390/1440 dark+light spot checks). *(web npm test 1440/1440, lint 0 errors, check:css pass. BEFORE/AFTER pairs logged below)*
+
+> Phase 2 notes: chat top-fade SKIPPED (CSS mask cannot know whether newest message is at top in short chats — would dim it; revisit only with scroll-state-aware approach). Tournament filter-tabs segmented style deferred to Phase 3 (tournament-theme.css + inline styles).
+> Correction to Phase 1 gate note: investigator found d30aaa8 is NOT a root commit (parent 702356e in object header; shallow --depth graft illusion from githubDbSync.js:845,858,1165...). Sync code contains zero force-push/amend/orphan primitives (plain pushes + REST force:false :1031); it cannot rewrite origin/main history — only external/manual force-push could. Earlier origin-rewritten wording superseded.
 
 ### Phase 3 — screens
 
@@ -263,6 +266,8 @@ colour/height token values only. Confirm with user at Phase 1 stop if unclear.
 
 | 2026-12-12 | 0-gate | Read-only diff of DB commit 8247729 vs parent f96da3e: guild_approval 1 row version-only; wiki_knowledge_entities 29 rows updated_at only; discord_users 122 rows updated_at only; 0 added/removed/content-changed. Commit never reached origin (origin/main rewritten by root d30aaa8). Production pull path checked (bot.js bidirectional, local-wins skip). Nothing reverted/pushed. Gate passed. | — | — | Other node processes on this host share the DB store and kept syncing (outside audit control). |
 | 2026-12-12 | 1 | Bugs+a11y implemented (web JS/CSS + Flutter), sync disabled verified in startup log (0 GithubDbSync lines) before testing. BEFORE shots: login1440 1797050712223, admin MyServers 1797050759768, login390 1797050795964, chat1440 1797050303863, chat390 1797050258725. AFTER: login1440 1797051288203, admin 1797051349349, chat1440 1797051669816, login390 1797051800259, chat390 1797051852027. Verified live: focus ring, bounce toast, modal Escape/focus-return, sticky error role=alert, chat scrollTop=max. | 1878679, 74c2db4, e7ef6c2 | web npm test 1440/1440, lint 0 errors (502 pre-existing warnings), check:css pass; flutter analyze clean, flutter test 241/241 | Tour-red contrast deferred to Phase 3. Chat partial-row at scrollport top = inherent when at true bottom; optional fade mask candidate Phase 2. AppCard semanticLabel param added, callers not yet wired (Later). |
+
+| 2026-12-12 | 2 | Visual noise removed: blobs/orbs deleted (static wash kept), cards solid, Download demoted, active tabs segmented, entrance replay deleted (first-load feedback kept), spring off layout, hover-lift off non-clickable, topbar is single h1, 13 duplicate titles + 8 filler subs removed (sole-source kept), count-ups first-mount-only. Chat top-fade skipped (unsafe for short chats). Sync-history investigation: code cannot rewrite origin (§Phase2 notes correction). BEFORE: login1440d 1797052054099, login1440l 1797052066093, events1440d 1797052116974, events1440l 1797052128883, events390l 1797052140605, events390d 1797052154850. AFTER: login1440d 1797052631427, login1440l 1797052644487, events1440d 1797052798053, events1440l 1797052811001, events390l 1797052824651, events390d 1797052836917. Note: topbar Download hidden in AFTER events shots taken mid-session was pre-existing body.in-app (ms_app sessionStorage) rule, verified button renders (141px) after clearing. | 000d16e, 31a9aa8 | web npm test 1440/1440, lint 0 errors, check:css pass | Tournament tabs + render-safe deviation (Roster button markup in js/render-safe.js, one class changed) noted. |
 
 Open questions carried forward:
 
