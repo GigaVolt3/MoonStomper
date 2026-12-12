@@ -1,5 +1,5 @@
 import _discordPkg from 'discord.js';
-const { SlashCommandBuilder, ChannelType, MessageFlags } = _discordPkg;
+const { SlashCommandBuilder, ChannelType, MessageFlags, PermissionFlagsBits } = _discordPkg;
 import { bindVoiceChannel } from '../services/voiceBridge.js';
 
 export const data = new SlashCommandBuilder()
@@ -18,9 +18,20 @@ export const data = new SlashCommandBuilder()
       )
   );
 
+function isLeaderOrAdmin(interaction) {
+  if (!interaction.member) return false;
+  const hasAdminPerm = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+  const hasLeaderRole = interaction.member.roles?.cache?.some(r => r.name.toLowerCase() === 'leader');
+  return hasAdminPerm || hasLeaderRole;
+}
+
 export async function execute(interaction) {
   if (!interaction.inGuild()) {
     return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
+  }
+
+  if (!isLeaderOrAdmin(interaction)) {
+    return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
   }
 
   const sub = interaction.options.getSubcommand(false);

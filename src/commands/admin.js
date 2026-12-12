@@ -99,6 +99,37 @@ function isLeaderOrAdmin(interaction) {
   return hasAdminPerm || hasLeaderRole;
 }
 
+function isBotOwner(interaction) {
+  return interaction.user.id === getBotOwnerId();
+}
+
+async function confirmOverwrite(interaction, actionLabel, consequence) {
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('owner_db_confirm').setLabel(actionLabel).setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId('owner_db_cancel').setLabel('Cancel').setStyle(ButtonStyle.Secondary)
+  );
+  const response = await interaction.reply({
+    content: `${consequence}\n\nSelect "${actionLabel}" to continue.`,
+    components: [row],
+    flags: MessageFlags.Ephemeral,
+    fetchReply: true
+  });
+  const collected = await response.awaitMessageComponent({
+    filter: (i) => i.user.id === interaction.user.id,
+    time: 60000
+  }).catch(() => null);
+  if (!collected) {
+    await interaction.editReply({ content: 'Confirmation timed out. No changes were made.', components: [] }).catch(() => null);
+    return false;
+  }
+  if (collected.customId !== 'owner_db_confirm') {
+    await collected.update({ content: 'Cancelled. No changes were made.', components: [] }).catch(() => null);
+    return false;
+  }
+  await collected.deferUpdate().catch(() => null);
+  return true;
+}
+
 export async function execute(interaction) {
 
   if (!interaction.guild) {
@@ -114,9 +145,8 @@ export async function execute(interaction) {
 
 
   if (sub === 'bump-web-version') {
-    const ownerId = getBotOwnerId();
-    if (interaction.user.id !== ownerId && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-      return interaction.reply({ content: '❌ Only the Bot Owner or Server Admin can bump the web cache version.', flags: MessageFlags.Ephemeral });
+    if (!isBotOwner(interaction)) {
+      return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
     }
 
     try {
@@ -382,6 +412,9 @@ export async function execute(interaction) {
 
 
   if (sub === 'db-status') {
+    if (!isBotOwner(interaction)) {
+      return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
+    }
     const { getGithubSyncStatus, isGithubDbConfigured } = await import('../database/githubDbSync.js');
     const status = getGithubSyncStatus();
     const isConfigured = isGithubDbConfigured();
@@ -407,15 +440,26 @@ export async function execute(interaction) {
 
 
   if (sub === 'db-sync') {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    if (!isBotOwner(interaction)) {
+      return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
+    }
+
+    const { syncGithubDatabaseBidirectional, isGithubDbConfigured } = await import('../database/githubDbSync.js');
+    if (!isGithubDbConfigured()) {
+      return interaction.reply({
+        content: 'Database sync is not configured on this bot.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    const confirmed = await confirmOverwrite(
+      interaction,
+      'Sync database',
+      'This downloads the latest GitHub backup and uploads local changes. Downloading replaces local tables that differ from the backup, so unsynced local changes in those tables will be lost.'
+    );
+    if (!confirmed) return;
 
     try {
-      const { syncGithubDatabaseBidirectional, isGithubDbConfigured } = await import('../database/githubDbSync.js');
-      if (!isGithubDbConfigured()) {
-        return interaction.editReply({
-          content: '❌ **Sync Failed:** GitHub Database repository is not configured in environment.'
-        });
-      }
       console.log(`[Admin] Manual 2-way GitHub database sync initiated by <@${interaction.user.id}>.`);
       const start = Date.now();
       const res = await syncGithubDatabaseBidirectional();
@@ -453,15 +497,26 @@ export async function execute(interaction) {
 
 
   if (sub === 'db-pull') {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    if (!isBotOwner(interaction)) {
+      return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
+    }
+
+    const { restoreFromGithubStructured, isGithubDbConfigured } = await import('../database/githubDbSync.js');
+    if (!isGithubDbConfigured()) {
+      return interaction.reply({
+        content: 'Database restore is not configured on this bot.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    const confirmed = await confirmOverwrite(
+      interaction,
+      'Replace local database',
+      'This replaces the local database with the latest GitHub backup. Changes made since the last backup will be lost.'
+    );
+    if (!confirmed) return;
 
     try {
-      const { restoreFromGithubStructured, isGithubDbConfigured } = await import('../database/githubDbSync.js');
-      if (!isGithubDbConfigured()) {
-        return interaction.editReply({
-          content: '❌ **Pull Failed:** GitHub Database repository is not configured in environment.'
-        });
-      }
       console.log(`[Admin] Manual GitHub database pull/restore initiated by <@${interaction.user.id}>.`);
       const start = Date.now();
       const res = await restoreFromGithubStructured();
