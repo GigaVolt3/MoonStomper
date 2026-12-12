@@ -88,7 +88,7 @@ async function renderUserChat() {
         <button type="button" id="chat-stop-btn" class="chat-send-btn chat-stop-btn" title="Stop generating" style="display:none" aria-label="Stop generating">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
         </button>
-        <button type="submit" id="chat-submit-btn" class="chat-send-btn" title="Send Message">
+        <button type="submit" id="chat-submit-btn" class="chat-send-btn" title="Send Message" aria-label="Send message">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
         </button>
       </form>
@@ -318,6 +318,7 @@ async function renderUserChat() {
 
   scrollToBottom();
   initIcons();
+  restickScrollToBottom();
 }
 
 function formatChatContent(content) {
@@ -548,6 +549,26 @@ function removeTypingIndicator(id) {
 function scrollToBottom() {
   const c = $('chat-messages');
   if (c) c.scrollTop = c.scrollHeight;
+}
+
+function isNearBottom(c, threshold = 160) {
+  return !c || (c.scrollHeight - c.clientHeight - c.scrollTop <= threshold);
+}
+
+function restickScrollToBottom() {
+  const container = $('chat-messages');
+  if (!container || !isNearBottom(container)) return;
+  const stick = () => {
+    const el = $('chat-messages');
+    if (el && isNearBottom(el, 300)) el.scrollTop = el.scrollHeight;
+  };
+  requestAnimationFrame(() => requestAnimationFrame(stick));
+  container.querySelectorAll('img').forEach((img) => {
+    if (img.complete) return;
+    img.addEventListener('load', stick, { once: true });
+    img.addEventListener('error', stick, { once: true });
+  });
+  window.addEventListener('load', stick, { once: true });
 }
 
 export { renderUserChat };

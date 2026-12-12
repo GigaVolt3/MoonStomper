@@ -171,7 +171,7 @@ async function openServerDiscoveryModal() {
 }
 
 async function renderGuildOverview() {
-  if (!State.currentGuildId) { navigate('guild-select'); return; }
+  if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const [data, policyRes, requestsRes, notifPolicyRes] = await Promise.all([
     api(`/api/guild/${State.currentGuildId}/overview`),
@@ -414,7 +414,7 @@ async function renderGuildOverview() {
 }
 
 async function renderGuildMembers() {
-  if (!State.currentGuildId) { navigate('guild-select'); return; }
+  if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const data = await api(`/api/guild/${State.currentGuildId}/members`);
   if (!data) return;
@@ -478,7 +478,7 @@ async function renderGuildMembers() {
 }
 
 async function renderGuildModules() {
-  if (!State.currentGuildId) { navigate('guild-select'); return; }
+  if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const data = await api(`/api/guild/${State.currentGuildId}/settings`);
   if (!data) return;
@@ -638,7 +638,6 @@ window.saveServerStatus = async function() {
 };
 
 window.requestModule = async function(moduleKey, moduleLabel) {
-  if (!(await showConfirmDialog(`Send a request to the Bot Owner to enable the ${moduleLabel} module for this server?`))) return;
   const result = await api(`/api/guild/${State.currentGuildId}/request-module`, {
     method: 'POST',
     body: JSON.stringify({ moduleKey, moduleLabel })
@@ -666,7 +665,7 @@ window.saveConfig = async function() {
 };
 
 async function renderGuildAnalytics() {
-  if (!State.currentGuildId) { navigate('guild-select'); return; }
+  if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const data = await api(`/api/guild/${State.currentGuildId}/analytics`);
   if (!data) return;
@@ -745,7 +744,7 @@ async function renderGuildAnalytics() {
 
 
 async function renderGuildLogs() {
-  if (!State.currentGuildId) { navigate('guild-select'); return; }
+  if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const data = await api(`/api/guild/${State.currentGuildId}/commands`);
   if (!data) return;

@@ -1,4 +1,4 @@
-import { $, el, api, State, toast, showPromptDialog, closeBackdrop, initIcons, formatBrowserLocalTime } from '../core.js';
+import { $, el, api, State, toast, showPromptDialog, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
 import { navigate } from '../app.js';
 import { escapeHtml, eventRowHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
@@ -930,7 +930,9 @@ async function openEventEditorModal(guildId, eventId) {
     renderFieldsUI();
   });
 
-  const closeModal = () => closeBackdrop(backdrop);
+  let cleanupModalEnhance = null;
+  const closeModal = () => { if (cleanupModalEnhance) cleanupModalEnhance(); closeBackdrop(backdrop); };
+  cleanupModalEnhance = enhanceModal(backdrop, closeModal);
   modal.querySelector('#editor-close-x').addEventListener('click', closeModal);
   modal.querySelector('#editor-cancel').addEventListener('click', closeModal);
 
@@ -1197,7 +1199,9 @@ async function openRosterModal(guildId, eventId) {
   backdrop.appendChild(modal);
   document.body.appendChild(backdrop);
 
-  const closeModal = () => closeBackdrop(backdrop);
+  let cleanupModalEnhance = null;
+  const closeModal = () => { if (cleanupModalEnhance) cleanupModalEnhance(); closeBackdrop(backdrop); };
+  cleanupModalEnhance = enhanceModal(backdrop, closeModal);
   modal.querySelector('#roster-close').addEventListener('click', closeModal);
 
   modal.querySelectorAll('.btn-approve-user').forEach(btn => {
@@ -1398,7 +1402,9 @@ async function openTemplateEditorModal(guildId, tpl) {
     modal.querySelector('#tpl-roles-container').lastElementChild?.scrollIntoView({ behavior: 'smooth' });
   });
 
-  const closeModal = () => closeBackdrop(backdrop);
+  let cleanupModalEnhance = null;
+  const closeModal = () => { if (cleanupModalEnhance) cleanupModalEnhance(); closeBackdrop(backdrop); };
+  cleanupModalEnhance = enhanceModal(backdrop, closeModal);
   modal.querySelector('#tpl-close').addEventListener('click', closeModal);
   modal.querySelector('#tpl-cancel').addEventListener('click', closeModal);
 
@@ -1468,7 +1474,9 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
   backdrop.appendChild(modal);
   document.body.appendChild(backdrop);
 
-  const closeModal = () => closeBackdrop(backdrop);
+  let cleanupModalEnhance = null;
+  const closeModal = () => { if (cleanupModalEnhance) cleanupModalEnhance(); closeBackdrop(backdrop); };
+  cleanupModalEnhance = enhanceModal(backdrop, closeModal);
   modal.querySelector('#picker-close-x').addEventListener('click', closeModal);
 
 
@@ -1562,6 +1570,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
           const btn = el('button', 'emoji-btn');
           btn.type = 'button';
           btn.textContent = item.emoji;
+          btn.setAttribute('aria-label', item.tags || item.emoji);
 
           btn.addEventListener('click', () => {
             onSelectCallback(item.emoji);
@@ -1580,6 +1589,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
         const btn = el('button', 'emoji-btn');
         btn.type = 'button';
         btn.textContent = item.emoji;
+        btn.setAttribute('aria-label', item.tags || item.emoji);
 
         btn.addEventListener('click', () => {
           onSelectCallback(item.emoji);
@@ -1675,11 +1685,12 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
         const isGuildAdmin = Array.isArray(State.user?.managedGuilds) && State.user.managedGuilds.includes(activeGuildId);
         const canDelete = isOwner || isUploader || (st.untracked && isGuildAdmin);
 
-        const card = el('div', 'sticker-card');
+        const card = el('button', 'sticker-card');
+        card.type = 'button';
         card.innerHTML = `
           <img src="${escapeHtml(st.image_url)}" alt="${escapeHtml(st.name)}" />
           <span class="sticker-name">${escapeHtml(isEmoji ? ':' + st.name + ':' : st.name)}${st.untracked ? '<em class="sticker-bot-tag" title="Created by the bot in Discord">bot</em>' : ''}</span>
-          ${canDelete ? `<button class="btn-del-sticker" data-id="${escapeHtml(st.id)}" title="${isEmoji ? 'Delete Emoji' : 'Delete Sticker'}" aria-label="Delete">✕</button>` : ''}
+          ${canDelete ? `<span class="btn-del-sticker" role="button" tabindex="0" data-id="${escapeHtml(st.id)}" title="${isEmoji ? 'Delete Emoji' : 'Delete Sticker'}" aria-label="Delete">✕</span>` : ''}
         `;
 
         card.addEventListener('click', (e) => {
@@ -1690,6 +1701,9 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
 
         const delBtn = card.querySelector('.btn-del-sticker');
         if (delBtn) {
+          delBtn.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); delBtn.click(); }
+          });
           delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (!confirm(`Delete ${isEmoji ? 'emoji' : 'sticker'} "${st.name}"? This cannot be undone.`)) return;

@@ -1,4 +1,4 @@
-import { $, el, api, State, toast, showModal, closeModal, closeBackdrop, initIcons, formatBrowserLocalTime, showConfirmDialog } from '../core.js';
+import { $, el, api, State, toast, showModal, closeModal, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime, showConfirmDialog } from '../core.js';
 import { escHtml, navigate } from '../app.js';
 import { delegate } from '../js/delegated.js';
 import { resolveListResponse, listErrorHtml, EVENTS_LOAD_ERROR } from '../js/list-state.js';
@@ -593,7 +593,9 @@ async function openRegistrationModal(ev) {
   backdrop.appendChild(modal);
   document.body.appendChild(backdrop);
 
-  const closeRegModal = () => closeBackdrop(backdrop);
+  let cleanupModalEnhance = null;
+  const closeRegModal = () => { if (cleanupModalEnhance) cleanupModalEnhance(); closeBackdrop(backdrop); };
+  cleanupModalEnhance = enhanceModal(backdrop, closeRegModal);
   modal.querySelector('#reg-close').addEventListener('click', closeRegModal);
   modal.querySelector('#reg-cancel').addEventListener('click', closeRegModal);
 
@@ -683,7 +685,9 @@ export async function openPublicRosterModal(ev) {
   backdrop.appendChild(modal);
   document.body.appendChild(backdrop);
 
-  const closeModal = () => closeBackdrop(backdrop);
+  let cleanupModalEnhance = null;
+  const closeModal = () => { if (cleanupModalEnhance) cleanupModalEnhance(); closeBackdrop(backdrop); };
+  cleanupModalEnhance = enhanceModal(backdrop, closeModal);
   modal.querySelector('#roster-close').addEventListener('click', closeModal);
 
   modal.querySelector('#btn-copy-roster-link')?.addEventListener('click', () => {

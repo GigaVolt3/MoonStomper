@@ -199,7 +199,7 @@ function renderTournamentCards() {
             <a href="/tournament/${escHtml(t.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="flex:1; text-align:center; font-size:0.85rem; font-weight:700; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 12px;">
               <span>Interactive Bracket</span> <i data-lucide="external-link" style="width:14px; height:14px;"></i>
             </a>
-            <button type="button" class="btn btn-secondary btn-copy-link" data-id="${escHtml(t.id)}" title="Copy Link" style="padding:8px 12px;">
+            <button type="button" class="btn btn-secondary btn-copy-link" data-id="${escHtml(t.id)}" title="Copy Link" aria-label="Copy link" style="padding:8px 12px;">
               <i data-lucide="share-2" style="width:14px; height:14px;"></i>
             </button>
           </div>

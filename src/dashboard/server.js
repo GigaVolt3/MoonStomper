@@ -507,10 +507,13 @@ export function startDashboardServer(clientInstanceParam) {
     const devId = 'dev-' + crypto.randomBytes(4).toString('hex');
     let allCachedGuilds = [];
     try {
-      if (typeof clientInstance?.guilds?.cache?.keys === 'function') {
-        allCachedGuilds = [...clientInstance.guilds.cache.keys()];
-      } else if (clientInstance?.guilds?.cache && typeof clientInstance.guilds.cache === 'object') {
-        allCachedGuilds = Object.keys(clientInstance.guilds.cache);
+      const guildCache = clientInstance?.guilds?.cache;
+      if (guildCache && typeof guildCache.keys === 'function') {
+        allCachedGuilds = [...guildCache.keys()];
+      } else if (guildCache instanceof Map) {
+        allCachedGuilds = [...guildCache.keys()];
+      } else {
+        allCachedGuilds = [];
       }
     } catch {}
     const payload = {

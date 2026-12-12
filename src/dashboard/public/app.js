@@ -492,7 +492,7 @@ export async function navigate(pageId, pushState = true) {
   closeMobileNav({ restoreFocus: false });
 
   const activeMobile = document.querySelector('#mobile-top-nav .nav-item.active');
-  if (activeMobile) activeMobile.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  if (activeMobile) activeMobile.scrollIntoView({ behavior: _prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest', inline: 'center' });
   State.currentPage = baseRoute;
 
 

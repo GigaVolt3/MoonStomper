@@ -297,6 +297,71 @@ function closeModal() {
   }
 }
 
+const _enhancedModalStack = [];
+
+function enhanceModal(overlay, closeFn) {
+  const dialog = (overlay.classList && overlay.classList.contains('modal'))
+    ? overlay
+    : (overlay.querySelector ? (overlay.querySelector('.modal') || overlay) : overlay);
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  if (!dialog.getAttribute('aria-label')) {
+    const titleEl = dialog.querySelector('.modal-title');
+    if (titleEl && titleEl.textContent.trim()) dialog.setAttribute('aria-label', titleEl.textContent.trim());
+  }
+  const opener = (document.activeElement instanceof HTMLElement && !dialog.contains(document.activeElement))
+    ? document.activeElement
+    : null;
+  const entry = { dialog, opener, cleaned: false, onKeyDown: null };
+
+  function focusableEls() {
+    return Array.from(dialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter(elm => !elm.disabled && elm.getClientRects().length > 0);
+  }
+
+  function cleanup() {
+    if (entry.cleaned) return;
+    entry.cleaned = true;
+    document.removeEventListener('keydown', entry.onKeyDown);
+    const idx = _enhancedModalStack.indexOf(entry);
+    if (idx >= 0) _enhancedModalStack.splice(idx, 1);
+    if (opener && opener.isConnected) {
+      try { opener.focus({ preventScroll: true }); } catch {}
+    }
+  }
+
+  entry.onKeyDown = function(e) {
+    if (_enhancedModalStack[_enhancedModalStack.length - 1] !== entry) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      cleanup();
+      if (closeFn) closeFn();
+    } else if (e.key === 'Tab') {
+      const focusables = focusableEls();
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || !dialog.contains(document.activeElement)) { e.preventDefault(); last.focus(); }
+      } else if (document.activeElement === last || !dialog.contains(document.activeElement)) {
+        e.preventDefault(); first.focus();
+      }
+    }
+  };
+
+  _enhancedModalStack.push(entry);
+  document.addEventListener('keydown', entry.onKeyDown);
+
+  const initial = focusableEls()[0];
+  if (initial) {
+    try { initial.focus({ preventScroll: true }); } catch {}
+  } else {
+    if (!dialog.hasAttribute('tabindex')) dialog.setAttribute('tabindex', '-1');
+    try { dialog.focus({ preventScroll: true }); } catch {}
+  }
+  return cleanup;
+}
+
 const TOAST_SVG = {
   success: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
   error: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
@@ -327,9 +392,13 @@ function toast(msg, type = 'info', action = null) {
   if (action) {
     t.querySelector('.toast-action').addEventListener('click', function() { action.fn(); t.remove(); });
   }
-  var autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 4000);
-  t.addEventListener('mouseenter', function() { clearTimeout(autoRemove); });
-  t.addEventListener('mouseleave', function() { autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 2000); });
+  if (type === 'error') {
+    t.setAttribute('role', 'alert');
+  } else {
+    var autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 4000);
+    t.addEventListener('mouseenter', function() { clearTimeout(autoRemove); });
+    t.addEventListener('mouseleave', function() { autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 2000); });
+  }
 }
 
 
@@ -664,24 +733,45 @@ function showCommandPalette() {
   var overlay = document.createElement('div');
   overlay.id = 'cmd-palette-overlay';
   overlay.className = 'cmd-palette-overlay';
-  overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-label="Command palette">' +
+  overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Command palette">' +
     '<div class="cmd-palette-header"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
-    '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Type to search..." autofocus></div>' +
-    '<div class="cmd-palette-results" id="cmd-palette-results"></div></div>';
+    '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Type to search..." aria-label="Search commands" aria-controls="cmd-palette-results" autofocus></div>' +
+    '<div class="cmd-palette-results" id="cmd-palette-results" role="listbox" aria-label="Commands"></div></div>';
 
   document.body.appendChild(overlay);
   overlay.addEventListener('click', function(e) { if (e.target === overlay) closeCommandPalette(); });
   var input = document.getElementById('cmd-palette-input');
   var results = document.getElementById('cmd-palette-results');
+  var activeIndex = 0;
+
+  function paletteItems() {
+    return Array.prototype.slice.call(results.querySelectorAll('.cmd-palette-item'));
+  }
+
+  function setActiveIndex(idx, focusIt) {
+    var items = paletteItems();
+    if (!items.length) return;
+    activeIndex = ((idx % items.length) + items.length) % items.length;
+    items.forEach(function(btn, i) {
+      btn.setAttribute('aria-selected', i === activeIndex ? 'true' : 'false');
+    });
+    if (focusIt) items[activeIndex].focus();
+  }
 
   function renderResults(query) {
     var q = query.toLowerCase();
     var filtered = q ? allItems.filter(function(i) { return i.label.toLowerCase().includes(q); }) : allItems;
+    activeIndex = 0;
     if (!filtered.length) { results.innerHTML = '<div class="cmd-palette-empty">No results</div>'; return; }
-    results.innerHTML = filtered.map(function(i) {
-      return '<button class="cmd-palette-item" data-page="' + i.id + '"><span>' + i.label + '</span></button>';
+    results.innerHTML = filtered.map(function(i, idx) {
+      return '<button type="button" class="cmd-palette-item" id="cmd-palette-item-' + idx + '" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" data-page="' + i.id + '"><span>' + i.label + '</span></button>';
     }).join('');
     results.querySelectorAll('.cmd-palette-item').forEach(function(btn) {
+      btn.addEventListener('focus', function() {
+        var items = paletteItems();
+        var idx = items.indexOf(btn);
+        if (idx >= 0) setActiveIndex(idx, false);
+      });
       btn.addEventListener('click', function() {
         closeCommandPalette();
         var pageId = btn.getAttribute('data-page');
@@ -692,11 +782,31 @@ function showCommandPalette() {
 
   renderResults('');
   input.addEventListener('input', function() { renderResults(input.value); });
+  overlay.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') { closeCommandPalette(); return; }
+    if (e.key === 'Tab') {
+      var focusables = [input].concat(paletteItems());
+      var first = focusables[0];
+      var last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      var items = paletteItems();
+      if (!items.length) return;
+      e.preventDefault();
+      var delta = e.key === 'ArrowDown' ? 1 : -1;
+      var current = items.indexOf(document.activeElement);
+      if (current < 0) current = activeIndex;
+      setActiveIndex(current + delta, true);
+    }
+  });
   input.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape') closeCommandPalette();
     if (e.key === 'Enter') {
-      var first = results.querySelector('.cmd-palette-item');
-      if (first) { first.click(); }
+      var items = paletteItems();
+      var chosen = items[activeIndex] || items[0];
+      if (chosen) { chosen.click(); }
     }
   });
   setTimeout(function() { input.focus(); }, 50);
@@ -832,4 +942,4 @@ setInterval(checkGlobalWebCacheVersion, 45000);
 })();
 
 
-export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

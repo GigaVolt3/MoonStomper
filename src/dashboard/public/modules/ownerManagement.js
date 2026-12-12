@@ -579,9 +579,9 @@ window.loadTable = async function(tableName, page = 1) {
     <div class="flex justify-between items-center mt-1 text-secondary" style="font-size:.8rem">
       <span>${fmt(data.totalRows)} rows · Page ${data.page}/${data.totalPages || 1}</span>
       <div class="pagination">
-        <button class="page-btn" id="db-page-prev" ${page <= 1 ? 'disabled' : ''}><i data-lucide="chevron-left" class="icon-sm"></i></button>
+        <button class="page-btn" id="db-page-prev" aria-label="Previous page" ${page <= 1 ? 'disabled' : ''}><i data-lucide="chevron-left" class="icon-sm"></i></button>
         <button class="page-btn active">${page}</button>
-        <button class="page-btn" id="db-page-next" ${page >= data.totalPages ? 'disabled' : ''}><i data-lucide="chevron-right" class="icon-sm"></i></button>
+        <button class="page-btn" id="db-page-next" aria-label="Next page" ${page >= data.totalPages ? 'disabled' : ''}><i data-lucide="chevron-right" class="icon-sm"></i></button>
       </div>
     </div>
   `;
@@ -1127,9 +1127,6 @@ window.toggleMaintenance = async function(currentlyEnabled) {
 
 window.toggleWebsiteAds = async function(currentlyEnabled) {
   const enable = !currentlyEnabled;
-  if (!(await showConfirmDialog(enable
-    ? 'Enable Google AdSense across all public & content website pages? Chat, admin tabs, and native apps stay excluded.'
-    : 'Disable website ads across the entire website?'))) return;
   const result = await api('/api/bot/control/ads', {
     method: 'POST',
     body: JSON.stringify({ enable })

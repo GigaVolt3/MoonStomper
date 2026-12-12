@@ -175,9 +175,6 @@ async function renderUserKeys() {
 }
 
 window.toggleUserKey = async function(keyId, newStatus, btnEl) {
-  if (!(await showConfirmDialog(`Are you sure you want to ${newStatus === 'ACTIVE' ? 'enable' : 'disable'} this key?`))) return;
-
-
   const card = btnEl ? btnEl.closest('.key-card, .card-item') : null;
   const badgeEl = card ? card.querySelector('.badge') : null;
   const active = newStatus === 'ACTIVE';
