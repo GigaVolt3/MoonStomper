@@ -135,7 +135,7 @@ class MessagesController extends ChangeNotifier {
     }
   }
 
-  Future<void> initialize() async {
+  Future<void> initialize({bool autoSelectFirst = false}) async {
     _error = null;
     _requiresAppAccount = false;
     final String? token = ApiClient.instance.authToken;
@@ -147,7 +147,13 @@ class MessagesController extends ChangeNotifier {
     await loadConversations();
     if (!_requiresAppAccount && _error == null) {
       connectWebSocket();
-      if (_activeId == null && _conversations.isNotEmpty) {
+      // Desktop split view may pre-open the most recent DM. On compact
+      // (phone) layouts the DM entry must land on the people/conversation
+      // list instead of jumping straight into a chat (which also hides
+      // the server rail) — callers pass autoSelectFirst only when wide.
+      if (autoSelectFirst &&
+          _activeId == null &&
+          _conversations.isNotEmpty) {
         await selectConversation(_conversations.first.id);
       }
     }

@@ -1302,6 +1302,9 @@ class _ChatScreenState extends State<ChatScreen> {
         dmUnreadCount: _dmCtrl.totalUnread,
         onSelectDms: () {
           setState(() => _isDmMode = true);
+          // Mobile: DM button always lands on the people/conversation
+          // list — never jump straight into a remembered open DM.
+          _dmCtrl.clearActiveConversation();
           if ((ApiClient.instance.authToken ?? '').isNotEmpty &&
               _dmCtrl.conversations.isEmpty &&
               !_dmCtrl.isLoadingConversations) {
@@ -1350,7 +1353,7 @@ class _ChatScreenState extends State<ChatScreen> {
             if ((ApiClient.instance.authToken ?? '').isNotEmpty &&
                 _dmCtrl.conversations.isEmpty &&
                 !_dmCtrl.isLoadingConversations) {
-              unawaited(_dmCtrl.initialize());
+              unawaited(_dmCtrl.initialize(autoSelectFirst: true));
             }
           },
           onGoEvents: () => context.go('/events'),

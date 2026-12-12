@@ -73,7 +73,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
     _ctrl.addListener(_onCtrlChanged);
     VoiceCallService.instance.revision.addListener(_onVoiceChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _ctrl.initialize();
+      if (!mounted) return;
+      final bool wide =
+          MediaQuery.sizeOf(context).width >= Responsive.compactBreakpoint;
+      _ctrl.initialize(autoSelectFirst: wide);
     });
   }
 
