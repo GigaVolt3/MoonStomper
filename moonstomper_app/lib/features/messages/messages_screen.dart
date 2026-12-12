@@ -729,6 +729,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                 IconButton(
                   onPressed: _ctrl.clearActiveConversation,
                   icon: const Icon(Icons.arrow_back),
+                  tooltip: 'Back',
                 ),
               _SidebarAvatar(
                 name: conv.displayTitle,
@@ -831,6 +832,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         _searchResults = <DirectMessageItem>[];
                       }),
                       icon: const Icon(Icons.close, size: 18),
+                      tooltip: 'Close search',
                     ),
                     isDense: true,
                   ),
@@ -1325,6 +1327,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                     },
                     icon: const Icon(Icons.close, size: 16),
                     visualDensity: VisualDensity.compact,
+                    tooltip: 'Cancel reply/edit',
                   ),
                 ],
               ),
@@ -1472,6 +1475,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
               child: IconButton(
                 onPressed: () => Navigator.pop(ctx),
                 icon: const Icon(Icons.close, color: Colors.white),
+                tooltip: 'Close',
               ),
             ),
             ConstrainedBox(

@@ -27,7 +27,7 @@ class AppButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (isLoading) {
       return Container(
-        height: 44,
+        height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 24),
         decoration: BoxDecoration(
           color: (customBackgroundColor ?? _getBgColor()).withValues(alpha: 0.6),
@@ -51,6 +51,7 @@ class AppButton extends StatelessWidget {
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           foregroundColor: customForegroundColor,
+          minimumSize: const Size(0, 48),
         ),
         icon: icon != null ? Icon(icon, size: 18) : const SizedBox.shrink(),
         label: Text(label),
@@ -62,6 +63,7 @@ class AppButton extends StatelessWidget {
       style: ElevatedButton.styleFrom(
         backgroundColor: customBackgroundColor ?? _getBgColor(),
         foregroundColor: customForegroundColor ?? _getFgColor(),
+        minimumSize: const Size(0, 48),
       ),
       icon: icon != null ? Icon(icon, size: 18) : const SizedBox.shrink(),
       label: Text(label),

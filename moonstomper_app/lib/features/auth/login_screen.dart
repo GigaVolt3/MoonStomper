@@ -497,7 +497,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
                         child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
+                          duration: MediaQuery.of(context).disableAnimations
+                              ? Duration.zero
+                              : const Duration(milliseconds: 220),
                           child: _otpKind != null
                               ? _buildOtpPanel(isDark, secondaryText)
                               : _buildActiveViewBody(secondaryText, border),

@@ -924,7 +924,7 @@ class _SidebarTileState extends State<_SidebarTile> {
           borderRadius: BorderRadius.circular(8),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: AppSpacing.h10v8,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
             decoration: BoxDecoration(
               color: tileColor,
               borderRadius: BorderRadius.circular(8),

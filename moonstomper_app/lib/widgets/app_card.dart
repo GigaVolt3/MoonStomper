@@ -8,6 +8,7 @@ class AppCard extends StatefulWidget {
   final VoidCallback? onTap;
   final Color? borderColor;
   final Color? backgroundColor;
+  final String? semanticLabel;
 
   const AppCard({
     super.key,
@@ -16,6 +17,7 @@ class AppCard extends StatefulWidget {
     this.onTap,
     this.borderColor,
     this.backgroundColor,
+    this.semanticLabel,
   });
 
   @override
@@ -56,10 +58,15 @@ class _AppCardState extends State<AppCard> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _isHovered = true),
         onExit: (_) => setState(() => _isHovered = false),
-        child: GestureDetector(
+        child: Semantics(
+          button: true,
+          label: widget.semanticLabel,
           onTap: widget.onTap,
-          behavior: HitTestBehavior.opaque,
-          child: card,
+          child: GestureDetector(
+            onTap: widget.onTap,
+            behavior: HitTestBehavior.opaque,
+            child: card,
+          ),
         ),
       );
     }

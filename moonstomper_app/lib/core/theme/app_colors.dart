@@ -44,12 +44,12 @@ class AppColors {
 
   static const Color textPrimaryDark = Color(0xFFF9FAFB);
   static const Color textSecondaryDark = Color(0xFF9CA3AF);
-  static const Color textMutedDark = Color(0xFF6B7280);
+  static const Color textMutedDark = Color(0xFF9BA3B4);
 
 
   static const Color textPrimaryLight = Color(0xFF0F172A);
   static const Color textSecondaryLight = Color(0xFF475569);
-  static const Color textMutedLight = Color(0xFF94A3B8);
+  static const Color textMutedLight = Color(0xFF5B6B7F);
 
 
   static const Color discordRail = Color(0xFF1E1F22);
