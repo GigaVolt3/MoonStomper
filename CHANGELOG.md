@@ -2,6 +2,22 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.44] - 2026-12-12
+
+### 🐛 Bug Fixes
+- The demo button now shows a clear message on the page when demo mode is turned off, instead of a pop-up window blocking the page.
+- Server admins no longer see phantom "Unknown" servers, and the server pages now tell you to pick a server first instead of silently sending you back.
+- The AI chat no longer leaves the previous message half-cut at the top after loading.
+- Keyboard users can now see where they are on the sign-in form and in pop-up windows, and pop-up windows close with the Escape key.
+
+### 🎨 UI & Experience
+- Sign-in now has one clear main button; password sign-in and the demo option sit below it. The light theme on the sign-in page now matches the rest of the light theme.
+- Event cards are easier to scan: clearer icons, fuller rows, and empty roles shown faded.
+- Notification settings use one consistent checkbox style, and the main switch shows a dash when your category choices differ from it. Nothing is saved until you press save.
+- Tournament lists have clearer tabs and full dates, and the top menu scrolls sideways on phones instead of cutting labels off.
+- Dashboard pages no longer repeat the page name twice or list what the page contains under the heading. Owner and admin overviews put everyday facts in simple rows instead of large empty tiles.
+- Moving around the website no longer replays entrance animations on every page.
+
 ## [1.0.43] - 2026-12-12
 
 ### 🐛 Bug Fixes
