@@ -137,7 +137,7 @@ export async function execute(interaction) {
   }
 
 
-  if (!isLeaderOrAdmin(interaction)) {
+  if (!isLeaderOrAdmin(interaction) && !isBotOwner(interaction)) {
     return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
   }
 
