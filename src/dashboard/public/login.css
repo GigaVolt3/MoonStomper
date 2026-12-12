@@ -74,7 +74,7 @@
 .hero-title {
   font-size: var(--fs-225);
   font-weight: 800;
-  color: var(--color-white);
+  color: var(--text-primary);
   letter-spacing: -0.5px;
   line-height: 1.1;
   margin: 0;
@@ -168,8 +168,8 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 8px var(--green);
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
   animation: pulse 2s infinite;
 }
 
@@ -399,24 +399,23 @@
 }
 
 .demo-btn {
-  background: linear-gradient(135deg, rgba(var(--rgb-indigo-500), 0.18) 0%, rgba(var(--rgb-violet-500), 0.18) 100%);
-  color: var(--color-indigo-200);
-  border: 1px solid rgba(var(--rgb-indigo-500), 0.4);
+  background: transparent;
+  color: var(--accent-text);
+  border: 1px solid transparent;
   padding: 0.75rem 1.25rem;
   min-height: 44px;
-  box-shadow: 0 4px 14px rgba(var(--rgb-indigo-500), 0.15);
+  box-shadow: none;
 }
 @media (hover: hover) {
   .demo-btn:hover {
-    background: linear-gradient(135deg, rgba(var(--rgb-indigo-500), 0.3) 0%, rgba(var(--rgb-violet-500), 0.3) 100%);
-    border-color: var(--color-indigo-400);
-    color: var(--color-white);
-    transform: translateY(-1.5px);
-    box-shadow: 0 6px 20px rgba(var(--rgb-indigo-500), 0.25);
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
-}
-.demo-btn:active {
-  transform: translateY(0.5px);
+  .demo-btn:hover span {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 .demo-btn:disabled {
   opacity: 0.7;
@@ -657,11 +656,13 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
 }
 
 .login-screen {
-  color: var(--color-slate-50);
+  color: var(--text-primary);
 }
 .login-screen .hero-title,
 .login-screen .feature-text strong,
-.login-screen .card-title,
+.login-screen .card-title {
+  color: var(--text-primary);
+}
 .login-screen .dev-login-member {
   color: var(--color-slate-50);
 }
@@ -679,4 +680,66 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
 }
 .login-screen .dev-login-owner {
   color: var(--color-red-300);
+}
+
+/* Light theme: surfaces/text that are hardcoded dark above (screen wash,
+   card, hero feature/status tints, slate-300 secondary text, pale alert
+   text) switch to theme tokens. Dark values above are unchanged;
+   dev-bypass colours above are dev-only and intentionally untouched. */
+[data-theme="light"] .login-screen {
+  background: radial-gradient(circle at 50% 20%, var(--bg-base) 0%, var(--bg-surface) 100%);
+}
+
+[data-theme="light"] .login-card {
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-lg);
+}
+
+[data-theme="light"] .hero-feature-item {
+  background: var(--bg-surface);
+  border-color: var(--border);
+}
+
+[data-theme="light"] .hero-feature-item:hover {
+  background: var(--bg-raised);
+}
+
+[data-theme="light"] .hero-status-pill {
+  background: var(--bg-surface);
+}
+
+[data-theme="light"] .login-alert.alert-error {
+  /* --danger (red-700) is only 4.14:1 on the red tint; red-800 clears AA. */
+  color: var(--color-red-800);
+}
+
+[data-theme="light"] .login-alert.alert-warning {
+  color: var(--warning);
+}
+
+[data-theme="light"] .login-alert.alert-info {
+  color: var(--info);
+}
+
+[data-theme="light"] .login-alert.alert-success {
+  /* --success (emerald-600) is only 3.37:1 on the green tint; green-700 clears AA. */
+  color: var(--color-green-700);
+}
+
+[data-theme="light"] .login-screen .feature-text span,
+[data-theme="light"] .login-screen .login-note,
+[data-theme="light"] .login-screen .security-chip,
+[data-theme="light"] .login-screen .hero-status-pill,
+[data-theme="light"] .login-screen .auth-divider span,
+[data-theme="light"] .login-screen .login-footer-meta p {
+  color: var(--text-muted);
+}
+
+[data-theme="light"] .login-screen .card-subtitle {
+  color: var(--text-secondary);
+}
+[data-theme="light"] .login-screen .dev-login-member {
+  color: var(--text-primary);
+  background: var(--bg-raised);
+  border-color: var(--border-light);
 }

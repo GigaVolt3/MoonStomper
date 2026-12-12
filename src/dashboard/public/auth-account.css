@@ -223,16 +223,29 @@
 .auth-secondary-btn {
   margin-top: 0.6rem;
   padding: 0.68rem 1rem;
-  min-height: 42px;
+  min-height: 46px;
   border: 1px solid rgba(var(--rgb-purple-500), 0.45);
   background: var(--purple-bg);
   color: var(--text-primary);
 }
 
-.auth-secondary-btn:hover {
+.auth-secondary-btn:hover:not(:disabled) {
   border-color: var(--accent);
   background: rgba(var(--rgb-purple-500), 0.2);
   color: var(--text-primary);
+}
+
+.auth-secondary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Password/reset/OTP submits keep the former primary submit footprint
+   (full-width via .login-btn, 46px) without the secondary top margin. */
+#si-submit,
+#rp-submit,
+#otp-submit {
+  margin-top: 0;
 }
 
 .auth-primary-btn:focus-visible,
@@ -414,4 +427,24 @@
   .auth-otp-footer {
     justify-content: center;
   }
+}
+
+/* Light theme: white-alpha hovers/underlines from the dark theme are
+   invisible on light surfaces; swap to the theme border tokens.
+   Dark values above are unchanged. */
+[data-theme="light"] .auth-tab:hover {
+  background: var(--bg-raised);
+}
+
+[data-theme="light"] .auth-field input:hover {
+  border-color: var(--border-light);
+}
+
+[data-theme="light"] .auth-link-btn {
+  text-decoration-color: var(--border-light);
+}
+
+[data-theme="light"] .auth-dm-error strong {
+  /* --danger (red-700) is only 4.23:1 on this tint; red-800 clears AA. */
+  color: var(--color-red-800);
 }
