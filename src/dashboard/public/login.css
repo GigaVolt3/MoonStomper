@@ -14,24 +14,6 @@
   padding: 1.5rem 1rem;
 }
 
-.login-bg-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(140px);
-  opacity: 0.08;
-  animation: orbFloat 14s ease-in-out infinite;
-  pointer-events: none;
-}
-.orb-1 { width: 640px; height: 640px; background: var(--accent); top: -15%; left: -15%; animation-delay: 0s; }
-.orb-2 { width: 540px; height: 540px; background: var(--purple); bottom: -15%; right: -15%; animation-delay: -5s; }
-.orb-3 { width: 450px; height: 450px; background: var(--cyan); top: 50%; left: 50%; transform: translate(-50%, -50%); animation-delay: -9s; }
-
-@keyframes orbFloat {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(40px, -40px) scale(1.05); }
-  66% { transform: translate(-30px, 30px) scale(0.95); }
-}
-
 .login-container {
   position: relative;
   z-index: 1;
@@ -129,13 +111,14 @@
   background: rgba(var(--rgb-white), 0.02);
   border: 1px solid rgba(var(--rgb-white), 0.06);
   border-radius: 12px;
-  transition: all 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
-.hero-feature-item:hover {
-  border-color: rgba(var(--rgb-gold-350), 0.3);
-  background: rgba(var(--rgb-white), 0.04);
-  transform: translateX(3px);
+@media (hover: hover) {
+  .hero-feature-item:hover {
+    border-color: rgba(var(--rgb-gold-350), 0.3);
+    background: rgba(var(--rgb-white), 0.04);
+  }
 }
 
 .feature-icon-box {
@@ -341,11 +324,13 @@
   min-height: 48px;
   box-shadow: 0 4px 16px rgba(var(--rgb-discord-500), 0.35);
 }
-.login-btn-discord:hover {
-  background: var(--color-discord-600);
-  transform: translateY(-1.5px);
-  box-shadow: 0 6px 22px rgba(var(--rgb-discord-500), 0.5);
-  color: var(--color-white);
+@media (hover: hover) {
+  .login-btn-discord:hover {
+    background: var(--color-discord-600);
+    transform: translateY(-1.5px);
+    box-shadow: 0 6px 22px rgba(var(--rgb-discord-500), 0.5);
+    color: var(--color-white);
+  }
 }
 .login-btn-discord:active {
   transform: translateY(0.5px);
@@ -421,12 +406,14 @@
   min-height: 44px;
   box-shadow: 0 4px 14px rgba(var(--rgb-indigo-500), 0.15);
 }
-.demo-btn:hover {
-  background: linear-gradient(135deg, rgba(var(--rgb-indigo-500), 0.3) 0%, rgba(var(--rgb-violet-500), 0.3) 100%);
-  border-color: var(--color-indigo-400);
-  color: var(--color-white);
-  transform: translateY(-1.5px);
-  box-shadow: 0 6px 20px rgba(var(--rgb-indigo-500), 0.25);
+@media (hover: hover) {
+  .demo-btn:hover {
+    background: linear-gradient(135deg, rgba(var(--rgb-indigo-500), 0.3) 0%, rgba(var(--rgb-violet-500), 0.3) 100%);
+    border-color: var(--color-indigo-400);
+    color: var(--color-white);
+    transform: translateY(-1.5px);
+    box-shadow: 0 6px 20px rgba(var(--rgb-indigo-500), 0.25);
+  }
 }
 .demo-btn:active {
   transform: translateY(0.5px);
@@ -463,12 +450,14 @@
   border-radius: var(--radius);
   text-decoration: none;
   color: var(--text-primary);
-  transition: all var(--transition);
+  transition: background-color var(--transition), border-color var(--transition), color var(--transition), transform var(--transition), opacity var(--transition), box-shadow var(--transition);
 }
-.download-app-card:hover {
-  border-color: var(--accent);
-  background: var(--bg-overlay);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .download-app-card:hover {
+    border-color: var(--accent);
+    background: var(--bg-overlay);
+    transform: translateY(-1px);
+  }
 }
 
 .download-app-icon {
@@ -512,9 +501,11 @@
   flex-shrink: 0;
   transition: transform 0.2s;
 }
-.download-app-card:hover .download-app-arrow {
-  color: var(--accent);
-  transform: translateY(2px);
+@media (hover: hover) {
+  .download-app-card:hover .download-app-arrow {
+    color: var(--accent);
+    transform: translateY(2px);
+  }
 }
 
 

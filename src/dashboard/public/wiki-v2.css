@@ -3597,8 +3597,6 @@
 }
 .wiki-stat-card-modern:hover {
   border-color: var(--border-light);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(var(--rgb-black),0.2);
 }
 .wiki-stat-label {
   font-size: var(--fs-68);

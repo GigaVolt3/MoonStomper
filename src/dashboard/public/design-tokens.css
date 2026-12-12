@@ -553,42 +553,6 @@ body {
 
 
 
-body::before, body::after {
-  content: '';
-  position: fixed;
-  width: 65vmax;
-  height: 65vmax;
-  border-radius: 50%;
-  pointer-events: none;
-  z-index: -1;
-  filter: blur(70px);
-  opacity: 0.4;
-  will-change: transform;
-}
-body::before {
-  background: radial-gradient(circle at 35% 35%, rgba(var(--rgb-purple-500), 0.4), transparent 62%);
-  top: -28vmax;
-  left: -18vmax;
-  animation: auroraDrift1 26s ease-in-out infinite alternate;
-}
-body::after {
-  background: radial-gradient(circle at 65% 35%, rgba(var(--rgb-cyan-300), 0.28), transparent 62%);
-  bottom: -30vmax;
-  right: -22vmax;
-  animation: auroraDrift2 34s ease-in-out infinite alternate;
-}
-@keyframes auroraDrift1 {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to   { transform: translate3d(9vmax, 6vmax, 0) scale(1.18); }
-}
-@keyframes auroraDrift2 {
-  from { transform: translate3d(0, 0, 0) scale(1.12); }
-  to   { transform: translate3d(-7vmax, -5vmax, 0) scale(0.92); }
-}
-[data-theme="light"] body::before { opacity: 0.22; }
-[data-theme="light"] body::after  { opacity: 0.18; }
-
-
 .app {
   animation: appBootIn 0.45s var(--ease-out) both;
 }
@@ -645,8 +609,6 @@ body {
   .loading-spinner { animation: spin 0.7s cubic-bezier(0.4, 0, 0.2, 1) infinite !important; }
   .btn-spinner { animation: spin 0.6s linear infinite !important; }
 
-  body::before, body::after,
-  .login-bg-orb,
   .login-logo .logo-icon,
   .status-dot,
   .loading-spinner-wrap p,

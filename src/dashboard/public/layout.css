@@ -22,7 +22,7 @@
   z-index: 50;
 
 
-  transition: width 0.28s var(--ease-spring), min-width 0.28s var(--ease-spring);
+  transition: width 0.28s var(--ease-out), min-width 0.28s var(--ease-out);
   overflow: hidden;
 }
 
@@ -43,7 +43,7 @@
 
 
 @media (hover: hover) and (pointer: fine) {
-  .sidebar.collapsed { transition: width 0.22s var(--ease-spring), min-width 0.22s var(--ease-spring); }
+  .sidebar.collapsed { transition: width 0.22s var(--ease-out), min-width 0.22s var(--ease-out); }
   .sidebar.collapsed:hover { width: var(--sidebar-width); min-width: var(--sidebar-width); z-index: 200; }
   .sidebar.collapsed:hover .logo-text,
   .sidebar.collapsed:hover .logo-moon,
@@ -89,10 +89,10 @@
 
 
 .sidebar-toggle svg.spin-collapse, .sidebar-toggle i.spin-collapse {
-  animation: toggleSpinCW 0.4s var(--ease-spring);
+  animation: toggleSpinCW 0.4s var(--ease-out);
 }
 .sidebar-toggle svg.spin-expand, .sidebar-toggle i.spin-expand {
-  animation: toggleSpinCCW 0.4s var(--ease-spring);
+  animation: toggleSpinCCW 0.4s var(--ease-out);
 }
 @keyframes toggleSpinCW  { from { transform: rotate(0deg); }  to { transform: rotate(180deg); } }
 @keyframes toggleSpinCCW { from { transform: rotate(0deg); }  to { transform: rotate(-180deg); } }
@@ -191,16 +191,20 @@
   transform-origin: center;
   transition: transform 0.25s var(--ease-out);
 }
-.nav-item:hover::before {
-  transform: scaleY(0.4);
-  opacity: 0.5;
+@media (hover: hover) {
+  .nav-item:hover::before {
+    transform: scaleY(0.4);
+    opacity: 0.5;
+  }
 }
 .nav-item.active::before {
   transform: scaleY(1);
   opacity: 1;
 }
 .nav-item svg { transition: transform 0.2s var(--ease-out); }
-.nav-item:hover svg { transform: scale(1.12); }
+@media (hover: hover) {
+  .nav-item:hover svg { transform: scale(1.12); }
+}
 .nav-icon { width: 18px; height: 18px; flex-shrink: 0; }
 .nav-icon svg, .nav-icon.lucide { width: 18px; height: 18px; }
 .nav-label { overflow: hidden; }
@@ -276,7 +280,7 @@ body.in-app #dl-wrap { display: none !important; }
   min-width: 0;
   overflow-x: hidden;
 
-  transition: margin-left 0.28s var(--ease-spring);
+  transition: margin-left 0.28s var(--ease-out);
 }
 .main-content.sidebar-collapsed { margin-left: 68px; }
 
@@ -543,7 +547,7 @@ body.in-app #dl-wrap { display: none !important; }
 
 
 
-    transition: transform 0.3s var(--ease-spring);
+    transition: transform 0.3s var(--ease-out);
     justify-content: flex-start;
     align-items: center;
     padding: 0 8px;

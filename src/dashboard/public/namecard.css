@@ -1,10 +1,10 @@
 .wuxia-card {
   position: relative;
   border-radius: var(--radius-lg);
-  background: var(--bg-surface);
+  background: var(--surface-solid);
   padding: 1px;
   margin-bottom: var(--space-xl);
-  transition: all var(--transition);
+  transition: background-color var(--transition), border-color var(--transition), box-shadow var(--transition);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
@@ -50,7 +50,9 @@
   display: flex; align-items: center; justify-content: center;
   min-width: 40px; min-height: 40px; outline: none;
 }
-.wuxia-edit-icon:hover { transform: scale(1.15) rotate(10deg); }
+@media (hover: hover) {
+  .wuxia-edit-icon:hover { transform: scale(1.15) rotate(10deg); }
+}
 
 .wuxia-sect-meta { text-align: right; display: flex; flex-direction: column; align-items: flex-end; }
 .wuxia-sect-title { font-size: var(--fs-115); font-weight: 700; color: var(--text-primary); }
@@ -96,9 +98,11 @@
 .weapon-name { font-size: var(--fs-90); font-weight: 600; color: var(--text-primary); }
 
 .wuxia-slots-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-sm); }
-.wuxia-slot-card { padding: 0.85rem; border-radius: var(--radius); text-align: center; border: 1px solid var(--border); transition: all var(--transition); background: rgba(var(--rgb-black), 0.1); }
+.wuxia-slot-card { padding: 0.85rem; border-radius: var(--radius); text-align: center; border: 1px solid var(--border); transition: background-color var(--transition), border-color var(--transition), opacity var(--transition); background: rgba(var(--rgb-black), 0.1); }
 .wuxia-slot-card.active { background: var(--accent-glow); border-color: var(--border-light); }
-.wuxia-slot-card.active:hover { transform: translateY(-2px); border-color: var(--accent); }
+@media (hover: hover) {
+  .wuxia-slot-card.active:hover { border-color: var(--accent); }
+}
 .wuxia-slot-card.empty { background: rgba(var(--rgb-black),0.15); border-color: rgba(var(--rgb-white),0.02); opacity: 0.45; }
 .slot-number { font-size: var(--fs-65); color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.2rem; }
 .slot-art-name { font-size: var(--fs-85); font-weight: 600; color: var(--text-primary); }
@@ -129,7 +133,9 @@
 
 .wuxia-btn { padding: 0.55rem 1.15rem; border-radius: var(--radius); font-weight: 600; cursor: pointer; border: 1px solid transparent; font-size: var(--fs-85); transition: all var(--transition); outline: none; }
 .wuxia-btn.primary { background: var(--accent); color: var(--bg-base); }
-.wuxia-btn.primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+@media (hover: hover) {
+  .wuxia-btn.primary:hover { background: var(--accent-hover); transform: translateY(-1px); }
+}
 .wuxia-btn.secondary { background: var(--bg-raised); border: 1px solid var(--border); color: var(--text-secondary); }
 .wuxia-btn.secondary:hover { background: var(--bg-overlay); color: var(--text-primary); border-color: var(--border-light); }
 .wuxia-btn:focus-visible, .wuxia-edit-icon:focus-visible { box-shadow: var(--focus-ring); outline: none; }

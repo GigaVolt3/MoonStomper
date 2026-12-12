@@ -39,12 +39,6 @@ body { line-height: normal; }
     }
 
 
-    .bg-orbs { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
-    .orb { position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.12; }
-    .orb-1 { width: 600px; height: 600px; background: var(--color-discord-500); top: -200px; right: -100px; }
-    .orb-2 { width: 400px; height: 400px; background: var(--color-tour-green); bottom: -100px; left: -100px; }
-
-
     .page { position: relative; z-index: 1; max-width: 800px; margin: 0 auto; padding: 40px 20px 80px; }
 
 
