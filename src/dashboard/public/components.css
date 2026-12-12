@@ -583,6 +583,9 @@ select.input { cursor: pointer; }
 .checkbox-row { display: flex; align-items: center; gap: 0.5rem; }
 .checkbox-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0; }
 .checkbox-row label { font-weight: 600; cursor: pointer; }
+.notif-pref-checkbox { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--color-cyan-500); border-radius: 4px; cursor: pointer; }
+.notif-pref-checkbox:disabled { cursor: not-allowed; opacity: 0.5; }
+.notif-settings-card { max-width: 760px; }
 
 .field-hint { font-size: var(--fs-75); color: var(--text-muted); margin-top: 0.25rem; display: block; line-height: 1.4; }
 .field-note { font-size: var(--fs-75); font-weight: 700; color: var(--brand); margin-left: 0.25rem; }

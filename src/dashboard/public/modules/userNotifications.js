@@ -46,6 +46,29 @@ export async function renderUserNotifications() {
     return true;
   };
 
+  const browserPushStatusLabel = browserPushStatus === 'granted'
+    ? 'Enabled'
+    : browserPushStatus === 'denied'
+      ? 'Blocked in browser settings'
+      : browserPushStatus === 'unsupported'
+        ? 'Not supported in this browser'
+        : 'Not enabled yet';
+
+  const categoryStates = [
+    isCatOn('events', 'event_reminders'),
+    isCatOn('tournaments'),
+    isCatOn('announcement'),
+    isCatOn('wiki'),
+    isCatOn('membership_requests'),
+    isCatOn('join_request_decisions'),
+    isCatOn('mention', 'guild_mentions'),
+    isCatOn('dm', 'direct_messages'),
+    isCatOn('system', 'system_alerts'),
+    isCatOn('app_updates')
+  ];
+  const allCategoriesOn = categoryStates.every(Boolean);
+  const someCategoriesOn = categoryStates.some(Boolean);
+
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
       <div>
@@ -58,7 +81,7 @@ export async function renderUserNotifications() {
     </div>
 
     <!-- Notification Master & Channels -->
-    <div class="card mb-4">
+    <div class="card mb-4 notif-settings-card">
       <div class="section-title mb-3" style="font-size: 1.1rem; font-weight: 600;">Delivery Channels</div>
 
       <div style="display: flex; flex-direction: column; gap: 1rem;">
@@ -67,7 +90,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Enable All Notifications</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Master toggle for in-app and browser notifications</div>
           </div>
-          <input type="checkbox" id="pref-master" ${s.enabled ? 'checked' : ''} style="width: 20px; height: 20px;" />
+          <input type="checkbox" id="pref-master" ${s.enabled ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <hr style="border: 0; border-top: 1px solid rgba(var(--rgb-white), 0.06); margin: 0;" />
@@ -77,7 +100,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">In-App Floating Alerts</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Display toast alerts and interactive banners in the browser window</div>
           </div>
-          <input type="checkbox" id="pref-inapp" ${s.in_app_enabled ? 'checked' : ''} style="width: 20px; height: 20px;" />
+          <input type="checkbox" id="pref-inapp" ${s.in_app_enabled ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -85,21 +108,21 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Sound Effects</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Play gentle notification chime on incoming mentions and events</div>
           </div>
-          <input type="checkbox" id="pref-sound" ${s.sound_enabled ? 'checked' : ''} style="width: 20px; height: 20px;" />
+          <input type="checkbox" id="pref-sound" ${s.sound_enabled ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
           <div>
             <div style="font-weight: 600;">Browser Web Push</div>
             <div class="text-secondary" style="font-size: 0.85rem;">
-              Status: <strong>${browserPushStatus.toUpperCase()}</strong> &middot; Receive alerts even when this tab is closed
+              Status: <strong>${browserPushStatusLabel}</strong> &middot; Receive alerts even when this tab is closed
             </div>
           </div>
           <div style="display: flex; gap: 0.5rem; align-items: center;">
             ${browserPushStatus === 'default' ? `
               <button id="btn-request-browser-push" class="btn btn-sm btn-primary">Enable Web Push</button>
             ` : `
-              <input type="checkbox" id="pref-push" ${s.push_enabled && browserPushStatus === 'granted' ? 'checked' : ''} ${browserPushStatus !== 'granted' ? 'disabled' : ''} style="width: 20px; height: 20px;" />
+              <input type="checkbox" id="pref-push" ${s.push_enabled && browserPushStatus === 'granted' ? 'checked' : ''} ${browserPushStatus !== 'granted' ? 'disabled' : ''} class="notif-pref-checkbox" />
             `}
           </div>
         </label>
@@ -109,13 +132,13 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Do Not Disturb (Quiet Mode)</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Mute sound and banner alerts while active</div>
           </div>
-          <input type="checkbox" id="pref-dnd" ${s.dnd_enabled ? 'checked' : ''} style="width: 20px; height: 20px;" />
+          <input type="checkbox" id="pref-dnd" ${s.dnd_enabled ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
       </div>
     </div>
 
     <!-- Notification Categories -->
-    <div class="card mb-4">
+    <div class="card mb-4 notif-settings-card">
       <div class="section-title mb-3" style="font-size: 1.1rem; font-weight: 600;">Activity Categories (10 Unified Streams)</div>
 
       <div style="display: flex; flex-direction: column; gap: 1rem;">
@@ -124,7 +147,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Event Announcements & Reminders</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Guild raid schedules, start warnings, and RSVP alerts</div>
           </div>
-          <input type="checkbox" id="cat-events" ${isCatOn('events', 'event_reminders') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-events" ${isCatOn('events', 'event_reminders') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -132,7 +155,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Tournaments & Brackets</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Round pairings, bracket advances, and tournament outcomes</div>
           </div>
-          <input type="checkbox" id="cat-tournaments" ${isCatOn('tournaments') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-tournaments" ${isCatOn('tournaments') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -140,7 +163,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Community Announcements</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Official server-wide announcements and leadership broadcasts</div>
           </div>
-          <input type="checkbox" id="cat-announcement" ${isCatOn('announcement') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-announcement" ${isCatOn('announcement') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -148,7 +171,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Game Wiki Updates</div>
             <div class="text-secondary" style="font-size: 0.85rem;">New guides, edits, and community wiki page additions</div>
           </div>
-          <input type="checkbox" id="cat-wiki" ${isCatOn('wiki') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-wiki" ${isCatOn('wiki') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -156,7 +179,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Server Membership Requests</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Alerts when users submit join requests to your servers</div>
           </div>
-          <input type="checkbox" id="cat-membership-requests" ${isCatOn('membership_requests') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-membership-requests" ${isCatOn('membership_requests') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -164,7 +187,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Join Request Approvals & Invites</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Notifications when your request to join a server is decided</div>
           </div>
-          <input type="checkbox" id="cat-join-decisions" ${isCatOn('join_request_decisions') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-join-decisions" ${isCatOn('join_request_decisions') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -172,7 +195,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Guild & Channel Mentions</div>
             <div class="text-secondary" style="font-size: 0.85rem;">When someone @mentions you or your role in chat</div>
           </div>
-          <input type="checkbox" id="cat-mention" ${isCatOn('mention', 'guild_mentions') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-mention" ${isCatOn('mention', 'guild_mentions') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -180,7 +203,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Direct Messages & Whispers</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Private direct messages and whispers</div>
           </div>
-          <input type="checkbox" id="cat-dm" ${isCatOn('dm', 'direct_messages') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-dm" ${isCatOn('dm', 'direct_messages') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -188,7 +211,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">System & Security Alerts</div>
             <div class="text-secondary" style="font-size: 0.85rem;">Security alerts, gateway health, and bot operations</div>
           </div>
-          <input type="checkbox" id="cat-system" ${isCatOn('system', 'system_alerts') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-system" ${isCatOn('system', 'system_alerts') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
 
         <label style="display: flex; justify-content: space-between; align-items: center; cursor: pointer;">
@@ -196,7 +219,7 @@ export async function renderUserNotifications() {
             <div style="font-weight: 600;">Application & Client Updates</div>
             <div class="text-secondary" style="font-size: 0.85rem;">New releases, installer availability, and patch notes</div>
           </div>
-          <input type="checkbox" id="cat-app-updates" ${isCatOn('app_updates') ? 'checked' : ''} style="width: 18px; height: 18px;" />
+          <input type="checkbox" id="cat-app-updates" ${isCatOn('app_updates') ? 'checked' : ''} class="notif-pref-checkbox" />
         </label>
       </div>
 
@@ -289,6 +312,11 @@ export async function renderUserNotifications() {
   `;
 
   initIcons?.();
+  const masterPref = $('pref-master');
+  // Display-only: dash when category states are mixed or disagree with the
+  // saved master switch. .checked still holds the saved value, so the
+  // unchanged Save handler cannot alter saved prefs on render.
+  if (masterPref) masterPref.indeterminate = (someCategoriesOn && !allCategoriesOn) || (allCategoriesOn !== !!s.enabled);
   bindSettingsEvents(s);
 }
 
