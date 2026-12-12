@@ -201,18 +201,18 @@ Run tests after each phase (`npm test` + relevant lint/checks). Small commits; u
 
 ### Phase 1 — bugs and accessibility
 
-- [ ] Fix dev-login guild enumeration phantom guilds (`server.js:510-513`): only accept Collection-like caches (`keys` fn or Map-like); dummy client yields `[]`. No permission change for real OAuth users.
-- [ ] Guild-select bounce hint: toast/message when sub-page clicked with no guild selected (display only).
-- [ ] AI Chat scroll re-stick: after render + image load settle, scroll to bottom (fixes clipped bubble 2.3).
-- [ ] Focus-visible: `login.css` (`.login-btn`, auth buttons), chat-widget launcher/send/rcmd, namecard buttons, `summary` cards, guild-card `:focus-visible` — all via `--focus-ring`.
-- [ ] Reduced motion: universal RM rule in `design-tokens.css` (animations/transitions off, spinner/skeleton exceptions); extend to wiki/messages infinite anims reachable; guard JS `scrollIntoView({behavior:'smooth'})` with existing `_reducedMotion()` helpers.
-- [ ] Contrast: small accent text → `--accent-text` (violet-300) ≥4.5:1; tour-red small text; Flutter muted tokens raised to AA (dark+light).
-- [ ] Touch targets: base `min-height:40px` for `.btn-sm`/icon buttons (44px coarse pointers), tooltip dismiss ≥40px always visible; Flutter AppButton 44→48dp, sidebar tile padding.
-- [ ] Icon-button labels: DB pager chevrons, emoji-picker buttons (aria-label from emoji name), chat send, tournament share; title-only → aria-label.
-- [ ] Custom modal keyboard: route `guildEvents`/`userEvents` hand-rolled modals through shared trap/Escape/return-focus helper; sticker-card → `<button>`; command palette arrow keys + trap + listbox semantics.
-- [ ] Persistent errors: error toasts assertive + sticky with dismiss/action; inline errors for form failures (copy login `role="alert"` pattern).
-- [ ] Confirm-dialog audit (rule): list all `showConfirmDialog`/`confirm()` sites; remove ONLY where genuinely reversible/single-user (candidates: key toggle, send-module-request, ads toggle); keep maintenance mode, deletes, restart, force-sync, DB restore, revoke, vacation-end affecting others. Report list before removing.
-- [ ] Tests + screenshots (390/1440, dark; keyboard tab order spot-check on Login).
+- [x] Fix dev-login guild enumeration phantom guilds (`server.js:510-513`): only accept Collection-like caches (`keys` fn or Map-like); dummy client yields `[]`. No permission change for real OAuth users. *(done 1878679; verified: dev admin now shows No Servers Found, shot 1797051349349)*
+- [x] Guild-select bounce hint: toast/message when sub-page clicked with no guild selected (display only). *(done 1878679; verified live: Select a server first toast)*
+- [x] AI Chat scroll re-stick: after render + image load settle, scroll to bottom (fixes clipped bubble 2.3). *(done 1878679; verified scrollTop=max. Partial row at scrollport top when at true bottom is inherent clipping; optional top-fade mask deferred to Phase 2)*
+- [x] Focus-visible: `login.css` (`.login-btn`, auth buttons), chat-widget launcher/send/rcmd, namecard buttons, `summary` cards, guild-card `:focus-visible` — all via `--focus-ring`. *(done 74c2db4; verified Shift+Tab ring on Discord button; shots 1797051288203/1797051800259)*
+- [x] Reduced motion: universal RM rule in `design-tokens.css` (animations/transitions off, spinner/skeleton exceptions); extend to wiki/messages infinite anims reachable; guard JS `scrollIntoView({behavior:'smooth'})` with existing `_reducedMotion()` helpers. *(done 74c2db4 CSS + 1878679 JS guard app.js:495)*
+- [x] Contrast: small accent text → `--accent-text` (violet-300) ≥4.5:1; tour-red small text; Flutter muted tokens raised to AA (dark+light). *(done 74c2db4 + e7ef6c2. Tour-red NOT done: tournament-theme.css untouched, moved to Phase 3)*
+- [x] Touch targets: base `min-height:40px` for `.btn-sm`/icon buttons (44px coarse pointers), tooltip dismiss ≥40px always visible; Flutter AppButton 44→48dp, sidebar tile padding. *(done 74c2db4 + e7ef6c2)*
+- [x] Icon-button labels: DB pager chevrons, emoji-picker buttons (aria-label from emoji name), chat send, tournament share; title-only → aria-label. *(done 1878679; Flutter e7ef6c2: Messages +4 tooltips, Profile/Voice already clean, AppCard semanticLabel param added)*
+- [x] Custom modal keyboard: route `guildEvents`/`userEvents` hand-rolled modals through shared trap/Escape/return-focus helper; sticker-card → `<button>`; command palette arrow keys + trap + listbox semantics. *(done 1878679 via enhanceModal; verified: Create Event dialog focus-in + Escape closes + focus returned)*
+- [x] Persistent errors: error toasts assertive + sticky with dismiss/action; inline errors for form failures (copy login `role="alert"` pattern). *(done 1878679: role=alert sticky errors verified in DOM; inline form errors not separately added beyond existing login pattern)*
+- [x] Confirm-dialog audit (rule): list all `showConfirmDialog`/`confirm()` sites; remove ONLY where genuinely reversible/single-user (candidates: key toggle, send-module-request, ads toggle); keep maintenance mode, deletes, restart, force-sync, DB restore, revoke, vacation-end affecting others. Report list before removing. *(done 1878679. REMOVED: userKeys own-key toggle (reversible), send-module-request (Send-labeled, owner can reject), website-ads toggle (flip back). KEPT: maintenance, deletes, restart, force-sync, restore, revoke, vacation, cancel registration, delete-key)*
+- [x] Tests + screenshots (390/1440, dark; keyboard tab order spot-check on Login). *(web 1440/1440, lint 0 errors, check:css pass; Flutter analyze clean + 241/241 tests)*
 
 Note: Flutter contrast/tooltip/target items above are in Phase 1 scope per user wording
 ("bugs and accessibility") but Flutter literal cleanup is Later — literals untouched,
@@ -261,8 +261,11 @@ colour/height token values only. Confirm with user at Phase 1 stop if unclear.
 | 2026-12-12 | 0 | Verified Unknown guilds (real dev-path bug `server.js:510-513`), admin bounce (by-design guard + silent UX), clipped bubble (real minor bug `userChat.js:550`), emoji scope split, DB sync behaviour + disable method. Audit server stopped. | — (no code edits) | Not run (Phase 0, no edits) | Screenshots: `shot 1797049597876`, `1797050303863` (clip reproduced). Open: confirm empty-token env for all future runs (§5 assumed). |
 | 2026-12-12 | — | Created this plan file | 09f7a7a | — | Awaiting go-ahead for Phase 1. |
 
+| 2026-12-12 | 0-gate | Read-only diff of DB commit 8247729 vs parent f96da3e: guild_approval 1 row version-only; wiki_knowledge_entities 29 rows updated_at only; discord_users 122 rows updated_at only; 0 added/removed/content-changed. Commit never reached origin (origin/main rewritten by root d30aaa8). Production pull path checked (bot.js bidirectional, local-wins skip). Nothing reverted/pushed. Gate passed. | — | — | Other node processes on this host share the DB store and kept syncing (outside audit control). |
+| 2026-12-12 | 1 | Bugs+a11y implemented (web JS/CSS + Flutter), sync disabled verified in startup log (0 GithubDbSync lines) before testing. BEFORE shots: login1440 1797050712223, admin MyServers 1797050759768, login390 1797050795964, chat1440 1797050303863, chat390 1797050258725. AFTER: login1440 1797051288203, admin 1797051349349, chat1440 1797051669816, login390 1797051800259, chat390 1797051852027. Verified live: focus ring, bounce toast, modal Escape/focus-return, sticky error role=alert, chat scrollTop=max. | 1878679, 74c2db4, e7ef6c2 | web npm test 1440/1440, lint 0 errors (502 pre-existing warnings), check:css pass; flutter analyze clean, flutter test 241/241 | Tour-red contrast deferred to Phase 3. Chat partial-row at scrollport top = inherent when at true bottom; optional fade mask candidate Phase 2. AppCard semanticLabel param added, callers not yet wired (Later). |
+
 Open questions carried forward:
 
-- Flutter items in Phase 1 checklist (contrast/tooltips/targets): in scope now or Later with Flutter cleanup? (Checklist assumes token-value-only edits in Phase 1; literals stay Later.)
+- Flutter Phase 1 scope: RESOLVED by user 2026-12-12 — contrast, tooltips, semantics, reduced motion IN Phase 1 (done e7ef6c2); token/literal cleanup stays Later.
 - `guild_name` backfill for DB rows missing names (display "Unknown" elsewhere): data fix, not scheduled — Later?
 - Admin guild sub-pages (overview/members/analytics/logs) not yet screenshot-audited (bounce bug hid them) — re-audit in Phase 3 after Phase 1 fix.
