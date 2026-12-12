@@ -28,8 +28,8 @@ const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 const SCRYPT_SALT = 'moonstomper-app-chat-backup-v1';
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'ascii');
-const ASSET_NAME_RE = /^app-chat-(\d+)\.db\.gz\.enc$/;
-const ASSET_PREFIX_RE = /^app-chat-.*\.db\.gz\.enc$/;
+const ASSET_NAME_RE = /^app-chat-(\d+)\.db\.gz(\.enc)?$/;
+const ASSET_PREFIX_RE = /^app-chat-.*\.db\.gz(\.enc)?$/;
 const GITHUB_REQUEST_TIMEOUT_MS = 20000;
 
 let _cachedRawKey = null;
@@ -76,10 +76,10 @@ function randomIntInclusive(min, max) {
   return lo + Math.floor(Math.random() * (hi - lo + 1));
 }
 
-function nextSnapshotAssetName() {
+function nextSnapshotAssetName(encrypted = true) {
   const now = Date.now();
   _lastAssetTs = now > _lastAssetTs ? now : _lastAssetTs + 1;
-  return `app-chat-${_lastAssetTs}.db.gz.enc`;
+  return `app-chat-${_lastAssetTs}.db.gz${encrypted ? '.enc' : ''}`;
 }
 
 /**
@@ -105,13 +105,13 @@ export function getAppChatBackupConfig() {
   const key = resolveBackupKey(process.env.APP_CHAT_BACKUP_KEY);
   const tag = (process.env.APP_CHAT_RELEASE_TAG || APP_CHAT_RELEASE_TAG).trim() || 'app-chat-snapshot';
 
+  // APP_CHAT_BACKUP_KEY is optional: with it, snapshots are AES-256-GCM
+  // encrypted; without it, snapshots are plain gzip SQLite saved to the
+  // same GitHub Release. Backup must never be silently disabled just
+  // because the optional key is unset — GitHub is the durable store.
   let missingReason = null;
-  if (!gh.configured && !key) {
-    missingReason = 'GitHub credentials (GITHUB_DB_TOKEN/GITHUB_TOKEN) and APP_CHAT_BACKUP_KEY are not configured';
-  } else if (!gh.configured) {
+  if (!gh.configured) {
     missingReason = 'GitHub credentials (GITHUB_DB_TOKEN/GITHUB_TOKEN) are not configured';
-  } else if (!key) {
-    missingReason = 'APP_CHAT_BACKUP_KEY is not configured';
   }
 
   return {
@@ -120,7 +120,8 @@ export function getAppChatBackupConfig() {
     branch: gh.branch,
     tag,
     key,
-    configured: Boolean(gh.configured && key),
+    encrypted: Boolean(key),
+    configured: Boolean(gh.configured),
     missingReason,
   };
 }
@@ -149,10 +150,19 @@ export function compressAndEncryptSnapshot(rawSqliteBuffer, key = resolveBackupK
   if (!key) {
     throw new Error('APP_CHAT_BACKUP_KEY is missing');
   }
+  return compressSnapshot(rawSqliteBuffer, key);
+}
+
+/**
+ * Encode a SQLite snapshot for GitHub storage: gzip, plus AES-256-GCM
+ * encryption when a backup key is configured. Plain gzip when key is null.
+ */
+export function compressSnapshot(rawSqliteBuffer, key = null) {
   if (!isValidSqliteBuffer(rawSqliteBuffer)) {
-    throw new Error('Refusing to encrypt invalid SQLite snapshot buffer');
+    throw new Error('Refusing to encode invalid SQLite snapshot buffer');
   }
   const compressed = zlib.gzipSync(rawSqliteBuffer);
+  if (!key) return compressed;
   const iv = crypto.randomBytes(IV_LENGTH);
   const cipher = crypto.createCipheriv(AES_ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
   const ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);
@@ -163,25 +173,38 @@ export function compressAndEncryptSnapshot(rawSqliteBuffer, key = resolveBackupK
 /**
  * Decrypt an AES-256-GCM payload and gunzip back to the raw SQLite database buffer.
  */
-export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBackupKey()) {
-  if (!key) {
-    throw new Error('APP_CHAT_BACKUP_KEY is missing');
-  }
-  if (!Buffer.isBuffer(encryptedPayload) || encryptedPayload.length < IV_LENGTH + AUTH_TAG_LENGTH + 1) {
-    throw new Error('Encrypted snapshot payload is missing or truncated');
-  }
-  const iv = encryptedPayload.subarray(0, IV_LENGTH);
-  const authTag = encryptedPayload.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
-  const ciphertext = encryptedPayload.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
-
-  const decipher = crypto.createDecipheriv(AES_ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
-  decipher.setAuthTag(authTag);
-  const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  const raw = zlib.gunzipSync(compressed);
+function gunzipSnapshot(payload) {
+  const raw = zlib.gunzipSync(payload);
   if (!isValidSqliteBuffer(raw)) {
     throw new Error('Restored payload failed SQLite header check (SQLite format 3\\0)');
   }
   return raw;
+}
+
+export function decryptAndDecompressSnapshot(encryptedPayload, key = resolveBackupKey()) {
+  if (!Buffer.isBuffer(encryptedPayload) || encryptedPayload.length < IV_LENGTH + AUTH_TAG_LENGTH + 1) {
+    throw new Error('Encrypted snapshot payload is missing or truncated');
+  }
+  if (!key) {
+    return gunzipSnapshot(encryptedPayload);
+  }
+  try {
+    const iv = encryptedPayload.subarray(0, IV_LENGTH);
+    const authTag = encryptedPayload.subarray(IV_LENGTH, IV_LENGTH + AUTH_TAG_LENGTH);
+    const ciphertext = encryptedPayload.subarray(IV_LENGTH + AUTH_TAG_LENGTH);
+
+    const decipher = crypto.createDecipheriv(AES_ALGORITHM, key, iv, { authTagLength: AUTH_TAG_LENGTH });
+    decipher.setAuthTag(authTag);
+    const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return gunzipSnapshot(compressed);
+  } catch (err) {
+    // Snapshot may have been uploaded as plain gzip before a key was set.
+    try {
+      return gunzipSnapshot(encryptedPayload);
+    } catch {
+      throw err;
+    }
+  }
 }
 
 function openBoundedSqlite(filePath) {
@@ -308,7 +331,7 @@ async function ensureSnapshotRelease(fetchImpl, config, signal = null) {
     tag_name: config.tag,
     target_commitish: config.branch,
     name: 'App Chat Encrypted Snapshots',
-    body: 'Automated AES-256-GCM encrypted SQLite snapshots for app-chat.db.',
+    body: 'Automated SQLite snapshots for app-chat.db (AES-256-GCM encrypted when APP_CHAT_BACKUP_KEY is set, plain gzip otherwise).',
     draft: false,
     prerelease: false,
   };
@@ -685,9 +708,9 @@ export async function syncAppChatBackupNow(opts = {}) {
         return { success: true, skipped: true, reason: 'no_db_file' };
       }
 
-      const encryptedPayload = compressAndEncryptSnapshot(rawSnapshot, config.key);
+      const encryptedPayload = compressSnapshot(rawSnapshot, config.key);
       const release = await ensureSnapshotRelease(fetchImpl, config, signal);
-      const assetName = nextSnapshotAssetName();
+      const assetName = nextSnapshotAssetName(Boolean(config.key));
       const uploadedAsset = await uploadReleaseAsset(fetchImpl, config, release, assetName, encryptedPayload, signal);
       const deletedCount = await pruneOldSnapshotAssets(fetchImpl, config, release, uploadedAsset, keepAssets, signal);
 
@@ -697,7 +720,7 @@ export async function syncAppChatBackupNow(opts = {}) {
       _lastBackupAsset = uploadedAsset.name || assetName;
 
       console.log(
-        `✅ [AppChatSync] Backup uploaded (${_lastBackupAsset}, ${(encryptedPayload.length / 1024).toFixed(1)} KB encrypted, ` +
+        `✅ [AppChatSync] Backup uploaded (${_lastBackupAsset}, ${(encryptedPayload.length / 1024).toFixed(1)} KB ${config.key ? 'encrypted' : 'plaintext gzip'}, ` +
         `pruned ${deletedCount} old asset(s), ${Date.now() - start}ms, reason=${opts.reason || 'manual'}).`
       );
 
@@ -782,6 +805,29 @@ export function markAppChatDirty({ priority = false } = {}) {
   }
 }
 
+/**
+ * Credential mutations (signup, password set/reset, profile save) must not
+ * wait 2-3 minutes for the priority debounce: a Render restart/redeploy in
+ * that window (or the 8s shutdown flush missing) loses the write forever
+ * because the local app-chat.db is ephemeral. Start a forced upload now;
+ * it is coalesced by the in-flight guard, and resolves to an
+ * `unconfigured`/`already_syncing` result immediately when backup is off.
+ */
+export function requestPrioritySyncNow() {
+  markAppChatDirty({ priority: true });
+  if (!isAppChatBackupConfigured()) {
+    return Promise.resolve({ success: false, reason: 'unconfigured' });
+  }
+  // Only fire immediately once the boot scheduler is running (production
+  // entrypoints start it right after binding). Before that, the priority
+  // dirty flag above is picked up by startAppChatBackupScheduler's
+  // initial debounce in milliseconds, so no write is stranded.
+  if (!_schedulerActive) {
+    return Promise.resolve({ success: false, reason: 'scheduler_inactive' });
+  }
+  return syncAppChatBackupNow({ reason: 'priority', force: true }).catch(() => null);
+}
+
 export function startAppChatBackupScheduler(timings = {}) {
   const config = getAppChatBackupConfig();
   if (!config.configured) {
@@ -793,7 +839,7 @@ export function startAppChatBackupScheduler(timings = {}) {
   _schedulerActive = true;
   _schedulerTimings = timings || {};
   console.log(
-    `[AppChatSync] Started encrypted Release backup scheduler ` +
+    `[AppChatSync] Started ${config.key ? 'encrypted' : 'plaintext gzip'} Release backup scheduler ` +
     `(15-25m jitter when dirty, 60-90s priority debounce, repo=${config.repo}, tag=${config.tag}).`
   );
   scheduleNextRegularSync(_schedulerTimings);

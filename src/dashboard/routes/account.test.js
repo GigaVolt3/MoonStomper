@@ -11,6 +11,34 @@ let server;
 let baseUrl;
 let otpByKey;
 let deliveryResult;
+let mockClient = null;
+
+function decodeCookieClaims(cookie) {
+  const raw = String(cookie || '').split(';')[0].replace(/^jwt_token=/, '');
+  const payload = raw.split('.')[1];
+  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+}
+
+function makeAdminMockClient({ ready = true, onReadyRegister = null } = {}) {
+  const guildId = 'guild-admin-1';
+  const member = {
+    permissions: { has: (p) => p === 'Administrator' }
+  };
+  const guild = {
+    id: guildId,
+    ownerId: '999999999999999999',
+    members: {
+      cache: new Map([['100000000000000201', member]]),
+      fetch: async () => member
+    }
+  };
+  return {
+    isDummy: false,
+    isReady: () => ready,
+    once: (event, cb) => { if (onReadyRegister) onReadyRegister(event, cb); },
+    guilds: { cache: new Map([[guildId, guild]]) }
+  };
+}
 
 function startServer(app) {
   return new Promise((resolve) => {
@@ -76,7 +104,7 @@ beforeAll(async () => {
   registerAccountRoutes(app, {
     JWT_SECRET: 'test-secret',
     OWNER_ID: 'owner-1',
-    getClientInstance: () => null,
+    getClientInstance: () => mockClient,
     getIp: () => '127.0.0.1',
     resolveUser: async () => ({
       ok: true,
@@ -98,6 +126,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   otpByKey = new Map();
   deliveryResult = { ok: true };
+  mockClient = null;
   await cleanup();
 });
 
@@ -296,5 +325,56 @@ describe('account routes', () => {
     });
     expect(pwLoginByDiscordName.status).toBe(200);
     expect(pwLoginByDiscordName.data.user.discordUserId).toBe('100000000000000299');
+  });
+
+  it('fetches server_admin role on password login and signup issue', async () => {
+    mockClient = makeAdminMockClient();
+    const session = await signup('moonwalker', 'Moonlight9');
+    const signupClaims = decodeCookieClaims(session.cookie);
+    expect(signupClaims.role).toBe('server_admin');
+    expect(signupClaims.managedGuilds).toContain('guild-admin-1');
+    expect(session.data.user.role).toBe('server_admin');
+
+    const login = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'Moonlight9' })
+    });
+    expect(login.status).toBe(200);
+    const claims = decodeCookieClaims(login.cookie);
+    expect(claims.role).toBe('server_admin');
+    expect(claims.managedGuilds).toContain('guild-admin-1');
+    expect(login.data.user.role).toBe('server_admin');
+
+    const me = await request('/api/account/me', { headers: { Cookie: login.cookie } });
+    expect(me.data.user.role).toBe('server_admin');
+  });
+
+  it('waits for the Discord client to become ready before resolving guild role', async () => {
+    await signup('moonwalker', 'Moonlight9');
+    let readyCb = null;
+    const client = makeAdminMockClient({
+      ready: false,
+      onReadyRegister: (_event, cb) => { readyCb = cb; }
+    });
+    client.guilds.cache = new Map();
+    mockClient = client;
+
+    const loginPromise = request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'Moonlight9' })
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const guildId = 'guild-admin-1';
+    const member = { permissions: { has: (p) => p === 'Administrator' } };
+    client.guilds.cache.set(guildId, {
+      id: guildId,
+      ownerId: '999999999999999999',
+      members: { cache: new Map([['100000000000000201', member]]), fetch: async () => member }
+    });
+    readyCb?.();
+
+    const login = await loginPromise;
+    expect(login.status).toBe(200);
+    expect(decodeCookieClaims(login.cookie).role).toBe('server_admin');
   });
 });

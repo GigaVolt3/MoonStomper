@@ -49,6 +49,18 @@ services:
         value: "50"
       - key: PORT
         sync: false
+      - key: BOT_OWNER_ID
+        sync: false
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: OTP_SECRET
+        sync: false
       - key: GITHUB_DB_REPO
         sync: false
       - key: GITHUB_DB_TOKEN
@@ -56,6 +68,12 @@ services:
       - key: GITHUB_DB_BRANCH
         value: main
       - key: APP_CHAT_BACKUP_KEY
+        sync: false
+      - key: GITHUB_MEDIA_TOKEN
+        sync: false
+      - key: GITHUB_MEDIA_OWNER
+        sync: false
+      - key: GITHUB_MEDIA_REPO
         sync: false
       - key: FCM_PROJECT_ID
         sync: false

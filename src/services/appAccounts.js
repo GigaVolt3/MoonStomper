@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { appGet, appAll, appRun } from '../database/appChatDb.js';
-import { markAppChatDirty } from '../database/appChatGithubSync.js';
+import { markAppChatDirty, requestPrioritySyncNow } from '../database/appChatGithubSync.js';
 import { getProfile, hasProfile, saveProfile } from '../database/db.js';
 
 export const OTP_TTL_MS = 5 * 60 * 1000;
@@ -285,7 +285,9 @@ export async function createAppUser({
     [uid, normalizeUsername(username), displayName, passwordHash, avatar || null,
       discordUsername || null, now, now]
   );
-  markAppChatDirty({ priority: true });
+  // Password-bearing write: back up to GitHub immediately, not after the
+  // 2-3min priority debounce — a restart inside that window drops the account.
+  requestPrioritySyncNow().catch(() => null);
   try {
     if (!hasProfile(uid)) {
       saveProfile(uid, { game_username: displayName || username }, discordUsername || username);
@@ -341,6 +343,7 @@ export async function ensureAccountForSession(claims = {}) {
          WHERE discord_user_id = ?`,
         [nextDisplay, nextBio, nextAvatar, nextDiscordName, now, uid]
       );
+      markAppChatDirty({ priority: true });
       return getAppUser(uid);
     }
     return existing;
@@ -381,6 +384,7 @@ export async function syncPlayerCardToAppUser(userId, { gameUsername, bio, usern
       uid
     ]
   );
+  requestPrioritySyncNow().catch(() => null);
   return getAppUser(uid);
 }
 
@@ -424,7 +428,7 @@ export async function updateAppUserPassword(discordUserId, passwordHash) {
     [passwordHash, now, String(discordUserId)]
   );
   if (result?.changes) {
-    markAppChatDirty({ priority: true });
+    requestPrioritySyncNow().catch(() => null);
     return true;
   }
   return false;
@@ -446,6 +450,9 @@ export async function updateAppUserProfile(discordUserId, { displayName, bio, av
       String(discordUserId)
     ]
   );
+  // Explicit user profile save: priority-sync now so a restart within the
+  // 15-25min regular window cannot revert displayName/bio/avatar/theme.
+  requestPrioritySyncNow().catch(() => null);
   try {
     if (displayName !== undefined || bio !== undefined) {
       saveProfile(

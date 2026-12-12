@@ -183,19 +183,41 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     } catch {}
   });
 
-  it('gracefully disables backup/restore without crashing when APP_CHAT_BACKUP_KEY or GitHub creds are missing', async () => {
+  it('backs up plain gzip when APP_CHAT_BACKUP_KEY is unset; disables only without GitHub creds', async () => {
     delete process.env.APP_CHAT_BACKUP_KEY;
-    expect(syncMod.isAppChatBackupConfigured()).toBe(false);
-    expect(syncMod.startAppChatBackupScheduler()).toBe(false);
-    await expect(syncMod.restoreAppChatDbIfNeeded()).resolves.toMatchObject({ restored: false, reason: 'unconfigured' });
-    await expect(syncMod.syncAppChatBackupNow()).resolves.toMatchObject({ success: false, reason: 'unconfigured' });
-    await expect(syncMod.flushAppChatOnShutdown()).resolves.toMatchObject({ flushed: false, reason: 'unconfigured' });
+    // GitHub token+repo alone are enough — the key only toggles encryption.
+    expect(syncMod.isAppChatBackupConfigured()).toBe(true);
+    expect(syncMod.getAppChatBackupConfig().encrypted).toBe(false);
 
-    process.env.APP_CHAT_BACKUP_KEY = 'my-secret-passphrase';
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-plain', 'plainuser', 'Plain User', 'hash', 1, 1)`
+    );
+    const snap = await syncMod.snapshotAppChatDb();
+    const encoded = syncMod.compressSnapshot(snap, null);
+    expect(syncMod.decryptAndDecompressSnapshot(encoded, null).equals(snap)).toBe(true);
+    // Plaintext snapshot still restores if a key is configured later.
+    expect(syncMod.decryptAndDecompressSnapshot(encoded, syncMod.resolveBackupKey('later-passphrase')).equals(snap)).toBe(true);
+
+    const mock = createMockGithubReleasesServer();
+    const up = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl });
+    expect(up.success).toBe(true);
+    expect(up.assetName).toMatch(/\.db\.gz$/);
+
+    const freshDbPath = path.join(tempDir, `cold-plain-${Date.now()}.db`);
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = freshDbPath;
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: mock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: up.assetName });
+    const row = await appChatDb.appGet('SELECT username FROM app_users WHERE discord_user_id = ?', ['u-plain']);
+    expect(row).toMatchObject({ username: 'plainuser' });
+
+    // Without GitHub credentials, backup disables gracefully (no crash).
     delete process.env.GITHUB_DB_TOKEN;
     delete process.env.GITHUB_TOKEN;
     expect(syncMod.isAppChatBackupConfigured()).toBe(false);
     await expect(syncMod.syncAppChatBackupNow()).resolves.toMatchObject({ success: false, reason: 'unconfigured' });
+    await expect(syncMod.flushAppChatOnShutdown()).resolves.toMatchObject({ flushed: false, reason: 'unconfigured' });
   });
 
   it('supports both 64-char hex keys and scryptSync passphrases and rejects tampering', async () => {
@@ -421,6 +443,35 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     expect(syncMod.getAppChatBackupStatus().isDirty).toBe(true);
   });
 
+  it('requestPrioritySyncNow backs up immediately when the scheduler is active, dirty-only before boot', async () => {
+    const mock = createMockGithubReleasesServer();
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = mock.fetchImpl;
+    try {
+      await appChatDb.appRun(
+        `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+         VALUES ('u-prio-now', 'prionow', 'Prio Now', 'hash', 1, 1)`
+      );
+      syncMod.resetAppChatSyncForTests();
+
+      // Pre-boot (scheduler inactive): priority dirty only, no upload.
+      const early = await syncMod.requestPrioritySyncNow();
+      expect(early).toMatchObject({ success: false, reason: 'scheduler_inactive' });
+      expect(syncMod.getAppChatBackupStatus()).toMatchObject({ isDirty: true, priorityPending: true });
+      expect(mock.calls.some((c) => c.method === 'POST')).toBe(false);
+
+      // Boot scheduler running: immediate forced upload, dirty cleared.
+      syncMod.startAppChatBackupScheduler();
+      const res = await syncMod.requestPrioritySyncNow();
+      expect(res).toMatchObject({ success: true });
+      expect(mock.calls.some((c) => c.method === 'POST' && String(c.url).includes('uploads.github.com'))).toBe(true);
+      expect(syncMod.getAppChatBackupStatus().isDirty).toBe(false);
+    } finally {
+      globalThis.fetch = prevFetch;
+      syncMod.stopAppChatBackupScheduler();
+    }
+  });
+
   it('batches priority signups (60-90s debounce), skips idle cycles, and keeps isDirty=true if written mid-sync', async () => {
     vi.useFakeTimers();
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
@@ -507,7 +558,10 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     expect(webCoreSrc).toMatch(/flushAppChatOnShutdown/);
 
     const accountSrc = fs.readFileSync(path.join(ROOT, 'src/dashboard/routes/account.js'), 'utf8');
-    expect(accountSrc).toMatch(/markAppChatDirty\(\{\s*priority:\s*true\s*\}\)/);
+    // Password verify must trigger the immediate priority backup path
+    // (which internally marks priority dirty) instead of waiting out the
+    // 2-3 minute debounce — a restart in that window loses the password.
+    expect(accountSrc).toMatch(/requestPrioritySyncNow\(\)/);
   });
 
   it('account.js /api/account/password/verify route triggers priority:true dirty sync', async () => {

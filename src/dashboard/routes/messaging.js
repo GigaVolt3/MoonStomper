@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
 import { appGet, appRun } from '../../database/appChatDb.js';
+import { getGithubDbConfig } from '../../database/githubDbSync.js';
 import { ALLOWED_MEDIA_EXTS, allowedExtension, randomFilename, sniffContentType } from '../../utils/uploadUtils.js';
 import { getMessagingHub } from '../../services/messagingHub.js';
 import {
@@ -92,6 +93,66 @@ function uploadDir() {
   return path.resolve(dir);
 }
 
+// Chat attachment files live in GitHub (database repo, chat-uploads/) so
+// they survive ephemeral-filesystem restarts; the local disk copy is a
+// cache. Uses the same GITHUB_DB_* credentials as the structured DB sync.
+const CHAT_GITHUB_PREFIX = 'chat-uploads';
+
+async function githubUploadChatFile(storedName, buffer) {
+  const config = getGithubDbConfig();
+  if (!config.configured) return false;
+  const filePath = `${CHAT_GITHUB_PREFIX}/${storedName}`;
+  const baseHeaders = {
+    Authorization: `Bearer ${config.token}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'MoonStomper-ChatUploads/1.0'
+  };
+  let sha = null;
+  const getRes = await fetch(`https://api.github.com/repos/${config.repo}/contents/${filePath}?ref=${config.branch}`, {
+    headers: baseHeaders,
+    signal: AbortSignal.timeout(30000)
+  }).catch(() => null);
+  if (getRes?.ok) {
+    sha = (await getRes.json().catch(() => null))?.sha || null;
+  }
+  const res = await fetch(`https://api.github.com/repos/${config.repo}/contents/${filePath}`, {
+    method: 'PUT',
+    headers: { ...baseHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: `chat upload ${storedName}`,
+      content: Buffer.from(buffer).toString('base64'),
+      branch: config.branch,
+      ...(sha ? { sha } : {})
+    }),
+    signal: AbortSignal.timeout(120000)
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`GitHub chat upload failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+  return true;
+}
+
+async function githubDownloadChatFile(storedName) {
+  const config = getGithubDbConfig();
+  if (!config.configured) return null;
+  const filePath = `${CHAT_GITHUB_PREFIX}/${storedName}`;
+  const res = await fetch(`https://api.github.com/repos/${config.repo}/contents/${filePath}?ref=${config.branch}`, {
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      Accept: 'application/vnd.github.raw',
+      'User-Agent': 'MoonStomper-ChatUploads/1.0'
+    },
+    signal: AbortSignal.timeout(60000)
+  }).catch(() => null);
+  if (!res?.ok) return null;
+  return Buffer.from(await res.arrayBuffer());
+}
+
+function defaultChatFileStore() {
+  return { upload: githubUploadChatFile, download: githubDownloadChatFile };
+}
+
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(error => sendMessagingError(res, error));
 }
@@ -118,6 +179,9 @@ function emitUser(userId, event) {
 
 export function registerMessagingRoutes(app, deps = {}) {
   const { requireAppAccount, engine } = deps;
+  const chatFileStore = deps.chatFileStore === null
+    ? { upload: async () => false, download: async () => null }
+    : (deps.chatFileStore || defaultChatFileStore());
 
   // App-internal notifications (DMs, private-chat calls). These never touch
   // Discord presence: rows carry no guild/channel, category dm/vc_call, so
@@ -298,6 +362,12 @@ export function registerMessagingRoutes(app, deps = {}) {
             mime, req.file.size, width, height, durationMs, String(req.appUser.discord_user_id), now]
         );
 
+        try {
+          await chatFileStore.upload(path.basename(filePath), fs.readFileSync(filePath));
+        } catch (e) {
+          console.warn('[Messages] GitHub chat upload failed, file kept local only:', e.message);
+        }
+
         return res.json({
           attachment: {
             id,
@@ -339,7 +409,11 @@ export function registerMessagingRoutes(app, deps = {}) {
 
       const storedName = path.basename(String(record.stored_name));
       const filePath = path.join(uploadDir(), storedName);
-      if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File not found.' });
+      if (!fs.existsSync(filePath)) {
+        const remote = await chatFileStore.download(storedName).catch(() => null);
+        if (!remote) return res.status(404).json({ error: 'File not found.' });
+        fs.writeFileSync(filePath, remote);
+      }
 
       const inline = INLINE_MIMES.test(record.mime_type);
       res.setHeader('Content-Type', record.mime_type === 'text/plain' ? 'text/plain; charset=utf-8' : record.mime_type);

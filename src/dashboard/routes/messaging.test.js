@@ -11,6 +11,7 @@ let server;
 let baseUrl;
 const dispatched = [];
 const directReads = [];
+const fakeChatFiles = new Map();
 let fakeEngine;
 
 function startServer(app) {
@@ -80,7 +81,14 @@ beforeAll(async () => {
       return { marked: 1, unread: 0 };
     })
   };
-  registerMessagingRoutes(app, { requireAppAccount, engine: fakeEngine });
+  registerMessagingRoutes(app, {
+    requireAppAccount,
+    engine: fakeEngine,
+    chatFileStore: {
+      upload: async (name, buf) => { fakeChatFiles.set(name, Buffer.from(buf)); return true; },
+      download: async (name) => fakeChatFiles.get(name) || null
+    }
+  });
   app.use((error, req, res, next) => {
     res.status(500).json({ error: error.message });
   });
@@ -90,6 +98,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   dispatched.length = 0;
   directReads.length = 0;
+  fakeChatFiles.clear();
   await cleanup();
   await addUser('100000000000000301', 'alice', 'Alice');
   await addUser('100000000000000302', 'bob', 'Bob');
@@ -205,6 +214,33 @@ describe('messaging routes', () => {
     expect(file.headers.get('content-type')).toContain('image/png');
     const bytes = new Uint8Array(await file.arrayBuffer());
     expect(bytes[0]).toBe(0x89);
+  });
+
+  it('stores chat files in GitHub and re-downloads them when the local copy is gone', async () => {
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 9, 9]);
+    const form = new FormData();
+    form.append('file', new Blob([pngBytes], { type: 'image/png' }), 'gh-moon.png');
+    const uploaded = await request('100000000000000301', '/api/messages/uploads', {
+      method: 'POST',
+      body: form
+    });
+    expect(uploaded.status).toBe(200);
+    const attachment = uploaded.data.attachment;
+
+    // Uploaded bytes landed in the (fake) GitHub store.
+    expect(fakeChatFiles.size).toBe(1);
+    const [storedName, storedBuf] = [...fakeChatFiles.entries()][0];
+    expect(Buffer.compare(storedBuf, Buffer.from(pngBytes))).toBe(0);
+
+    // Simulate ephemeral-disk loss: local file gone, GET must pull from GitHub.
+    const localPath = path.join(uploadDir, storedName);
+    expect(fs.existsSync(localPath)).toBe(true);
+    fs.rmSync(localPath);
+    const file = await fetch(baseUrl + attachment.url, { headers: { 'x-test-user': '100000000000000301' } });
+    expect(file.status).toBe(200);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    expect(bytes[0]).toBe(0x89);
+    expect(fs.existsSync(localPath)).toBe(true);
   });
 
   it('creates groups and joins them with an invite', async () => {

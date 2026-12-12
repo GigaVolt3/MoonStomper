@@ -242,7 +242,7 @@ if (!process.env.BOT_OWNER_ID || !process.env.BOT_OWNER_ID.trim()) {
   logger.error('[Security] BOT_OWNER_ID is empty. Set your Discord user ID in .env.');
   process.exit(1);
 }
-const OWNER_ID = process.env.BOT_OWNER_ID;
+const OWNER_ID = process.env.BOT_OWNER_ID.trim();
 let clientInstance = null;
 
 let APP_CACHE_VERSION = Date.now();

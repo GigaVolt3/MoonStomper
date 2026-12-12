@@ -27,7 +27,7 @@ import {
   verifyOtpRecord
 } from '../../services/appAccounts.js';
 import { appRun } from '../../database/appChatDb.js';
-import { markAppChatDirty } from '../../database/appChatGithubSync.js';
+import { requestPrioritySyncNow } from '../../database/appChatGithubSync.js';
 import { hasProfile } from '../../database/db.js';
 
 const SESSION_TTL = '30d';
@@ -76,8 +76,10 @@ export function registerAccountRoutes(app, deps = {}) {
     getIp = getClientIp
   } = deps;
 
+  const ownerIdStr = String(OWNER_ID || '').trim();
+
   function issueSession(req, res, user, extras = {}) {
-    const role = extras.role || (String(user.discord_user_id) === String(OWNER_ID) ? 'owner' : 'user');
+    const role = extras.role || (String(user.discord_user_id) === ownerIdStr && ownerIdStr ? 'owner' : 'user');
     const token = signAuthToken(
       sessionPayload(user, { ...extras, role }),
       { expiresIn: SESSION_TTL, secret: JWT_SECRET }
@@ -86,10 +88,25 @@ export function registerAccountRoutes(app, deps = {}) {
     return token;
   }
 
+  async function waitForClientReady(client, timeoutMs = 6000) {
+    if (!client || client.isDummy || typeof client.once !== 'function') return;
+    if (typeof client.isReady === 'function' && client.isReady()) return;
+    if (client.guilds?.cache?.size > 0) return;
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, timeoutMs);
+      timer.unref?.();
+      client.once('ready', () => { clearTimeout(timer); resolve(); });
+    }).catch(() => null);
+  }
+
   async function resolveLiveGuildClaims(discordUserId) {
     const uid = String(discordUserId || '');
     const client = getClientInstance();
-    const isOwner = OWNER_ID && uid === String(OWNER_ID);
+    // Dashboard binds before Discord login finishes; logging in during that
+    // startup window used to bake role='user' into the 30-day JWT. Wait
+    // briefly for the gateway/cache instead of silently downgrading.
+    await waitForClientReady(client);
+    const isOwner = Boolean(ownerIdStr && uid === ownerIdStr);
     const sharedGuilds = [];
     const managedGuilds = [];
     if (client && !client.isDummy && client.guilds?.cache) {
@@ -251,9 +268,10 @@ export function registerAccountRoutes(app, deps = {}) {
         return res.status(created.code === 'USERNAME_TAKEN' ? 409 : 409).json({ error: created.error, code: created.code });
       }
 
-      markAppChatDirty({ priority: true });
-      issueSession(req, res, created.user);
-      return res.json({ ok: true, user: publicUser(created.user) });
+      requestPrioritySyncNow().catch(() => null);
+      const guildClaims = await resolveLiveGuildClaims(created.user.discord_user_id);
+      issueSession(req, res, created.user, guildClaims);
+      return res.json({ ok: true, user: { ...publicUser(created.user), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
       console.error('[Account] signup verify failed:', e);
       return res.status(500).json({ error: 'Could not finish sign-up. Please try again.' });
@@ -280,7 +298,7 @@ export function registerAccountRoutes(app, deps = {}) {
       loginAttempts.delete(String(ip || 'unknown'));
       const guildClaims = await resolveLiveGuildClaims(user.discord_user_id);
       issueSession(req, res, user, guildClaims);
-      return res.json({ ok: true, user: publicUser(user) });
+      return res.json({ ok: true, user: { ...publicUser(user), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
       console.error('[Account] login failed:', e);
       return res.status(500).json({ error: 'Could not sign in. Please try again.' });
@@ -391,10 +409,10 @@ export function registerAccountRoutes(app, deps = {}) {
       const updated = await updateAppUserPassword(discordUserId, passwordHash);
       if (!updated) return res.status(500).json({ error: 'Could not update the password. Please try again.' });
 
-      markAppChatDirty({ priority: true });
       const fresh = await getAppUser(discordUserId);
-      issueSession(req, res, fresh);
-      return res.json({ ok: true, user: publicUser(fresh) });
+      const guildClaims = await resolveLiveGuildClaims(fresh.discord_user_id);
+      issueSession(req, res, fresh, guildClaims);
+      return res.json({ ok: true, user: { ...publicUser(fresh), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
       console.error('[Account] reset verify failed:', e);
       return res.status(500).json({ error: 'Could not reset your password. Please try again.' });
@@ -409,7 +427,15 @@ export function registerAccountRoutes(app, deps = {}) {
       if (claims.isTestUser) return res.status(403).json({ authenticated: false, code: 'NO_APP_ACCOUNT' });
       const user = await ensureAccountForSession(claims);
       if (!user) return res.status(401).json({ authenticated: false, code: 'NO_APP_ACCOUNT' });
-      return res.json({ authenticated: true, user: publicUser(user) });
+      return res.json({
+        authenticated: true,
+        user: {
+          ...publicUser(user),
+          role: claims.role || 'user',
+          managedGuilds: claims.managedGuilds || [],
+          sharedGuilds: claims.sharedGuilds || []
+        }
+      });
     } catch {
       return res.status(401).json({ authenticated: false, code: 'INVALID_SESSION' });
     }
@@ -541,16 +567,15 @@ export function registerAccountRoutes(app, deps = {}) {
         [nextUsername, passwordHash, Date.now(), String(user.discord_user_id)]
       );
       if (updateResult?.changes === undefined || updateResult.changes > 0) {
-        markAppChatDirty({ priority: true });
+        requestPrioritySyncNow().catch(() => null);
       }
 
       const fresh = await getAppUser(user.discord_user_id);
-      issueSession(req, res, fresh, {
-        role: claims.role,
-        managedGuilds: claims.managedGuilds,
-        sharedGuilds: claims.sharedGuilds
-      });
-      return res.json({ ok: true, user: publicUser(fresh) });
+      // Recompute live role instead of copying the (possibly stale/downgraded)
+      // claims baked into the token this request arrived with.
+      const guildClaims = await resolveLiveGuildClaims(fresh.discord_user_id);
+      issueSession(req, res, fresh, guildClaims);
+      return res.json({ ok: true, user: { ...publicUser(fresh), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
       if (e?.name === 'JsonWebTokenError' || e?.name === 'TokenExpiredError') {
         return res.status(401).json({ error: 'Your session has expired. Sign in again.' });
