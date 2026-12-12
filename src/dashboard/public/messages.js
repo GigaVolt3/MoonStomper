@@ -23,6 +23,7 @@ const state = {
   hasMore: false,
   filter: 'all',
   search: '',
+  historyDepth: 0,
   selected: new Set(),
   replyTo: null,
   editing: null,
@@ -855,7 +856,14 @@ async function selectConversation(conversationId, options) {
   const url = new URL(window.location.href);
   url.searchParams.set('c', String(conversationId));
   if (!opts.keepInvite) url.searchParams.delete('invite');
-  history.replaceState({ conversationId: String(conversationId) }, '', url.pathname + url.search);
+  if (opts.noFocus) {
+    history.replaceState({ conversationId: String(conversationId) }, '', url.pathname + url.search);
+  } else {
+    // Push (not replace) so mobile browser/phone back returns to the
+    // conversation list via popstate instead of leaving the page.
+    history.pushState({ conversationId: String(conversationId) }, '', url.pathname + url.search);
+    state.historyDepth += 1;
+  }
   try {
     await loadConversationDetails(conversationId);
     await loadMessages(conversationId, null);
@@ -2493,8 +2501,21 @@ function bindEvents() {
 
   const back = $('msg-back');
   if (back) back.addEventListener('click', () => {
-    const shell = $('messages-shell');
-    if (shell) shell.classList.remove('chat-open');
+    if (state.historyDepth > 0) {
+      history.back();
+    } else {
+      closeActiveConversation();
+    }
+  });
+
+  window.addEventListener('popstate', (event) => {
+    if (state.historyDepth > 0) state.historyDepth -= 1;
+    const cid = event.state?.conversationId ? String(event.state.conversationId) : null;
+    if (cid && cid !== String(state.activeId || '')) {
+      selectConversation(cid, { noFocus: true, keepInvite: true });
+    } else if (!cid && state.activeId) {
+      closeActiveConversation();
+    }
   });
 
   const detailsBtn = $('chat-details-btn');

@@ -236,9 +236,18 @@ class _MessagesScreenState extends State<MessagesScreen> {
         isDark ? AppColors.darkSurface : AppColors.lightSurface;
     final Color border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
 
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (BuildContext context, _) {
+    // Android system back inside an open DM must return to the
+    // conversation list, not pop the whole screen/app. The on-screen
+    // arrow already calls clearActiveConversation; PopScope gives the
+    // system gesture/button the same behavior.
+    return PopScope(
+      canPop: _ctrl.activeId == null,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) _ctrl.clearActiveConversation();
+      },
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (BuildContext context, _) {
         if (_ctrl.requiresAppAccount) {
           return Scaffold(
             backgroundColor: canvas,
@@ -349,7 +358,8 @@ class _MessagesScreenState extends State<MessagesScreen> {
             );
           },
         );
-      },
+        },
+      ),
     );
   }
 
