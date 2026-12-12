@@ -304,13 +304,13 @@ class WikiBlockModel {
           }
           break;
         case 'skill_card':
-          sb.writeln('### ⚔️ ${d['name'] ?? 'Skill'}');
+          sb.writeln('### ${d['name'] ?? 'Skill'}');
           sb.writeln('- **Type:** ${d['skillType'] ?? ''}');
           sb.writeln('- **Cooldown:** ${d['cooldown'] ?? ''} | **Cost:** ${d['cost'] ?? ''}');
           sb.writeln('${d['description'] ?? ''}\n');
           break;
         case 'build_card':
-          sb.writeln('### 🛡️ ${d['name'] ?? 'Build'}');
+          sb.writeln('### ${d['name'] ?? 'Build'}');
           sb.writeln('- **Weapon:** ${d['weapon'] ?? ''} | **Role:** ${d['role'] ?? ''} | **Difficulty:** ${d['difficulty'] ?? ''}');
           if (d['rotation'] != null) sb.writeln('- **Rotation:** ${d['rotation']}');
           sb.writeln('${d['explanation'] ?? ''}\n');

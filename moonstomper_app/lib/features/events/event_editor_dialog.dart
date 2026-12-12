@@ -364,7 +364,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(widget.editEvent != null
-                ? 'Event updated successfully!'
+                ? 'Event saved.'
                 : 'Event created & published!'),
             backgroundColor: AppColors.jade,
           ),
@@ -475,7 +475,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           items: _guildCtrl.guilds.map((g) {
                             return DropdownMenuItem<String>(
                               value: g.id,
-                              child: Text('🏰 ${g.name} (${g.id})'),
+                              child: Text('${g.name}'),
                             );
                           }).toList(),
                           onChanged: (val) {
@@ -528,15 +528,15 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         items: const [
                           DropdownMenuItem(
                               value: 'standard',
-                              child: Text('📅 Standard Guild Event / Raid')),
+                              child: const Text('Standard guild event / raid')),
                           DropdownMenuItem(
                               value: 'giveaway',
                               child: Text(
-                                  '🎉 Giveaway (Random Winner Selection)')),
+                                  'Giveaway (random winner)')),
                           DropdownMenuItem(
                               value: 'tournament',
                               child: Text(
-                                  '⚔️ Martial Tournament (PvP Matchmaking)')),
+                                  'Tournament (PvP matchmaking)')),
                         ],
                         onChanged: (val) {
                           if (val != null) setState(() => _eventType = val);
@@ -557,7 +557,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('🎉 Giveaway Settings',
+                              const Text('Giveaway settings',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.gold)),
@@ -589,7 +589,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('⚔️ Martial Tournament Settings',
+                              const Text('Tournament settings',
                                   style: TextStyle(
                                       fontWeight: FontWeight.bold,
                                       color: AppColors.coral)),
@@ -663,7 +663,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('📅 Schedule & Timing',
+                            const Text('Schedule and timing',
                                 style: AppTypography.bold),
                             const SizedBox(height: 12),
                             Row(
@@ -818,7 +818,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('👥 Role Slots & Squad Composition',
+                          const Text('Role slots and squad composition',
                               style: TextStyle(
                                   fontWeight: FontWeight.bold, fontSize: 14)),
                           TextButton.icon(

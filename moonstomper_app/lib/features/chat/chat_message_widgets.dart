@@ -383,7 +383,7 @@ class ChatMessageTile extends StatelessWidget {
                           crossAxisAlignment:
                               CrossAxisAlignment.start,
                           children: [
-                            const Text('🌐 ',
+                            const Text('Translated: ',
                                 style: AppTypography.caption11),
                             Expanded(
                               child: SelectableText(
@@ -594,7 +594,7 @@ class ChatTextStage extends StatelessWidget {
                             ),
                             const SizedBox(height: 16),
                             Text(
-                              'Welcome to #${channel?.name ?? 'general'}!',
+                              'Welcome to #${channel?.name ?? 'general'}.',
                               style: const TextStyle(
                                 fontSize: 24,
                                 fontWeight: FontWeight.w800,
@@ -697,8 +697,8 @@ class ChatTextStage extends StatelessWidget {
                     decoration: InputDecoration(
                       hintText: channel?.canSend == false
                           ? (Responsive.isCompact(context)
-                              ? '🔒 No send permission'
-                              : '🔒 You do not have permission to send messages here.')
+                              ? 'No send permission'
+                              : 'You do not have permission to send messages here.')
                           : (channel != null
                               ? 'Message #${channel!.name}'
                               : 'Select a channel'),

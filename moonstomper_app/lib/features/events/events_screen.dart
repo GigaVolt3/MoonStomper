@@ -119,10 +119,11 @@ class _EventsScreenState extends State<EventsScreen> {
         }
         _fetchEvents();
       } catch (e) {
+                debugPrint(e.toString());
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-                content: Text('Failed to delete event: $e'),
+                content: Text('Failed to delete event. Try again.'),
                 backgroundColor: AppColors.crimson),
           );
         }
@@ -299,8 +300,9 @@ class _EventsScreenState extends State<EventsScreen> {
             const SnackBar(content: Text('Registration cancelled.')));
         await _fetchEvents();
       } catch (e) {
+            debugPrint(e.toString());
         messenger.showSnackBar(
-            SnackBar(content: Text('Failed to cancel registration: $e')));
+            SnackBar(content: Text('Failed to cancel registration. Try again.')));
       }
     }
   }

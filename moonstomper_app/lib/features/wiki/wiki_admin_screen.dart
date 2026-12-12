@@ -108,7 +108,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       _toast('Change approved.');
       await _loadAll();
     } catch (e) {
-      _toast('Failed to approve: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to approve. Try again.', isError: true);
     }
   }
 
@@ -123,7 +124,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       _toast('Change rejected.');
       await _loadAll();
     } catch (e) {
-      _toast('Failed to reject: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to reject. Try again.', isError: true);
     }
   }
 
@@ -145,7 +147,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       _toast(approve ? 'Proposal approved and published.' : 'Proposal rejected.');
       await _loadAll();
     } catch (e) {
-      _toast('Proposal action failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Proposal action failed. Try again.', isError: true);
     }
   }
 
@@ -155,7 +158,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       _toast('Knowledge base reindexed.');
       await _loadAll();
     } catch (e) {
-      _toast('Reindex failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Reindex failed. Try again.', isError: true);
     }
   }
 
@@ -219,7 +223,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
         ),
       );
     } catch (e) {
-      _toast('Failed to load version: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to load version. Try again.', isError: true);
     }
   }
 
@@ -254,7 +259,8 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       _toast('Order saved.');
       await _loadAll();
     } catch (e) {
-      _toast('Failed to save order: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to save order. Try again.', isError: true);
     }
   }
 

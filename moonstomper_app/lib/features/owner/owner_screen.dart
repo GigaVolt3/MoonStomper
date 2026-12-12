@@ -260,14 +260,15 @@ class _OwnerScreenState extends State<OwnerScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
               content: Text(
-                  'Asset "$filename" successfully removed from GitHub storage.')),
+                  '"$filename" removed from GitHub storage.')),
         );
       }
       await _loadStorageData();
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Deletion failed: $e')),
+          SnackBar(content: Text('Deletion failed. Try again.')),
         );
       }
     }
@@ -293,9 +294,10 @@ class _OwnerScreenState extends State<OwnerScreen>
       }
       await _loadStorageData();
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reconciliation failed: $e')),
+          SnackBar(content: Text('Reconciliation failed. Try again.')),
         );
       }
     } finally {
@@ -313,9 +315,10 @@ class _OwnerScreenState extends State<OwnerScreen>
       }
       await _loadOwnerData();
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to dispatch action: $e')),
+          SnackBar(content: Text('Failed to dispatch action. Try again.')),
         );
       }
     }

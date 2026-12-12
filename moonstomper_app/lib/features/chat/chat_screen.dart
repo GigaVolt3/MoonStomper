@@ -648,11 +648,12 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _showSendFailure(Object error, {required bool restored}) {
+    debugPrint(error.toString());
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(restored
-            ? 'Message not sent ($error). It is back in the composer; sending it again will not duplicate it.'
-            : 'Failed to send message: $error'),
+            ? 'Message not sent. It is back in the composer; sending it again will not duplicate it.'
+            : 'Message not sent. Check your connection and try again.'),
         backgroundColor: AppColors.error,
       ),
     );
@@ -694,9 +695,10 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Delete failed: $e')),
+          SnackBar(content: Text('Delete failed. Try again.')),
         );
       }
     }
@@ -917,7 +919,7 @@ class _ChatScreenState extends State<ChatScreen> {
         setState(() => _isEditingMessage = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Edit failed: $e'),
+            content: Text('Edit failed. Try again.'),
             backgroundColor: AppColors.error,
           ),
         );
@@ -1162,8 +1164,8 @@ class _ChatScreenState extends State<ChatScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(ok
-              ? 'ðŸ¤– Bot successfully bridged to voice channel!'
-              : 'Failed to summon bot. Check bot permissions on Discord.'),
+              ? 'Bot joined the voice channel.'
+              : 'Could not join the voice channel. Check the channel permissions for the bot.'),
           backgroundColor: ok ? AppColors.gold : AppColors.error,
         ),
       );
@@ -1178,8 +1180,8 @@ class _ChatScreenState extends State<ChatScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(ok
-              ? 'ðŸ¤– Bot disconnected from voice channel.'
-              : 'Failed to disconnect bot.'),
+              ? 'Bot left the voice channel.'
+              : 'Could not remove the bot from the voice channel.'),
         ),
       );
     }

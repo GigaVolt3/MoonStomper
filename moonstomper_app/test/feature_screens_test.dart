@@ -211,7 +211,7 @@ void main() {
       );
 
       expect(find.text('Notification Center'), findsOneWidget);
-      expect(find.text('Guild mentions, event reminders, and vacation alerts.'), findsOneWidget);
+      expect(find.text('Guild mentions, event reminders, and leave alerts.'), findsOneWidget);
     });
 
     testWidgets('MarkdownViewer renders headings, quotes, and bullets cleanly', (WidgetTester tester) async {

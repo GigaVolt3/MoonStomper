@@ -162,7 +162,7 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
             await GuildController.instance.fetchGuilds();
           } else {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Membership request submitted! Waiting for guild admin approval.')),
+              const SnackBar(content: Text('Membership request submitted. Waiting for guild admin approval.')),
             );
           }
         }
@@ -175,9 +175,10 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
         }
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Request error: $e')),
+          SnackBar(content: Text('Request error. Try again.')),
         );
       }
     } finally {
@@ -201,9 +202,10 @@ class _ServerDiscoveryDialogState extends State<ServerDiscoveryDialog> {
         await _fetchServers();
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to cancel request: $e')),
+          SnackBar(content: Text('Failed to cancel request. Try again.')),
         );
       }
     } finally {

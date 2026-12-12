@@ -106,7 +106,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Send Reset Code'), findsOneWidget);
 
-    await tester.tap(find.text('Back to Sign In'));
+    await tester.tap(find.text('Back to sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Sign In'), findsOneWidget);
   });

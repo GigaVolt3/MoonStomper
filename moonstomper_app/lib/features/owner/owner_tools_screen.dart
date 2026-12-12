@@ -107,9 +107,10 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         _loadingCluster = false;
       });
     } catch (e) {
+      debugPrint(e.toString());
       if (!mounted) return;
       setState(() => _loadingCluster = false);
-      _toast('Cluster telemetry unavailable: $e', isError: true);
+      _toast('Cluster telemetry unavailable. Try again.', isError: true);
     }
   }
 
@@ -126,7 +127,8 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
       if (!mounted) return;
       await _showResultDialog('Command output', res);
     } catch (e) {
-      _toast('Command failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Command failed. Try again.', isError: true);
     } finally {
       if (mounted) setState(() => _runningCommand = false);
     }
@@ -143,7 +145,8 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
       if (!mounted) return;
       await _showResultDialog('$table export ($format)', res);
     } catch (e) {
-      _toast('Export failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Export failed. Try again.', isError: true);
     }
   }
 
@@ -208,7 +211,8 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
       _toast('$action requested for $nodeId.');
       await _loadCluster();
     } catch (e) {
-      _toast('Failed to $action node: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to $action node. Try again.', isError: true);
     }
   }
 
@@ -258,7 +262,8 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
         ),
       );
     } catch (e) {
-      _toast('Failed to load node details: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to load node details. Try again.', isError: true);
     }
   }
 
@@ -291,7 +296,8 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
           ? res['error'].toString()
           : (restore ? 'Restore dispatched.' : 'Sync dispatched.'));
     } catch (e) {
-      _toast('GitHub action failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('GitHub action failed. Try again.', isError: true);
     }
   }
 

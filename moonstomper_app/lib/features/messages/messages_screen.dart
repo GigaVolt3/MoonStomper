@@ -205,9 +205,10 @@ class _MessagesScreenState extends State<MessagesScreen> {
         );
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not attach file: $e')),
+          SnackBar(content: Text('Could not attach file. Try again.')),
         );
       }
     }
@@ -2232,7 +2233,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 if (mounted) {
                                   ScaffoldMessenger.of(this.context)
                                       .showSnackBar(
-                                    SnackBar(content: Text('Failed: $e')),
+                                    SnackBar(content: Text('Failed. Try again.')),
                                   );
                                 }
                               }

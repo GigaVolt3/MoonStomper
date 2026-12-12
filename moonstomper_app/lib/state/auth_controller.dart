@@ -194,9 +194,8 @@ class AuthController extends ChangeNotifier {
 </head>
 <body>
   <div class="box">
-    <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🌙</div>
-    <h2>Authentication Successful!</h2>
-    <p>You have signed in via Discord. Returning you to the MoonStomper app...</p>
+        <h2>Signed in</h2>
+    <p>Returning to the app...</p>
   </div>
   <script>setTimeout(function(){ try { window.close(); } catch(e){} }, 1500);</script>
 </body>
@@ -244,7 +243,8 @@ class AuthController extends ChangeNotifier {
           'Sign-in timed out or the code expired. Tap Login with Discord to try again.';
       return false;
     } catch (e) {
-      _errorMessage = 'Discord authorization failed: $e';
+      debugPrint(e.toString());
+      _errorMessage = 'Discord authorization failed. Try again.';
       return false;
     } finally {
       clipPoller?.cancel();
@@ -296,10 +296,11 @@ class AuthController extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-      _errorMessage = 'Demo login failed: no token received from server';
+      _errorMessage = 'Demo sign-in failed. Try again.';
       return false;
     } catch (e) {
-      _errorMessage = 'Demo login failed: $e';
+      debugPrint(e.toString());
+      _errorMessage = 'Demo sign-in failed. Try again.';
       return false;
     } finally {
       _isLoading = false;
@@ -353,14 +354,16 @@ class AuthController extends ChangeNotifier {
       _errorMessage = 'Invalid or expired pairing code. Please try again.';
       return false;
     } on ApiException catch (e) {
+        debugPrint(e.toString());
       if (e.statusCode == 401) {
         _errorMessage = 'The pairing code is invalid or has expired (codes expire after 60 seconds). Please click Login with Discord to generate a fresh code.';
       } else {
-        _errorMessage = 'Sign-in failed: ${e.message}';
+        _errorMessage = 'Sign-in failed. Try again.';
       }
       return false;
     } catch (e) {
-      _errorMessage = 'Sign-in failed: $e';
+      debugPrint(e.toString());
+      _errorMessage = 'Sign-in failed. Try again.';
       return false;
     } finally {
       _isLoading = false;
@@ -417,10 +420,11 @@ class AuthController extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-      _errorMessage = 'Dev login returned unexpected format';
+      _errorMessage = 'Dev sign-in failed. Try again.';
       return false;
     } catch (e) {
-      _errorMessage = e.toString();
+      debugPrint(e.toString());
+      _errorMessage = 'Dev sign-in failed. Try again.';
       return false;
     } finally {
       _isLoading = false;
@@ -462,7 +466,8 @@ class AuthController extends ChangeNotifier {
             int.tryParse(data['retryAfterSeconds']?.toString() ?? '') ?? 0,
       );
     }
-    return AccountAuthResult(ok: false, error: error.toString());
+    debugPrint(error.toString());
+    return AccountAuthResult(ok: false, error: 'Something went wrong. Try again.');
   }
 
   Future<AccountAuthResult> requestSignupOtp({

@@ -183,13 +183,14 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
           _joiningPolicy['policy'] = newPolicy;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Server joining policy updated!')),
+          const SnackBar(content: Text('Server joining policy saved.')),
         );
       }
     } catch (e) {
+            debugPrint(e.toString());
       if (mounted)
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error: $e')));
+            .showSnackBar(SnackBar(content: Text('Error. Try again.')));
     }
   }
 
@@ -216,9 +217,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
         _loadJoinRequests(guildId);
       }
     } catch (e) {
+            debugPrint(e.toString());
       if (mounted)
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Approve failed: $e')));
+            .showSnackBar(SnackBar(content: Text('Approve failed. Try again.')));
     }
   }
 
@@ -262,9 +264,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
         _loadJoinRequests(guildId);
       }
     } catch (e) {
+            debugPrint(e.toString());
       if (mounted)
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Reject failed: $e')));
+            .showSnackBar(SnackBar(content: Text('Reject failed. Try again.')));
     }
   }
 
@@ -280,13 +283,14 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       if (res is Map<String, dynamic> && res['success'] == true && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Server notification policy saved successfully!')),
+              content: Text('Server notification policy saved.')),
         );
       }
     } catch (e) {
+            debugPrint(e.toString());
       if (mounted)
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error saving policy: $e')));
+            .showSnackBar(SnackBar(content: Text('Error saving policy. Try again.')));
     } finally {
       if (mounted) setState(() => _isSavingPolicy = false);
     }
@@ -309,10 +313,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
         );
       }
     } catch (e) {
+          debugPrint(e.toString());
       setState(() => _modules[moduleKey] = !value);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update module: $e')),
+          SnackBar(content: Text('Failed to update module. Try again.')),
         );
       }
     }
@@ -354,7 +359,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     final String userId = GuildAdminParsers.awayMemberId(member);
     if (guildId.isEmpty || userId.isEmpty) return;
     if (!await _confirm(
-        'Clear away status?', 'End this member\'s vacation or leave immediately.')) {
+        'End leave?', 'End this member\'s leave now?')) {
       return;
     }
     try {

@@ -58,10 +58,10 @@ class TournamentBracketView extends StatelessWidget {
             Color roundColor = AppColors.azure;
 
             if (round == maxRound && maxRound > 1) {
-              roundLabel = '🏆 GRAND FINALS';
+              roundLabel = 'GRAND FINALS';
               roundColor = AppColors.gold;
             } else if (round == maxRound - 1 && maxRound > 2) {
-              roundLabel = '⚔️ SEMIFINALS';
+              roundLabel = 'SEMIFINALS';
               roundColor = AppColors.coral;
             } else if (round == maxRound - 2 && maxRound > 3) {
               roundLabel = 'QUARTERFINALS';
@@ -492,9 +492,10 @@ class TournamentMatchCard extends StatelessWidget {
         children: [
 
           if (lives > 0) ...[
-            Text(
-              isLoser ? '💔' : '🤍',
-              style: AppTypography.body13,
+            Icon(
+              isLoser ? Icons.favorite_border : Icons.favorite,
+              size: 16,
+              color: isLoser ? AppColors.crimson : AppColors.jade,
             ),
             const SizedBox(width: 6),
           ],
@@ -587,11 +588,11 @@ class TournamentStandingsView extends StatelessWidget {
 
           Widget rankBadge;
           if (rank == 1) {
-            rankBadge = const Text('🥇', style: AppTypography.emoji20);
+            rankBadge = const CircleAvatar(radius: 12, backgroundColor: AppColors.gold, child: Text('1', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black)));
           } else if (rank == 2) {
-            rankBadge = const Text('🥈', style: AppTypography.emoji20);
+            rankBadge = const CircleAvatar(radius: 12, backgroundColor: AppColors.textSecondaryDark, child: Text('2', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black)));
           } else if (rank == 3) {
-            rankBadge = const Text('🥉', style: AppTypography.emoji20);
+            rankBadge = const CircleAvatar(radius: 12, backgroundColor: AppColors.coral, child: Text('3', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black)));
           } else {
             rankBadge = CircleAvatar(
               radius: 12,
@@ -701,7 +702,7 @@ class TournamentArchiveView extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Text('🏆', style: TextStyle(fontSize: 28)),
+                  const Icon(Icons.emoji_events, size: 28, color: AppColors.gold),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(

@@ -197,10 +197,11 @@ class _WikiScreenState extends State<WikiScreen> {
         const SnackBar(content: Text('Edit suggestion submitted.')),
       );
     } catch (e) {
+          debugPrint(e.toString());
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to submit suggestion: $e'),
+          content: Text('Failed to submit suggestion. Try again.'),
           backgroundColor: AppColors.crimson,
         ),
       );
@@ -339,13 +340,14 @@ class _WikiScreenState extends State<WikiScreen> {
       await _fetchComments(_selectedPage!.slug);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Comment published!')),
+          const SnackBar(content: Text('Comment posted.')),
         );
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to post comment: $e')),
+          SnackBar(content: Text('Failed to post comment. Try again.')),
         );
       }
     }
@@ -367,7 +369,7 @@ class _WikiScreenState extends State<WikiScreen> {
       await _openPage(page);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Guide verified as up to date!')));
+            const SnackBar(content: Text('Guide marked as up to date.')));
       }
     } catch (_) {}
   }
@@ -431,9 +433,10 @@ class _WikiScreenState extends State<WikiScreen> {
         await _openPage(page);
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to update guide status: $e')),
+          SnackBar(content: Text('Failed to update guide status. Try again.')),
         );
       }
     }
@@ -488,9 +491,10 @@ class _WikiScreenState extends State<WikiScreen> {
       });
       await _fetchWikiData();
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to delete guide: $e')),
+          SnackBar(content: Text('Failed to delete guide. Try again.')),
         );
       }
     }

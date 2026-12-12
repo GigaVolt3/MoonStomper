@@ -289,7 +289,7 @@ class _PlayerSearchScreenState extends State<PlayerSearchScreen> {
                                         children: [
                                           Expanded(
                                             child: Text(
-                                              '⚔️ ${p.primaryWeapon} / ${p.secondaryWeapon}',
+                                              '${p.primaryWeapon} / ${p.secondaryWeapon}',
                                               style: AppTypography.caption12Secondary,
                                               overflow: TextOverflow.ellipsis,
                                             ),

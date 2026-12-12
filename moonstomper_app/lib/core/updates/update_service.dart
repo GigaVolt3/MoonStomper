@@ -443,7 +443,7 @@ class UpdateService extends ChangeNotifier {
         _errorMessage = null;
       } else {
         _status = UpdateStatus.failed;
-        _errorMessage = 'Download error: $e';
+        _errorMessage = 'Download error. Try again.';
       }
       notifyListeners();
     } catch (e) {
@@ -452,7 +452,7 @@ class UpdateService extends ChangeNotifier {
         _errorMessage = null;
       } else {
         _status = UpdateStatus.failed;
-        _errorMessage = 'Update failed: $e';
+        _errorMessage = 'Update failed. Try again.';
       }
       notifyListeners();
     } finally {
@@ -571,7 +571,8 @@ class UpdateService extends ChangeNotifier {
       }
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to launch installer: $e';
+      debugPrint(e.toString());
+      _errorMessage = 'Failed to launch installer. Try again.';
       _status = UpdateStatus.failed;
       notifyListeners();
       return false;

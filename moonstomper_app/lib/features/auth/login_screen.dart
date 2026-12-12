@@ -408,10 +408,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                       child: const Center(
-                        child: Text(
-                          '🌙',
-                          style: TextStyle(fontSize: 42),
-                        ),
+                        child: Icon(Icons.brightness_3, size: 42, color: Colors.white),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -753,7 +750,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     _viewMode = _AuthViewMode.main;
                     _localError = null;
                   }),
-          child: const Text('Back to Sign In'),
+          child: const Text('Back to sign in'),
         ),
       ],
     );
@@ -1049,7 +1046,7 @@ class _LoginScreenState extends State<LoginScreen> {
             _viewMode = _AuthViewMode.main;
             _localError = null;
           }),
-          child: const Text('Back to Sign In'),
+          child: const Text('Back to sign in'),
         ),
       ],
     );

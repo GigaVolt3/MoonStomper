@@ -173,7 +173,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-                content: Text('Wanderer nameplate saved successfully!'),
+                content: Text('Profile saved.'),
                 backgroundColor: AppColors.jade),
           );
           widget.onSaved();
@@ -216,7 +216,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Edit Wanderer Nameplate',
+                      'Edit profile',
                       style:
                           AppTypography.heading18Bold,
                     ),

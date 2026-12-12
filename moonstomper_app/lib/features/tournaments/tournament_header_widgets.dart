@@ -97,7 +97,7 @@ class TournamentSwitcherBar extends StatelessWidget {
                       return DropdownMenuItem<String>(
                         value: t.eventId,
                         child:
-                            Text('⚔️ ${t.title} (${t.status.toUpperCase()})'),
+                            Text('${t.title} (${t.status.toUpperCase()})'),
                       );
                     }).toList(),
                     onChanged: (val) {
@@ -429,11 +429,11 @@ class TournamentPodiumSection extends StatelessWidget {
         final bool isCompact = constraints.maxWidth < 650;
 
         final List<Widget> cards = [
-          _buildPodiumCard('🥇', '1ST PLACE CHAMPION', first,
+          _buildPodiumCard('1', '1ST PLACE CHAMPION', first,
               AppColors.podiumGold, AppColors.podiumGoldDeep),
-          _buildPodiumCard('🥈', '2ND PLACE RUNNER-UP', second,
+          _buildPodiumCard('2', '2ND PLACE RUNNER-UP', second,
               AppColors.podiumSilver, AppColors.podiumSilverDeep),
-          _buildPodiumCard('🥉', '3RD PLACE BRONZE', third,
+          _buildPodiumCard('3', '3RD PLACE BRONZE', third,
               AppColors.podiumBronze, AppColors.podiumBronzeDeep),
         ];
 

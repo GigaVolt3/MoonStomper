@@ -70,8 +70,9 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
         });
       }
     } catch (e) {
+        debugPrint(e.toString());
       setState(() {
-        _errorMessage = 'Failed to load media assets: $e';
+        _errorMessage = 'Failed to load media assets. Try again.';
         _isLoading = false;
       });
     }
@@ -170,17 +171,18 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-                content: Text('Successfully uploaded $filename'),
+                content: Text('Uploaded $filename.'),
                 backgroundColor: AppColors.jade),
           );
           _fetchMedia();
         }
       }
     } catch (e) {
+              debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Upload error: $e'),
+              content: Text('Upload error. Try again.'),
               backgroundColor: AppColors.crimson),
         );
       }
@@ -238,10 +240,11 @@ class _WikiMediaDialogState extends State<WikiMediaDialog> {
         }
       }
     } catch (e) {
+              debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Delete error: $e'),
+              content: Text('Delete error. Try again.'),
               backgroundColor: AppColors.crimson),
         );
       }

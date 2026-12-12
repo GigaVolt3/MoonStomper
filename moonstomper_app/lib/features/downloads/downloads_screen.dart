@@ -70,7 +70,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$label link copied to clipboard: $e'),
+          content: Text('$label link copied. Open it in your browser.'),
           backgroundColor: AppColors.error,
         ),
       );

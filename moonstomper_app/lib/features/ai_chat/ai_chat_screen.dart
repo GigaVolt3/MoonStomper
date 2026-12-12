@@ -163,7 +163,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
               if (_messages.isNotEmpty && _messages.last.text.isEmpty) {
                 _messages[_messages.length - 1] = AiChatMessage(
                   role: 'assistant',
-                  text: 'Encountered error communicating with Groq cascade: $e',
+                  text: 'Could not reach the AI service. Try again.',
                 );
               }
             });
@@ -177,7 +177,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
           _isGenerating = false;
           _messages[_messages.length - 1] = AiChatMessage(
             role: 'assistant',
-            text: 'Connection failed: $e',
+            text: 'Connection failed. Try again.',
           );
         });
       }
@@ -189,9 +189,10 @@ class _AiChatScreenState extends State<AiChatScreen> {
       await ApiClient.instance.delete(ApiEndpoints.userChatClear);
       if (mounted) setState(() => _messages.clear());
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not clear chat history: $e')),
+          SnackBar(content: Text('Could not clear chat history. Try again.')),
         );
       }
     }

@@ -111,9 +111,9 @@ class TournamentDirectoryView extends StatelessWidget {
                         _buildFilterButton('all',
                             'All Tournaments (${availableTournaments.length})'),
                         _buildFilterButton(
-                            'active', '⚔️ Active / Upcoming ($activeCount)'),
+                            'active', 'Active / upcoming ($activeCount)'),
                         _buildFilterButton(
-                            'completed', '🏆 Completed ($completedCount)'),
+                            'completed', 'Completed ($completedCount)'),
                       ],
                     );
 
@@ -488,7 +488,7 @@ class TournamentDirectoryView extends StatelessWidget {
                       ),
                       child: Row(
                         children: [
-                          const Text('🏆', style: AppTypography.body13),
+                          const Icon(Icons.emoji_events, size: 16, color: AppColors.gold),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(

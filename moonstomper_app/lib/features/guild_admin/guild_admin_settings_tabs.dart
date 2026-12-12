@@ -413,7 +413,7 @@ class GuildAdminModulesTab extends StatelessWidget {
                 ),
                 const Divider(),
                 SwitchListTile(
-                  title: const Text('Wanderer Nameplates & Profiles'),
+                  title: const Text('Profiles'),
                   subtitle: const Text(
                       'Enable /profile commands, weapon arsenals, and Inner Ways.'),
                   value: modules['nameplates'] == true,

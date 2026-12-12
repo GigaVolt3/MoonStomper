@@ -254,7 +254,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         if (showFeedback) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-                content: Text('Notification settings updated successfully.')),
+                content: Text('Notification settings saved.')),
           );
         }
       }
@@ -263,7 +263,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         setState(() => _lastSavedLabel = 'Save failed — will retry on next change');
         if (showFeedback) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to save settings: $e')),
+            SnackBar(content: Text('Failed to save settings. Try again.')),
           );
         }
       }
@@ -387,13 +387,14 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-              content: Text('Server notification preferences saved!')),
+              content: Text('Server notification preferences saved.')),
         );
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to save server preferences: $e')),
+          SnackBar(content: Text('Failed to save server preferences. Try again.')),
         );
       }
     } finally {
@@ -666,7 +667,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                                 fontSize: 22, fontWeight: FontWeight.w700)),
                         SizedBox(height: 4),
                         Text(
-                            'Guild mentions, event reminders, and vacation alerts.',
+                            'Guild mentions, event reminders, and leave alerts.',
                             style: AppTypography.body13Secondary),
                       ],
                     ),

@@ -80,7 +80,7 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
       _blocks = <WikiBlockModel>[
         WikiBlockModel.heading('Guide Overview', level: 2),
         WikiBlockModel.text(
-            'Welcome to this comprehensive martial guide. Document all mechanics, phases, and strategies here.'),
+            'Write your guide here. Document mechanics, phases, and strategies.'),
       ];
     }
 
@@ -782,8 +782,8 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(widget.editPage == null
-                ? 'Guide successfully published!'
-                : 'Revisions saved successfully!'),
+                ? 'Guide published.'
+                : 'Changes saved.'),
             backgroundColor: AppColors.jade,
           ),
         );

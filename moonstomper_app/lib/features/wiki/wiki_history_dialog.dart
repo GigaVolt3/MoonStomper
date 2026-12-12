@@ -67,8 +67,9 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
         });
       }
     } catch (e) {
+        debugPrint(e.toString());
       setState(() {
-        _errorMessage = 'Failed to load revisions: $e';
+        _errorMessage = 'Failed to load revisions. Try again.';
         _isLoading = false;
       });
     }
@@ -123,7 +124,7 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content:
-                  Text('Successfully rolled back to Version $targetVersion'),
+                  Text('Rolled back to version $targetVersion.'),
               backgroundColor: AppColors.jade,
             ),
           );
@@ -132,10 +133,11 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
         }
       }
     } catch (e) {
+              debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text('Rollback request error: $e'),
+              content: Text('Rollback request error. Try again.'),
               backgroundColor: AppColors.crimson),
         );
       }

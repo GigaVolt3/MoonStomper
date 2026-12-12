@@ -127,9 +127,12 @@ class ChatDesktopSidebar extends StatelessWidget {
                                           ? Colors.white
                                           : AppColors.discordTextActive,
                                     )
-                                  : const Text(
-                                      '🌙',
-                                      style: TextStyle(fontSize: 24),
+                                  : Icon(
+                                      Icons.brightness_3,
+                                      size: 24,
+                                      color: isDmMode
+                                          ? Colors.white
+                                          : AppColors.discordTextActive,
                                     ),
                             ),
                           ),
@@ -335,7 +338,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                   padding: AppSpacing.v8,
                   children: [
                     if (announcements.isNotEmpty) ...[
-                      _buildCategoryHeader('📢 ANNOUNCEMENTS'),
+                      _buildCategoryHeader('ANNOUNCEMENTS'),
                       ...announcements
                           .map((ch) => _buildChannelTile(ch, channel)),
                       const SizedBox(height: 12),
@@ -350,7 +353,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                       Row(
                         children: <Widget>[
                           Expanded(
-                            child: _buildCategoryHeader('🔊 VOICE CHANNELS'),
+                            child: _buildCategoryHeader('VOICE CHANNELS'),
                           ),
                           IconButton(
                             icon: const Icon(Icons.info_outline,
@@ -595,7 +598,7 @@ class ChatDesktopSidebar extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (ch.nsfw) const Text(' 🔞', style: AppTypography.caption11),
+            if (ch.nsfw) const Text(' NSFW', style: AppTypography.caption11),
             if (!ch.canSend)
               const Icon(Icons.lock_outline,
                   size: 13, color: AppColors.discordTextMuted),
@@ -799,7 +802,13 @@ class ChatCompactChrome extends StatelessWidget {
                                         ? Colors.white
                                         : AppColors.discordTextActive,
                                   )
-                                : const Text('🌙', style: AppTypography.emoji20),
+                                : Icon(
+                                    Icons.brightness_3,
+                                    size: 20,
+                                    color: isDmMode
+                                        ? Colors.white
+                                        : AppColors.discordTextActive,
+                                  ),
                           ),
                         ),
                       ),

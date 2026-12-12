@@ -19,15 +19,15 @@ Widget buildRoleEmoji(EventRoleModel r, {double size = 15}) {
         width: size,
         height: size,
         fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => Text(
-          '🎭',
-          style: TextStyle(fontSize: size),
+        errorBuilder: (context, error, stackTrace) => Icon(
+          Icons.star,
+          size: size,
         ),
       ),
     );
   }
   return Text(
-    (r.emoji != null && r.emoji!.isNotEmpty) ? r.emoji! : '🎭',
+    (r.emoji != null && r.emoji!.isNotEmpty) ? r.emoji! : '',
     style: TextStyle(fontSize: size),
   );
 }
@@ -78,7 +78,7 @@ class EventsPageHeader extends StatelessWidget {
                   Row(
                     children: [
                       const Text(
-                        '📅 Community Events & Signups',
+                        'Community events and signups',
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.w800,
@@ -175,14 +175,14 @@ class EventsPageHeader extends StatelessWidget {
                     items: [
                       DropdownMenuItem(
                         value: 'all',
-                        child: Text('🏰 All Servers (${allEvents.length})'),
+                        child: Text('All servers (${allEvents.length})'),
                       ),
                       ...uniqueServers.entries.map((entry) {
                         final int count =
                             allEvents.where((e) => e.guildId == entry.key).length;
                         return DropdownMenuItem(
                           value: entry.key,
-                          child: Text('🏰 ${entry.value} ($count)'),
+                          child: Text('${entry.value} ($count)'),
                         );
                       }),
                     ],
@@ -207,7 +207,7 @@ class EventsPageHeader extends StatelessWidget {
               onTap: () => onFilterSelected('registered'),
             ),
             EventsFilterButton(
-              label: '📜 Event History ($historyCount)',
+              label: 'Event history ($historyCount)',
               isActive: currentFilter == 'history',
               onTap: () => onFilterSelected('history'),
             ),
@@ -309,9 +309,9 @@ class EventsHistorySubBar extends StatelessWidget {
         runSpacing: 6,
         children: [
           _buildSubFilterChip('all', 'All History (${hist.length})'),
-          _buildSubFilterChip('standard', '📅 Standard ($standardCount)'),
-          _buildSubFilterChip('giveaway', '🎉 Giveaway ($giveawayCount)'),
-          _buildSubFilterChip('tournament', '⚔️ Tournament ($tourneyCount)'),
+          _buildSubFilterChip('standard', 'Standard ($standardCount)'),
+          _buildSubFilterChip('giveaway', 'Giveaway ($giveawayCount)'),
+          _buildSubFilterChip('tournament', 'Tournament ($tourneyCount)'),
         ],
       ),
     );
@@ -560,25 +560,25 @@ class EventCard extends StatelessWidget {
     Widget statusBadge;
     if (isPaused) {
       statusBadge = const AppBadge(
-          label: '⏸️ SUSPENDED / PAUSED', variant: AppBadgeVariant.crimson);
+          label: 'SUSPENDED / PAUSED', variant: AppBadgeVariant.crimson);
     } else if (isAccepted) {
       if (ev.approvalStatus == 'pending') {
         statusBadge = const AppBadge(
-            label: '⏳ PENDING APPROVAL', variant: AppBadgeVariant.gold);
+            label: 'PENDING APPROVAL', variant: AppBadgeVariant.gold);
       } else {
         final String roleLabel = ev.myRole != null ? ': ${ev.myRole}' : '';
         statusBadge = AppBadge(
-            label: '✅ SIGNED UP$roleLabel', variant: AppBadgeVariant.jade);
+            label: 'SIGNED UP$roleLabel', variant: AppBadgeVariant.jade);
       }
     } else if (isHistory) {
       statusBadge = const AppBadge(
-          label: '⚠️ MISSED EVENT', variant: AppBadgeVariant.gold);
+          label: 'MISSED EVENT', variant: AppBadgeVariant.gold);
     } else if (ev.myStatus == 'waitlist') {
       statusBadge =
-          const AppBadge(label: '⏳ ON WAITLIST', variant: AppBadgeVariant.gold);
+          const AppBadge(label: 'ON WAITLIST', variant: AppBadgeVariant.gold);
     } else if (ev.myStatus == 'tentative') {
       statusBadge = const AppBadge(
-          label: '❓ TENTATIVE (MAYBE)', variant: AppBadgeVariant.cyan);
+          label: 'TENTATIVE (MAYBE)', variant: AppBadgeVariant.cyan);
     } else {
       statusBadge = const AppBadge(
           label: 'NOT REGISTERED', variant: AppBadgeVariant.muted);
@@ -648,10 +648,10 @@ class EventCard extends StatelessWidget {
                         children: [
                           Text(
                             ev.isTournament
-                                ? '⚔️ TOURNAMENT'
+                                ? 'TOURNAMENT'
                                 : (ev.eventType == 'giveaway'
-                                    ? '🎉 GIVEAWAY'
-                                    : '📅 EVENT'),
+                                    ? 'GIVEAWAY'
+                                    : 'EVENT'),
                             style: TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w800,
@@ -689,7 +689,8 @@ class EventCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text('🏰 ', style: AppTypography.caption12),
+                          const Icon(Icons.castle, size: 14, color: AppColors.textPrimaryDark),
+                          const SizedBox(width: 4),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 160),
                             child: Text(

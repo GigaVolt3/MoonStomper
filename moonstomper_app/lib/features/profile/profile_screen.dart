@@ -210,14 +210,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('IGN set successfully!')),
+          const SnackBar(content: Text('In-game name saved.')),
         );
       }
       await _fetchProfile();
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to set IGN: $e')),
+          SnackBar(content: Text('Failed to set IGN. Try again.')),
         );
         setState(() => _isLoading = false);
       }
@@ -240,7 +241,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.darkSurface,
-        title: const Text('End Vacation Early?'),
+        title: const Text('End leave early?'),
         content: const Text(
             'Are you ready to return to active martial guild duties?'),
         actions: [
@@ -250,7 +251,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.crimson),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('End Vacation',
+            child: const Text('End leave',
                 style: TextStyle(color: Colors.white)),
           ),
         ],
@@ -265,16 +266,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           await ApiClient.instance.post(ApiEndpoints.userVacationEnd);
       final String msg = (res is Map && res['message'] != null)
           ? res['message'].toString()
-          : 'Vacation ended! Welcome back.';
+          : 'Leave ended. Welcome back.';
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(msg)));
       }
       await _fetchProfile();
     } catch (e) {
+            debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to end vacation: $e')));
+            SnackBar(content: Text('Failed to end vacation. Try again.')));
         setState(() => _isLoading = false);
       }
     }
@@ -288,7 +290,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.darkSurface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Text('Extend Vacation'),
+        title: const Text('Extend leave'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -324,16 +326,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 );
                 final String msg = (res is Map && res['message'] != null)
                     ? res['message'].toString()
-                    : 'Vacation extended!';
+                    : 'Leave extended.';
                 if (mounted) {
                   ScaffoldMessenger.of(context)
                       .showSnackBar(SnackBar(content: Text(msg)));
                 }
                 await _fetchProfile();
               } catch (e) {
+                      debugPrint(e.toString());
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Failed to extend vacation: $e')));
+                      SnackBar(content: Text('Failed to extend vacation. Try again.')));
                   setState(() => _isLoading = false);
                 }
               }
@@ -365,7 +368,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       final String msg = (res is Map && res['message'] != null)
           ? res['message'].toString()
-          : 'Vacation filed successfully!';
+          : 'Leave recorded.';
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(msg)));
@@ -375,9 +378,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _isVacationPrivate = false;
       await _fetchProfile();
     } catch (e) {
+            debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to file vacation: $e')));
+            SnackBar(content: Text('Failed to file vacation. Try again.')));
       }
     } finally {
       if (mounted) setState(() => _isSubmittingVacation = false);
@@ -483,7 +487,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              'Vacation & Leave Management',
+                              'Leave management',
                               style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
@@ -514,7 +518,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       size: 18, color: AppColors.crimson),
                                   SizedBox(width: 8),
                                   Text(
-                                    'Currently on Vacation',
+                                    'Currently on leave',
                                     style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         color: AppColors.crimson,
@@ -530,7 +534,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               const SizedBox(height: 4),
                               Text(
                                 vac.isPrivate
-                                    ? 'Reason: 🔒 Private'
+                                    ? 'Reason: Private'
                                     : (vac.reason.isNotEmpty
                                         ? 'Reason: ${vac.reason}'
                                         : 'Reason: None provided'),
@@ -549,7 +553,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           children: [
                             ElevatedButton.icon(
                               icon: const Icon(Icons.login, size: 16),
-                              label: const Text('End Vacation & Return'),
+                              label: const Text('End leave and return'),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.crimson,
                                 foregroundColor: Colors.white,
@@ -561,7 +565,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             OutlinedButton.icon(
                               icon: const Icon(Icons.access_time, size: 16),
-                              label: const Text('Extend Vacation'),
+                              label: const Text('Extend leave'),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: AppColors.gold,
                                 side: const BorderSide(color: AppColors.gold),
@@ -676,7 +680,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             AppButton(
                               label: _isSubmittingVacation
                                   ? 'Filing...'
-                                  : 'File Vacation',
+                                  : 'Record leave',
                               variant: AppButtonVariant.primary,
                               onPressed: _isSubmittingVacation
                                   ? null

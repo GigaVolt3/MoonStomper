@@ -62,8 +62,8 @@ void showEventDetailsDialog(
                           const SizedBox(height: 6),
                           Row(
                             children: [
-                              const Text('🏰 ',
-                                  style: AppTypography.body13),
+                              const Icon(Icons.castle, size: 16, color: AppColors.azure),
+                              const SizedBox(width: 4),
                               Text(
                                 ev.guildName,
                                 style: const TextStyle(
@@ -74,10 +74,10 @@ void showEventDetailsDialog(
                               const SizedBox(width: 12),
                               AppBadge(
                                 label: ev.isTournament
-                                    ? '⚔️ TOURNAMENT'
+                                    ? 'TOURNAMENT'
                                     : (ev.eventType == 'giveaway'
-                                        ? '🎉 GIVEAWAY'
-                                        : '📅 EVENT'),
+                                        ? 'GIVEAWAY'
+                                        : 'EVENT'),
                                 variant: ev.isTournament
                                     ? AppBadgeVariant.crimson
                                     : AppBadgeVariant.gold,
@@ -355,26 +355,26 @@ void showEventRegistrationDialog(
                     else ...[
                       _buildDefaultRoleOption(
                           'Tank',
-                          '🛡️ Tank (Defense & Crowd Control)',
+                          'Tank (defense and crowd control)',
                           selectedRole == 'Tank',
                           () => setDialogState(() => selectedRole = 'Tank')),
                       const SizedBox(height: 8),
                       _buildDefaultRoleOption(
                           'Healer',
-                          '🌿 Healer (Support & Sustenance)',
+                          'Healer (support)',
                           selectedRole == 'Healer',
                           () =>
                               setDialogState(() => selectedRole = 'Healer')),
                       const SizedBox(height: 8),
                       _buildDefaultRoleOption(
                           'DPS',
-                          '⚔️ DPS (Offense & Martial Combos)',
+                          'DPS (offense)',
                           selectedRole == 'DPS',
                           () => setDialogState(() => selectedRole = 'DPS')),
                       const SizedBox(height: 8),
                       _buildDefaultRoleOption(
                           'Sub',
-                          '🔄 Substitute / Flex Reserve',
+                          'Substitute / flex reserve',
                           selectedRole == 'Sub',
                           () => setDialogState(() => selectedRole = 'Sub')),
                     ],
@@ -441,14 +441,15 @@ void showEventRegistrationDialog(
                               messenger.showSnackBar(
                                 SnackBar(
                                     content: Text(
-                                        'Successfully registered as $selectedRole!')),
+                                        'Registered as $selectedRole.')),
                               );
                               await onRegistered();
                             } catch (e) {
+                                    debugPrint(e.toString());
                               setDialogState(() => isSubmitting = false);
                               messenger.showSnackBar(
                                 SnackBar(
-                                    content: Text('Registration failed: $e')),
+                                    content: Text('Registration failed. Try again.')),
                               );
                             }
                           },
@@ -595,7 +596,7 @@ void showEventRosterDialog(BuildContext context, EventModel ev) {
                       children: [
                         Expanded(
                           child: Text(
-                            '📋 Event Roster: ${ev.title}',
+                            'Event roster: ${ev.title}',
                             style: AppTypography.heading18Bold,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

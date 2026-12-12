@@ -218,7 +218,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _toast('Event $status.');
       await _loadAll();
     } catch (e) {
-      _toast('Failed to update event: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to update event. Try again.', isError: true);
     }
   }
 
@@ -243,7 +244,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _toast('Participant updated.');
       await _loadEventDetails(guildId, eventId);
     } catch (e) {
-      _toast('Failed to update participant: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to update participant. Try again.', isError: true);
     }
   }
 
@@ -272,7 +274,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _toast(remove ? 'Judge removed.' : 'Judge added.');
       await _loadEventDetails(guildId, eventId);
     } catch (e) {
-      _toast('Judge action failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Judge action failed. Try again.', isError: true);
     }
   }
 
@@ -317,7 +320,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         ),
       );
     } catch (e) {
-      _toast('Export failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Export failed. Try again.', isError: true);
     }
   }
 
@@ -380,7 +384,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _toast('Template saved.');
       await _loadAll();
     } catch (e) {
-      _toast('Failed to save template: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to save template. Try again.', isError: true);
     }
   }
 
@@ -398,7 +403,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _toast('Template deleted.');
       await _loadAll();
     } catch (e) {
-      _toast('Failed to delete template: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Failed to delete template. Try again.', isError: true);
     }
   }
 
@@ -422,9 +428,10 @@ class _EventAdminScreenState extends State<EventAdminScreen>
         _loadingAssets = false;
       });
     } catch (e) {
+      debugPrint(e.toString());
       if (!mounted) return;
       setState(() => _loadingAssets = false);
-      _toast('Asset library unavailable: $e', isError: true);
+      _toast('Asset library unavailable. Try again.', isError: true);
     }
   }
 
@@ -488,7 +495,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _toast('Emoji uploaded.');
       await _loadAssets();
     } catch (e) {
-      _toast('Emoji upload failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Emoji upload failed. Try again.', isError: true);
     }
   }
 
@@ -508,7 +516,8 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       _toast('Asset deleted.');
       await _loadAssets();
     } catch (e) {
-      _toast('Delete failed: $e', isError: true);
+      debugPrint(e.toString());
+      _toast('Delete failed. Try again.', isError: true);
     }
   }
 

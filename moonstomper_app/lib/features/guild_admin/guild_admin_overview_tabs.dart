@@ -328,7 +328,7 @@ class GuildAdminAnalyticsTab extends StatelessWidget {
                         '/wiki knowledge queries', 0.45, AppColors.cyan),
                     const SizedBox(height: 10),
                     _buildAnalyticsBar(
-                        '/vacation leave requests', 0.25, AppColors.azure),
+                        'Leave requests', 0.25, AppColors.azure),
                   ],
                 ),
               ),

@@ -132,7 +132,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
       await _repo.submitKey(key);
       if (!mounted) return;
       _newKeyController.clear();
-      _toast('API key contributed successfully.');
+      _toast('API key added.');
       await _loadKeys();
     } catch (e) {
       if (!mounted) return;

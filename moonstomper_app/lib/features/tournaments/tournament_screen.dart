@@ -263,11 +263,12 @@ class _TournamentScreenState extends State<TournamentScreen>
       await ApiClient.instance
           .post(ApiEndpoints.tournamentGenerateMatches(eventId));
       messenger.showSnackBar(
-          const SnackBar(content: Text('Initial bracket matches generated!')));
+          const SnackBar(content: Text('Bracket matches generated.')));
       await _fetchTournamentData(specificEventId: eventId);
     } catch (e) {
+          debugPrint(e.toString());
       messenger.showSnackBar(
-          SnackBar(content: Text('Failed to generate matches: $e')));
+          SnackBar(content: Text('Failed to generate matches. Try again.')));
     }
   }
 
@@ -275,11 +276,12 @@ class _TournamentScreenState extends State<TournamentScreen>
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
       await ApiClient.instance.post(ApiEndpoints.tournamentRestart(eventId));
-      messenger.showSnackBar(const SnackBar(content: Text('Round restarted!')));
+      messenger.showSnackBar(const SnackBar(content: Text('Round restarted.')));
       await _fetchTournamentData(specificEventId: eventId);
     } catch (e) {
+          debugPrint(e.toString());
       messenger
-          .showSnackBar(SnackBar(content: Text('Failed to restart round: $e')));
+          .showSnackBar(SnackBar(content: Text('Failed to restart round. Try again.')));
     }
   }
 
@@ -296,11 +298,12 @@ class _TournamentScreenState extends State<TournamentScreen>
         },
       );
       messenger.showSnackBar(
-          const SnackBar(content: Text('Winner declared successfully!')));
+          const SnackBar(content: Text('Winner declared.')));
       await _fetchTournamentData(specificEventId: eventId);
     } catch (e) {
+          debugPrint(e.toString());
       messenger.showSnackBar(
-          SnackBar(content: Text('Failed to record match winner: $e')));
+          SnackBar(content: Text('Failed to record match winner. Try again.')));
     }
   }
 
@@ -398,9 +401,10 @@ class _TournamentScreenState extends State<TournamentScreen>
       if (mounted) await _fetchTournamentData(specificEventId: eventId);
       return result;
     } catch (e) {
+          debugPrint(e.toString());
       messenger.showSnackBar(
         SnackBar(
-          content: Text('$success failed: $e'),
+          content: Text('$success failed. Try again.'),
           backgroundColor: AppColors.error,
         ),
       );
@@ -554,9 +558,10 @@ class _TournamentScreenState extends State<TournamentScreen>
       );
       if (mounted) await _fetchTournamentData(specificEventId: tourney.eventId);
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to remove judge: $e')),
+          SnackBar(content: Text('Failed to remove judge. Try again.')),
         );
       }
     }

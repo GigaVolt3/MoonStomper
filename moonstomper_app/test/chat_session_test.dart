@@ -164,7 +164,7 @@ void main() {
 
 
     expect(find.text('denied'), findsNothing);
-    expect(find.textContaining('Failed to send message'), findsOneWidget);
+    expect(find.textContaining('Message not sent'), findsOneWidget);
   });
 
   testWidgets('disposing the chat screen stops a live voice call',

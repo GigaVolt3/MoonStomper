@@ -118,7 +118,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _quickDnd = oldDnd;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save notification setting: $e')),
+        SnackBar(content: Text('Could not save notification setting. Try again.')),
       );
     }
   }
@@ -156,13 +156,14 @@ class _SettingsScreenState extends State<SettingsScreen>
       await _loadCacheStats();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Cache ($type) cleared successfully.')),
+          SnackBar(content: Text('Cache ($type) cleared.')),
         );
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Cache clear failed: $e')),
+          SnackBar(content: Text('Cache clear failed. Try again.')),
         );
       }
     } finally {
@@ -182,9 +183,10 @@ class _SettingsScreenState extends State<SettingsScreen>
         );
       }
     } catch (e) {
+          debugPrint(e.toString());
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Synchronization failed: $e')),
+          SnackBar(content: Text('Synchronization failed. Try again.')),
         );
       }
     } finally {
