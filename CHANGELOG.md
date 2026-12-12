@@ -2,6 +2,14 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.45] - 2026-12-12
+
+### 🐛 Bug Fixes
+- Signing in with a password now keeps your correct role every time, including bot owner and server owner roles.
+- Your account, saved password, profile, messages and chat files are now saved safely and are still there after the service restarts.
+- Direct message alerts now reach your phone properly, even when the app is closed.
+- In the phone app, tapping Direct Messages now shows your people list first, and both the back button and your phone back gesture return to that list so you can switch between people and servers freely.
+
 ## [1.0.44] - 2026-12-12
 
 ### 🐛 Bug Fixes
