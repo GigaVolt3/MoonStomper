@@ -25,6 +25,32 @@ import '../../widgets/responsive_scaffold.dart';
 class AppRouter {
   AppRouter._();
 
+  /// Decides where [location] should redirect, or null to stay.
+  ///
+  /// While auth is loading the role is not known yet, so nothing
+  /// redirects: owners and admins must not be bounced to /login or
+  /// /profile on refresh or deep links while the session resolves.
+  static String? redirectFor(AuthController auth, String location) {
+    final bool isLoggingIn = location == '/login';
+    if (auth.isLoading) return null;
+    if (!auth.isAuthenticated) {
+      return isLoggingIn ? null : '/login';
+    }
+    if (isLoggingIn) {
+      return '/community-chat';
+    }
+    const ownerRoutes = <String>{'/owner', '/owner-tools'};
+    const adminRoutes = <String>{'/guild-admin', '/wiki-admin', '/event-admin'};
+    final String path = Uri.tryParse(location)?.path ?? location;
+    if (ownerRoutes.contains(path) && !(auth.user?.isOwner ?? false)) {
+      return '/profile';
+    }
+    if (adminRoutes.contains(path) && !(auth.user?.isAdmin ?? false)) {
+      return '/profile';
+    }
+    return null;
+  }
+
   static final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
   static final GlobalKey<NavigatorState> _shellNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -39,29 +65,7 @@ class AppRouter {
               ? '/community-chat'
               : '/profile',
       refreshListenable: auth,
-      redirect: (context, state) {
-        final bool isLoggingIn = state.uri.toString() == '/login';
-        // Wait for the session (and therefore the role) to load before
-        // redirecting, so owners and admins are not bounced to /login
-        // or /profile on refresh or deep links while auth resolves.
-        if (auth.isLoading) return null;
-        if (!auth.isAuthenticated) {
-          return isLoggingIn ? null : '/login';
-        }
-        if (isLoggingIn) {
-          return '/community-chat';
-        }
-        const ownerRoutes = <String>{'/owner', '/owner-tools'};
-        const adminRoutes = <String>{'/guild-admin', '/wiki-admin', '/event-admin'};
-        final String path = state.uri.path;
-        if (ownerRoutes.contains(path) && !(auth.user?.isOwner ?? false)) {
-          return '/profile';
-        }
-        if (adminRoutes.contains(path) && !(auth.user?.isAdmin ?? false)) {
-          return '/profile';
-        }
-        return null;
-      },
+      redirect: (context, state) => redirectFor(auth, state.uri.toString()),
       routes: [
         GoRoute(
           path: '/login',

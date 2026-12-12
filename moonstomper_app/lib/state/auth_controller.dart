@@ -801,6 +801,11 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setLoadingForTesting(bool loading) {
+    _isLoading = loading;
+    notifyListeners();
+  }
+
 
   static Future<void> openUrlInBrowser(String url) async {
     try {
