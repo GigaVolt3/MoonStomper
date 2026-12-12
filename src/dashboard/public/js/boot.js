@@ -231,7 +231,17 @@ document.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('DOMContentLoaded', () => {
   const demoBtn = document.getElementById('try-demo-btn');
   if (demoBtn) {
+    const showDemoError = (msg) => {
+      const banner = document.getElementById('login-alert-banner');
+      const title = document.getElementById('login-alert-title');
+      const msgEl = document.getElementById('login-alert-msg');
+      if (!banner || !title || !msgEl) return;
+      title.textContent = 'Demo unavailable';
+      msgEl.textContent = msg;
+      banner.className = 'login-alert alert-error';
+    };
     demoBtn.addEventListener('click', async () => {
+      const originalHtml = demoBtn.innerHTML;
       demoBtn.disabled = true;
       demoBtn.innerHTML = '<span style="display:inline-block;width:16px;height:16px;border:2px solid rgba(var(--rgb-white), 0.3);border-top-color:white;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:8px;vertical-align:middle"></span> Creating demo...';
       try {
@@ -240,14 +250,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data && data.success) {
           window.location.reload();
         } else {
-          alert(data && data.error ? data.error : 'Failed to create demo session');
+          showDemoError(data && data.error ? data.error : 'Failed to create demo session');
           demoBtn.disabled = false;
-          demoBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Try Demo';
+          demoBtn.innerHTML = originalHtml;
         }
       } catch (err) {
-        alert('Error: ' + err.message);
+        showDemoError(err.message);
         demoBtn.disabled = false;
-        demoBtn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> Try Demo';
+        demoBtn.innerHTML = originalHtml;
       }
     });
   }
