@@ -129,8 +129,8 @@
       const playerIds = m.player_ids || (m.players || []).map(p => p.key);
       if (isPlacement) return { tag: 'Placement Decider', color: 'var(--color-tour-sky)' };
       if (isConsolation) {
-        if (rNum === _bracketMeta.finalStartRound - 1) return { tag: 'Losers Final', color: 'var(--color-tour-red)' };
-        return { tag: 'Losers Bracket', color: 'var(--color-tour-red)' };
+        if (rNum === _bracketMeta.finalStartRound - 1) return { tag: 'Losers Final', color: 'var(--tour-red-text)' };
+        return { tag: 'Losers Bracket', color: 'var(--tour-red-text)' };
       }
       const isBye = (playerIds || []).some(p => String(p).includes('BYE'));
       if (isBye) return { tag: 'BYE round', color: 'var(--color-tour-gray)' };
@@ -187,7 +187,10 @@
 
     function renderHeader(event) {
       const el = document.getElementById('tourney-header');
-      const dateStr = new Date(event.start_time).toLocaleString();
+      const startDate = new Date(event.start_time);
+      const dateStr = Number.isNaN(startDate.getTime())
+        ? String(event.start_time || '')
+        : startDate.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
       el.innerHTML = `
         ${event.banner_url ? `<img src="${esc(event.banner_url)}" class="banner-img" alt="Banner">` : ''}
         <h1>
@@ -599,6 +602,18 @@
 
 
 
+    const TOUR_EMPTY_ICONS = {
+      swords: '<polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><line x1="19" x2="21" y1="21" y2="19"/>',
+      scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+      users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+      trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/>'
+    };
+
+    function tourEmptyHtml(icon, text, compact) {
+      const inner = TOUR_EMPTY_ICONS[icon] || TOUR_EMPTY_ICONS.trophy;
+      return `<div class="tour-empty${compact ? ' tour-empty-compact' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg><span>${text}</span></div>`;
+    }
+
     function buildLivesHtml(p, n) {
       if (!_maxLives || _maxLives < 1) return '';
       const losses = (n.isCompleted || n.isCancelled)
@@ -606,7 +621,7 @@
         : (n.lossesBefore[p.key] ?? 0);
       const used = Math.max(0, Math.min(Math.round(losses || 0), _maxLives));
       const left = _maxLives - used;
-      let html = `<span class="lives-hearts" title="${left} life${left === 1 ? '' : 's'} remaining">`;
+      let html = `<span class="lives-hearts" role="img" aria-label="${left} of ${_maxLives} lives remaining" title="${left} life${left === 1 ? '' : 's'} remaining">`;
       for (let i = 0; i < left; i++) html += `<span class="life-heart">♥</span>`;
       for (let i = 0; i < used; i++) html += `<span class="life-heart heart-broken">♥</span>`;
       html += `</span>`;
@@ -713,7 +728,7 @@
               <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
               <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">Declare winner</button>
               ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-gold), 0.15); color:var(--color-tour-amber); border:1px solid rgba(var(--rgb-tour-gold), 0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">Skip cooldown</button>` : ''}
-              <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-red), 0.15); color:var(--color-tour-red); border:1px solid rgba(var(--rgb-tour-red), 0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">No Contest</button>
+              <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-red), 0.15); color:var(--tour-red-text); border:1px solid rgba(var(--rgb-tour-red), 0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">No Contest</button>
             </div>
           `;
         } else if ((isDone || m.status === 'cancelled') && !isBye) {
@@ -739,7 +754,7 @@
       if (!matches || matches.length === 0) {
         if (controlsBar) controlsBar.style.display = 'none';
         if (svgLayer) svgLayer.innerHTML = '';
-        container.innerHTML = '<div style="color:var(--text-muted); padding:16px;">No matches generated yet.</div>';
+        container.innerHTML = tourEmptyHtml('swords', 'No matches generated yet.');
         return;
       }
 
@@ -1121,7 +1136,7 @@
     function renderJudges(judges) {
       const el = document.getElementById('judges-grid');
       if (!judges || judges.length === 0) {
-        el.innerHTML = '<div style="color:var(--text-muted);">No judges assigned yet.</div>';
+        el.innerHTML = tourEmptyHtml('scale', 'No judges assigned yet.', true);
         return;
       }
       el.innerHTML = judges.map(j => {
@@ -1129,7 +1144,7 @@
         const resolved = (window.UserNamesCache && window.UserNamesCache[rawId]) || (typeof j === 'object' ? j.display : null);
         const label = resolved || (RegExp('^\\d{17,21}$').test(rawId) ? 'Judge' : rawId);
         const userId = typeof j === 'object' ? j.user_id : j;
-        const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:var(--color-tour-red); cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
+        const removeBtn = canManageTournament ? `<button type="button" class="btn-remove-judge" data-jid="${esc(userId)}" style="background:none; border:none; color:var(--tour-red-text); cursor:pointer; font-weight:700; margin-left:6px;" title="Remove Judge">&times;</button>` : '';
         return `<span class="pill judge">${esc(label)} ${removeBtn}</span>`;
       }).join('');
     }
@@ -1258,7 +1273,7 @@
             _lastMatchHash = '';
             loadTournamentData(false, true);
           } else {
-            alert('' + (resData.error || 'Failed to save roles'));
+            showToast('' + (resData.error || 'Failed to save roles'), 'error');
           }
         });
 
@@ -1274,7 +1289,7 @@
         body: JSON.stringify({ force })
       });
       const data = await parseJsonResponse(res);
-      if (!res.ok) return alert('' + (data.error || 'Failed to generate 3v3 teams'));
+      if (!res.ok) return showToast('' + (data.error || 'Failed to generate 3v3 teams'), 'error');
 
       if (data.preview_only && data.imbalance_warning) {
         show3v3ImbalanceModal(data.imbalance_warning);
@@ -1296,7 +1311,7 @@
 
       modal.innerHTML = `
         <div style="background:var(--color-tour-bg); border:1px solid var(--color-tour-red); border-radius:12px; padding:24px; max-width:500px; width:100%; box-shadow:0 12px 36px rgba(var(--rgb-black), 0.6); color:var(--color-white);">
-          <h3 style="margin-top:0; color:var(--color-tour-red); display:flex; align-items:center; gap:8px;">
+          <h3 style="margin-top:0; color:var(--tour-red-text); display:flex; align-items:center; gap:8px;">
             Healer imbalance
           </h3>
           <div style="background:rgba(var(--rgb-tour-red), 0.1); border-left:4px solid var(--color-tour-red); padding:12px 16px; border-radius:6px; margin:16px 0; font-size:0.9rem; white-space:pre-line;">
@@ -1330,7 +1345,7 @@
       const accepted = (players || []).filter(p => p.status === 'accepted');
       countEl.textContent = accepted.length;
       if (accepted.length === 0) {
-        el.innerHTML = '<div style="color:var(--text-muted);">No competitors registered yet.</div>';
+        el.innerHTML = tourEmptyHtml('users', 'No competitors registered yet.', true);
         return;
       }
       el.innerHTML = accepted.map(p => `<span class="pill" title="Discord: ${esc(p.username)}${p.uid ? ` | UID: ${esc(p.uid)}` : ''}">${esc(p.display || p.username)}${p.uid ? ` <span style="opacity:.65">UID ${esc(p.uid)}</span>` : ''}</span>`).join('');
@@ -1344,7 +1359,7 @@
         _lastMatchHash = '';
         loadTournamentData(false, true);
       } else {
-        alert('' + (data.error || 'Failed to generate matches'));
+        showToast('' + (data.error || 'Failed to generate matches'), 'error');
       }
     });
 
@@ -1368,7 +1383,7 @@
         if (!isNaN(num) && availableRounds.includes(num)) {
           targetRound = num;
         } else {
-          return alert('Invalid option selected. Please choose 0 for Whole Tournament or a valid round number.');
+          return showToast('Invalid option selected. Please choose 0 for Whole Tournament or a valid round number.', 'error');
         }
       }
 
@@ -1387,7 +1402,7 @@
         _lastMatchHash = '';
         loadTournamentData(false, true);
       } else {
-        alert('' + (data.error || 'Failed to restart tournament'));
+        showToast('' + (data.error || 'Failed to restart tournament'), 'error');
       }
     });
 
@@ -1397,10 +1412,10 @@
       const res = await apiFetch('/api/system/bump-cache-version', { method: 'POST' });
       const data = await parseJsonResponse(res);
       if (res.ok && data.success) {
-        alert(data.message || 'Web cache version bumped');
-        location.reload(true);
+        showToast(data.message || 'Web cache version bumped', 'success');
+        setTimeout(() => location.reload(true), 1000);
       } else {
-        alert('' + (data.error || 'Failed to bump web cache version'));
+        showToast('' + (data.error || 'Failed to bump web cache version'), 'error');
       }
     });
 
@@ -1454,7 +1469,7 @@
         _lastMatchHash = '';
         loadTournamentData(false, true);
       } else {
-        alert('' + (data.error || 'Failed to assign judge'));
+        showToast('' + (data.error || 'Failed to assign judge'), 'error');
       }
     });
 
@@ -1472,7 +1487,7 @@
           _lastMatchHash = '';
           loadTournamentData(false, true);
         } else {
-          alert('' + (data.error || 'Failed to remove judge'));
+          showToast('' + (data.error || 'Failed to remove judge'), 'error');
         }
       }
 
@@ -1480,7 +1495,7 @@
       if (e.target.classList.contains('btn-declare-winner')) {
         const matchId = e.target.dataset.mid;
         const sel = document.getElementById(`winner-sel-${matchId}`);
-        if (!sel || !sel.value) return alert('Select a winner first.');
+        if (!sel || !sel.value) return showToast('Select a winner first.', 'error');
         if (_pendingOps[matchId]) return;
         const winnerId = sel.value;
 
@@ -1527,7 +1542,7 @@
           _lastMatchHash = '';
           loadTournamentData(false, true);
         } else {
-          alert('' + (data.error || 'Failed to skip cooldown'));
+          showToast('' + (data.error || 'Failed to skip cooldown'), 'error');
         }
       }
 
@@ -1535,7 +1550,7 @@
       if (e.target.classList.contains('btn-reselect-winner')) {
         const matchId = e.target.dataset.mid;
         const sel = document.getElementById(`winner-reselect-${matchId}`);
-        if (!sel || !sel.value) return alert('Select a winner first.');
+        if (!sel || !sel.value) return showToast('Select a winner first.', 'error');
         const newWinnerId = sel.value;
 
         if (!confirm('Change the winner of this match? Subsequent dependent rounds will be reset.')) return;
@@ -1550,7 +1565,7 @@
           _lastMatchHash = '';
           loadTournamentData(false, true);
         } else {
-          alert('' + (data.error || 'Failed to change winner'));
+          showToast('' + (data.error || 'Failed to change winner'), 'error');
         }
       }
 
@@ -1602,7 +1617,7 @@
           _lastMatchHash = '';
           loadTournamentData(false, true);
         } else {
-          alert('' + (data.error || 'Failed to cancel match'));
+          showToast('' + (data.error || 'Failed to cancel match'), 'error');
         }
       }
     });
@@ -1616,7 +1631,7 @@
         _lastMatchHash = '';
         loadTournamentData(false, true);
       } else {
-        alert('' + (data.error || 'Failed to end tournament'));
+        showToast('' + (data.error || 'Failed to end tournament'), 'error');
       }
     });
 
@@ -1755,13 +1770,17 @@
       } catch (err) {
         if (_isFirstLoad) {
           document.getElementById('tourney-header').innerHTML =
-            `<div style="color:var(--color-tour-red); font-weight:bold; padding:24px;">Error: ${esc(err.message)}</div>`;
+            `<div style="color:var(--tour-red-text); font-weight:bold; padding:24px;">Error: ${esc(err.message)}</div>`;
         }
         updateLiveIndicator(false);
       }
     }
 
-    function showToast(msg, duration = 3000) {
+    function showToast(msg, typeOrDuration) {
+      let type = null;
+      let duration = typeof typeOrDuration === 'number' ? typeOrDuration : 3000;
+      if (typeOrDuration === 'error') { type = 'error'; duration = 6000; }
+      if (typeOrDuration === 'success') { type = 'success'; duration = 3000; }
       let container = document.getElementById('toast-container');
       if (!container) {
         container = document.createElement('div');
@@ -1769,7 +1788,7 @@
         document.body.appendChild(container);
       }
       const el = document.createElement('div');
-      el.className = 'toast-msg';
+      el.className = type ? `toast-msg toast-${type}` : 'toast-msg';
       el.textContent = msg;
       container.appendChild(el);
       setTimeout(() => {
@@ -1785,7 +1804,7 @@
       const done = (ok) => {
         const orig = btn.innerHTML;
         btn.innerHTML = ok ? '✓' : '✗';
-        btn.style.color = ok ? 'var(--color-tour-green)' : 'var(--color-tour-red)';
+        btn.style.color = ok ? 'var(--color-tour-green)' : 'var(--tour-red-text)';
         setTimeout(() => {
           btn.innerHTML = orig;
           btn.style.color = '';
@@ -1831,7 +1850,7 @@
              Live • ${now}
            </span>`;
       } else {
-        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--color-tour-red);">
+        el.innerHTML = `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.75rem;color:var(--tour-red-text);">
              <span style="width:7px;height:7px;border-radius:50%;background:var(--color-tour-red);display:inline-block;"></span>
              Offline
            </span>`;
@@ -2186,7 +2205,7 @@
             <td data-label="Copy UID" style="text-align:center;">${p.uid ? `<button type="button" class="copy-uid-btn" data-click="tournament.copy-uid" data-uid="${esc(p.uid)}" title="Copy UID: ${esc(p.uid)}">Copy</button>` : '<span style="color:var(--text-muted);">—</span>'}</td>
             <td data-label="Status">${statusHtml}</td>
             <td data-label="Wins" style="text-align:center;"><strong style="color:var(--color-tour-green);">${p.wins}</strong></td>
-            <td data-label="Losses" style="text-align:center;"><strong style="color:var(--color-tour-red);">${p.losses}</strong></td>
+            <td data-label="Losses" style="text-align:center;"><strong style="color:var(--tour-red-text);">${p.losses}</strong></td>
             <td data-label="Win Rate" style="text-align:center;"><span class="winrate"><span class="winrate-fill" style="width:${Math.max(winRate, 2)}%"></span></span>${winRate}%</td>
             <td data-label="Furthest Round"><span style="color:var(--text-muted); font-size:0.85rem;">${roundText}</span></td>
             <td data-label="Why / History" style="text-align:right; white-space:nowrap;">
@@ -2246,7 +2265,7 @@
       document.getElementById('modal-player-summary').innerHTML = `
         <div class="summary-item">
           <span class="lbl">Record (W-L)</span>
-          <span class="val" style="color:var(--color-tour-green);">${p.wins} W <span style="color:var(--text-muted);">/</span> <span style="color:var(--color-tour-red);">${p.losses} L</span></span>
+          <span class="val" style="color:var(--color-tour-green);">${p.wins} W <span style="color:var(--text-muted);">/</span> <span style="color:var(--tour-red-text);">${p.losses} L</span></span>
         </div>
         <div class="summary-item">
           <span class="lbl">Win Rate</span>
@@ -2264,13 +2283,13 @@
 
       const tbody = document.getElementById('modal-history-tbody');
       if (!p.opponents || p.opponents.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text-muted); padding:16px;">No battles recorded yet.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5">${tourEmptyHtml('swords', 'No battles recorded yet.', true)}</td></tr>`;
       } else {
         let html = '';
         p.opponents.forEach(m => {
           const outcomeBadge = m.isWin
             ? `<span style="color:var(--color-tour-green); font-weight:bold;">WIN</span>`
-            : `<span style="color:var(--color-tour-red); font-weight:bold;">LOSS</span>`;
+            : `<span style="color:var(--tour-red-text); font-weight:bold;">LOSS</span>`;
           const rTypeTag = getMatchTypeTag(m, m.round || 1, 99);
           const rTypeHtml = `<span style="font-size:0.72rem; color:${rTypeTag.color};">${rTypeTag.tag}</span>`;
           html += `
@@ -2394,7 +2413,7 @@
       let body = '';
       if (above) {
         body += `<div class="rank-reason-block">
-          <div class="rank-reason-head">Ranked <b style="color:var(--color-tour-red);">BELOW</b> <strong>${esc(above.label)}</strong> (#${aboveRank}) — why ${esc(above.label)} is ahead:</div>
+          <div class="rank-reason-head">Ranked <b style="color:var(--tour-red-text);">BELOW</b> <strong>${esc(above.label)}</strong> (#${aboveRank}) — why ${esc(above.label)} is ahead:</div>
           <div class="rank-reason-text">${explainWhyAbove(above, p)}</div>
         </div>`;
       } else {

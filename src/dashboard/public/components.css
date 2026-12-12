@@ -667,7 +667,8 @@ button[data-history-type][aria-pressed="true"],
 #btn-filter-all.btn-primary,
 #btn-filter-mine.btn-primary,
 #btn-filter-history.btn-primary,
-button[data-htype].btn-primary {
+button[data-htype].btn-primary,
+.filter-tabs .btn-primary {
   background: var(--surface-raised-solid);
   color: var(--accent-text);
   border: 1px solid var(--accent);

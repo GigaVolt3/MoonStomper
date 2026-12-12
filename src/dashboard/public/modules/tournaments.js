@@ -14,12 +14,7 @@ export async function renderTournaments() {
 
   host.innerHTML = `
     <div class="page-header" style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:16px; margin-bottom:24px;">
-      <div>
-        <h1 style="display:flex; align-items:center; gap:10px; font-size:1.8rem; font-weight:800;">
-          <i data-lucide="trophy" style="color:var(--yellow); width:28px; height:28px;"></i> Tournaments
-        </h1>
-        <p style="color:var(--text-secondary); margin-top:4px;">Browse live brackets, competitive standings, and historical tournament matches.</p>
-      </div>
+      <div></div>
       <div style="display:flex; gap:10px; align-items:center;">
         <a href="/tournament/active" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="display:inline-flex; align-items:center; gap:8px;">
           <i data-lucide="zap" style="width:16px; height:16px;"></i> Live Bracket ↗
@@ -183,7 +178,7 @@ function renderTournamentCards() {
               </div>
               <div style="display:flex; align-items:center; gap:6px;">
                 <i data-lucide="clock" style="width:15px; height:15px; color:var(--text-muted);"></i>
-                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${startDate}</span>
+                <span style="line-height:1.3;">${startDate}</span>
               </div>
             </div>
 

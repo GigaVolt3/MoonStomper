@@ -12,6 +12,8 @@
       --text-main: var(--text-primary, var(--color-tour-bg-light));
       --text-muted: var(--text-secondary, var(--color-tour-text-dim));
       --border-color: var(--border, rgba(var(--rgb-white), 0.1));
+      /* Red as TEXT only: coral #ff6b6b = 5.72:1 on #1e222d, 6.40:1 on #121824 (vs #e74c3c 4.16:1). Fills keep --color-tour-red. */
+      --tour-red-text: var(--color-tour-coral);
     }
 
     [data-theme="light"] {
@@ -21,6 +23,8 @@
       --text-main: var(--color-slate-900);
       --text-muted: var(--color-slate-500);
       --border-color: rgba(var(--rgb-black), 0.12);
+      /* Light theme: #b91c1c = 6.47:1 on white, 5.71:1 on #eef1f6. */
+      --tour-red-text: var(--color-red-600);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -37,6 +41,17 @@
       max-width: 1200px;
       margin: 0 auto;
       width: 100%;
+    }
+
+    /* Top nav: horizontally scrollable when it cannot fit (mobile); no visual change when it fits. */
+    .tournament-nav {
+      overflow-x: auto;
+      scrollbar-width: none;
+      max-width: 100%;
+    }
+
+    .tournament-nav::-webkit-scrollbar {
+      display: none;
     }
 
 
@@ -119,6 +134,8 @@
     .meta-val {
       font-weight: 700;
       font-size: 1rem;
+      white-space: normal;
+      overflow-wrap: break-word;
     }
 
 
@@ -171,15 +188,15 @@
     }
 
     .btn-bracket-ctrl {
-      background: rgba(var(--rgb-white), 0.06);
-      border: 1px solid rgba(var(--rgb-white), 0.15);
-      color: var(--text-color, var(--color-white));
+      background: transparent;
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
       padding: 6px 12px;
       border-radius: 6px;
       font-size: 0.8rem;
       font-weight: 700;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
       user-select: none;
       display: inline-flex;
       align-items: center;
@@ -187,8 +204,9 @@
     }
 
     .btn-bracket-ctrl:hover {
-      background: rgba(var(--rgb-white), 0.14);
-      border-color: rgba(var(--rgb-white), 0.35);
+      background: var(--surface-raised-solid);
+      border-color: var(--accent);
+      color: var(--text-main);
       transform: translateY(-1px);
     }
 
@@ -197,10 +215,9 @@
     }
 
     .btn-bracket-ctrl.active {
-      background: rgba(var(--rgb-tour-gold), 0.18);
-      border-color: rgba(var(--rgb-tour-gold), 0.55);
-      color: var(--color-tour-gold);
-      box-shadow: 0 0 10px rgba(var(--rgb-tour-gold), 0.15);
+      background: var(--surface-raised-solid);
+      border-color: var(--accent);
+      color: var(--accent-text);
     }
 
     .btn-zoom-val {
@@ -431,7 +448,7 @@
     }
 
     .tag-winner { background: rgba(var(--rgb-tour-green), 0.2); color: var(--color-tour-green); }
-    .tag-elim   { background: rgba(var(--rgb-tour-red), 0.2);  color: var(--color-tour-red); }
+    .tag-elim   { background: rgba(var(--rgb-tour-red), 0.2);  color: var(--tour-red-text); }
     .tag-bye    { background: rgba(var(--rgb-tour-sky), 0.2); color: var(--color-tour-sky); }
 
 
@@ -487,8 +504,8 @@
       flex: 1;
       padding: 5px 8px;
       font-size: 0.78rem;
-      background: rgba(var(--rgb-black), 0.4);
-      color: var(--color-white);
+      background: var(--surface-raised-solid);
+      color: var(--text-main);
       border: 1px solid var(--border-color);
       border-radius: 6px;
       font-family: inherit;
@@ -557,6 +574,35 @@
 
     .pill.judge { border-color: rgba(var(--rgb-tour-red), 0.35); background: rgba(var(--rgb-tour-red), 0.08); }
 
+    /* Roster-style empty state: bordered surface box, centred icon + text. */
+    .tour-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      width: 100%;
+      padding: 28px 20px;
+      border: 1px dashed var(--border-color);
+      border-radius: 12px;
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    .tour-empty svg {
+      width: 32px;
+      height: 32px;
+      opacity: 0.7;
+      flex-shrink: 0;
+    }
+
+    .tour-empty-compact {
+      padding: 18px 16px;
+    }
+
 
     #toast-container {
       position: fixed;
@@ -578,6 +624,15 @@
       font-weight: 600;
       box-shadow: 0 8px 24px rgba(var(--rgb-black), 0.4);
       transition: opacity 0.3s ease;
+    }
+    /* Toast surface is always the dark tour bg, so use the fixed coral/green tokens in both themes. */
+    .toast-msg.toast-error {
+      color: var(--color-tour-coral);
+      border-color: rgba(var(--rgb-tour-red), 0.55);
+    }
+    .toast-msg.toast-success {
+      color: var(--color-tour-green);
+      border-color: rgba(var(--rgb-tour-green), 0.45);
     }
 
 
@@ -705,7 +760,7 @@
     .status-pill.champ { background: rgba(var(--rgb-tour-gold), 0.18); color: var(--color-tour-amber); border: 1px solid rgba(var(--rgb-tour-gold), 0.35); }
     .status-pill.runner { background: rgba(var(--rgb-tour-slate), 0.18); color: var(--color-tour-light); border: 1px solid rgba(var(--rgb-tour-slate), 0.35); }
     .status-pill.third { background: rgba(var(--rgb-tour-orange), 0.18); color: var(--color-tour-orange); border: 1px solid rgba(var(--rgb-tour-orange), 0.35); }
-    .status-pill.elim { background: rgba(var(--rgb-tour-red), 0.15); color: var(--color-tour-red); border: 1px solid rgba(var(--rgb-tour-red), 0.3); }
+    .status-pill.elim { background: rgba(var(--rgb-tour-red), 0.15); color: var(--tour-red-text); border: 1px solid rgba(var(--rgb-tour-red), 0.3); }
     .status-pill.active { background: rgba(var(--rgb-tour-green), 0.15); color: var(--color-tour-green); border: 1px solid rgba(var(--rgb-tour-green), 0.3); }
 
     .btn-history {
@@ -924,6 +979,8 @@
 
     @media (max-width: 768px) {
       body { padding: 14px 10px 40px; }
+      .tournament-nav { flex-wrap: nowrap; }
+      .tournament-nav > * { flex: 0 0 auto; white-space: nowrap; }
       header { padding: 18px 16px; border-radius: 12px; }
       h1 { font-size: 1.4rem; }
       .desc { font-size: 0.88rem; }

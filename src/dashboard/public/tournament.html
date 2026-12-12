@@ -72,7 +72,7 @@
         <div class="bracket-canvas" id="bracket-canvas">
           <svg class="bracket-svg-layer" id="bracket-svg-layer"></svg>
           <div id="matches-bracket" class="bracket-outer">
-            <div style="color:var(--text-muted); padding:10px;">No matches generated yet.</div>
+            <div class="tour-empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><line x1="19" x2="21" y1="21" y2="19"/></svg><span>No matches generated yet.</span></div>
           </div>
         </div>
       </div>
@@ -99,7 +99,7 @@
             </tr>
           </thead>
           <tbody id="scoreboard-tbody">
-            <tr><td colspan="9" style="text-align:center; color:var(--text-muted); padding:20px;">No player data available.</td></tr>
+            <tr><td colspan="9"><div class="tour-empty tour-empty-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg><span>No player data available.</span></div></td></tr>
           </tbody>
         </table>
       </div>
@@ -126,14 +126,14 @@
         <button type="button" id="btn-add-judge-web" class="btn-restart" style="display:none; font-size:0.82rem; padding:6px 14px;">Assign Judge</button>
       </div>
       <div class="pills-list" id="judges-grid">
-        <div style="color:var(--text-muted);">No judges assigned yet.</div>
+        <div class="tour-empty tour-empty-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg><span>No judges assigned yet.</span></div>
       </div>
     </section>
 
     <section class="section">
       <div class="section-title" style="margin-bottom:14px;">Registered Competitors (<span id="player-count">0</span>)</div>
       <div class="pills-list" id="players-grid">
-        <div style="color:var(--text-muted);">No competitors registered yet.</div>
+        <div class="tour-empty tour-empty-compact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>No competitors registered yet.</span></div>
       </div>
     </section>
 
@@ -209,7 +209,7 @@
           <li><strong style="color:var(--color-tour-orange);">• Solo Leader Protection (<code>PROTECTED_WAIT</code>):</strong> An undefeated solo leader pauses in the Grand Final slot while lower loss-buckets catch up — no free BYEs, no stat inflation.</li>
           <li><strong style="color:var(--color-tour-purple);">• Global Rematch Avoidance:</strong> A backtracking set-partition solver evaluates all possible pairings to guarantee <strong>0 repeat matches</strong> whenever mathematically possible.</li>
           <li><strong style="color:var(--color-tour-purple-soft);">• 3v3 Role-Aware Composition:</strong> Team generation optimises for 1H + 2N healer-balanced teams. Matchmaking prioritises <code>HNN vs HNN</code> and <code>NNN vs NNN</code> like-vs-like pairings.</li>
-          <li><strong style="color:var(--color-tour-red);">• Universal Life Persistence:</strong> Competitors remain active until <code>losses &gt;= maxLives</code> — the life counter carries across all rounds, including every game of the Grand Final series. Each player's lives are shown as white hearts in every match node; a struck-through heart means a life was lost.</li>
+          <li><strong style="color:var(--tour-red-text);">• Universal Life Persistence:</strong> Competitors remain active until <code>losses &gt;= maxLives</code> — the life counter carries across all rounds, including every game of the Grand Final series. Each player's lives are shown as white hearts in every match node; a struck-through heart means a life was lost.</li>
         </ul>
 
 
@@ -220,7 +220,7 @@
             Both competitors are undefeated (0 losses). Loser drops to the Losers bracket and gains 1 life used.
           </div>
           <div style="background:rgba(var(--rgb-tour-red), 0.12); border:1px solid rgba(var(--rgb-tour-red), 0.3); border-radius:8px; padding:10px 12px;">
-            <div style="color:var(--color-tour-red); font-weight:700; margin-bottom:4px;">Losers Round (L-R)</div>
+            <div style="color:var(--tour-red-text); font-weight:700; margin-bottom:4px;">Losers Round (L-R)</div>
             Both competitors have ≥1 loss. Loser is immediately eliminated (all lives used).
           </div>
           <div style="background:rgba(var(--rgb-tour-purple), 0.12); border:1px solid rgba(var(--rgb-tour-purple), 0.3); border-radius:8px; padding:10px 12px;">
@@ -262,7 +262,7 @@
           <li><strong style="color:var(--color-tour-blue);">Direct Head-to-Head (H2H)</strong> — If two tied competitors faced each other directly, their match result settles the tie.</li>
           <li><strong style="color:var(--color-tour-green);">Furthest Round Reached</strong> — The competitor who advanced deeper into the bracket ranks higher. <em>Takes strict precedence over win rate and SOS.</em></li>
           <li><strong style="color:var(--color-tour-purple);">Total Match Wins (W)</strong> — More victories break ties among competitors who reached the same round.</li>
-          <li><strong style="color:var(--color-tour-red);">Fewest Losses (L)</strong> — Fewer losses among equal win records.</li>
+          <li><strong style="color:var(--tour-red-text);">Fewest Losses (L)</strong> — Fewer losses among equal win records.</li>
           <li><strong style="color:var(--color-tour-orange);">Strength of Schedule (Buchholz)</strong> — Average win-rate % of all opponents faced. Beating stronger opponents earns priority.</li>
           <li><strong style="color:var(--color-tour-gray-3);">Latest Match Number (Last Loss)</strong> — Among perfectly tied competitors, the one eliminated latest (highest match number) ranks higher.</li>
         </ol>
