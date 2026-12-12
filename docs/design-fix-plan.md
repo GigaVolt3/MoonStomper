@@ -259,7 +259,7 @@ colour/height token values only. Confirm with user at Phase 1 stop if unclear.
 | Date | Phase | Done | Commits | Tests | Notes / open questions |
 |---|---|---|---|---|---|
 | 2026-12-12 | 0 | Verified Unknown guilds (real dev-path bug `server.js:510-513`), admin bounce (by-design guard + silent UX), clipped bubble (real minor bug `userChat.js:550`), emoji scope split, DB sync behaviour + disable method. Audit server stopped. | — (no code edits) | Not run (Phase 0, no edits) | Screenshots: `shot 1797049597876`, `1797050303863` (clip reproduced). Open: confirm empty-token env for all future runs (§5 assumed). |
-| 2026-12-12 | — | Created this plan file | (this commit) | — | Awaiting go-ahead for Phase 1. |
+| 2026-12-12 | — | Created this plan file | 09f7a7a | — | Awaiting go-ahead for Phase 1. |
 
 Open questions carried forward:
 
