@@ -5,7 +5,7 @@ import { createNameplateEmbed } from '../utils/nameplate.js';
 
 export const data = new SlashCommandBuilder()
   .setName('lookup')
-  .setDescription('Search for a Wanderer nameplate with custom filters')
+  .setDescription('Find a profile by name, sect, weapon, or inner way')
   .addStringOption(opt =>
     opt.setName('name')
       .setDescription('Part of the member\'s name or username to search for')
@@ -30,7 +30,7 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used inside a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -42,7 +42,7 @@ export async function execute(interaction) {
 
   if (!nameQuery && !sectQuery && !weaponQuery && !innerWayQuery) {
     return interaction.editReply({
-      content: '❌ Please provide at least one search parameter (Name, Sect, Weapon, or Inner Way).'
+      content: 'Enter at least one filter: name, sect, weapon, or inner way.'
     });
   }
 
@@ -100,7 +100,7 @@ export async function execute(interaction) {
     return interaction.editReply({
       embeds: [{
         color: 0xe74c3c,
-        title: '🔍 No Results Found',
+        title: 'No matches',
         description: 'No members found matching the specified filters.',
         timestamp: new Date().toISOString()
       }]
@@ -111,7 +111,7 @@ export async function execute(interaction) {
     return interaction.editReply({
       embeds: [{
         color: 0xe67e22,
-        title: '🔍 Too Many Results',
+        title: 'Too many matches',
         description: `Found **${matches.length}** members matching those filters. Please narrow your search query.`,
         timestamp: new Date().toISOString()
       }]
@@ -137,12 +137,12 @@ export async function execute(interaction) {
   const row = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`select_lookup_result_${interaction.user.id}`)
-      .setPlaceholder('Select a member to view their nameplate')
+      .setPlaceholder('Select a member to view their profile')
       .addOptions(options)
   );
 
   return interaction.editReply({
-    content: `🔍 Found **${matches.length}** members matching your filters. Select one to view their nameplate:`,
+    content: `Found **${matches.length}** matching members. Select one to view the profile:`,
     components: [row]
   });
 }

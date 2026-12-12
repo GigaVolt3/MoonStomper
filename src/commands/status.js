@@ -5,7 +5,7 @@ import { getRequestsServedCount, getContributorLeaderboard, getGardenRank, getMo
 
 export const data = new SlashCommandBuilder()
   .setName('status')
-  .setDescription('View the community AI network capacity, health, and top supporters');
+  .setDescription('View AI network capacity and status');
 
 export async function execute(interaction) {
   const pool = getAPIKeysPool();
@@ -53,14 +53,14 @@ export async function execute(interaction) {
   }).join('\n');
 
   const embed = new EmbedBuilder()
-    .setTitle('🌎 Community AI Network Status')
+    .setTitle('AI network status')
     .setColor(healthColor)
     .addFields(
       { name: 'System Health', value: healthText, inline: false },
-      { name: 'Active Keys in Pool', value: `🔑 **${totalKeys}** key(s) rotating`, inline: true },
-      { name: 'Community Supporters', value: `❤️ **${totalContributorsCount}** member(s)`, inline: true },
-      { name: 'Requests Served Today', value: `⚡ **${totalRequestsServed}** AI requests`, inline: true },
-      { name: '🤖 AI Model Skill Stats', value: skillsText || '*No active models*', inline: false }
+      { name: 'Active keys', value: `${totalKeys} in rotation`, inline: true },
+      { name: 'Contributors', value: `${totalContributorsCount}`, inline: true },
+      { name: 'Requests today', value: `${totalRequestsServed}`, inline: true },
+      { name: 'AI models', value: skillsText || 'No active models', inline: false }
     )
     .setDescription(`*${detailsText}*`)
     .setTimestamp();
@@ -72,9 +72,9 @@ export async function execute(interaction) {
         return `**${idx + 1}.** ${user.owner_username || 'Anonymous'} — ${rank} (Helped ${user.total_helped} request(s), Contributed ${user.total_tokens || 0} tokens)`;
       })
       .join('\n');
-    embed.addFields({ name: '❤️ Top Key Contributors', value: leaderboardText, inline: false });
+    embed.addFields({ name: 'Top contributors', value: leaderboardText, inline: false });
   } else {
-    embed.addFields({ name: '❤️ Top Key Contributors', value: 'No contributions recorded yet. Be the first using `/key`!', inline: false });
+    embed.addFields({ name: 'Top contributors', value: 'No contributions yet. Use `/key` to add an API key.', inline: false });
   }
 
   return interaction.reply({ embeds: [embed] });

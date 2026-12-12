@@ -99,7 +99,7 @@ export async function updateNameplate(userId, username, updatesPayload) {
         if (client) {
           const partnerUser = await client.users.fetch(p).catch(() => null);
           if (partnerUser) {
-            await partnerUser.send(`ℹ️ **MoonStomper Update**: **${username}** has removed you as their partner on their profile nameplate.`).catch(() => null);
+            await partnerUser.send(`**MoonStomper update:** **${username}** has removed you as their partner on their profile.`).catch(() => null);
           }
         }
       }
@@ -134,7 +134,7 @@ export async function updateNameplate(userId, username, updatesPayload) {
       if (client) {
         const discipleUser = await client.users.fetch(d).catch(() => null);
         if (discipleUser) {
-          await discipleUser.send(`ℹ️ **MoonStomper Update**: **${username}** has removed you as their disciple on their profile nameplate.`).catch(() => null);
+          await discipleUser.send(`**MoonStomper update:** **${username}** has removed you as their disciple on their profile.`).catch(() => null);
         }
       }
     }

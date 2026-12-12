@@ -5,7 +5,7 @@ import { getProfile } from '../database/db.js';
 
 export const data = new SlashCommandBuilder()
   .setName('vacation')
-  .setDescription('File a vacation / leave of absence');
+  .setDescription('Record your leave');
 
 export async function execute(interaction) {
   const userId = interaction.user.id;
@@ -15,11 +15,11 @@ export async function execute(interaction) {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_edit_game_username_${userId}`)
-        .setLabel('🎮 Set In-Game Name (IGN)')
+        .setLabel('Set in-game name')
         .setStyle(ButtonStyle.Success)
     );
     return interaction.reply({
-      content: `❌ **In-Game Name (IGN) Required**\n\nYou must register your In-Game Name (IGN) before you can file a Leave of Absence/Vacation.\n\nPlease click the button below to set your IGN first!`,
+      content: `**In-game name required**\n\nSet your in-game name before recording leave. Use the button below.`,
       components: [row],
       flags: MessageFlags.Ephemeral
     });
@@ -39,25 +39,25 @@ export async function execute(interaction) {
   const selectRow = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`select_vacation_duration_${userId}`)
-      .setPlaceholder('📅 Choose Vacation Duration (Calendar)')
+      .setPlaceholder('Choose leave duration')
       .addOptions(options)
   );
 
   const buttonRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_vacation_submit_public_none_${userId}`)
-      .setLabel('🔓 Submit Publicly')
+      .setLabel('Post with public reason')
       .setStyle(ButtonStyle.Success)
       .setDisabled(true),
     new ButtonBuilder()
       .setCustomId(`btn_vacation_submit_private_none_${userId}`)
-      .setLabel('🔒 Submit Privately')
+      .setLabel('Post with private reason')
       .setStyle(ButtonStyle.Primary)
       .setDisabled(true)
   );
 
   await interaction.reply({
-    content: `📅 **File Vacation / Leave of Absence**\n\n1. Select your leave duration from the dropdown below (shows calculated return date).\n2. Choose whether your reason should be public (visible in the vacation channel) or private (only Leaders can see).\n\n*Selected Duration:* **None**`,
+    content: `**Record leave**\n\n1. Choose how long you will be away. The return date is shown.\n2. Choose whether your reason is public (shown in the leave channel) or private (leaders only).\n\nSelected duration: **None**`,
     components: [selectRow, buttonRow],
     flags: MessageFlags.Ephemeral
   });

@@ -5,21 +5,21 @@ import { WEAPON_PATHS } from '../utils/innerWays.js';
 
 export const data = new SlashCommandBuilder()
   .setName('stats')
-  .setDescription('View guild-wide build statistics — sect distribution, top weapons & martial arts paths');
+  .setDescription('View server sect, weapon, and martial art totals');
 
 export async function execute(interaction) {
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used inside a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply();
 
   const guildMemberIds = Array.from(interaction.guild.members.cache.keys());
   const rows = getStatsData(guildMemberIds.length > 0 ? guildMemberIds : null);
-  const totalWanderers = rows.length;
+  const totalMembers = rows.length;
 
-  if (totalWanderers === 0) {
-    return interaction.editReply({ content: '❌ No registered Wanderer profiles found in the database.' });
+  if (totalMembers === 0) {
+    return interaction.editReply({ content: 'No profiles registered on this server yet.' });
   }
 
 
@@ -79,12 +79,12 @@ export async function execute(interaction) {
   return interaction.editReply({
     embeds: [{
       color: 0x5865F2,
-      title: '📊 Guild Build & Roster Statistics',
-      description: `Statistics compiled from all **${totalWanderers}** registered Wanderer nameplates in **${interaction.guild.name}**.`,
+      title: 'Server build statistics',
+      description: `Totals from **${totalMembers}** registered profiles in **${interaction.guild.name}**.`,
       fields: [
-        { name: '🏰 Sect Distribution',       value: sectText,   inline: false },
-        { name: '⚔️ Top 7 Weapons',            value: weaponText, inline: true  },
-        { name: '☯️ Top 7 Martial Arts Path',  value: pathText,   inline: true  }
+        { name: 'Sect Distribution',       value: sectText,   inline: false },
+        { name: 'Top weapons',            value: weaponText, inline: true  },
+        { name: 'Top martial art paths',  value: pathText,   inline: true  }
       ],
       timestamp: new Date().toISOString(),
       footer: { text: 'MoonStomper Analytics • Where Winds Meet' }

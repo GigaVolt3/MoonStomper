@@ -3,7 +3,7 @@ const { SlashCommandBuilder, EmbedBuilder , MessageFlags } = _discordPkg;
 
 export const data = new SlashCommandBuilder()
   .setName('mystats')
-  .setDescription('View your personal command usage and activity stats');
+  .setDescription('View your command usage');
 
 export async function execute(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -21,7 +21,7 @@ export async function execute(interaction) {
     const recentCommands = await getRecentCommands(many, { userId, window: 'all', limit: 10 });
 
     if (!totals || totals.total === 0) {
-      return interaction.editReply({ content: '📊 No command history found yet. Use some commands first!' });
+      return interaction.editReply({ content: 'No commands used yet.' });
     }
 
     const successRate = totals.total > 0 ? Math.round((totals.successCount / totals.total) * 100) : 0;
@@ -29,17 +29,17 @@ export async function execute(interaction) {
 
     const embed = new EmbedBuilder()
       .setColor(0x3498db)
-      .setTitle(`📊 ${interaction.user.username}'s Activity Stats`)
+      .setTitle(`${interaction.user.username}'s command usage`)
       .setThumbnail(interaction.user.displayAvatarURL())
       .addFields(
-        { name: '📈 Total Commands', value: `${totals.total}`, inline: true },
-        { name: '✅ Success Rate', value: `${successRate}%`, inline: true },
-        { name: '⭐ Favorite Command', value: `/${favoriteCmd}`, inline: true }
+        { name: 'Total commands', value: `${totals.total}`, inline: true },
+        { name: 'Success rate', value: `${successRate}%`, inline: true },
+        { name: 'Most used command', value: `/${favoriteCmd}`, inline: true }
       );
 
     if (topCommands.length > 0) {
       embed.addFields({
-        name: '🏆 Top 5 Commands',
+        name: 'Most used commands',
         value: topCommands.map((c, i) => {
           const medal = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣'][i];
           return `${medal} **/${c.command_name}** — ${c.count} uses (${Math.round(c.avgTime)}ms avg)`;
@@ -49,7 +49,7 @@ export async function execute(interaction) {
 
     if (recentCommands.length > 0) {
       embed.addFields({
-        name: '🕐 Recent Activity',
+        name: 'Recent commands',
         value: recentCommands.slice(0, 5).map(c => {
           const status = c.success ? '✅' : '❌';
           const time = new Date(c.timestamp).toLocaleDateString();
@@ -61,6 +61,6 @@ export async function execute(interaction) {
     return interaction.editReply({ embeds: [embed] });
   } catch (err) {
     console.error('MyStats command error:', err);
-    return interaction.editReply({ content: '❌ Failed to load your stats.' });
+    return interaction.editReply({ content: 'Could not load your stats. Try again.' });
   }
 }

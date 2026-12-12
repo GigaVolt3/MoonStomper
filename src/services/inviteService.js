@@ -15,10 +15,10 @@ function isValidSnowflake(id) {
 
 export async function sendPartnerInvite(inviterId, inviteeId) {
   if (!isValidSnowflake(inviteeId)) {
-    return { success: false, error: 'Invalid user ID provided.' };
+    return { success: false, error: 'Invalid member.' };
   }
   if (inviterId === inviteeId) {
-    return { success: false, error: 'You cannot invite yourself as a partner!' };
+    return { success: false, error: 'You cannot invite yourself as a partner.' };
   }
 
   const client = getClient();
@@ -74,23 +74,23 @@ export async function sendPartnerInvite(inviterId, inviteeId) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_accept_partner_${inviterId}_${inviteeId}`)
-      .setLabel('✅ Accept Request')
+      .setLabel('Accept')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
       .setCustomId(`btn_decline_partner_${inviterId}_${inviteeId}`)
-      .setLabel('❌ Decline Request')
+      .setLabel('Decline')
       .setStyle(ButtonStyle.Danger)
   );
 
   const dmSent = await inviteeUser.send({
-    content: `👋 **MoonStomper Partnership Invite!**\n<@${inviterId}> has invited you to be their **Partner** on their nameplate. Do you agree?`,
+    content: `**Partner invite**\n<@${inviterId}> invited you to be their partner. Accept or decline below.`,
     components: [row]
   }).then(() => true).catch(() => false);
 
   if (dmSent) {
-    return { success: true, message: `✉️ Request sent! Direct Message invitation has been sent to <@${inviteeId}>.` };
+    return { success: true, message: `Invitation sent to <@${inviteeId}>.` };
   } else {
-    return { success: false, error: `❌ Send Failed: Could not send DM to <@${inviteeId}>. Please ask them to enable direct messages from server members.` };
+    return { success: false, error: `Could not send a DM to <@${inviteeId}>. Ask them to allow direct messages from server members.` };
   }
 }
 
@@ -100,10 +100,10 @@ export async function sendPartnerInvite(inviterId, inviteeId) {
 
 export async function sendDiscipleInvite(inviterId, inviteeId) {
   if (!isValidSnowflake(inviteeId)) {
-    return { success: false, error: 'Invalid user ID provided.' };
+    return { success: false, error: 'Invalid member.' };
   }
   if (inviterId === inviteeId) {
-    return { success: false, error: 'You cannot invite yourself as a disciple!' };
+    return { success: false, error: 'You cannot invite yourself as a disciple.' };
   }
 
   const client = getClient();
@@ -130,22 +130,22 @@ export async function sendDiscipleInvite(inviterId, inviteeId) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_accept_disciple_${inviterId}_${inviteeId}`)
-      .setLabel('✅ Accept Request')
+      .setLabel('Accept')
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
       .setCustomId(`btn_decline_disciple_${inviterId}_${inviteeId}`)
-      .setLabel('❌ Decline Request')
+      .setLabel('Decline')
       .setStyle(ButtonStyle.Danger)
   );
 
   const dmSent = await inviteeUser.send({
-    content: `🎓 **MoonStomper Disciple Invite!**\n<@${inviterId}> has invited you to be their **Disciple** on their nameplate. Do you agree?`,
+    content: `**Disciple invite**\n<@${inviterId}> invited you to be their disciple. Accept or decline below.`,
     components: [row]
   }).then(() => true).catch(() => false);
 
   if (dmSent) {
-    return { success: true, message: `✉️ Request sent! Direct Message invitation has been sent to <@${inviteeId}>.` };
+    return { success: true, message: `Invitation sent to <@${inviteeId}>.` };
   } else {
-    return { success: false, error: `❌ Send Failed: Could not send DM to <@${inviteeId}>. Please ask them to enable direct messages from server members.` };
+    return { success: false, error: `Could not send a DM to <@${inviteeId}>. Ask them to allow direct messages from server members.` };
   }
 }

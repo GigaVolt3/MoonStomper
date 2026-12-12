@@ -125,7 +125,7 @@ describe('sendOtpDM', () => {
       client
     });
     expect(result.ok).toBe(true);
-    expect(calls.sent[0]).toContain('password reset');
+    expect(calls.sent[0]).toContain('Password reset code');
     expect(calls.sent[0]).toContain('654321');
   });
 

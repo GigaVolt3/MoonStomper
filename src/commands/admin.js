@@ -6,37 +6,37 @@ import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('admin')
-  .setDescription('Leader-only server management panel')
+  .setDescription('Server management')
   .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
   .addSubcommand(sub =>
     sub.setName('set-leave-channel')
       .setDescription('Set the channel where leave notifications are posted')
       .addChannelOption(opt =>
         opt.setName('channel')
-          .setDescription('The channel to send LOA notifications to')
+          .setDescription('The channel to send leave notifications to')
           .setRequired(true)
       )
   )
   .addSubcommand(sub =>
     sub.setName('vacationers')
-      .setDescription('View all members currently on vacation (private reasons shown to Leaders)')
+      .setDescription('List members on leave, including private reasons')
   )
   .addSubcommand(sub =>
     sub.setName('leaves')
-      .setDescription('View all members currently on leave of absence (private reasons shown to Leaders)')
+      .setDescription('List members on leave, including private reasons')
   )
   .addSubcommand(sub =>
     sub.setName('clear-vacation')
-      .setDescription('Force-clear a stuck vacation for a member who is not responding')
+      .setDescription('Clear a member\'s leave')
       .addUserOption(opt =>
         opt.setName('member')
-          .setDescription('The member to clear vacation for')
+          .setDescription('The member whose leave to clear')
           .setRequired(true)
       )
   )
   .addSubcommand(sub =>
     sub.setName('file-leave')
-      .setDescription('Force-file a leave of absence for a member')
+      .setDescription('Record leave for a member')
       .addUserOption(opt =>
         opt.setName('member')
           .setDescription('The member to file leave for')
@@ -54,37 +54,37 @@ export const data = new SlashCommandBuilder()
       )
       .addBooleanOption(opt =>
         opt.setName('private')
-          .setDescription('Whether the leave reason should be private (only leaders can see reason)')
+          .setDescription('Hide the reason from non-leaders')
           .setRequired(false)
       )
   )
   .addSubcommand(sub =>
     sub.setName('addprofile')
-      .setDescription('Checklist of unregistered members to send live nameplate DMs')
+      .setDescription('Send registration DMs to members without a profile')
   )
   .addSubcommand(sub =>
     sub.setName('addprofilemanual')
-      .setDescription('Manually pick specific member(s) by tag to send them the nameplate registration DM')
+      .setDescription('Send a registration DM to selected members')
   )
   .addSubcommand(sub =>
     sub.setName('sync')
-      .setDescription('Manually trigger a full active-member and vacation channel re-sync')
+      .setDescription('Resync the member and leave channels')
   )
   .addSubcommand(sub =>
     sub.setName('db-status')
-      .setDescription('View GitHub Database persistence and SQLite synchronization status')
+      .setDescription('View database backup status')
   )
   .addSubcommand(sub =>
     sub.setName('bump-web-version')
-      .setDescription('Owner Only: Bump website cache version so all client browsers auto-reload fresh code')
+      .setDescription('Update the website cache version and reload open pages')
   )
   .addSubcommand(sub =>
     sub.setName('db-sync')
-      .setDescription('Manually push database changes to GitHub Database repository')
+      .setDescription('Download the latest backup and upload local changes')
   )
   .addSubcommand(sub =>
     sub.setName('db-pull')
-      .setDescription('Manually pull and restore latest database tables from GitHub Database repository')
+      .setDescription('Replace the local database with the latest backup')
   );
 
 
@@ -133,12 +133,12 @@ async function confirmOverwrite(interaction, actionLabel, consequence) {
 export async function execute(interaction) {
 
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used inside a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
 
   if (!isLeaderOrAdmin(interaction)) {
-    return interaction.reply({ content: '❌ **Access Denied.** Only members with the `Leader` role or Administrator permission can use this command.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You do not have permission to use this command.', flags: MessageFlags.Ephemeral });
   }
 
   const sub = interaction.options.getSubcommand();
@@ -155,14 +155,15 @@ export async function execute(interaction) {
       return interaction.reply({
         embeds: [{
           color: 0x9b59b6,
-          title: '🚀 Web Cache Version Bumped!',
-          description: `The website cache version has been updated to \`${newVersion}\`.\n\nAll connected user browser tabs have been notified to automatically hard-reload fresh code & clear stale caches.`,
+          title: 'Web cache updated',
+          description: `Version \`${newVersion}\` is now active. Open pages will reload.`,
           timestamp: new Date().toISOString()
         }],
         flags: 0
       });
     } catch (err) {
-      return interaction.reply({ content: `❌ Failed to bump web version: ${err.message}`, flags: MessageFlags.Ephemeral });
+      console.error('Failed to bump web cache version:', err);
+      return interaction.reply({ content: 'Could not update the web cache. Try again. The error has been logged.', flags: MessageFlags.Ephemeral });
     }
   }
 
@@ -171,7 +172,7 @@ export async function execute(interaction) {
     const channel = interaction.options.getChannel('channel');
 
     if (!channel.isTextBased()) {
-      return interaction.reply({ content: '❌ Please select a text channel.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Please select a text channel.', flags: MessageFlags.Ephemeral });
     }
 
     saveGuildConfig(interaction.guildId, { leave_channel_id: channel.id });
@@ -179,8 +180,8 @@ export async function execute(interaction) {
     return interaction.reply({
       embeds: [{
         color: 0x2ecc71,
-        title: '✅ Leave Channel Set',
-        description: `Leave of Absence notifications will now be posted in ${channel}.`,
+        title: 'Leave channel set',
+        description: `Leave notifications will now be posted in ${channel}.`,
         timestamp: new Date().toISOString()
       }],
       flags: MessageFlags.Ephemeral
@@ -207,8 +208,8 @@ export async function execute(interaction) {
       return interaction.editReply({
         embeds: [{
           color: 0x3498db,
-          title: '🏝️ Vacation Registry',
-          description: '✅ No members are currently on vacation.',
+          title: 'Leave registry',
+          description: 'No members are currently on leave.',
           timestamp: new Date().toISOString()
         }]
       });
@@ -220,7 +221,7 @@ export async function execute(interaction) {
       const reason = v.reason?.trim() || 'No reason provided';
       const privacy = v.is_private ? '🔒 Private' : '🔓 Public';
       return {
-        name: `👤 ${displayName}`,
+        name: `${displayName}`,
         value: [
           `**Return:** ${v.duration_raw || 'Unknown'}`,
           `**Privacy:** ${privacy}`,
@@ -234,7 +235,7 @@ export async function execute(interaction) {
     return interaction.editReply({
       embeds: [{
         color: 0x9b59b6,
-        title: `🏝️ Vacation Registry — ${vacationers.length} member(s) on leave`,
+        title: `Leave registry — ${vacationers.length} on leave`,
         fields,
         timestamp: new Date().toISOString(),
         footer: { text: 'Private reasons are visible only in this Leader panel' }
@@ -250,7 +251,7 @@ export async function execute(interaction) {
     const profile = getProfile(targetUser.id);
 
     if (!profile.vacation?.on_vacation) {
-      return interaction.editReply({ content: `❌ <@${targetUser.id}> is not currently on vacation.` });
+      return interaction.editReply({ content: `<@${targetUser.id}> is not currently on leave.` });
     }
 
     const vacStart = profile.vacation.start_date;
@@ -270,7 +271,7 @@ export async function execute(interaction) {
       const channel = interaction.guild.channels.cache.get(guildConfig.leave_channel_id);
       if (channel && channel.isTextBased()) {
         await channel.send({
-          content: `☀️ **Leave Cleared by Leader:** <@${targetUser.id}>'s leave has been administratively cleared by <@${interaction.user.id}>. They are marked as active once more.`
+          content: `**Leave cleared:** <@${targetUser.id}>'s leave was cleared by <@${interaction.user.id}>. They are active again.`
         }).catch(err => console.error("Failed to send admin clear notice to LOA channel:", err));
       }
     }
@@ -283,7 +284,7 @@ export async function execute(interaction) {
     return interaction.editReply({
       embeds: [{
         color: 0xe67e22,
-        title: '✅ Vacation Cleared',
+        title: 'Leave cleared',
         description: `<@${targetUser.id}>'s vacation has been cleared. They have been restored to active status and notified via DM.`,
         timestamp: new Date().toISOString()
       }]
@@ -303,7 +304,7 @@ export async function execute(interaction) {
 
     if (!profile.game_username || !profile.game_username.trim()) {
       return interaction.editReply({
-        content: `❌ **In-Game Name (IGN) Required**\n\nThis member has not registered their In-Game Name (IGN) yet. They must set their IGN before they can be placed on a Leave of Absence.`
+        content: `**In-game name required**\n\nThis member has not set an in-game name yet. Ask them to set one before recording leave.`
       });
     }
 
@@ -342,29 +343,29 @@ export async function execute(interaction) {
     if (guildConfig && guildConfig.leave_channel_id) {
       const channel = interaction.guild.channels.cache.get(guildConfig.leave_channel_id);
       if (channel && channel.isTextBased()) {
-        const publicReason = isPrivate ? "🔒 Private Reason" : reason;
+        const publicReason = isPrivate ? "Private reason" : reason;
         await channel.send({
-          content: `📅 **Leave of Absence Filed (by Admin):** <@${targetUser.id}> (IGN: \`${profile.game_username || 'None'}\`) has been placed on leave by <@${interaction.user.id}>.\n• **Expected Return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`
+          content: `**Leave recorded:** <@${targetUser.id}> is on leave. Recorded by <@${interaction.user.id}>.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${publicReason}`
         }).catch(err => console.error("Failed to send admin file-leave notice to LOA channel:", err));
       }
     }
 
 
     await targetUser.send(
-      `📅 **Leave of Absence Filed:** A Leader in **${interaction.guild.name}** has filed a leave of absence on your behalf.\n• **Expected Return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${isPrivate ? '🔒 Private' : reason}\n\n*When you return, click **Return from Leave** on your profile or reply to the bot's check-in messages.*`
+      `**Leave recorded:** A leader in **${interaction.guild.name}** recorded leave for you.\n• **Expected return:** ${duration} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${isPrivate ? 'Private' : reason}\n\n*When you return, select **Return from Leave** on your profile.*`
     ).catch(() => null);
 
     return interaction.editReply({
       embeds: [{
         color: 0x9b59b6,
-        title: '✅ Leave Filed by Admin',
-        description: `Successfully filed leave of absence for <@${targetUser.id}>.`,
+        title: 'Leave recorded',
+        description: `Leave recorded for <@${targetUser.id}>.`,
         fields: [
-          { name: '👤 Member', value: `<@${targetUser.id}>`, inline: true },
-          { name: '🎮 In-Game Name', value: `\`${profile.game_username || 'None'}\``, inline: true },
-          { name: '📅 Expected Return', value: `${duration} (approx. ${endDate.toLocaleDateString()})`, inline: true },
-          { name: '🔒 Privacy', value: isPrivate ? 'Private' : 'Public', inline: true },
-          { name: '📝 Reason', value: reason, inline: false }
+          { name: 'Member', value: `<@${targetUser.id}>`, inline: true },
+          { name: 'In-Game Name', value: `\`${profile.game_username || 'None'}\``, inline: true },
+          { name: 'Expected return', value: `${duration} (approx. ${endDate.toLocaleDateString()})`, inline: true },
+          { name: 'Privacy', value: isPrivate ? 'Private' : 'Public', inline: true },
+          { name: 'Reason', value: reason, inline: false }
         ],
         timestamp: new Date().toISOString()
       }]
@@ -403,8 +404,8 @@ export async function execute(interaction) {
     return interaction.editReply({
       embeds: [{
         color: 0x2ecc71,
-        title: '🔄 Sync Complete',
-        description: `The \`#active-member\` and \`#vacation\` channels have been fully re-synchronized for **${interaction.guild.name}**.`,
+        title: 'Sync Complete',
+        description: `The \`#active-member\` and leave channels have been resynced for **${interaction.guild.name}**.`,
         timestamp: new Date().toISOString()
       }]
     });
@@ -422,13 +423,13 @@ export async function execute(interaction) {
     return interaction.reply({
       embeds: [{
         color: isConfigured ? 0x2ecc71 : 0xf1c40f,
-        title: '🗄️ Database Persistence Status',
-        description: 'SQLite local database engine backed by GitHub Cloud Repository.',
+        title: 'Database backup status',
+        description: 'Local database backed up to GitHub.',
         fields: [
-          { name: 'GitHub Database', value: isConfigured ? `✅ Active (\`${status.repo}\`)` : '⚠️ Not Configured', inline: true },
+          { name: 'GitHub Database', value: isConfigured ? `Active (\`${status.repo}\`)` : 'Not configured', inline: true },
           { name: 'Branch', value: `\`${status.branch}\``, inline: true },
           { name: 'Sync Interval', value: 'Every 4 Hours', inline: true },
-          { name: 'Last Sync Status', value: status.lastSyncStatus === 'success' ? '✅ Success' : (status.lastSyncStatus || 'Pending'), inline: true },
+          { name: 'Last sync', value: status.lastSyncStatus === 'success' ? 'Success' : (status.lastSyncStatus || 'Pending'), inline: true },
           { name: 'Last Commit', value: status.lastCommitSha ? `\`${status.lastCommitSha.slice(0, 7)}\`` : 'None', inline: true },
           { name: 'Tables Synced', value: `${status.tablesCount} tables (${status.rowsCount} rows)`, inline: true }
         ],
@@ -471,8 +472,8 @@ export async function execute(interaction) {
         return interaction.editReply({
           embeds: [{
             color: 0x2ecc71,
-            title: '🔄 2-Way GitHub Database Sync Complete',
-            description: '✅ Successfully pulled remote updates and pushed local changes to GitHub repository.',
+            title: 'Database sync complete',
+            description: 'Downloaded the latest backup and uploaded local changes.',
             fields: [
               { name: 'Commit SHA', value: `\`${pushRes.commitSha?.slice(0, 7) || pullRes.commitSha?.slice(0, 7) || 'Up to date'}\``, inline: true },
               { name: 'Tables Synced', value: `${pushRes.tablesCount || pullRes.tablesRestored || 'All'}`, inline: true },
@@ -483,14 +484,15 @@ export async function execute(interaction) {
           }]
         });
       } else {
+        console.error('Manual db sync failed:', res?.error || res?.reason);
         return interaction.editReply({
-          content: `❌ **Sync Failed:** ${res?.error || res?.reason || 'Unknown error'}`
+          content: '**Sync failed.** Try again. The error has been logged.'
         });
       }
     } catch (err) {
       console.error("Manual db sync failed:", err.message);
       return interaction.editReply({
-        content: `❌ **Sync Failed:** ${err.message}`
+        content: '**Sync failed.** Try again. The error has been logged.'
       });
     }
   }
@@ -531,10 +533,10 @@ export async function execute(interaction) {
         return interaction.editReply({
           embeds: [{
             color: partial ? 0xe67e22 : 0x2ecc71,
-            title: partial ? '⚠️ GitHub Database Restore PARTIAL' : '📥 GitHub Database Restore Complete',
+            title: partial ? 'Database restore incomplete' : 'Database restore complete',
             description: partial
               ? `Restored ${res.tablesRestored || 0} tables, but **${(res.failedTables || []).length} failed**. Those tables are stale — re-run this command.`
-              : '✅ Successfully pulled and restored latest tables from GitHub repository.',
+              : 'Latest backup restored.',
             fields: [
               { name: 'Tables Restored', value: `${res.tablesRestored || 0}`, inline: true },
               { name: 'Total Rows', value: `${res.totalRows || 0}`, inline: true },
@@ -548,14 +550,15 @@ export async function execute(interaction) {
           }]
         });
       } else {
+        console.error('Manual db pull failed:', res?.error || res?.reason);
         return interaction.editReply({
-          content: `❌ **Pull Failed:** ${res?.error || res?.reason || 'Unknown error'}`
+          content: '**Restore failed.** Try again. The error has been logged.'
         });
       }
     } catch (err) {
       console.error("Manual db pull failed:", err.message);
       return interaction.editReply({
-        content: `❌ **Pull Failed:** ${err.message}`
+        content: '**Restore failed.** Try again. The error has been logged.'
       });
     }
   }
@@ -580,7 +583,7 @@ export async function renderAddProfileMessage(guild, adminId) {
 
   if (unregistered.length === 0) {
     return {
-      content: '🎉 **All members are registered!** There are no unregistered members in the server.',
+      content: '**All members are registered.** No unregistered members in the server.',
       components: []
     };
   }
@@ -636,7 +639,7 @@ export async function renderAddProfileMessage(guild, adminId) {
   const selectRow = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`select_addprofile_${adminId}`)
-      .setPlaceholder('Deselect members you do NOT want to invite')
+      .setPlaceholder('Members to invite (deselect to skip)')
       .setMinValues(1)
       .setMaxValues(pageMembers.length)
       .addOptions(selectMenuOptions)
@@ -646,7 +649,7 @@ export async function renderAddProfileMessage(guild, adminId) {
   const navRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_addprofile_prev_${adminId}`)
-      .setLabel('◀️ Previous Page')
+      .setLabel('Previous page')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page === 0),
     new ButtonBuilder()
@@ -656,7 +659,7 @@ export async function renderAddProfileMessage(guild, adminId) {
       .setDisabled(true),
     new ButtonBuilder()
       .setCustomId(`btn_addprofile_next_${adminId}`)
-      .setLabel('▶️ Next Page')
+      .setLabel('Next page')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page >= totalPages - 1)
   );
@@ -665,7 +668,7 @@ export async function renderAddProfileMessage(guild, adminId) {
   const sendRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_send_addprofile_${adminId}`)
-      .setLabel(`📤 Send Requests for Page ${page + 1} (${activeSelections.length} selected)`)
+      .setLabel('Send to selected members')
       .setStyle(ButtonStyle.Success)
       .setDisabled(activeSelections.length === 0)
   );
@@ -680,12 +683,12 @@ export async function renderAddProfileMessage(guild, adminId) {
 
   const tagsText = activeSelections.length > 0
     ? activeSelections.map(id => `<@${id}>`).join(' ')
-    : '*No members selected on this page.*';
+    : 'No members selected on this page.';
 
   const noteText = unregistered.length > PAGE_SIZE ? `\n*(Showing members ${startIdx + 1} - ${Math.min(startIdx + PAGE_SIZE, unregistered.length)} of ${unregistered.length} unregistered)*` : '';
 
   return {
-    content: `👥 **Unregistered Guild Members (Page ${page + 1} of ${totalPages})**\n\nThe following members do not have a registered profile. Use the dropdown checklist to uncheck anyone you do not wish to DM, then click **Send Requests**.\n\n${listText}${noteText}\n\n**DMs will be sent to:**\n${tagsText}`,
+    content: `**Members without a profile (page ${page + 1} of ${totalPages})**\n\nDeselect anyone you do not want to message, then select **Send to selected members**.\n\n${listText}${noteText}\n\n**Registration DMs will be sent to:**\n${tagsText}`,
     components: [selectRow, navRow, sendRow]
   };
 }
@@ -699,7 +702,7 @@ export function renderAddProfileManualMessage(adminId) {
   const userSelectRow = new ActionRowBuilder().addComponents(
     new UserSelectMenuBuilder()
       .setCustomId(`select_addprofilemanual_${adminId}`)
-      .setPlaceholder('🔍 Search and select member(s) to send the nameplate DM')
+      .setPlaceholder('Search and select member(s) to send the registration DM')
       .setMinValues(1)
       .setMaxValues(25)
   );
@@ -707,20 +710,20 @@ export function renderAddProfileManualMessage(adminId) {
   const sendRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_send_addprofilemanual_${adminId}`)
-      .setLabel('📤 Send Nameplate DM to Selected')
+      .setLabel('Send registration DM to selected members')
       .setStyle(ButtonStyle.Success)
       .setDisabled(true)
   );
 
   return {
     content: [
-      '📨 **Manual Nameplate DM — Member Picker**',
+      '📨 **Manual Registration DM — Member Picker**',
       '',
-      'Search for and select the member(s) you want to send the **Wanderer Nameplate registration DM** to.',
+      'Search for and select the member(s) you want to send the **Profile registration DM** to.',
       'You can pick up to **25 members** at once. Already-registered members can also be re-sent the DM.',
       '',
       '1️⃣  Use the **search field** below to find members by name or Discord tag.',
-      '2️⃣  Click **Send Nameplate DM to Selected** once you’re happy with your picks.',
+      '2️⃣  Click **Send Registration DM to Selected** once you’re happy with your picks.',
     ].join('\n'),
     components: [userSelectRow, sendRow]
   };

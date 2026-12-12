@@ -4,11 +4,11 @@ import { dashboardUrl } from '../utils/dashboardLinks.js';
 
 export const data = new SlashCommandBuilder()
   .setName('key')
-  .setDescription('Contribute or manage contributed Groq API keys to help the community AI network');
+  .setDescription('Add or manage your Groq API key');
 
 export async function execute(interaction) {
   const embed = new EmbedBuilder()
-    .setTitle('🤖 Community AI Network')
+    .setTitle('API keys')
     .setDescription(
       'This bot runs using API resources contributed by server members. ' +
       'Adding your Groq API key helps keep the bot online and unlocks better reasoning capabilities.\n\n' +
@@ -26,25 +26,25 @@ export async function execute(interaction) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('btn_key_contribute')
-      .setLabel('➕ Contribute API Key')
+      .setLabel('Add API key')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId('btn_key_help')
-      .setLabel('❓ How to get a key')
+      .setLabel('How to get a key')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('btn_key_enable_models_help')
-      .setLabel('⚙️ Enable All Models')
+      .setLabel('Enable all models')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('btn_key_manage')
-      .setLabel('🗑 Manage My Keys')
+      .setLabel('Manage my keys')
       .setStyle(ButtonStyle.Danger)
   );
 
   const row2 = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setLabel('🔑 Manage API Keys')
+      .setLabel('Manage API keys')
       .setStyle(ButtonStyle.Link)
       .setURL(dashboardUrl('user-keys'))
   );

@@ -6,13 +6,13 @@ export const data = new SlashCommandBuilder()
   .setDescription('Invite other guild members to join you')
   .addSubcommand(subcmd =>
     subcmd.setName('vc')
-      .setDescription('Send a VC invite to members currently playing Where Winds Meet')
+      .setDescription('Invite members playing Where Winds Meet to your voice channel')
   );
 
 export async function execute(interaction) {
 
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used inside a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
   const subcommand = interaction.options.getSubcommand();
@@ -58,7 +58,7 @@ export async function execute(interaction) {
 
     if (playingMembers.length === 0) {
       return interaction.editReply({
-        content: 'ℹ️ No other members are currently playing **Where Winds Meet** (or they are already in the VC).'
+        content: 'No other members are playing **Where Winds Meet** right now, or they are already in the voice channel.'
       });
     }
 
@@ -68,8 +68,8 @@ export async function execute(interaction) {
     for (const member of playingMembers) {
       try {
         const inviteMessage =
-          `🎮 **Hey ${member.user.username}!** <@${interaction.user.id}> is playing **Where Winds Meet** and has invited you to join them in the **Game VC** voice channel! 🌊⚔️\n\n` +
-          `Come hang out and join ${vcMention}! 🏯✨`;
+          `<@${interaction.user.id}> is playing **Where Winds Meet** and invited you to join **Game VC**.\n\n` +
+          `Join here: ${vcMention}`;
 
         const sent = await member.user.send(inviteMessage).then(() => true).catch(() => false);
         if (sent) {
@@ -85,12 +85,12 @@ export async function execute(interaction) {
 
     if (successCount === 0) {
       return interaction.editReply({
-        content: '❌ Failed to send invitations. The players might have their DMs disabled.'
+        content: 'Invitations could not be sent. The players may have direct messages turned off.'
       });
     }
 
     return interaction.editReply({
-      content: `✅ Sent voice channel invitation${successCount > 1 ? 's' : ''} to **${successCount}** player(s): ${invitedList.join(', ')}`
+      content: `Invitations sent to: ${invitedList.join(', ')}`
     });
   }
 }

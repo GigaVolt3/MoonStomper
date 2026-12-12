@@ -47,7 +47,7 @@ export async function execute(interaction) {
     const perms = channel.permissionsFor(me);
     if (perms && (!perms.has('Connect') || !perms.has('Speak'))) {
       return interaction.reply({
-        content: `❌ I need **Connect** and **Speak** permissions in #${channel.name}.`,
+        content: `The bot needs **Connect** and **Speak** permission in #${channel.name}. Ask a server administrator to fix the channel permissions.`,
         flags: MessageFlags.Ephemeral
       });
     }
@@ -55,7 +55,7 @@ export async function execute(interaction) {
     await bindVoiceChannel(guild, channel.id);
 
     return interaction.reply({
-      content: `🔊 Bot is now in **#${channel.name}**.\n` +
+      content: `Bot is now in **#${channel.name}**.\n` +
         `• Bridge stays while anyone is present.\n` +
         `• Leaves on its own after **3 minutes** with nobody inside.\n` +
         `• It will **not** come back until you run \`/set voice\` again.`
@@ -63,7 +63,7 @@ export async function execute(interaction) {
   } catch (err) {
     console.error('[VoiceBridge] /set voice failed:', err);
     return interaction.reply({
-      content: `❌ Could not join that channel: ${err.message}`,
+      content: 'Could not join that channel. Check the channel permissions, then try again.',
       flags: MessageFlags.Ephemeral
     });
   }

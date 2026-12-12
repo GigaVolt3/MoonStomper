@@ -37,13 +37,13 @@ export async function startVacation(userId, username, durationStr, reason, isPri
           if (guildConfig && guildConfig.leave_channel_id) {
             const channel = guild.channels.cache.get(guildConfig.leave_channel_id);
             if (channel && channel.isTextBased()) {
-              const channelReason = isPrivate ? "🔒 Private Reason" : (reason || "None");
-              let contentText = `📅 **Leave of Absence Filed:** <@${userId}> (IGN: \`${profile.game_username || 'None'}\`) has filed for leave.`;
+              const channelReason = isPrivate ? "Private reason" : (reason || "None");
+              let contentText = `**Leave recorded:** <@${userId}> is on leave.`;
               if (adminFiler) {
-                contentText = `📅 **Leave of Absence Filed by Admin:** <@${userId}> (IGN: \`${profile.game_username || 'None'}\`) has been set on leave by admin **${adminFiler}**.`;
+                contentText = `**Leave recorded:** <@${userId}> is on leave. Recorded by **${adminFiler}**.`;
               }
               await channel.send({
-                content: `${contentText}\n• **Expected Return:** ${durationStr} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${channelReason}`
+                content: `${contentText}\n• **Expected return:** ${durationStr} (approx. ${endDate.toLocaleDateString()})\n• **Reason:** ${channelReason}`
               }).catch(err => console.error("Failed to send LOA channel alert:", err));
             }
           }
@@ -53,7 +53,7 @@ export async function startVacation(userId, username, durationStr, reason, isPri
               m.roles.cache.some(r => r.name.toLowerCase() === 'leader')
             );
             for (const [leaderId, leader] of leaders) {
-              leader.send(`🔒 **Private Leave Reason:** <@${userId}> submitted a private leave reason.\n**Reason:** ${reason}`).catch(() => {});
+              leader.send(`**Private leave reason:** <@${userId}> is on leave.\n**Reason:** ${reason}`).catch(() => {});
             }
           }
         }

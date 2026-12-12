@@ -67,7 +67,7 @@ export const botBridge = {
         if (guild) {
           const channel = guild.systemChannel || guild.channels.cache.find(c => c.type === ChannelType.GuildText);
           if (channel) {
-            await channel.send(`📣 **ANNOUNCEMENT:**\n${messageText}`);
+            await channel.send(`**Announcement:**\n${messageText}`);
             successCount++;
           }
         }

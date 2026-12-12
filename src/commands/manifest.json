@@ -6,13 +6,13 @@
       "options": [
         {
           "name": "member",
-          "description": "Select a guild member to view (defaults to yourself)",
+          "description": "Member to view (default: yourself)",
           "required": false,
           "type": 6
         }
       ],
       "name": "profile",
-      "description": "View a player's Wanderer Nameplate",
+      "description": "View a player's Profile",
       "type": 1
     }
   },
@@ -22,7 +22,7 @@
     "json": {
       "options": [],
       "name": "vacation",
-      "description": "File a vacation / leave of absence",
+      "description": "Record your leave",
       "type": 1
     }
   },
@@ -38,7 +38,7 @@
           "options": [
             {
               "name": "channel",
-              "description": "The channel to send LOA notifications to",
+              "description": "The channel to send leave notifications to",
               "required": true,
               "type": 7
             }
@@ -47,23 +47,23 @@
         {
           "type": 1,
           "name": "vacationers",
-          "description": "View all members currently on vacation (private reasons shown to Leaders)",
+          "description": "List members on leave, including private reasons",
           "options": []
         },
         {
           "type": 1,
           "name": "leaves",
-          "description": "View all members currently on leave of absence (private reasons shown to Leaders)",
+          "description": "List members on leave, including private reasons",
           "options": []
         },
         {
           "type": 1,
           "name": "clear-vacation",
-          "description": "Force-clear a stuck vacation for a member who is not responding",
+          "description": "Clear a member's leave",
           "options": [
             {
               "name": "member",
-              "description": "The member to clear vacation for",
+              "description": "The member whose leave to clear",
               "required": true,
               "type": 6
             }
@@ -72,7 +72,7 @@
         {
           "type": 1,
           "name": "file-leave",
-          "description": "Force-file a leave of absence for a member",
+          "description": "Record leave for a member",
           "options": [
             {
               "name": "member",
@@ -94,7 +94,7 @@
             },
             {
               "name": "private",
-              "description": "Whether the leave reason should be private (only leaders can see reason)",
+              "description": "Hide the reason from non-leaders",
               "required": false,
               "type": 5
             }
@@ -103,48 +103,48 @@
         {
           "type": 1,
           "name": "addprofile",
-          "description": "Checklist of unregistered members to send live nameplate DMs",
+          "description": "Send registration DMs to members without a profile",
           "options": []
         },
         {
           "type": 1,
           "name": "addprofilemanual",
-          "description": "Manually pick specific member(s) by tag to send them the nameplate registration DM",
+          "description": "Send a registration DM to selected members",
           "options": []
         },
         {
           "type": 1,
           "name": "sync",
-          "description": "Manually trigger a full active-member and vacation channel re-sync",
+          "description": "Resync the member and leave channels",
           "options": []
         },
         {
           "type": 1,
           "name": "db-status",
-          "description": "View GitHub Database persistence and SQLite synchronization status",
+          "description": "View database backup status",
           "options": []
         },
         {
           "type": 1,
           "name": "bump-web-version",
-          "description": "Owner Only: Bump website cache version so all client browsers auto-reload fresh code",
+          "description": "Update the website cache version and reload open pages",
           "options": []
         },
         {
           "type": 1,
           "name": "db-sync",
-          "description": "Manually push database changes to GitHub Database repository",
+          "description": "Download the latest backup and upload local changes",
           "options": []
         },
         {
           "type": 1,
           "name": "db-pull",
-          "description": "Manually pull and restore latest database tables from GitHub Database repository",
+          "description": "Replace the local database with the latest backup",
           "options": []
         }
       ],
       "name": "admin",
-      "description": "Leader-only server management panel",
+      "description": "Server management",
       "default_member_permissions": "8",
       "type": 1
     }
@@ -181,7 +181,7 @@
         }
       ],
       "name": "lookup",
-      "description": "Search for a Wanderer nameplate with custom filters",
+      "description": "Find a profile by name, sect, weapon, or inner way",
       "type": 1
     }
   },
@@ -191,7 +191,7 @@
     "json": {
       "options": [],
       "name": "stats",
-      "description": "View guild-wide build statistics — sect distribution, top weapons & martial arts paths",
+      "description": "View server sect, weapon, and martial art totals",
       "type": 1
     }
   },
@@ -201,7 +201,7 @@
     "json": {
       "options": [],
       "name": "help",
-      "description": "View all MoonStomper bot commands you have access to",
+      "description": "Show the commands you can use",
       "type": 1
     }
   },
@@ -213,7 +213,7 @@
         {
           "type": 1,
           "name": "vc",
-          "description": "Send a VC invite to members currently playing Where Winds Meet",
+          "description": "Invite members playing Where Winds Meet to your voice channel",
           "options": []
         }
       ],
@@ -228,7 +228,7 @@
     "json": {
       "options": [],
       "name": "key",
-      "description": "Contribute or manage contributed Groq API keys to help the community AI network",
+      "description": "Add or manage your Groq API key",
       "type": 1
     }
   },
@@ -238,7 +238,7 @@
     "json": {
       "options": [],
       "name": "status",
-      "description": "View the community AI network capacity, health, and top supporters",
+      "description": "View AI network capacity and status",
       "type": 1
     }
   },
@@ -259,7 +259,7 @@
     "json": {
       "options": [],
       "name": "server",
-      "description": "Manage server approval whitelist (Bot Owner Only)",
+      "description": "Manage server approvals",
       "default_member_permissions": "8",
       "type": 1
     }
@@ -278,7 +278,7 @@
         }
       ],
       "name": "playercard",
-      "description": "🎮 View a Wanderer's player card by their In-Game Name (IGN)",
+      "description": "Find a profile by in-game name",
       "type": 1
     }
   },
@@ -298,7 +298,7 @@
     "json": {
       "options": [],
       "name": "mystats",
-      "description": "View your personal command usage and activity stats",
+      "description": "View your command usage",
       "type": 1
     }
   },
@@ -315,7 +315,7 @@
         }
       ],
       "name": "memories",
-      "description": "View what the AI has learned about you",
+      "description": "View what the AI has saved about you",
       "type": 1
     }
   },
@@ -350,7 +350,7 @@
         {
           "type": 1,
           "name": "create",
-          "description": "Create a new random winner giveaway",
+          "description": "Create a giveaway",
           "options": [
             {
               "type": 3,
@@ -380,7 +380,7 @@
         }
       ],
       "name": "giveaway",
-      "description": "Create and manage giveaway events (Open to all members)",
+      "description": "Create and manage giveaways",
       "type": 1
     }
   },
@@ -471,7 +471,7 @@
         }
       ],
       "name": "tournament",
-      "description": "Create and manage tournament events (Open to all members)",
+      "description": "Create and manage tournaments",
       "type": 1
     }
   },
@@ -481,7 +481,7 @@
     "json": {
       "options": [],
       "name": "cluster",
-      "description": "Live telemetry & Render API status for all cluster servers (Bot Owner Only)",
+      "description": "Cluster status",
       "default_member_permissions": "8",
       "type": 1
     }

@@ -5,13 +5,13 @@ import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('server')
-  .setDescription('Manage server approval whitelist (Bot Owner Only)')
+  .setDescription('Manage server approvals')
   .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
 
 export async function execute(interaction) {
   const OWNER_ID = getBotOwnerId();
   if (interaction.user.id !== OWNER_ID) {
-    return interaction.reply({ content: '❌ Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Only the bot owner can use this command.', flags: MessageFlags.Ephemeral });
   }
 
   const payload = await renderMainPanel(interaction.client);
@@ -29,23 +29,23 @@ export async function renderMainPanel(client) {
   });
 
   const embed = new EmbedBuilder()
-    .setTitle('🌐 Bot Network Status')
+    .setTitle('Bot servers')
     .setColor(0x5865F2)
     .addFields(
       { name: 'Total Registered Servers', value: `${stats.total}`, inline: true },
-      { name: '🟢 Approved', value: `${stats.approved}`, inline: true },
-      { name: '🟡 Pending', value: `${stats.pending}`, inline: true },
-      { name: '🔴 Blocked', value: `${stats.blocked}`, inline: true }
+      { name: 'Approved', value: `${stats.approved}`, inline: true },
+      { name: 'Pending', value: `${stats.pending}`, inline: true },
+      { name: 'Blocked', value: `${stats.blocked}`, inline: true }
     );
 
   const pendingList = allApprovals
     .filter(s => s.status === 'pending')
-    .map((s, i) => `${i + 1}. **${s.guild_name}** (ID: \`${s.guild_id}\`)`);
+    .map((s, i) => `${i + 1}. **${s.guild_name}**`);
 
   if (pendingList.length > 0) {
-    embed.addFields({ name: '🟡 Pending Requests', value: pendingList.join('\n') });
+    embed.addFields({ name: 'Pending Requests', value: pendingList.join('\n') });
   } else {
-    embed.addFields({ name: '🟡 Pending Requests', value: '*None*' });
+    embed.addFields({ name: 'Pending Requests', value: 'None' });
   }
 
   const rows = [];
@@ -53,7 +53,7 @@ export async function renderMainPanel(client) {
   if (allApprovals.length > 0) {
     const select = new StringSelectMenuBuilder()
       .setCustomId('select_owner_manage_server')
-      .setPlaceholder('⚙️ Select a server to manage...')
+      .setPlaceholder('Select a server to manage')
       .setMaxValues(1)
       .setMinValues(1);
 
@@ -80,7 +80,7 @@ export async function renderMainPanel(client) {
 
   const clusterBtn = new ButtonBuilder()
     .setCustomId('btn_view_cluster_status')
-    .setLabel('🖥️ Live Cluster & Render Telemetry')
+    .setLabel('Cluster status')
     .setStyle(ButtonStyle.Primary);
 
   rows.push(new ActionRowBuilder().addComponents(clusterBtn));
@@ -105,8 +105,8 @@ export async function renderManagePanel(client, guildId) {
   }
 
   const embed = new EmbedBuilder()
-    .setTitle(`🛠️ Manage Server: ${name}`)
-    .setDescription(`**Server ID:** \`${guildId}\``)
+    .setTitle(`Manage server: ${name}`)
+    .setDescription('Approve, block, or change modules for this server.')
     .setColor(0x5865F2)
     .addFields(
       { name: 'Status', value: getStatusLabel(approval.status), inline: true },
@@ -114,8 +114,8 @@ export async function renderManagePanel(client, guildId) {
       { name: 'Owner', value: ownerTag, inline: true },
       {
         name: 'Modules Config',
-        value: `📋 **Nameplate Module:** ${approval?.modules?.nameplate ? '✅ Enabled' : '❌ Disabled'}\n` +
-               `💬 **AI Chatbot:** ${approval?.modules?.ai ? '✅ Enabled' : '❌ Disabled'}`
+        value: `**Profile module:** ${approval?.modules?.nameplate ? 'Enabled' : 'Disabled'}\n` +
+               `**AI chatbot:** ${approval?.modules?.ai ? 'Enabled' : 'Disabled'}`
       }
     );
 
@@ -163,7 +163,7 @@ export async function renderManagePanel(client, guildId) {
   row2.addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_manage_toggle_${guildId}_nameplate`)
-      .setLabel('Toggle Nameplate')
+      .setLabel('Toggle profile')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`btn_manage_toggle_${guildId}_ai`)
@@ -171,7 +171,7 @@ export async function renderManagePanel(client, guildId) {
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId('btn_manage_back')
-      .setLabel('⬅️ Back')
+      .setLabel('Back')
       .setStyle(ButtonStyle.Secondary)
   );
 
@@ -183,9 +183,9 @@ export async function renderManagePanel(client, guildId) {
 
 function getStatusLabel(status) {
   switch (status) {
-    case 'approved': return '🟢 Approved & Whitelisted';
-    case 'blocked': return '🔴 Blocked';
-    case 'pending': return '🟡 Pending Review';
-    default: return '❓ Unknown';
+    case 'approved': return 'Approved';
+    case 'blocked': return 'Blocked';
+    case 'pending': return 'Pending review';
+    default: return 'Unknown';
   }
 }

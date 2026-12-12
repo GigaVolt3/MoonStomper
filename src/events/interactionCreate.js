@@ -33,7 +33,7 @@ export async function handleInteractionCreate(client, interaction) {
     if (interaction.user.id !== getBotOwnerId()) {
       const maintRow = memoryDb.prepare("SELECT stat_value FROM system_stats WHERE stat_key = 'maintenance_mode'").get();
       if (maintRow && maintRow.stat_value === 'true') {
-        const maintMsg = { content: '🛠️ **The bot is currently under maintenance.** Please try again later. Commands are temporarily disabled.', flags: MessageFlags.Ephemeral };
+        const maintMsg = { content: 'The bot is temporarily unavailable for maintenance. Try again later.', flags: MessageFlags.Ephemeral };
         if (interaction.isRepliable()) {
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(maintMsg).catch(() => null);
@@ -59,7 +59,7 @@ export async function handleInteractionCreate(client, interaction) {
         const isOwner = interaction.user.id === getBotOwnerId();
 
         if (!isRegisterCommand && !(isServerCommand && isOwner)) {
-          const blockMsg = { content: '❌ **This server is not approved yet.** Ask a server administrator to run `/register` to request access.', flags: MessageFlags.Ephemeral };
+          const blockMsg = { content: 'This server is not approved yet. Ask a server administrator to run `/register`.', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(blockMsg).catch(() => null);
           } else {
@@ -109,7 +109,7 @@ export async function handleInteractionCreate(client, interaction) {
 
         const modules = approval?.modules || {};
         if (isProfileInteraction && !modules.nameplate) {
-          const msg = { content: '❌ The **Wanderer Profile Nameplate module** is currently disabled on this server.', flags: MessageFlags.Ephemeral };
+          const msg = { content: 'Profile is turned off on this server. Contact a server administrator.', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(msg).catch(() => null);
           } else {
@@ -143,7 +143,7 @@ export async function handleInteractionCreate(client, interaction) {
           } else {
             console.error(`❌ Error executing command ${commandName}:`, err);
           }
-          const errMessage = { content: '⚠️ An error occurred while processing this command!', flags: MessageFlags.Ephemeral };
+          const errMessage = { content: 'Something went wrong. Try again. If it keeps failing, contact a server administrator.', flags: MessageFlags.Ephemeral };
           if (interaction.deferred || interaction.replied) {
             await interaction.followUp(errMessage).catch(() => null);
           } else {
@@ -203,7 +203,7 @@ export async function handleInteractionCreate(client, interaction) {
     }
     console.error("❌ Error handling interaction:", error);
 
-    const errMessage = { content: '⚠️ An error occurred while processing this interaction!', flags: MessageFlags.Ephemeral };
+    const errMessage = { content: 'Something went wrong. Try again. If it keeps failing, contact a server administrator.', flags: MessageFlags.Ephemeral };
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp(errMessage).catch(() => null);
     } else {

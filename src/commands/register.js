@@ -10,7 +10,7 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used inside a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
 
@@ -19,7 +19,7 @@ export async function execute(interaction) {
 
   if (!isOwner && !isAdmin) {
     return interaction.reply({
-      content: '❌ Only the Server Owner or an Administrator can use this command to register the bot.',
+      content: 'Only the server owner or an administrator can request approval for this server.',
       flags: MessageFlags.Ephemeral
     });
   }
@@ -31,11 +31,11 @@ export async function execute(interaction) {
   const approval = getGuildApproval(guildId);
 
   if (approval.status === 'approved') {
-    return interaction.editReply({ content: '✅ This server is already approved and whitelisted!' });
+    return interaction.editReply({ content: 'This server is already approved.' });
   }
 
   if (approval.status === 'blocked') {
-    return interaction.editReply({ content: '❌ This server has been blocked from accessing MoonStomper.' });
+    return interaction.editReply({ content: 'This server has not been approved. Contact the bot owner.' });
   }
 
 
@@ -46,12 +46,12 @@ export async function execute(interaction) {
   try {
     const ownerUser = await interaction.client.users.fetch(OWNER_ID).catch(() => null);
     if (!ownerUser) {
-      return interaction.editReply({ content: '❌ Could not reach the bot owner. Please contact the bot support.' });
+      return interaction.editReply({ content: 'Could not contact the bot owner. Try again later.' });
     }
 
 
     const guildOwner = await interaction.guild.fetchOwner().catch(() => null);
-    const ownerTag = guildOwner ? `${guildOwner.user.username} (ID: ${guildOwner.id})` : `ID: ${interaction.guild.ownerId}`;
+    const ownerTag = guildOwner ? `@${guildOwner.user.username}` : 'Unknown';
 
     const approveButton = new ButtonBuilder()
       .setCustomId(`btn_owner_approve_${guildId}_${interaction.channelId}`)
@@ -66,11 +66,10 @@ export async function execute(interaction) {
     const row = new ActionRowBuilder().addComponents(approveButton, denyButton);
 
     const requestMessage =
-      `📝 **NEW BOT ACCESS REQUEST**\n\n` +
+      `**Server approval request**\n\n` +
       `**Server:** ${guildName}\n` +
       `**Members:** ${interaction.guild.memberCount}\n` +
       `**Owner:** ${ownerTag}\n` +
-      `**Server ID:** \`${guildId}\`\n` +
       `**Channel:** <#${interaction.channelId}>`;
 
     await ownerUser.send({
@@ -79,13 +78,13 @@ export async function execute(interaction) {
     });
 
     return interaction.editReply({
-      content: '⏳ **Registration request sent!** The bot owner has been notified. You will receive a notification in this channel once the request is reviewed.'
+      content: 'Approval requested. The bot owner has been notified and will reply in this channel after review.'
     });
 
   } catch (err) {
     console.error("Failed to send registration request to owner:", err);
     return interaction.editReply({
-      content: '❌ Failed to send registration request. The bot owner may have their DMs closed.'
+      content: 'The approval request could not be sent. The bot owner may have direct messages turned off. Try again later.'
     });
   }
 }

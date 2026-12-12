@@ -136,15 +136,15 @@ function buildEventTimeString(event) {
   const startTime = event.start_time || event.timestamp;
   const startMs = Number(startTime);
   if (!startMs || isNaN(startMs)) {
-    return '📅 **Start:** *TBD*';
+    return '**Start:** TBD';
   }
   const startSec = Math.floor(startMs / 1000);
-  let timeStr = `📅 **Start:** <t:${startSec}:F> (<t:${startSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(startMs)}\``;
+  let timeStr = `**Start:** <t:${startSec}:F> (<t:${startSec}:R>)\n**UTC:** \`${formatUtcTime(startMs)}\``;
 
   const endMs = Number(event.end_time);
   if (endMs && !isNaN(endMs)) {
     const endSec = Math.floor(endMs / 1000);
-    timeStr += `\n🏁 **End:** <t:${endSec}:F> (<t:${endSec}:R>)\n⏱️ **UTC:** \`${formatUtcTime(endMs)}\``;
+    timeStr += `\n**End:** <t:${endSec}:F> (<t:${endSec}:R>)\n**UTC:** \`${formatUtcTime(endMs)}\``;
   }
   return timeStr;
 }
@@ -164,8 +164,8 @@ export async function buildEventEmbed(eventId, guild = null) {
 
   if (event.event_type === 'giveaway') {
     const embed = new EmbedBuilder()
-      .setTitle(`🎉 Giveaway: ${event.title}`)
-      .setDescription(event.description || '*No description provided.*')
+      .setTitle(`Giveaway: ${event.title}`)
+      .setDescription(event.description || 'No description provided.')
       .setColor(event.embed_color || '#F1C40F')
       .setFooter({ text: `Giveaway ID: ${eventId}` });
 
@@ -174,23 +174,23 @@ export async function buildEventEmbed(eventId, guild = null) {
     }
 
     embed.addFields(
-      { name: '🎁 Reward', value: event.reward || '*To be announced*', inline: true },
-      { name: '👑 Host', value: `<@${event.leader_id}>`, inline: true },
-      { name: '🏆 Max Winners', value: `${event.winner_count || 1}`, inline: true },
-      { name: '📅 Date & Time', value: buildEventTimeString(event), inline: false }
+      { name: 'Reward', value: event.reward || '*To be announced*', inline: true },
+      { name: 'Host', value: `<@${event.leader_id}>`, inline: true },
+      { name: 'Max Winners', value: `${event.winner_count || 1}`, inline: true },
+      { name: 'Date & Time', value: buildEventTimeString(event), inline: false }
     );
 
     const accepted = participantsInState(participants, 'accepted');
     embed.addFields({
-      name: `🎟️ Registered Entries (${accepted.length})`,
+      name: `Registered Entries (${accepted.length})`,
       value: accepted.length > 0 ? accepted.map(p => `• <@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No entries yet. Click Enter Giveaway below!*',
       inline: false
     });
 
     if (event.winners && event.winners.length > 0) {
       embed.addFields({
-        name: '🎊 Winner(s)',
-        value: event.winners.map(w => `🏆 **${w.username || w}**`).join('\n'),
+        name: 'Winner(s)',
+        value: event.winners.map(w => `**${w.username || w}**`).join('\n'),
         inline: false
       });
     }
@@ -200,8 +200,8 @@ export async function buildEventEmbed(eventId, guild = null) {
 
   if (event.event_type === 'tournament') {
     const embed = new EmbedBuilder()
-      .setTitle(`⚔️ Tournament (${event.tournament_format || '1v1'}): ${event.title}`)
-      .setDescription(event.description || '*No description provided.*')
+      .setTitle(`Tournament (${event.tournament_format || '1v1'}): ${event.title}`)
+      .setDescription(event.description || 'No description provided.')
       .setColor(event.embed_color || '#E74C3C')
       .setFooter({ text: `Tournament ID: ${eventId}` });
 
@@ -216,17 +216,17 @@ export async function buildEventEmbed(eventId, guild = null) {
     const judgesStr = judges.length > 0 ? judges.map(j => `<@${j}>`).join(', ') : '*None assigned yet*';
 
     embed.addFields(
-      { name: '🎁 Reward', value: event.reward || '*Championship Prize*', inline: true },
-      { name: '👑 Host', value: `<@${event.leader_id}>`, inline: true },
-      { name: '🎮 Format', value: `\`${event.tournament_format || '1v1'}\``, inline: true },
-      { name: '📅 Date & Time', value: buildEventTimeString(event), inline: false },
-      { name: '⚖️ Judges', value: judgesStr, inline: false }
+      { name: 'Reward', value: event.reward || '*Championship Prize*', inline: true },
+      { name: 'Host', value: `<@${event.leader_id}>`, inline: true },
+      { name: 'Format', value: `\`${event.tournament_format || '1v1'}\``, inline: true },
+      { name: 'Date & Time', value: buildEventTimeString(event), inline: false },
+      { name: 'Judges', value: judgesStr, inline: false }
     );
 
     const accepted = participantsInState(participants, 'accepted');
     embed.addFields({
-      name: `👥 Registered Players (${accepted.length})`,
-      value: accepted.length > 0 ? accepted.map(p => `⚔️ <@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No players registered yet. Click Register below!*',
+      name: `Registered Players (${accepted.length})`,
+      value: accepted.length > 0 ? accepted.map(p => `<@${p.user_id}>`).slice(0, 30).join('\n') + (accepted.length > 30 ? `\n*...and ${accepted.length - 30} more*` : '') : '*No players registered yet. Click Register below!*',
       inline: false
     });
 
@@ -252,7 +252,7 @@ export async function buildEventEmbed(eventId, guild = null) {
 
         for (const m of bracketMatches) {
           const pStr = (m.player_ids || []).map(p => formatPlayerKey(p)).join(' vs ');
-          const winnerStr = m.winner_id ? ` 🏆 **Winner:** ${formatPlayerKey(m.winner_id)}` : ' *(In progress)*';
+          const winnerStr = m.winner_id ? ` **Winner:** ${formatPlayerKey(m.winner_id)}` : ' *(In progress)*';
           matchText += `**Match #${m.match_number}:** ${pStr}${winnerStr}\n`;
         }
       } else {
@@ -262,31 +262,31 @@ export async function buildEventEmbed(eventId, guild = null) {
         const pendingCount = activeMatches.filter(m => m.status === 'pending').length;
         const doneCount = activeMatches.filter(m => m.status === 'completed' || m.status === 'cancelled').length;
 
-        matchText += `📊 **Round ${activeRound} Status:** ${doneCount}/${activeMatches.length} completed (${pendingCount} pending)\n\n`;
+        matchText += `**Round ${activeRound} status:** ${doneCount}/${activeMatches.length} completed (${pendingCount} pending)\n\n`;
         const previewMs = activeMatches.slice(0, 5);
         for (const m of previewMs) {
           const pStr = (m.player_ids || []).map(p => formatPlayerKey(p)).join(' vs ');
-          const winnerStr = m.winner_id ? ` 🏆 ${formatPlayerKey(m.winner_id)}` : ' *(Pending)*';
+          const winnerStr = m.winner_id ? ` ${formatPlayerKey(m.winner_id)}` : ' *(Pending)*';
           matchText += `• **Match #${m.match_number}:** ${pStr}${winnerStr}\n`;
         }
         if (activeMatches.length > 5) {
           matchText += `*...and ${activeMatches.length - 5} more matches in Round ${activeRound}.*\n`;
         }
         const dashboardUrl = getCachedPrimaryUrl();
-        matchText += `\n📋 **[View Full Interactive Bracket Tree on Dashboard](${dashboardUrl}/tournament/${eventId})**`;
+        matchText += `\n**[View the full bracket on the dashboard](${dashboardUrl}/tournament/${eventId})**`;
       }
 
       if (placementMatches.length > 0) {
-        matchText += `\n🎖️ **Standings Deciders** *(no lives consumed — tied position only)*:\n`;
+        matchText += `\n**Standings deciders** *(no lives consumed — tied position only)*:\n`;
         for (const m of placementMatches) {
           const pStr = (m.player_ids || []).map(p => formatPlayerKey(p)).join(' vs ');
-          const winnerStr = m.winner_id ? ` 🏆 **Winner:** ${formatPlayerKey(m.winner_id)}` : ' *(In progress)*';
+          const winnerStr = m.winner_id ? ` **Winner:** ${formatPlayerKey(m.winner_id)}` : ' *(In progress)*';
           matchText += `• **Match #${m.match_number}:** ${pStr}${winnerStr}\n`;
         }
       }
 
       embed.addFields({
-        name: '⚔️ Match Bracket',
+        name: 'Match Bracket',
         value: matchText.slice(0, 1024) || '*No matches generated yet.*',
         inline: false
       });
@@ -300,11 +300,11 @@ export async function buildEventEmbed(eventId, guild = null) {
 
       if (podiumData && Object.keys(podiumData).length > 0) {
         let podiumStr = '';
-        if (podiumData['1st']) podiumStr += `🥇 **1st Place:** ${formatPlayerKey(podiumData['1st'])}\n`;
-        if (podiumData['2nd']) podiumStr += `🥈 **2nd Place:** ${formatPlayerKey(podiumData['2nd'])}\n`;
-        if (podiumData['3rd']) podiumStr += `🥉 **3rd Place:** ${formatPlayerKey(podiumData['3rd'])}\n`;
+        if (podiumData['1st']) podiumStr += `**1st place:** ${formatPlayerKey(podiumData['1st'])}\n`;
+        if (podiumData['2nd']) podiumStr += `**2nd place:** ${formatPlayerKey(podiumData['2nd'])}\n`;
+        if (podiumData['3rd']) podiumStr += `**3rd place:** ${formatPlayerKey(podiumData['3rd'])}\n`;
         if (podiumStr) {
-          embed.addFields({ name: '🏆 Final Podium Standings', value: podiumStr, inline: false });
+          embed.addFields({ name: 'Final Podium Standings', value: podiumStr, inline: false });
         }
       }
     }
@@ -314,7 +314,7 @@ export async function buildEventEmbed(eventId, guild = null) {
 
   const embed = new EmbedBuilder()
     .setTitle(event.title)
-    .setDescription(event.description || '*No description provided.*')
+    .setDescription(event.description || 'No description provided.')
     .setColor(event.embed_color || '#5865F2')
     .setFooter({ text: `Event ID: ${eventId}` });
 
@@ -323,7 +323,7 @@ export async function buildEventEmbed(eventId, guild = null) {
   }
 
 
-  embed.addFields({ name: '📅 Date & Time', value: buildEventTimeString(event), inline: false });
+  embed.addFields({ name: 'Date & Time', value: buildEventTimeString(event), inline: false });
 
 
   const now = Date.now();
@@ -331,17 +331,17 @@ export async function buildEventEmbed(eventId, guild = null) {
   if (event.status === 'paused') {
     statusStr = `⏸️ Event Paused (On Hold)`;
   } else if (event.status === 'completed') {
-    statusStr = `✅ Event Completed`;
+    statusStr = `Event completed`;
   } else if (event.status === 'cancelled') {
-    statusStr = `❌ Event Cancelled`;
+    statusStr = `Event cancelled`;
   } else if (event.status === 'deleted') {
-    statusStr = `🗄️ Event Archived`;
+    statusStr = `Event archived`;
   } else if (event.reg_open_time && now < event.reg_open_time) {
-    statusStr = `🔒 Signups open at ${formatUtcTime(event.reg_open_time)}`;
+    statusStr = `Signups open at ${formatUtcTime(event.reg_open_time)}`;
   } else if (event.reg_close_time && now > event.reg_close_time) {
-    statusStr = `🔒 Signups closed`;
+    statusStr = `Signups closed`;
   } else {
-    statusStr = `🟢 Signups Open`;
+    statusStr = `Signups open`;
   }
 
   const accepted = participantsInState(participants, 'approved');
@@ -358,14 +358,14 @@ export async function buildEventEmbed(eventId, guild = null) {
 
   embed.addFields({
     name: 'Registration Status',
-    value: `${statusStr}${capStr}${waitlist.length > 0 ? ` | ⏳ Waitlist: ${waitlist.length}` : ''}${event.require_approval ? ` | 🛡️ Approval Required` : ''}`,
+    value: `${statusStr}${capStr}${waitlist.length > 0 ? ` | Waitlist: ${waitlist.length}` : ''}${event.require_approval ? ` | Approval required` : ''}`,
     inline: false
   });
 
 
   if (customFields.length > 0) {
     embed.addFields({
-      name: '📋 Custom Form',
+      name: 'Custom Form',
       value: `This event requires ${customFields.length} custom field response(s). Click **Register** below to fill them out.`,
       inline: false
     });
@@ -393,7 +393,7 @@ export async function buildEventEmbed(eventId, guild = null) {
 
     for (let idx = 0; idx < eventRoles.length; idx++) {
       const role = eventRoles[idx];
-      let emojiStr = '🎭';
+      let emojiStr = '';
 
       if (resolvedEmojis[idx]) {
         emojiStr = `<:${resolvedEmojis[idx].name}:${resolvedEmojis[idx].id}>`;
@@ -401,21 +401,21 @@ export async function buildEventEmbed(eventId, guild = null) {
         if (!isImageEmoji(role.emoji)) {
           emojiStr = role.emoji;
         } else {
-          emojiStr = '🎭';
+          emojiStr = '';
         }
       }
 
       const roleParticipants = accepted.filter(p => p.role_selected === role.name);
       const slotStr = role.max_slots > 0 ? `${roleParticipants.length}/${role.max_slots}` : `${roleParticipants.length}`;
-      const fieldName = `${emojiStr} ${role.name} (${slotStr})`;
+      const fieldName = `${emojiStr ? emojiStr + ' ' : ''}${role.name} (${slotStr})`;
       const fieldValue = roleParticipants.length > 0
-        ? roleParticipants.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n')
-        : '*No one registered yet*';
+        ? roleParticipants.map(p => `${getParticipantDisplayName(p)}`).join('\n')
+        : 'No one registered yet';
       embed.addFields({ name: fieldName, value: fieldValue.slice(0, 1024), inline: true });
     }
     const unassigned = accepted.filter(p => !p.role_selected || !eventRoles.some(r => r.name === p.role_selected));
     if (unassigned.length > 0) {
-      embed.addFields({ name: `✅ Accepted (${unassigned.length})`, value: unassigned.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n').slice(0, 1024), inline: true });
+      embed.addFields({ name: `Accepted (${unassigned.length})`, value: unassigned.map(p => `${getParticipantDisplayName(p)}`).join('\n').slice(0, 1024), inline: true });
     }
   } else if (event.template_id) {
     const template = getTemplate(event.template_id);
@@ -423,26 +423,26 @@ export async function buildEventEmbed(eventId, guild = null) {
       for (const role of template.roles) {
         const roleParticipants = accepted.filter(p => p.role_selected === role.name);
         const name = role.max > 0 ? `${role.name} (${roleParticipants.length}/${role.max})` : `${role.name} (${roleParticipants.length})`;
-        const value = roleParticipants.length > 0 ? roleParticipants.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n') : '*None*';
+        const value = roleParticipants.length > 0 ? roleParticipants.map(p => `${getParticipantDisplayName(p)}`).join('\n') : 'None';
         embed.addFields({ name, value, inline: true });
       }
     }
   } else {
-    let acceptedStr = accepted.length > 0 ? accepted.map(p => `✅ ${getParticipantDisplayName(p)}`).join('\n') : '*None*';
+    let acceptedStr = accepted.length > 0 ? accepted.map(p => `${getParticipantDisplayName(p)}`).join('\n') : 'None';
     embed.addFields({ name: `Accepted (${accepted.length})`, value: acceptedStr, inline: true });
   }
 
   if (pending.length > 0) {
-    embed.addFields({ name: `Pending Approval (${pending.length})`, value: pending.map(p => `⏳ ${getParticipantDisplayName(p)}`).join('\n').slice(0, 1024), inline: true });
+    embed.addFields({ name: `Pending Approval (${pending.length})`, value: pending.map(p => `${getParticipantDisplayName(p)}`).join('\n').slice(0, 1024), inline: true });
   }
   if (waitlist.length > 0) {
-    embed.addFields({ name: `Waitlist (${waitlist.length})`, value: waitlist.map(p => `⏱️ ${getParticipantDisplayName(p)}`).join('\n').slice(0, 1024), inline: true });
+    embed.addFields({ name: `Waitlist (${waitlist.length})`, value: waitlist.map(p => `${getParticipantDisplayName(p)}`).join('\n').slice(0, 1024), inline: true });
   }
 
   embed.addFields(
-    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `❔ ${getParticipantDisplayName(p)}`).join('\n') : '*None*', inline: false },
-    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `⏰ ${getParticipantDisplayName(p)}`).join('\n') : '*None*', inline: false },
-    { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `❌ ${getParticipantDisplayName(p)}`).join('\n') : '*None*', inline: false }
+    { name: `Tentative (${tentative.length})`, value: tentative.length > 0 ? tentative.map(p => `${getParticipantDisplayName(p)}`).join('\n') : 'None', inline: false },
+    { name: `Late (${late.length})`, value: late.length > 0 ? late.map(p => `${getParticipantDisplayName(p)}`).join('\n') : 'None', inline: false },
+    { name: `Absent (${absent.length})`, value: absent.length > 0 ? absent.map(p => `${getParticipantDisplayName(p)}`).join('\n') : 'None', inline: false }
   );
 
   return embed;
@@ -466,9 +466,9 @@ export async function buildEventComponents(eventId, guild) {
 
   if (event.event_type === 'giveaway') {
     const row1 = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Enter Giveaway').setStyle(ButtonStyle.Success).setEmoji('🎉').setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Giveaway').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_giveaway_draw_${eventId}`).setLabel('Pick Winners').setStyle(ButtonStyle.Primary).setEmoji('🎲')
+      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Enter Giveaway').setStyle(ButtonStyle.Success).setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Giveaway').setStyle(ButtonStyle.Danger).setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_giveaway_draw_${eventId}`).setLabel('Pick Winners').setStyle(ButtonStyle.Primary)
     );
     return [row1];
   }
@@ -478,15 +478,15 @@ export async function buildEventComponents(eventId, guild) {
     const tournamentPageUrl = `${dashboardUrl}/tournament/${eventId}`;
 
     const row1 = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register Tournament').setStyle(ButtonStyle.Success).setEmoji('⚔️').setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Tournament').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed),
-      new ButtonBuilder().setLabel('Match History / Bracket').setStyle(ButtonStyle.Link).setURL(tournamentPageUrl).setEmoji('📋')
+      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register Tournament').setStyle(ButtonStyle.Success).setDisabled(isClosed),
+      new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Tournament').setStyle(ButtonStyle.Danger).setDisabled(isClosed),
+      new ButtonBuilder().setLabel('Match History / Bracket').setStyle(ButtonStyle.Link).setURL(tournamentPageUrl)
     );
     const row2 = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`event_tournament_matchmake_${eventId}`).setLabel('Generate Matches').setStyle(ButtonStyle.Primary).setEmoji('🔀'),
-      new ButtonBuilder().setCustomId(`event_tournament_judge_${eventId}`).setLabel('Assign Judge').setStyle(ButtonStyle.Secondary).setEmoji('⚖️'),
-      new ButtonBuilder().setCustomId(`event_tournament_declare_${eventId}`).setLabel('Declare Match Winner').setStyle(ButtonStyle.Success).setEmoji('🏆'),
-      new ButtonBuilder().setCustomId(`event_tournament_podium_${eventId}`).setLabel('Set Podium (1st/2nd/3rd)').setStyle(ButtonStyle.Secondary).setEmoji('🥇')
+      new ButtonBuilder().setCustomId(`event_tournament_matchmake_${eventId}`).setLabel('Generate Matches').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`event_tournament_judge_${eventId}`).setLabel('Assign Judge').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`event_tournament_declare_${eventId}`).setLabel('Declare Match Winner').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`event_tournament_podium_${eventId}`).setLabel('Set Podium (1st/2nd/3rd)').setStyle(ButtonStyle.Secondary)
     );
     return [row1, row2];
   }
@@ -548,25 +548,25 @@ export async function buildEventComponents(eventId, guild) {
         .setPlaceholder(isClosed ? 'Signups are closed...' : 'Select your role to sign up...')
         .setDisabled(isClosed)
         .addOptions(
-          ...template.roles.map((r) => ({ label: r.name, value: `accepted_${r.name}`, emoji: '✅' })).slice(0, 25)
+          ...template.roles.map((r) => ({ label: r.name, value: `accepted_${r.name}` })).slice(0, 25)
         );
       rows.push(new ActionRowBuilder().addComponents(selectMenu));
     }
   } else {
 
     rows.push(new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register').setStyle(ButtonStyle.Success).setEmoji('✅').setDisabled(isClosed)
+      new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Register').setStyle(ButtonStyle.Success).setDisabled(isClosed)
     ));
   }
 
 
   const row2Components = [
-    new ButtonBuilder().setCustomId(`event_signup_tentative_${eventId}`).setLabel('Tentative').setStyle(ButtonStyle.Secondary).setEmoji('自由').setDisabled(isClosed),
-    new ButtonBuilder().setCustomId(`event_signup_late_${eventId}`).setLabel('Late').setStyle(ButtonStyle.Primary).setEmoji('⏰').setDisabled(isClosed),
-    new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Decline').setStyle(ButtonStyle.Danger).setEmoji('❌').setDisabled(isClosed)
+    new ButtonBuilder().setCustomId(`event_signup_tentative_${eventId}`).setLabel('Tentative').setStyle(ButtonStyle.Secondary).setDisabled(isClosed),
+    new ButtonBuilder().setCustomId(`event_signup_late_${eventId}`).setLabel('Late').setStyle(ButtonStyle.Primary).setDisabled(isClosed),
+    new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Decline').setStyle(ButtonStyle.Danger).setDisabled(isClosed)
   ];
 
-  row2Components[0].setEmoji('❔');
+  row2Components[0];
 
   if (customFields.length > 0) {
     row2Components.push(
@@ -574,7 +574,7 @@ export async function buildEventComponents(eventId, guild) {
         .setCustomId(`event_form_${eventId}`)
         .setLabel('Fill Registration Form')
         .setStyle(ButtonStyle.Primary)
-        .setEmoji('📝')
+        
         .setDisabled(isClosed)
     );
   }
@@ -590,7 +590,7 @@ export async function buildEventComponents(eventId, guild) {
       .setLabel(isClosed ? 'View Roster' : 'Check Roster')
       .setStyle(ButtonStyle.Link)
       .setURL(rosterUrl)
-      .setEmoji('📋')
+      
   );
 
   if (row2Components.length > 0) {
@@ -765,7 +765,7 @@ export async function handleAutoChannelCreation(client, event) {
       const message = await channel.messages.fetch(event.message_id).catch(() => null);
       if (message && typeof message.startThread === 'function') {
         await message.startThread({
-          name: `💬 ${event.title} - Discussion`,
+          name: `${event.title} - Discussion`,
           autoArchiveDuration: 1440
         }).catch(e => console.warn('[EventSync] Could not create thread:', e.message));
       }
@@ -830,7 +830,7 @@ export async function sendRecurringEventNotifications(client, event) {
 
         const embed = await buildEventEmbed(event.id, guild);
         const components = await buildEventComponents(event.id, guild);
-        const content = `${event.ping_everyone ? '@everyone ' : ''}📢 **New Event Session Scheduled!**\n**${event.title}** is active again! Check roster & sign up below or online at: ${rosterUrl}`;
+        const content = `${event.ping_everyone ? '@everyone ' : ''}**New session scheduled: ${event.title}**\nThis session is active again. Sign up below or at: ${rosterUrl}`;
 
         if (existingMessageId && channel.messages?.fetch) {
           const existing = await channel.messages.fetch(existingMessageId).catch(() => null);
@@ -870,15 +870,15 @@ export async function sendRecurringEventNotifications(client, event) {
         if (discordUser) {
           const actionRow = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
-              .setLabel('📋 View Roster & Register')
+              .setLabel('View Roster & Register')
               .setStyle(ButtonStyle.Link)
               .setURL(rosterUrl)
           );
 
           await discordUser.send({
             embeds: [new EmbedBuilder()
-              .setTitle(`📢 New Session Scheduled: ${event.title}`)
-              .setDescription(`Hello **${u.username}**!\n\nA new session for **${event.title}** has been scheduled!\n\nWould you like to sign up for this new session?\nClick below to view the roster and register your role!`)
+              .setTitle(`New session scheduled: ${event.title}`)
+              .setDescription(`A new session of **${event.title}** is scheduled.\n\nSign up on the roster:`)
               .setColor(event.embed_color || '#5865F2')
               .setFooter({ text: `Event ID: ${event.id}` })
             ],
@@ -1267,8 +1267,8 @@ async function sendPreEventDMs(client) {
             if (discordUser) {
               await discordUser.send({
                 embeds: [new EmbedBuilder()
-                  .setTitle(`⏰ Event Starting Soon!`)
-                  .setDescription(`**${ev.title}** is starting soon!\n\n📅 **Starts:** <t:${startSec}:F> (<t:${startSec}:R>)\n\n👉 [View Roster & Event Details](${rosterUrl})`)
+                  .setTitle(`Event starting soon`)
+                  .setDescription(`**${ev.title}**\n\n**Starts:** <t:${startSec}:F> (<t:${startSec}:R>)\n\n[View Roster & Event Details](${rosterUrl})`)
                   .setColor('#F39C12')
                   .setFooter({ text: `Event ID: ${ev.id}` })
                 ]
@@ -1399,7 +1399,7 @@ async function sendEventStartAnnouncements(client) {
             const pingMention = ev.ping_everyone ? '@everyone ' : '';
 
             const sentMsg = await channel.send({
-              content: `${pingMention}🚀 **${ev.title}** has started!`,
+              content: `${pingMention}**${ev.title}** has started.`,
               embeds: [embed],
               components
             }).catch(err => {
@@ -1456,7 +1456,7 @@ async function createEventChannels(client) {
       if (cfg.text && cfg.text.mode === 'temp' && !ev.temp_text_channel_id) {
         try {
           const textCh = await guild.channels.create({
-            name: `📝-${safeName}`,
+            name: `-${safeName}`,
             type: ChannelType.GuildText,
             topic: `Temporary text channel for event: ${ev.title}`,
             reason: `Auto-created for event: ${ev.title}`
@@ -1470,7 +1470,7 @@ async function createEventChannels(client) {
       if (cfg.voice && cfg.voice.mode === 'temp' && !ev.temp_voice_channel_id) {
         try {
           const voiceCh = await guild.channels.create({
-            name: `🔊 ${ev.title}`.slice(0, 50),
+            name: `${ev.title}`.slice(0, 50),
             type: ChannelType.GuildVoice,
             reason: `Auto-created for event: ${ev.title}`
           });
@@ -2571,13 +2571,13 @@ export function generateBalanced3v3Teams(participants = []) {
   let imbalanceMessage = null;
   if (healerCount < idealHealersRequired) {
     const missingHealers = idealHealersRequired - healerCount;
-    imbalanceMessage = `⚠️ HEALER IMBALANCE: ${totalPlayers} participants create ${numTeams} teams.\n` +
+    imbalanceMessage = `Healer imbalance: ${totalPlayers} participants create ${numTeams} teams.\n` +
       `Available healers: ${healerCount}. Ideal required: ${idealHealersRequired}.\n` +
       `${missingHealers} team(s) must play without a healer (NNN).\n` +
       `Matchmaking will prioritize HNN vs HNN and NNN vs NNN. Cross-composition matches occur only when unavoidable.`;
   } else if (healerCount > idealHealersRequired) {
     const excessHealers = healerCount - idealHealersRequired;
-    imbalanceMessage = `⚠️ MULTI-HEALER NOTICE: ${totalPlayers} participants create ${numTeams} teams.\n` +
+    imbalanceMessage = `Extra healers: ${totalPlayers} participants create ${numTeams} teams.\n` +
       `Available healers: ${healerCount}. Ideal required: ${idealHealersRequired}.\n` +
       `${excessHealers} team(s) will contain multiple healers (HHN).\n` +
       `Matchmaking will prioritize like-vs-like composition matching.`;

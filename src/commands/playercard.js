@@ -6,7 +6,7 @@ import { dashboardUrl } from '../utils/dashboardLinks.js';
 
 export const data = new SlashCommandBuilder()
   .setName('playercard')
-  .setDescription('🎮 View a Wanderer\'s player card by their In-Game Name (IGN)')
+  .setDescription('Find a profile by in-game name')
   .addStringOption(opt =>
     opt.setName('ign')
       .setDescription('Type part of a player\'s IGN to search — case-insensitive, spaces ignored')
@@ -110,7 +110,7 @@ export async function execute(interaction) {
 
   if (!targetUser) {
     return interaction.editReply({
-      content: '❌ **Player Not Found** — No registered Wanderer matches that IGN. Make sure you select a name from the dropdown suggestions!'
+      content: '**No match found.** No profile uses that in-game name. Pick a name from the suggestions.'
     });
   }
 
@@ -121,12 +121,12 @@ export async function execute(interaction) {
 
 
   embed.footer = {
-    text: `👁️ View-only • MoonStomper Wanderer Register`
+    text: `👁️ View-only • MoonStomper Profile`
   };
 
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setLabel('👤 Open My Profile')
+      .setLabel('Open my profile')
       .setStyle(ButtonStyle.Link)
       .setURL(dashboardUrl('user-profile'))
   );

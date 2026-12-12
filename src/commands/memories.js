@@ -3,7 +3,7 @@ const { SlashCommandBuilder, EmbedBuilder , MessageFlags } = _discordPkg;
 
 export const data = new SlashCommandBuilder()
   .setName('memories')
-  .setDescription('View what the AI has learned about you')
+  .setDescription('View what the AI has saved about you')
   .addSubcommand(sub => sub
     .setName('view')
     .setDescription('View your AI memories')
@@ -20,7 +20,7 @@ export async function execute(interaction) {
 
     if (memories.length === 0) {
       return interaction.editReply({
-        content: '🧠 I don\'t have any memories about you yet. Chat with me and I\'ll learn your preferences!'
+        content: 'No memories saved yet. Memories are saved from your chats with the bot.'
       });
     }
 
@@ -29,7 +29,7 @@ export async function execute(interaction) {
 
     const embed = new EmbedBuilder()
       .setColor(0x9b59b6)
-      .setTitle('🧠 My Memories About You')
+      .setTitle('Your saved memories')
       .setDescription(`I have **${memories.length}** facts stored about you.\nFacts with higher importance are prioritized in conversations.`);
 
     for (const mem of memories) {
@@ -50,6 +50,6 @@ export async function execute(interaction) {
     return interaction.editReply({ embeds: [embed] });
   } catch (err) {
     console.error('Memories command error:', err);
-    return interaction.editReply({ content: '❌ Failed to load memories.' });
+    return interaction.editReply({ content: 'Could not load your memories. Try again.' });
   }
 }

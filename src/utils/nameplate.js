@@ -48,14 +48,14 @@ export function createNameplateText(profile, username, isRegistered = true, isSe
   if (!isRegistered) {
     const lines = [];
     lines.push(`🏯 **WANDERER REGISTER** | \`Unregistered\``);
-    lines.push(`👤 **Player**: @${displayUsername}`);
+    lines.push(`**Player:** @${displayUsername}`);
     lines.push('');
-    lines.push(`⚠️ **This Wanderer has not registered their nameplate yet.**`);
+    lines.push(`⚠️ **This Member has not registered their nameplate yet.**`);
     lines.push('');
     if (isSelf) {
-      lines.push(`*Click any button below to customize your loadout and register your nameplate!*`);
+      lines.push(`*Use the buttons below to set up your profile.*`);
     } else {
-      lines.push(`*(They need to run \`/profile\` to register and customize their nameplate)*`);
+      lines.push(`*(No profile yet. Run \`/profile\` to create yours.)*`);
     }
     return lines.join('\n');
   }
@@ -68,14 +68,14 @@ export function createNameplateText(profile, username, isRegistered = true, isSe
     ? `ON LEAVE (Return: ${profile.leave_status.return_date || 'N/A'})`
     : smartTruncate(rawSect, 30);
 
-  lines.push(`🏯 **WANDERER REGISTER** | \`${displaySect}\``);
-  lines.push(`👤 **Player**: @${displayUsername}`);
+  lines.push(`**${displaySect}**`);
+  lines.push(`**Player:** @${displayUsername}`);
   if (profile.game_username && profile.game_username.trim()) {
     const displayGameUsername = smartTruncate(profile.game_username, 20);
-    lines.push(`🎮 **In-Game Name**: \`${displayGameUsername}\``);
+    lines.push(`**In-game name:** \`${displayGameUsername}\``);
   }
   if (profile.game_uid && /^\d{10}$/.test(profile.game_uid)) {
-    lines.push(`🪪 **In-Game UID**: \`${profile.game_uid}\``);
+    lines.push(`**In-game ID:** \`${profile.game_uid}\``);
   }
 
 
@@ -85,13 +85,13 @@ export function createNameplateText(profile, username, isRegistered = true, isSe
   }
 
 
-  lines.push(`🔹 **EQUIPPED LOADOUT**`);
-  lines.push(`├─ **Primary**: \`${profile.loadout.primary}\``);
-  lines.push(`└─ **Secondary**: \`${profile.loadout.secondary}\``);
+  lines.push(`**Loadout**`);
+  lines.push(`├─ **Primary:** \`${profile.loadout.primary}\``);
+  lines.push(`└─ **Secondary:** \`${profile.loadout.secondary}\``);
   lines.push('');
 
 
-  lines.push(`☯️ **SLOTTED INNER WAYS (Internal Arts)**`);
+  lines.push(`**Inner ways**`);
 
   const slots = ['slot_1', 'slot_2', 'slot_3', 'slot_4'];
   const slotSymbols = ['①', '②', '③', '④'];
@@ -105,13 +105,13 @@ export function createNameplateText(profile, username, isRegistered = true, isSe
       const typeStr = dbItem ? dbItem.type : 'Universal';
       lines.push(`${symbol} \`[${typeStr}]\` **${item.name}** \`(${item.tier || 'T0'})\``);
     } else {
-      lines.push(`${symbol} \`[Empty Slot]\` *(Empty)*`);
+      lines.push(`${symbol} *(Empty)*`);
     }
   });
 
 
   lines.push('');
-  lines.push(`👥 **RELATIONSHIPS**`);
+  lines.push(`**Relationships**`);
 
   const partners = profile.partners || [];
   const disciples = profile.disciples || [];
@@ -134,7 +134,7 @@ export function createNameplateText(profile, username, isRegistered = true, isSe
   const warnings = validateLoadout(profile.loadout.primary, profile.loadout.secondary, profile.inner_ways);
   if (warnings.length > 0) {
     lines.push('');
-    lines.push(`⚠️ **LOADOUT WARNINGS**`);
+    lines.push(`**Loadout warnings**`);
     warnings.forEach(warning => {
       lines.push(`- ${warning}`);
     });
@@ -159,7 +159,7 @@ export function createNameplateEmbed(
 
   const embed = {
     color: tierColor,
-    title: `🏯 Wanderer Register — ${user.displayName || user.username}`,
+    title: `Profile — ${user.displayName || user.username}`,
     description: nameplateText,
     thumbnail: {
       url: user.displayAvatarURL({ dynamic: true, size: 256 })
@@ -172,7 +172,7 @@ export function createNameplateEmbed(
 
   embed.fields = [
     {
-      name: '👤 Wanderer',
+      name: 'Member',
       value: `<@${user.id}>`,
       inline: true
     }
@@ -181,7 +181,7 @@ export function createNameplateEmbed(
 
   if (sameSectCount > 0 && profile.sect && profile.sect !== 'None') {
     embed.fields.push({
-      name: '🏰 Sect Members',
+      name: 'Sect Members',
       value: `${sameSectCount} active`,
       inline: true
     });
@@ -189,15 +189,15 @@ export function createNameplateEmbed(
 
   if (isVacationChannel && profile.vacation) {
     const isPrivate = profile.vacation.is_private;
-    const publicReason = isPrivate ? '🔒 Private Reason (Sent to Leader)' : (profile.vacation.reason || 'None');
+    const publicReason = isPrivate ? 'Private reason (leaders only)' : (profile.vacation.reason || 'None');
     embed.fields.push(
       {
-        name: '📅 Expected Return',
+        name: 'Expected return',
         value: profile.vacation.duration_raw || profile.leave_status?.return_date || 'Unknown',
         inline: true
       },
       {
-        name: '📝 Reason for Leave',
+        name: 'Reason',
         value: publicReason,
         inline: true
       }

@@ -33,7 +33,7 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used in a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
   const subcommand = interaction.options.getSubcommand();
@@ -41,7 +41,7 @@ export async function execute(interaction) {
   if (subcommand === 'manage') {
     const url = dashboardUrl('guild-events', { guild: interaction.guild.id });
     return interaction.reply({
-      content: `🌐 Manage this server's events, custom registration fields, and templates here:\n**${url}**`,
+      content: `Manage this server's events, registration fields, and templates:\n**${url}**`,
       flags: MessageFlags.Ephemeral
     });
   }
@@ -50,7 +50,7 @@ export async function execute(interaction) {
     const isLeaderOrAdmin = interaction.member.permissions.has('ManageGuild') || interaction.member.roles.cache.some(r => r.name.toLowerCase() === 'leader');
     if (!isLeaderOrAdmin) {
       return interaction.reply({
-        content: '❌ Standard event creation is restricted to Server Leaders and Admins. Server members can use `/giveaway create` or `/tournament create` to host community events!',
+        content: 'Only server leaders and administrators can create events. You can create a giveaway or a tournament instead.',
         flags: MessageFlags.Ephemeral
       });
     }
@@ -72,7 +72,7 @@ export async function execute(interaction) {
 
     const embed = new EmbedBuilder()
       .setTitle('Event Creation Wizard')
-      .setDescription('Select an option from the menu below to configure your event. Click **Publish** when ready.')
+      .setDescription('Choose a field to edit. Select **Publish** when the event is ready.')
       .addFields(
         { name: 'Title', value: 'New Event', inline: true },
         { name: 'Date & Time', value: `<t:${Math.floor(startTime / 1000)}:F> (\`${formatUtcTime(startTime)}\`)`, inline: true },
@@ -84,28 +84,28 @@ export async function execute(interaction) {
       .setCustomId(`event_wizard_${eventId}`)
       .setPlaceholder('Select a field to edit...')
       .addOptions([
-        { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
-        { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
-        { label: 'Start Time', description: 'Set start date and time UTC', value: 'time', emoji: '⏰' },
-        { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration', emoji: '⏱️' },
-        { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence', emoji: '🔄' },
-        { label: 'Mention @everyone', description: 'Toggle @everyone ping on embed posting', value: 'ping', emoji: '📢' },
-        { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
-        { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
-        { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
+        { label: 'Title', description: 'Set the event title', value: 'title' },
+        { label: 'Description', description: 'Set the event description', value: 'description' },
+        { label: 'Start Time', description: 'Set start date and time UTC', value: 'time' },
+        { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration' },
+        { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence' },
+        { label: 'Mention @everyone', description: 'Toggle @everyone ping on embed posting', value: 'ping' },
+        { label: 'Banner Image', description: 'Set image URL banner', value: 'banner' },
+        { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity' },
+        { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles' }
       ]);
 
     const publishBtn = new ButtonBuilder()
       .setCustomId(`event_publish_${eventId}`)
       .setLabel('Publish Event')
       .setStyle(ButtonStyle.Success)
-      .setEmoji('✅');
+      ;
 
     const cancelBtn = new ButtonBuilder()
       .setCustomId(`event_cancel_${eventId}`)
       .setLabel('Cancel')
       .setStyle(ButtonStyle.Danger)
-      .setEmoji('✖️');
+      ;
 
     const row1 = new ActionRowBuilder().addComponents(selectMenu);
     const row2 = new ActionRowBuilder().addComponents(publishBtn, cancelBtn);

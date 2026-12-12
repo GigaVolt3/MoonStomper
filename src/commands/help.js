@@ -5,14 +5,7 @@ import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('help')
-  .setDescription('View all MoonStomper bot commands you have access to');
-
-function isLeaderOrAdmin(member, memberPermissions) {
-  if (!member) return false;
-  const hasAdminPerm = memberPermissions?.has(PermissionFlagsBits.Administrator);
-  const hasLeaderRole = member.roles?.cache?.some(r => r.name.toLowerCase() === 'leader');
-  return hasAdminPerm || hasLeaderRole;
-}
+  .setDescription('Show the commands you can use');
 
 export function getHelpEmbed(client, user = null, guild = null, member = null, memberPermissions = null) {
 
@@ -26,43 +19,43 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
 
   if (approval.modules?.nameplate) {
     fields.push({
-      name: '🪪 Wanderer Profile & Lookup',
+      name: 'Profile',
       value: [
-        '`/profile` — View and manage your own Wanderer Nameplate card.',
-        '`/lookup <member>` — Search for and view any member\'s Wanderer Nameplate.',
-        '`/playercard <ign>` — View a Wanderer\'s player card by their In-Game Name (IGN).',
-        '`/stats` — View guild-wide weapon, sect, and martial art build statistics.',
-        '`/invite vc` — Send a VC invite to members currently playing Where Winds Meet.',
-        '`/giveaway create` — Create a random winner giveaway event (Open to all members).',
-        '`/tournament create` — Create a 1v1, 1v1v1, or 3v3 tournament event (Open to all members).',
-        '`/tournament judge` — Assign or remove a judge for a tournament.',
+        '`/profile` — View and manage your profile.',
+        '`/lookup` — Find a member\'s profile.',
+        '`/playercard <ign>` — Find a profile by in-game name.',
+        '`/stats` — Server totals: sects, weapons, and martial art paths.',
+        '`/invite vc` — Invite members playing Where Winds Meet to your voice channel.',
+        '`/giveaway create` — Create a giveaway.',
+        '`/tournament create` — Create a 1v1, 1v1v1, or 3v3 tournament.',
+        '`/tournament judge` — Add or remove a tournament judge.',
       ].join('\n'),
       inline: false
     });
 
     fields.push({
-      name: '🏝️ Leave of Absence (LOA)',
+      name: 'Leave',
       value: [
-        '`/vacation` — File a Leave of Absence for yourself to hide nameplate warnings.',
+        '`/vacation` — Record your leave.',
       ].join('\n'),
       inline: false
     });
   }
 
 
-  const isLeader = guild && isLeaderOrAdmin(member, memberPermissions);
-  if (isLeader) {
+  const isServerAdmin = guild && member && memberPermissions?.has(PermissionFlagsBits.Administrator);
+  if (isServerAdmin) {
     const adminCommands = [
-      '`/admin set-leave-channel <channel>` — Set Leave of Absence announcement channel.',
-      '`/admin vacationers` or `/admin leaves` — View all server vacationers with real private reasons visible.',
-      '`/admin clear-vacation <member>` — Force-clear a stuck vacation status.',
-      '`/admin file-leave <member> <duration>` — File leave on behalf of a member.',
-      '`/admin addprofile` — Checklist to send welcome nameplate DM to unregistered members.',
-      '`/admin addprofilemanual <members>` — Manually invite target member(s) to register nameplates.',
-      '`/admin sync` — Re-synchronize registry (#active-member and #vacation) channels.',
+      '`/admin set-leave-channel <channel>` — Set the channel for leave announcements.',
+      '`/admin vacationers` or `/admin leaves` — List members on leave, including private reasons.',
+      '`/admin clear-vacation <member>` — Clear a member\'s leave.',
+      '`/admin file-leave <member> <duration>` — Record leave for a member.',
+      '`/admin addprofile` — Send registration DMs to members without a profile.',
+      '`/admin addprofilemanual <members>` — Send a registration DM to selected members.',
+      '`/admin sync` — Resync the member and leave channels.',
     ];
     fields.push({
-      name: '⚙️ Admin Panel (Leaders & Admins only)',
+      name: 'Server admin',
       value: adminCommands.join('\n'),
       inline: false
     });
@@ -72,8 +65,8 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
   const isGuildOwnerOrAdmin = guild && user && (user.id === guild.ownerId || memberPermissions?.has(PermissionFlagsBits.Administrator));
   if (guild && approval.status !== 'approved' && isGuildOwnerOrAdmin) {
     fields.push({
-      name: '🔑 Server Registration',
-      value: '`/register` — Request access for this server to use MoonStomper bot.',
+      name: 'Server registration',
+      value: '`/register` — Request approval to use MoonStomper on this server.',
       inline: false
     });
   }
@@ -81,43 +74,30 @@ export function getHelpEmbed(client, user = null, guild = null, member = null, m
 
   if (user && user.id === getBotOwnerId()) {
     fields.push({
-      name: '👑 Bot Owner Panel (You only)',
-      value: '`/server` — Manage server approvals, whitelist, and modules.',
+      name: 'Bot owner',
+      value: '`/server` — Manage server approvals and modules.',
       inline: false
     });
   }
 
 
   fields.push({
-    name: '❓ General Info',
+    name: 'General',
     value: [
       '`/help` — Show this guide.',
-      '`/key` — View/contribute API keys to speed up the bot.',
-      '`/status` — View community AI capacity, health, and top supporters.',
-      '`/wiki` — Open the game wiki in your browser for guides and tips.',
-      '`/mystats` — View your personal command usage and activity stats.',
-      '`/memories` — View what the AI has learned about you.',
+      '`/key` — Add or manage your API key.',
+      '`/status` — AI network capacity and status.',
+      '`/wiki` — Open the game wiki.',
+      '`/mystats` — Your command usage.',
+      '`/memories` — What the AI has saved about you.',
     ].join('\n'),
     inline: false
   });
 
-
-  const tips = [];
-  if (approval.modules?.nameplate) {
-    tips.push('> 💡 **Tip:** New members automatically receive a nameplate DM when joining.');
-  }
-  if (tips.length > 0) {
-    fields.push({
-      name: '\u200b',
-      value: tips.join('\n'),
-      inline: false
-    });
-  }
-
   return new EmbedBuilder()
     .setColor(0x5865F2)
-    .setTitle('📖 MoonStomper — Command Guide')
-    .setDescription('Here are the commands you have access to in this context:\n\u200b')
+    .setTitle('MoonStomper commands')
+    .setDescription('Commands you can use:')
     .addFields(fields)
     .setThumbnail(client.user.displayAvatarURL())
     .setTimestamp()

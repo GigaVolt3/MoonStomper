@@ -23,18 +23,18 @@ async function handleDMVerification(interaction) {
 
 
   if (interaction.user.id !== inviteeId) {
-    return interaction.reply({ content: '❌ You are not authorized to respond to this invitation.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot respond to this invitation.', flags: MessageFlags.Ephemeral });
   }
 
   if (type === 'decline') {
     await interaction.update({
-      content: `❌ You declined the request to be <@${inviterId}>'s ${roleType}.`,
+      content: `You declined the request to be <@${inviterId}>'s ${roleType}.`,
       components: []
     });
 
     const inviter = await interaction.client.users.fetch(inviterId).catch(() => null);
     if (inviter) {
-      await inviter.send(`😢 **Request Declined:** <@${inviteeId}> has declined your request to be their ${roleType}.`).catch(() => null);
+      await inviter.send(`**Request declined:** <@${inviteeId}> declined your request to be their ${roleType}.`).catch(() => null);
     }
     return;
   }
@@ -57,7 +57,7 @@ async function handleDMVerification(interaction) {
 
       if (currentInviterPartners.includes(inviteeId)) {
         await interaction.update({
-          content: `✅ You are already <@${inviterId}>'s partner!`,
+          content: `You are already <@${inviterId}>'s partner.`,
           components: []
         });
         return;
@@ -76,7 +76,7 @@ async function handleDMVerification(interaction) {
 
       if (currentInviterPartners.length >= inviterMax) {
         await interaction.update({
-          content: `❌ **Acceptance Failed:** <@${inviterId}> has already reached their maximum partner limit of ${inviterMax} (Sect: \`${inviterProfile.sect || 'Wanderer'}\`).`,
+          content: `<@${inviterId}> already has the maximum number of partners (${inviterMax}).`,
           components: []
         });
         return;
@@ -101,7 +101,7 @@ async function handleDMVerification(interaction) {
       if (currentInviteePartners.includes(inviterId)) {
 
         await interaction.update({
-          content: `✅ You are already <@${inviterId}>'s partner!`,
+          content: `You are already <@${inviterId}>'s partner.`,
           components: []
         });
         return;
@@ -109,7 +109,7 @@ async function handleDMVerification(interaction) {
 
       if (currentInviteePartners.length >= inviteeMax) {
         await interaction.update({
-          content: `❌ **Acceptance Failed:** You have already reached your maximum partner limit of ${inviteeMax}. You must remove an existing partner first.`,
+          content: `You have reached your maximum number of partners (${inviteeMax}). Remove a partner first.`,
           components: []
         });
         return;
@@ -126,7 +126,7 @@ async function handleDMVerification(interaction) {
       if (currentDisciples.includes(inviteeId)) {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.update({
-            content: `✅ You are already <@${inviterId}>'s disciple!`,
+            content: `You are already <@${inviterId}>'s disciple.`,
             components: []
           });
         }
@@ -136,7 +136,7 @@ async function handleDMVerification(interaction) {
       if (currentDisciples.length >= 5) {
         if (!interaction.deferred && !interaction.replied) {
           await interaction.update({
-            content: `❌ **Acceptance Failed:** <@${inviterId}> has already reached their maximum disciple limit of 5.`,
+            content: `<@${inviterId}> already has the maximum number of disciples (5).`,
             components: []
           });
         }
@@ -149,13 +149,13 @@ async function handleDMVerification(interaction) {
 
     if (!interaction.deferred && !interaction.replied) {
       await interaction.update({
-        content: `✅ **Accepted!** You are now <@${inviterId}>'s ${roleType}. Their nameplate has been updated.`,
+        content: `You are now <@${inviterId}>'s ${roleType}. Their profiles have been updated.`,
         components: []
       });
     }
 
     if (inviter) {
-      await inviter.send(`💖 **Relationship Established!** <@${inviteeId}> has accepted your request to be their ${roleType}!`).catch(() => null);
+      await inviter.send(`**Request accepted:** <@${inviteeId}> accepted your request to be their ${roleType}.`).catch(() => null);
     }
 
     await updateOriginalProfileMessage(interaction.client, inviterId, null);
@@ -172,7 +172,7 @@ async function handleVacationButtons(interaction) {
 
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not authorized to respond to this prompt.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
 
@@ -180,7 +180,7 @@ async function handleVacationButtons(interaction) {
     clearVacationStatus(targetUserId, interaction.user.username);
 
     await interaction.update({
-      content: `☀️ **Welcome Back!** You have been checked back in. Your nameplate has been removed from the vacation list and restored to active status.`,
+      content: `Welcome back. Your leave has ended and your profile is active again.`,
       components: []
     });
 
@@ -194,16 +194,16 @@ async function handleVacationButtons(interaction) {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_vacation_extend_public_${targetUserId}`)
-        .setLabel('🔓 Extend (Public Reason)')
+        .setLabel('Extend with public reason')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId(`btn_vacation_extend_private_${targetUserId}`)
-        .setLabel('🔒 Extend (Private Reason)')
+        .setLabel('Extend with private reason')
         .setStyle(ButtonStyle.Secondary)
     );
 
     await interaction.update({
-      content: `⏳ **Extend Leave:** Please select whether your extension reason should be public (visible in the vacation channel) or private (visible only to the Discord Leader):`,
+      content: `**Extend leave:** Choose whether the reason is public (shown in the leave channel) or private (leaders only):`,
       components: [row]
     });
     return;
@@ -214,19 +214,19 @@ async function handleVacationButtons(interaction) {
     const isPublic = customId.startsWith('btn_vacation_extend_public_');
     const modal = new ModalBuilder()
       .setCustomId(`modal_vacation_extend_${isPublic ? 'public' : 'private'}_${targetUserId}`)
-      .setTitle('Extend Leave of Absence');
+      .setTitle('Extend Leave');
 
     const durationInput = new TextInputBuilder()
       .setCustomId('extend_duration')
-      .setLabel('New Duration / Return Date')
+      .setLabel('New duration or return date')
       .setPlaceholder('e.g. June 20th, or 3 days')
       .setStyle(TextInputStyle.Short)
       .setRequired(true);
 
     const reasonInput = new TextInputBuilder()
       .setCustomId('extend_reason')
-      .setLabel('Reason for Extension (Optional)')
-      .setPlaceholder('Enter reason here (optional)')
+      .setLabel('Reason for extension (optional)')
+      .setPlaceholder('Optional')
       .setStyle(TextInputStyle.Paragraph)
       .setRequired(false);
 
@@ -247,12 +247,12 @@ async function handleVacationButtons(interaction) {
 
     const modal = new ModalBuilder()
       .setCustomId(`modal_vacation_submit_${privacy}_${encodedDuration}_${targetUserId}`)
-      .setTitle('Reason for Vacation');
+      .setTitle('Leave reason');
 
     const reasonInput = new TextInputBuilder()
       .setCustomId('vacation_reason')
-      .setLabel('Reason for Leave (Optional)')
-      .setPlaceholder('Enter reason here (optional)')
+      .setLabel('Reason for leave (optional)')
+      .setPlaceholder('Optional')
       .setStyle(TextInputStyle.Paragraph)
       .setRequired(false);
 
@@ -278,7 +278,7 @@ async function handleConfirmRemoveButtons(interaction) {
 
   if (customId.startsWith('btn_cancel_remove_')) {
     return interaction.update({
-      content: '✅ Removal cancelled. No changes were made.',
+      content: 'Removal cancelled. No changes were made.',
       components: []
     });
   }
@@ -289,7 +289,7 @@ async function handleConfirmRemoveButtons(interaction) {
     const partnerId = parts[parts.length - 2];
 
     if (interaction.user.id !== userId) {
-      return interaction.reply({ content: '❌ Not authorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     const profile = getProfile(userId);
@@ -302,14 +302,14 @@ async function handleConfirmRemoveButtons(interaction) {
     saveProfile(partnerId, { partners: partnerUpdatedPartners }, partnerProfile.username || '');
 
     await interaction.update({
-      content: `✅ **Partner removed.** <@${partnerId}> has been removed from your nameplate (and you from theirs).`,
+      content: `Partner removed. <@${partnerId}> was removed from your profile, and you were removed from theirs.`,
       components: []
     });
 
 
     const partnerUser = await interaction.client.users.fetch(partnerId).catch(() => null);
     if (partnerUser) {
-      await partnerUser.send(`ℹ️ **MoonStomper Update**: **${interaction.user.username}** has removed you as their partner on their profile nameplate.`).catch(() => null);
+      await partnerUser.send(`**MoonStomper update:** **${interaction.user.username}** has removed you as their partner on their profile.`).catch(() => null);
     }
 
     await updateOriginalProfileMessage(interaction.client, userId, interaction.guild);
@@ -322,7 +322,7 @@ async function handleConfirmRemoveButtons(interaction) {
     const discipleId = parts[parts.length - 2];
 
     if (interaction.user.id !== userId) {
-      return interaction.reply({ content: '❌ Not authorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     const profile = getProfile(userId);
@@ -330,14 +330,14 @@ async function handleConfirmRemoveButtons(interaction) {
     saveProfile(userId, { disciples: updatedDisciples }, interaction.user.username);
 
     await interaction.update({
-      content: `✅ **Disciple removed.** <@${discipleId}> has been removed from your nameplate.`,
+      content: `Disciple removed. <@${discipleId}> was removed from your profile.`,
       components: []
     });
 
 
     const discipleUser = await interaction.client.users.fetch(discipleId).catch(() => null);
     if (discipleUser) {
-      await discipleUser.send(`ℹ️ **MoonStomper Update**: **${interaction.user.username}** has ended your master-disciple relationship on their profile nameplate.`).catch(() => null);
+      await discipleUser.send(`**MoonStomper update:** **${interaction.user.username}** has ended your master-disciple relationship on their profile.`).catch(() => null);
     }
 
     await updateOriginalProfileMessage(interaction.client, userId, interaction.guild);
@@ -349,7 +349,7 @@ async function handleSendAddProfile(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
   if (interaction.user.id !== adminId) {
-    return interaction.reply({ content: '❌ You are not authorized to trigger this action.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -358,7 +358,7 @@ async function handleSendAddProfile(interaction) {
   const selectedIds = adminProfile.temp_addprofile_selections || [];
 
   if (selectedIds.length === 0) {
-    return interaction.editReply({ content: '❌ No members selected to send requests to.' });
+    return interaction.editReply({ content: 'No members selected to send requests to.' });
   }
 
   let successCount = 0;
@@ -390,7 +390,7 @@ async function handleSendAddProfile(interaction) {
       const channelMention = setLoadoutChannel ? `<#${setLoadoutChannel.id}>` : 'the `#set-profile` channel in the server';
 
       const dmMsg = await user.send({
-        content: `👋 **Hello Wanderer!**\n\nYour guild leader has requested you to register and fill out your Wanderer Nameplate for **${interaction.guild.name}**.\n\nTo register:\n1. Click the **🎮 Set IGN** button below to register your In-Game Name (IGN) first.\n2. Click the **🔄 Update Loadout** button to set your Primary and Secondary weapons.\n3. Click the **📑 Modify Inner Ways** button to slot your Internal Arts.\n4. Click the **👥 Manage Profile** button to select your Sect and add a bio.\n\nYour nameplate card below will update in **real-time** as you make selections!\n\n*Alternatively, you can manage your profile by running the \`/profile\` command in ${channelMention}.*`,
+        content: `**Set up your profile for ${interaction.guild.name}**\n\n1. Select **Set in-game name** to enter your in-game name.\n2. Select **Update Loadout** to choose your primary and secondary weapons.\n3. Select **Modify Inner Ways** to slot your inner ways.\n4. Select **Manage profile** to choose your sect and add a bio.\n\nYour profile updates as you make changes.\n\nYou can also run \`/profile\` in ${channelMention}.`,
         embeds: [embed],
         components: components
       }).catch(() => null);
@@ -419,7 +419,7 @@ async function handleSendAddProfile(interaction) {
   await interaction.message.edit(messageData).catch(() => null);
 
   return interaction.editReply({
-    content: `✅ **Requests Sent!** Sent successfully to **${successCount}** member(s) on this page. Failed for **${failCount}** member(s).`
+    content: `Registration DMs sent to ${successCount} member(s) on this page. ${failCount} failed.`
   });
 }
 
@@ -431,7 +431,7 @@ async function handleSendAddProfileManual(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
   if (interaction.user.id !== adminId) {
-    return interaction.reply({ content: '❌ You are not authorized to trigger this action.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -440,7 +440,7 @@ async function handleSendAddProfileManual(interaction) {
   const selectedIds = adminProfile.temp_addprofilemanual_selections || [];
 
   if (selectedIds.length === 0) {
-    return interaction.editReply({ content: '❌ No members selected. Please pick members from the search menu first.' });
+    return interaction.editReply({ content: 'No members selected. Please pick members from the search menu first.' });
   }
 
   let successCount = 0;
@@ -475,7 +475,7 @@ async function handleSendAddProfileManual(interaction) {
       const components = getProfileComponents(userId, false, !checkHasProfile(userId), checkHasProfile(userId));
 
       const dmMsg = await user.send({
-        content: `👋 **Hello Wanderer!**\n\nYour guild leader has requested you to register and fill out your Wanderer Nameplate for **${interaction.guild?.name ?? 'the server'}**.\n\nTo register:\n1. Click the **🎮 Set IGN** button below to register your In-Game Name (IGN) first.\n2. Click the **🔄 Update Loadout** button to set your Primary and Secondary weapons.\n3. Click the **📑 Modify Inner Ways** button to slot your Internal Arts.\n4. Click the **👥 Manage Profile** button to select your Sect and add a bio.\n\nYour nameplate card below will update in **real-time** as you make selections!\n\n*Alternatively, you can manage your profile by running the \`/profile\` command in ${channelMention}.*`,
+        content: `**Set up your profile for ${interaction.guild?.name ?? 'the server'}**\n\n1. Select **Set in-game name** to enter your in-game name.\n2. Select **Update Loadout** to choose your primary and secondary weapons.\n3. Select **Modify Inner Ways** to slot your inner ways.\n4. Select **Manage profile** to choose your sect and add a bio.\n\nYour profile updates as you make changes.\n\nYou can also run \`/profile\` in ${channelMention}.`,
         embeds: [embed],
         components: components
       }).catch(() => null);
@@ -501,10 +501,10 @@ async function handleSendAddProfileManual(interaction) {
 
   saveProfile(adminId, { temp_addprofilemanual_selections: [] }, interaction.user.username);
 
-  const failedMentions = failed.length > 0 ? `\n\n❌ **Could not DM:** ${failed.map(id => `<@${id}>`).join(' ')} *(DMs may be disabled)*` : '';
+  const failedMentions = failed.length > 0 ? `\n\nCould not send to: ${failed.map(id => `<@${id}>`).join(' ')} (direct messages may be off)` : '';
 
   return interaction.editReply({
-    content: `✅ **Manual DM Complete!** Successfully sent to **${successCount}** member(s). Failed for **${failCount}**.${failedMentions}`
+    content: `Registration DMs sent to ${successCount} member(s). ${failCount} failed.${failedMentions}`
   });
 }
 
@@ -512,7 +512,7 @@ async function handlePageChange(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
   if (interaction.user.id !== adminId) {
-    return interaction.reply({ content: '❌ You are not authorized to trigger this action.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
   }
 
   const isNext = interaction.customId.startsWith('btn_addprofile_next_');
@@ -554,7 +554,7 @@ export async function handleButton(interaction) {
 
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     const { getGuildApproval, saveGuildApproval } = await import('../database/db.js');
@@ -563,7 +563,7 @@ export async function handleButton(interaction) {
     if (isApprove) {
       saveGuildApproval(guildId, approval.guild_name, 'approved', OWNER_ID, approval.modules);
       await interaction.update({
-        content: `🟢 **Approved access request** for server **${approval.guild_name}** (ID: \`${guildId}\`).`,
+        content: `**Approved:** server **${approval.guild_name}**.`,
         components: []
       });
 
@@ -571,13 +571,13 @@ export async function handleButton(interaction) {
       try {
         const channel = await interaction.client.channels.fetch(channelId).catch(() => null);
         if (channel && channel.isTextBased()) {
-          await channel.send('🎉 **This server has been approved and whitelisted by the bot owner!** All commands and features are now fully unlocked.');
+          await channel.send('**This server has been approved by the bot owner.** All commands are now available.');
         }
       } catch {}
     } else {
       saveGuildApproval(guildId, approval.guild_name, 'blocked', OWNER_ID, approval.modules);
       await interaction.update({
-        content: `🔴 **Denied access request** and blocked server **${approval.guild_name}** (ID: \`${guildId}\`).`,
+        content: `**Not approved:** server **${approval.guild_name}** is blocked.`,
         components: []
       });
 
@@ -585,7 +585,7 @@ export async function handleButton(interaction) {
       try {
         const channel = await interaction.client.channels.fetch(channelId).catch(() => null);
         if (channel && channel.isTextBased()) {
-          await channel.send('❌ **This server access request has been denied by the bot owner.**');
+          await channel.send('**This server has not been approved.**');
         }
       } catch {}
     }
@@ -595,7 +595,7 @@ export async function handleButton(interaction) {
   if (customId === 'btn_cluster_refresh' || customId === 'btn_view_cluster_status') {
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
     await interaction.deferUpdate();
     const { renderClusterTelemetryPayload } = await import('../utils/clusterStatusTelemetry.js');
@@ -606,7 +606,7 @@ export async function handleButton(interaction) {
   if (customId === 'btn_view_server_whitelist') {
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
     await interaction.deferUpdate();
     const { renderMainPanel } = await import('../commands/server.js');
@@ -617,7 +617,7 @@ export async function handleButton(interaction) {
   if (customId.startsWith('btn_manage_status_')) {
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.deferUpdate();
@@ -637,7 +637,7 @@ export async function handleButton(interaction) {
         if (guild) {
           const channel = guild.systemChannel || guild.channels.cache.find(c => c.isTextBased());
           if (channel) {
-            await channel.send('🎉 **This server has been approved and whitelisted by the bot owner!** All commands and features are now fully unlocked.');
+            await channel.send('**This server has been approved by the bot owner.** All commands are now available.');
           }
         }
       } catch {}
@@ -656,7 +656,7 @@ export async function handleButton(interaction) {
   if (customId.startsWith('btn_manage_toggle_')) {
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     if (!interaction.deferred && !interaction.replied) {
@@ -688,7 +688,7 @@ export async function handleButton(interaction) {
   if (customId === 'btn_manage_back') {
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     const { renderMainPanel } = await import('../commands/server.js');
@@ -699,7 +699,7 @@ export async function handleButton(interaction) {
   if (customId === 'btn_key_contribute') {
     const modal = new ModalBuilder()
       .setCustomId('modal_key_contribute')
-      .setTitle('🔑 Add Groq API Key');
+      .setTitle('Add Groq API Key');
 
     const keyInput = new TextInputBuilder()
       .setCustomId('api_key_input')
@@ -716,18 +716,18 @@ export async function handleButton(interaction) {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('btn_key_enable_models_help')
-        .setLabel('⚙️ How to Enable All Models')
+        .setLabel('How to enable all models')
         .setStyle(ButtonStyle.Primary)
     );
 
     return interaction.reply({
-      content: `ℹ️ **How to get a free Groq API Key:**\n\n` +
+      content: `**How to get a free Groq API Key:**\n\n` +
         `1. Visit the **Groq Console** at https://console.groq.com/\n` +
         `2. Log in or sign up for a developer account. *(Note: This is completely free! No credit card or billing details are required — a simple email or Google login is enough).* \n` +
         `3. Navigate to **API Keys** in the sidebar.\n` +
         `4. Click **Create API Key**, name it, and copy it.\n` +
-        `5. Use \`/key\` and click **➕ Contribute API Key** to add it here!\n\n` +
-        `⚠️ *Important: Make sure to enable the AI models in your Groq settings so the bot can use them! Click the button below for details.*`,
+        `5. Use \`/key\` and click **Add API key** to add it here.\n\n` +
+        `*Enable all models in your Groq settings so the bot can use them. Select the button below for steps.*`,
       components: [row],
       flags: MessageFlags.Ephemeral
     });
@@ -735,13 +735,13 @@ export async function handleButton(interaction) {
 
   if (customId === 'btn_key_enable_models_help') {
     return interaction.reply({
-      content: `⚙️ **How to enable all models in the Groq Console:**\n\n` +
+      content: `**How to enable all models in the Groq Console:**\n\n` +
         `By default, Groq might restrict which models your API key is allowed to use. Follow these steps to enable all of them:\n\n` +
-        `1. Click the **Settings (⚙️ Gear)** icon in the top-right corner of the Groq Console.\n` +
+        `1. Click the **Settings (gear)** icon in the top-right corner of the Groq Console.\n` +
         `2. Look at the sidebar. There are two different **Limits** sections:\n` +
         `   - Under *ORGANIZATION*, there is a *Limits* tab.\n` +
         `   - Under *PROJECT*, there is a *Limits* tab.\n` +
-        `3. Click on the **Limits** tab under the **PROJECT** section (this is crucial!).\n` +
+        `3. Click on the **Limits** tab under the **PROJECT** section (this is crucial).\n` +
         `4. Under the **Allowed Models** section, click the **Edit** button.\n` +
         `5. Check/enable **all available models**, or specifically ensure the following models used by MoonStomper are enabled:\n` +
         `   • \`openai/gpt-oss-20b\` (Chat Primary)\n` +
@@ -750,7 +750,7 @@ export async function handleButton(interaction) {
         `   • \`groq/compound\` & \`groq/compound-mini\` (Fallbacks)\n` +
         `   • \`allam-2-7b\` (Memory & Fallback)\n` +
         `   • \`whisper-large-v3-turbo\` & \`whisper-large-v3\` (Audio/Voice Notes)\n\n` +
-        `6. Click **Save** to apply the changes!`,
+        `6. Click **Save** to apply the changes.`,
       flags: MessageFlags.Ephemeral
     });
   }
@@ -761,7 +761,7 @@ export async function handleButton(interaction) {
 
     if (keys.length === 0) {
       return interaction.reply({
-        content: 'ℹ️ You have not contributed any API keys to the pool yet.',
+        content: 'You have not added any API keys yet.',
         flags: MessageFlags.Ephemeral
       });
     }
@@ -771,15 +771,14 @@ export async function handleButton(interaction) {
     const rank = getGardenRank(totalTokens, totalRequests);
 
     const embed = {
-      title: '🗑 Manage Your Contributed Keys',
-      description: `**Your Community Garden Rank:** ${rank}\n` +
-        `**Total Tokens Contributed:** ${totalTokens.toLocaleString()} tokens\n` +
-        `**Total Requests Helped:** ${totalRequests} requests\n\n` +
-        `Below is a list of your contributed API keys in the community pool:`,
+      title: 'Your API keys',
+      description: `**Garden rank:** ${rank}\n` +
+        `**Tokens contributed:** ${totalTokens.toLocaleString()}\n` +
+        `**Requests helped:** ${totalRequests}`,
       color: 0x5865F2,
       fields: keys.map((k, i) => ({
-        name: `Key #${i+1} (ID: ${k.key_id})`,
-        value: `**Status:** ${k.status === 'ACTIVE' ? '🟢 Active' : '🔴 Disabled'}\n` +
+        name: `Key ${i+1}`,
+        value: `**Status:** ${k.status === 'ACTIVE' ? 'Active' : 'Disabled'}\n` +
           `**Helped:** ${k.requests_helped} requests\n` +
           `**Key:** \`...${k.api_key.slice(-6)}\` (${k.provider})`
       }))
@@ -791,17 +790,17 @@ export async function handleButton(interaction) {
     const deleteRow = new ActionRowBuilder();
     const toggleRow = new ActionRowBuilder();
 
-    for (const k of keyChunk) {
+    for (const [i, k] of keyChunk.entries()) {
       deleteRow.addComponents(
         new ButtonBuilder()
           .setCustomId(`btn_key_delete_${k.key_id}`)
-          .setLabel(`Delete ${k.key_id}`)
+          .setLabel(`Delete key ${i + 1}`)
           .setStyle(ButtonStyle.Danger)
       );
       toggleRow.addComponents(
         new ButtonBuilder()
           .setCustomId(`btn_key_toggle_${k.key_id}`)
-          .setLabel(k.status === 'ACTIVE' ? `Disable ${k.key_id}` : `Enable ${k.key_id}`)
+          .setLabel(k.status === 'ACTIVE' ? `Disable key ${i + 1}` : `Enable key ${i + 1}`)
           .setStyle(k.status === 'ACTIVE' ? ButtonStyle.Secondary : ButtonStyle.Success)
       );
     }
@@ -823,12 +822,12 @@ export async function handleButton(interaction) {
     const success = deleteKey(keyId, interaction.user.id);
     if (success) {
       return interaction.update({
-        content: `✅ Key **${keyId}** has been permanently deleted from the pool.`,
+        content: `Key deleted.`,
         embeds: [],
         components: []
       });
     } else {
-      return interaction.reply({ content: '❌ Failed to delete key. You might not be the owner.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Could not delete this key. It may not be yours.', flags: MessageFlags.Ephemeral });
     }
   }
 
@@ -839,14 +838,14 @@ export async function handleButton(interaction) {
     const targetKey = keys.find(k => k.key_id === keyId);
 
     if (!targetKey) {
-      return interaction.reply({ content: '❌ Key not found or you are not the owner.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Key not found. It may have been deleted.', flags: MessageFlags.Ephemeral });
     }
 
     const newStatus = targetKey.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
     updateKeyStatus(keyId, interaction.user.id, newStatus);
 
     return interaction.update({
-      content: `✅ Key **${keyId}** status updated to: **${newStatus === 'ACTIVE' ? '🟢 Active' : '🔴 Disabled'}**.`,
+      content: newStatus === 'ACTIVE' ? 'Key enabled.' : 'Key disabled.',
       embeds: [],
       components: []
     });
@@ -859,18 +858,18 @@ export async function handleButton(interaction) {
 
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== originalUserId && interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Only the user who asked this question (or the bot owner) can regenerate the response.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the user who asked this question (or the bot owner) can regenerate the response.', flags: MessageFlags.Ephemeral });
     }
 
 
 
     try {
       await interaction.update({
-        content: interaction.message.content + "\n\n*(🔄 Gathering inner energy, upgrading intelligence model...)*",
+        content: interaction.message.content + "\n\n*(Regenerating...)*",
         components: []
       });
     } catch (updateErr) {
-      return interaction.reply({ content: '❌ Could not start regeneration on this message (it is too long to edit).', flags: MessageFlags.Ephemeral }).catch(() => null);
+      return interaction.reply({ content: 'Could not start regeneration on this message (it is too long to edit).', flags: MessageFlags.Ephemeral }).catch(() => null);
     }
 
     try {
@@ -889,7 +888,7 @@ export async function handleButton(interaction) {
 
       if (assistantIdx === -1 || assistantIdx === 0) {
         return interaction.editReply({
-          content: interaction.message.content + "\n\n❌ *Failed to regenerate: Could not find conversation history.*",
+          content: interaction.message.content + "\n\n*Could not regenerate: conversation history not found.*",
           components: [interaction.message.components[0] || null].filter(Boolean)
         });
       }
@@ -911,7 +910,7 @@ export async function handleButton(interaction) {
         interaction.channelId,
         userMsg.content,
         historyToPass,
-        interaction.guild?.name || 'Wanderer Guild',
+        interaction.guild?.name || 'Member Guild',
         false,
         null,
         'text',
@@ -925,7 +924,7 @@ export async function handleButton(interaction) {
       const replyText = botResponse.text;
       if (!replyText || replyText.trim() === '[IGNORE]') {
         return interaction.editReply({
-          content: interaction.message.content + "\n\n❌ *Failed to regenerate: Upgrade model returned empty or ignored.*",
+          content: interaction.message.content + "\n\n*Could not regenerate: the model returned no response.*",
           components: [interaction.message.components[0] || null].filter(Boolean)
         });
       }
@@ -958,7 +957,7 @@ export async function handleButton(interaction) {
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(`btn_regenerate_${originalMsgId}_${originalUserId}`)
-          .setLabel('🔄 Regenerate')
+          .setLabel('Regenerate')
           .setStyle(ButtonStyle.Secondary)
       );
 
@@ -975,7 +974,7 @@ export async function handleButton(interaction) {
 
       const originalComponents = interaction.message.components[0] ? [interaction.message.components[0]] : [];
       await interaction.editReply({
-        content: interaction.message.content + `\n\n❌ *Error during regeneration: ${err.message}*`,
+        content: interaction.message.content + `\n\n*Could not regenerate. Try again.*`,
         components: originalComponents
       });
     }
@@ -985,22 +984,22 @@ export async function handleButton(interaction) {
   if (customId.startsWith('btn_edit_game_username_')) {
     const userId = customId.split('_').pop();
     if (interaction.user.id !== userId) {
-      return interaction.reply({ content: '❌ You are not authorized to edit this profile.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You cannot edit this profile.', flags: MessageFlags.Ephemeral });
     }
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_game_username_custom_${userId}`)
-        .setLabel('✍️ Enter Custom Name')
+        .setLabel('Enter Custom Name')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId(`btn_game_username_discord_${userId}`)
-        .setLabel('👥 Use Discord Display Name')
+        .setLabel('Use Discord Display Name')
         .setStyle(ButtonStyle.Success)
     );
 
     return interaction.reply({
-      content: `🎮 **Set/Change In-Game Name**\nChoose an option below to configure your in-game username:`,
+      content: `**In-game name**\nChoose how to set it:`,
       components: [row],
       flags: MessageFlags.Ephemeral
     });
@@ -1009,17 +1008,17 @@ export async function handleButton(interaction) {
   if (customId.startsWith('btn_edit_game_uid_')) {
     const userId = customId.split('_').pop();
     if (interaction.user.id !== userId) {
-      return interaction.reply({ content: '❌ You are not authorized to edit this profile.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You cannot edit this profile.', flags: MessageFlags.Ephemeral });
     }
 
     const modal = new ModalBuilder()
       .setCustomId(`modal_game_uid_${userId}`)
-      .setTitle('Enter In-Game UID');
+      .setTitle('Enter in-game ID');
 
     const currentUid = (getProfile(userId) || {}).game_uid || '';
     const uidInput = new TextInputBuilder()
       .setCustomId('game_uid_input')
-      .setLabel('In-Game UID (10 digits)')
+      .setLabel('In-game ID (10 digits)')
       .setPlaceholder('e.g. 1234567890')
       .setStyle(TextInputStyle.Short)
       .setMinLength(10)
@@ -1034,7 +1033,7 @@ export async function handleButton(interaction) {
   if (customId.startsWith('btn_game_username_custom_')) {
     const userId = customId.split('_').pop();
     if (interaction.user.id !== userId) {
-      return interaction.reply({ content: '❌ You are not authorized to respond to this prompt.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
     }
 
     const modal = new ModalBuilder()
@@ -1056,7 +1055,7 @@ export async function handleButton(interaction) {
   if (customId.startsWith('btn_game_username_discord_')) {
     const userId = customId.split('_').pop();
     if (interaction.user.id !== userId) {
-      return interaction.reply({ content: '❌ You are not authorized to respond to this prompt.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You cannot use these buttons.', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -1080,16 +1079,16 @@ export async function handleButton(interaction) {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('btn_setloadout_check')
-        .setLabel('👤 Check Profile')
+        .setLabel('Check profile')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId('btn_setloadout_leave')
-        .setLabel('📅 File Leave of Absence')
+        .setLabel('Record leave')
         .setStyle(ButtonStyle.Primary)
     );
 
     await interaction.editReply({
-      content: `✅ **In-Game Name set!** Your nameplate now shows:\n🎮 **In-Game Name**: \`${displayName}\``,
+      content: `In-game name set to \`${displayName}\`.`,
       components: [row]
     });
 
@@ -1117,23 +1116,23 @@ export async function handleButton(interaction) {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_loadout_${userId}`)
-        .setLabel('🔄 Update Loadout')
+        .setLabel('Update Loadout')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId(`btn_inner_ways_${userId}`)
-        .setLabel('📑 Modify Inner Ways')
+        .setLabel('Modify Inner Ways')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId(`btn_manage_profile_${userId}`)
-        .setLabel('👥 Manage Profile')
+        .setLabel('Manage profile')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId(`btn_edit_game_username_${userId}`)
-        .setLabel('🎮 Edit IGN')
+        .setLabel('Edit in-game name')
         .setStyle(ButtonStyle.Success)
     );
     return interaction.reply({
-      content: '✏️ **Change Wanderer Profile**\nClick a button below to update your weapons, inner ways, sect, partners, biography, or in-game username:',
+      content: '**Change profile**\nSelect what to update: weapons, inner ways, sect, partners, bio, or in-game name:',
       components: [row],
       flags: MessageFlags.Ephemeral
     });
@@ -1147,11 +1146,11 @@ export async function handleButton(interaction) {
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(`btn_edit_game_username_${userId}`)
-          .setLabel('🎮 Set In-Game Name (IGN)')
+          .setLabel('Set in-game name')
           .setStyle(ButtonStyle.Success)
       );
       return interaction.reply({
-        content: `❌ **In-Game Name (IGN) Required**\n\nYou must register your In-Game Name (IGN) before you can file a Leave of Absence/Vacation.\n\nPlease click the button below to set your IGN first!`,
+        content: `**In-game name required**\n\nSet your in-game name before recording leave. Use the button below.`,
         components: [row],
         flags: MessageFlags.Ephemeral
       });
@@ -1161,11 +1160,11 @@ export async function handleButton(interaction) {
       const returnRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(`btn_return_leave_${userId}`)
-          .setLabel('☀️ Return from Leave')
+          .setLabel('Return from Leave')
           .setStyle(ButtonStyle.Success)
       );
       return interaction.reply({
-        content: '☀️ **Returned?** You are currently marked as **On Leave**. Click the button below to check back in:',
+        content: 'You are marked as on leave. Select **Return from Leave** to end your leave:',
         components: [returnRow],
         flags: MessageFlags.Ephemeral
       });
@@ -1185,25 +1184,25 @@ export async function handleButton(interaction) {
     const selectRow = new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`select_vacation_duration_${userId}`)
-        .setPlaceholder('📅 Choose Vacation Duration (Calendar)')
+        .setPlaceholder('Choose leave duration')
         .addOptions(options)
     );
 
     const buttonRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_vacation_submit_public_none_${userId}`)
-        .setLabel('🔓 Submit Publicly')
+        .setLabel('Post with public reason')
         .setStyle(ButtonStyle.Success)
         .setDisabled(true),
       new ButtonBuilder()
         .setCustomId(`btn_vacation_submit_private_none_${userId}`)
-        .setLabel('🔒 Submit Privately')
+        .setLabel('Post with private reason')
         .setStyle(ButtonStyle.Primary)
         .setDisabled(true)
     );
 
     return interaction.reply({
-      content: `📅 **File Vacation / Leave of Absence**\n\n1. Select your leave duration from the dropdown below (shows calculated return date).\n2. Choose whether your reason should be public (visible in the vacation channel) or private (only Leaders can see).\n\n*Selected Duration:* **None**`,
+      content: `**Record leave**\n\n1. Choose how long you will be away. The return date is shown.\n2. Choose whether your reason is public (shown in the leave channel) or private (leaders only).\n\nSelected duration: **None**`,
       components: [selectRow, buttonRow],
       flags: MessageFlags.Ephemeral
     });
@@ -1216,7 +1215,7 @@ export async function handleButton(interaction) {
     const onLeave = profile.leave_status?.on_leave || profile.vacation?.on_vacation;
     if (!onLeave) {
       return interaction.reply({
-        content: '❌ **Not on Leave:** You are not currently marked as being on Leave of Absence / Vacation.',
+        content: 'You are not on leave.',
         flags: MessageFlags.Ephemeral
       });
     }
@@ -1242,14 +1241,14 @@ export async function handleButton(interaction) {
         const channel = interaction.guild.channels.cache.get(guildConfig.leave_channel_id);
         if (channel && channel.isTextBased()) {
           await channel.send({
-            content: `☀️ **Wanderer Returned:** <@${userId}> has returned from their Leave of Absence and is active once more!`
+            content: `**Returned from leave:** <@${userId}> is active again.`
           }).catch(err => console.error("Failed to send return notice:", err));
         }
       }
     }
 
     return interaction.editReply({
-      content: '☀️ **Welcome Back!** You have been checked back in. Your nameplate has been removed from the vacation list and restored to active status.'
+      content: 'Welcome back. Your leave has ended and your profile is active again.'
     });
   }
 
@@ -1284,9 +1283,9 @@ export async function handleButton(interaction) {
     if (dmSent) {
 
       if (!interaction.guildId) {
-        return interaction.reply({ content: '📖 **Help guide sent above!**', flags: MessageFlags.Ephemeral }).catch(() => null);
+        return interaction.reply({ content: 'Help guide shown above.', flags: MessageFlags.Ephemeral }).catch(() => null);
       }
-      return interaction.reply({ content: '📬 **Help sent to your DMs!** Check your direct messages.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Help sent by DM.', flags: MessageFlags.Ephemeral });
     } else {
 
       return interaction.reply({ embeds: [helpEmbed], flags: MessageFlags.Ephemeral });
@@ -1317,7 +1316,7 @@ export async function handleButton(interaction) {
 
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not allowed to edit this profile. You can view/edit your own with `/profile`.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this profile. Use `/profile` to edit your own.', flags: MessageFlags.Ephemeral });
   }
 
   const profile = getProfile(targetUserId);
@@ -1329,11 +1328,11 @@ export async function handleButton(interaction) {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_edit_game_username_${targetUserId}`)
-        .setLabel('🎮 Set In-Game Name (IGN)')
+        .setLabel('Set in-game name')
         .setStyle(ButtonStyle.Success)
     );
     return interaction.reply({
-      content: `❌ **In-Game Name (IGN) Required**\n\nYou must set your In-Game Name (IGN) before configuring other parts of your profile.\n\nPlease click the button below to set your IGN first!`,
+      content: `**In-game name required**\n\nSet your in-game name before changing other profile settings. Use the button below.`,
       components: [row],
       flags: MessageFlags.Ephemeral
     });
@@ -1362,12 +1361,12 @@ export async function handleButton(interaction) {
 
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply({
-        content: '⚙️ **Update Wanderer Loadout**\nSelect your Primary Weapon and Secondary Weapon using the menus below:',
+        content: '**Update loadout**\nSelect your primary and secondary weapons:',
         components: [primaryRow, secondaryRow]
       });
     } else {
       await interaction.update({
-        content: '⚙️ **Update Wanderer Loadout**\nSelect your Primary Weapon and Secondary Weapon using the menus below:',
+        content: '**Update loadout**\nSelect your primary and secondary weapons:',
         components: [primaryRow, secondaryRow]
       });
     }
@@ -1412,17 +1411,17 @@ export async function handleButton(interaction) {
     const manageRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_remove_relations_${targetUserId}`)
-        .setLabel('❌ Remove Partner/Disciple')
+        .setLabel('Remove partner or disciple')
         .setStyle(ButtonStyle.Danger),
 
       new ButtonBuilder()
         .setCustomId(`btn_edit_bio_${targetUserId}`)
-        .setLabel('✏️ Edit Bio')
+        .setLabel('Edit bio')
         .setStyle(ButtonStyle.Secondary)
     );
 
     await interaction.reply({
-      content: '👥 **Manage Profile & Relationships**\nSelect your Sect or select a user to invite them as a Partner or Disciple:',
+      content: '**Manage profile**\nChoose your sect, or invite a member as a partner or disciple:',
       components: [sectRow, partnerRow, discipleRow, manageRow],
       flags: MessageFlags.Ephemeral
     });
@@ -1433,7 +1432,7 @@ export async function handleButton(interaction) {
     const currentDisciples = profile.disciples || [];
 
     if (currentPartners.length === 0 && currentDisciples.length === 0) {
-      return interaction.reply({ content: '❌ You have no partners or disciples to remove.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You have no partners or disciples to remove.', flags: MessageFlags.Ephemeral });
     }
 
     const removeComponents = [];
@@ -1479,7 +1478,7 @@ export async function handleButton(interaction) {
     }
 
     await interaction.reply({
-      content: '❌ **Remove Relationships**\nChoose a relationship to delete from your profile nameplate:',
+      content: '**Remove partner or disciple**\nSelect one to remove from your profile:',
       components: removeComponents,
       flags: MessageFlags.Ephemeral
     });
@@ -1514,11 +1513,11 @@ export async function handleButton(interaction) {
 
     const modal = new ModalBuilder()
       .setCustomId(`modal_bio_${targetUserId}`)
-      .setTitle('Edit Your Wanderer Bio');
+      .setTitle('Edit bio');
 
     const bioInput = new TextInputBuilder()
       .setCustomId('bio_text')
-      .setLabel('Personal Quote / Bio (shown on nameplate)')
+      .setLabel('Bio (shown on your profile)')
       .setPlaceholder('e.g. "The path is long, but my blade never wavers."')
       .setStyle(TextInputStyle.Paragraph)
       .setValue(profile.bio || '')
@@ -1544,25 +1543,25 @@ export async function handleButton(interaction) {
     const selectRow = new ActionRowBuilder().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`select_vacation_duration_${targetUserId}`)
-        .setPlaceholder('📅 Choose Vacation Duration (Calendar)')
+        .setPlaceholder('Choose leave duration')
         .addOptions(options)
     );
 
     const buttonRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_vacation_submit_public_none_${targetUserId}`)
-        .setLabel('🔓 Submit Publicly')
+        .setLabel('Post with public reason')
         .setStyle(ButtonStyle.Success)
         .setDisabled(true),
       new ButtonBuilder()
         .setCustomId(`btn_vacation_submit_private_none_${targetUserId}`)
-        .setLabel('🔒 Submit Privately')
+        .setLabel('Post with private reason')
         .setStyle(ButtonStyle.Primary)
         .setDisabled(true)
     );
 
     await interaction.reply({
-      content: `📅 **File Vacation / Leave of Absence**\n\n1. Select your leave duration from the dropdown below (shows calculated return date).\n2. Choose whether your reason should be public (visible in the vacation channel) or private (only Leaders can see).\n\n*Selected Duration:* **None**`,
+      content: `**Record leave**\n\n1. Choose how long you will be away. The return date is shown.\n2. Choose whether your reason is public (shown in the leave channel) or private (leaders only).\n\nSelected duration: **None**`,
       components: [selectRow, buttonRow],
       flags: MessageFlags.Ephemeral
     });
@@ -1597,7 +1596,7 @@ export async function handleButton(interaction) {
         const channel = interaction.guild.channels.cache.get(guildConfig.leave_channel_id);
         if (channel && channel.isTextBased()) {
           await channel.send({
-            content: `☀️ **Wanderer Returned:** <@${targetUserId}> has returned from their Leave of Absence and is active once more!`
+            content: `**Returned from leave:** <@${targetUserId}> is active again.`
           }).catch(err => console.error("Failed to send return notice:", err));
         }
       }
@@ -1704,7 +1703,7 @@ export function getInnerWaysComponents(profile, targetUserId) {
   rows.push(btnRow);
 
   return {
-    content: `☯️ **Modify Slotted Inner Ways**\nChoose the Internal Arts for each slot below. Use the pagination option inside each dropdown to browse other arts.`,
+    content: `**Inner ways**\nChoose an inner way for each slot. Use the paging option in each menu to see more.`,
     components: rows
   };
 }

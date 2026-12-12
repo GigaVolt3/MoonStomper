@@ -6,10 +6,10 @@ import { dashboardUrl } from '../utils/dashboardLinks.js';
 
 export const data = new SlashCommandBuilder()
   .setName('profile')
-  .setDescription('View a player\'s Wanderer Nameplate')
+  .setDescription('View a player\'s Profile')
   .addUserOption(option =>
     option.setName('member')
-      .setDescription('Select a guild member to view (defaults to yourself)')
+      .setDescription('Member to view (default: yourself)')
       .setRequired(false)
   );
 
@@ -38,26 +38,26 @@ export function getProfileComponents(userId, onLeave = false, isSelf = true, isR
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_edit_game_username_${userId}`)
-        .setLabel('🎮 Set IGN')
+        .setLabel('Set in-game name')
         .setStyle(ButtonStyle.Success),
       new ButtonBuilder()
         .setCustomId(`btn_loadout_${userId}`)
-        .setLabel('🔄 Update Loadout')
+        .setLabel('Update Loadout')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(true),
       new ButtonBuilder()
         .setCustomId(`btn_inner_ways_${userId}`)
-        .setLabel('📑 Modify Inner Ways')
+        .setLabel('Modify Inner Ways')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(true),
       new ButtonBuilder()
         .setCustomId(`btn_manage_profile_${userId}`)
-        .setLabel('👥 Manage Profile')
+        .setLabel('Manage Profile')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(true),
       new ButtonBuilder()
         .setCustomId(`btn_leave_${userId}`)
-        .setLabel('📅 File Leave')
+        .setLabel('Record leave')
         .setStyle(ButtonStyle.Danger)
         .setDisabled(true)
     );
@@ -66,19 +66,19 @@ export function getProfileComponents(userId, onLeave = false, isSelf = true, isR
     row.addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_loadout_${userId}`)
-        .setLabel('🔄 Update Loadout')
+        .setLabel('Update Loadout')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId(`btn_inner_ways_${userId}`)
-        .setLabel('📑 Modify Inner Ways')
+        .setLabel('Modify Inner Ways')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId(`btn_manage_profile_${userId}`)
-        .setLabel('👥 Manage Profile')
+        .setLabel('Manage Profile')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
         .setCustomId(`btn_edit_game_username_${userId}`)
-        .setLabel('🎮 Edit IGN')
+        .setLabel('Edit in-game name')
         .setStyle(ButtonStyle.Success)
     );
 
@@ -86,14 +86,14 @@ export function getProfileComponents(userId, onLeave = false, isSelf = true, isR
       row.addComponents(
         new ButtonBuilder()
           .setCustomId(`btn_return_leave_${userId}`)
-          .setLabel('☀️ Return from Leave')
+          .setLabel('Return from Leave')
           .setStyle(ButtonStyle.Success)
       );
     } else {
       row.addComponents(
         new ButtonBuilder()
           .setCustomId(`btn_leave_${userId}`)
-          .setLabel('📅 File Leave')
+          .setLabel('Record leave')
           .setStyle(ButtonStyle.Danger)
       );
     }
@@ -104,10 +104,10 @@ export function getProfileComponents(userId, onLeave = false, isSelf = true, isR
     .addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_help_${userId}`)
-        .setLabel('❓ Help — View All Commands')
+        .setLabel('View all commands')
         .setStyle(ButtonStyle.Secondary),
       new ButtonBuilder()
-        .setLabel('👤 Open My Profile')
+        .setLabel('Open my profile')
         .setStyle(ButtonStyle.Link)
         .setURL(dashboardUrl('user-profile'))
     );
@@ -118,7 +118,7 @@ export function getProfileComponents(userId, onLeave = false, isSelf = true, isR
     helpRow.addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_edit_game_uid_${userId}`)
-        .setLabel(hasUid ? '🪪 Edit UID' : '🪪 Set UID')
+        .setLabel(hasUid ? 'Edit in-game ID' : 'Set in-game ID')
         .setStyle(ButtonStyle.Success)
     );
   }

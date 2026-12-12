@@ -588,7 +588,7 @@ export async function handleMessageCreate(client, message) {
         }
 
 
-        const guildName = message.guild?.name || 'Wanderer Guild';
+        const guildName = message.guild?.name || 'Member Guild';
         const displayName = message.member?.displayName || message.author.displayName || message.author.globalName || message.author.username;
         const botResponse = await runChatWorker(
           userId,
@@ -624,7 +624,7 @@ export async function handleMessageCreate(client, message) {
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
             .setCustomId(`btn_regenerate_${message.id}_${userId}`)
-            .setLabel('🔄 Regenerate')
+            .setLabel('Regenerate')
             .setStyle(ButtonStyle.Secondary)
         );
 

@@ -385,7 +385,7 @@ export function validateLoadout(primary, secondary, innerWays) {
       const hasRequiredWeapon = dbItem.weapons.some(w => equippedWeapons.includes(w));
       if (!hasRequiredWeapon) {
         const slotNum = slotKey.replace("slot_", "");
-        warnings.push(`⚠️ Slot ${slotNum}: '${item.name}' needs [${dbItem.weapons.join("/")}]`);
+        warnings.push(`Slot ${slotNum}: ${item.name} requires ${dbItem.weapons.join(' or ')}`);
       }
     }
   });

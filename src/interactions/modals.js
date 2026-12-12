@@ -13,7 +13,7 @@ async function handleVacationExtensionModal(interaction) {
 
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not authorized to respond.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use this form.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -25,16 +25,16 @@ async function handleVacationExtensionModal(interaction) {
   const result = await extendVacation(targetUserId, interaction.user.username, duration);
 
   if (!result.success) {
-    return interaction.editReply({ content: `❌ ${result.error}` });
+    return interaction.editReply({ content: `${result.error}` });
   }
 
 
   await updateOriginalProfileMessage(interaction.client, targetUserId, interaction.guild).catch(err =>
-    console.error("Error updating profile message on vacation extension:", err)
+    console.error("Error updating profile message on leave extension:", err)
   );
 
   await interaction.editReply({
-    content: `✅ **Vacation Extended!** Your vacation has been extended by **${duration}** (approx. ${result.newEndDate.toLocaleDateString()}).`
+    content: `Leave extended by **${duration}** (approximately ${result.newEndDate.toLocaleDateString()}).`
   });
 
 
@@ -51,14 +51,14 @@ async function handleVacationExtensionModal(interaction) {
             await leader.send({
               embeds: [{
                 color: 0xe74c3c,
-                title: '🔒 Private Vacation Extension Reason',
+                title: 'Private leave extension reason',
                 description: `A member has extended their leave with a private reason.`,
                 fields: [
-                  { name: '👤 Member', value: `<@${targetUserId}> (${interaction.user.tag})`, inline: true },
-                  { name: '🎮 In-Game Name', value: `\`${profile?.game_username || 'None'}\``, inline: true },
-                  { name: '🏰 Guild', value: `${guild.name}`, inline: true },
-                  { name: '📅 Extended Return', value: `${result.newDurationRaw} (approx. ${result.newEndDate.toLocaleDateString()})`, inline: true },
-                  { name: '📝 Private Reason', value: reason, inline: false }
+                  { name: 'Member', value: `<@${targetUserId}> (${interaction.user.tag})`, inline: true },
+                  { name: 'In-Game Name', value: `\`${profile?.game_username || 'None'}\``, inline: true },
+                  { name: 'Guild', value: `${guild.name}`, inline: true },
+                  { name: 'Extended Return', value: `${result.newDurationRaw} (approx. ${result.newEndDate.toLocaleDateString()})`, inline: true },
+                  { name: 'Private Reason', value: reason, inline: false }
                 ],
                 timestamp: new Date().toISOString()
               }]
@@ -90,7 +90,7 @@ async function handleVacationSubmitModal(interaction) {
 
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not authorized to respond.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use this form.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -101,24 +101,24 @@ async function handleVacationSubmitModal(interaction) {
   const result = await startVacation(targetUserId, interaction.user.username, duration, reason, isPrivate);
 
   await updateOriginalProfileMessage(interaction.client, targetUserId, interaction.guild).catch(err =>
-    console.error("Error updating profile message on vacation submit:", err)
+    console.error("Error updating profile message on leave submit:", err)
   );
 
-  const publicReason = isPrivate ? "🔒 Private" : (reason || "None");
+  const publicReason = isPrivate ? "Private" : (reason || "None");
   await interaction.editReply({
     embeds: [{
       color: 0x9b59b6,
-      title: '📅 Vacation Registered Successfully',
-      description: `Your leave has been registered and you have been added to the vacation channel list.`,
+      title: 'Leave recorded',
+      description: `Your leave is recorded.`,
       fields: [
-        { name: '👤 Wanderer', value: `<@${targetUserId}>`, inline: true },
-        { name: '🎮 In-Game Name', value: `\`${result.profile.game_username || 'None'}\``, inline: true },
-        { name: '📅 Expected Return', value: `${duration} (approx. ${result.endDate.toLocaleDateString()})`, inline: true },
-        { name: '🔒 Privacy', value: isPrivate ? 'Private (Only Leaders can see reason)' : 'Public', inline: true },
-        { name: '📝 Reason', value: publicReason, inline: false }
+        { name: 'Member', value: `<@${targetUserId}>`, inline: true },
+        { name: 'In-Game Name', value: `\`${result.profile.game_username || 'None'}\``, inline: true },
+        { name: 'Expected return', value: `${duration} (approx. ${result.endDate.toLocaleDateString()})`, inline: true },
+        { name: 'Privacy', value: isPrivate ? 'Private (leaders only)' : 'Public', inline: true },
+        { name: 'Reason', value: publicReason, inline: false }
       ],
       timestamp: new Date().toISOString(),
-      footer: { text: 'MoonStomper Vacation Scheduler' }
+      footer: { text: 'MoonStomper leave scheduler' }
     }]
   });
 }
@@ -132,7 +132,7 @@ async function handleBioModal(interaction) {
   const targetUserId = parts[parts.length - 1];
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not allowed to edit this profile.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this profile.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -143,8 +143,8 @@ async function handleBioModal(interaction) {
 
   await interaction.editReply({
     content: bioText
-      ? `✅ **Bio updated!** Your nameplate now shows:\n*"${bioText}"*`
-      : `✅ **Bio cleared.** Your bio has been removed from your nameplate.`
+      ? `Bio updated. Your profile now shows: *"${bioText}"*`
+      : `Bio cleared. It has been removed from your profile.`
   });
 
   await updateOriginalProfileMessage(interaction.client, targetUserId, interaction.guild);
@@ -159,7 +159,7 @@ async function handleGameUsernameModal(interaction) {
   const targetUserId = parts[parts.length - 1];
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not allowed to edit this profile.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this profile.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -170,23 +170,23 @@ async function handleGameUsernameModal(interaction) {
   const result = await updateNameplate(targetUserId, interaction.user.username, { game_username: gameUsername });
 
   if (!result.success) {
-    return interaction.editReply({ content: `❌ ${result.error}` });
+    return interaction.editReply({ content: `${result.error}` });
   }
 
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = await import('discord.js');
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('btn_setloadout_check')
-      .setLabel('👤 Check Profile')
+      .setLabel('Check profile')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('btn_setloadout_leave')
-      .setLabel('📅 File Leave of Absence')
+      .setLabel('Record leave')
       .setStyle(ButtonStyle.Primary)
   );
 
   await interaction.editReply({
-    content: `✅ **In-Game Name updated!** Your nameplate now shows:\n🎮 **In-Game Name**: \`${gameUsername}\``,
+    content: `In-game name updated to \`${gameUsername}\`.`,
     components: [row]
   });
 
@@ -199,7 +199,7 @@ async function handleGameUidModal(interaction) {
   const targetUserId = parts[parts.length - 1];
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not allowed to edit this profile.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this profile.', flags: MessageFlags.Ephemeral });
   }
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -210,23 +210,23 @@ async function handleGameUidModal(interaction) {
   const result = await updateNameplate(targetUserId, interaction.user.username, { game_uid: gameUid });
 
   if (!result.success) {
-    return interaction.editReply({ content: `❌ ${result.error}` });
+    return interaction.editReply({ content: `${result.error}` });
   }
 
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = await import('discord.js');
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId('btn_setloadout_check')
-      .setLabel('👤 Check Profile')
+      .setLabel('Check profile')
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
       .setCustomId('btn_setloadout_leave')
-      .setLabel('📅 File Leave of Absence')
+      .setLabel('Record leave')
       .setStyle(ButtonStyle.Primary)
   );
 
   await interaction.editReply({
-    content: `✅ **In-Game UID updated!** Your nameplate now shows:\n🪪 **In-Game UID**: \`${gameUid}\``,
+    content: `In-game ID updated to \`${gameUid}\`.`,
     components: [row]
   });
 
@@ -246,7 +246,7 @@ export async function handleModal(interaction) {
     const apiKey = interaction.fields.getTextInputValue('api_key_input').trim();
 
     if (!apiKey.startsWith('gsk_')) {
-      return interaction.editReply({ content: '❌ Invalid format. Groq API Keys should start with `gsk_`.' });
+      return interaction.editReply({ content: 'Invalid key format. Groq API keys start with `gsk_`.' });
     }
 
     try {
@@ -254,15 +254,15 @@ export async function handleModal(interaction) {
       const result = await validateAndSaveKey(interaction.user.id, interaction.user.username, apiKey);
 
       if (!result.success) {
-        return interaction.editReply({ content: `❌ ${result.error}` });
+        return interaction.editReply({ content: `${result.error}` });
       }
 
       return interaction.editReply({
-        content: `❤️ **Contribution Added!**\n\nThank you for supporting the community. Your key has been added to the active rotation pool (Key ID: **${result.keyId}**).\n\n⚠️ **Notice:** If you are contributing multiple keys, please ensure each key is from a **different Groq account**. Adding multiple keys from the same Groq account shares the same rate limits and does not help the bot!\n\nYou can disable or delete it at any time by running \`/key\` and selecting **Manage My Keys**.`
+        content: `**Key added.**\n\nYour key is now in the active pool.\n\nIf you add more than one key, use a different Groq account for each. Keys from the same account share rate limits.\n\nDisable or delete this key at any time with \`/key\` (**Manage my keys**).`
       });
     } catch (err) {
       console.error("Error validating contributed key:", err);
-      return interaction.editReply({ content: '❌ Failed to validate API key due to a network or server error.' });
+      return interaction.editReply({ content: 'Could not validate the key. Check the key and try again.' });
     }
   }
 
@@ -292,7 +292,7 @@ export async function handleModal(interaction) {
 
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not allowed to edit this profile.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this profile.', flags: MessageFlags.Ephemeral });
   }
 
   const profile = getProfile(targetUserId);
@@ -316,7 +316,7 @@ export async function handleModal(interaction) {
     }, interaction.user.username);
 
     await interaction.reply({
-      content: '✅ Inner Art Tiers updated! Your profile nameplate has been refreshed.',
+      content: 'Inner way tiers updated.',
       flags: MessageFlags.Ephemeral
     });
 

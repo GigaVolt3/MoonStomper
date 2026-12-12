@@ -46,7 +46,7 @@ export async function sendWelcomeDm(member) {
     : 'the `#set-profile` channel in the server';
 
   const dmMsg = await member.user.send({
-    content: `👋 **Welcome to the server, Wanderer!**\n\nPlease register and fill out your Wanderer Nameplate for **${member.guild.name}**.\n\nTo register:\n1. Click the **🎮 Set IGN** button below to register your In-Game Name (IGN) first.\n2. Click the **🔄 Update Loadout** button to set your Primary and Secondary weapons.\n3. Click the **📑 Modify Inner Ways** button to slot your Internal Arts.\n4. Click the **👥 Manage Profile** button to select your Sect and add a bio.\n\nYour nameplate card below will update in **real-time** as you make selections!\n\n*Alternatively, you can manage your profile by running the \`/profile\` command in ${channelMention}.*`,
+    content: `**Welcome to ${member.guild.name}**\n\nSet up your profile:\n\n1. Select **Set in-game name** to enter your in-game name.\n2. Select **Update Loadout** to choose your primary and secondary weapons.\n3. Select **Modify Inner Ways** to slot your inner ways.\n4. Select **Manage profile** to choose your sect and add a bio.\n\nYour profile updates as you make changes.\n\nYou can also run \`/profile\` in ${channelMention}.`,
     embeds: [embed],
     components: components
   }).catch(err => {
@@ -64,16 +64,16 @@ export async function sendGameUsernameRequestDm(user, userId) {
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_game_username_custom_${userId}`)
-      .setLabel('✍️ Enter Custom Name')
+      .setLabel('Enter Custom Name')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`btn_game_username_discord_${userId}`)
-      .setLabel('👥 Use Discord Display Name')
+      .setLabel('Use Discord Display Name')
       .setStyle(ButtonStyle.Success)
   );
 
   await user.send({
-    content: `👋 **Hello Wanderer!**\n\nWe noticed you have completed your nameplate registration, but you haven't set your **In-Game Username** (IGN) yet.\n\nPlease choose one of the options below to fill your in-game name:\n1. Click **✍️ Enter Custom Name** to type it manually.\n2. Click **👥 Use Discord Display Name** to automatically copy your server nickname/display name.`,
+    content: `**Set your in-game name**\n\nYour profile is registered, but your in-game name is not set yet.\n\n1. Select **Enter Custom Name** to type it.\n2. Select **Use Discord Display Name** to use your server nickname.`,
     components: [row]
   }).catch(err => {
     console.warn(`⚠️ Failed to send game username DM to ${user.tag}:`, err.message);
@@ -298,8 +298,8 @@ export function registerGuildEvents(client) {
         const setProfileChannel = await getOrCreateSetProfileChannel(member.guild);
         if (setProfileChannel && setProfileChannel.isTextBased()) {
           const welcomeNotice = await setProfileChannel.send({
-            content: `👋 **Welcome <@${member.id}>!**\n` +
-                     `To complete your registration and appear on the **Active Members Roster**, please click **👤 Check Profile** below (or run \`/profile\`) to set your In-Game Name (IGN)!`
+            content: `**Welcome <@${member.id}>**\n` +
+                     `To finish registration and appear on the active members roster, select **Check profile** below or run \`/profile\` to set your in-game name.`
           }).catch(err => console.error(`❌ Failed to send fallback notice in #${setProfileChannel.name}:`, err.message));
 
           if (welcomeNotice) {

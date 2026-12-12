@@ -6,7 +6,7 @@ import crypto from 'crypto';
 
 export const data = new SlashCommandBuilder()
   .setName('tournament')
-  .setDescription('Create and manage tournament events (Open to all members)')
+  .setDescription('Create and manage tournaments')
   .addSubcommand(sub =>
     sub.setName('create')
       .setDescription('Create a new tournament (1v1, 1v1v1, 3v3)')
@@ -32,7 +32,7 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used in a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
   const subcommand = interaction.options.getSubcommand();
@@ -69,7 +69,7 @@ export async function execute(interaction) {
       updateEvent(eventId, { message_id: sentMsg.id });
     }
 
-    return interaction.reply({ content: `⚔️ **${format} Tournament created and published successfully!**`, flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: `**${format} tournament posted.**`, flags: MessageFlags.Ephemeral });
   }
 
   if (subcommand === 'judge') {
@@ -79,21 +79,21 @@ export async function execute(interaction) {
 
     const event = getEvent(eventId);
     if (!event || event.event_type !== 'tournament') {
-      return interaction.reply({ content: '❌ Tournament event not found.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Tournament event not found.', flags: MessageFlags.Ephemeral });
     }
 
     if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
-      return interaction.reply({ content: '❌ Only the event creator or server admins can assign judges.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the event creator or server admins can assign judges.', flags: MessageFlags.Ephemeral });
     }
 
     if (action === 'add') {
       addTournamentJudge(eventId, targetUser.id, interaction.user.id);
       await syncEventDiscordEmbed(interaction.client, eventId);
-      return interaction.reply({ content: `⚖️ Added <@${targetUser.id}> as a Judge for **${event.title}**.`, flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: `Added <@${targetUser.id}> as a judge for **${event.title}**.`, flags: MessageFlags.Ephemeral });
     } else {
       removeTournamentJudge(eventId, targetUser.id);
       await syncEventDiscordEmbed(interaction.client, eventId);
-      return interaction.reply({ content: `⚖️ Removed <@${targetUser.id}> as a Judge for **${event.title}**.`, flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: `Removed <@${targetUser.id}> as a judge for **${event.title}**.`, flags: MessageFlags.Ephemeral });
     }
   }
 }

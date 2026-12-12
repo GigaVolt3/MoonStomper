@@ -185,34 +185,34 @@ export async function setupVacationIntroMessage(guild) {
     const savedIntroMsgId = guildConfig?.vacation_intro_message_id || '';
 
     const embed = {
-      title: '📅 Leave of Absence Registry',
+      title: 'Leave Registry',
       description:
-        'This channel displays all members who are currently on a **Leave of Absence** or **Vacation**.\n\n' +
-        'If you need to file a leave, click the button below. You can choose a duration and optionally provide a reason (public or private).',
+        'Members currently on leave are listed here.\n\n' +
+        'To record leave, select **Record leave** below. Choose a duration and, optionally, a reason (public or private).',
       color: 0x9b59b6,
       fields: [
         {
-          name: '🔓 Public Leave',
+          name: 'Public Leave',
           value: 'Reason is visible to everyone in this channel.',
           inline: true
         },
         {
-          name: '🔒 Private Leave',
+          name: 'Private Leave',
           value: 'Reason is shared only with server leaders.',
           inline: true
         }
       ],
-      footer: { text: '🔒 Clicking the button opens a private response visible only to you.' }
+      footer: { text: 'Buttons open a private reply visible only to you.' }
     };
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('btn_setloadout_leave')
-        .setLabel('📅 File Leave of Absence')
+        .setLabel('Record leave')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId('btn_setloadout_return')
-        .setLabel('☀️ Return from Leave')
+        .setLabel('Return from Leave')
         .setStyle(ButtonStyle.Success)
     );
 
@@ -290,37 +290,37 @@ export async function setupSetProfileChannel(guild) {
     );
 
     const embed = {
-      title: '🏯 Wanderer Registry & Loadout System',
-      description: 'Welcome to the registry channel! You can view and configure your player card, loadout, relationship slots, and active/leave status using the button below.',
+      title: 'Set up your profile',
+      description: 'Use the button below to view your profile and set your loadout, relationships, and leave status.',
       color: 0x2f3136,
       fields: [
         {
-          name: '👤 Check Profile',
-          value: 'Shows your current profile nameplate and checks for warnings.',
+          name: 'Check profile',
+          value: 'Shows your profile and any loadout warnings.',
           inline: true
         },
         {
-          name: '📊 Active Players',
-          value: `**${activeCount}** Wanderer${activeCount === 1 ? '' : 's'} are currently active!`,
+          name: 'Active players',
+          value: `${activeCount} active member${activeCount === 1 ? '' : 's'}`,
           inline: true
         }
       ],
       footer: {
-        text: '🔒 Clicking this button will open a private response visible only to you.'
+        text: 'This button opens a private reply visible only to you.'
       }
     };
 
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('btn_setloadout_check')
-        .setLabel('👤 Check Profile')
+        .setLabel('Check profile')
         .setStyle(ButtonStyle.Primary)
     );
 
     if (existingMsg) {
       const existingEmbed = existingMsg.embeds[0];
-      const newFieldVal = `**${activeCount}** Wanderer${activeCount === 1 ? '' : 's'} are currently active!`;
-      const countField = existingEmbed?.fields?.find(f => f.name === '📊 Active Players');
+      const newFieldVal = `${activeCount} active member${activeCount === 1 ? '' : 's'}`;
+      const countField = existingEmbed?.fields?.find(f => f.name === 'Active players');
 
       if (existingMsg.content || !existingEmbed || countField?.value !== newFieldVal) {
         await existingMsg.edit({

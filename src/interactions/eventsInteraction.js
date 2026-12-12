@@ -36,7 +36,7 @@ export async function handleEventWizardSelect(interaction) {
 
   const event = getEvent(eventId);
   if (!event || event.leader_id !== interaction.user.id) {
-    return interaction.reply({ content: '❌ You cannot edit this event.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this event.', flags: MessageFlags.Ephemeral });
   }
 
   if (selected === 'title') {
@@ -125,7 +125,7 @@ export async function handleEventIgnModal(interaction) {
 
   const ign = interaction.fields.getTextInputValue('ign_input').trim();
   if (!ign) {
-    return interaction.reply({ content: '❌ In-Game Username cannot be empty.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Enter your in-game name.', flags: MessageFlags.Ephemeral });
   }
 
 
@@ -138,7 +138,7 @@ export async function handleEventIgnModal(interaction) {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => null);
     }
     const event = getEvent(eventId);
-    if (!event) return interaction.editReply({ content: '❌ Event not found.' }).catch(() => null);
+    if (!event) return interaction.editReply({ content: 'Event not found.' }).catch(() => null);
 
     upsertParticipant({
       event_id: eventId,
@@ -151,7 +151,7 @@ export async function handleEventIgnModal(interaction) {
 
     await syncEventDiscordEmbed(interaction.client, eventId);
     return interaction.editReply({
-      content: `✅ **Nameplate Profile Created!** In-Game Name set to: \`${ign}\`\n📍 **Checked in!** You are checked in for **${event.title}**.`
+      content: `In-game name set to \`${ign}\`.\nYou are checked in for **${event.title}**.`
     }).catch(() => null);
   }
 
@@ -175,7 +175,7 @@ export async function handleEventModal(interaction) {
 
   const event = getEvent(eventId);
   if (!event) {
-    return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
   }
 
   const isLeader = event.leader_id === interaction.user.id;
@@ -184,21 +184,21 @@ export async function handleEventModal(interaction) {
 
   if (type === 'assignjudge') {
     if (!isLeader && !isStaff) {
-      return interaction.reply({ content: '❌ Only the event leader or server staff can assign judges.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the event leader or server staff can assign judges.', flags: MessageFlags.Ephemeral });
     }
     const rawInput = interaction.fields.getTextInputValue('judge_user_input').trim();
     const userId = rawInput.replace(/[^0-9]/g, '');
     if (!userId) {
-      return interaction.reply({ content: '❌ Invalid user ID or mention. Please enter a valid User ID.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'That member was not found. Check the ID or @mention and try again.', flags: MessageFlags.Ephemeral });
     }
     addTournamentJudge(eventId, userId, interaction.user.id);
     await syncEventDiscordEmbed(interaction.client, eventId);
-    return interaction.reply({ content: `⚖️ **Assigned <@${userId}> as a Tournament Judge!**`, flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: `<@${userId}> is now a judge for this tournament.`, flags: MessageFlags.Ephemeral });
   }
 
   if (type === 'podium') {
     if (!isLeader && !isJudge && !isStaff) {
-      return interaction.reply({ content: '❌ Only judges, event creator, or admins can set tournament podium standings.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only judges, event creator, or admins can set tournament podium standings.', flags: MessageFlags.Ephemeral });
     }
     const p1 = interaction.fields.getTextInputValue('podium_1st').trim();
     const p2 = interaction.fields.getTextInputValue('podium_2nd').trim();
@@ -220,11 +220,11 @@ export async function handleEventModal(interaction) {
 
     await interaction.channel.send({ content: podMsg }).catch(() => null);
 
-    return interaction.reply({ content: '🏆 **Tournament podium standings set successfully!**', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Podium standings saved.', flags: MessageFlags.Ephemeral });
   }
 
   if (!isLeader && !isStaff) {
-    return interaction.reply({ content: '❌ You cannot edit this event.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this event.', flags: MessageFlags.Ephemeral });
   }
 
   const updates = {};
@@ -322,7 +322,7 @@ async function refreshWizardAfterModal(interaction, eventId) {
     { name: 'Start Time', value: `<t:${startSec}:F> (\`${formatUtcTime(event.start_time || event.timestamp)}\`)`, inline: true },
     { name: 'Active Duration', value: durationStr, inline: true },
     { name: 'Recurrence', value: recurrenceStr, inline: true },
-    { name: '@everyone Ping', value: event.ping_everyone ? '✅ Enabled' : '❌ Disabled', inline: true },
+    { name: '@everyone Ping', value: event.ping_everyone ? 'Enabled' : 'Disabled', inline: true },
     { name: 'Max Capacity', value: event.max_participants > 0 ? `${event.max_participants} users` : 'Unlimited', inline: true },
     { name: 'Description', value: event.description || 'No description provided.' }
   );
@@ -335,28 +335,28 @@ async function refreshWizardAfterModal(interaction, eventId) {
     .setCustomId(`event_wizard_${eventId}`)
     .setPlaceholder('Select a field to edit...')
     .addOptions([
-      { label: 'Title', description: 'Set the event title', value: 'title', emoji: '📝' },
-      { label: 'Description', description: 'Set the event description', value: 'description', emoji: '🗒️' },
-      { label: 'Start Time', description: 'Set start date and time UTC', value: 'time', emoji: '⏰' },
-      { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration', emoji: '⏱️' },
-      { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence', emoji: '🔄' },
-      { label: `Mention @everyone (${event.ping_everyone ? 'ON' : 'OFF'})`, description: 'Toggle @everyone ping on embed posting', value: 'ping', emoji: '📢' },
-      { label: 'Banner Image', description: 'Set image URL banner', value: 'banner', emoji: '🖼️' },
-      { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity', emoji: '👥' },
-      { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles', emoji: '🎭' }
+      { label: 'Title', description: 'Set the event title', value: 'title' },
+      { label: 'Description', description: 'Set the event description', value: 'description' },
+      { label: 'Start Time', description: 'Set start date and time UTC', value: 'time' },
+      { label: 'Active Duration (24h)', description: 'Set active duration in HH:MM (e.g. 02:00)', value: 'duration' },
+      { label: 'Recurrence & Days', description: 'Set repeat frequency and days (e.g. Mon, Wed)', value: 'recurrence' },
+      { label: `Mention @everyone (${event.ping_everyone ? 'ON' : 'OFF'})`, description: 'Toggle @everyone ping on embed posting', value: 'ping' },
+      { label: 'Banner Image', description: 'Set image URL banner', value: 'banner' },
+      { label: 'Max Participants', description: 'Set max capacity limit', value: 'capacity' },
+      { label: 'Custom Roles', description: 'Define custom sign-up roles', value: 'roles' }
     ]);
 
   const publishBtn = new ButtonBuilder()
     .setCustomId(`event_publish_${eventId}`)
     .setLabel('Publish Event')
     .setStyle(ButtonStyle.Success)
-    .setEmoji('✅');
+    ;
 
   const cancelBtn = new ButtonBuilder()
     .setCustomId(`event_cancel_${eventId}`)
     .setLabel('Cancel')
     .setStyle(ButtonStyle.Danger)
-    .setEmoji('✖️');
+    ;
 
   const row1 = new ActionRowBuilder().addComponents(selectMenu);
   const row2 = new ActionRowBuilder().addComponents(publishBtn, cancelBtn);
@@ -373,7 +373,7 @@ export async function handleEventButton(interaction) {
     const eventId = parts.slice(3).join('_');
 
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     upsertParticipant({
       event_id: eventId,
@@ -386,15 +386,15 @@ export async function handleEventButton(interaction) {
     });
 
     await syncEventDiscordEmbed(interaction.client, eventId);
-    const roleTitle = isHealer ? '🧙 **Healer**' : '⚔️ **Non-Healer (DPS/Tank)**';
+    const roleTitle = isHealer ? '**Healer**' : '**Non-healer (DPS/tank)**';
     return interaction.update({
-      content: `✅ **Role Confirmed!** You are playing as **${roleTitle}** for **${event.title}**.`,
+      content: `You are registered as **${roleTitle}** for **${event.title}**.`,
       components: []
     }).catch(() => null);
   } else if (customId.startsWith('event_publish_')) {
     const eventId = customId.slice('event_publish_'.length);
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     updateEvent(eventId, { status: 'published', channel_id: interaction.channelId });
 
@@ -413,27 +413,27 @@ export async function handleEventButton(interaction) {
 
     await handleAutoChannelCreation(interaction.client, { ...event, message_id: sentMsg?.id });
 
-    await interaction.editReply({ content: '✅ **Event published successfully to this channel!**', embeds: [], components: [] });
+    await interaction.editReply({ content: 'Event posted to this channel.', embeds: [], components: [] });
   } else if (customId.startsWith('event_cancel_')) {
     const eventId = customId.slice('event_cancel_'.length);
     updateEvent(eventId, { status: 'cancelled' });
-    await interaction.update({ content: '❌ Event creation cancelled.', embeds: [], components: [] });
+    await interaction.update({ content: 'Event creation cancelled.', embeds: [], components: [] });
   } else if (customId.startsWith('event_form_')) {
     const eventId = customId.slice('event_form_'.length);
     await openCustomFormModal(interaction, eventId);
   } else if (customId.startsWith('event_giveaway_draw_')) {
     const eventId = customId.slice('event_giveaway_draw_'.length);
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
-      return interaction.reply({ content: '❌ Only the giveaway creator or server admins can draw winners.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the giveaway creator or server admins can draw winners.', flags: MessageFlags.Ephemeral });
     }
 
     const participants = getParticipants(eventId);
     const accepted = participantsInState(participants, 'accepted');
     if (accepted.length === 0) {
-      return interaction.reply({ content: '❌ No registered entries to draw from!', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'No entries to draw from.', flags: MessageFlags.Ephemeral });
     }
 
     const shuffled = [...accepted].sort(() => 0.5 - Math.random());
@@ -447,36 +447,36 @@ export async function handleEventButton(interaction) {
 
     await syncEventDiscordEmbed(interaction.client, eventId);
 
-    const winnerListStr = winners.map(w => `🏆 **${w.username}** (<@${w.user_id}>)`).join('\n');
+    const winnerListStr = winners.map(w => `**${w.username}** (<@${w.user_id}>)`).join('\n');
     await interaction.channel.send({
-      content: `🎉 **GIVEAWAY WINNERS ANNOUNCED!**\n\nEvent: **${event.title}**\n🎁 Reward: **${event.reward || 'Prize'}**\n\n${winnerListStr}`
+      content: `**Giveaway winners**\n\nEvent: **${event.title}**\nReward: **${event.reward || 'Prize'}**\n\n${winnerListStr}`
     }).catch(() => null);
 
-    return interaction.editReply({ content: `🎉 **Successfully drew ${winners.length} winner(s)!**` });
+    return interaction.editReply({ content: `Drew ${winners.length} winner(s).` });
   } else if (customId.startsWith('event_tournament_matchmake_') || customId.startsWith('event_tournament_genmatches_')) {
     const prefix = customId.startsWith('event_tournament_matchmake_') ? 'event_tournament_matchmake_' : 'event_tournament_genmatches_';
     const eventId = customId.slice(prefix.length);
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const isJudge = isTournamentJudge(eventId, interaction.user.id);
     if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
-      return interaction.reply({ content: '❌ Only the tournament creator, assigned judges, or admins can generate matches.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the tournament creator, assigned judges, or admins can generate matches.', flags: MessageFlags.Ephemeral });
     }
 
     const res = await generateInitialTournamentMatches(interaction.client, eventId);
     if (res && res.error) {
-      return interaction.editReply({ content: `❌ ${res.error}` });
+      return interaction.editReply({ content: `${res.error}` });
     }
 
-    return interaction.editReply({ content: `⚔️ **Smart tournament matches generated successfully for ${event.title}!**` });
+    return interaction.editReply({ content: `Matches generated for **${event.title}**.` });
   } else if (customId.startsWith('event_tournament_judge_')) {
     const eventId = customId.slice('event_tournament_judge_'.length);
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     if (event.leader_id !== interaction.user.id && !interaction.member.permissions.has('ManageGuild')) {
-      return interaction.reply({ content: '❌ Only the event creator or admins can assign judges.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the event creator or admins can assign judges.', flags: MessageFlags.Ephemeral });
     }
 
     const modal = new ModalBuilder()
@@ -495,16 +495,16 @@ export async function handleEventButton(interaction) {
   } else if (customId.startsWith('event_tournament_declare_')) {
     const eventId = customId.slice('event_tournament_declare_'.length);
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const isJudge = isTournamentJudge(eventId, interaction.user.id);
     if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
-      return interaction.reply({ content: '❌ Only judges, event creator, or admins can declare winners.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only judges, event creator, or admins can declare winners.', flags: MessageFlags.Ephemeral });
     }
 
     const matches = getTournamentMatches(eventId);
     if (matches.length === 0) {
-      return interaction.reply({ content: '❌ No matches generated yet! Click Generate Matches first.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'No matches yet. Generate matches first.', flags: MessageFlags.Ephemeral });
     }
 
     const matchOptions = matches.slice(0, 25).map(m => {
@@ -523,15 +523,15 @@ export async function handleEventButton(interaction) {
       .addOptions(matchOptions);
 
     const row = new ActionRowBuilder().addComponents(selectMenu);
-    return interaction.reply({ content: '🏆 **Select a match to declare the winner:**', components: [row], flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Select a match to declare a winner:', components: [row], flags: MessageFlags.Ephemeral });
   } else if (customId.startsWith('event_tournament_podium_')) {
     const eventId = customId.slice('event_tournament_podium_'.length);
     const event = getEvent(eventId);
-    if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
     const isJudge = isTournamentJudge(eventId, interaction.user.id);
     if (event.leader_id !== interaction.user.id && !isJudge && !interaction.member.permissions.has('ManageGuild')) {
-      return interaction.reply({ content: '❌ Only judges, event creator, or admins can set tournament podium standings.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only judges, event creator, or admins can set tournament podium standings.', flags: MessageFlags.Ephemeral });
     }
 
     const modal = new ModalBuilder()
@@ -540,7 +540,7 @@ export async function handleEventButton(interaction) {
 
     const firstInput = new TextInputBuilder()
       .setCustomId('podium_1st')
-      .setLabel('🥇 1st Place Winner (IGN / Team)')
+      .setLabel('1st place (in-game name or team)')
       .setPlaceholder('Enter 1st place winner name/IGN')
       .setValue(event.podium?.['1st'] || '')
       .setStyle(TextInputStyle.Short)
@@ -548,7 +548,7 @@ export async function handleEventButton(interaction) {
 
     const secondInput = new TextInputBuilder()
       .setCustomId('podium_2nd')
-      .setLabel('🥈 2nd Place Runner-Up (IGN / Team)')
+      .setLabel('2nd place (in-game name or team)')
       .setPlaceholder('Enter 2nd place runner-up name/IGN')
       .setValue(event.podium?.['2nd'] || '')
       .setStyle(TextInputStyle.Short)
@@ -556,7 +556,7 @@ export async function handleEventButton(interaction) {
 
     const thirdInput = new TextInputBuilder()
       .setCustomId('podium_3rd')
-      .setLabel('🥉 3rd Place Winner (IGN / Team)')
+      .setLabel('3rd place (in-game name or team)')
       .setPlaceholder('Enter 3rd place winner name/IGN')
       .setValue(event.podium?.['3rd'] || '')
       .setStyle(TextInputStyle.Short)
@@ -586,23 +586,23 @@ export async function handleTournamentDeclareMatchSelect(interaction) {
   const matchId = selectedVal.slice(`match_pick_${eventId}_`.length);
 
   const event = getEvent(eventId);
-  if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+  if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
   const isJudge = isTournamentJudge(eventId, interaction.user.id);
   const isLeader = event.leader_id === interaction.user.id;
   const isStaff = Boolean(interaction.member?.permissions?.has?.('ManageGuild') || interaction.member?.permissions?.has?.('Administrator'));
   if (!isLeader && !isJudge && !isStaff) {
-    return interaction.reply({ content: '❌ Only judges, event creator, or admins can select matches to declare winners.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Only judges, event creator, or admins can select matches to declare winners.', flags: MessageFlags.Ephemeral });
   }
 
   const matches = getTournamentMatches(eventId);
   const match = matches.find(m => m.id === matchId);
-  if (!match) return interaction.reply({ content: '❌ Match not found.', flags: MessageFlags.Ephemeral });
+  if (!match) return interaction.reply({ content: 'Match not found.', flags: MessageFlags.Ephemeral });
 
   const winnerOptions = match.player_ids.map(p => {
     const playerId = String(p).split('§')[0];
     return {
-      label: `🏆 ${p}`.slice(0, 100),
+      label: `${p}`.slice(0, 100),
       value: `sw:${match.id}:${playerId}`
     };
   });
@@ -613,7 +613,7 @@ export async function handleTournamentDeclareMatchSelect(interaction) {
     .addOptions(winnerOptions);
 
   const row = new ActionRowBuilder().addComponents(selectMenu);
-  return interaction.update({ content: `🏆 **Choose who won Match #${match.match_number}:** (${match.player_ids.join(' vs ')})`, components: [row] });
+  return interaction.update({ content: `**Choose the winner of match ${match.match_number}:** ${match.player_ids.join(' vs ')}`, components: [row] });
 }
 
 export async function handleTournamentSetWinnerSelect(interaction) {
@@ -624,26 +624,26 @@ export async function handleTournamentSetWinnerSelect(interaction) {
   const playerId = parts[2];
 
   const event = getEvent(eventId);
-  if (!event) return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral });
+  if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
   const isJudge = isTournamentJudge(eventId, interaction.user.id);
   const isLeader = event.leader_id === interaction.user.id;
   const isStaff = Boolean(interaction.member?.permissions?.has?.('ManageGuild') || interaction.member?.permissions?.has?.('Administrator'));
   if (!isLeader && !isJudge && !isStaff) {
-    return interaction.reply({ content: '❌ Only judges, event creator, or admins can set match winners.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Only judges, event creator, or admins can set match winners.', flags: MessageFlags.Ephemeral });
   }
 
   const matches = getTournamentMatches(eventId);
   const match = matches.find(m => m.id === matchId);
-  if (!match) return interaction.reply({ content: '❌ Match not found.', flags: MessageFlags.Ephemeral });
+  if (!match) return interaction.reply({ content: 'Match not found.', flags: MessageFlags.Ephemeral });
 
   const winnerKey = match.player_ids.find(p => String(p).split('§')[0] === playerId);
-  if (!winnerKey) return interaction.reply({ content: '❌ Player not found in match.', flags: MessageFlags.Ephemeral });
+  if (!winnerKey) return interaction.reply({ content: 'Player not found in match.', flags: MessageFlags.Ephemeral });
 
   await setAndAdvanceMatchWinner(interaction.client, eventId, matchId, winnerKey, interaction.user.id);
   await syncEventDiscordEmbed(interaction.client, eventId);
 
-  return interaction.update({ content: `✅ **Declared ${winnerKey.split('§')[1] || winnerKey} as the winner of Match!** Tournament bracket updated.`, components: [] });
+  return interaction.update({ content: `${winnerKey.split('§')[1] || winnerKey} won match ${match.match_number}. Bracket updated.`, components: [] });
 }
 
 export async function handleEventSignupSelect(interaction) {
@@ -705,9 +705,9 @@ export async function handleEventRoleSelect(interaction) {
           return interaction.reply({ content: `⏳ **${role_selected} is full!** You've been added to the waitlist for this role.`, flags: MessageFlags.Ephemeral }).catch(() => null);
         }
         if (interaction.deferred || interaction.replied) {
-          return interaction.editReply({ content: `❌ **${role_selected} is full!** No more slots available.` }).catch(() => null);
+          return interaction.editReply({ content: `**${role_selected} is full.** No slots left.` }).catch(() => null);
         }
-        return interaction.reply({ content: `❌ **${role_selected} is full!** No more slots available.`, flags: MessageFlags.Ephemeral }).catch(() => null);
+        return interaction.reply({ content: `**${role_selected} is full.** No slots left.`, flags: MessageFlags.Ephemeral }).catch(() => null);
       }
     }
   }
@@ -732,9 +732,9 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
   const event = getEvent(eventId);
   if (!event) {
     if (interaction.deferred || interaction.replied) {
-      return interaction.editReply({ content: '❌ Event not found.' }).catch(() => null);
+      return interaction.editReply({ content: 'Event not found.' }).catch(() => null);
     }
-    return interaction.reply({ content: '❌ Event not found.', flags: MessageFlags.Ephemeral }).catch(() => null);
+    return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral }).catch(() => null);
   }
 
   if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
@@ -781,9 +781,9 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
         approvalStatus = 'approved';
       } else {
         if (interaction.deferred || interaction.replied) {
-          return interaction.editReply({ content: '❌ **Event full!** Registration has reached the maximum capacity limit.' }).catch(() => null);
+          return interaction.editReply({ content: '**Event full.** Registration is closed.' }).catch(() => null);
         }
-        return interaction.reply({ content: '❌ **Event full!** Registration has reached the maximum capacity limit.', flags: MessageFlags.Ephemeral }).catch(() => null);
+        return interaction.reply({ content: '**Event full.** Registration is closed.', flags: MessageFlags.Ephemeral }).catch(() => null);
       }
     }
   } else if (statusChoice === 'absent' && existing && existing.status === 'accepted') {
@@ -821,24 +821,24 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`event_healer_1_${eventId}`)
-        .setLabel('🧙 Healer')
+        .setLabel('Healer')
         .setStyle(ButtonStyle.Primary),
       new ButtonBuilder()
         .setCustomId(`event_healer_0_${eventId}`)
-        .setLabel('⚔️ Non-Healer (DPS/Tank)')
+        .setLabel('Non-Healer (DPS/Tank)')
         .setStyle(ButtonStyle.Secondary)
     );
 
-    const healerMsg = `✅ **Registered for ${event.title}!**\n\n🧙 **3v3 Role Confirmation:** Are you participating as a **Healer** in this tournament?`;
+    const healerMsg = `Registered for ${event.title}.\n\nAre you participating as a **Healer** in this tournament?`;
     if (interaction.deferred || interaction.replied) {
       return interaction.editReply({ content: healerMsg, components: [row] }).catch(() => null);
     }
     return interaction.reply({ content: healerMsg, components: [row], flags: MessageFlags.Ephemeral }).catch(() => null);
   }
 
-  let msg = '✅ Registration updated!';
-  if (finalStatus === 'waitlist') msg = '⏳ **Event capacity reached.** You have been added to the **Waitlist**!';
-  else if (approvalStatus === 'pending') msg = '🛡️ **Sign-up submitted!** Your registration is pending host approval.';
+  let msg = 'Registration updated.';
+  if (finalStatus === 'waitlist') msg = '**Event capacity reached.** You have been added to the waitlist.';
+  else if (approvalStatus === 'pending') msg = '**Sign-up submitted.** Your registration is pending host approval.';
 
   if (interaction.deferred || interaction.replied) {
     await interaction.editReply({ content: msg }).catch(async () => {
@@ -854,7 +854,7 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
 async function openCustomFormModal(interaction, eventId) {
   const customFields = getCustomFields(eventId);
   if (customFields.length === 0) {
-    return interaction.reply({ content: 'ℹ️ This event does not require any custom fields.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This event has no custom registration fields.', flags: MessageFlags.Ephemeral });
   }
 
   const userResponses = getFormResponsesForUser(eventId, interaction.user.id);
@@ -904,5 +904,5 @@ async function handleCustomFormSubmission(interaction, eventId) {
     } catch {}
   }
 
-  await interaction.reply({ content: '📋 **Custom registration form submitted successfully!**', flags: MessageFlags.Ephemeral });
+  await interaction.reply({ content: 'Registration form submitted.', flags: MessageFlags.Ephemeral });
 }

@@ -5,14 +5,14 @@ import { getBotOwnerId } from '../utils/constants.js';
 
 export const data = new SlashCommandBuilder()
   .setName('cluster')
-  .setDescription('Live telemetry & Render API status for all cluster servers (Bot Owner Only)')
+  .setDescription('Cluster status')
   .setDefaultMemberPermissions(PermissionFlagsBits.Administrator);
 
 export async function execute(interaction) {
   const OWNER_ID = getBotOwnerId();
   if (interaction.user.id !== OWNER_ID) {
     return interaction.reply({
-      content: '❌ Only the bot owner can view live cluster telemetry.',
+      content: 'Only the bot owner can use this command.',
       flags: MessageFlags.Ephemeral
     });
   }
@@ -24,7 +24,7 @@ export async function execute(interaction) {
     return interaction.editReply(payload);
   } catch (err) {
     return interaction.editReply({
-      content: `❌ Error gathering cluster telemetry: ${err.message}`
+      content: 'Could not load cluster status. Try again. The error has been logged.'
     });
   }
 }

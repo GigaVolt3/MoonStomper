@@ -74,7 +74,7 @@ async function handleVacationDurationSelect(interaction) {
 
 
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not authorized to make this selection.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 
   const options = [];
@@ -100,7 +100,7 @@ async function handleVacationDurationSelect(interaction) {
   const selectRow = new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`select_vacation_duration_${targetUserId}`)
-      .setPlaceholder('📅 Choose Vacation Duration (Calendar)')
+      .setPlaceholder('Choose leave duration')
       .addOptions(options)
   );
 
@@ -109,18 +109,18 @@ async function handleVacationDurationSelect(interaction) {
   const buttonRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_vacation_submit_public_${encodedDuration}_${targetUserId}`)
-      .setLabel('🔓 Submit Publicly')
+      .setLabel('Post with public reason')
       .setStyle(ButtonStyle.Success)
       .setDisabled(false),
     new ButtonBuilder()
       .setCustomId(`btn_vacation_submit_private_${encodedDuration}_${targetUserId}`)
-      .setLabel('🔒 Submit Privately')
+      .setLabel('Post with private reason')
       .setStyle(ButtonStyle.Primary)
       .setDisabled(false)
   );
 
   await interaction.update({
-    content: `📅 **File Vacation / Leave of Absence**\n\n1. Select your leave duration from the dropdown below (shows calculated return date).\n2. Choose whether your reason should be public (visible in the vacation channel) or private (only Leaders can see).\n\n*Selected Duration:* ${displayString}`,
+    content: `**Record leave**\n\n1. Choose how long you will be away. The return date is shown.\n2. Choose whether your reason is public (shown in the leave channel) or private (leaders only).\n\nSelected duration: ${displayString}`,
     components: [selectRow, buttonRow]
   });
 }
@@ -129,7 +129,7 @@ async function handleAddProfileSelect(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
   if (interaction.user.id !== adminId) {
-    return interaction.reply({ content: '❌ You are not authorized to interact with this menu.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 
   const selectedValues = interaction.values;
@@ -153,7 +153,7 @@ async function handleAddProfileManualSelect(interaction) {
   const adminId = interaction.customId.split('_').pop();
 
   if (interaction.user.id !== adminId) {
-    return interaction.reply({ content: '❌ You are not authorized to interact with this menu.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot use this menu.', flags: MessageFlags.Ephemeral });
   }
 
   const selectedIds = interaction.values;
@@ -169,7 +169,7 @@ async function handleAddProfileManualSelect(interaction) {
   const userSelectRow = new ActionRowBuilder().addComponents(
     new UserSelectMenuBuilder()
       .setCustomId(`select_addprofilemanual_${adminId}`)
-      .setPlaceholder('🔍 Search and select member(s) to send the nameplate DM')
+      .setPlaceholder('Search and select member(s) to send the registration DM')
       .setMinValues(1)
       .setMaxValues(25)
       .setDefaultUsers(selectedIds)
@@ -180,19 +180,18 @@ async function handleAddProfileManualSelect(interaction) {
   const sendRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`btn_send_addprofilemanual_${adminId}`)
-      .setLabel(`📤 Send Nameplate DM to ${selectedIds.length} member(s)`)
+      .setLabel(`Send registration DM to ${selectedIds.length} member(s)`)
       .setStyle(ButtonStyle.Success)
       .setDisabled(false)
   );
 
   await interaction.update({
     content: [
-      '📨 **Manual Nameplate DM — Member Picker**',
+      '**Manual registration DM**',
       '',
-      `✅ **${selectedIds.length} member(s) selected:** ${selectedMentions}`,
+      `${selectedIds.length} member(s) selected: ${selectedMentions}`,
       '',
-      'Click **Send Nameplate DM** below to dispatch the registration DM to all selected members.',
-      'You can change your selection in the menu before sending.',
+      'Select the send button below to send the registration DM. You can change your selection first.',
     ].join('\n'),
     components: [userSelectRow, sendRow]
   });
@@ -230,7 +229,7 @@ export async function handleSelect(interaction) {
   if (customId === 'select_owner_manage_server') {
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.deferUpdate();
@@ -249,7 +248,7 @@ export async function handleSelect(interaction) {
   if (customId === 'select_cluster_wake_node') {
     const OWNER_ID = getBotOwnerId();
     if (interaction.user.id !== OWNER_ID) {
-      return interaction.reply({ content: '❌ Unauthorized.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You do not have permission to do that.', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.deferUpdate();
@@ -284,7 +283,7 @@ export async function handleSelect(interaction) {
 
   const targetUserId = customId.split('_').pop();
   if (interaction.user.id !== targetUserId) {
-    return interaction.reply({ content: '❌ You are not authorized to make selections or edit this profile.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'You cannot edit this profile.', flags: MessageFlags.Ephemeral });
   }
 
   if (selectedValue && selectedValue.startsWith('inner_page_')) {
@@ -320,7 +319,7 @@ export async function handleSelect(interaction) {
     const memberId = interaction.values[0];
     const member = await interaction.guild?.members.fetch(memberId).catch(() => null);
     if (!member) {
-      return interaction.update({ content: '❌ Could not find that member.', components: [] });
+      return interaction.update({ content: 'Could not find that member.', components: [] });
     }
     const profile = getProfile(memberId);
     const isReg = hasProfile(memberId);
@@ -346,11 +345,11 @@ export async function handleSelect(interaction) {
     const row = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_edit_game_username_${targetUserId}`)
-        .setLabel('🎮 Set In-Game Name (IGN)')
+        .setLabel('Set in-game name')
         .setStyle(ButtonStyle.Success)
     );
     return interaction.reply({
-      content: `❌ **In-Game Name (IGN) Required**\n\nYou must set your In-Game Name (IGN) before configuring other parts of your profile.\n\nPlease click the button below to set your IGN first!`,
+      content: `**In-game name required**\n\nSet your in-game name before changing other profile settings. Use the button below.`,
       components: [row],
       flags: MessageFlags.Ephemeral
     });
@@ -422,11 +421,11 @@ export async function handleSelect(interaction) {
     const inviteeId = selectedValue;
 
     if (inviteeId === targetUserId) {
-      return interaction.reply({ content: '❌ You cannot invite yourself as a partner!', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You cannot invite yourself as a partner.', flags: MessageFlags.Ephemeral });
     }
 
     if ((profile.partners || []).includes(inviteeId)) {
-      return interaction.reply({ content: '❌ This user is already your partner.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'This user is already your partner.', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -443,11 +442,11 @@ export async function handleSelect(interaction) {
     const inviteeId = selectedValue;
 
     if (inviteeId === targetUserId) {
-      return interaction.reply({ content: '❌ You cannot invite yourself as a disciple!', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'You cannot invite yourself as a disciple.', flags: MessageFlags.Ephemeral });
     }
 
     if ((profile.disciples || []).includes(inviteeId)) {
-      return interaction.reply({ content: '❌ This user is already your disciple.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'This user is already your disciple.', flags: MessageFlags.Ephemeral });
     }
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -463,21 +462,21 @@ export async function handleSelect(interaction) {
 
     const partnerIdToRemove = selectedValue;
     const partnerUser = await interaction.client.users.fetch(partnerIdToRemove).catch(() => null);
-    const partnerName = partnerUser ? `${partnerUser.displayName || partnerUser.username}` : `ID ${partnerIdToRemove}`;
+    const partnerName = partnerUser ? `${partnerUser.displayName || partnerUser.username}` : 'Unknown member';
 
     const confirmRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_confirm_remove_partner_${partnerIdToRemove}_${targetUserId}`)
-        .setLabel('✅ Yes, Remove')
+        .setLabel('Remove partner')
         .setStyle(ButtonStyle.Danger),
       new ButtonBuilder()
         .setCustomId(`btn_cancel_remove_${targetUserId}`)
-        .setLabel('❌ Cancel')
+        .setLabel('Cancel')
         .setStyle(ButtonStyle.Secondary)
     );
 
     await interaction.reply({
-      content: `⚠️ **Confirm Removal**\nAre you sure you want to remove **${partnerName}** as your partner? This cannot be undone.`,
+      content: `**Remove partner?**\nThis removes **${partnerName}** as your partner. This cannot be undone.`,
       components: [confirmRow],
       flags: MessageFlags.Ephemeral
     });
@@ -486,21 +485,21 @@ export async function handleSelect(interaction) {
 
     const discipleIdToRemove = selectedValue;
     const discipleUser = await interaction.client.users.fetch(discipleIdToRemove).catch(() => null);
-    const discipleName = discipleUser ? `${discipleUser.displayName || discipleUser.username}` : `ID ${discipleIdToRemove}`;
+    const discipleName = discipleUser ? `${discipleUser.displayName || discipleUser.username}` : 'Unknown member';
 
     const confirmRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId(`btn_confirm_remove_disciple_${discipleIdToRemove}_${targetUserId}`)
-        .setLabel('✅ Yes, Remove')
+        .setLabel('Remove disciple')
         .setStyle(ButtonStyle.Danger),
       new ButtonBuilder()
         .setCustomId(`btn_cancel_remove_${targetUserId}`)
-        .setLabel('❌ Cancel')
+        .setLabel('Cancel')
         .setStyle(ButtonStyle.Secondary)
     );
 
     await interaction.reply({
-      content: `⚠️ **Confirm Removal**\nAre you sure you want to remove **${discipleName}** as your disciple? This cannot be undone.`,
+      content: `**Remove disciple?**\nThis removes **${discipleName}** as your disciple. This cannot be undone.`,
       components: [confirmRow],
       flags: MessageFlags.Ephemeral
     });

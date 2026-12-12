@@ -6,10 +6,10 @@ import crypto from 'crypto';
 
 export const data = new SlashCommandBuilder()
   .setName('giveaway')
-  .setDescription('Create and manage giveaway events (Open to all members)')
+  .setDescription('Create and manage giveaways')
   .addSubcommand(sub =>
     sub.setName('create')
-      .setDescription('Create a new random winner giveaway')
+      .setDescription('Create a giveaway')
       .addStringOption(opt => opt.setName('title').setDescription('Giveaway title').setRequired(true))
       .addStringOption(opt => opt.setName('reward').setDescription('Prize/Reward description').setRequired(true))
       .addIntegerOption(opt => opt.setName('winner_count').setDescription('Number of winners (default: 1)').setRequired(false))
@@ -18,7 +18,7 @@ export const data = new SlashCommandBuilder()
 
 export async function execute(interaction) {
   if (!interaction.guild) {
-    return interaction.reply({ content: '❌ This command can only be used in a server.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This command only works in a server.', flags: MessageFlags.Ephemeral });
   }
 
   const subcommand = interaction.options.getSubcommand();
@@ -27,7 +27,7 @@ export async function execute(interaction) {
     const title = interaction.options.getString('title');
     const reward = interaction.options.getString('reward');
     const winnerCount = interaction.options.getInteger('winner_count') || 1;
-    const description = interaction.options.getString('description') || 'Click 🎉 Enter Giveaway below to enter!';
+    const description = interaction.options.getString('description') || 'Select Enter giveaway below to enter.';
 
     const eventId = crypto.randomUUID();
     const startTime = Date.now();
@@ -55,6 +55,6 @@ export async function execute(interaction) {
       updateEvent(eventId, { message_id: sentMsg.id });
     }
 
-    return interaction.reply({ content: '🎉 **Giveaway created and published successfully to this channel!**', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: '**Giveaway posted to this channel.**', flags: MessageFlags.Ephemeral });
   }
 }
