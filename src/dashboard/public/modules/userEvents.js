@@ -147,10 +147,6 @@ function renderPageLayout() {
 
   const header = el('div', 'page-header');
   header.innerHTML = `
-    <div>
-      <div class="page-header-title">Community Events & Signups</div>
-      <p class="page-header-sub">Browse upcoming server events, register with your preferred role, and manage your signups.</p>
-    </div>
     <div class="page-header-actions">
       ${uniqueServers.length > 1 ? `
         <label class="filter-label" for="user-event-server-select">Server</label>

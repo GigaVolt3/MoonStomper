@@ -674,16 +674,25 @@ function countUp(el) {
 
 
 
+const _statsAnimatedRoute = new WeakMap();
+
 function animateStats() {
   const pc = $('page-content');
   if (!pc) return;
+  const route = document.body?.dataset?.page || '';
+  if (_statsAnimatedRoute.get(pc) === route) return;
+  _statsAnimatedRoute.set(pc, route);
   pc.querySelectorAll('.stat-value, .gauge-value').forEach(countUp);
 }
 
 
+const _textAnimatedSeen = new WeakSet();
+
 function setTextAnimated(el, text) {
   if (!el) return;
   el.textContent = text;
+  if (_textAnimatedSeen.has(el)) return;
+  _textAnimatedSeen.add(el);
   countUp(el);
 }
 

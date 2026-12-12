@@ -43,13 +43,6 @@ export async function renderDownloads() {
     : '<span class="badge badge-secondary" style="font-size:0.75rem; vertical-align:middle; margin-left:6px;">Webpage Shell</span>';
 
   $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div>
-        <div class="page-header-title">MoonStomper Apps</div>
-        <p class="page-header-sub">Apps for Windows, Android, and the web.</p>
-      </div>
-    </div>
-
     ${infoFailed ? `
       <div class="card list-error-card" role="status" style="padding:16px 18px;text-align:left;max-width:none;margin-bottom:16px;">
         <p style="margin:0 0 10px;color:var(--text-secondary);">

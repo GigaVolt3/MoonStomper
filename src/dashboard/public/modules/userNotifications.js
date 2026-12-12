@@ -49,8 +49,6 @@ export async function renderUserNotifications() {
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
       <div>
-        <div class="page-header-title">Notifications & Application Settings</div>
-        <p class="page-header-sub">Manage notification preferences, test push alerts, inspect updates, and configure local cache retention.</p>
       </div>
       <div>
         <button id="btn-send-test-notification" class="btn btn-secondary">

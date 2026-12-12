@@ -41,10 +41,7 @@ export async function renderOwnerStorage() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
-      <div>
-        <div class="page-header-title">Storage & Media Management</div>
-        <p class="page-header-sub">Persistent binary storage powered by GitHub Releases. All media is retained permanently and streamed through Cloudflare Worker.</p>
-      </div>
+      <div></div>
       <div style="display: flex; gap: 0.5rem; align-items: center;">
         <button id="btn-reconcile-storage" class="btn btn-secondary">
           <i data-lucide="refresh-cw"></i> Reconcile with GitHub

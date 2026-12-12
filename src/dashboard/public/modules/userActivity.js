@@ -9,13 +9,6 @@ async function renderUserActivity() {
   const { history = [], totals = {}, topCommands = [] } = data;
 
   $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div>
-        <div class="page-header-title"><i data-lucide="activity" style="vertical-align:middle;margin-right:8px"></i> My Activity</div>
-        <p class="page-header-sub">Your command usage, success rate, and recent history.</p>
-      </div>
-    </div>
-
     <div class="grid-4 mb-2">
       <div class="stat-card">
         <div class="stat-label">Total Commands</div>

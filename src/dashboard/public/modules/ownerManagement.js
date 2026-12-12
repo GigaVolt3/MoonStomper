@@ -80,7 +80,6 @@ async function renderOwnerOverview() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">Global Overview</div>
         <p class="page-header-sub">Live health and activity across the entire MoonStomper fleet. You have full system access — all actions take effect immediately.</p>
       </div>
     </div>
@@ -168,12 +167,6 @@ async function renderOwnerAnalytics() {
   const maxTotal = Math.max(...(data.failuresHistory || []).map(d => d.total), 1);
 
   $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div>
-        <div class="page-header-title">Global Analytics</div>
-        <p class="page-header-sub">Command usage, success rates, and top contributors across all servers.</p>
-      </div>
-    </div>
     <div class="grid-4 mb-4">
       <div class="stat-card">
         <div class="stat-label">All-Time Commands</div>
@@ -265,7 +258,7 @@ async function renderOwnerServers() {
   if (servers.length === 0) {
     $('page-content').innerHTML = `
       <div class="page-header mb-4">
-        <div><div class="page-header-title"><i data-lucide="server" class="icon-sm" style="vertical-align:middle;margin-right:8px"></i> All Servers</div><p class="page-header-sub">0 servers registered</p></div>
+        <div><p class="page-header-sub">0 servers registered</p></div>
       </div>
       <div class="card">
         <div class="empty-state">
@@ -281,7 +274,7 @@ async function renderOwnerServers() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
-      <div><div class="page-header-title"><i data-lucide="server" class="icon-sm" style="vertical-align:middle;margin-right:8px"></i> All Servers</div><p class="page-header-sub">${servers.length} server${servers.length !== 1 ? 's' : ''} registered</p></div>
+      <div><p class="page-header-sub">${servers.length} server${servers.length !== 1 ? 's' : ''} registered</p></div>
     </div>
     <div class="grid-auto" id="servers-grid"></div>
   `;
@@ -326,12 +319,6 @@ async function renderOwnerServers() {
 
 function renderOwnerConsole() {
   $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div>
-        <div class="page-header-title">Live Console</div>
-        <p class="page-header-sub">Real-time process logs, telemetry gauges, and an interactive terminal.</p>
-      </div>
-    </div>
     <div class="telemetry-grid mb-2">
       <div class="gauge-card">
         <div class="gauge-label">CPU Usage</div>
@@ -477,12 +464,6 @@ async function renderOwnerDatabase() {
   const tables = memory.tables;
 
   $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div>
-        <div class="page-header-title">DB Explorer</div>
-        <p class="page-header-sub">Browse live SQLite tables, search rows, and export data (JSON / CSV).</p>
-      </div>
-    </div>
     <div class="grid-2 mb-2">
       <div class="stat-card">
         <div class="stat-label">Memory DB Size</div>
@@ -609,12 +590,6 @@ async function renderOwnerSystem() {
   const verDate = ver.timestamp ? new Date(ver.timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null;
 
   $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div>
-        <div class="page-header-title">System Stats</div>
-        <p class="page-header-sub">Runtime environment, running code version, AI model performance, and API key pool health.</p>
-      </div>
-    </div>
     <div class="card mb-2">
       <div class="card-title mb-2">Running Version</div>
       ${ver.source === 'git' ? `
@@ -718,7 +693,6 @@ async function renderOwnerControls() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">Bot Controls</div>
         <p class="page-header-sub">Control bot presence, system maintenance, and cluster hosting. All actions take effect immediately and cannot be undone.</p>
       </div>
     </div>
@@ -1030,7 +1004,6 @@ async function renderOwnerKeys() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">Contributed API Keys</div>
         <p class="page-header-sub">${keys.length} key${keys.length !== 1 ? 's' : ''} contributed</p>
       </div>
     </div>

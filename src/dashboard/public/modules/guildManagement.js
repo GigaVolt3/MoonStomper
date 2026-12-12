@@ -20,7 +20,7 @@ async function renderGuildSelect() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2" style="display: flex; justify-content: space-between; align-items: flex-start;">
-      <div><div class="page-header-title">My Servers</div><p class="page-header-sub">Select a server to manage</p></div>
+      <div><p class="page-header-sub">Select a server to manage</p></div>
       <button id="btn-discover-servers" class="btn btn-secondary">
         <i data-lucide="compass"></i> Discover Public Servers
       </button>
@@ -279,7 +279,7 @@ async function renderGuildOverview() {
               </div>
               <div style="display: flex; gap: 0.5rem;">
                 ${r.status === 'pending' ? `
-                  <button class="btn btn-sm btn-primary btn-approve-join" data-id="${escHtml(r.id)}">Approve</button>
+                  <button class="btn btn-sm btn-secondary btn-approve-join" data-id="${escHtml(r.id)}">Approve</button>
                   <button class="btn btn-sm btn-danger btn-reject-join" data-id="${escHtml(r.id)}">Reject</button>
                 ` : r.inviteUrl ? `<a href="${escHtml(r.inviteUrl)}" target="_blank" class="btn btn-sm btn-secondary">Invite Link</a>` : ''}
               </div>
@@ -423,7 +423,6 @@ async function renderGuildMembers() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">Away Members</div>
         <p class="page-header-sub">${members.length} member${members.length !== 1 ? 's' : ''} currently on leave</p>
       </div>
       <div class="page-header-actions">
@@ -491,7 +490,7 @@ async function renderGuildModules() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
-      <div><div class="page-header-title">Modules & Settings</div><p class="page-header-sub">Enable or disable features for this server</p></div>
+      <div><p class="page-header-sub">Enable or disable features for this server</p></div>
       <div class="page-header-actions">
         <button class="btn btn-secondary btn-sm" data-click="guild.navigate" data-route="guild-overview">← Back</button>
       </div>
@@ -674,7 +673,7 @@ async function renderGuildAnalytics() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
-      <div><div class="page-header-title">Server Analytics</div><p class="page-header-sub">Command usage statistics for this server</p></div>
+      <div></div>
       <div class="page-header-actions">
         <button class="btn btn-secondary btn-sm" data-click="guild.navigate" data-route="guild-overview">← Back</button>
       </div>
@@ -755,7 +754,6 @@ async function renderGuildLogs() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">Command Logs</div>
         <p class="page-header-sub">${logs.length} recent command${logs.length !== 1 ? 's' : ''}</p>
       </div>
       <div class="page-header-actions">

@@ -9,7 +9,7 @@ async function renderUserMemory() {
   const mems = data.memories || [];
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
-      <div><div class="page-header-title"><i data-lucide="brain" style="vertical-align:middle;margin-right:8px"></i> AI Memories</div>
+      <div>
       <p class="page-header-sub">Facts the AI has learned about you from conversations</p></div>
     </div>
 

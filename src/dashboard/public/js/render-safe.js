@@ -119,7 +119,7 @@ export function eventRowHtml(ev, opts) {
         <div class="flex gap-2 justify-end items-center">
           ${tourneyMatchBtnHtml}
           <button class="btn btn-sm btn-secondary btn-edit-event" data-id="${id}" title="Edit">Edit</button>
-          <a href="/roster/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary" title="Roster">Roster ↗</a>
+          <a href="/roster/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Roster">Roster ↗</a>
           <button class="btn btn-sm btn-secondary btn-roster-event" data-id="${id}" title="Manage Approvals & Attendance Check-ins">Admin Roster</button>
           ${togglePauseBtnHtml}
           <button class="btn btn-sm btn-danger btn-delete-event" data-id="${id}" title="Delete">Delete</button>

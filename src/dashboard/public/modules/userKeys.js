@@ -19,7 +19,6 @@ async function renderUserKeys() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <div class="page-header-title">API Keys</div>
         <p class="page-header-sub">Contribute or manage API keys to keep the AI active and unlock premium models</p>
       </div>
     </div>

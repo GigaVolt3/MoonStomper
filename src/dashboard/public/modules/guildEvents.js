@@ -82,10 +82,6 @@ export async function renderGuildEvents() {
   ).join('');
 
   header.innerHTML = `
-    <div>
-      <div class="page-header-title">Event Management</div>
-      <p class="page-header-sub">Create and manage server events, registration fields, participant rosters, waitlists, and exports.</p>
-    </div>
     <div class="page-header-actions">
       <label class="filter-label" for="event-server-select">Server</label>
       <select id="event-server-select" class="input" style="min-width:200px; font-weight:600;">
@@ -1270,7 +1266,7 @@ function loadTemplates(guildId, preFetched = null) {
         <td data-label="Count" style="color:var(--text-muted); font-size:0.85rem; white-space:nowrap;">${roleCount} role${roleCount !== 1 ? 's' : ''}</td>
         <td data-label="Actions" style="text-align:right;">
           <div class="flex gap-2 justify-end">
-            <button class="btn btn-sm btn-primary btn-tpl-edit" data-id="${escapeHtml(tpl.id)}">Edit</button>
+            <button class="btn btn-sm btn-secondary btn-tpl-edit" data-id="${escapeHtml(tpl.id)}">Edit</button>
             <button class="btn btn-sm btn-danger btn-tpl-delete" data-id="${escapeHtml(tpl.id)}" data-name="${escapeHtml(tpl.name)}">Delete</button>
           </div>
         </td>
