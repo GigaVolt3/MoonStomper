@@ -41,11 +41,24 @@ class AppRouter {
       refreshListenable: auth,
       redirect: (context, state) {
         final bool isLoggingIn = state.uri.toString() == '/login';
+        // Wait for the session (and therefore the role) to load before
+        // redirecting, so owners and admins are not bounced to /login
+        // or /profile on refresh or deep links while auth resolves.
+        if (auth.isLoading) return null;
         if (!auth.isAuthenticated) {
           return isLoggingIn ? null : '/login';
         }
         if (isLoggingIn) {
           return '/community-chat';
+        }
+        const ownerRoutes = <String>{'/owner', '/owner-tools'};
+        const adminRoutes = <String>{'/guild-admin', '/wiki-admin', '/event-admin'};
+        final String path = state.uri.path;
+        if (ownerRoutes.contains(path) && !(auth.user?.isOwner ?? false)) {
+          return '/profile';
+        }
+        if (adminRoutes.contains(path) && !(auth.user?.isAdmin ?? false)) {
+          return '/profile';
         }
         return null;
       },
@@ -57,6 +70,11 @@ class AppRouter {
         ShellRoute(
           navigatorKey: _shellNavigatorKey,
           builder: (context, state, child) {
+            if (auth.isLoading && auth.user == null) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
             return ResponsiveScaffold(
               currentRoute: state.uri.toString(),
               child: child,
