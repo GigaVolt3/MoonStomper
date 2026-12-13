@@ -1032,3 +1032,21 @@ button[data-htype].btn-primary,
 .gr-pclaim { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
 .gr-lightbox { position: fixed; inset: 0; background: rgba(var(--rgb-black), .9); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 14px; cursor: zoom-out; }
 .gr-lightbox img { max-width: 96vw; max-height: 96vh; border-radius: 10px; }
+
+/* ==========================================================================
+   DS5 accessibility primitives
+   Visible focus ring for every keyboard-focusable control, 44px touch targets
+   on touch screens, and a reduced-motion guarantee for hover lift effects.
+   ========================================================================== */
+:where(a, button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"]), [role="button"], [role="tab"]):focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .btn, .btn-sm, .tab-row .btn, .gr-tab, select, .form-control, .input {
+    min-height: var(--ds-touch-target);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:hover, .btn-primary:hover, .btn-secondary:hover { transform: none; }
+}

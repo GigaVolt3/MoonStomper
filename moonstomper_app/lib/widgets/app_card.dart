@@ -26,6 +26,7 @@ class AppCard extends StatefulWidget {
 
 class _AppCardState extends State<AppCard> {
   bool _isHovered = false;
+  bool _isFocused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +40,10 @@ class _AppCardState extends State<AppCard> {
       decoration: BoxDecoration(
         color: widget.backgroundColor ?? (_isHovered && widget.onTap != null ? hoverBg : defaultBg),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border, width: 1),
+        border: Border.all(
+          color: _isFocused && widget.onTap != null ? AppColors.cyan : border,
+          width: _isFocused && widget.onTap != null ? 2 : 1,
+        ),
         boxShadow: _isHovered && widget.onTap != null
             ? const <BoxShadow>[
                 BoxShadow(
@@ -54,10 +58,16 @@ class _AppCardState extends State<AppCard> {
     );
 
     if (widget.onTap != null) {
-      card = MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _isHovered = true),
-        onExit: (_) => setState(() => _isHovered = false),
+      card = FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (bool v) => setState(() => _isHovered = v),
+        onShowFocusHighlight: (bool v) => setState(() => _isFocused = v),
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+            widget.onTap?.call();
+            return null;
+          }),
+        },
         child: Semantics(
           button: true,
           label: widget.semanticLabel,
