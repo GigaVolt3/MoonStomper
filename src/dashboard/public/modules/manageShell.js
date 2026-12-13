@@ -66,6 +66,7 @@ function buildChrome() {
   const links = MANAGE_SECTIONS.map((s) => navButton(s.id, s.label, s.route)).join('');
   chrome.innerHTML = `
     <div class="manage-chrome-bar">
+      <button type="button" class="btn btn-ghost btn-sm manage-back" data-click="app.navigate" data-page="manage" aria-label="Back to all Manage sections">&larr; Back</button>
       <span class="manage-chrome-title">Manage</span>
       <label class="manage-server-label" for="manage-server-select">Server</label>
       <select id="manage-server-select" class="manage-server-select" aria-label="Server to manage">
@@ -142,6 +143,9 @@ export function syncManageChrome(baseRoute) {
     chrome = buildChrome();
     pageContent.parentElement.insertBefore(chrome, pageContent);
   }
+
+  const backButton = chrome.querySelector('.manage-back');
+  if (backButton) backButton.hidden = base === 'manage';
 
   const activeSection = base === 'wiki-admin' ? 'wiki' : sectionForRoute(base);
   chrome.querySelectorAll('[data-manage-section]').forEach((link) => {

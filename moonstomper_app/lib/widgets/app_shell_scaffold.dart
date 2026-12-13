@@ -86,6 +86,24 @@ String? _activeRoleEntryPath(BuildContext context) {
   return null;
 }
 
+/// Where the shell back button goes from a nested page, or null when the page
+/// is a top-level destination (or draws its own back, like wiki and chat).
+String? _shellBackTarget(BuildContext context) {
+  String location;
+  try {
+    location = GoRouterState.of(context).uri.path;
+  } catch (_) {
+    return null;
+  }
+  final List<String> parts =
+      location.split('/').where((String p) => p.isNotEmpty).toList();
+  if (parts.length < 2) return null;
+  if (!const <String>{'me', 'home', 'events'}.contains(parts.first)) return null;
+  // Rewards tools are opened from Manage, so back returns there.
+  if (location.startsWith('/me/guild-rewards/manage')) return '/me/guild-admin';
+  return '/${parts.sublist(0, parts.length - 1).join('/')}';
+}
+
 /// Shell for the five-destination StatefulShellRoute: bottom bar under 600,
 /// rail 600-1023, sidebar from 1024 (shared breakpoints, plan section 2.3).
 /// Guests see Home, Wiki and Sign in only.
@@ -167,6 +185,19 @@ class AppShellScaffold extends StatelessWidget {
       ),
       child: Row(
         children: [
+          if (_shellBackTarget(context) != null)
+            IconButton(
+              icon: const Icon(Icons.arrow_back, size: 20),
+              tooltip: 'Back',
+              onPressed: () {
+                final String target = _shellBackTarget(context)!;
+                if (context.canPop()) {
+                  context.pop();
+                } else {
+                  context.go(target);
+                }
+              },
+            ),
           Expanded(
             child: Text(
               title,
