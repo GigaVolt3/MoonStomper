@@ -326,10 +326,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _showStorage() {
-    context.go('/me/owner');
-  }
-
   Future<void> _launchPairing() async {
     final Uri uri = Uri.parse('${ApiClient.instance.baseUrl}/auth/app-login');
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
@@ -386,7 +382,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.cloud_queue,
             title: 'Storage',
             subtitle: 'Owner storage and media (Admin)',
-            onTap: _showStorage,
+            onTap: () => context.go('/me/owner'),
           ),
 
         _sectionCard('Notifications', <Widget>[
