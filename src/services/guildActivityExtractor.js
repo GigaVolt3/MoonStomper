@@ -413,7 +413,11 @@ const latinKey = (t) => String(t).normalize('NFKC').toLowerCase().replace(/[\s_.
 //  2. Otherwise scripted reads compete after penalising noise (spaces and
 //     symbols inside CJK/Hangul text), rewarding cross-model character
 //     agreement, and demanding a high bar from rare scripts.
-export function pickOpenWorldName(reads, engConf = 0) {
+export function pickOpenWorldName(reads, engConf = 0, engText = '') {
+  // A lone Latin read that drops most of a clean English read's letters is a
+  // misread (NoooFace -> NFE), not a better name.
+  const engKey = LATIN_PURE.test(engText || '') ? latinKey(engText) : '';
+  const tooShort = (x) => engKey.length >= 4 && latinKey(x.text).length < engKey.length * 0.75;
   const latin = reads.filter((x) => LATIN_PURE.test(x.text) && x.conf >= 50);
   const groups = new Map();
   for (const x of latin) {
@@ -424,7 +428,7 @@ export function pickOpenWorldName(reads, engConf = 0) {
   }
   let bestGroup = null;
   for (const g of groups.values()) {
-    if (g.length >= 2 || g[0].conf >= 85) {
+    if (g.length >= 2 || (g[0].conf >= 85 && !tooShort(g[0]))) {
       const score = g.length * 100 + Math.max(...g.map((x) => x.conf));
       if (!bestGroup || score > bestGroup.score) bestGroup = { score, read: g.reduce((a, x) => (x.conf > a.conf ? x : a)) };
     }
@@ -2008,7 +2012,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
           if (!got || !got.length) continue;
           row.name_candidates = [...new Set([...(row.name_candidates || []), ...got.map((x) => x.text)])];
           if (row.registry_match?.matched) { options.debugSink?.push({ row: row.row_index, skipped: 'registry_matched' }); continue; }
-          const pick = pickOpenWorldName(got, row.confidence?.name ?? 0);
+          const pick = pickOpenWorldName(got, row.confidence?.name ?? 0, row.name_raw || '');
           options.debugSink?.push({ row: row.row_index, before: row.name_raw, engConf: row.confidence?.name ?? 0, reads: got.map((x) => [x.lang, x.text, Math.round(x.conf)]), pick });
           if (!pick) continue;
           row.name_raw_ocr_latin = row.name_raw;

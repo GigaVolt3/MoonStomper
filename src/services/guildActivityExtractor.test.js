@@ -504,6 +504,12 @@ describe('pickOpenWorldName with the neural (ppocr) reader', () => {
     expect(pick?.text).toBe('彌風薰');
   });
 
+  it('does not swap a clean English name for a much shorter Latin read', async () => {
+    const { pickOpenWorldName } = await import('./guildActivityExtractor.js');
+    expect(pickOpenWorldName([{ lang: 'ppocr_cjk', text: 'NFE', conf: 92, valid: true }], 12, 'NoooFace')).toBeNull();
+    expect(pickOpenWorldName([{ lang: 'ppocr_cjk', text: 'Veyrithe', conf: 89, valid: true }], 57, 'Veyrithe')?.text).toBe('Veyrithe');
+  });
+
   it('keeps client-only neural languages out of server-side passes', async () => {
     const { CLIENT_OPEN_WORLD_LANGS } = await import('./guildActivityExtractor.js');
     expect(CLIENT_OPEN_WORLD_LANGS).toEqual(['ppocr_cjk']);

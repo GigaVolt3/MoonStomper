@@ -312,21 +312,41 @@ export class Reader {
     const top = clamp(Math.round(r0.top), 0, imageSize.height - 1);
     const cw = clamp(Math.round(r0.width), 1, imageSize.width - left);
     const ch = clamp(Math.round(r0.height), 1, imageSize.height - top);
+    const crop = document.createElement('canvas');
+    crop.width = cw; crop.height = ch;
+    const cctx = crop.getContext('2d', { willReadFrequently: true });
+    cctx.drawImage(srcCanvas, left, top, cw, ch, 0, 0, cw, ch);
+    const g = normalise(grayOf(cctx, { left: 0, top: 0, width: cw, height: ch }));
+    // The model wants dark text on a light background.
+    let mean = 0; for (let i = 0; i < g.length; i++) mean += g[i];
+    if (mean / g.length < 128) for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];
+    // Trim to the text with a margin of 0.6x its height: wide empty margins make the
+    // model drop letters (NoooFace came out as NFE).
+    let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        if (g[y * cw + x] < 140) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+    }
+    if (x1 < 0) return { words: [], text: '' };
+    const img = cctx.createImageData(cw, ch);
+    for (let i = 0, p4 = 0; i < g.length; i++, p4 += 4) { const v = Math.round(g[i]); img.data[p4] = v; img.data[p4 + 1] = v; img.data[p4 + 2] = v; img.data[p4 + 3] = 255; }
+    cctx.putImageData(img, 0, 0);
+    const pad = Math.round((y1 - y0 + 1) * 0.6);
+    const tl = Math.max(0, x0 - pad); const tt = Math.max(0, y0 - pad);
+    const tw = Math.min(cw, x1 + 1 + pad) - tl; const th = Math.min(ch, y1 + 1 + pad) - tt;
     const H = 48;
-    const W = Math.max(16, Math.min(1280, Math.ceil(H * cw / ch)));
+    const W = Math.max(16, Math.min(1280, Math.ceil(H * tw / th)));
     const strip = document.createElement('canvas');
     strip.width = W; strip.height = H;
     const sctx = strip.getContext('2d', { willReadFrequently: true });
     sctx.imageSmoothingEnabled = true;
     sctx.imageSmoothingQuality = 'high';
-    sctx.drawImage(srcCanvas, left, top, cw, ch, 0, 0, W, H);
-    const g = normalise(grayOf(sctx, { left: 0, top: 0, width: W, height: H }));
-    // The model wants dark text on a light background.
-    let mean = 0; for (let i = 0; i < g.length; i++) mean += g[i];
-    const flip = mean / g.length < 128;
+    sctx.drawImage(crop, tl, tt, tw, th, 0, 0, W, H);
+    const px = sctx.getImageData(0, 0, W, H).data;
     const arr = new Float32Array(3 * H * W);
-    for (let i = 0; i < g.length; i++) {
-      const v = ((flip ? 255 - g[i] : g[i]) / 255 - 0.5) / 0.5;
+    for (let i = 0, p4 = 0; i < H * W; i++, p4 += 4) {
+      const v = (px[p4] / 255 - 0.5) / 0.5;
       arr[i] = v; arr[H * W + i] = v; arr[2 * H * W + i] = v;
     }
     const meta = { rect: { left, top, width: cw, height: ch } };
