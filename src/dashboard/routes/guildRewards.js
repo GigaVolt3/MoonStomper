@@ -767,7 +767,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         transcript = sanitizeOcrTranscript(JSON.parse(String(req.body?.transcript_json || '{}')), { width: meta.width, height: meta.height });
       } catch (e) { return res.status(400).json({ error: e.code === 'VALIDATION_FAILED' ? e.message : 'transcript_json must be valid JSON.' }); }
       // Leaders can ask for the name-reading decisions with ?debug=1 (diagnostics only).
-      const debugSink = req.query?.debug === '1' && ['owner', 'server_admin'].includes(req.user.role) ? [] : null;
+      const debugSink = req.query?.debug === '1' && (['owner', 'server_admin'].includes(req.user.role) || isGuildAdminUser(req.user, guildId)) ? [] : null;
       const result = await extractGuildScreenshot(buffer, {
         ocrTranscript: transcript, guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
