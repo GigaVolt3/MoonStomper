@@ -1712,6 +1712,17 @@ async function extractGuildScreenshotInner(input, options = {}) {
     // game account that took it, used by submitter verification below.
     const uidRes = await runFragment('uid', template.uidRect, { scale: 4 }, { psm: 7 });
     let extractedUid = extractUidFromText(uidRes.text);
+    // Tesseract misreads the small italic digits when the image is re-encoded
+    // (0019608928 came back as 0079508928). A client with the neural reader
+    // reads this strip too; a confident 10-digit read from it wins.
+    const uidPpocr = replay ? (options.openWorldLangs || []).find(isPpocr) : null;
+    if (uidPpocr) {
+      passStats.passes++;
+      const nres = await ocr(toPixelRect(template.uidRect, W, H), { scale: 4 }, { psm: 7 }, { name: 'uid_neural', lang: uidPpocr });
+      const nUid = extractUidFromText(nres.text);
+      const nConf = nres.words?.length ? nres.words.reduce((a, x) => a + x.confidence, 0) / nres.words.length : 0;
+      if (nUid && nUid.length === 10 && nConf >= 85) extractedUid = nUid;
+    }
     if (!extractedUid || extractedUid.length !== 10) {
       // Italic "ID:" prefix confuses the read and crop start shifts which glyphs
       // survive: vote across a few digits-only crops, 10-digit reads win.
