@@ -53,16 +53,17 @@ class _AiChatScreenState extends State<AiChatScreen> {
     try {
       final dynamic res =
           await ApiClient.instance.get(ApiEndpoints.userChatHistory);
-      if (res != null && res['messages'] is List<dynamic> && mounted) {
+      final dynamic rows = res == null ? null : (res['history'] ?? res['messages']);
+      if (rows is List<dynamic> && mounted) {
         setState(() {
           _messages.clear();
-          for (final dynamic m in res['messages']) {
+          for (final dynamic m in rows) {
             if (m is Map<String, dynamic>) {
               _messages.add(
                 AiChatMessage(
                   role: m['role']?.toString() ?? 'user',
                   text: m['content']?.toString() ?? '',
-                  model: m['model']?.toString(),
+                  model: (m['model_used'] ?? m['model'])?.toString(),
                 ),
               );
             }
@@ -119,9 +120,17 @@ class _AiChatScreenState extends State<AiChatScreen> {
             try {
               final dynamic parsed = jsonDecode(rawData);
               if (parsed is Map<String, dynamic>) {
-                final String? chunk =
-                    parsed['chunk']?.toString() ?? parsed['reply']?.toString();
-                final String? model = parsed['model']?.toString();
+                // Server events: {type:'chunk', text} while streaming, then
+                // {type:'done', reply, modelUsed}. The done reply repeats the
+                // streamed text, so only use it when nothing streamed.
+                final String type = parsed['type']?.toString() ?? '';
+                final bool nothingStreamed =
+                    _messages.isNotEmpty && _messages.last.text.isEmpty;
+                final String? chunk = type == 'done'
+                    ? (nothingStreamed ? parsed['reply']?.toString() : null)
+                    : (parsed['text'] ?? parsed['chunk'])?.toString();
+                final String? model =
+                    (parsed['modelUsed'] ?? parsed['model'])?.toString();
 
                 if (model != null) _currentModel = model;
 
@@ -186,7 +195,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   Future<void> _clearChat() async {
     try {
-      await ApiClient.instance.delete(ApiEndpoints.userChatClear);
+      await ApiClient.instance.post(ApiEndpoints.userChatClear);
       if (mounted) setState(() => _messages.clear());
     } catch (e) {
           debugPrint(e.toString());

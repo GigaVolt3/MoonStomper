@@ -622,12 +622,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: <Widget>[
                                   Text(
-                                    '${p['ign'] ?? p['name'] ?? p['user_id'] ?? 'Player'}',
+                                    '${p['ign_registered'] ?? p['ign'] ?? p['name'] ?? p['user_id'] ?? 'Player'}',
                                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                                   ),
                                   const SizedBox(height: AppSpacing.xxs),
                                   Text(
-                                    '${(p['last_week_activity'] ?? p['weekly_activity_table'] ?? 0)} points · ${p['status'] ?? 'registered'}',
+                                    '${(p['last_week_activity'] ?? p['weekly_activity_table'] ?? 0)} points · ${p['membershipStatus'] ?? p['status'] ?? 'registered'}',
                                     style: AppTypography.bodyMediumDark,
                                   ),
                                 ],
@@ -739,7 +739,19 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           await _load();
           return;
         }
-        final target = _isoWeekKeyOf(DateTime.now().subtract(const Duration(days: 7)));
+        // Lock this week's screenshots first, then reward the week they
+        // describe (same order as the website). Falls back to last week.
+        var target = _isoWeekKeyOf(DateTime.now().subtract(const Duration(days: 7)));
+        try {
+          final built = await _svc.buildLock(_guildId, weekKey: _isoWeekKeyOf(DateTime.now()));
+          final weeks = (built['targets'] is List ? built['targets'] as List : const <dynamic>[])
+              .whereType<Map>()
+              .map((t) => '${t['week_key'] ?? ''}')
+              .where((w) => w.isNotEmpty)
+              .toList()
+            ..sort();
+          if (weeks.isNotEmpty) target = weeks.last;
+        } catch (_) {}
         final listData = await _svc.listCampaigns(_guildId);
         final all = listData['campaigns'] is List
             ? (listData['campaigns'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
@@ -757,6 +769,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             'title': 'Guild Rewards',
             'weekKey': target,
             'closesAt': _deadline.millisecondsSinceEpoch,
+            'allowMultipleRewards': true,
             'items': [item],
           });
           campaignId = '${(res['campaign'] as Map?)?['id'] ?? ''}';
@@ -764,9 +777,6 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           campaignId = '${existing['id']}';
           await _svc.addItem(_guildId, campaignId, item);
         }
-        try {
-          await _svc.buildLock(_guildId, weekKey: _isoWeekKeyOf(DateTime.now()));
-        } catch (_) {}
         var opened = false;
         if (campaignId.isNotEmpty) {
           try {
@@ -777,7 +787,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         if (!mounted) return;
         showAppSnackBar(
           context,
-          opened ? 'Reward added and now open for members.' : 'Reward added as draft. Press "Lock week & open rewards" when ready.',
+          opened ? 'Reward added and now open for members.' : 'Reward added as a draft. Open the week from Close week when you are ready.',
         );
       }
       setState(() => _saving = false);

@@ -69,6 +69,7 @@ class GuildRewardsService {
       '${_base(guildId)}/activity/reports',
       fileBytes: imageBytes,
       filename: filename,
+      fieldName: 'screenshot',
       fields: {
         'ign': identity.ign,
         if (identity.uid != null && identity.uid!.isNotEmpty) 'uid': identity.uid!,
@@ -96,6 +97,7 @@ class GuildRewardsService {
       '${_base(guildId)}/activity/reports/client',
       fileBytes: imageBytes,
       filename: filename,
+      fieldName: 'screenshot',
       fields: {
         'ign': identity.ign,
         if (identity.uid != null && identity.uid!.isNotEmpty) 'uid': identity.uid!,

@@ -141,8 +141,16 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       if (mounted) {
         setState(() {
           if (overviewRes is Map<String, dynamic>) _overview = overviewRes;
-          if (membersRes is List<dynamic>) _awayMembers = membersRes;
-          if (logsRes is List<dynamic>) _commandLogs = logsRes;
+          if (membersRes is List<dynamic>) {
+            _awayMembers = membersRes;
+          } else if (membersRes is Map<String, dynamic> && membersRes['members'] is List<dynamic>) {
+            _awayMembers = membersRes['members'] as List<dynamic>;
+          }
+          if (logsRes is List<dynamic>) {
+            _commandLogs = logsRes;
+          } else if (logsRes is Map<String, dynamic> && logsRes['history'] is List<dynamic>) {
+            _commandLogs = logsRes['history'] as List<dynamic>;
+          }
           if (analyticsRes is Map<String, dynamic>) _analytics = analyticsRes;
           if (settingsRes != null &&
               settingsRes['modules'] is Map<String, dynamic>) {
