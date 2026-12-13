@@ -56,8 +56,11 @@ class OwnerStorageTab extends StatelessWidget {
             (usedBytes / limitBytes * 100))
         .clamp(0.0, 100.0);
     final String alertLevel = quota?['alertLevel']?.toString() ?? 'normal';
-    final List<dynamic> providers =
-        (storageOverview?['providers'] as List<dynamic>?) ?? <dynamic>[];
+    final dynamic rawProviders =
+        storageOverview?['providersList'] ?? storageOverview?['providers'];
+    final List<dynamic> providers = rawProviders is List<dynamic>
+        ? rawProviders
+        : (rawProviders is Map ? rawProviders.values.toList() : <dynamic>[]);
 
     final List<String> folders = <String>[
       'All',

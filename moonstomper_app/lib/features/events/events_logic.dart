@@ -129,6 +129,7 @@ bool canManageEvent(dynamic user, EventModel ev) {
   if (user == null) return false;
   if (user.isOwner) return true;
   if (user.userId == ev.hostUserId) return true;
+  if (ev.leaderId.isNotEmpty && user.userId == ev.leaderId) return true;
   if (user.isAdmin || user.managedGuilds.contains(ev.guildId)) return true;
   return false;
 }

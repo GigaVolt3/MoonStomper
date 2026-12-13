@@ -128,8 +128,10 @@ class _EventAdminScreenState extends State<EventAdminScreen>
           : <dynamic>[];
       final List<Map<String, dynamic>> participants =
           EventAdminParsers.rows(rawParticipants);
-      final List<String> judges = EventAdminParsers.rows(results[1])
-          .map((Map<String, dynamic> j) => EventAdminParsers.userId(j))
+      // The server sends a bare list of user ids; accept objects too.
+      final dynamic rawJudges = results[1] is Map ? (results[1] as Map)['judges'] : results[1];
+      final List<String> judges = (rawJudges is List<dynamic> ? rawJudges : <dynamic>[])
+          .map((dynamic j) => j is Map ? EventAdminParsers.userId(j) : '$j')
           .where((String id) => id.isNotEmpty)
           .toList();
       setState(() {
@@ -235,7 +237,14 @@ class _EventAdminScreenState extends State<EventAdminScreen>
     if (guildId == null || eventId.isEmpty || userId.isEmpty) return;
     final Map<String, dynamic> body = <String, dynamic>{};
     if (approve) body['approval_status'] = 'approved';
-    if (checkIn) body['check_in_time'] = DateTime.now().millisecondsSinceEpoch;
+    if (checkIn) {
+      body['check_in_time'] = DateTime.now().millisecondsSinceEpoch;
+      // The route needs an approval_status with every update; keep the current one.
+      body.putIfAbsent('approval_status', () {
+        final String current = '${participant['approval_status'] ?? ''}';
+        return current.isEmpty ? 'approved' : current;
+      });
+    }
     try {
       await ApiClient.instance.put(
         ApiEndpoints.guildEventParticipant(guildId, eventId, userId),
@@ -423,7 +432,7 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       ]);
       if (!mounted) return;
       setState(() {
-        _stickers = EventAdminParsers.rows(results[0], key: 'stickers');
+        _stickers = EventAdminParsers.rows(results[0]);
         _emojis = EventAdminParsers.rows(results[1], key: 'emojis');
         _loadingAssets = false;
       });

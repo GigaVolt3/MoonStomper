@@ -313,9 +313,14 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
       final dynamic res = await ApiClient.instance.post(
         ApiEndpoints.botControl(restore ? 'github-restore' : 'github-sync'),
       );
-      _toast((res is Map && res['error'] != null)
-          ? res['error'].toString()
-          : (restore ? 'Restore dispatched.' : 'Sync dispatched.'));
+      final bool failed = res is Map && (res['error'] != null || res['success'] == false);
+      final String detail = res is Map ? '${res['error'] ?? res['message'] ?? ''}' : '';
+      _toast(
+        failed
+            ? (detail.isNotEmpty ? detail : 'GitHub action did not finish.')
+            : (restore ? 'Restore dispatched.' : 'Sync dispatched.'),
+        isError: failed,
+      );
     } catch (e) {
       debugPrint(e.toString());
       _toast('GitHub action failed. Try again.', isError: true);

@@ -44,8 +44,11 @@ class OwnerClusterTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String priority = health?['cluster']?['priority']?.toString() ?? '1';
-    final String role = health?['cluster']?['role']?.toString() ?? 'PRIMARY';
+    final dynamic instance = health?['instance'];
+    final String priority = instance is Map ? (instance['priority']?.toString() ?? '1') : '1';
+    final String role = instance is Map
+        ? (instance['primary'] == true ? 'PRIMARY' : 'STANDBY')
+        : 'PRIMARY';
     final int uptimeSecs = (health?['uptime'] as num?)?.toInt() ?? 0;
 
     return SingleChildScrollView(
@@ -169,7 +172,7 @@ class OwnerServersTab extends StatelessWidget {
                       final dynamic s = servers[idx];
                       final String id = s['id']?.toString() ?? '';
                       final String name = s['name']?.toString() ?? 'Server';
-                      final bool isApproved = s['approved'] == true;
+                      final bool isApproved = s['approved'] == true || s['status']?.toString() == 'approved';
 
                       return ListTile(
                         leading: const CircleAvatar(
@@ -217,9 +220,12 @@ class OwnerDatabaseTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final String mode =
-        dbStats?['mode']?.toString() ?? 'Memory + GitHub Cloud Sync';
-    final int tables = (dbStats?['tables'] as num?)?.toInt() ?? 0;
+    final String mode = (dbStats?['dbType'] ?? dbStats?['mode'])?.toString() ??
+        'Memory + GitHub Cloud Sync';
+    final dynamic memTables = dbStats?['memory'] is Map ? (dbStats!['memory'] as Map)['tables'] : null;
+    final int tables = memTables is List
+        ? memTables.length
+        : ((dbStats?['tables'] as num?)?.toInt() ?? 0);
 
     return SingleChildScrollView(
       padding: AppSpacing.all24,
@@ -316,15 +322,15 @@ class OwnerControlsTab extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
-                              const Text('Re-elect Bot Role'),
+                              const Text('Refresh cluster status'),
                               const SizedBox(height: 2),
                               const Text(
-                                  'Forces instant leadership election across active cluster nodes.'),
+                                  'Reloads which node is primary. Leadership is decided automatically; there is no manual election.'),
                               const SizedBox(height: 8),
                               AppButton(
-                                label: 'Re-elect',
+                                label: 'Refresh',
                                 variant: AppButtonVariant.outline,
-                                onPressed: () => onBotControl('re-elect'),
+                                onPressed: () => onBotControl('probe-cluster'),
                               ),
                             ],
                           ),
@@ -512,7 +518,7 @@ class OwnerInsightsTab extends StatelessWidget {
                           ...ownerKeys.map(
                             (Map<String, dynamic> key) => ListTile(
                               title: Text(
-                                OwnerParsers.text(key, 'key_id', 'unknown'),
+                                OwnerParsers.text(key, 'id', OwnerParsers.text(key, 'key_id', 'unknown')),
                               ),
                               subtitle: Text(
                                 '${OwnerParsers.text(key, 'provider', 'groq')} • '
@@ -523,14 +529,14 @@ class OwnerInsightsTab extends StatelessWidget {
                                 children: <Widget>[
                                   TextButton(
                                     onPressed: () => onKeyAction(
-                                      OwnerParsers.text(key, 'key_id', ''),
+                                      OwnerParsers.text(key, 'id', OwnerParsers.text(key, 'key_id', '')),
                                       true,
                                     ),
                                     child: const Text('Revoke'),
                                   ),
                                   TextButton(
                                     onPressed: () => onKeyAction(
-                                      OwnerParsers.text(key, 'key_id', ''),
+                                      OwnerParsers.text(key, 'id', OwnerParsers.text(key, 'key_id', '')),
                                       false,
                                     ),
                                     child: const Text('Restore'),

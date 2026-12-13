@@ -38,6 +38,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
   DateTime? _endDate;
   TimeOfDay? _endTime;
 
+  bool _settingsTouched = false;
   bool _allowWaitlist = true;
   bool _requireApproval = false;
   bool _pingEveryone = false;
@@ -65,8 +66,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
     _descCtrl = TextEditingController(text: ev?.description ?? '');
     _rewardCtrl = TextEditingController(text: ev?.reward ?? '');
     _winnerCountCtrl = TextEditingController(
-        text: (ev?.winners.isNotEmpty == true ? ev!.winners.length : 1)
-            .toString());
+        text: (ev?.winnerCount ?? 1).toString());
     _capacityCtrl =
         TextEditingController(text: (ev?.maxParticipants ?? 10).toString());
     _bannerCtrl = TextEditingController(text: ev?.bannerUrl ?? '');
@@ -299,16 +299,21 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
       'event_type': _eventType,
       'start_time': startDt.toIso8601String(),
       'end_time': endDt?.toIso8601String(),
-      'channel_id': _selectedChannelId ?? '',
-      'auto_role_id': _selectedAutoRoleId ?? '',
       'max_participants': int.tryParse(_capacityCtrl.text.trim()) ?? 10,
       'banner_url':
           _bannerCtrl.text.trim().isNotEmpty ? _bannerCtrl.text.trim() : null,
-      'allow_waitlist': _allowWaitlist,
-      'require_approval': _requireApproval,
-      'ping_everyone': _pingEveryone ? 1 : 0,
       'recurrence_type': _recurrenceType,
     };
+
+    // On edit the model does not carry these settings, so only send them when
+    // the user changed them; otherwise the server keeps the stored values.
+    if (widget.editEvent == null || _settingsTouched) {
+      payload['channel_id'] = _selectedChannelId ?? '';
+      payload['auto_role_id'] = _selectedAutoRoleId ?? '';
+      payload['allow_waitlist'] = _allowWaitlist;
+      payload['require_approval'] = _requireApproval;
+      payload['ping_everyone'] = _pingEveryone ? 1 : 0;
+    }
 
     if (_eventType == 'giveaway') {
       payload['reward'] = _rewardCtrl.text.trim().isNotEmpty
@@ -762,7 +767,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                 )),
                           ],
                           onChanged: (val) =>
-                              setState(() => _selectedChannelId = val),
+                              setState(() { _settingsTouched = true; _selectedChannelId = val; }),
                         ),
                         const SizedBox(height: 14),
                       ],
@@ -782,7 +787,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                 )),
                           ],
                           onChanged: (val) =>
-                              setState(() => _selectedAutoRoleId = val),
+                              setState(() { _settingsTouched = true; _selectedAutoRoleId = val; }),
                         ),
                         const SizedBox(height: 14),
                       ],
@@ -794,7 +799,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             style: AppTypography.body13),
                         value: _allowWaitlist,
                         onChanged: (v) =>
-                            setState(() => _allowWaitlist = v ?? true),
+                            setState(() { _settingsTouched = true; _allowWaitlist = v ?? true; }),
                       ),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
@@ -802,7 +807,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             style: AppTypography.body13),
                         value: _requireApproval,
                         onChanged: (v) =>
-                            setState(() => _requireApproval = v ?? false),
+                            setState(() { _settingsTouched = true; _requireApproval = v ?? false; }),
                       ),
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
@@ -810,7 +815,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                             style: AppTypography.body13),
                         value: _pingEveryone,
                         onChanged: (v) =>
-                            setState(() => _pingEveryone = v ?? false),
+                            setState(() { _settingsTouched = true; _pingEveryone = v ?? false; }),
                       ),
                       const SizedBox(height: 16),
 

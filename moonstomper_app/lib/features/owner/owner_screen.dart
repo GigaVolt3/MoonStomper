@@ -167,14 +167,24 @@ class _OwnerScreenState extends State<OwnerScreen>
     );
     if (!confirm || !mounted) return;
     try {
-      await ApiClient.instance.post(
+      final dynamic res = await ApiClient.instance.post(
         ApiEndpoints.ownerStorageBulkDelete,
         body: <String, dynamic>{'ids': _selectedFileIds.toList()},
       );
       if (!mounted) return;
-      setState(() => _selectedFileIds.clear());
+      final List<dynamic> skipped = res is Map && res['skippedReferenced'] is List
+          ? res['skippedReferenced'] as List<dynamic>
+          : const <dynamic>[];
+      final int deleted = res is Map ? ((res['deletedCount'] as num?)?.toInt() ?? 0) : 0;
+      setState(() {
+        _selectedFileIds
+          ..clear()
+          ..addAll(skipped.map((e) => '$e'));
+      });
       await _loadStorageData();
-      _ownerToast('Selected assets removed.');
+      _ownerToast(skipped.isEmpty
+          ? 'Selected assets removed.'
+          : 'Removed $deleted. ${skipped.length} still in use and kept.');
     } catch (e) {
       _ownerToast('Bulk delete failed: $e', isError: true);
     }
@@ -305,8 +315,15 @@ class _OwnerScreenState extends State<OwnerScreen>
   }
 
   Future<void> _triggerBotControl(String action) async {
+    // Cluster probe is a refresh of the health read; the server has no action for it.
+    if (action == 'probe-cluster') {
+      await _loadOwnerData();
+      return;
+    }
+    // The server names the manual GitHub sync 'github-sync'.
+    final String serverAction = action == 'force-sync' ? 'github-sync' : action;
     try {
-      await ApiClient.instance.post(ApiEndpoints.botControl(action));
+      await ApiClient.instance.post(ApiEndpoints.botControl(serverAction));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Action "$action" dispatched.')),
