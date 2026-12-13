@@ -6,6 +6,7 @@ import 'package:moonstomper_app/core/api/api_client.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/chat/chat_screen.dart';
 import 'package:moonstomper_app/features/messages/messages_controller.dart';
+import 'package:moonstomper_app/features/messages/messages_screen.dart';
 import 'package:moonstomper_app/models/guild_model.dart';
 import 'package:moonstomper_app/models/user_model.dart';
 import 'package:moonstomper_app/state/auth_controller.dart';
@@ -82,7 +83,7 @@ void main() {
     expect(GuildController.instance.currentChannel?.id, 'voice-1');
   });
 
-  testWidgets('compact DM chat open: server rail hidden, back restores it',
+  testWidgets('compact DM deep link opens the Messages segment',
       (tester) async {
     ApiClient.instance.useHttpClientForTesting(MockClient(
       (http.Request request) async =>
@@ -113,18 +114,12 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    // DM list: rail present so servers stay switchable.
-    expect(find.byIcon(Icons.explore), findsOneWidget);
-
-    await MessagesController.instance.selectConversation('conv-1');
-    await tester.pump(const Duration(milliseconds: 100));
-
-    // Open DM conversation: rail hidden, pane gets full phone width.
-    expect(find.byIcon(Icons.explore), findsNothing);
-
-    MessagesController.instance.clearActiveConversation();
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(find.byIcon(Icons.explore), findsOneWidget);
+    // C5: DMs are a Chat segment, not a mode that hides navigation.
+    expect(find.byType(MessagesScreen), findsOneWidget);
+    expect(find.text('Servers'), findsOneWidget);
+    expect(find.text('Messages'), findsWidgets);
+    expect(find.text('Assistant'), findsOneWidget);
+    // Navigation stays visible while chatting.
+    expect(find.byType(NavigationBar), findsOneWidget);
   });
 }

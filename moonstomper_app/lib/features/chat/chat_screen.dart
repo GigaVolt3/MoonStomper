@@ -21,21 +21,30 @@ import '../../state/guild_controller.dart';
 import '../guilds/server_discovery_dialog.dart';
 import '../messages/messages_controller.dart';
 import '../messages/messages_screen.dart';
+import '../ai_chat/ai_chat_screen.dart';
+import '../../widgets/app_segmented.dart';
 import 'chat_message_widgets.dart';
 import 'chat_parsers.dart';
 import 'chat_sidebar_widgets.dart';
 import 'chat_voice_widgets.dart';
 import '../../core/theme/app_typography.dart';
 
+/// C5: Chat is one destination with Servers | Messages | Assistant
+/// segments. There is no Server/Portal mode switch and navigation never
+/// hides while chatting.
+enum ChatSegment { servers, messages, assistant }
+
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
     this.initialDmMode = false,
     this.initialConversationId,
+    this.initialSegment,
   });
 
   final bool initialDmMode;
   final String? initialConversationId;
+  final ChatSegment? initialSegment;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -47,7 +56,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final GuildController _guildCtrl = GuildController.instance;
   final AuthController _auth = AuthController.instance;
   final MessagesController _dmCtrl = MessagesController.instance;
-  bool _isDmMode = false;
+  ChatSegment _segment = ChatSegment.servers;
 
   final List<ChatMessageModel> _messages = <ChatMessageModel>[];
   final Map<String, String> _translations = <String, String>{};
@@ -186,12 +195,17 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
-    _isDmMode = widget.initialDmMode;
+    _segment = widget.initialSegment ??
+        (widget.initialDmMode ? ChatSegment.messages : ChatSegment.servers);
     _scrollController.addListener(_onChatScroll);
     _guildCtrl.addListener(_onGuildStateChanged);
     _dmCtrl.addListener(_onDmStateChanged);
     VoiceCallService.instance.revision.addListener(_onVoiceStateChanged);
-    _initChat();
+    // Kick the load after the first frame: _initChat -> fetchGuilds
+    // notifies listeners synchronously and must not setState mid-build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_initChat());
+    });
     final String? deepLinkConversation = widget.initialConversationId;
     if (deepLinkConversation != null && deepLinkConversation.isNotEmpty) {
       unawaited(_dmCtrl.selectConversation(deepLinkConversation));
@@ -201,14 +215,30 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void didUpdateWidget(covariant ChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialDmMode != oldWidget.initialDmMode && widget.initialDmMode) {
-      setState(() => _isDmMode = true);
+    final ChatSegment next = widget.initialSegment ??
+        (widget.initialDmMode ? ChatSegment.messages : ChatSegment.servers);
+    if (next != _segment) {
+      setState(() => _segment = next);
     }
     final String? deepLinkConversation = widget.initialConversationId;
     if (deepLinkConversation != null &&
         deepLinkConversation.isNotEmpty &&
         deepLinkConversation != oldWidget.initialConversationId) {
       unawaited(_dmCtrl.selectConversation(deepLinkConversation));
+    }
+  }
+
+  void _selectSegment(ChatSegment next) {
+    if (next == _segment) return;
+    setState(() => _segment = next);
+    if (next == ChatSegment.messages &&
+        (ApiClient.instance.authToken ?? '').isNotEmpty &&
+        _dmCtrl.conversations.isEmpty &&
+        !_dmCtrl.isLoadingConversations) {
+      unawaited(_dmCtrl.initialize(
+        autoSelectFirst: MediaQuery.sizeOf(context).width >=
+            Responsive.compactBreakpoint,
+      ));
     }
   }
 
@@ -1273,20 +1303,112 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      children: [
+        _buildSegmentBar(context),
+        Expanded(child: _buildSegmentBody(context)),
+      ],
+    );
+  }
+
+  Widget _buildSegmentBar(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+        border: Border(
+          bottom: BorderSide(
+            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: AppSegmented<ChatSegment>(
+              options: ChatSegment.values,
+              selected: _segment,
+              labelBuilder: (ChatSegment segment) {
+                switch (segment) {
+                  case ChatSegment.servers:
+                    return 'Servers';
+                  case ChatSegment.messages:
+                    return 'Messages';
+                  case ChatSegment.assistant:
+                    return 'Assistant';
+                }
+              },
+              onChanged: _selectSegment,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSegmentBody(BuildContext context) {
+    switch (_segment) {
+      case ChatSegment.messages:
+        return const MessagesScreen();
+      case ChatSegment.assistant:
+        return const AiChatScreen();
+      case ChatSegment.servers:
+        return _buildServersBody(context);
+    }
+  }
+
+  Widget _buildServersBody(BuildContext context) {
     final GuildModel? guild = _guildCtrl.currentGuild;
     final ChannelModel? channel = _guildCtrl.currentChannel;
     final String currentUserId = _auth.user?.userId ?? '';
 
-    final bool effectiveDmMode =
-        _isDmMode || (guild == null && _guildCtrl.guilds.isEmpty && !_guildCtrl.isLoading);
-
-    if (_guildCtrl.isLoading && _guildCtrl.guilds.isEmpty && !effectiveDmMode) {
+    if (_guildCtrl.isLoading && _guildCtrl.guilds.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final Widget stage = effectiveDmMode
-        ? const MessagesScreen()
-        : _buildStage(channel, guild, currentUserId);
+    if (_guildCtrl.guilds.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: AppSpacing.all24,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.forum_outlined,
+                  size: 44, color: AppColors.goldLight),
+              const SizedBox(height: 12),
+              const Text('No servers yet',
+                  style: AppTypography.heading16Bold),
+              const SizedBox(height: 6),
+              const Text(
+                'Join a server to read channels and voice, or open your direct messages.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    icon: const Icon(Icons.explore, size: 18),
+                    label: const Text('Discover servers'),
+                    onPressed: () => ServerDiscoveryDialog.show(context),
+                  ),
+                  TextButton.icon(
+                    icon: const Icon(Icons.forum, size: 18),
+                    label: const Text('Open messages'),
+                    onPressed: () => _selectSegment(ChatSegment.messages),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final Widget stage = _buildStage(channel, guild, currentUserId);
 
     if (Responsive.isCompact(context)) {
       return ChatCompactChrome(
@@ -1298,30 +1420,22 @@ class _ChatScreenState extends State<ChatScreen> {
         voiceQuality: _voiceQuality,
         isMicMuted: _isMicMuted,
         isDeafened: _isDeafened,
-        isDmMode: effectiveDmMode,
+        isDmMode: false,
         dmUnreadCount: _dmCtrl.totalUnread,
         onSelectDms: () {
-          setState(() => _isDmMode = true);
-          // Mobile: DM button always lands on the people/conversation
-          // list — never jump straight into a remembered open DM.
+          // Mobile: the messages segment always lands on the people list.
           _dmCtrl.clearActiveConversation();
-          if ((ApiClient.instance.authToken ?? '').isNotEmpty &&
-              _dmCtrl.conversations.isEmpty &&
-              !_dmCtrl.isLoadingConversations) {
-            unawaited(_dmCtrl.initialize());
-          }
+          _selectSegment(ChatSegment.messages);
         },
         stage: stage,
         onGoEvents: () => context.go('/events'),
         onSelectGuild: (GuildModel g) async {
-          setState(() => _isDmMode = false);
           await _guildCtrl.selectGuild(g);
           await _loadMessages();
         },
         onDiscoverServers: () => ServerDiscoveryDialog.show(context),
         onShowServerMenu: () => _showServerMenu(context, guild),
         onSelectChannel: (ChannelModel c) async {
-          setState(() => _isDmMode = false);
           _guildCtrl.selectChannel(c);
           await _loadMessages();
         },
@@ -1329,7 +1443,7 @@ class _ChatScreenState extends State<ChatScreen> {
         onToggleDeafen: _toggleDeafen,
         onLeaveVoice: _leaveVoiceChannel,
         onRefreshChannel: _loadMessages,
-        isDmChatOpen: effectiveDmMode && _dmCtrl.activeId != null,
+        isDmChatOpen: false,
       );
     }
 
@@ -1345,32 +1459,22 @@ class _ChatScreenState extends State<ChatScreen> {
           isOwner: _auth.user?.isOwner == true,
           isMicMuted: _isMicMuted,
           isDeafened: _isDeafened,
-          isDmMode: effectiveDmMode,
+          isDmMode: false,
           dmUnreadCount: _dmCtrl.totalUnread,
-          hideChannelColumn: effectiveDmMode,
-          onSelectDms: () {
-            setState(() => _isDmMode = true);
-            if ((ApiClient.instance.authToken ?? '').isNotEmpty &&
-                _dmCtrl.conversations.isEmpty &&
-                !_dmCtrl.isLoadingConversations) {
-              unawaited(_dmCtrl.initialize(autoSelectFirst: true));
-            }
-          },
+          hideChannelColumn: false,
+          onSelectDms: () => _selectSegment(ChatSegment.messages),
           onGoEvents: () => context.go('/events'),
           onSelectGuild: (GuildModel g) async {
-            setState(() => _isDmMode = false);
             await _guildCtrl.selectGuild(g);
             await _loadMessages();
           },
           onDiscoverServers: () => ServerDiscoveryDialog.show(context),
           onShowServerMenu: () => _showServerMenu(context, guild),
           onSelectTextChannel: (ChannelModel ch) {
-            setState(() => _isDmMode = false);
             _guildCtrl.selectChannel(ch);
             _loadMessages();
           },
           onSelectVoiceChannel: (ChannelModel ch) {
-            setState(() => _isDmMode = false);
             _guildCtrl.selectChannel(ch);
             setState(() {});
           },

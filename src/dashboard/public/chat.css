@@ -134,3 +134,20 @@
 @media (min-width: 600px) {
   .cs-layout { grid-template-columns: 280px minmax(0, 1fr); }
 }
+
+/* C4: Assistant merged into Chat > Assistant (A10). The header keeps the
+   model picker, memories link, regenerate and clear; the wiki-guide search
+   replaces the retired floating Wiki Guide Finder launcher. */
+.chat-header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chat-wiki-search { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 1.75rem 1rem; }
+.wiki-guide-input { flex: 1; min-width: 180px; min-height: 44px; background: var(--ds-surface-raised); border: 1px solid var(--ds-border); border-radius: var(--radius); color: var(--ds-text); padding: 10px; }
+.chat-empty-state { display: grid; gap: 10px; align-content: start; color: var(--ds-text); }
+.chat-suggestions { display: flex; gap: 8px; flex-wrap: wrap; }
+.chat-suggestions .btn { min-height: 44px; }
+.chat-container-inline { height: min(760px, calc(100vh - 320px)); min-height: 420px; }
+.chat-container-inline .chat-header { padding: 1rem 1.25rem; flex-wrap: wrap; gap: 10px; }
+.chat-container-inline .chat-messages { padding: 1.25rem; }
+@media (max-width: 599px) {
+  .chat-container-inline { height: calc(100vh - 360px); }
+  .chat-wiki-search { padding: 0 1rem 1rem; }
+}

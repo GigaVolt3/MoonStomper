@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons, showDestructiveConfirm } from '../core.js';
 import { navigate, escHtml, getNavigationSignal } from '../app.js';
 import { delegate } from '../js/delegated.js';
 
@@ -13,13 +13,24 @@ delegate('error', {
 var _typingTimeout = null;
 var _skipTyping = null;
 
-async function renderUserChat() {
-  setLoading();
-
+// C4 (A10): the assistant renders either as the standalone /user-chat page
+// or inline inside the Chat shell (Chat > Assistant). The floating
+// Wiki Guide Finder launcher is retired; its wiki-guide search lives in
+// the assistant header form, and /api/user/chat* is unchanged.
+async function renderUserChat(target, options = {}) {
+  const host = target && target.nodeType === 1 ? target : null;
+  if (host) {
+    host.innerHTML = '<p class="help" role="status">Loading assistant...</p>';
+  } else {
+    setLoading();
+  }
 
   const navSignal = getNavigationSignal();
   const data = await api('/api/user/chat/history');
-  if (!data) return;
+  if (!data) {
+    if (host) host.innerHTML = '<p class="help" role="alert">The assistant could not load. Please retry.</p>';
+    return;
+  }
 
   const history = data.history || [];
   const models = data.models || [];
@@ -52,8 +63,13 @@ async function renderUserChat() {
 
   if (navSignal?.aborted) return;
 
-  $('page-content').innerHTML = `
-    <div class="chat-container">
+  const root = host || $('page-content');
+  if (!root) return;
+  const hasHistory = history.length > 0;
+  const suggestions = ['Best beginner build', 'Top weapons tier list', 'Best PvE gear sets', 'Inner Ways guide'];
+
+  root.innerHTML = `
+    <div class="chat-container${host ? ' chat-container-inline' : ''}">
       <div class="chat-header">
         <div class="chat-bot-info">
           <div class="chat-avatar-large"><i data-lucide="bot"></i></div>
@@ -65,25 +81,48 @@ async function renderUserChat() {
             </div>
           </div>
         </div>
-        <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <div class="chat-header-actions">
           <div class="model-select-wrapper">
-            <select id="chat-model-select" class="wuxia-input-select" ${isContributor ? '' : 'disabled'}>
+            <label class="sr-only" for="chat-model-select">Model</label>
+            <select id="chat-model-select" class="wuxia-input-select" ${isContributor ? '' : 'disabled'} title="${isContributor ? 'Choose a model' : 'Contribute to unlock model selection'}">
               ${isContributor ? '<option value="">Auto Selection</option>' : '<option value="">Auto (Contribute to Unlock)</option>'}
               ${models.map(m => `<option value="${escHtml(m)}" ${State.selectedModel === m ? 'selected' : ''}>${escHtml(getCleanModelName(m))}</option>`).join('')}
             </select>
           </div>
-          <button id="clear-chat-btn" class="btn-clear-chat btn btn-secondary">
+          <button type="button" id="chat-memories-btn" class="btn btn-secondary btn-sm" title="Open AI memories">
+            <i data-lucide="brain" class="icon-sm"></i> Memories
+          </button>
+          <button type="button" id="chat-regenerate-btn" class="btn btn-secondary btn-sm" title="Generate the last answer again">
+            <i data-lucide="refresh-cw" class="icon-sm"></i> Regenerate
+          </button>
+          <button id="clear-chat-btn" class="btn-clear-chat btn btn-secondary btn-sm">
             <i data-lucide="trash-2" class="icon-sm"></i> Clear History
           </button>
         </div>
       </div>
 
+      <form id="wiki-guide-form" class="chat-wiki-search" role="search">
+        <label class="sr-only" for="wiki-guide-input">Search wiki guides</label>
+        <input id="wiki-guide-input" class="wiki-guide-input" type="search" placeholder="Search wiki guides, weapons, stats, boss..." autocomplete="off" />
+        <button type="submit" class="btn btn-secondary btn-sm">
+          <i data-lucide="search" class="icon-sm"></i> Find guide
+        </button>
+      </form>
+
       <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Chat transcript">
         ${data.hasMore ? `<div class="chat-load-older"><button id="load-older-btn" class="btn btn-secondary btn-sm">Show older messages</button></div>` : ''}
-        ${history.map(msg => renderMessageBubble(msg.role, msg.content, msg.timestamp)).join('')}
+        ${hasHistory ? history.map(msg => renderMessageBubble(msg.role, msg.content, msg.timestamp)).join('') : `
+          <div class="chat-empty-state">
+            <h2>Start your first chat</h2>
+            <p class="muted">Ask anything about guild life, builds or the wiki. Pick a suggested question or type your own below.</p>
+            <div class="chat-suggestions">
+              ${suggestions.map(p => `<button type="button" class="btn btn-secondary btn-sm" data-chat-suggestion="${escHtml(p)}">${escHtml(p)}</button>`).join('')}
+            </div>
+          </div>`}
       </div>
 
       <form id="chat-input-form" class="chat-input-wrap">
+        <label class="sr-only" for="chat-input">Message the assistant</label>
         <input type="text" id="chat-input" placeholder="Message MoonStomper..." autocomplete="off" required />
         <button type="button" id="chat-stop-btn" class="chat-send-btn chat-stop-btn" title="Stop generating" style="display:none" aria-label="Stop generating">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
@@ -96,14 +135,42 @@ async function renderUserChat() {
   `;
 
 
+
+  let busy = false;
+  let lastUserPrompt = '';
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    if (history[i].role === 'user') { lastUserPrompt = history[i].content || ''; break; }
+  }
+  const regenerateBtn = $('chat-regenerate-btn');
+  function syncRegenerate() {
+    if (regenerateBtn) regenerateBtn.disabled = busy || !lastUserPrompt;
+  }
+  syncRegenerate();
+
+  $('chat-memories-btn')?.addEventListener('click', () => navigate('user-memory'));
+
   $('clear-chat-btn').addEventListener('click', async () => {
-    if (!(await showConfirmDialog('Are you sure you want to clear your chat history?'))) return;
+    const count = history.length;
+    const confirmed = await showDestructiveConfirm({
+      title: 'Clear all history?',
+      bodyText: count
+        ? `Your ${count} past assistant chats will be deleted and the assistant will forget what it learned from them. This cannot be restored.`
+        : 'Your assistant history will be deleted. This cannot be restored.',
+      losses: ['Chat history', 'What the assistant remembers from these chats'],
+      confirmLabel: 'Clear history',
+    });
+    if (!confirmed) return;
     const res = await api('/api/user/chat/clear', { method: 'POST' });
     if (res && res.success) {
-      $('chat-messages').innerHTML = '';
+      const container = $('chat-messages');
+      if (container) container.innerHTML = '';
+      history.length = 0;
+      lastUserPrompt = '';
+      syncRegenerate();
       toast('Chat history cleared', 'success');
     }
   });
+
 
 
   const loadOlderBtn = $('load-older-btn');
@@ -150,6 +217,12 @@ async function renderUserChat() {
   const chatMessagesEl = $('chat-messages');
   if (chatMessagesEl) {
     chatMessagesEl.addEventListener('click', async (e) => {
+      const suggestion = e.target.closest('[data-chat-suggestion]');
+      if (suggestion) {
+        e.preventDefault();
+        runPrompt(suggestion.dataset.chatSuggestion || suggestion.textContent.trim(), { mode: 'wiki', appendUser: true });
+        return;
+      }
       const btn = e.target.closest('.ms-rcmd-btn');
       if (!btn) return;
       e.preventDefault();
@@ -167,34 +240,52 @@ async function renderUserChat() {
     });
   }
 
+  regenerateBtn?.addEventListener('click', () => {
+    if (lastUserPrompt) runPrompt(lastUserPrompt, { mode: 'chat', appendUser: false });
+  });
+
+  const wikiForm = $('wiki-guide-form');
+  if (wikiForm) {
+    wikiForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const guideInput = $('wiki-guide-input');
+      const text = (guideInput?.value || '').trim();
+      if (!text) return;
+      if (guideInput) guideInput.value = '';
+      runPrompt(text, { mode: 'wiki', appendUser: true });
+    });
+  }
 
   const form = $('chat-input-form');
-  form.addEventListener('submit', async (e) => {
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
     const input = $('chat-input');
     const text = input.value.trim();
     if (!text) return;
-
-
     input.value = '';
+    runPrompt(text, { mode: 'chat', appendUser: true });
+  });
 
+  async function runPrompt(text, { mode = 'chat', appendUser = true } = {}) {
+    if (!text || busy) return;
+    busy = true;
+    syncRegenerate();
+    lastUserPrompt = text;
 
-    appendBubble('user', text, Date.now());
-
+    if (appendUser) appendBubble('user', text, Date.now());
 
     const typingId = appendTypingIndicator();
     scrollToBottom();
 
-
-
-    input.disabled = true;
-    $('chat-submit-btn').disabled = true;
-    $('chat-submit-btn').style.display = 'none';
+    const input = $('chat-input');
+    const submitBtn = $('chat-submit-btn');
     const stopBtn = $('chat-stop-btn');
+    input.disabled = true;
+    submitBtn.disabled = true;
+    submitBtn.style.display = 'none';
     stopBtn.style.display = '';
     const aborter = new AbortController();
     let stoppedByUser = false;
-
 
     const navSignal = getNavigationSignal();
     const abortOnNavigate = () => { stoppedByUser = true; aborter.abort(); };
@@ -210,10 +301,7 @@ async function renderUserChat() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: aborter.signal,
-
-
-
-        body: JSON.stringify({ message: text, model: State.selectedModel || null, mode: 'chat' })
+        body: JSON.stringify({ message: text, model: State.selectedModel || null, mode })
       });
 
       if (!response.ok) {
@@ -255,8 +343,6 @@ async function renderUserChat() {
               }
               scrollToBottom();
             } else if (data.type === 'done') {
-
-
               const finalHtml = renderAssistantContent(data.reply || fullReply) +
                 (data.modelUsed ? `<div class="model-badge">Generated via ${escHtml(data.modelUsed)}</div>` : '');
               finalizeStreamBubble(assistantBubbleId, assistantBodyEl, finalHtml);
@@ -265,8 +351,6 @@ async function renderUserChat() {
                 removeTypingIndicator(typingId);
                 appendBubble('system-error', data.error || 'AI generation error.', Date.now());
               } else if (assistantBodyEl) {
-
-
                 finalizeStreamBubble(assistantBubbleId, assistantBodyEl,
                   renderAssistantContent(fullReply) + `<div class="model-badge">${escHtml(data.error || 'Response was cut short. Please try again.')}</div>`);
               }
@@ -274,8 +358,6 @@ async function renderUserChat() {
           } catch {}
         }
       }
-
-
 
       const streamRow = assistantBubbleId ? $(assistantBubbleId) : null;
       if (streamRow && streamRow.hasAttribute('aria-busy')) {
@@ -305,16 +387,25 @@ async function renderUserChat() {
       }
     } finally {
       if (navSignal) navSignal.removeEventListener('abort', abortOnNavigate);
+      busy = false;
       input.disabled = false;
-      $('chat-submit-btn').disabled = false;
-      $('chat-submit-btn').style.display = '';
+      submitBtn.disabled = false;
+      submitBtn.style.display = '';
       stopBtn.style.display = 'none';
       input.focus();
+      syncRegenerate();
       scrollToBottom();
       initIcons();
     }
-  });
+  }
 
+
+  const initialQuery = typeof options.initialQuery === 'string' ? options.initialQuery.trim() : '';
+  if (initialQuery) {
+    const guideInput = $('wiki-guide-input');
+    if (guideInput) guideInput.value = initialQuery;
+    setTimeout(() => runPrompt(initialQuery, { mode: 'wiki', appendUser: true }), 0);
+  }
 
   scrollToBottom();
   initIcons();

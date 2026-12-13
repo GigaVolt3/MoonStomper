@@ -314,10 +314,10 @@ function getAllowedNavItems() {
     return GUEST_NAV_ITEMS;
   }
   const items = NAV_CONFIG[State.user.role] || NAV_CONFIG.user;
-  const features = State.user.features || { ai: true };
   return items.filter(item => {
     if (item.section) return true;
-    if (item.id === 'user-chat' && !features.ai) return false;
+    // C4: Assistant is a Chat segment now; never a separate nav entry.
+    if (item.id === 'user-chat') return false;
     return true;
   });
 }

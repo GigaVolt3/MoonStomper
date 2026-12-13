@@ -84,7 +84,7 @@ class ChatDesktopSidebar extends StatelessWidget {
               Tooltip(
                 message: onSelectDms != null
                     ? 'Direct Messages & Group Chats'
-                    : 'Portal Mode / Home',
+                    : 'Home',
                 child: SizedBox(
                   height: 48,
                   child: Stack(

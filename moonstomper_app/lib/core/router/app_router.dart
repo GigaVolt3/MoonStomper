@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../features/ai_chat/ai_chat_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/chat/chat_screen.dart';
 import '../../features/downloads/downloads_screen.dart';
@@ -245,11 +244,19 @@ class AppRouter {
                     initialDmMode: state.uri.queryParameters['dm'] == '1',
                     initialConversationId:
                         state.uri.queryParameters['conversationId'],
+                    initialSegment:
+                        state.uri.queryParameters['tab'] == 'assistant'
+                            ? ChatSegment.assistant
+                            : state.uri.queryParameters['tab'] == 'messages'
+                                ? ChatSegment.messages
+                                : null,
                   ),
                   routes: [
                     GoRoute(
                       path: 'assistant',
-                      builder: (context, state) => const AiChatScreen(),
+                      builder: (context, state) => const ChatScreen(
+                        initialSegment: ChatSegment.assistant,
+                      ),
                     ),
                   ],
                 ),
