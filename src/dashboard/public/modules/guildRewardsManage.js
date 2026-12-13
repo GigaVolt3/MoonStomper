@@ -603,13 +603,13 @@ export async function openManage(ctx) {
       document.body.appendChild(lb);
     });
     det.querySelector('[data-gr-reocr]')?.addEventListener('click', async (ev) => {
+      const button = ev.currentTarget;
       if (!(await showOverlayConfirm({
         title: 'Re-run OCR on this report?',
         bodyText: 'The server reads the stored screenshot again and compares it with the saved rows. The report id does not change.',
         confirmLabel: 'Re-run OCR',
         variant: 'sheet',
       }))) return;
-      const button = ev.currentTarget;
       button.disabled = true;
       const res = await api(`${base()}/activity/reports/${encodeURIComponent(button.getAttribute('data-gr-reocr'))}/audit-reocr`, { method: 'POST', body: JSON.stringify({}) });
       button.disabled = false;
@@ -620,6 +620,7 @@ export async function openManage(ctx) {
       else toast(`Re-OCR finished: ${res.status || 'unknown'}.`, 'warning');
     });
     det.querySelector('[data-gr-withdraw]')?.addEventListener('click', async (ev) => {
+      const button = ev.currentTarget;
       if (!(await showDestructiveConfirm({
         title: 'Withdraw this report?',
         bodyText: 'The report and its rows are removed from this week. The player can upload a new screenshot.',
@@ -627,7 +628,6 @@ export async function openManage(ctx) {
         confirmLabel: 'Withdraw report',
         variant: 'sheet',
       }))) return;
-      const button = ev.currentTarget;
       button.disabled = true;
       const res = await api(`${base()}/activity/reports/${encodeURIComponent(button.getAttribute('data-gr-withdraw'))}/withdraw`, {
         method: 'POST',
