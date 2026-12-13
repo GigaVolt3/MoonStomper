@@ -52,6 +52,7 @@ import {
 } from '../../services/rewardEngine.js';
 import {
   buildAnnouncementPayloadForCampaign, recordAnnouncementMessage,
+  buildMembershipRequestNotice,
 } from '../../services/rewardDiscordService.js';
 
 // Resilient to test mocks that only provide diskStorage.
@@ -135,6 +136,48 @@ export function registerGuildRewardRoutes(app, ctx) {
     if (user.role === 'owner') return true;
     if (user.role !== 'server_admin') return false;
     return (user.managedGuilds || []).map(String).includes(String(guildId));
+  }
+
+  // DM the server owner when a player asks to join the guild. Testing phase:
+  // owner only. Admin DM recipients can be added later without changing the
+  // request/approval flow.
+  async function notifyOwnerOfMembershipRequest({ guildId, guild, requesterUserId, requesterName, ign }) {
+    const client = getClientInstance ? getClientInstance() : null;
+    if (!client || client.isDummy) {
+      console.warn(`[Membership] Owner DM skipped for guild ${guildId}: bot client ${client ? 'is a dummy web client' : 'is unavailable'}.`);
+      return false;
+    }
+    let targetGuild = guild;
+    if (!targetGuild && typeof client.guilds?.fetch === 'function') {
+      targetGuild = await client.guilds.fetch(String(guildId)).catch(() => null);
+    }
+    const ownerId = targetGuild?.ownerId ? String(targetGuild.ownerId) : '';
+    if (!ownerId) {
+      console.warn(`[Membership] Owner DM skipped for guild ${guildId}: no owner id resolved.`);
+      return false;
+    }
+    const guildName = targetGuild?.name || getGuildApproval(guildId)?.guild_name || '';
+    const notice = buildMembershipRequestNotice({
+      guildId,
+      userId: requesterUserId,
+      guildName,
+      requesterName,
+      ign,
+    });
+    try {
+      const owner = client.users?.cache?.get?.(ownerId)
+        || await client.users?.fetch?.(ownerId).catch(() => null);
+      if (typeof owner?.send !== 'function') {
+        console.warn(`[Membership] Owner DM skipped for guild ${guildId}: owner user ${ownerId} is not reachable.`);
+        return false;
+      }
+      await owner.send(notice);
+      console.log(`[Membership] Owner DM sent for ${guildName} (${guildId}) to ${ownerId}.`);
+      return true;
+    } catch (err) {
+      console.warn(`[Membership] Owner DM failed for guild ${guildId}: ${err.message}`);
+      return false;
+    }
   }
 
   // Player-level guild membership: owner/server_admin managed guilds pass,
@@ -501,7 +544,21 @@ export function registerGuildRewardRoutes(app, ctx) {
         return res.json({ membership: { status: 'approved', implicit: true, approved: true } });
       }
       const identity = resolveIdentity(req, req.body?.ign, req.body?.uid);
-      const membership = requestGuildMembership(guildId, String(req.user.userId), identity.ign, req.user.userId);
+      const userId = String(req.user.userId);
+      const previous = getGuildMembership(guildId, userId);
+      const membership = requestGuildMembership(guildId, userId, identity.ign, userId);
+      // Notify only when the request is new or re-opened; repeat clicks on a
+      // pending request must not spam the owner.
+      if (!previous || previous.status !== 'pending') {
+        const guild = getClientInstance?.()?.guilds?.cache?.get?.(guildId) || null;
+        await notifyOwnerOfMembershipRequest({
+          guildId,
+          guild,
+          requesterUserId: userId,
+          requesterName: req.user.username || req.user.userId,
+          ign: identity.ign,
+        }).catch(() => {});
+      }
       return res.status(201).json({ membership: { ...membership, approved: false } });
     } catch (err) {
       return sendError(res, err);
@@ -526,18 +583,21 @@ export function registerGuildRewardRoutes(app, ctx) {
         req.user.userId,
         'admin',
       );
-      // Best-effort DM notification to the member.
-      try {
-        const client = getClientInstance ? getClientInstance() : null;
-        if (client && !client.isDummy) {
-          const target = await client.users.fetch(req.params.targetUserId).catch(() => null);
-          if (target) {
-            await target.send(membership.status === 'approved'
-              ? 'You have been accepted as a guild member. You can now submit screenshots and reserve rewards.'
-              : `Your guild membership request was not approved${membership.review_reason ? `: ${membership.review_reason}` : ''}.`);
+      // Best-effort joined DM. Rejected requests get no message.
+      if (membership.status === 'approved') {
+        try {
+          const client = getClientInstance ? getClientInstance() : null;
+          if (client && !client.isDummy) {
+            const target = await client.users.fetch(req.params.targetUserId).catch(() => null);
+            const guildName = client.guilds?.cache?.get?.(req.params.guildId)?.name
+              || getGuildApproval(req.params.guildId)?.guild_name
+              || 'the guild';
+            if (target) {
+              await target.send(`You joined **${guildName}** for guild rewards! You can now submit screenshots and reserve rewards.`);
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      }
       return res.json({ membership });
     } catch (err) {
       return sendError(res, err);

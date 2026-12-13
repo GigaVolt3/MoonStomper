@@ -93,6 +93,40 @@ export function buildAnnouncementPayloadForCampaign(campaignId, guildId) {
   return buildAnnouncementPayload({ campaign, perItem });
 }
 
+// Owner DM for a new guild-rewards membership request. Owner only for now
+// (testing); admins can be added as extra DM recipients later. The Accept and
+// Reject buttons are handled by the bot interaction listener.
+export function buildMembershipRequestNotice({ guildId, userId, guildName, requesterName, ign }) {
+  const clean = (value, max) => String(value || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+  const guild = clean(guildName, 100) || 'your guild';
+  const who = clean(requesterName, 80) || 'A player';
+  const gameName = clean(ign, 60);
+  const lines = [
+    `**New guild membership request for ${guild}**`,
+    `${who}${gameName ? ` (IGN: ${gameName})` : ''} asked to join this guild for rewards.`,
+    'Accept or reject with the buttons below.',
+  ];
+  const payload = { content: lines.join('\n').slice(0, 1900) };
+  if (guildId && userId) {
+    const row = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`membership_review:${guildId}:${userId}:accept`)
+        .setLabel('Accept')
+        .setStyle(ButtonStyle.Success),
+      new ButtonBuilder()
+        .setCustomId(`membership_review:${guildId}:${userId}:reject`)
+        .setLabel('Reject')
+        .setStyle(ButtonStyle.Danger),
+    );
+    payload.components = [row];
+  }
+  return payload;
+}
+
 export function recordAnnouncementMessage(campaignId, guildId, channelId, messageId) {
   db.prepare('UPDATE reward_campaigns SET channel_id = ?, message_id = ?, updated_at = ? WHERE id = ? AND guild_id = ?')
     .run(channelId, messageId, Date.now(), campaignId, guildId);

@@ -12,6 +12,7 @@ class WuxiaNameplateCard extends StatelessWidget {
   final bool isSelf;
   final VoidCallback? onEdit;
   final Map<String, String>? resolvedNames;
+  final String? guildTag;
 
   const WuxiaNameplateCard({
     super.key,
@@ -20,6 +21,7 @@ class WuxiaNameplateCard extends StatelessWidget {
     this.isSelf = false,
     this.onEdit,
     this.resolvedNames,
+    this.guildTag,
   });
 
   @override
@@ -56,7 +58,6 @@ class WuxiaNameplateCard extends StatelessWidget {
       ),
       child: Stack(
         children: [
-
           Positioned(
               top: 6, left: 6, child: _buildCornerOrnament(tierColor, 0)),
           Positioned(
@@ -65,13 +66,11 @@ class WuxiaNameplateCard extends StatelessWidget {
               bottom: 6, left: 6, child: _buildCornerOrnament(tierColor, 2)),
           Positioned(
               bottom: 6, right: 6, child: _buildCornerOrnament(tierColor, 3)),
-
           Padding(
             padding: AppSpacing.all24,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-
                 LayoutBuilder(
                   builder: (context, headerConstraints) {
                     final bool isNarrowHeader =
@@ -174,6 +173,40 @@ class WuxiaNameplateCard extends StatelessWidget {
                             ),
                           ],
                         ),
+                        if (guildTag != null &&
+                            guildTag!.trim().isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: AppSpacing.h8v3,
+                            decoration: BoxDecoration(
+                              color: AppColors.gold.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                  color: AppColors.gold.withValues(alpha: 0.4)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.shield_outlined,
+                                    size: 13, color: AppColors.goldLight),
+                                const SizedBox(width: 4),
+                                ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 220),
+                                  child: Text(
+                                    guildTag!,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.goldLight,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                     );
 
@@ -259,14 +292,11 @@ class WuxiaNameplateCard extends StatelessWidget {
                     );
                   },
                 ),
-
                 const SizedBox(height: 18),
                 Divider(
                     color: AppColors.darkBorder.withValues(alpha: 0.8),
                     thickness: 1),
                 const SizedBox(height: 16),
-
-
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final bool isNarrow = constraints.maxWidth < 650;
@@ -390,10 +420,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                     );
                   },
                 ),
-
                 const SizedBox(height: 16),
-
-
                 Container(
                   padding: AppSpacing.all14,
                   decoration: BoxDecoration(
@@ -431,8 +458,6 @@ class WuxiaNameplateCard extends StatelessWidget {
                             physics: const NeverScrollableScrollPhysics(),
                             crossAxisSpacing: 10,
                             mainAxisSpacing: 10,
-
-
                             childAspectRatio: cols == 2 ? 0.95 : 1.8,
                             children: [
                               _buildInnerWaySlot('① Primary Art',
@@ -450,10 +475,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                     ],
                   ),
                 ),
-
                 const SizedBox(height: 16),
-
-
                 Container(
                   padding: AppSpacing.all14,
                   decoration: BoxDecoration(
@@ -524,8 +546,6 @@ class WuxiaNameplateCard extends StatelessWidget {
                     ],
                   ),
                 ),
-
-
                 if (profile.vacation.isOnVacation ||
                     profile.leaveStatus.isOnLeave) ...[
                   const SizedBox(height: 16),
@@ -592,7 +612,6 @@ class WuxiaNameplateCard extends StatelessWidget {
   }
 
   Widget _buildCornerOrnament(Color color, int corner) {
-
     return Container(
       width: 14,
       height: 14,
@@ -753,8 +772,7 @@ class WuxiaNameplateCard extends StatelessWidget {
                 final String displayName =
                     resolvedNames?[id] ?? UserResolverService.resolve(id);
                 return Container(
-                  padding:
-                      AppSpacing.h6v2,
+                  padding: AppSpacing.h6v2,
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(4),

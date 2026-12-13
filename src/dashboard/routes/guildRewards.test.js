@@ -16,7 +16,7 @@ db.prepare('INSERT INTO profiles (user_id, username, profile_data, updated_at) V
 const express = (await import('express')).default;
 const { registerGuildRewardRoutes } = await import('./src/dashboard/routes/guildRewards.js');
 const R = await import('./src/database/rewardDb.js');
-const { buildAnnouncementPayload } = await import('./src/services/rewardDiscordService.js');
+const { buildAnnouncementPayload, buildMembershipRequestNotice } = await import('./src/services/rewardDiscordService.js');
 const crypto = await import('node:crypto');
 const assert = (cond, code, extra) => { if (!cond) { console.error('assert failed', code, extra || ''); process.exit(code); } };
 
@@ -38,6 +38,10 @@ const payload = buildAnnouncementPayload({
 });
 assert(payload.embeds[0].data.fields.length === 1, 30);
 assert(payload.components[0].components[0].data.custom_id === 'reward_claim:c1:i1', 31);
+const notice = buildMembershipRequestNotice({ guildId: 'g-1', userId: 'u-1', guildName: 'Midnight Blades', requesterName: 'Player One', ign: 'Volt-Z' });
+assert(notice.content.startsWith('**New guild membership request') && notice.content.includes('Volt-Z'), 70);
+assert(notice.components[0].components[0].data.custom_id === 'membership_review:g-1:u-1:accept'
+  && notice.components[0].components[1].data.custom_id === 'membership_review:g-1:u-1:reject', 71);
 
 const app = express();
 app.use(express.json());
@@ -121,6 +125,27 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   assert(mr.status === 200 && mr.data.membership.status === 'approved', 37, JSON.stringify(mr.data));
   mr = await j('/activity/membership', { headers: asPlayer('u3') });
   assert(mr.data.membership.approved === true, 38, JSON.stringify(mr.data));
+}
+
+// Owner-only DM with Accept/Reject buttons when a fresh request arrives.
+{
+  const sent = [];
+  const channelSent = [];
+  const fakeChannel = { id: 'chan-1', isTextBased: () => true, send: async (payload) => { channelSent.push(payload); } };
+  const fakeOwner = { id: 'owner-9', send: async (payload) => { sent.push(payload); } };
+  const fakeGuild = { id: G, name: 'Guild One', ownerId: 'owner-9', systemChannel: fakeChannel, channels: { cache: new Map([['chan-1', fakeChannel]]) } };
+  const fakeClient = { isDummy: false, guilds: { cache: new Map([[G, fakeGuild]]) }, channels: { cache: new Map([['chan-1', fakeChannel]]) }, users: { cache: new Map([['owner-9', fakeOwner]]), fetch: async () => fakeOwner } };
+  const notifApp = express();
+  notifApp.use(express.json());
+  registerGuildRewardRoutes(notifApp, { requireAuth, requireGuildAccess, getClientInstance: () => fakeClient });
+  const notifServer = notifApp.listen(0);
+  const notifBase = 'http://127.0.0.1:' + notifServer.address().port + '/api/guilds/' + G;
+  const notifRes = await fetch(notifBase + '/activity/membership/request', { method: 'POST', headers: { ...asPlayer('u4'), 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+  assert(notifRes.status === 201, 72, String(notifRes.status));
+  assert(channelSent.length === 0, 73, 'membership request must not go to a server channel');
+  assert(sent.length === 1 && sent[0].content.startsWith('**New guild membership request')
+    && sent[0].components?.[0]?.components?.length === 2, 74, JSON.stringify(sent));
+  notifServer.close();
 }
 
 // Admin player data view: seeded u1 is approved, appears with evidence.

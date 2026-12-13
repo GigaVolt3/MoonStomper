@@ -66,6 +66,17 @@
 .wuxia-badge { font-size: var(--fs-70); padding: 0.2rem 0.5rem; border-radius: 3px; font-weight: 600; border: 1px solid transparent; }
 .wuxia-badge.vacation { background: var(--cyan-bg); color: var(--cyan); border-color: rgba(var(--rgb-cyan-500),0.15); }
 .wuxia-badge.leave { background: var(--purple-bg); color: var(--purple); border-color: rgba(var(--rgb-violet-500),0.15); }
+.wuxia-badge.guild { background: var(--bg-raised); color: var(--accent-text, var(--accent)); border-color: var(--border-light); }
+.wuxia-guild-tag {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  margin-top: 0.35rem; padding: 0.15rem 0.55rem;
+  font-size: var(--fs-75); font-weight: 700;
+  color: var(--accent-text, var(--accent));
+  background: var(--bg-raised);
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+}
+.wuxia-guild-tag svg { width: 13px; height: 13px; }
 
 .wuxia-divider { border: none; border-top: 1px solid var(--border); margin: var(--space-lg) 0; }
 .wuxia-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-lg); }

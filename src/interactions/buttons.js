@@ -537,8 +537,59 @@ async function handlePageChange(interaction) {
   await interaction.update(messageData);
 }
 
+async function handleMembershipReviewButton(interaction) {
+  const [prefix, guildId, targetUserId, action] = interaction.customId.split(':');
+  if (prefix !== 'membership_review' || !guildId || !targetUserId || !['accept', 'reject'].includes(action)) {
+    return interaction.reply({ content: 'This membership request is invalid.', flags: MessageFlags.Ephemeral });
+  }
+  if (interaction.guildId) {
+    return interaction.reply({ content: 'Membership requests can only be reviewed from the owner DM.', flags: MessageFlags.Ephemeral });
+  }
+
+  const guild = interaction.client.guilds?.cache?.get(guildId)
+    || await interaction.client.guilds?.fetch?.(guildId).catch(() => null);
+  if (!guild || String(interaction.user.id) !== String(guild.ownerId)) {
+    return interaction.reply({ content: 'Only the server owner can review this request.', flags: MessageFlags.Ephemeral });
+  }
+
+  const { getGuildMembership, reviewGuildMembership } = await import('../database/rewardDb.js');
+  const existing = getGuildMembership(guildId, targetUserId);
+  if (!existing) {
+    return interaction.update({ content: 'This membership request no longer exists.', components: [] });
+  }
+  if (existing.status === 'approved') {
+    return interaction.update({ content: 'This player is already an approved guild member.', components: [] });
+  }
+
+  const approve = action === 'accept';
+  reviewGuildMembership(guildId, targetUserId, { approve }, interaction.user.id, 'admin');
+
+  const base = String(interaction.message?.content || 'Guild membership request')
+    .split('\n\n**Decision:**')[0];
+  await interaction.update({
+    content: `${base}\n\n**Decision:** ${approve ? 'Accepted' : 'Rejected'} by <@${interaction.user.id}>.`,
+    components: [],
+  });
+
+  // Accepted players get a joined DM. Rejected players get no message.
+  if (approve) {
+    try {
+      const player = await interaction.client.users.fetch(targetUserId).catch(() => null);
+      if (player) {
+        await player.send(`You joined **${guild.name}** for guild rewards! You can now submit screenshots and reserve rewards.`);
+      }
+    } catch (err) {
+      console.warn(`[Membership] Could not DM accepted player ${targetUserId}:`, err.message);
+    }
+  }
+}
+
 export async function handleButton(interaction) {
   const customId = interaction.customId;
+
+  if (customId.startsWith('membership_review:')) {
+    return handleMembershipReviewButton(interaction);
+  }
 
   if (customId.startsWith('event_')) {
     const { handleEventButton } = await import('./eventsInteraction.js');

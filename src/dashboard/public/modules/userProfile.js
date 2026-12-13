@@ -188,6 +188,21 @@ async function renderUserProfile() {
   }
 
 
+  // Guild tag + membership requests share the rewards membership source.
+  // Only guilds the user already joined in Discord can be requested here.
+  const guildData = await api('/api/guild-rewards/my-guilds').catch(() => null);
+  const myGuilds = Array.isArray(guildData?.guilds) ? guildData.guilds : [];
+  const approvedGuilds = myGuilds.filter((g) => g?.approved);
+  const mainGuild = approvedGuilds.find((g) => String(g.id) === String(guildData?.resolvedMainGuildId))
+    || approvedGuilds[0]
+    || null;
+  const joinableGuilds = myGuilds.filter((g) => g?.joined && !g?.approved);
+  const guildStatusText = (status) => status === 'pending'
+    ? 'Waiting for a server admin to review your request.'
+    : status === 'rejected'
+      ? 'Your last request was declined. You can ask again.'
+      : 'Ask the server admin to accept you for guild rewards.';
+
   const idsToResolve = [...(prof.partners || []), ...(prof.disciples || [])];
   await resolveUserNames(idsToResolve);
 
@@ -217,6 +232,43 @@ async function renderUserProfile() {
   ];
   const realmName = realms[Math.min(highestTier, 6)];
 
+  const guildRowsHtml = joinableGuilds.map((g) => {
+    const status = g.membershipStatus || 'none';
+    const label = status === 'pending' ? 'Waiting' : status === 'rejected' ? 'Ask again' : 'Request to join';
+    return `<div class="profile-guild-row" style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:.65rem 0;border-top:1px solid var(--border);">
+      <div><b>${escHtml(g.name || g.id)}</b><div class="text-muted" style="font-size:.8rem">${guildStatusText(status)}</div></div>
+      <button type="button" class="btn btn-sm ${status === 'pending' ? 'btn-secondary' : 'btn-primary'}" data-profile-guild-request="${escHtml(g.id)}"${status === 'pending' ? ' disabled' : ''}>${label}</button>
+    </div>`;
+  }).join('');
+
+  const mainGuildOptions = approvedGuilds.map((g) => (
+    `<option value="${escHtml(g.id)}"${mainGuild && String(g.id) === String(mainGuild.id) ? ' selected' : ''}>${escHtml(g.name || g.id)}</option>`
+  )).join('');
+
+  const guildSectionHtml = `
+    <div class="wuxia-section mt-2" id="profile-guild-section">
+      <div class="wuxia-section-title"><i data-lucide="shield" ></i> Guild</div>
+      ${mainGuild ? `
+        <div class="wuxia-leave-box" style="margin-bottom:.75rem">
+          <div><i data-lucide="shield-check" ></i> <strong>${escHtml(mainGuild.name || 'Guild')}</strong> <span class="wuxia-badge guild">Member</span></div>
+          <div class="text-muted" style="font-size:.8rem">This guild tag is shown on your profile.</div>
+        </div>
+      ` : `
+        <p class="text-muted" style="font-size:.85rem;margin:.25rem 0 .75rem">You are not an accepted guild member yet.</p>
+      `}
+      ${approvedGuilds.length > 1 ? `
+        <div class="wuxia-form-group" style="max-width:360px;margin-bottom:.75rem">
+          <label for="profile-main-guild"><i data-lucide="star" ></i> Main guild tag</label>
+          <select id="profile-main-guild" class="form-control">${mainGuildOptions}</select>
+        </div>
+      ` : ''}
+      ${guildRowsHtml || (mainGuild ? '' : `
+        <p class="text-muted" style="font-size:.8rem;margin:0">Join a MoonStomper Discord server first, then request guild membership here or from Guild Rewards.</p>
+        <button type="button" class="btn btn-secondary btn-sm" id="profile-discover-servers" style="margin-top:.5rem">Discover servers</button>
+      `)}
+    </div>
+  `;
+
   $('page-content').innerHTML = `
     <!-- Wuxia Nameplate Card Frame -->
     <div class="wuxia-card tier-glow-${highestTier}">
@@ -239,6 +291,7 @@ async function renderUserProfile() {
                 <button id="open-edit-profile-btn" class="wuxia-edit-icon" title="Edit IGN and Bio"><i data-lucide="edit-2" ></i></button>
               </div>
               <div class="wuxia-uid-row">In-Game UID: ${prof.game_uid ? escHtml(prof.game_uid) : 'Not set'}</div>
+              ${mainGuild ? `<div class="wuxia-guild-tag" title="Main guild"><i data-lucide="shield" ></i><span>${escHtml(mainGuild.name || 'Guild')}</span></div>` : ''}
             </div>
           </div>
           <div class="wuxia-sect-meta">
@@ -354,6 +407,8 @@ async function renderUserProfile() {
       </div>
     </div>
 
+        ${guildSectionHtml}
+
         <div class="wuxia-section mt-2">
           <div class="wuxia-section-title"><i data-lucide="palmtree" ></i> Leave management</div>
           ${vac.on_vacation ? `
@@ -431,7 +486,41 @@ async function renderUserProfile() {
   `;
   initIcons();
 
+  document.querySelectorAll('[data-profile-guild-request]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const guildId = button.getAttribute('data-profile-guild-request');
+      button.disabled = true;
+      const res = await api(`/api/guilds/${encodeURIComponent(guildId)}/activity/membership/request`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (res?.membership) {
+        toast(res.membership.status === 'pending'
+          ? 'Request sent. A server admin needs to accept you.'
+          : 'Guild membership updated.', 'success');
+        renderUserProfile();
+      } else {
+        toast(res?.error || 'Could not send the guild request.', 'error');
+        button.disabled = false;
+      }
+    });
+  });
 
+  $('profile-main-guild')?.addEventListener('change', async (event) => {
+    const guildId = event.target.value;
+    const res = await api('/api/guild-rewards/main-guild', {
+      method: 'POST',
+      body: JSON.stringify({ guildId }),
+    });
+    if (res?.mainGuildId) {
+      toast('Main guild tag saved', 'success');
+      renderUserProfile();
+    } else {
+      toast(res?.error || 'Could not save your main guild.', 'error');
+    }
+  });
+
+  $('profile-discover-servers')?.addEventListener('click', () => window.navigate?.('guild-select'));
 
   $('open-edit-profile-btn').addEventListener('click', openEditNameplateModal);
 
