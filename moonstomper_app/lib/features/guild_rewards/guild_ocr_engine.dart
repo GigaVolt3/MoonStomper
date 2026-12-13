@@ -66,13 +66,16 @@ class GuildOcrEngine {
     _ready = ready;
     final base = (baseUrlOverride ?? ApiClient.instance.baseUrl).replaceAll(RegExp(r'/+$'), '');
     _web = HeadlessInAppWebView(
-      initialUrlRequest: URLRequest(url: WebUri('$base/guild-ocr-worker.html')),
+      initialUrlRequest: URLRequest(url: WebUri(kDebugMode ? '$base/guild-ocr-worker.html#ocrdebug' : '$base/guild-ocr-worker.html')),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
         cacheEnabled: true,
         isInspectable: kDebugMode,
         mediaPlaybackRequiresUserGesture: true,
       ),
+      onConsoleMessage: (c, m) {
+        if (kDebugMode) debugPrint('OCRJS ${m.messageLevel}: ${m.message}');
+      },
       onWebViewCreated: (c) {
         _controller = c;
         c.addJavaScriptHandler(

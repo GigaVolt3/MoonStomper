@@ -462,6 +462,15 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
     fd.append('transcript_json', JSON.stringify(pick(transcript, wanted)));
     const res = await api(`${base}/activity/reports/ocr`, { method: 'POST', body: fd, timeout: 30000 });
     if (!res?.reportId) throw new OcrReadError('', 'HANDLED');
+    if (String(globalThis.location?.hash || '').includes('ocrdebug')) {
+      try {
+        const sum = {};
+        for (const k of wanted) { const lg = k.split(':')[0]; sum[lg] = sum[lg] || { n: 0, nonEmpty: 0, sample: [] }; sum[lg].n++; const t = transcript[k]?.text; if (t) { sum[lg].nonEmpty++; if (sum[lg].sample.length < 4) sum[lg].sample.push(String(t).slice(0, 24)); } }
+        console.info('[ocrdebug] reads by lang', JSON.stringify(sum));
+        const rep = await api(`${base}/activity/reports/${res.reportId}`);
+        console.info('[ocrdebug] rows', JSON.stringify((rep?.rows || []).map((r) => [r.row_index, r.name_raw, r.name_ocr_raw || '', (r.flags || []).join('|')])));
+      } catch (e) { console.info('[ocrdebug] failed', e?.message); }
+    }
     return res;
   } finally {
     await reader.close();
