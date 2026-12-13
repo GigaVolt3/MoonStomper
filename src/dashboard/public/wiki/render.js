@@ -224,6 +224,10 @@ export function wikiRenderNestedBlocks(blocks, ctx) {
 
 export function wikiRenderBlocks(blocks, readOnly) {
   if (readOnly === undefined) readOnly = true;
+  // W3: one renderer. Edit mode uses this same entry point; the only
+  // additions over the published view are the slim per-block toolbar and
+  // the insert/drop affordances produced by the flow renderer below.
+  if (!readOnly) return wikiRenderFlowEditBlocks(blocks);
   if (!blocks || !blocks.length) return '<p class="wiki-muted">No content yet.</p>';
 
   var ctx = createRenderContext({ readOnly: readOnly });
@@ -278,14 +282,10 @@ export function wikiRenderBlocks(blocks, readOnly) {
     if (open) html += '</div>';
     return html;
   }
-
-  html = '';
-  for (let i = 0; i < blocks.length; i++) {
-    html += wikiRenderBlockWithContext(blocks[i], i, ctx);
-  }
-  return html;
 }
 
+// Edit-mode markup for wikiRenderBlocks(blocks, false). Kept as a named
+// export for existing importers; new code should call wikiRenderBlocks.
 export function wikiRenderFlowEditBlocks(blocks) {
   if (!blocks || !blocks.length) return '<p class="wiki-flow-edit-empty">No content yet. Click "Add Block" to start.</p><div class="wiki-insert-point" data-insert-index="0"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="0" title="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
 

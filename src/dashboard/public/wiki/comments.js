@@ -103,7 +103,7 @@ window.wikiSubmitSuggest = async function() {
   const page = getActiveWikiPage();
   const res = await api('/api/wiki/pages/' + page.id + '/edit-request', {
     method: 'POST',
-    body: JSON.stringify({ new_content: content || '', new_content_blocks: null, reason: reason })
+    body: JSON.stringify({ new_content: content || '', new_content_blocks: null, reason: reason, base_version: page.version })
   });
   if (res?.success) {
     document.getElementById('wiki-suggest-overlay')?.remove();

@@ -61,7 +61,7 @@ function renderInlineEditor(block, index) {
     escapeForContentEditable(content) +
     '</div>' +
     '<div class="wiki-inline-editor-toolbar">' +
-    '<button class="wiki-inline-btn wiki-inline-save" data-block-index="' + index + '" title="Save (Enter)">Save</button>' +
+    '<button class="wiki-inline-btn wiki-inline-save" data-block-index="' + index + '" title="' + (isMultiline ? 'Save' : 'Save (Enter)') + '">Save</button>' +
     '<button class="wiki-inline-btn wiki-inline-cancel" data-block-index="' + index + '" title="Cancel (Esc)">Cancel</button>' +
     '</div>' +
     '</div>';
@@ -173,7 +173,12 @@ function attachInlineEditorHandlers(blockEl, index) {
 
   if (editable) {
     editable.addEventListener('keydown', function(e) {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      // W3: Enter must not save in multiline blocks (text, quote, code,
+      // markdown) — it inserts a newline there. Only single-line blocks
+      // (headings) save on Enter; multiline blocks save via the Save button.
+      var curBlock = getActiveWikiBlocks()[index];
+      var curMultiline = curBlock && (curBlock.type === 'text' || curBlock.type === 'quote' || curBlock.type === 'code_block' || curBlock.type === 'markdown');
+      if (e.key === 'Enter' && !e.shiftKey && !curMultiline) {
         e.preventDefault();
         wikiSaveBlockInline(index);
       } else if (e.key === 'Escape') {

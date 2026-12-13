@@ -73,7 +73,10 @@ function showAutoSaveIndicator(status) {
     document.body.appendChild(indicator);
   }
   if (status === 'saved') {
-    indicator.textContent = 'Draft saved';
+    var t = new Date();
+    var hh = String(t.getHours()).padStart(2, '0');
+    var mm = String(t.getMinutes()).padStart(2, '0');
+    indicator.textContent = 'Draft saved ' + hh + ':' + mm;
     indicator.className = 'wiki-autosave-indicator wiki-autosave-saved';
   } else if (status === 'error') {
     indicator.textContent = 'Save failed';
