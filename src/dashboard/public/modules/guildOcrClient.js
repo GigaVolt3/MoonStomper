@@ -293,6 +293,7 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
   const reader = new Reader(cfg);
   const transcript = {};
   const wanted = new Set();
+  const usedRects = [];
   try {
     let ready = false;
     let headerTry = 0;
@@ -321,13 +322,14 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
         onProgress({ phase: 'reading', round, done: i, total: needs.length });
         transcript[spec.key] = await reader.read(src, spec, imageSize, spec.name === 'header' ? { sharp: HEADER_SHARP_TRIES[headerTry] } : {});
         wanted.add(spec.key);
+        if (spec.rect && !String(spec.name || '').startsWith('calib')) usedRects.push(spec.rect);
         if (i % 4 === 3) await tick();
       }
     }
     if (!ready) throw new OcrReadError('Reading took too many steps. Try again with the original screenshot.', 'TOO_MANY_ROUNDS');
 
     onProgress({ phase: 'uploading' });
-    const upload = await webpCopy(src, file);
+    const upload = await webpCopy(src, file, usedRects);
     const fd = new FormData();
     fd.append('screenshot', upload);
     fd.append('transcript_json', JSON.stringify(pick(transcript, wanted)));
@@ -345,12 +347,34 @@ function pick(transcript, keys) {
   return out;
 }
 
-// Same pixels, much smaller file (the server only stores this copy).
-async function webpCopy(canvas, original) {
+// Stored evidence copy. Only the areas that were actually read (member table,
+// player card, UID line) keep their pixels; everything else is flattened to
+// black, which compresses to almost nothing. Same dimensions, so every
+// coordinate the server uses still lines up. Falls back to the original file.
+async function webpCopy(canvas, original, rects = []) {
   try {
-    if (original.size < 200 * 1024) return original;
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9));
-    if (!blob || blob.type !== 'image/webp' || blob.size >= original.size * 0.9) return original;
+    let source = canvas;
+    if (rects.length) {
+      const masked = document.createElement('canvas');
+      masked.width = canvas.width;
+      masked.height = canvas.height;
+      const mctx = masked.getContext('2d');
+      const blank = mctx.createImageData(masked.width, masked.height);
+      for (let i = 3; i < blank.data.length; i += 4) blank.data[i] = 255; // opaque black
+      mctx.putImageData(blank, 0, 0);
+      const m = 4;
+      for (const r of rects) {
+        const x = Math.max(0, Math.floor(r.left - m));
+        const y = Math.max(0, Math.floor(r.top - m));
+        const w = Math.min(masked.width - x, Math.ceil(r.width + 2 * m));
+        const h = Math.min(masked.height - y, Math.ceil(r.height + 2 * m));
+        if (w > 0 && h > 0) mctx.drawImage(canvas, x, y, w, h, x, y, w, h);
+      }
+      source = masked;
+    }
+    const blob = await new Promise((resolve) => source.toBlob(resolve, 'image/webp', 0.9));
+    if (!blob || blob.type !== 'image/webp') return original;
+    if (!rects.length && blob.size >= original.size * 0.9) return original;
     return new File([blob], String(original.name || 'screenshot').replace(/\.[^.]+$/, '') + '.webp', { type: 'image/webp' });
   } catch { return original; }
 }

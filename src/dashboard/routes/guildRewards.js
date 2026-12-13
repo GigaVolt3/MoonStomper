@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { readFile as readFileAsync } from 'node:fs/promises';
 import multer from 'multer';
 import { deny, denyInternal } from './routeHelpers.js';
-import { extractGuildScreenshot, verifySubmitterIdentity, matchRegisteredName, sanitizeOcrTranscript, getImageSize } from '../../services/guildActivityExtractor.js';
+import { extractGuildScreenshot, verifySubmitterIdentity, matchRegisteredName, sanitizeOcrTranscript, getImageSize, compactImageAvif } from '../../services/guildActivityExtractor.js';
 import {
   createPendingReport, saveExtractorReport, saveClientReport,
   getReportWithRows, getReport, listReports, acceptReport, withdrawReport,
@@ -706,7 +706,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (result.status === 'failed_retry') return res.status(422).json({ error: 'Could not read this screenshot. Try a full, uncropped one.' });
       const dbStatus = classifyExtraction(result, guildId, null);
       let imageStorageRef = null;
-      try { imageStorageRef = await saveGuildActivityImage(buffer, guildId, result.report.image_sha256); } catch {}
+      try { imageStorageRef = await saveGuildActivityImage(await compactImageAvif(buffer), guildId, result.report.image_sha256); } catch {}
       const saved = saveExtractorReport(result.report, { guildId, submittedBy: req.user.userId, source: 'website', status: dbStatus, imageStorageRef });
       return res.status(201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), status: dbStatus });
     } catch (err) {
@@ -1082,7 +1082,9 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!buffer) return deny(res, 404, 'Original image is not stored for this report');
       const isPng = buffer[0] === 0x89 && buffer[1] === 0x50;
       const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8;
-      res.setHeader('Content-Type', isPng ? 'image/png' : isJpeg ? 'image/jpeg' : 'application/octet-stream');
+      const isWebp = buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+      const isAvif = buffer.toString('ascii', 4, 12).startsWith('ftypavi');
+      res.setHeader('Content-Type', isPng ? 'image/png' : isJpeg ? 'image/jpeg' : isWebp ? 'image/webp' : isAvif ? 'image/avif' : 'application/octet-stream');
       res.setHeader('Cache-Control', 'private, max-age=300');
       return res.send(buffer);
     } catch (err) {

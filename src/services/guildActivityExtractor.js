@@ -1223,6 +1223,17 @@ async function recognizeWords(worker, fragment, options = {}) {
   return { words, text };
 }
 
+// Smallest practical stored copy: AVIF of the (already masked) screenshot.
+// Falls back to the given bytes when AVIF encoding is unavailable.
+export async function compactImageAvif(buffer) {
+  try {
+    const out = await sharp(buffer).avif({ quality: 50, effort: 4 }).toBuffer();
+    return out.length && out.length < buffer.length ? out : buffer;
+  } catch {
+    return buffer;
+  }
+}
+
 export async function getImageSize(buffer) {
   const m = await sharp(buffer).metadata();
   return { width: m.width || 0, height: m.height || 0 };

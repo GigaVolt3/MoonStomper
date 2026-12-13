@@ -1084,6 +1084,45 @@ export async function commitGithubFile(filePath, textContent, commitMessage) {
 
 
 
+
+// Binary files (e.g. compressed guild activity screenshots). Content-addressed
+// callers pass unique paths, so an existing file means "already stored".
+export async function commitGithubBinary(filePath, buffer, commitMessage) {
+  const config = getGithubDbConfig();
+  if (!config.configured) return { success: false, reason: 'unconfigured' };
+  try {
+    const head = await githubApiRequest(`contents/${filePath}?ref=${config.branch}`, 'GET');
+    if (head.ok) return { success: true, existed: true };
+  } catch {}
+  const res = await githubApiRequest(`contents/${filePath}`, 'PUT', {
+    message: commitMessage,
+    content: Buffer.from(buffer).toString('base64'),
+    branch: config.branch,
+  });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`GitHub binary commit failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  return { success: true, sha: data.commit?.sha };
+}
+
+export async function fetchGithubBinary(filePath) {
+  const config = getGithubDbConfig();
+  if (!config.configured) return null;
+  try {
+    const res = await githubApiRequest(`contents/${filePath}?ref=${config.branch}`, 'GET');
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.content) return Buffer.from(String(data.content).replace(/\s/g, ''), 'base64');
+    if (data.download_url) {
+      const dl = await fetch(data.download_url, { headers: { Authorization: `Bearer ${config.token}`, 'User-Agent': 'MoonStomper-DbSync/1.0' } });
+      if (dl.ok) return Buffer.from(await dl.arrayBuffer());
+    }
+  } catch {}
+  return null;
+}
+
 export async function fetchGithubFile(filePath) {
   const config = getGithubDbConfig();
   if (!config.configured) return null;

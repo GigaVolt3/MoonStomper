@@ -28,4 +28,12 @@ describe('guild activity image store', () => {
     expect(await readGuildActivityImage('local:guilds/guild-1/missing.png')).toBeNull();
     expect(await saveGuildActivityImage(buf, '../evil', hash)).toBeNull();
   });
+
+  it('names stored files by detected format (avif/webp) and never mirrors to GitHub under test', async () => {
+    const avif = Buffer.concat([Buffer.from([0, 0, 0, 0x1c]), Buffer.from('ftypavif'), Buffer.alloc(16)]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBP'), Buffer.alloc(8)]);
+    expect(await saveGuildActivityImage(avif, 'guild-1', 'h1')).toBe('local:guilds/guild-1/h1.avif');
+    expect(await saveGuildActivityImage(webp, 'guild-1', 'h2')).toBe('local:guilds/guild-1/h2.webp');
+    expect(await readGuildActivityImage('local:guilds/guild-1/missing.avif')).toBeNull();
+  });
 });
