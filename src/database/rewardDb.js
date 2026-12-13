@@ -1118,20 +1118,61 @@ export function markDistributed(claimId, guildId, actorId = null, actorRole = 'a
     const now = Date.now();
     const current = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ? AND guild_id = ?').get(claimId, guildId));
     if (!current) throw fail('NOT_FOUND', 'claim not found');
-    if (!['reserved', 'pending_confirmation'].includes(current.status)) {
+    // A leader may also hand a reward out by hand before the week is judged
+    // (applied / waitlisted / not_eligible). That manual override must not
+    // switch an open campaign to distributing, or other members could no
+    // longer pick rewards for the running week.
+    const slotStates = ['reserved', 'pending_confirmation'];
+    const manualStates = ['applied', 'waitlisted', 'not_eligible'];
+    if (!slotStates.includes(current.status) && !manualStates.includes(current.status)) {
       throw fail('INVALID_STATE', `cannot distribute claim in status ${current.status}`);
     }
     db.prepare('UPDATE reward_claims SET status = \'distributed\', distributed_by = ?, distributed_at = ?, reserved_expires_at = NULL WHERE id = ?')
       .run(actorId, now, claimId);
-    db.prepare('UPDATE reward_campaigns SET status = \'distributing\', updated_at = ? WHERE id = ? AND status = \'open\'').run(now, current.campaign_id);
+    if (slotStates.includes(current.status)) {
+      db.prepare('UPDATE reward_campaigns SET status = \'distributing\', updated_at = ? WHERE id = ? AND status = \'open\'').run(now, current.campaign_id);
+    }
     audit({
       guildId, campaignId: current.campaign_id, rewardItemId: current.reward_item_id, claimId,
       actorId, actorRole, action: 'claim_distributed', targetUserId: current.user_id,
       beforeStatus: current.status, afterStatus: 'distributed',
+      metadata: slotStates.includes(current.status) ? null : { manual: true },
     });
     claim = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(claimId));
   })();
   dirty('reward_claims', 'reward_campaigns', 'reward_audit_log');
+  return claim;
+}
+
+/**
+ * Leader undoes "rewarded": the claim goes back to the status it had right
+ * before it was marked given (read from the audit log), else `reserved`.
+ */
+export function undoDistributed(claimId, guildId, actorId = null, actorRole = 'admin') {
+  let claim = null;
+  db.transaction(() => {
+    const current = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ? AND guild_id = ?').get(claimId, guildId));
+    if (!current) throw fail('NOT_FOUND', 'claim not found');
+    if (!['distributed', 'received'].includes(current.status)) {
+      throw fail('INVALID_STATE', `claim is not marked as given (status ${current.status})`);
+    }
+    const last = db.prepare(`
+      SELECT before_status FROM reward_audit_log
+      WHERE claim_id = ? AND guild_id = ? AND action = 'claim_distributed'
+      ORDER BY created_at DESC LIMIT 1
+    `).get(claimId, guildId);
+    const allowed = ['reserved', 'pending_confirmation', 'applied', 'waitlisted', 'not_eligible'];
+    const back = allowed.includes(last?.before_status) ? last.before_status : 'reserved';
+    db.prepare('UPDATE reward_claims SET status = ?, distributed_by = NULL, distributed_at = NULL, received_confirmed_at = NULL WHERE id = ?')
+      .run(back, claimId);
+    audit({
+      guildId, campaignId: current.campaign_id, rewardItemId: current.reward_item_id, claimId,
+      actorId, actorRole, action: 'claim_distribution_undone', targetUserId: current.user_id,
+      beforeStatus: current.status, afterStatus: back,
+    });
+    claim = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(claimId));
+  })();
+  dirty('reward_claims', 'reward_audit_log');
   return claim;
 }
 

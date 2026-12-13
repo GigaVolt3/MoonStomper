@@ -582,12 +582,23 @@ async function handleShutdown(signal) {
   const appChatBackup = import('./database/appChatGithubSync.js')
     .then(m => m.flushAppChatOnShutdown({ timeoutMs: APP_CHAT_SHUTDOWN_BUDGET_MS }))
     .catch(() => null);
+  // Screenshot backups that waited out a GitHub pause; the disk is wiped after this.
+  const imageBackup = import('./services/guildActivityImageStore.js')
+    .then(m => (m.pendingImageMirrorCount() ? m.flushPendingImageMirrors() : 0))
+    .catch(() => null);
   let backupTimedOut = false;
   await Promise.all([
     Promise.race([
       backup,
       new Promise((r) => {
         const t = setTimeout(() => { backupTimedOut = true; r(); }, SHUTDOWN_BACKUP_BUDGET_MS);
+        t.unref?.();
+      }),
+    ]),
+    Promise.race([
+      imageBackup,
+      new Promise((r) => {
+        const t = setTimeout(() => r(), APP_CHAT_SHUTDOWN_BUDGET_MS);
         t.unref?.();
       }),
     ]),

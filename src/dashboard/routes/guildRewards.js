@@ -39,7 +39,7 @@ function resolveIdentity(req, bodyIgn, bodyUid) {
 import {
   listWeeklyRows, listCampaigns, listRewardItems,
   createCampaign, openCampaign, addRewardItem, updateRewardItem,
-  claimReward, listClaims, markDistributed, releaseClaim, deleteRewardItem, deleteSchedule, clearGuildRewardData,
+  claimReward, listClaims, markDistributed, undoDistributed, releaseClaim, deleteRewardItem, deleteSchedule, clearGuildRewardData,
   confirmReceived, confirmPromotion, withdrawClaim, getCampaignCounters, exportClaimsCsv,
   createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
   listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule,
@@ -292,6 +292,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         byUser.set(userId, {
           reportsCount: 0, distinctSubmitters: new Set(), lastReportAt: null,
           hasServerExtracted: false, imagesAvailable: 0, verificationStatus: null,
+          ownUpload: false, ownVerified: false,
         });
       }
       return byUser.get(userId);
@@ -313,6 +314,12 @@ export function registerGuildRewardRoutes(app, ctx) {
           ev.lastReportAt = Math.max(ev.lastReportAt || 0, report.created_at || 0);
           if (report.trust_level === 'server_extracted') ev.hasServerExtracted = true;
           if (report.image_storage_ref) ev.imagesAvailable++;
+          // The player uploaded this screenshot themselves (not just seen in
+          // someone else's), and the upload passed the identity check.
+          if (report.submitted_by && String(report.submitted_by) === String(row.matched_user_id)) {
+            ev.ownUpload = true;
+            if (ver === 'verified') ev.ownVerified = true;
+          }
           if (ver && (ev.verificationStatus === null || (rank[ver] || 0) > (rank[ev.verificationStatus] || 0))) {
             ev.verificationStatus = ver;
           }
@@ -1048,6 +1055,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         const ev = evidence.get(String(r.user_id)) || {
           reportsCount: 0, distinctSubmitters: 0, lastReportAt: null,
           hasServerExtracted: false, imagesAvailable: 0, verificationStatus: null,
+          ownUpload: false, ownVerified: false,
         };
         const membershipStatus = memberships.get(String(r.user_id)) || 'none';
         return {
@@ -1788,6 +1796,15 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/claims/:claimId/distribute', requireGuildAccess, async (req, res) => {
     try {
       const claim = markDistributed(req.params.claimId, req.params.guildId, req.user.userId, 'admin');
+      return res.json({ claim });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/undistribute', requireGuildAccess, async (req, res) => {
+    try {
+      const claim = undoDistributed(req.params.claimId, req.params.guildId, req.user.userId, 'admin');
       return res.json({ claim });
     } catch (err) {
       return sendError(res, err);

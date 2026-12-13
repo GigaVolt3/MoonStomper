@@ -1038,6 +1038,7 @@ button[data-htype].btn-primary,
 .gr-pclaim { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
 .gr-lightbox { position: fixed; inset: 0; background: rgba(var(--rgb-black), .9); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 14px; cursor: zoom-out; }
 .gr-lightbox img { max-width: 96vw; max-height: 96vh; border-radius: 10px; }
+.gr-lightbox-msg { max-width: min(420px, 92vw); text-align: center; cursor: default; }
 
 /* ==========================================================================
    DS5 accessibility primitives

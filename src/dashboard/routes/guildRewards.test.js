@@ -237,6 +237,8 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
 {
   const pr = await j('/activity/players?week=2026-W01', { headers: asAdmin() });
   assert(pr.status === 200 && pr.data.players.some((p) => p.user_id === 'u1' && p.membershipStatus === 'approved' && typeof p.evidence === 'object'), 39, JSON.stringify(pr.data).slice(0, 400));
+  const u1Row = pr.data.players.find((p) => p.user_id === 'u1');
+  assert(u1Row.evidence.ownUpload === true && typeof u1Row.evidence.ownVerified === 'boolean', 99, JSON.stringify(u1Row.evidence));
   const det = await j('/activity/players/u1/detail?week=2026-W01', { headers: asAdmin() });
   assert(det.status === 200 && det.data.player && det.data.player.user_id === 'u1' && Array.isArray(det.data.reports), 40, JSON.stringify(det.data).slice(0, 400));
   const hist = await j('/activity/players/u1/history?weeks=8', { headers: asAdmin() });

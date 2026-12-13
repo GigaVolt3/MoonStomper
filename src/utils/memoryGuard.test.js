@@ -127,6 +127,7 @@ describe('memory budget: unbounded structures', () => {
 
       'src/utils/userChatChannel.js': 'LRUCache max 500',
 
+      'src/services/guildActivityImageStore.js': 'pending GitHub image copies, capped at 40',
       'src/services/rewardEngine.js': 'Intl formatter per time zone, cleared above 200',
 
       'src/dashboard/discordGuildAccess.js': 'size cap 2000 + 5m TTL',

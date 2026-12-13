@@ -73,6 +73,9 @@ export async function openManage(ctx) {
   }
 
   const GONE = ['released', 'expired', 'disqualified'];
+  const GIVEN = ['distributed', 'received'];
+  // A leader may mark any still-open pick as rewarded, even before the week is judged.
+  const GIVABLE = ['reserved', 'pending_confirmation', 'applied', 'waitlisted', 'not_eligible'];
   const CLAIM_ORDER = { reserved: 0, pending_confirmation: 1, applied: 2, waitlisted: 3, not_eligible: 4, distributed: 5, received: 6 };
 
   function claimChip(c) {
@@ -100,12 +103,14 @@ export async function openManage(ctx) {
       const p = row ? (row.last_week_activity != null ? row.last_week_activity : row.weekly_activity_table) : null;
       const meta = [p != null ? `${Number(p).toLocaleString()} points` : null, row?.level != null ? `Lv ${row.level}` : null, row?.position || null]
         .filter(Boolean).map((x) => escapeHtml(String(x))).join(' · ');
-      const canGive = editable && ['reserved', 'pending_confirmation'].includes(c.status);
+      const canGive = editable && GIVABLE.includes(c.status);
+      const canUndo = editable && GIVEN.includes(c.status);
       return `<div class="gr-reg">
         <div class="gr-reg-main"><b>${escapeHtml(c.ign_registered || c.user_id)}</b>${meta ? `<span class="gr-muted">${meta}</span>` : ''}</div>
         ${claimChip(c)}
         ${canGive ? `<span class="gr-btnrow"><button class="btn btn-primary btn-sm" type="button" data-gr-give="${escapeHtml(c.id)}">Mark as given</button>
           <button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button></span>` : ''}
+        ${canUndo ? `<span class="gr-btnrow"><button class="btn btn-ghost btn-sm" type="button" data-gr-undo="${escapeHtml(c.id)}">Undo given</button></span>` : ''}
       </div>`;
     }).join('');
     return `<div class="gr-regs"><div class="gr-reg-head">Registered players (${mine.length}) · ${given} given</div>${rows}</div>`;
@@ -116,6 +121,11 @@ export async function openManage(ctx) {
       b.disabled = true;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grGive)}/distribute`, { method: 'POST', body: JSON.stringify({}) });
       if (res) { toast('Marked as given.', 'success'); tab === 'history' ? renderHistory() : load(); } else b.disabled = false;
+    }));
+    container.querySelectorAll('[data-gr-undo]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grUndo)}/undistribute`, { method: 'POST', body: JSON.stringify({}) });
+      if (res) { toast('Marked as not given.', 'success'); tab === 'history' ? renderHistory() : load(); } else b.disabled = false;
     }));
     container.querySelectorAll('[data-gr-release]').forEach((b) => b.addEventListener('click', async () => {
       if (!(await showOverlayConfirm({
@@ -139,7 +149,7 @@ export async function openManage(ctx) {
 
   function tabsHtml() {
     const t = (id, label) => `<button class="gr-tab${tab === id ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-gr-tab="${id}">${label}</button>`;
-    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('rewards', 'This week')}${t('schedules', 'Repeating')}${t('history', 'History')}${t('players', 'All players')}</div>`;
+    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('players', 'All players')}${t('rewards', 'This week')}${t('schedules', 'Repeating')}${t('history', 'History')}</div>`;
   }
 
   function wireTabs() {
@@ -587,32 +597,36 @@ export async function openManage(ctx) {
   function paintPlayers() {
     const box = container.querySelector('#gr-pl-list');
     if (!box) return;
-    const wants = (p) => claimsOf(p.user_id).some((c) => ACTIVE_STATUSES.includes(c.status) || c.status === 'not_eligible');
+    const live = (p) => claimsOf(p.user_id).filter((c) => !GONE.includes(c.status));
+    const wantsList = (p) => live(p).filter((c) => !GIVEN.includes(c.status));
+    const givenList = (p) => live(p).filter((c) => GIVEN.includes(c.status));
+    const wants = (p) => live(p).length > 0;
+    const uploaded = (p) => Boolean(p.evidence?.ownUpload);
     const all = pl.players;
-    const counts = { all: all.length, wants: all.filter(wants).length, check: all.filter((p) => p.flagged || p.membershipStatus === 'pending').length };
-    const withProof = all.filter((p) => (p.evidence?.reportsCount || 0) > 0).length;
-    container.querySelector('#gr-pl-summary').textContent = `${all.length} player${all.length === 1 ? '' : 's'} · ${withProof} with a screenshot · ${counts.wants} want a reward`;
+    const counts = { all: all.length, uploaded: all.filter(uploaded).length, wants: all.filter(wants).length, todo: all.filter((p) => wantsList(p).length > 0).length };
+    container.querySelector('#gr-pl-summary').textContent = `${all.length} player${all.length === 1 ? '' : 's'} · ${counts.uploaded} uploaded a screenshot · ${counts.wants} want a reward · ${counts.todo} still to reward`;
     const f = container.querySelector('#gr-pl-filters');
     const chip = (id, label, n) => `<button class="gr-fchip${pl.filter === id ? ' on' : ''}" type="button" data-gr-filter="${id}">${label} ${n}</button>`;
-    f.innerHTML = chip('all', 'All', counts.all) + chip('wants', 'Want a reward', counts.wants) + chip('check', 'Needs a check', counts.check);
+    f.innerHTML = chip('all', 'All', counts.all) + chip('uploaded', 'Uploaded', counts.uploaded) + chip('wants', 'Want a reward', counts.wants) + chip('todo', 'Not rewarded yet', counts.todo);
     f.querySelectorAll('[data-gr-filter]').forEach((b) => b.addEventListener('click', () => { pl.filter = b.getAttribute('data-gr-filter'); paintPlayers(); }));
     let list = all;
+    if (pl.filter === 'uploaded') list = list.filter(uploaded);
     if (pl.filter === 'wants') list = list.filter(wants);
-    if (pl.filter === 'check') list = list.filter((p) => p.flagged || p.membershipStatus === 'pending');
+    if (pl.filter === 'todo') list = list.filter((p) => wantsList(p).length > 0);
     if (pl.search) list = list.filter((p) => String(p.ign_registered || '').toLowerCase().includes(pl.search));
     list = [...list].sort((a, b) => (Number(ptsOfRow(b)) || 0) - (Number(ptsOfRow(a)) || 0));
     if (!list.length) { box.innerHTML = '<div class="card"><p class="gr-muted" style="margin:0;">No players match.</p></div>'; return; }
     box.innerHTML = list.map((p, i) => {
-      const mine = claimsOf(p.user_id);
-      const awarded = mine.filter((c) => ['distributed', 'received'].includes(c.status)).length;
-      const open = mine.filter((c) => ['reserved', 'pending_confirmation'].includes(c.status)).length;
+      const want = wantsList(p).length;
+      const given = givenList(p).length;
+      // Only facts a leader acts on: uploaded it themselves, passed the
+      // identity check, asked for rewards, and how many were handed out.
       const chips = [
-        (p.evidence?.reportsCount || 0) > 0 ? '<span class="gr-chip ok">✓ screenshot</span>' : '<span class="gr-chip wait">no screenshot</span>',
+        uploaded(p) ? '<span class="gr-chip ok">✓ uploaded</span>' : '<span class="gr-chip wait">from others\' screenshot</span>',
+        uploaded(p) ? (p.evidence?.ownVerified ? '<span class="gr-chip ok">✓ verified</span>' : '<span class="gr-chip warn">not verified</span>') : '',
         p.membershipStatus === 'pending' ? '<span class="gr-chip warn">wants to join</span>' : p.membershipStatus === 'rejected' ? '<span class="gr-chip warn">declined</span>' : '',
-        p.flagged ? '<span class="gr-chip warn">⚠ check</span>' : '',
-        open ? `<span class="gr-chip wait">${open} to give</span>` : '',
-        awarded ? `<span class="gr-chip ok">✓ ${awarded} awarded</span>` : '',
-        mine.length && !open && !awarded ? `<span class="gr-chip wait">${mine.length} chosen</span>` : '',
+        want ? `<span class="gr-chip warn">wants ${want} reward${want === 1 ? '' : 's'}</span>` : '',
+        given ? `<span class="gr-chip ok">✓ ${given} rewarded</span>` : '',
       ].join('');
       return `<div class="card gr-player" data-gr-player="${escapeHtml(p.user_id)}">
         <button class="gr-prow" type="button" data-gr-expand="${escapeHtml(p.user_id)}" aria-expanded="false">
@@ -656,13 +670,16 @@ export async function openManage(ctx) {
     const mine = claimsOf(uid);
     const claimRow = (c) => {
       const st = c.status;
-      const chip = ['distributed', 'received'].includes(st) ? '<span class="gr-chip ok">✓ Awarded</span>'
-        : st === 'reserved' || st === 'pending_confirmation' ? '<span class="gr-chip wait">Not yet</span>'
-          : st === 'not_eligible' ? '<span class="gr-chip warn">Not qualified yet</span>'
-            : st === 'waitlisted' ? `<span class="gr-chip warn">${c.queue_kind === 'standby' ? 'Standby' : 'Waitlist'}</span>`
-              : `<span class="gr-chip wait">${escapeHtml(st)}</span>`;
-      const give = st === 'reserved' ? `<button class="btn btn-primary" type="button" data-gr-pgive="${escapeHtml(c.id)}">Mark awarded</button>` : '';
-      return `<div class="gr-pclaim"><span><b>${escapeHtml(itemName(c.reward_item_id))}</b> ${chip}</span>${give}</div>`;
+      const chip = GIVEN.includes(st) ? '<span class="gr-chip ok">✓ Rewarded</span>'
+        : st === 'reserved' || st === 'pending_confirmation' ? '<span class="gr-chip wait">Qualifies · not given yet</span>'
+          : st === 'applied' ? '<span class="gr-chip wait">Asked · not given yet</span>'
+            : st === 'not_eligible' ? '<span class="gr-chip warn">Not qualified yet</span>'
+              : st === 'waitlisted' ? `<span class="gr-chip warn">${c.queue_kind === 'standby' ? 'Standby' : 'Waitlist'}</span>`
+                : `<span class="gr-chip wait">${escapeHtml(st)}</span>`;
+      const action = GIVABLE.includes(st)
+        ? `<button class="btn btn-primary btn-sm" type="button" data-gr-pgive="${escapeHtml(c.id)}">Mark rewarded</button>`
+        : GIVEN.includes(st) ? `<button class="btn btn-ghost btn-sm" type="button" data-gr-pundo="${escapeHtml(c.id)}">Not rewarded</button>` : '';
+      return `<div class="gr-pclaim"><span><b>${escapeHtml(itemName(c.reward_item_id))}</b> ${chip}</span>${action}</div>`;
     };
     det.innerHTML = `
       <div class="gr-pstats gr-muted">Rank ${escapeHtml(p.activity_rank ?? '-')} · Hero clears ${escapeHtml(p.hero_realm_clears ?? '-')}${(p.consensus_flags || []).length ? ` · ⚠ ${escapeHtml(p.consensus_flags.join(', '))}` : ''}</div>
@@ -680,6 +697,11 @@ export async function openManage(ctx) {
       const lb = document.createElement('div');
       lb.className = 'gr-lightbox';
       lb.innerHTML = `<img alt="Guild screenshot" src="${base()}/activity/reports/${encodeURIComponent(ev.currentTarget.getAttribute('data-gr-shot'))}/image">`;
+      // Screenshots uploaded before the backup fix may be gone after a server
+      // restart; say so instead of showing a broken image icon.
+      lb.querySelector('img').addEventListener('error', () => {
+        lb.innerHTML = '<div class="card gr-lightbox-msg"><b>Screenshot not available</b><p class="gr-muted" style="margin:6px 0 0;">The image file was lost when the server restarted. The numbers read from it are still saved.</p></div>';
+      }, { once: true });
       lb.addEventListener('click', () => lb.remove());
       document.body.appendChild(lb);
     });
@@ -720,7 +742,12 @@ export async function openManage(ctx) {
     det.querySelectorAll('[data-gr-pgive]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.getAttribute('data-gr-pgive'))}/distribute`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Marked as awarded.', 'success'); await load(); } else b.disabled = false;
+      if (res) { toast('Marked as rewarded.', 'success'); await load(); } else b.disabled = false;
+    }));
+    det.querySelectorAll('[data-gr-pundo]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.getAttribute('data-gr-pundo'))}/undistribute`, { method: 'POST', body: JSON.stringify({}) });
+      if (res) { toast('Marked as not rewarded.', 'success'); await load(); } else b.disabled = false;
     }));
     det.querySelector('[data-gr-paccept]')?.addEventListener('click', async () => {
       const res = await api(`${base()}/rewards/memberships/${encodeURIComponent(uid)}/review`, { method: 'POST', body: JSON.stringify({ approve: true }) });

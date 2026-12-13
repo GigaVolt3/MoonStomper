@@ -35,14 +35,84 @@ function githubPath(guild, file) {
   return `guild-activity-images/${guild}/${file}`;
 }
 
+// Render's disk is wiped on every deploy, so the GitHub copy is the only one
+// that survives. A failed upload (usually the GitHub rate-limit pause) is
+// kept here and retried once the pause ends instead of being dropped.
+const MAX_PENDING_MIRRORS = 40;
+const pendingMirrors = new Map(); // github path -> { guild, file, buffer, attempts }
+let retryTimer = null;
+
+async function pushToGithub(guild, file, buffer) {
+  const { isGithubDbConfigured, commitGithubBinary } = await import('../database/githubDbSync.js');
+  if (!isGithubDbConfigured()) return;
+  await commitGithubBinary(githubPath(guild, file), buffer, `guild activity image ${file.slice(0, 12)}`);
+}
+
+async function retryDelayMs() {
+  try {
+    const { getGithubRateState } = await import('../utils/githubRateGuard.js');
+    const until = getGithubRateState().pausedUntil || 0;
+    if (until > Date.now()) return until - Date.now() + 5000 + Math.floor(Math.random() * 25000);
+  } catch {}
+  return 2 * 60 * 1000;
+}
+
+async function scheduleMirrorRetry() {
+  if (retryTimer || !pendingMirrors.size) return;
+  const delay = await retryDelayMs();
+  if (retryTimer) return;
+  retryTimer = setTimeout(async () => {
+    retryTimer = null;
+    await flushPendingImageMirrors();
+    if (pendingMirrors.size) scheduleMirrorRetry();
+  }, delay);
+  retryTimer.unref?.();
+}
+
+let flushing = null;
+
+/** Retry every image whose GitHub copy has not been saved yet. */
+export function flushPendingImageMirrors() {
+  // The retry timer and the shutdown flush can overlap; share one pass.
+  if (!flushing) flushing = runFlush().finally(() => { flushing = null; });
+  return flushing;
+}
+
+async function runFlush() {
+  for (const [key, job] of [...pendingMirrors]) {
+    try {
+      await pushToGithub(job.guild, job.file, job.buffer);
+      pendingMirrors.delete(key);
+      console.log(`[GuildActivityImage] GitHub copy saved after retry: ${job.file.slice(0, 12)}`);
+    } catch (e) {
+      job.attempts += 1;
+      if (job.attempts >= 20) {
+        pendingMirrors.delete(key);
+        console.warn(`[GuildActivityImage] GitHub copy given up after ${job.attempts} tries: ${e.message}`);
+      }
+      // Still paused: stop this pass, the timer tries again later.
+      if (/rate_paused|\b(403|429|503)\b/.test(String(e.message))) break;
+    }
+  }
+  return pendingMirrors.size;
+}
+
+export function pendingImageMirrorCount() {
+  return pendingMirrors.size;
+}
+
 async function mirrorToGithub(guild, file, buffer) {
   if (!githubMirrorEnabled()) return;
   try {
-    const { isGithubDbConfigured, commitGithubBinary } = await import('../database/githubDbSync.js');
-    if (!isGithubDbConfigured()) return;
-    await commitGithubBinary(githubPath(guild, file), buffer, `guild activity image ${file.slice(0, 12)}`);
+    await pushToGithub(guild, file, buffer);
   } catch (e) {
-    console.warn('[GuildActivityImage] GitHub mirror failed:', e.message);
+    console.warn('[GuildActivityImage] GitHub mirror failed, will retry:', e.message);
+    const key = githubPath(guild, file);
+    if (!pendingMirrors.has(key)) {
+      if (pendingMirrors.size >= MAX_PENDING_MIRRORS) pendingMirrors.delete(pendingMirrors.keys().next().value);
+      pendingMirrors.set(key, { guild, file, buffer, attempts: 1 });
+    }
+    scheduleMirrorRetry();
   }
 }
 

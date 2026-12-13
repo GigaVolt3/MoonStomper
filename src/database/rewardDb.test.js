@@ -115,6 +115,16 @@ const preCamp = R.createCampaign(G, {
 const preItem = R.listRewardItems(preCamp.id, G)[0];
 const appliedRes = R.claimReward({ campaignId: preCamp.id, itemId: preItem.id, guildId: G, userId: 'u3' });
 assert(appliedRes.claim.status === 'applied', 44);
+// Leader hands a reward out by hand before the week is judged, then undoes it:
+// the campaign stays open and the claim returns to applied.
+const manual = R.markDistributed(appliedRes.claim.id, G, 'admin1', 'admin');
+assert(manual.status === 'distributed', 60);
+assert(R.getCampaign(preCamp.id, G).status === 'open', 61);
+const undone = R.undoDistributed(appliedRes.claim.id, G, 'admin1', 'admin');
+assert(undone.status === 'applied' && undone.distributed_at == null, 62);
+assert(hasCode(() => R.undoDistributed(appliedRes.claim.id, G, 'admin1', 'admin'), 'INVALID_STATE'), 63);
+// Undo after a player confirmed receipt goes back to reserved (the status before giving).
+assert(R.undoDistributed(recv.id, G, 'admin1', 'admin').status === 'reserved', 64);
 R.saveWeeklyConsensusRows(G, '2026-W02', [
   { user_id: 'u3', ign_registered: 'Newbie', position: 'Apprentice', level: 90, last_week_activity: 6000, hero_realm_clears: 1, activity_rank: 1 },
 ], 'admin1');
