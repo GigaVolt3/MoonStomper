@@ -745,6 +745,118 @@
     }
 
 
+    const TOURNAMENT_TABS = ['bracket-map', 'rounds', 'standings', 'rules'];
+    let _roundsFilter = null;
+
+    function desiredTabFromLocation() {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      return TOURNAMENT_TABS.includes(tab) ? tab : 'bracket-map';
+    }
+
+    function activateTournamentTab(tab, opts = {}) {
+      const target = TOURNAMENT_TABS.includes(tab) ? tab : 'bracket-map';
+      document.querySelectorAll('[data-tab-panel]').forEach(panel => {
+        panel.hidden = panel.dataset.tabPanel !== target;
+      });
+      document.querySelectorAll('.tournament-tabs [data-tab]').forEach(btn => {
+        btn.setAttribute('aria-selected', String(btn.dataset.tab === target));
+      });
+      if (target === 'rounds') renderRounds(_lastMatches);
+      if (target === 'bracket-map' && typeof window.dispatchEvent === 'function') {
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      }
+      if (opts.push !== false) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', target);
+        try { window.history.replaceState(null, '', url.pathname + url.search + url.hash); } catch (_) {}
+      }
+      if (target === 'rules') {
+        const panel = document.querySelector('[data-tab-panel="rules"]');
+        if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'start' });
+      }
+    }
+
+    function roundStatusFor(n) {
+      let text = n.isCancelled ? 'No Contest' : (n.isCompleted ? 'Completed' : (n.isBye ? 'Auto-advance' : 'In Progress'));
+      let cls = n.isCancelled ? 'progress' : (n.isCompleted ? 'done' : (n.isBye ? 'bye' : 'progress'));
+      if (n.cooldownUntil && n.cooldownUntil > Date.now() && !n.isCompleted && !n.isCancelled && !n.isBye) {
+        const remMs = n.cooldownUntil - Date.now();
+        const remMin = Math.floor(remMs / 60000);
+        const remSec = Math.floor((remMs % 60000) / 1000);
+        text = `Break ${remMin}:${String(remSec).padStart(2, '0')}`;
+      }
+      return { text, cls };
+    }
+
+    function roundMatchHtml(n) {
+      const status = roundStatusFor(n);
+      const title = n.isPlacement ? `#${getPlacementPosition(n)} Decider` : `Match #${n.matchNumber}`;
+      const players = (n.players || []).map((p, idx) => {
+        const isWinner = n.winnerKey && p.key === n.winnerKey;
+        const isByeSlot = p.isBye;
+        const isLoser = (n.isCompleted || n.isCancelled) && n.winnerKey && !isWinner && !isByeSlot;
+        let slotCls = '';
+        let tag = '';
+        if (n.isCancelled) { slotCls = 'loser-slot'; tag = '<span class="player-tag tag-elim">No Contest</span>'; }
+        else if (isWinner) { slotCls = 'winner-slot'; tag = '<span class="player-tag tag-winner">WIN</span>'; }
+        else if (isByeSlot) { slotCls = 'bye-slot'; tag = '<span class="player-tag tag-bye">BYE</span>'; }
+        else if (isLoser) { slotCls = 'loser-slot'; tag = '<span class="player-tag tag-elim">Out</span>'; }
+        const hearts = isByeSlot ? '' : buildLivesHtml(p, n);
+        return `${idx > 0 && !isByeSlot ? '<div class="vs-divider">— VS —</div>' : ''}
+          <div class="player-slot ${slotCls}">
+            <span class="player-name">${esc(p.label)}</span>
+            ${hearts}
+            ${tag}
+          </div>`;
+      }).join('');
+
+      return `<article class="round-match" aria-label="${esc(title)}, ${esc(status.text)}">
+        <div class="round-match-head"><b>${esc(title)}</b><span class="status-badge ${status.cls}">${esc(status.text)}</span></div>
+        <div class="match-players">${players}</div>
+        ${n.isCancelled ? '<div class="round-match-note">Recorded as No contest. The reason stays on the bracket.</div>' : ''}
+      </article>`;
+    }
+
+    function renderRounds(matches) {
+      const tabsEl = document.getElementById('rounds-tabs');
+      const listEl = document.getElementById('rounds-list');
+      if (!tabsEl || !listEl) return;
+
+      if (!matches || matches.length === 0) {
+        tabsEl.innerHTML = '';
+        listEl.innerHTML = tourEmptyHtml('swords', 'No matches generated yet. The organiser generates the bracket after check-in.');
+        return;
+      }
+
+      const graph = buildProgressionGraph(matches);
+      const nodes = graph.nodes || [];
+      const rounds = [...new Set(nodes.map(n => n.round || 1))].sort((a, b) => a - b);
+      if (!rounds.includes(_roundsFilter)) {
+        const live = nodes.find(n => !n.isCompleted && !n.isCancelled && !n.isBye);
+        _roundsFilter = live ? (live.round || 1) : rounds[rounds.length - 1];
+      }
+      const roundNodes = nodes.filter(n => (n.round || 1) === _roundsFilter);
+
+      tabsEl.innerHTML = rounds.map(r => {
+        const count = nodes.filter(n => (n.round || 1) === r).length;
+        return `<button type="button" role="tab" data-round="${r}" aria-selected="${r === _roundsFilter}">Round ${r} (${count})</button>`;
+      }).join('');
+
+      listEl.innerHTML = roundNodes
+        .slice()
+        .sort((a, b) => (a.matchNumber || 0) - (b.matchNumber || 0) || String(a.id).localeCompare(String(b.id)))
+        .map(n => roundMatchHtml(n))
+        .join('') || tourEmptyHtml('swords', 'No matches in this round yet.');
+
+      tabsEl.querySelectorAll('[data-round]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          _roundsFilter = parseInt(btn.dataset.round, 10) || 1;
+          renderRounds(_lastMatches);
+        });
+      });
+    }
+
     function renderBracket(matches) {
       const container = document.getElementById('matches-bracket');
       const controlsBar = document.getElementById('bracket-controls-bar');
@@ -1339,6 +1451,334 @@
       };
     }
 
+    // ORG-1: role-only organizer tools sheet. Destructive actions use the
+    // shared DS7 overlay and name exactly what is lost.
+    let _lastTournamentData = null;
+
+    function orgMatchPlayers(match) {
+      const players = (match && match.players && match.players.length)
+        ? match.players
+        : ((match && match.player_ids) || []).map(k => ({ key: String(k), label: String(k) }));
+      return players.filter(p => !String(p.key || p.label || '').includes('BYE'));
+    }
+
+    function orgMatchLabel(match) {
+      const names = orgMatchPlayers(match).map(p => p.label || p.key).join(' vs ') || 'Match';
+      return `Round ${match.round || 1} · Match #${match.match_number || '?'} · ${names}`;
+    }
+
+    async function orgPick(title, label, options) {
+      if (!options.length) {
+        showToast('Nothing is available to choose yet.', 'error');
+        return null;
+      }
+      const { openOverlay } = await import('/js/overlay.js');
+      const bodyHtml = `<div class="form-group"><label class="form-label" for="org-pick">${esc(label)}</label>
+        <select id="org-pick" class="input">${options.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select></div>`;
+      const handle = openOverlay({ title, bodyHtml, confirmLabel: 'Continue', cancelLabel: 'Cancel' });
+      const ok = await handle.promise;
+      if (!ok) return null;
+      return handle.element.querySelector('#org-pick')?.value || null;
+    }
+
+    async function orgPost(tournamentPath, body, successMsg) {
+      const res = await apiFetch(`/api/tournament/${eventId}${tournamentPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      });
+      const data = await parseJsonResponse(res);
+      if (res.ok && data.success) {
+        showToast(successMsg);
+        _lastMatchHash = '';
+        loadTournamentData(false, true);
+        return true;
+      }
+      showToast('' + (data.error || 'Action failed'), 'error');
+      return false;
+    }
+
+    function orgActionLogHtml(data) {
+      const actionLogs = (data && data.action_logs) || [];
+      const roleLogs = (data && data.audit_logs) || [];
+      if (!actionLogs.length && !roleLogs.length) return '';
+      const actionRows = actionLogs.map(log => `<div class="row-i"><div class="grow"><div class="t">${esc(new Date(log.created_at).toLocaleString())} · ${esc(log.actor_name || 'Organizer')}</div><div class="xs muted">${esc(log.detail || log.action)}</div></div></div>`).join('');
+      const roleRows = roleLogs.map(log => `<div class="row-i"><div class="grow"><div class="t">${esc(new Date(log.changed_at).toLocaleString())} · ${esc(log.changed_by)}</div><div class="xs muted">${esc(log.original_role)} → ${esc(log.final_role)}</div></div></div>`).join('');
+      return `<details class="tn-details" style="margin-top:12px;"><summary>More: Audit log</summary><div class="list">${actionRows}${roleRows}</div></details>`;
+    }
+
+    async function openOrganizerJudges(parentClose, openOverlay, showDestructiveConfirm) {
+      const data = _lastTournamentData || {};
+      const listHtml = (data.judges || []).length
+        ? data.judges.map(j => `<div class="row-i"><div class="grow"><div class="t">${esc(j)}</div><div class="xs muted">Judge</div></div><button type="button" class="btn btn-ghost btn-sm" data-org-remove-judge="${esc(j)}" aria-label="Remove judge ${esc(j)}">Remove</button></div>`).join('')
+        : '<p class="text-muted">No judges assigned yet.</p>';
+      const handle = openOverlay({
+        title: 'Judges',
+        bodyHtml: `<p class="text-muted">Judges can declare winners, skip cooldowns and manage matches.</p>
+          <div class="list" id="org-judge-list">${listHtml}</div>
+          <div class="form-group"><label class="form-label" for="org-judge-id">Add judge by Discord ID</label>
+          <input id="org-judge-id" class="input" inputmode="numeric" placeholder="e.g. 123456789012345678"></div>`,
+        confirmLabel: 'Add judge',
+        cancelLabel: 'Close',
+        onConfirm: async () => {
+          const input = handle.element.querySelector('#org-judge-id');
+          const id = String(input?.value || '').replace(/[^0-9]/g, '');
+          if (!id) return false;
+          const ok = await orgPost('/judges', { targetUserId: id }, 'Judge added.');
+          if (ok) { parentClose(); return true; }
+          return false;
+        }
+      });
+      handle.element.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-org-remove-judge]');
+        if (!btn) return;
+        const judgeId = btn.getAttribute('data-org-remove-judge');
+        const ok = await showDestructiveConfirm({
+          title: 'Remove this judge?',
+          bodyText: `${judgeId} loses access to declare winners, skip cooldowns and manage this tournament.`,
+          losses: ['Their judge access on this tournament'],
+          confirmLabel: 'Remove judge'
+        });
+        if (!ok) return;
+        const res = await apiFetch(`/api/tournament/${eventId}/judges/${encodeURIComponent(judgeId)}`, { method: 'DELETE' });
+        const data2 = await parseJsonResponse(res);
+        if (res.ok && data2.success) {
+          showToast('Judge removed.');
+          handle.close(true);
+          parentClose();
+          _lastMatchHash = '';
+          loadTournamentData(false, true);
+        } else {
+          showToast('' + (data2.error || 'Failed to remove judge'), 'error');
+        }
+      });
+    }
+
+    async function openOrganizer3v3(parentClose, openOverlay) {
+      const data = _lastTournamentData || {};
+      const accepted = (data.participants || []).filter(p => p.status === 'accepted' || p.approval_status === 'approved');
+      if (!accepted.length) {
+        showToast('No accepted participants to review.', 'error');
+        return;
+      }
+      const rows = accepted.map(p => `<div class="row-i" data-user-id="${esc(p.user_id)}">
+        <div class="grow"><div class="t">${esc(p.display || p.ign || p.username)}</div><div class="xs muted">${p.is_healer === 1 ? 'Healer' : 'Non-healer'} · ${p.checked_in === 0 ? 'Not checked in' : 'Checked in'}</div></div>
+        <label class="xs"><input type="checkbox" class="org-3v3-healer" ${p.is_healer === 1 ? 'checked' : ''}> Healer</label>
+        <label class="xs"><input type="checkbox" class="org-3v3-checkin" ${p.checked_in === 0 ? '' : 'checked'}> Checked in</label>
+      </div>`).join('');
+      const initialHealers = accepted.filter(p => p.is_healer === 1).length;
+      const initialChecked = accepted.filter(p => p.checked_in !== 0).length;
+      const handle = openOverlay({
+        title: '3v3 role confirm',
+        bodyHtml: `<div class="tn-stats" id="org-3v3-stats">
+            <span class="chip acc">Healers ${initialHealers}</span>
+            <span class="chip">Non-healers ${accepted.length - initialHealers}</span>
+            <span class="chip ok">Checked-in ${initialChecked}</span>
+            <span class="chip info">Ideal teams ${Math.floor(initialChecked / 3)}</span>
+          </div>
+          <div class="list" id="org-3v3-list">${rows}</div>
+          <div id="org-3v3-warning"></div>`,
+        confirmLabel: 'Confirm roles',
+        cancelLabel: 'Close',
+        size: 'lg',
+        onConfirm: async () => {
+          const updates = [];
+          handle.element.querySelectorAll('#org-3v3-list [data-user-id]').forEach(row => {
+            updates.push({
+              user_id: row.getAttribute('data-user-id'),
+              is_healer: row.querySelector('.org-3v3-healer')?.checked ? 1 : 0,
+              checked_in: row.querySelector('.org-3v3-checkin')?.checked ? 1 : 0
+            });
+          });
+          const ok = await orgPost('/3v3/confirm-roles', { participants: updates }, '3v3 roles and check-in saved.');
+          if (ok) { parentClose(); return true; }
+          return false;
+        }
+      });
+      const sync = () => {
+        const rowsNow = [...handle.element.querySelectorAll('#org-3v3-list [data-user-id]')];
+        const healers = rowsNow.filter(r => r.querySelector('.org-3v3-healer')?.checked).length;
+        const checked = rowsNow.filter(r => r.querySelector('.org-3v3-checkin')?.checked).length;
+        const ideal = Math.floor(checked / 3);
+        const stats = handle.element.querySelector('#org-3v3-stats');
+        if (stats) stats.innerHTML = `<span class="chip acc">Healers ${healers}</span><span class="chip">Non-healers ${rowsNow.length - healers}</span><span class="chip ok">Checked-in ${checked}</span><span class="chip info">Ideal teams ${ideal}</span>`;
+        const warn = handle.element.querySelector('#org-3v3-warning');
+        if (warn) warn.innerHTML = healers !== ideal
+          ? `<div class="alert bad" role="alert"><b>Roles are imbalanced.</b> ${checked} checked-in players make ${ideal} full team(s), which need ${ideal} healer(s), but ${healers} healer(s) are marked.</div>`
+          : `<div class="alert ok"><b>Roles are balanced.</b> ${healers} healer(s) for ${ideal} ideal team(s).</div>`;
+      };
+      handle.element.addEventListener('change', (e) => {
+        if (e.target.classList.contains('org-3v3-healer') || e.target.classList.contains('org-3v3-checkin')) sync();
+      });
+      sync();
+    }
+
+    async function openOrganizerTools() {
+      if (!canManageTournament) {
+        showToast('Organizer tools are for organisers and judges only.', 'error');
+        return;
+      }
+      if (!_lastTournamentData) await loadTournamentData(false, true);
+      if (!_lastTournamentData) {
+        showToast('Tournament data is not available yet.', 'error');
+        return;
+      }
+      const { openOverlay, showOverlayConfirm, showDestructiveConfirm } = await import('/js/overlay.js');
+      const data = _lastTournamentData || {};
+      const matches = _lastMatches || [];
+      const pending = matches.filter(m => m.status !== 'completed' && m.status !== 'cancelled');
+      const completed = matches.filter(m => m.status === 'completed');
+      const bodyHtml = `<p class="text-muted">Only organisers and judges see this sheet. Destructive actions name what is lost, and every action is written to the audit log.</p>
+        <div style="display:grid; gap:8px;">
+          <button type="button" class="btn btn-primary block" data-org-tool="generate">Generate matches</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="declare">Declare match winner</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="changewinner">Change winner</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="reopen">Re-open match</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="nocontest">No contest</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="restart">Restart tournament</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="skip">Skip cooldown</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="end">End tournament</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="judges">Judges</button>
+          <button type="button" class="btn btn-secondary block" data-org-tool="role3">3v3 role confirm</button>
+        </div>
+        ${orgActionLogHtml(data)}`;
+      const handle = openOverlay({ title: 'Organizer tools', bodyHtml, variant: 'sheet', size: 'lg' });
+      const parentClose = () => handle.close(true);
+
+      handle.element.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-org-tool]');
+        if (!btn) return;
+        const tool = btn.getAttribute('data-org-tool');
+
+        if (tool === 'generate') {
+          const ok = await showOverlayConfirm({
+            title: 'Generate matches?',
+            bodyText: 'Creates the first round from checked-in teams. Existing matches are kept; BYEs are added for odd numbers.',
+            confirmLabel: 'Generate matches'
+          });
+          if (ok && await orgPost('/generate-matches', {}, 'Matches generated.')) parentClose();
+          return;
+        }
+
+        if (tool === 'declare') {
+          const matchId = await orgPick('Declare match winner',
+            'Match',
+            pending.map(m => ({ value: m.id, label: orgMatchLabel(m) })));
+          if (!matchId) return;
+          const match = matches.find(m => String(m.id) === String(matchId));
+          const winnerId = await orgPick('Declare match winner',
+            'Winner',
+            orgMatchPlayers(match).map(p => ({ value: p.key, label: p.label || p.key })));
+          if (winnerId && await orgPost('/declare-winner', { matchId, winnerId }, 'Winner declared.')) parentClose();
+          return;
+        }
+
+        if (tool === 'changewinner') {
+          const matchId = await orgPick('Change winner',
+            'Completed match',
+            completed.map(m => ({ value: m.id, label: orgMatchLabel(m) })));
+          if (!matchId) return;
+          const match = matches.find(m => String(m.id) === String(matchId));
+          const winnerId = await orgPick('Change winner',
+            'New winner',
+            orgMatchPlayers(match).map(p => ({ value: p.key, label: p.label || p.key })));
+          if (!winnerId) return;
+          const ok = await showDestructiveConfirm({
+            title: 'Change this winner?',
+            bodyText: 'The saved score and WIN tag move to the new winner, later rounds are cleared and the audit log records the change.',
+            losses: ['The current match result', 'Any later-round matches built on it'],
+            confirmLabel: 'Change winner'
+          });
+          if (ok && await orgPost('/reopen-match', { matchId, newWinnerId: winnerId }, 'Winner changed.')) parentClose();
+          return;
+        }
+
+        if (tool === 'reopen') {
+          const matchId = await orgPick('Re-open match',
+            'Match',
+            completed.map(m => ({ value: m.id, label: orgMatchLabel(m) })));
+          if (!matchId) return;
+          const ok = await showDestructiveConfirm({
+            title: 'Re-open this match?',
+            bodyText: 'Clears the score and WIN / Out tags for this match, discards every later round, and restores lives to before the match.',
+            losses: ['This match result', 'Every later round and the podium'],
+            confirmLabel: 'Re-open match'
+          });
+          if (ok && await orgPost('/reopen-match', { matchId }, 'Match re-opened.')) parentClose();
+          return;
+        }
+
+        if (tool === 'nocontest') {
+          const matchId = await orgPick('No contest',
+            'Match',
+            matches.filter(m => m.status !== 'cancelled').map(m => ({ value: m.id, label: orgMatchLabel(m) })));
+          if (!matchId) return;
+          const ok = await showDestructiveConfirm({
+            title: 'Mark this match no contest?',
+            bodyText: 'Marks the match as not played. Neither team gets a WIN, and the bracket advances without a result.',
+            losses: ['A result for either team in this match'],
+            confirmLabel: 'Mark no contest'
+          });
+          if (ok && await orgPost('/cancel-match', { matchId }, 'Match marked no contest.')) parentClose();
+          return;
+        }
+
+        if (tool === 'restart') {
+          const options = [{ value: 'all', label: 'Whole tournament (clear every match and the podium)' }]
+            .concat((_availableRoundsList || [1]).map(r => ({ value: String(r), label: `From Round ${r}` })));
+          const scope = await orgPick('Restart tournament', 'Restart from', options);
+          if (!scope) return;
+          const whole = scope === 'all';
+          const ok = await showDestructiveConfirm({
+            title: whole ? 'Restart the whole tournament?' : `Restart from Round ${scope}?`,
+            bodyText: whole
+              ? 'Wipes every match and returns the tournament to the blank pre-generation phase.'
+              : `Resets match progress from Round ${scope} onwards and clears the podium.`,
+            losses: whole
+              ? ['Every generated match', 'All scores and results', 'The podium and champion']
+              : [`Round ${scope} and later matches`, 'Their scores and results', 'The podium and champion'],
+            confirmLabel: whole ? 'Restart whole tournament' : `Restart from Round ${scope}`
+          });
+          if (ok && await orgPost('/restart', { targetRound: whole ? 'all' : parseInt(scope, 10) }, 'Tournament restarted.')) parentClose();
+          return;
+        }
+
+        if (tool === 'skip') {
+          const options = matches
+            .filter(m => m.cooldownUntil && m.cooldownUntil > Date.now())
+            .map(m => ({ value: m.id, label: orgMatchLabel(m) }));
+          if (!options.length) {
+            showToast('No match is currently in a cooldown.', 'info');
+            return;
+          }
+          const matchId = await orgPick('Skip cooldown', 'Match in cooldown', options);
+          if (matchId && await orgPost('/skip-cooldown', { matchId }, 'Cooldown skipped.')) parentClose();
+          return;
+        }
+
+        if (tool === 'end') {
+          const unfinished = matches.filter(m => m.status !== 'completed' && m.status !== 'cancelled').length;
+          const ok = await showDestructiveConfirm({
+            title: 'End this tournament?',
+            bodyText: 'Ending now locks the result. Unfinished matches are recorded as no contest and rewards use the current standings.',
+            losses: [`${unfinished} unfinished match(es)`, 'The ability to generate new matches'],
+            confirmLabel: 'End tournament'
+          });
+          if (ok && await orgPost('/end', {}, 'Tournament ended.')) parentClose();
+          return;
+        }
+
+        if (tool === 'judges') {
+          await openOrganizerJudges(parentClose, openOverlay, showDestructiveConfirm);
+          return;
+        }
+
+        if (tool === 'role3') {
+          await openOrganizer3v3(parentClose, openOverlay);
+        }
+      });
+    }
+
     function renderPlayers(players) {
       const el = document.getElementById('players-grid');
       const countEl = document.getElementById('player-count');
@@ -1361,6 +1801,10 @@
       } else {
         showToast('' + (data.error || 'Failed to generate matches'), 'error');
       }
+    });
+
+    document.getElementById('btn-organizer-tools')?.addEventListener('click', () => {
+      openOrganizerTools().catch(() => showToast('Could not open organizer tools.', 'error'));
     });
 
     document.getElementById('btn-restart-matches-web').addEventListener('click', async () => {
@@ -1704,6 +2148,7 @@
 
 
         _lastMatches = data.matches || [];
+        _lastTournamentData = data;
         for (const opKey of Object.keys(_pendingOps)) {
           const m = (data.matches || []).find(x => String(x.id) === String(opKey));
           if (!m || m.status === 'cancelled' || m.winnerKey || m.winner_id) delete _pendingOps[opKey];
@@ -1717,6 +2162,9 @@
         _maxLives = parseInt(data.event?.max_lives, 10) || 1;
         const genBtn = document.getElementById('btn-generate-matches-web');
         if (genBtn) genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
+
+        const orgBtn = document.getElementById('btn-organizer-tools');
+        if (orgBtn) orgBtn.style.display = canManageTournament ? 'inline-block' : 'none';
 
         const restartBtn = document.getElementById('btn-restart-matches-web');
         if (restartBtn) restartBtn.style.display = (canManageTournament && data.matches && data.matches.length > 0) ? 'inline-block' : 'none';
@@ -1754,6 +2202,7 @@
           renderJudges(data.judges);
           renderPlayers(data.participants);
           renderScoreboard(data.matches, data.participants, data.event?.podium || {});
+          renderRounds(data.matches);
           _isFirstLoad = false;
         }
 
@@ -1769,8 +2218,16 @@
         }
       } catch (err) {
         if (_isFirstLoad) {
-          document.getElementById('tourney-header').innerHTML =
-            `<div style="color:var(--tour-red-text); font-weight:bold; padding:24px;">Error: ${esc(err.message)}</div>`;
+          const headerEl = document.getElementById('tourney-header');
+          if (headerEl) {
+            headerEl.innerHTML = `
+              <div role="alert" style="padding:32px 20px; text-align:center;">
+                <div style="font-size:1.1rem; font-weight:700; color:var(--tour-red-text); margin-bottom:6px;">Could not load this tournament</div>
+                <p style="color:var(--text-muted); font-size:0.9rem; margin:0 0 14px;">The server did not answer. Your saved bracket is not affected.</p>
+                <button type="button" class="btn-help-rules" id="btn-retry-tournament">Retry</button>
+              </div>`;
+            document.getElementById('btn-retry-tournament')?.addEventListener('click', () => loadTournamentData());
+          }
         }
         updateLiveIndicator(false);
       }
@@ -2248,11 +2705,11 @@
     }
 
     function openRankingRulesModal() {
-      document.getElementById('ranking-rules-modal').style.display = 'flex';
+      activateTournamentTab('rules');
     }
 
     function closeRankingRulesModal() {
-      document.getElementById('ranking-rules-modal').style.display = 'none';
+      activateTournamentTab('standings');
     }
 
     function openPlayerHistory(rawKey) {
@@ -2485,6 +2942,24 @@
       openRankingRulesModal();
     };
 
+
+    document.querySelectorAll('.tournament-tabs [data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => activateTournamentTab(btn.dataset.tab));
+    });
+
+    (function mountRulesContent() {
+      const modal = document.getElementById('ranking-rules-modal');
+      const host = document.getElementById('ranking-rules-content');
+      if (!modal || !host) return;
+      const body = modal.querySelector('.modal-body');
+      if (body) {
+        body.removeAttribute('style');
+        host.appendChild(body);
+      }
+      modal.remove();
+    })();
+
+    activateTournamentTab(desiredTabFromLocation(), { push: false });
 
     loadTournamentData();
     _pollInterval = setInterval(() => loadTournamentData(true), 10000);

@@ -6,7 +6,9 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
+import 'organizer_tools_sheet.dart';
 import 'tournament_bracket_widgets.dart';
 import 'tournament_directory_widgets.dart';
 import 'tournament_header_widgets.dart';
@@ -30,7 +32,6 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   TournamentModel? _currentTournament;
   List<TournamentModel> _availableTournaments = <TournamentModel>[];
-  List<TournamentModel> _historyTournaments = <TournamentModel>[];
   int _selectedRound = 0;
   bool _isLoading = true;
   String? _errorMessage;
@@ -65,10 +66,6 @@ class _TournamentScreenState extends State<TournamentScreen>
               .whereType<Map<String, dynamic>>()
               .map((m) => TournamentModel.fromJson(m))
               .where((t) => t.isRealTournament)
-              .toList();
-          _historyTournaments = _availableTournaments
-              .where((t) => const {'completed', 'ended', 'archived'}
-                  .contains(t.status.toLowerCase()))
               .toList();
         }
       } catch (_) {}
@@ -119,7 +116,7 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   Future<void> _switchTournament(String eventId) async {
     await _fetchTournamentData(specificEventId: eventId);
-    if (mounted && _tabController.index == 3) {
+    if (mounted && _tabController.index != 0) {
       _tabController.animateTo(0);
     }
   }
@@ -192,12 +189,8 @@ class _TournamentScreenState extends State<TournamentScreen>
                   onBackToList: () =>
                       setState(() => _currentTournament = null),
                   onSwitch: _switchTournament,
-                  onGenerateMatches: () =>
-                      _adminGenerateMatches(tourney.eventId),
-                  onRestartRound: () =>
-                      _adminRestartRound(tourney.eventId),
-                  onAdminTool: (value) =>
-                      _handleAdminTool(value, tourney),
+                  onOpenOrganizerTools: () =>
+                      _openOrganizerTools(tourney),
                   onRefresh: () => _fetchTournamentData(
                       specificEventId: tourney.eventId),
                 ),
@@ -241,10 +234,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                       onDeclareWinner: _declareWinner,
                     ),
                     TournamentStandingsView(tourney: tourney),
-                    TournamentArchiveView(
-                      historyTournaments: _historyTournaments,
-                      onSwitch: _switchTournament,
-                    ),
+                    const TournamentRulesView(),
                   ],
                 ),
               ],
@@ -272,10 +262,12 @@ class _TournamentScreenState extends State<TournamentScreen>
     }
   }
 
-  Future<void> _adminRestartRound(String eventId) async {
+  Future<void> _adminRestartRound(String eventId,
+      {Object targetRound = 'all'}) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
-      await ApiClient.instance.post(ApiEndpoints.tournamentRestart(eventId));
+      await ApiClient.instance.post(ApiEndpoints.tournamentRestart(eventId),
+          body: <String, dynamic>{'targetRound': targetRound});
       messenger.showSnackBar(const SnackBar(content: Text('Round restarted.')));
       await _fetchTournamentData(specificEventId: eventId);
     } catch (e) {
@@ -309,9 +301,40 @@ class _TournamentScreenState extends State<TournamentScreen>
 
 
 
+  Future<void> _openOrganizerTools(TournamentModel tourney) async {
+    await showAppOverlay<void>(
+      context,
+      title: 'Organizer tools',
+      style: AppOverlayStyle.sheet,
+      child: OrganizerToolsSheet(
+        tourney: tourney,
+        onAction: (String action) {
+          Navigator.of(context).maybePop();
+          _handleAdminTool(action, tourney);
+        },
+      ),
+    );
+  }
+
   Future<void> _handleAdminTool(String tool, TournamentModel tourney) async {
     switch (tool) {
+      case 'generate':
+        {
+          if (await _confirm('Generate matches?',
+              'Creates the first round from checked-in teams. Existing matches are kept; BYEs are added for odd numbers.')) {
+            await _adminGenerateMatches(tourney.eventId);
+          }
+        }
+      case 'declare':
+        {
+          await _declareMatchWinner(tourney, changeWinner: false);
+        }
+      case 'changeWinner':
+        {
+          await _declareMatchWinner(tourney, changeWinner: true);
+        }
       case 'confirmRoles':
+      case 'role3':
         {
           await _confirm3v3Roles(tourney);
         }
@@ -332,47 +355,72 @@ class _TournamentScreenState extends State<TournamentScreen>
             );
           }
         }
+      case 'noContest':
       case 'cancelMatch':
         {
           final String? matchId =
-              await _selectMatch('Cancel match', tourney.matches);
-          if (matchId != null &&
-              await _confirm(
-                  'Cancel this match?', 'The bracket will be recalculated.')) {
+              await _selectMatch('Mark match no contest', tourney.matches);
+          if (matchId == null || !mounted) return;
+          final bool ok = await showDestructiveConfirm(
+            context,
+            title: 'Mark this match no contest?',
+            message:
+                'Marks the match as not played. Neither team gets a WIN and the '
+                'bracket advances without a result. This writes to the audit log.',
+            confirmLabel: 'Mark no contest',
+          );
+          if (ok) {
             await _postTournamentAction(
               ApiEndpoints.tournamentCancelMatch(tourney.eventId),
               <String, dynamic>{'matchId': matchId},
               tourney.eventId,
-              'Match cancelled.',
+              'Match marked no contest.',
             );
           }
         }
+      case 'reopen':
       case 'reopenMatch':
         {
           final String? matchId =
-              await _selectMatch('Change winner of match', tourney.matches);
-          if (matchId != null) {
-            final String? winnerId = await _promptText(
-              'New winner',
-              'Enter the winner user ID or player key',
+              await _selectMatch('Re-open match', tourney.matches);
+          if (matchId == null || !mounted) return;
+          final bool ok = await showDestructiveConfirm(
+            context,
+            title: 'Re-open this match?',
+            message:
+                'Clears the score and WIN / Out tags for this match, discards '
+                'every later round, and restores lives to before the match.',
+            confirmLabel: 'Re-open match',
+          );
+          if (ok) {
+            await _postTournamentAction(
+              ApiEndpoints.tournamentReopenMatch(tourney.eventId),
+              <String, dynamic>{'matchId': matchId},
+              tourney.eventId,
+              'Match re-opened.',
             );
-            if (winnerId != null && winnerId.trim().isNotEmpty) {
-              await _postTournamentAction(
-                ApiEndpoints.tournamentReopenMatch(tourney.eventId),
-                <String, dynamic>{
-                  'matchId': matchId,
-                  'newWinnerId': winnerId.trim(),
-                },
-                tourney.eventId,
-                'Winner updated.',
-              );
-            }
           }
+        }
+      case 'restart':
+        {
+          await _chooseRestart(tourney);
         }
       case 'endTournament':
         {
-          if (await _confirm('End tournament?',
-              'The podium will be published and results locked.')) {
+          final int unfinished = tourney.matches
+              .where((TournamentMatchModel m) =>
+                  !m.isCompleted && !m.isCancelled)
+              .length;
+          final bool ok = await showDestructiveConfirm(
+            context,
+            title: 'End this tournament?',
+            message:
+                'Ending now locks the result. $unfinished unfinished match(es) '
+                'are recorded as no contest, rewards use the current standings, '
+                'and no new matches can be generated.',
+            confirmLabel: 'End tournament',
+          );
+          if (ok) {
             await _postTournamentAction(
               ApiEndpoints.tournamentEnd(tourney.eventId),
               <String, dynamic>{},
@@ -387,6 +435,134 @@ class _TournamentScreenState extends State<TournamentScreen>
         }
     }
   }
+
+  Future<void> _declareMatchWinner(TournamentModel tourney,
+      {required bool changeWinner}) async {
+    final List<TournamentMatchModel> pool = changeWinner
+        ? tourney.matches.where((TournamentMatchModel m) => m.isCompleted).toList()
+        : tourney.matches
+            .where((TournamentMatchModel m) => !m.isCancelled)
+            .toList();
+    final String? matchId = await _selectMatch(
+        changeWinner ? 'Change winner' : 'Declare match winner', pool);
+    if (matchId == null) return;
+    final TournamentMatchModel match =
+        tourney.matches.firstWhere((TournamentMatchModel m) => m.id == matchId);
+    final TournamentPlayerModel? winner =
+        await _selectWinner('Choose the winner', match);
+    if (winner == null || !mounted) return;
+    if (changeWinner) {
+      final bool ok = await showDestructiveConfirm(
+        context,
+        title: 'Change this winner?',
+        message:
+            'The saved score and WIN tag move to the new winner, later rounds '
+            'are cleared, and the audit log records the change.',
+        confirmLabel: 'Change winner',
+      );
+      if (!ok) return;
+    }
+    await _postTournamentAction(
+      changeWinner
+          ? ApiEndpoints.tournamentReopenMatch(tourney.eventId)
+          : ApiEndpoints.tournamentDeclareWinner(tourney.eventId),
+      <String, dynamic>{
+        'matchId': matchId,
+        if (changeWinner) 'newWinnerId': winner.key else 'winnerId': winner.key,
+      },
+      tourney.eventId,
+      changeWinner ? 'Winner changed.' : 'Winner declared.',
+    );
+  }
+
+  Future<TournamentPlayerModel?> _selectWinner(
+      String title, TournamentMatchModel match) async {
+    final List<TournamentPlayerModel> players = match.players
+        .where((TournamentPlayerModel p) => !p.isBye)
+        .toList();
+    if (players.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This match has no players yet.')),
+        );
+      }
+      return null;
+    }
+    return showDialog<TournamentPlayerModel>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 360,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: players.length,
+            itemBuilder: (BuildContext ctx, int index) {
+              final TournamentPlayerModel player = players[index];
+              return ListTile(
+                title: Text(player.display),
+                onTap: () => Navigator.of(ctx).pop(player),
+              );
+            },
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _chooseRestart(TournamentModel tourney) async {
+    final Set<int> rounds = tourney.matches
+        .where((TournamentMatchModel m) => !m.isPlacement)
+        .map((TournamentMatchModel m) => m.round)
+        .toSet();
+    final List<int> roundList = rounds.toList()..sort();
+    final String? scope = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => SimpleDialog(
+        title: const Text('Restart tournament'),
+        children: <Widget>[
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop('all'),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                  'Whole tournament (clear every match and the podium)'),
+            ),
+          ),
+          ...roundList.map((int round) => SimpleDialogOption(
+                onPressed: () => Navigator.of(ctx).pop('$round'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text('From Round $round'),
+                ),
+              )),
+        ],
+      ),
+    );
+    if (scope == null || !mounted) return;
+    final bool whole = scope == 'all';
+    final bool ok = await showDestructiveConfirm(
+      context,
+      title: whole ? 'Restart the whole tournament?' : 'Restart from Round $scope?',
+      message: whole
+          ? 'Wipes every match and returns the tournament to the blank '
+              'pre-generation phase. The podium and champion are lost.'
+          : 'Resets match progress from Round $scope onwards. That round and '
+              'every later match, plus the podium and champion, are lost.',
+      confirmLabel:
+          whole ? 'Restart whole tournament' : 'Restart from Round $scope',
+    );
+    if (!ok) return;
+    await _adminRestartRound(tourney.eventId,
+        targetRound: whole ? 'all' : (int.tryParse(scope) ?? 'all'));
+  }
+
 
   Future<dynamic> _postTournamentAction(
     String path,
@@ -446,35 +622,80 @@ class _TournamentScreenState extends State<TournamentScreen>
       }
       return;
     }
-    final Set<String> healers = <String>{};
+    final Set<String> healers = tourney.participants
+        .where((TournamentParticipantModel p) => p.isHealer)
+        .map((TournamentParticipantModel p) => p.userId)
+        .toSet();
+    final Set<String> checkedIn = tourney.participants
+        .where((TournamentParticipantModel p) => p.checkedIn)
+        .map((TournamentParticipantModel p) => p.userId)
+        .toSet();
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: const Text('Confirm 3v3 roles'),
         content: SizedBox(
-          width: 380,
-          height: 420,
+          width: 420,
+          height: 480,
           child: StatefulBuilder(
             builder: (BuildContext ctx, StateSetter setDialogState) {
-              return ListView.builder(
-                itemCount: tourney.participants.length,
-                itemBuilder: (BuildContext ctx, int index) {
-                  final TournamentParticipantModel p =
-                      tourney.participants[index];
-                  return CheckboxListTile(
-                    title: Text(p.display),
-                    subtitle: const Text('Mark as healer'),
-                    value: healers.contains(p.userId),
-                    activeColor: AppColors.gold,
-                    onChanged: (bool? value) => setDialogState(() {
-                      if (value == true) {
-                        healers.add(p.userId);
-                      } else {
-                        healers.remove(p.userId);
-                      }
-                    }),
-                  );
-                },
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  ThreeVThreeRoleSummary(
+                    healers: healers.length,
+                    nonHealers: tourney.participants.length - healers.length,
+                    checkedIn: checkedIn.length,
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: tourney.participants.length,
+                      itemBuilder: (BuildContext ctx, int index) {
+                        final TournamentParticipantModel p =
+                            tourney.participants[index];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  p.display,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                              FilterChip(
+                                label: const Text('Healer'),
+                                selected: healers.contains(p.userId),
+                                onSelected: (bool value) => setDialogState(() {
+                                  if (value) {
+                                    healers.add(p.userId);
+                                  } else {
+                                    healers.remove(p.userId);
+                                  }
+                                }),
+                              ),
+                              const SizedBox(width: 6),
+                              FilterChip(
+                                label: const Text('Checked in'),
+                                selected: checkedIn.contains(p.userId),
+                                onSelected: (bool value) => setDialogState(() {
+                                  if (value) {
+                                    checkedIn.add(p.userId);
+                                  } else {
+                                    checkedIn.remove(p.userId);
+                                  }
+                                }),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -500,12 +721,13 @@ class _TournamentScreenState extends State<TournamentScreen>
               (TournamentParticipantModel p) => <String, dynamic>{
                 'user_id': p.userId,
                 'is_healer': healers.contains(p.userId),
+                'checked_in': checkedIn.contains(p.userId),
               },
             )
             .toList(),
       },
       tourney.eventId,
-      'Roles confirmed.',
+      'Roles and check-in confirmed.',
     );
   }
 

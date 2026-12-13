@@ -2,8 +2,10 @@
 // Imported by app.js (SPA router) and server.js (301 page redirects) so
 // both layers agree. Pure module: no DOM access.
 //
-// New shell destinations map onto existing pages until the hub tasks land:
-//   Home   -> codes        (public landing today; HOME-W builds the hub)
+// New shell destinations map onto real pages. Home is its own hub route
+// (HOME-W); Events, Chat and Me keep their existing pages until the hub
+// tasks land:
+//   Home   -> home         (hub, public for guests with codes + wiki)
 //   Events -> user-events  (tournaments stays its own route, grouped here)
 //   Wiki   -> wiki
 //   Chat   -> user-chat    (Assistant today; C1-C4 build Servers/Messages)
@@ -13,7 +15,6 @@
 // standalone page (C3 moves it into Chat) and /api/beta/* is untouched.
 
 export const ROUTE_ALIASES = {
-  home: 'codes',
   events: 'user-events',
   chat: 'user-chat',
   me: 'user-profile',
@@ -23,7 +24,6 @@ export const SERVER_PAGE_REDIRECTS = [
   { from: '/wiki-mobile', to: '/wiki', status: 301 },
   // R1: standalone guild-rewards.html retired; SPA route keeps ?guild=.
   { from: '/guild-rewards.html', to: '/guild-rewards', status: 301 },
-  { from: '/home', to: '/codes', status: 301 },
   { from: '/events', to: '/user-events', status: 301 },
   { from: '/chat', to: '/user-chat', status: 301 },
   { from: '/me', to: '/user-profile', status: 301 },

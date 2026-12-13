@@ -2417,6 +2417,43 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
 
 
 
+// Pure selection helper shared by the bot button and the dashboard API so a
+// giveaway draw cannot diverge between the two entry points.
+export function pickGiveawayWinners(participants, winnerCount, random = Math.random) {
+  const accepted = participantsInState(participants || [], 'accepted');
+  if (accepted.length === 0) return [];
+  const shuffled = [...accepted];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const count = Math.min(Math.max(parseInt(winnerCount, 10) || 1, 1), shuffled.length);
+  return shuffled.slice(0, count).map(w => ({ user_id: w.user_id, username: w.username }));
+}
+
+// Draws giveaway winners, stores them on the event and refreshes the Discord
+// embed. Callers own the channel announcement so the bot keeps its message.
+export async function drawGiveawayWinners(client, eventId) {
+  const event = getEvent(eventId);
+  if (!event) return { success: false, error: 'Event not found' };
+  if ((event.event_type || 'standard') !== 'giveaway') {
+    return { success: false, error: 'This event is not a giveaway.' };
+  }
+
+  const winners = pickGiveawayWinners(getParticipants(eventId), event.winner_count);
+  if (winners.length === 0) {
+    return { success: false, error: 'No entries to draw from.' };
+  }
+
+  updateEvent(eventId, {
+    winners_json: winners,
+    status: 'completed'
+  });
+
+  syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+  return { success: true, winners, event };
+}
+
 export async function endTournament(client, eventId) {
   const matches = await tdb('getTournamentMatches', eventId);
   const completedMatches = matches.filter(m => m.status === 'completed');

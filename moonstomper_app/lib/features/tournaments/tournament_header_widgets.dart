@@ -13,9 +13,7 @@ class TournamentSwitcherBar extends StatelessWidget {
     required this.canAdmin,
     required this.onBackToList,
     required this.onSwitch,
-    required this.onGenerateMatches,
-    required this.onRestartRound,
-    required this.onAdminTool,
+    required this.onOpenOrganizerTools,
     required this.onRefresh,
   });
 
@@ -24,9 +22,7 @@ class TournamentSwitcherBar extends StatelessWidget {
   final bool canAdmin;
   final VoidCallback onBackToList;
   final ValueChanged<String> onSwitch;
-  final VoidCallback onGenerateMatches;
-  final VoidCallback onRestartRound;
-  final ValueChanged<String> onAdminTool;
+  final VoidCallback onOpenOrganizerTools;
   final VoidCallback onRefresh;
 
   @override
@@ -118,55 +114,19 @@ class TournamentSwitcherBar extends StatelessWidget {
           Wrap(
             spacing: 8,
             children: [
-              if (canAdmin) ...[
+              if (canAdmin)
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.play_arrow,
+                  icon: const Icon(Icons.shield_outlined,
                       size: 15, color: AppColors.gold),
-                  label: const Text('Generate Matches',
+                  label: const Text('Organizer tools',
                       style: TextStyle(fontSize: 12, color: AppColors.gold)),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.gold),
-                    padding:
-                        AppSpacing.h10v6,
+                    padding: AppSpacing.h10v6,
+                    minimumSize: const Size(0, 44),
                   ),
-                  onPressed: onGenerateMatches,
+                  onPressed: onOpenOrganizerTools,
                 ),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.restart_alt,
-                      size: 15, color: AppColors.azure),
-                  label: const Text('Restart Round',
-                      style: TextStyle(fontSize: 12, color: AppColors.azure)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.azure),
-                    padding:
-                        AppSpacing.h10v6,
-                  ),
-                  onPressed: onRestartRound,
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'More admin tools',
-                  icon: const Icon(Icons.more_horiz,
-                      size: 18, color: AppColors.gold),
-                  onSelected: onAdminTool,
-                  itemBuilder: (BuildContext context) =>
-                      const <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(
-                        value: 'confirmRoles', child: Text('Confirm 3v3 roles')),
-                    PopupMenuItem<String>(
-                        value: 'generateTeams', child: Text('Generate 3v3 teams')),
-                    PopupMenuItem<String>(
-                        value: 'skipCooldown', child: Text('Skip match cooldown')),
-                    PopupMenuItem<String>(
-                        value: 'cancelMatch', child: Text('Cancel match')),
-                    PopupMenuItem<String>(
-                        value: 'reopenMatch', child: Text('Change winner')),
-                    PopupMenuItem<String>(
-                        value: 'endTournament', child: Text('End tournament')),
-                    PopupMenuItem<String>(
-                        value: 'manageJudges', child: Text('Manage judges')),
-                  ],
-                ),
-              ],
               IconButton(
                 icon: const Icon(Icons.refresh,
                     size: 20, color: AppColors.textSecondaryDark),
@@ -533,18 +493,127 @@ class TournamentTabsBar extends StatelessWidget {
         tabs: const [
           Tab(
               icon: Icon(Icons.account_tree_outlined, size: 18),
-              text: 'Interactive Bracket'),
+              text: 'Bracket map'),
           Tab(
-              icon: Icon(Icons.sports_esports_outlined, size: 18),
-              text: 'Matches & Rounds'),
+              icon: Icon(Icons.format_list_numbered, size: 18),
+              text: 'Rounds'),
           Tab(
               icon: Icon(Icons.leaderboard_outlined, size: 18),
-              text: 'Standings & Leaderboard'),
+              text: 'Standings'),
           Tab(
-              icon: Icon(Icons.history_edu_outlined, size: 18),
-              text: 'Championship Archive'),
+              icon: Icon(Icons.rule_outlined, size: 18),
+              text: 'Rules'),
         ],
         onTap: (index) => onTabChanged(),
+      ),
+    );
+  }
+}
+
+class TournamentRulesView extends StatelessWidget {
+  const TournamentRulesView({super.key});
+
+  static const List<List<String>> _rules = <List<String>>[
+    <String>[
+      'BYE',
+      'With an odd number of teams the lowest seed gets a BYE, advances without a match and keeps all lives. The BYE is shown on the bracket, never hidden.'
+    ],
+    <String>[
+      'Rotation',
+      'Teams rotate who plays first in each 3v3 set. The player who sat out last set starts the next set. Captains confirm rotation before the match starts.'
+    ],
+    <String>[
+      'Rematch avoidance',
+      'Teams that just played each other are not paired again in the next round if another opponent is available. If unavoidable, the bracket shows Rematch.'
+    ],
+    <String>[
+      '3v3 role rule',
+      'Each team of 3 needs 1 healer. A team with no healer cannot start until the organiser confirms an imbalance or a substitute joins.'
+    ],
+    <String>[
+      'Lives',
+      'Each team starts with the lives shown on its card. Losing a match costs 1 life. At 0 lives the team is Out and drops to the losers or placement bracket.'
+    ],
+    <String>[
+      'Cooldowns',
+      'Breaks between rounds are 5 min after Quarter-finals, 10 min after Semi-finals and 5 min before the Grand Final. Organisers can skip a cooldown.'
+    ],
+    <String>[
+      'Tie-break order',
+      '1) Wins. 2) Win percent. 3) Head-to-head result. 4) Lives left. 5) Furthest round reached. 6) Earlier check-in time. Why on the standings shows which rule decided a rank.'
+    ],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: AppSpacing.all20,
+      decoration: BoxDecoration(
+        color: AppColors.darkCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Text(
+            'How this tournament works',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimaryDark,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Rules organisers apply to every match. If a rule is unclear, ask a judge before the round starts.',
+            style: TextStyle(
+                fontSize: 13, color: AppColors.textSecondaryDark, height: 1.45),
+          ),
+          const SizedBox(height: 16),
+          ...TournamentRulesView._rules.map(
+            (List<String> rule) => Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    rule[0],
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimaryDark,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    rule[1],
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondaryDark,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Container(
+            padding: AppSpacing.all12,
+            decoration: BoxDecoration(
+              color: AppColors.panelInk,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AppColors.darkBorder),
+            ),
+            child: const Text(
+              'If a match cannot be played, a team that does not check in loses by No contest and loses 1 life. The match stays on the bracket with its reason.',
+              style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondaryDark,
+                  height: 1.45),
+            ),
+          ),
+        ],
       ),
     );
   }

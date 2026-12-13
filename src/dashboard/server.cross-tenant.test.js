@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
     getDiscordUsersMap: vi.fn(),
     getEvents: vi.fn(),
     getRoleAuditLogs: vi.fn(),
+    getEventAuditLogs: vi.fn(),
+    logEventAction: vi.fn(),
   },
   eventRoles: {
     getEventRoles: vi.fn(),
@@ -84,6 +86,8 @@ vi.mock('../database/eventsDb.js', () => ({
   getDiscordUsersMap: h.events.getDiscordUsersMap,
   getEvents: h.events.getEvents,
   getRoleAuditLogs: h.events.getRoleAuditLogs,
+  getEventAuditLogs: h.events.getEventAuditLogs,
+  logEventAction: h.events.logEventAction,
   getTournamentJudges: h.events.getTournamentJudges,
   addTournamentJudge: h.events.addTournamentJudge,
   removeTournamentJudge: h.events.removeTournamentJudge,
@@ -118,6 +122,7 @@ vi.mock('../utils/instanceRegistry.js', () => ({
 vi.mock('../services/eventSyncService.js', () => ({
   syncEventDiscordEmbed: vi.fn(() => Promise.resolve({ success: true })),
   endTournament: vi.fn(async () => ({ success: true, podium: [] })),
+  drawGiveawayWinners: vi.fn(async () => ({ success: true, winners: [{ user_id: 'entry-1', username: 'Entry One' }] })),
   generateInitialTournamentMatches: vi.fn(async () => ({ success: true })),
   handleAutoRoleAssignment: vi.fn()
 }));
@@ -186,6 +191,8 @@ beforeEach(() => {
   h.events.getDiscordUsersMap.mockReset().mockResolvedValue(new Map());
   h.events.getEvents.mockReset().mockResolvedValue([]);
   h.events.getRoleAuditLogs.mockReset().mockResolvedValue([]);
+  h.events.getEventAuditLogs.mockReset().mockReturnValue([]);
+  h.events.logEventAction.mockReset();
   h.events.getTournamentJudges.mockReset().mockResolvedValue([]);
   h.events.addTournamentJudge.mockReset().mockResolvedValue(undefined);
   h.events.removeTournamentJudge.mockReset().mockResolvedValue(undefined);
@@ -349,8 +356,7 @@ describe('demoted admin is refused on fresh Discord check', () => {
   });
 });
 
-describe('demoted admin is refused on tournament management routes', () => {
-  beforeEach(() => {
+describe('demoted admin is refused on tournament management routes', () => {  beforeEach(() => {
     h.events.getEvent.mockResolvedValue({ ...ownEvent, event_type: 'tournament' });
     h.events.getTournamentJudges.mockResolvedValue([]);
   });
@@ -401,6 +407,7 @@ describe('demoted admin is refused on tournament management routes', () => {
     const body = await res.json();
     expect(body.canManage).toBe(false);
     expect(body.audit_logs).toEqual([]);
+    expect(body.action_logs).toEqual([]);
   });
 
   it('still lets a live guild admin appoint judges (fresh check passes)', async () => {
@@ -411,5 +418,77 @@ describe('demoted admin is refused on tournament management routes', () => {
     });
     expect(res.status).toBe(200);
     expect(h.events.addTournamentJudge).toHaveBeenCalledWith('evt-own', '999888777666555444', 'admin-a');
+  });
+});
+
+describe('giveaway draw endpoint authorization (ORG-1)', () => {
+  const giveaway = {
+    ...ownEvent,
+    id: 'evt-giveaway',
+    event_type: 'giveaway',
+    leader_id: 'creator-1',
+    winner_count: 2
+  };
+  const creatorToken = () => signUser({
+    userId: 'creator-1', username: 'Creator', role: 'user',
+    managedGuilds: [], sharedGuilds: []
+  });
+  const memberToken = () => signUser({
+    userId: 'member-1', username: 'Member', role: 'user',
+    managedGuilds: [], sharedGuilds: []
+  });
+  const draw = (headers) => fetch(`${baseUrl}/api/events/evt-giveaway/giveaway/draw`, {
+    method: 'POST',
+    headers
+  });
+
+  it('lets the giveaway creator draw winners', async () => {
+    h.events.getEvent.mockResolvedValue(giveaway);
+    const res = await draw(bearer(creatorToken()));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.winners[0].username).toBe('Entry One');
+    expect(h.events.logEventAction).toHaveBeenCalledWith(
+      'evt-giveaway',
+      expect.objectContaining({ id: 'creator-1' }),
+      'giveaway_draw',
+      expect.stringContaining('1 winner')
+    );
+  });
+
+  it('lets a live admin of the owning guild draw winners', async () => {
+    h.events.getEvent.mockResolvedValue(giveaway);
+    const res = await draw(bearer(adminOfGuildA()));
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses a signed-in member who does not own the giveaway', async () => {
+    h.events.getEvent.mockResolvedValue(giveaway);
+    const res = await draw(bearer(memberToken()));
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.error).toMatch(/creator or server admins/i);
+  });
+
+  it('requires a signed-in user', async () => {
+    h.events.getEvent.mockResolvedValue(giveaway);
+    const res = await draw({});
+    expect(res.status).toBe(401);
+  });
+
+  it('rejects non-giveaway events without drawing', async () => {
+    h.events.getEvent.mockResolvedValue({ ...giveaway, event_type: 'standard' });
+    const res = await draw(bearer(creatorToken()));
+    expect(res.status).toBe(400);
+  });
+
+  it('surfaces an empty draw as a 400', async () => {
+    const svc = await import('../services/eventSyncService.js');
+    svc.drawGiveawayWinners.mockResolvedValueOnce({ success: false, error: 'No entries to draw from.' });
+    h.events.getEvent.mockResolvedValue(giveaway);
+    const res = await draw(bearer(creatorToken()));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/no entries/i);
   });
 });

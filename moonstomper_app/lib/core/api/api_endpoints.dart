@@ -89,6 +89,7 @@ class ApiEndpoints {
   static String eventWithdraw(String id) => '/api/user-events/$id/cancel';
   static String eventCancel(String id) => '/api/user-events/$id/cancel';
   static String eventRoster(String id) => '/api/events/$id/roster';
+  static String eventGiveawayDraw(String id) => '/api/events/$id/giveaway/draw';
   static const String playerSearch = '/api/player-search';
 
 

@@ -18,7 +18,6 @@ const read = (rel) => readFileSync(join(__dirname, rel), 'utf8');
 describe('SH3 redirect map', () => {
   it('maps every destination alias to a real SPA route', () => {
     expect(ROUTE_ALIASES).toEqual({
-      home: 'codes',
       events: 'user-events',
       chat: 'user-chat',
       me: 'user-profile',
@@ -26,10 +25,13 @@ describe('SH3 redirect map', () => {
     for (const target of Object.values(ROUTE_ALIASES)) {
       expect(ROUTE_DESTINATION[target]).toBeTruthy();
     }
+    // Home is a real route now (HOME-W), not an alias.
+    expect(ROUTE_DESTINATION.home).toBe('home');
   });
 
   it('resolves aliases while preserving the query string', () => {
-    expect(resolveRouteAlias('home')).toBe('codes');
+    expect(resolveRouteAlias('home')).toBe('home');
+    expect(resolveRouteAlias('events')).toBe('user-events');
     expect(resolveRouteAlias('chat?tab=servers')).toBe('user-chat?tab=servers');
     expect(resolveRouteAlias('wiki?page=intro')).toBe('wiki?page=intro');
     expect(resolveRouteAlias('')).toBe('');
@@ -49,6 +51,8 @@ describe('SH3 redirect map', () => {
     }
     const wikiMobile = SERVER_PAGE_REDIRECTS.find(r => r.from === '/wiki-mobile');
     expect(wikiMobile).toEqual({ from: '/wiki-mobile', to: '/wiki', status: 301 });
+    // HOME-W serves /home; it must not be redirected away.
+    expect(SERVER_PAGE_REDIRECTS.some(r => r.from === '/home')).toBe(false);
   });
 
   it('preserves query strings on server redirects', () => {
@@ -103,7 +107,7 @@ describe('SH3 server + router wiring', () => {
   });
 
   it('keeps /messages and every existing SPA route registered', () => {
-    for (const route of ['user-events', 'tournaments', 'wiki-admin', 'owner-overview', 'guild-select']) {
+    for (const route of ['home', 'user-events', 'tournaments', 'wiki-admin', 'owner-overview', 'guild-select']) {
       expect(app).toContain(`'${route}':`);
     }
     expect(app).toContain("window.location.assign('/messages')");

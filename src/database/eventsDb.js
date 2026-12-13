@@ -286,6 +286,7 @@ export const EVENT_CHILD_TABLES = [
   { table: 'event_participants' },
   { table: 'event_event_roles' },
   { table: 'event_role_audit_logs', tolerant: true, dirty: false },
+  { table: 'event_audit_logs', tolerant: true, dirty: false },
   { table: 'tournament_matches' },
   { table: 'tournament_judges' },
   { table: 'tournament_round_claims' }
@@ -298,11 +299,10 @@ export function deleteEvent(eventId) {
   }
   db.transaction(() => {
     for (const { table, tolerant } of EVENT_CHILD_TABLES) {
-      const stmt = db.prepare(`DELETE FROM ${table} WHERE event_id = ?`);
       if (tolerant) {
-        try { stmt.run(eventId); } catch {}
+        try { db.prepare(`DELETE FROM ${table} WHERE event_id = ?`).run(eventId); } catch {}
       } else {
-        stmt.run(eventId);
+        db.prepare(`DELETE FROM ${table} WHERE event_id = ?`).run(eventId);
       }
     }
     db.prepare(`DELETE FROM events WHERE id = ?`).run(eventId);
@@ -315,10 +315,12 @@ export function upsertParticipant(participantData) {
   const roleConfirmedVal = participantData.role_confirmed !== undefined ? (participantData.role_confirmed ? 1 : 0) : null;
   const checkedInVal = participantData.checked_in !== undefined ? (participantData.checked_in ? 1 : 0) : null;
 
+  const noteVal = participantData.note !== undefined ? String(participantData.note ?? '') : null;
+
   const doUpsert = () => {
     const stmt = db.prepare(`
-      INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id, is_healer, role_confirmed, checked_in)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 1))
+      INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id, is_healer, role_confirmed, checked_in, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 1), COALESCE(?, ''))
       ON CONFLICT(id) DO UPDATE SET
         status = excluded.status,
         role_selected = excluded.role_selected,
@@ -329,7 +331,8 @@ export function upsertParticipant(participantData) {
         team_id = excluded.team_id,
         is_healer = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.is_healer END,
         role_confirmed = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.role_confirmed END,
-        checked_in = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.checked_in END
+        checked_in = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.checked_in END,
+        note = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.note END
     `);
     stmt.run(
       `${participantData.event_id}_${participantData.user_id}`,
@@ -347,7 +350,9 @@ export function upsertParticipant(participantData) {
       checkedInVal,
       isHealerVal, isHealerVal,
       roleConfirmedVal, roleConfirmedVal,
-      checkedInVal, checkedInVal
+      checkedInVal, checkedInVal,
+      noteVal,
+      noteVal, noteVal
     );
   };
 
@@ -359,6 +364,7 @@ export function upsertParticipant(participantData) {
       try { db.exec("ALTER TABLE event_participants ADD COLUMN role_confirmed INTEGER DEFAULT 0;"); } catch {}
       try { db.exec("ALTER TABLE event_participants ADD COLUMN checked_in INTEGER DEFAULT 1;"); } catch {}
       try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch {}
+      try { db.exec("ALTER TABLE event_participants ADD COLUMN note TEXT DEFAULT '';"); } catch {}
       doUpsert();
     } else {
       throw err;
@@ -404,6 +410,56 @@ export function getRoleAuditLogs(eventId) {
   try {
     ensureRoleAuditTable();
     return db.prepare(`SELECT * FROM event_role_audit_logs WHERE event_id = ? ORDER BY changed_at DESC`).all(eventId);
+  } catch {
+    return [];
+  }
+}
+
+// Generic organizer action log (restart, end, no-contest, re-open, draws).
+// Kept local-only like the role audit table so older replicas never see an
+// unknown synced table.
+const ensureEventAuditTable = () => {
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS event_audit_logs (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        actor_id TEXT,
+        actor_name TEXT,
+        action TEXT NOT NULL,
+        detail TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_event_audit_event ON event_audit_logs(event_id);
+    `);
+  } catch {}
+};
+
+export function logEventAction(eventId, actor, action, detail = '') {
+  try {
+    ensureEventAuditTable();
+    const id = `event_audit_${eventId}_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    db.prepare(`
+      INSERT INTO event_audit_logs (id, event_id, actor_id, actor_name, action, detail, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      eventId,
+      String(actor?.id || actor?.userId || ''),
+      String(actor?.name || actor?.username || 'Host/Admin'),
+      String(action || 'action'),
+      String(detail || ''),
+      Date.now()
+    );
+  } catch (err) {
+    console.error('❌ Failed to log event action:', err.message);
+  }
+}
+
+export function getEventAuditLogs(eventId, limit = 40) {
+  try {
+    ensureEventAuditTable();
+    return db.prepare(`SELECT * FROM event_audit_logs WHERE event_id = ? ORDER BY created_at DESC LIMIT ?`).all(eventId, limit);
   } catch {
     return [];
   }

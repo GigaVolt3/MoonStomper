@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/tournament_model.dart';
@@ -111,7 +113,7 @@ class TournamentDirectoryView extends StatelessWidget {
                         _buildFilterButton('all',
                             'All Tournaments (${availableTournaments.length})'),
                         _buildFilterButton(
-                            'active', 'Active / upcoming ($activeCount)'),
+                            'active', 'Active-Upcoming ($activeCount)'),
                         _buildFilterButton(
                             'completed', 'Completed ($completedCount)'),
                       ],
@@ -173,8 +175,10 @@ class TournamentDirectoryView extends StatelessWidget {
 
                     return Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        filterTabs,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(child: filterTabs),
+                        const SizedBox(width: 12),
                         searchBar,
                       ],
                     );
@@ -234,7 +238,7 @@ class TournamentDirectoryView extends StatelessWidget {
                         children: filtered.map((t) {
                           return SizedBox(
                             width: itemWidth,
-                            child: _buildTournamentDirectoryCard(t),
+                            child: _buildTournamentDirectoryCard(context, t),
                           );
                         }).toList(),
                       );
@@ -273,7 +277,7 @@ class TournamentDirectoryView extends StatelessWidget {
     );
   }
 
-  Widget _buildTournamentDirectoryCard(TournamentModel t) {
+  Widget _buildTournamentDirectoryCard(BuildContext context, TournamentModel t) {
     final bool isLive = t.status.toLowerCase() == 'in_progress' ||
         t.status.toLowerCase() == 'open';
     final bool isDone = t.status.toLowerCase() == 'completed' ||
@@ -509,20 +513,40 @@ class TournamentDirectoryView extends StatelessWidget {
 
                   const SizedBox(height: 14),
 
-
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.account_tree_outlined, size: 15),
-                    label: const Text('Interactive Bracket →',
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w700)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.gold,
-                      foregroundColor: Colors.black,
-                      padding: AppSpacing.v10,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8)),
-                    ),
-                    onPressed: () => onSwitch(t.eventId),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          icon: const Icon(Icons.account_tree_outlined,
+                              size: 15),
+                          label: const Text('View bracket',
+                              style: TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w700)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.gold,
+                            foregroundColor: Colors.black,
+                            padding: AppSpacing.v10,
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8)),
+                          ),
+                          onPressed: () => onSwitch(t.eventId),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.copy, size: 15),
+                        label: const Text('Copy link',
+                            style: TextStyle(fontSize: 12)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.textSecondaryDark,
+                          side: const BorderSide(color: AppColors.darkBorder),
+                          padding: AppSpacing.h12v8,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                        ),
+                        onPressed: () => _copyLink(context, t),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -530,6 +554,16 @@ class TournamentDirectoryView extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _copyLink(BuildContext context, TournamentModel t) async {
+    final String url =
+        '${ApiClient.instance.baseUrl}/tournament/${t.eventId}';
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Link copied for ${t.title}.')),
     );
   }
 

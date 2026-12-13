@@ -13,7 +13,8 @@ import {
   buildEventEmbed, buildEventComponents, syncEventDiscordEmbed,
   handleAutoRoleAssignment, handleAutoChannelCreation,
   generateInitialTournamentMatches,
-  setAndAdvanceMatchWinner
+  setAndAdvanceMatchWinner,
+  drawGiveawayWinners
 } from '../services/eventSyncService.js';
 import { updateOriginalProfileMessage } from './selects.js';
 
@@ -430,22 +431,11 @@ export async function handleEventButton(interaction) {
       return interaction.reply({ content: 'Only the giveaway creator or server admins can draw winners.', flags: MessageFlags.Ephemeral });
     }
 
-    const participants = getParticipants(eventId);
-    const accepted = participantsInState(participants, 'accepted');
-    if (accepted.length === 0) {
-      return interaction.reply({ content: 'No entries to draw from.', flags: MessageFlags.Ephemeral });
+    const drawn = await drawGiveawayWinners(interaction.client, eventId);
+    if (!drawn.success) {
+      return interaction.reply({ content: drawn.error || 'No entries to draw from.', flags: MessageFlags.Ephemeral });
     }
-
-    const shuffled = [...accepted].sort(() => 0.5 - Math.random());
-    const count = Math.min(event.winner_count || 1, shuffled.length);
-    const winners = shuffled.slice(0, count);
-
-    updateEvent(eventId, {
-      winners_json: winners.map(w => ({ user_id: w.user_id, username: w.username })),
-      status: 'completed'
-    });
-
-    await syncEventDiscordEmbed(interaction.client, eventId);
+    const winners = drawn.winners;
 
     const winnerListStr = winners.map(w => `**${w.username}** (<@${w.user_id}>)`).join('\n');
     await interaction.channel.send({

@@ -14,6 +14,7 @@ import '../../features/guild_rewards/guild_rewards_manage_screen.dart';
 import '../../features/guild_rewards/guild_rewards_screen.dart';
 import '../../features/guild_rewards/guild_rewards_upload_screen.dart';
 import '../../features/guilds/guild_roster_screen.dart';
+import '../../features/home/home_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
 import '../../features/owner/owner_screen.dart';
 import '../../features/owner/owner_tools_screen.dart';
@@ -52,6 +53,7 @@ class AppRouter {
     const Set<String> publicRoutes = <String>{
       '/login',
       '/codes',
+      '/home',
       '/home/codes',
       // H1: guests can open the wiki and Get the app (downloads legacy
       // path redirects to /me/downloads, so both spellings are public).
@@ -182,14 +184,14 @@ class AppRouter {
             );
           },
           branches: [
-            // Home: ProfileScreen is today's landing content; the hub
-            // cards are HOME-F. Codes/search keep their screens here.
+            // Home: the hub cards (HOME-F). Codes/search keep their
+            // screens here; /me owns the profile.
             StatefulShellBranch(
               navigatorKey: _branchNavigatorKeys[0],
               routes: [
                 GoRoute(
                   path: '/home',
-                  builder: (context, state) => const ProfileScreen(),
+                  builder: (context, state) => const HomeScreen(),
                   routes: [
                     GoRoute(
                       path: 'codes',

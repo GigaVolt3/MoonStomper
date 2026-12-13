@@ -265,7 +265,7 @@ async function init() {
   if (savedGuild && !State.currentGuildId) State.currentGuildId = savedGuild;
 
 
-  const defaultPage = { owner: 'owner-overview', server_admin: 'guild-select', user: 'user-profile' }[State.user.role];
+  const defaultPage = 'home';
   let savedPage = localStorage.getItem('moonstomper_page') || defaultPage;
 
 
@@ -274,7 +274,10 @@ async function init() {
 
 
   const items = getAllowedNavItems();
-  const allowedPages = items.map(i => i.id).filter(Boolean);
+  const allowedPages = [
+    ...items.map(i => i.id).filter(Boolean),
+    ...getShellDestinations().map(d => d.id),
+  ];
 
   let pendingNext = null;
   try {
@@ -298,7 +301,9 @@ async function init() {
   const savedBaseRoute = savedPage.split('?')[0].toLowerCase();
   if (!allowedPages.includes(savedBaseRoute)) {
 
-    savedPage = allowedPages.find(id => !id.startsWith('section-')) || defaultPage;
+    savedPage = allowedPages.includes('home')
+      ? 'home'
+      : (allowedPages.find(id => !id.startsWith('section-')) || defaultPage);
   }
 
   if (pendingNext && savedPage !== urlPageId && urlPageId) {
@@ -340,7 +345,7 @@ function getAllowedNavItems() {
 function getShellDestinations() {
   const features = State.user?.features || { ai: true };
   const destinations = [
-    { destination: 'home',   id: 'codes',        icon: 'home',          label: 'Home' },
+    { destination: 'home',   id: 'home',        icon: 'home',          label: 'Home' },
     { destination: 'events', id: 'user-events',  icon: 'calendar',      label: 'Events' },
     { destination: 'wiki',   id: 'wiki',         icon: 'book-open',     label: 'Wiki' },
     { destination: 'chat',   id: 'user-chat',    icon: 'message-circle', label: 'Chat' },
@@ -706,6 +711,15 @@ export async function navigate(pageId, pushState = true) {
     return;
   }
   const baseRoute = pageId.split('?')[0].toLowerCase();
+  // TOUR-1: old deep links (/tournaments?eventId=x) open the bracket page
+  // directly. The directory itself lives in Events > Tournaments.
+  if (baseRoute === 'tournaments' && pageId.includes('?')) {
+    const deepId = new URLSearchParams(pageId.slice(pageId.indexOf('?') + 1)).get('eventId');
+    if (deepId) {
+      window.location.assign(`/tournament/${encodeURIComponent(deepId)}`);
+      return;
+    }
+  }
   if (!State.user && !PUBLIC_GUEST_ROUTES.has(baseRoute)) {
     openLoginScreen({ returnPath: '/' + (baseRoute || ''), reason: 'Sign in to access this page.', canReturnToCodes: true });
     return;
@@ -763,7 +777,9 @@ export async function navigate(pageId, pushState = true) {
 
 
   const allItems = Object.values(NAV_CONFIG).flat().filter(i => i.id === baseRoute);
-  const label = allItems[0]?.label || 'Dashboard';
+  const label = allItems[0]?.label
+    || getShellDestinations().find(item => item.destination === baseRoute)?.label
+    || 'Dashboard';
 
 
   document.title = `${label} · MoonStomper`;
@@ -809,9 +825,10 @@ export async function navigate(pageId, pushState = true) {
 
   const routes = {
 
+    'home':           () => import('./modules/home.js').then(m => m.renderHome()),
     'user-events':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents()),
     'codes':          () => import('./modules/codes.js').then(m => m.renderCodes()),
-    'tournaments':    () => import('./modules/tournaments.js').then(m => m.renderTournaments()),
+    'tournaments':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents({ segment: 'tournaments' })),
     'user-profile':   () => import('./modules/userProfile.js').then(m => m.renderUserProfile()),
     'user-notifications': () => import('./modules/userNotifications.js').then(m => m.renderUserNotifications()),
     'user-chat':      () => import('./modules/userChat.js').then(m => m.renderUserChat()),
@@ -1024,6 +1041,7 @@ function announceRoute(label) {
 
 function preloadAllDashboardModules() {
   const preload = () => {
+    import('./modules/home.js').catch(() => {});
     import('./modules/userEvents.js').catch(() => {});
     import('./modules/codes.js').catch(() => {});
     import('./modules/userProfile.js').catch(() => {});

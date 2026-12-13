@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../core/api/api_client.dart';
 
 class EventRoleModel {
@@ -77,6 +79,39 @@ class EventRoleModel {
   }
 }
 
+class EventCustomFieldModel {
+  final String id;
+  final String label;
+  final String fieldType;
+  final bool required;
+  final List<String> options;
+
+  const EventCustomFieldModel({
+    required this.id,
+    required this.label,
+    this.fieldType = 'text',
+    this.required = false,
+    this.options = const <String>[],
+  });
+
+  factory EventCustomFieldModel.fromJson(Map<String, dynamic> json) {
+    final dynamic rawOptions = json['options'];
+    List<String> opts = <String>[];
+    if (rawOptions is List<dynamic>) {
+      opts = rawOptions.map((o) => o.toString()).toList();
+    }
+    return EventCustomFieldModel(
+      id: json['id']?.toString() ?? json['field_id']?.toString() ?? '',
+      label: json['label']?.toString() ?? 'Field',
+      fieldType: json['field_type']?.toString() ??
+          json['fieldType']?.toString() ??
+          'text',
+      required: json['required'] == true || json['required'] == 1,
+      options: opts,
+    );
+  }
+}
+
 class EventModel {
   final String id;
   final String guildId;
@@ -95,6 +130,9 @@ class EventModel {
   final String? myStatus;
   final String? myRole;
   final String? approvalStatus;
+  final String myNote;
+  final List<EventCustomFieldModel> customFields;
+  final Map<String, String> myResponses;
   final String eventType;
   final String? tournamentFormat;
   final String? reward;
@@ -102,6 +140,8 @@ class EventModel {
   final String? recurrenceType;
   final List<String> recurrenceDays;
   final int recurrenceWeeks;
+  final String leaderId;
+  final int winnerCount;
   final List<String> winners;
   final List<EventRoleModel> eventRoles;
   final List<EventParticipantModel> participants;
@@ -124,6 +164,9 @@ class EventModel {
     this.myStatus,
     this.myRole,
     this.approvalStatus,
+    this.myNote = '',
+    this.customFields = const <EventCustomFieldModel>[],
+    this.myResponses = const <String, String>{},
     this.eventType = 'standard',
     this.tournamentFormat,
     this.reward,
@@ -131,12 +174,15 @@ class EventModel {
     this.recurrenceType,
     this.recurrenceDays = const <String>[],
     this.recurrenceWeeks = 0,
+    this.leaderId = '',
+    this.winnerCount = 1,
     this.winners = const <String>[],
     this.eventRoles = const <EventRoleModel>[],
     this.participants = const <EventParticipantModel>[],
   });
 
   bool get isTournament => eventType.toLowerCase() == 'tournament';
+  bool get isGiveaway => eventType.toLowerCase() == 'giveaway';
 
   bool get isRegistered => myStatus != null && myStatus != 'cancelled' && myStatus != 'declined';
   bool get isAccepted => myStatus == 'accepted';
@@ -172,19 +218,59 @@ class EventModel {
     String? myStatus;
     String? myRole;
     String? appStatus;
+    String myNote = '';
     if (myReg is Map<String, dynamic>) {
       myStatus = myReg['status']?.toString();
       myRole = myReg['role_selected']?.toString();
       appStatus = myReg['approval_status']?.toString();
+      myNote = myReg['note']?.toString() ?? '';
     } else {
       myStatus = json['my_status']?.toString();
       myRole = json['my_role']?.toString();
+    }
+
+    final dynamic rawFields = json['custom_fields'];
+    final List<EventCustomFieldModel> customFields = rawFields is List<dynamic>
+        ? rawFields
+            .whereType<Map<String, dynamic>>()
+            .map((f) => EventCustomFieldModel.fromJson(f))
+            .toList()
+        : const <EventCustomFieldModel>[];
+
+    final dynamic rawResponses = json['my_responses'];
+    final Map<String, String> myResponses = <String, String>{};
+    if (rawResponses is Map<String, dynamic>) {
+      rawResponses.forEach((key, value) {
+        myResponses[key] = value?.toString() ?? '';
+      });
     }
 
     final dynamic rawDays = json['recurrence_days'] ?? json['recurrenceDays'];
     List<String> days = <String>[];
     if (rawDays is List<dynamic>) {
       days = rawDays.map((d) => d.toString()).toList();
+    }
+
+    List<String> winners = (json['winners'] as List<dynamic>?)
+            ?.map((w) => w is Map
+                ? (w['username'] ?? w['user_id'] ?? '').toString()
+                : w.toString())
+            .where((w) => w.trim().isNotEmpty)
+            .toList() ??
+        <String>[];
+    final dynamic rawWinnersJson = json['winners_json'];
+    if (winners.isEmpty && rawWinnersJson is String && rawWinnersJson.trim().isNotEmpty) {
+      try {
+        final dynamic decoded = jsonDecode(rawWinnersJson);
+        if (decoded is List) {
+          winners = decoded
+              .map((w) => w is Map
+                  ? (w['username'] ?? w['user_id'] ?? '').toString()
+                  : (w ?? '').toString())
+              .where((w) => w.trim().isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
     }
 
     return EventModel(
@@ -211,6 +297,9 @@ class EventModel {
       myStatus: myStatus,
       myRole: myRole,
       approvalStatus: appStatus,
+      myNote: myNote,
+      customFields: customFields,
+      myResponses: myResponses,
       eventType: json['event_type']?.toString() ?? json['eventType']?.toString() ?? 'standard',
       tournamentFormat: json['tournament_format']?.toString() ?? json['tournamentFormat']?.toString(),
       reward: json['reward']?.toString(),
@@ -218,7 +307,9 @@ class EventModel {
       recurrenceType: json['recurrence_type']?.toString() ?? json['recurrenceType']?.toString(),
       recurrenceDays: days,
       recurrenceWeeks: (json['recurrence_weeks'] as num?)?.toInt() ?? (json['recurrenceWeeks'] as num?)?.toInt() ?? 0,
-      winners: (json['winners'] as List<dynamic>?)?.map((w) => w.toString()).toList() ?? const <String>[],
+      leaderId: json['leader_id']?.toString() ?? json['leaderId']?.toString() ?? '',
+      winnerCount: (json['winner_count'] as num?)?.toInt() ?? 1,
+      winners: winners,
       eventRoles: rawRoles != null
           ? rawRoles
               .whereType<Map<String, dynamic>>()

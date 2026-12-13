@@ -17,13 +17,15 @@
 </head>
 <body>
   <div class="container">
-    <nav class="tournament-nav google-anno-skip" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; padding:12px 20px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:12px; gap:12px;">
-      <div style="display:flex; align-items:center; gap:16px;">
-        <a href="/dashboard" style="display:inline-flex; align-items:center; gap:8px; color:var(--text-main); text-decoration:none; font-weight:600; font-size:0.95rem;">
-          <span style="font-size:1.1rem;">←</span> <span>Dashboard</span>
-        </a>
-        <span style="color:var(--border-color); opacity:0.6;">|</span>
-        <a href="/wiki/" style="color:var(--text-muted); text-decoration:none; font-size:0.9rem; font-weight:500;">Game Wiki</a>
+    <nav class="tournament-nav google-anno-skip" aria-label="Site" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; padding:12px 20px; background:var(--bg-surface); border:1px solid var(--border-color); border-radius:12px; gap:12px; flex-wrap:wrap;">
+      <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+        <a href="/codes" style="color:var(--text-main); text-decoration:none; font-weight:700; font-size:0.9rem;">MoonStomper</a>
+        <span style="color:var(--border-color); opacity:0.6;" aria-hidden="true">|</span>
+        <a href="/codes" style="color:var(--text-muted); text-decoration:none; font-size:0.88rem;">Home</a>
+        <a href="/user-events" data-destination="events" aria-current="page" style="color:var(--accent-gold); text-decoration:none; font-size:0.88rem; font-weight:700;">Events</a>
+        <a href="/wiki" style="color:var(--text-muted); text-decoration:none; font-size:0.88rem;">Wiki</a>
+        <a href="/user-chat" style="color:var(--text-muted); text-decoration:none; font-size:0.88rem;">Chat</a>
+        <a href="/user-profile" style="color:var(--text-muted); text-decoration:none; font-size:0.88rem;">Me</a>
       </div>
       <div style="display:flex; align-items:center; gap:12px;">
         <button type="button" id="theme-toggle-btn" data-click="tournament.toggle-theme" style="background:var(--bg-card); border:1px solid var(--border-color); color:var(--text-main); padding:6px 14px; border-radius:8px; cursor:pointer; font-size:0.85rem; display:flex; align-items:center; gap:6px;">
@@ -31,22 +33,28 @@
         </button>
       </div>
     </nav>
+    <p class="google-anno-skip" style="margin:0 0 14px;"><a href="/user-events?segment=tournaments" style="color:var(--text-muted); text-decoration:none; font-size:0.88rem;">← Events · Tournaments</a></p>
     <header id="tourney-header">
       <div style="text-align:center; padding:40px; color:var(--text-muted);">Loading tournament details...</div>
     </header>
 
-    <div id="panel-3v3-roles-container" style="display:none;"></div>
+    <nav class="tournament-tabs" role="tablist" aria-label="Tournament pages">
+      <a role="tab" href="/user-events?segment=tournaments" data-tab-link="directory">Tournaments</a>
+      <button type="button" role="tab" data-tab="bracket-map" aria-selected="true">Bracket map</button>
+      <button type="button" role="tab" data-tab="rounds" aria-selected="false">Rounds</button>
+      <button type="button" role="tab" data-tab="standings" aria-selected="false">Standings</button>
+      <button type="button" role="tab" data-tab="rules" aria-selected="false">Rules</button>
+    </nav>
 
-    <section class="section" id="podium-container" style="display:none;">
-      <div class="section-title">Final Podium Standings</div>
-      <div class="podium-grid" id="podium-grid"></div>
-    </section>
+    <div class="tournament-tab-panel" data-tab-panel="bracket-map">
+    <div id="panel-3v3-roles-container" style="display:none;"></div>
 
     <section class="section">
       <div class="section-header">
         <div class="section-title">Live Match Brackets &amp; Progression</div>
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <span id="live-indicator"></span>
+          <button type="button" id="btn-organizer-tools" class="btn-restart" style="display:none;">Organizer tools</button>
           <button type="button" id="btn-generate-matches-web" class="btn-generate">Generate Matches</button>
           <button type="button" id="btn-restart-matches-web" class="btn-restart" style="display:none;">Restart...</button>
           <button type="button" id="btn-end-tournament" class="btn-end" style="display:none;">End Tournament</button>
@@ -76,6 +84,26 @@
           </div>
         </div>
       </div>
+    </section>
+    </div>
+
+    <div class="tournament-tab-panel" data-tab-panel="rounds" hidden>
+      <section class="section">
+        <div class="section-header">
+          <div class="section-title">Matches by round</div>
+          <span class="pan-hint">Same bracket, one round at a time. Easier on a phone than the map.</span>
+        </div>
+        <div class="tabs tournament-round-tabs" id="rounds-tabs" role="tablist" aria-label="Round"></div>
+        <div class="rounds-list" id="rounds-list" aria-live="polite">
+          <div class="tour-empty tour-empty-compact"><span>No matches generated yet.</span></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="tournament-tab-panel" data-tab-panel="standings" hidden>
+    <section class="section" id="podium-container" style="display:none;">
+      <div class="section-title">Final Podium Standings</div>
+      <div class="podium-grid" id="podium-grid"></div>
     </section>
 
     <section class="section" id="scoreboard-section">
@@ -119,6 +147,17 @@
         </div>
       </div>
     </section>
+    </div>
+
+    <div class="tournament-tab-panel" data-tab-panel="rules" hidden>
+      <section class="section">
+        <div class="section-header">
+          <div class="section-title">Rules</div>
+          <button type="button" class="btn-help-rules" data-click="tournament.close-rules">Back to standings</button>
+        </div>
+        <div id="ranking-rules-content"></div>
+      </section>
+    </div>
 
     <section class="section">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
@@ -274,11 +313,125 @@
     </div>
   </div>
 
+  <nav class="tournament-shell-mobile google-anno-skip" aria-label="Primary navigation">
+    <a href="/codes">Home</a>
+    <a href="/user-events" aria-current="page">Events</a>
+    <a href="/wiki">Wiki</a>
+    <a href="/user-chat">Chat</a>
+    <a href="/user-profile">Me</a>
+  </nav>
+
   <script src="/js/tournament.js" defer></script>
   <style>
     @keyframes pulse {
       0%, 100% { opacity: 1; }
       50% { opacity: 0.35; }
+    }
+
+    .tournament-tabs {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      margin: 18px 0 20px;
+      padding: 4px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+    }
+    .tournament-tabs > button,
+    .tournament-tabs > a {
+      flex: 0 0 auto;
+      min-height: 44px;
+      padding: 8px 16px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      line-height: 1.2;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .tournament-tabs > button:hover,
+    .tournament-tabs > a:hover { color: var(--text-main); background: var(--bg-card); }
+    .tournament-tabs > button[aria-selected="true"] {
+      color: var(--accent-gold);
+      background: rgba(var(--rgb-tour-gold), 0.12);
+      border-color: rgba(var(--rgb-tour-gold), 0.4);
+    }
+    .tournament-tabs > button:focus-visible,
+    .tournament-tabs > a:focus-visible {
+      outline: 2px solid var(--accent-gold);
+      outline-offset: 2px;
+    }
+    .tournament-tab-panel[hidden] { display: none; }
+    .tournament-round-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .tournament-round-tabs > button {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-size: 0.85rem;
+      font-weight: 600;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .tournament-round-tabs > button[aria-selected="true"] {
+      border-color: var(--accent-gold);
+      color: var(--accent-gold);
+    }
+    .rounds-list { display: grid; gap: 12px; }
+    .round-match {
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      background: var(--bg-card);
+      overflow: hidden;
+    }
+    .round-match-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-color);
+      font-size: 0.88rem;
+    }
+    .round-match-note { padding: 8px 14px; font-size: 0.78rem; color: var(--text-muted); }
+    #ranking-rules-content .modal-body { padding: 0; }
+    #ranking-rules-content h4:first-child { margin-top: 0; }
+    .tournament-shell-mobile { display: none; }
+    @media (max-width: 599px) {
+      body { padding-bottom: 88px; }
+      .tournament-shell-mobile {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 60;
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        background: var(--bg-surface);
+        border-top: 1px solid var(--border-color);
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+      }
+      .tournament-shell-mobile a {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        border-radius: 8px;
+        color: var(--text-muted);
+        text-decoration: none;
+        font-size: 0.8rem;
+        font-weight: 600;
+      }
+      .tournament-shell-mobile a[aria-current="page"] {
+        color: var(--accent-gold);
+        background: rgba(var(--rgb-tour-gold), 0.12);
+      }
     }
   </style>
 

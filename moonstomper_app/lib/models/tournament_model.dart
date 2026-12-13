@@ -81,6 +81,7 @@ class TournamentMatchModel {
   final String? score;
   final bool isConsolation;
   final bool isPlacement;
+  final int cooldownUntil;
 
   const TournamentMatchModel({
     required this.id,
@@ -91,7 +92,12 @@ class TournamentMatchModel {
     this.score,
     this.isConsolation = false,
     this.isPlacement = false,
+    this.cooldownUntil = 0,
   });
+
+  bool get isCompleted => status.toLowerCase() == 'completed';
+  bool get isCancelled => status.toLowerCase() == 'cancelled';
+  bool get isBye => players.any((p) => p.isBye);
 
   factory TournamentMatchModel.fromJson(Map<String, dynamic> json) {
     final List<dynamic>? rawPlayers = json['players'] as List<dynamic>?;
@@ -113,6 +119,9 @@ class TournamentMatchModel {
       score: json['score']?.toString(),
       isConsolation: json['is_consolation'] == 1 || json['isConsolation'] == true,
       isPlacement: json['is_placement_match'] == 1 || json['isPlacement'] == true,
+      cooldownUntil: (json['cooldown_until'] as num?)?.toInt() ??
+          (json['cooldownUntil'] as num?)?.toInt() ??
+          0,
     );
   }
 }
@@ -127,6 +136,9 @@ class TournamentParticipantModel {
   final int finalPlacement;
   final int wins;
   final int losses;
+  final int checkInTime;
+  final bool isHealer;
+  final bool checkedIn;
 
   const TournamentParticipantModel({
     required this.userId,
@@ -138,6 +150,9 @@ class TournamentParticipantModel {
     this.finalPlacement = 0,
     this.wins = 0,
     this.losses = 0,
+    this.checkInTime = 0,
+    this.isHealer = false,
+    this.checkedIn = true,
   });
 
   factory TournamentParticipantModel.fromJson(Map<String, dynamic> json) {
@@ -173,6 +188,9 @@ class TournamentParticipantModel {
       finalPlacement: (json['final_placement'] as num?)?.toInt() ?? 0,
       wins: (json['wins'] as num?)?.toInt() ?? 0,
       losses: (json['losses'] as num?)?.toInt() ?? 0,
+      checkInTime: (json['check_in_time'] as num?)?.toInt() ?? 0,
+      isHealer: json['is_healer'] == 1 || json['isHealer'] == true,
+      checkedIn: !(json['checked_in'] == 0 || json['checkedIn'] == false),
     );
   }
 }
@@ -198,6 +216,7 @@ class TournamentModel {
   final bool canManage;
   final int participantCount;
   final int matchCount;
+  final List<Map<String, dynamic>> actionLogs;
 
   const TournamentModel({
     required this.eventId,
@@ -220,6 +239,7 @@ class TournamentModel {
     this.canManage = false,
     this.participantCount = 0,
     this.matchCount = 0,
+    this.actionLogs = const <Map<String, dynamic>>[],
   });
 
   bool get isRealTournament => eventType.toLowerCase() == 'tournament';
@@ -302,6 +322,10 @@ class TournamentModel {
       canManage: json['canManage'] == true,
       participantCount: pCount,
       matchCount: mCount,
+      actionLogs: (json['action_logs'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .toList() ??
+          const <Map<String, dynamic>>[],
     );
   }
 }
