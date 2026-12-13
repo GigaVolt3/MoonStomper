@@ -992,20 +992,83 @@ async function renderOwnerControls() {
   initIcons();
 }
 
-// M8 Admin > Cluster: reuse the exact cluster panel from Bot Controls so
-// there is one source of truth for node telemetry and node actions.
+// M8/M9 Cluster section: node cards over the existing telemetry and node
+// power endpoints, the month-rollover reset, and the forced web refresh.
+// Every red control opens a named-loss sheet first.
 async function renderOwnerCluster() {
-  await renderOwnerControls();
-  const content = $('page-content');
-  const panel = document.getElementById('owner-cluster-panel');
-  if (!content || !panel) return;
-  Array.from(content.children).forEach((node) => {
-    if (node === panel) return;
-    if (node.classList.contains('page-header')) return;
-    node.remove();
-  });
-  const sub = content.querySelector('.page-header-sub');
-  if (sub) sub.textContent = 'Cluster and hosting telemetry for every render node. Node actions always confirm first.';
+  setLoading();
+  const [telemetry, system] = await Promise.all([
+    api('/api/cluster/telemetry'),
+    api('/api/system/stats'),
+  ]);
+  if (!telemetry) {
+    $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Could not load cluster telemetry. Retry from the Cluster tab or check Console for errors.</p><div class="mt-2"><button class="btn btn-secondary" data-click="owner.navigate" data-page="admin-cluster">Try again</button></div></div>`;
+    initIcons();
+    return;
+  }
+
+  const nodes = Array.isArray(telemetry.nodes) ? telemetry.nodes : [];
+  const ver = system?.version || {};
+  const liveVersion = ver.short || ver.hash || system?.nodeVersion || 'unknown';
+  const nodeCards = nodes.map((n) => {
+    const suspended = Boolean(n.suspended);
+    const alive = Boolean(n.alive);
+    const label = suspended ? 'Suspended' : alive ? 'Online' : 'Asleep';
+    const chip = suspended ? 'badge-yellow' : alive ? 'badge-green' : 'badge-gray';
+    const bw = n.renderBandwidth || n.health?.bandwidth;
+    const latency = n.latencyMs != null ? `${n.latencyMs}ms` : '—';
+    const meta = [
+      n.priority === 1 ? 'Primary' : n.priority <= 6 ? 'Render node' : 'Local',
+      latency !== '—' ? latency : null,
+      bw ? `${bw.egressMb} MB / ${bw.maxMb} MB` : null,
+    ].filter(Boolean).join(' · ');
+    const actions = n.url && n.priority <= 6
+      ? `<button class="btn btn-secondary btn-sm" data-click="owner.manage-node" data-node-id="${escHtml(n.id)}">Details</button>
+         <button class="btn btn-secondary btn-sm" data-click="owner.wake-node" data-node-id="${escHtml(n.id)}">Wake</button>
+         ${suspended
+          ? `<button class="btn btn-secondary btn-sm" data-click="owner.node-power" data-node-id="${escHtml(n.id)}" data-action="resume">Resume</button>`
+          : `<button class="btn btn-outline-danger btn-sm" data-click="owner.node-power" data-node-id="${escHtml(n.id)}" data-action="suspend">Suspend</button>
+             <button class="btn btn-outline-danger btn-sm" data-click="owner.node-power" data-node-id="${escHtml(n.id)}" data-action="restart">Restart</button>`}`
+      : '';
+    return `
+      <article class="card admin-node-card">
+        <div class="admin-node-head">
+          <div>
+            <h3>${escHtml(n.name || n.id || 'Node')}</h3>
+            <p class="admin-node-meta">${escHtml(meta || 'No telemetry yet')}</p>
+          </div>
+          <span class="badge ${chip}">${label}</span>
+        </div>
+        ${n.deploy?.status ? `<p class="admin-node-meta">Deploy: ${escHtml(n.deploy.status)}${n.deploy.commitId ? ` (${escHtml(n.deploy.commitId)})` : ''}</p>` : ''}
+        ${actions ? `<div class="flex gap-1 flex-wrap">${actions}</div>` : ''}
+      </article>`;
+  }).join('');
+
+  $('page-content').innerHTML = `
+    <div class="page-header mb-2">
+      <div>
+        <h2>Cluster</h2>
+        <p class="page-header-sub">Owner only. Render nodes, the month rollover and the web cache version.</p>
+      </div>
+    </div>
+    <div class="admin-node-list">
+      ${nodeCards || '<div class="card"><p class="text-secondary">No nodes reporting. Wake a node once hosting credentials are configured.</p></div>'}
+    </div>
+    <div class="grid-2 mb-2">
+      <section class="card">
+        <h3>Month rollover</h3>
+        <p class="text-secondary text-sm">Resumes the primary node and suspends the standby nodes for the new billing month. Chat can pause for about a minute during the switch.</p>
+        <button class="btn btn-outline-danger" data-click="owner.rollover-reset">Reset month rollover</button>
+      </section>
+      <section class="card">
+        <div class="admin-node-head">
+          <h3>Web cache version</h3>
+          <span class="badge badge-brand">${escHtml(liveVersion)}</span>
+        </div>
+        <p class="text-secondary text-sm">Forcing a refresh signs web clients out of the cached copy and reloads the latest version on their next visit. The bot and Flutter app are not affected.</p>
+        <button class="btn btn-outline-danger" data-click="owner.bump-cache">Force clients to refresh</button>
+      </section>
+    </div>`;
   initIcons();
 }
 
