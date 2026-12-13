@@ -2,6 +2,21 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.46] - 2026-12-13
+
+### ✨ New Features
+- Weekly guild rewards: upload your guild members screenshot, see your points, and reserve rewards you qualify for, with how many are left shown on each one.
+- Your screenshot is now read on your own phone or PC, so it works fast and nothing heavy runs on our servers.
+- Guild leaders get a Players page with each player's weekly history, even for players who did not upload their own screenshot.
+- Join a guild straight from the rewards page: you see the guilds you are in and can ask to join the ones that have not accepted you yet.
+
+### 🚀 Improvements
+- Screenshots from different screen sizes, including phones, are now accepted as long as the member list and your ID at the bottom left are readable.
+- Saved screenshots keep only the parts needed to check your score, so they are tiny and light on data.
+
+### 🐛 Bug Fixes
+- Last week's tab and screenshots that were already submitted are now rejected with a clear message.
+
 ## [1.0.45] - 2026-12-12
 
 ### 🐛 Bug Fixes
