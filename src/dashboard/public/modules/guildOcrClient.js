@@ -296,7 +296,7 @@ export class Reader {
       }
       const bytes = await cachedFetch('ppocr-v1', m.model);
       const dict = await (await fetch(m.dict, { cache: 'force-cache' })).json();
-      const session = await this.ortApi.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      const session = await this.ortApi.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3 });
       return { session, chars: ['', ...dict, ' '] };
     })();
     this.ppocrReady.set(lang, p);
