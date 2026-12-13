@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
@@ -14,7 +13,7 @@ import '../guild_rewards/guild_rewards_screen.dart' show criteriaText;
 import '../guild_rewards/guild_rewards_service.dart';
 import '../guilds/server_discovery_dialog.dart';
 
-/// M2: Me > My guild and rewards. Current guild, weekly points, roster and
+/// M2: Me > My guild and rewards. Current guild, weekly points and
 /// rewards links, plus discovery/join through the existing dialog.
 class MyGuildScreen extends StatefulWidget {
   const MyGuildScreen({super.key});
@@ -184,16 +183,6 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Could not send the guild request.')));
-      }
-    }
-  }
-
-  Future<void> _openRoster(String guildId) async {
-    final Uri uri = Uri.parse('https://moonstomper.app/guild/$guildId');
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Could not open the public roster.')));
       }
     }
   }
@@ -578,18 +567,6 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
                         icon: Icons.upload_outlined,
                         variant: AppButtonVariant.secondary,
                         onPressed: () => context.go('/me/guild-rewards'),
-                      ),
-                      AppButton(
-                        label: 'Roster',
-                        icon: Icons.groups_outlined,
-                        variant: AppButtonVariant.outline,
-                        onPressed: () => context.go('/me/guild-roster'),
-                      ),
-                      AppButton(
-                        label: 'Public page',
-                        icon: Icons.open_in_new,
-                        variant: AppButtonVariant.ghost,
-                        onPressed: () => _openRoster(main['id']?.toString() ?? ''),
                       ),
                     ],
                   ),

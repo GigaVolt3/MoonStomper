@@ -46,6 +46,8 @@ describe('Me, My guild, Notifications, Settings and Advanced (M1-M6)', () => {
     expect(guild).toContain('/join-request');
     expect(guild).toContain('/activity/membership/request');
     expect(guild).toContain('/activity/my-status');
+    // Roster belongs on the guild pages, not on the rewards screen.
+    expect(guild).not.toContain('>Roster</a>');
   });
 
   it('notifications inbox and settings use the existing route APIs', () => {

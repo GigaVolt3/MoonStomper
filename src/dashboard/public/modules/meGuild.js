@@ -2,7 +2,7 @@ import { State, $, escHtml, api, initIcons, toast, setLoading, openOverlay } fro
 import { navigate } from '../app.js';
 import { evaluateLocalCriteria, criteriaText } from './guildRewards.js';
 
-// M2: Me > My guild and rewards. Current guild, weekly points, roster and
+// M2: Me > My guild and rewards. Current guild, weekly points and
 // rewards links, plus discovery and join requests with IGN + note.
 // Reuses the existing APIs only:
 //   GET  /api/guild-rewards/my-guilds
@@ -292,7 +292,6 @@ export async function renderMeGuild() {
         </div>
         <div class="me-actions">
           <button type="button" class="btn btn-secondary" id="mg-rewards">Upload screenshot</button>
-          <a class="btn btn-ghost" href="/guild/${encodeURIComponent(mainGuild.id)}">Roster</a>
         </div>
       </section>`
     : `<section class="me-card">
