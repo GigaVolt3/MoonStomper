@@ -115,7 +115,7 @@ afterAll(async () => {
 });
 
 describe('codes REST routes', () => {
-  it('gates all endpoints behind CODES_ENABLED', async () => {
+  it('gates all endpoints behind the enabled check (injected)', async () => {
     enabledFlag = false;
     const r1 = await reqJson(null, '/api/codes');
     const r2 = await reqJson('u1', '/api/codes/ACTIVE1/used', { method: 'POST' });

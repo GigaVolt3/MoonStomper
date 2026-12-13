@@ -8,10 +8,9 @@ export const CODES_FETCH_TIMEOUT_MS = 10 * 1000;
 export const DEFAULT_RETRY_DELAYS_MS = [1000, 2000, 4000];
 export const DEFAULT_CODES_API_URL = 'https://codes.yar.gg/api/codes';
 
+// Redeem codes are always on: no environment variable controls them.
 export function isCodesEnabled() {
-  // On by default; set CODES_ENABLED=false (or 0/off) to switch the feature off.
-  const raw = String(process.env.CODES_ENABLED ?? '').trim().toLowerCase();
-  return !['false', '0', 'off', 'no'].includes(raw);
+  return true;
 }
 
 export function getCodesApiUrl() {
@@ -426,7 +425,7 @@ let _syncInterval = null;
 let _initialSyncTimer = null;
 
 /**
- * Starts the 5-minute background code sync scheduler (on unless CODES_ENABLED=false).
+ * Starts the 5-minute background code sync scheduler.
  */
 export function startCodeSyncScheduler(options = {}) {
   if (!isCodesEnabled()) {

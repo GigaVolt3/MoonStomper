@@ -43,10 +43,8 @@ function makeResponse(status, body, headers = {}) {
 describe('codeSyncService', () => {
   let tmpDir;
   let db;
-  let prevCodesEnabled;
 
   beforeEach(() => {
-    prevCodesEnabled = process.env.CODES_ENABLED;
     const setup = makeTempDb();
     tmpDir = setup.dir;
     db = setup.db;
@@ -54,26 +52,18 @@ describe('codeSyncService', () => {
 
   afterEach(() => {
     stopCodeSyncScheduler();
-    if (prevCodesEnabled === undefined) delete process.env.CODES_ENABLED;
-    else process.env.CODES_ENABLED = prevCodesEnabled;
     try { db.close(); } catch {}
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   });
 
-  it('is on by default and only switches off for false/0/off', () => {
-    delete process.env.CODES_ENABLED;
-    expect(isCodesEnabled()).toBe(true);
-
+  it('is always on and ignores the old CODES_ENABLED variable', () => {
     process.env.CODES_ENABLED = 'false';
-    expect(isCodesEnabled()).toBe(false);
-    expect(startCodeSyncScheduler()).toBe(false);
-    process.env.CODES_ENABLED = '0';
-    expect(isCodesEnabled()).toBe(false);
-
-    process.env.CODES_ENABLED = 'true';
-    expect(isCodesEnabled()).toBe(true);
-    process.env.CODES_ENABLED = '1';
-    expect(isCodesEnabled()).toBe(true);
+    try {
+      expect(isCodesEnabled()).toBe(true);
+    } finally {
+      delete process.env.CODES_ENABLED;
+    }
+    expect(startCodeSyncScheduler({ initialDelayMs: 60_000, intervalMs: 60_000 })).toBe(true);
   });
 
   it('handles new, expired, removed codes and emits codes:new once per batch without duplicates', async () => {

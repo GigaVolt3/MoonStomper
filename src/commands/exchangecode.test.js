@@ -137,7 +137,7 @@ describe('/exchangecode and codeDiscordPoster', () => {
     expect(row).toMatchObject({ channel_id: 'chan-b', enabled: 0, disabled_reason: 'manual' });
   });
 
-  it('requires ManageGuild permission and blocks when CODES_ENABLED is off', async () => {
+  it('requires ManageGuild permission and blocks when the feature is switched off (injected)', async () => {
     const execDisabled = createExchangeCodeExecutor({ db, isEnabled: () => false, markDirty: null });
     const i1 = makeInteraction({ subcommand: 'enable' });
     await execDisabled(i1);
