@@ -65,6 +65,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   bool _isSavingPolicy = false;
 
   bool _isLoading = true;
+  List<GuildModel> _managedGuilds = <GuildModel>[];
 
   @override
   void initState() {
@@ -85,11 +86,39 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     super.dispose();
   }
 
+  /// Servers this user can manage. Manage must never be pinned to whichever
+  /// server the chat picked first, so the current server is switched to a
+  /// managed one when needed and the header offers a switcher.
+  Future<void> _loadManagedGuilds() async {
+    try {
+      final dynamic res =
+          await ApiClient.instance.get(ApiEndpoints.myGuilds, useCache: false);
+      if (res is List<dynamic>) {
+        _managedGuilds = res
+            .whereType<Map<String, dynamic>>()
+            .map((Map<String, dynamic> g) => GuildModel.fromJson(g))
+            .where((GuildModel g) => g.id.isNotEmpty)
+            .toList();
+      }
+    } catch (_) {}
+    if (_managedGuilds.isEmpty) return;
+    final String currentId = _guildCtrl.currentGuild?.id ?? '';
+    if (!_managedGuilds.any((GuildModel g) => g.id == currentId)) {
+      final GuildModel first = _managedGuilds.first;
+      GuildModel pick = first;
+      for (final GuildModel g in _guildCtrl.guilds) {
+        if (g.id == first.id) pick = g;
+      }
+      await _guildCtrl.selectGuild(pick);
+    }
+  }
+
   Future<void> _loadAdminData() async {
     final GuildModel? guild = _guildCtrl.currentGuild;
     if (guild == null) {
       if (_guildCtrl.guilds.isEmpty) await _guildCtrl.fetchGuilds();
     }
+    await _loadManagedGuilds();
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     if (guildId.isEmpty) {
       if (mounted) setState(() => _isLoading = false);
@@ -601,6 +630,33 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                       ],
                     ),
                   ),
+                  if (_managedGuilds.length > 1)
+                    DropdownButton<String>(
+                      value: _managedGuilds
+                              .any((GuildModel g) => g.id == guild?.id)
+                          ? guild?.id
+                          : null,
+                      hint: const Text('Server'),
+                      underline: const SizedBox.shrink(),
+                      items: _managedGuilds
+                          .map((GuildModel g) => DropdownMenuItem<String>(
+                                value: g.id,
+                                child: Text(g.name,
+                                    overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (String? id) async {
+                        if (id == null || id == guild?.id) return;
+                        GuildModel? pick;
+                        for (final GuildModel g in _guildCtrl.guilds) {
+                          if (g.id == id) pick = g;
+                        }
+                        pick ??= _managedGuilds
+                            .firstWhere((GuildModel g) => g.id == id);
+                        await _guildCtrl.selectGuild(pick);
+                        if (mounted) await _loadAdminData();
+                      },
+                    ),
                 ],
               ),
               const SizedBox(height: 16),

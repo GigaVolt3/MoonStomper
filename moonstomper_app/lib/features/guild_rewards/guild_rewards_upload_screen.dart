@@ -137,6 +137,8 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
   final Map<int, TextEditingController> _correctCtrls = <int, TextEditingController>{};
   String _ownUserId = '';
   String _ownIgn = '';
+  String _ownUid = '';
+  bool _profileChecked = false;
   bool _disposed = false;
   bool _tipsSeen = false;
   bool _showTips = true;
@@ -216,6 +218,8 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
       final res = await _svc.getNameplate();
       final plate = res['nameplate'] is Map ? Map<String, dynamic>.from(res['nameplate'] as Map) : res;
       _ownIgn = '${plate['ign'] ?? ''}'.trim();
+      _ownUid = '${plate['uid'] ?? ''}'.trim();
+      if (mounted) setState(() => _profileChecked = true);
     } catch (_) {}
   }
 
@@ -784,6 +788,27 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                 ] else if (_guildError != null) ...[
                   AppCard(
                     child: Text(_guildError!, style: AppTypography.bodyMediumDark),
+                  ),
+                ] else if (_profileChecked && (_ownIgn.isEmpty || _ownUid.isEmpty)) ...[
+                  // Profile lock: rewards need the game name and UID from the player card.
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('Complete your profile first', style: AppTypography.titleMediumDark),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Rewards are locked until your game name and UID are on your player card'
+                          '${_ownIgn.isNotEmpty ? ' (the UID is missing)' : _ownUid.isNotEmpty ? ' (the game name is missing)' : ''}.',
+                          style: AppTypography.bodyMediumDark,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        AppButton(
+                          label: 'Open my player card',
+                          onPressed: () => context.go('/me/profile'),
+                        ),
+                      ],
+                    ),
                   ),
                 ] else ...[
                   if (_queued != null) ...[

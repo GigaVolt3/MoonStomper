@@ -90,8 +90,15 @@ assert(r.status === 200 && r.data.campaign.status === 'open', 4, JSON.stringify(
 // Claims: u1 reserved, u2 waitlisted.
 r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
 assert(r.status === 201 && r.data.claim.status === 'reserved', 5, JSON.stringify(r.data));
+// A player without a complete profile is locked out; give u2 one just for the claim.
+r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u2'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
+assert(r.status === 403 && r.data.code === 'PROFILE_INCOMPLETE', 304, JSON.stringify(r.data));
+db.prepare('INSERT INTO profiles (user_id, username, profile_data, updated_at) VALUES (?, ?, ?, ?)').run(
+  'u2', 'player2', JSON.stringify({ game_username: 'Player-Two', game_uid: '0011223344' }), Date.now(),
+);
 r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u2'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
 assert(r.status === 201 && r.data.claim.status === 'waitlisted', 6, JSON.stringify(r.data));
+db.prepare('DELETE FROM profiles WHERE user_id = ?').run('u2');
 
 // Schedule create + generate (admin).
 r = await j('/rewards/schedules', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Weekly', recurrence_type: 'weekly', timezone: 'UTC', start_at: '2026-01-05T10:00:00Z', items: [{ name: 'Pack', quantity: 1, criteria: { conditions: [{ field: 'level', op: '>=', value: 100 }] } }] }) });

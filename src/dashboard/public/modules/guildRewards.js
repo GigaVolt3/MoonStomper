@@ -158,7 +158,10 @@ export async function renderGuildRewards() {
   if (isAdmin && !guildOptions.length) guildOptions = userGuilds;
 
   const urlGuild = new URLSearchParams(location.search).get('guild') || '';
-  let guildId = urlGuild || guildsRes?.resolvedMainGuildId || serverMain || State.currentGuildId || localStorage.getItem('moonstomper_guild') || '';
+  // Manage > Rewards follows the Manage server switcher, never the player's own main guild.
+  const switcherGuild = manageMode ? String(State.currentGuildId || localStorage.getItem('moonstomper_guild') || '') : '';
+  const managedPick = switcherGuild && guildOptions.some((g) => String(g.id) === switcherGuild) ? switcherGuild : '';
+  let guildId = urlGuild || managedPick || guildsRes?.resolvedMainGuildId || serverMain || State.currentGuildId || localStorage.getItem('moonstomper_guild') || '';
   if (guildId && !urlGuild && userGuilds.length && !userGuilds.some((g) => g.id === String(guildId))) guildId = '';
   if (!guildId && (guildsRes?.approvedGuildIds || []).length === 1) {
     guildId = guildsRes.approvedGuildIds[0];
@@ -603,9 +606,10 @@ export async function renderGuildRewards() {
       $('gr-score-retry')?.addEventListener('click', () => { scoreLoadFailed = false; loadAll(); });
       return;
     }
-    if (!nameplate.ign) {
+    if (!nameplate.ign || !nameplate.uid) {
       body.innerHTML = `
-        <p style="color:var(--text-muted);font-size:13px;">Your game name and UID come from your player card. Fill them in there once, then come back. Nothing to type on this page.</p>
+        <p><b>Complete your profile first.</b></p>
+        <p style="color:var(--text-muted);font-size:13px;">Rewards are locked until your game name and UID are on your player card${nameplate.ign ? ' (the UID is missing)' : nameplate.uid ? ' (the game name is missing)' : ''}. Fill them in there once, then come back. Nothing to type on this page.</p>
         <button class="btn btn-primary" type="button" id="gr-open-profile" style="width:100%;padding:12px;">Open my player card</button>`;
       $('gr-open-profile')?.addEventListener('click', () => window.navigate?.('user-profile'));
       return;
@@ -1365,7 +1369,7 @@ export async function renderGuildRewards() {
   $('gr-upload-form')?.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (!guildId) { toast('Choose your server first.', 'warning'); return; }
-    if (!nameplate.ign) { toast('Add your game name and UID on your player card first.', 'warning'); return; }
+    if (!nameplate.ign || !nameplate.uid) { toast('Complete your profile first: add your game name and UID on your player card.', 'warning'); return; }
     const file = $('gr-file')?.files?.[0];
     if (!file) { toast('Choose your screenshot first.', 'warning'); return; }
     if (isOffline()) { queueFile(file); return; }

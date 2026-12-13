@@ -104,6 +104,12 @@ function sendError(res, err) {
   return res.status(status).json({ error: err.message, code: err.code || null, evaluation: err.evaluation || undefined });
 }
 
+// Local testing only: DEV_MODE skips the submission window so OCR can be tried
+// at any time. Never true on the live deployment.
+function submissionsOpen(week) {
+  return process.env.DEV_MODE === 'true' || isSubmissionOpenAt(new Date(), week);
+}
+
 // Week that proof submissions count towards right now (see submissionWeekAt).
 function currentSubmissionWeek(date = new Date()) {
   return submissionWeekAt(date);
@@ -228,6 +234,18 @@ export function registerGuildRewardRoutes(app, ctx) {
       error: 'A guild leader must accept you as a guild member before you can submit screenshots or reserve rewards.',
       code: 'NOT_GUILD_MEMBER',
       membershipStatus: eff.status,
+    });
+  }
+
+  // Profile lock: game name and UID come from the player card, so the reward
+  // pages stay locked until the profile is complete.
+  function requireCompleteProfile(req, res, next) {
+    const plate = getNameplate(req.user?.userId);
+    if (plate.ign && plate.uid) return next();
+    return res.status(403).json({
+      error: 'Complete your profile first: add your game name and UID on your player card.',
+      code: 'PROFILE_INCOMPLETE',
+      missing: [!plate.ign ? 'game_name' : null, !plate.uid ? 'uid' : null].filter(Boolean),
     });
   }
 
@@ -612,7 +630,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   // ---- Screenshot submission (server processing) ----
   const requireServerOcr = (req, res, next) => (serverOcrEnabled() ? next()
     : res.status(403).json({ error: 'Screenshot reading on the server is turned off. Use the website upload in an up-to-date browser.', code: 'SERVER_OCR_DISABLED' }));
-  app.post('/api/guilds/:guildId/activity/reports', requireAuth, requireGuildMember, requireApprovedMembership, requireServerOcr, rateLimitSubmit, handleUpload, async (req, res) => {
+  app.post('/api/guilds/:guildId/activity/reports', requireAuth, requireGuildMember, requireApprovedMembership, requireCompleteProfile, requireServerOcr, rateLimitSubmit, handleUpload, async (req, res) => {
     try {
       const guildId = req.params.guildId;
       const identity = resolveIdentity(req, req.body?.ign, req.body?.uid);
@@ -621,7 +639,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!ign) return res.status(400).json({ error: 'Set your nameplate game name first (Profile page), then submissions need no IGN entry.' });
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
       const submissionWeek = currentSubmissionWeek();
-      if (!isSubmissionOpenAt(new Date(), submissionWeek)) {
+      if (!submissionsOpen(submissionWeek)) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild); next week opens 1 hour later.' });
       }
       const imageSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
@@ -712,7 +730,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     });
   });
 
-  app.post('/api/guilds/:guildId/activity/ocr/step', requireAuth, requireGuildMember, requireApprovedMembership, rateLimitOcrStep, async (req, res) => {
+  app.post('/api/guilds/:guildId/activity/ocr/step', requireAuth, requireGuildMember, requireApprovedMembership, requireCompleteProfile, rateLimitOcrStep, async (req, res) => {
     try {
       if (!clientOcrEnabled()) return res.status(403).json({ error: 'Reading in the browser is turned off.', code: 'CLIENT_OCR_DISABLED' });
       const guildId = req.params.guildId;
@@ -721,11 +739,11 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!Number.isInteger(width) || !Number.isInteger(height) || width < 300 || height < 200 || width > 8000 || height > 8000) {
         return res.status(400).json({ error: 'Invalid image size.' });
       }
-      if (!isSubmissionOpenAt(new Date(), currentSubmissionWeek())) {
+      if (!submissionsOpen(currentSubmissionWeek())) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed.' });
       }
       const identity = resolveIdentity(req, null, null);
-      if (!identity.ign) return res.status(400).json({ error: 'Add your game name and UID on your player card first.' });
+      if (!identity.ign) return res.status(400).json({ error: 'Complete your profile first: add your game name and UID on your player card.' });
       let transcript;
       try { transcript = sanitizeOcrTranscript(req.body?.transcript || {}, { width, height }); }
       catch (e) { return res.status(400).json({ error: e.message }); }
@@ -745,15 +763,15 @@ export function registerGuildRewardRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/guilds/:guildId/activity/reports/ocr', requireAuth, requireGuildMember, requireApprovedMembership, rateLimitSubmit, handleUpload, async (req, res) => {
+  app.post('/api/guilds/:guildId/activity/reports/ocr', requireAuth, requireGuildMember, requireApprovedMembership, requireCompleteProfile, rateLimitSubmit, handleUpload, async (req, res) => {
     try {
       if (!clientOcrEnabled()) return res.status(403).json({ error: 'Reading in the browser is turned off.', code: 'CLIENT_OCR_DISABLED' });
       const guildId = req.params.guildId;
       const identity = resolveIdentity(req, null, null);
-      if (!identity.ign) return res.status(400).json({ error: 'Add your game name and UID on your player card first.' });
+      if (!identity.ign) return res.status(400).json({ error: 'Complete your profile first: add your game name and UID on your player card.' });
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
       const submissionWeek = currentSubmissionWeek();
-      if (!isSubmissionOpenAt(new Date(), submissionWeek)) {
+      if (!submissionsOpen(submissionWeek)) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild); next week opens 1 hour later.' });
       }
       const buffer = req.file.buffer;
@@ -801,7 +819,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   });
 
   // ---- Client-extracted submission (app/exe inbuilt processing) ----
-  app.post('/api/guilds/:guildId/activity/reports/client', requireAuth, requireGuildMember, requireApprovedMembership, rateLimitSubmit, handleUpload, async (req, res) => {
+  app.post('/api/guilds/:guildId/activity/reports/client', requireAuth, requireGuildMember, requireApprovedMembership, requireCompleteProfile, rateLimitSubmit, handleUpload, async (req, res) => {
     try {
       const guildId = req.params.guildId;
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
@@ -1600,7 +1618,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/guilds/:guildId/rewards/claims', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
+  app.post('/api/guilds/:guildId/rewards/claims', requireAuth, requireGuildMember, requireApprovedMembership, requireCompleteProfile, async (req, res) => {
     try {
       const result = claimReward({
         campaignId: req.body?.campaignId,
