@@ -1,5 +1,7 @@
 import { escapeHtml } from './js/render-safe.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
+import { offlineBannerHtml, isOffline, skeletonHtml } from './js/list-state.js';
+import { openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm } from './js/overlay.js';
 
 const State = {
   user: null,
@@ -380,12 +382,12 @@ const TOAST_SVG = {
   info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
 };
 
+const TOAST_DURATION_MS = 5000;
+
 function toast(msg, type = 'info', action = null) {
   const icon = TOAST_SVG[type] || TOAST_SVG.info;
   const t = el('div', `toast ${type}`);
-
-
-
+  t.setAttribute('role', type === 'error' ? 'alert' : 'status');
 
   t.innerHTML = '<span class="toast-icon">' + icon + '</span>'
     + (action ? '<button class="toast-action"></button>' : '')
@@ -398,18 +400,71 @@ function toast(msg, type = 'info', action = null) {
     t.querySelector('.toast-action').textContent = action.label;
   }
   const container = $('toast-container');
+  if (!container) return;
   container.appendChild(t);
-  t.querySelector('.toast-dismiss').addEventListener('click', function() { t.remove(); });
+
+  let timer = null;
+  let startedAt = 0;
+  let remaining = TOAST_DURATION_MS;
+  let removed = false;
+  function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+  function dismiss() {
+    if (removed) return;
+    removed = true;
+    clearTimer();
+    t.remove();
+  }
+  function arm() {
+    clearTimer();
+    startedAt = Date.now();
+    timer = setTimeout(dismiss, Math.max(0, remaining));
+  }
+  function pause() {
+    if (!timer) return;
+    clearTimer();
+    remaining = Math.max(0, remaining - (Date.now() - startedAt));
+  }
+  function resume() { if (remaining > 0) arm(); }
+
+  t.querySelector('.toast-dismiss').addEventListener('click', dismiss);
   if (action) {
-    t.querySelector('.toast-action').addEventListener('click', function() { action.fn(); t.remove(); });
+    t.querySelector('.toast-action').addEventListener('click', function() {
+      try { action.fn(); } finally { dismiss(); }
+    });
   }
-  if (type === 'error') {
-    t.setAttribute('role', 'alert');
-  } else {
-    var autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 4000);
-    t.addEventListener('mouseenter', function() { clearTimeout(autoRemove); });
-    t.addEventListener('mouseleave', function() { autoRemove = setTimeout(function() { if (t.parentNode) t.remove(); }, 2000); });
+  t.addEventListener('mouseenter', pause);
+  t.addEventListener('mouseleave', resume);
+  t.addEventListener('focusin', pause);
+  t.addEventListener('focusout', function(e) {
+    if (!t.contains(e.relatedTarget)) resume();
+  });
+  arm();
+}
+
+function showUndoToast(message, onUndo) {
+  toast(message, 'info', { label: 'Undo', fn: onUndo });
+}
+
+function showOfflineBanner(message) {
+  let banner = document.getElementById('ds-offline-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'ds-offline-banner';
+    document.body.appendChild(banner);
   }
+  banner.innerHTML = offlineBannerHtml({ message });
+  return banner;
+}
+
+function hideOfflineBanner() {
+  const banner = document.getElementById('ds-offline-banner');
+  if (banner) banner.remove();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', function() { showOfflineBanner(); });
+  window.addEventListener('online', hideOfflineBanner);
+  if (typeof document !== 'undefined' && isOffline()) showOfflineBanner();
 }
 
 
@@ -563,15 +618,7 @@ async function api(url, opts = {}) {
 
 function setLoading(html) {
   if (html === undefined) {
-    html = '<div class="skeleton-page">' +
-      '<div class="skeleton-block" style="height:32px;width:40%;margin-bottom:24px"></div>' +
-      '<div class="skeleton-block" style="height:16px;width:100%;margin-bottom:8px"></div>' +
-      '<div class="skeleton-block" style="height:16px;width:85%;margin-bottom:8px"></div>' +
-      '<div class="skeleton-block" style="height:16px;width:60%;margin-bottom:24px"></div>' +
-      '<div class="skeleton-block" style="height:120px;width:100%;margin-bottom:16px"></div>' +
-      '<div class="skeleton-block" style="height:16px;width:90%;margin-bottom:8px"></div>' +
-      '<div class="skeleton-block" style="height:16px;width:70%"></div>' +
-      '</div>';
+    html = skeletonHtml({ lines: 7 });
   }
   $('page-content').innerHTML = html;
 }
@@ -965,4 +1012,4 @@ setInterval(checkGlobalWebCacheVersion, 45000);
 })();
 
 
-export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

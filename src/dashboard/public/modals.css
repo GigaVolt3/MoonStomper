@@ -339,3 +339,99 @@
   to   { opacity: 1; transform: translateY(0); }
 }
 .topbar-title.title-swap { animation: titleSwap 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+
+/* ==========================================================================
+   DS6 offline banner + DS7 unified Overlay (dialog / sheet / full-screen)
+   Token colours only; motion uses --ds-motion-* (0ms under reduced motion).
+   ========================================================================== */
+.ds-banner {
+  position: fixed;
+  top: calc(var(--topbar-height, 56px) + var(--ds-sp-2, 8px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--ds-z-toast);
+  display: flex; align-items: center; gap: var(--ds-sp-2);
+  max-width: min(720px, calc(100vw - 32px));
+  padding: var(--ds-sp-3) var(--ds-sp-4);
+  background: var(--ds-surface-raised);
+  border: 1px solid var(--ds-warning);
+  border-radius: var(--ds-r-card);
+  color: var(--ds-text);
+  font-size: var(--fs-90);
+  box-shadow: var(--ds-shadow-2);
+}
+.ds-banner-icon { color: var(--ds-warning); display: inline-flex; flex-shrink: 0; }
+
+.ds-overlay-backdrop {
+  position: fixed; inset: 0;
+  background: var(--ds-scrim);
+  z-index: var(--ds-z-overlay);
+  display: flex; align-items: flex-end; justify-content: center;
+  animation: fadeIn var(--ds-motion-fast) ease;
+}
+.ds-overlay {
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  border: 1px solid var(--ds-border);
+  width: min(560px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
+  border-radius: var(--ds-r-sheet) var(--ds-r-sheet) 0 0;
+  box-shadow: var(--ds-shadow-2);
+  animation: dsOverlayIn var(--ds-motion-base) cubic-bezier(0.16, 1, 0.3, 1) both;
+  outline: none;
+}
+@keyframes dsOverlayIn {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.ds-overlay--lg { width: min(800px, 100%); }
+.ds-overlay--xl { width: min(1000px, 100%); }
+.ds-overlay--sheet {
+  width: 100%;
+}
+.ds-overlay--fullscreen {
+  width: 100%; height: 100%; max-height: none;
+  border-radius: 0; border: none;
+}
+.ds-overlay-header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--ds-sp-3);
+  padding: var(--ds-sp-4) var(--ds-sp-5);
+  border-bottom: 1px solid var(--ds-border);
+}
+.ds-overlay-title { margin: 0; font-size: var(--fs-115); font-weight: 700; color: var(--ds-text); }
+.ds-overlay-close {
+  background: none; border: none; color: var(--ds-text-muted);
+  min-width: var(--ds-touch-target); min-height: var(--ds-touch-target);
+  cursor: pointer; padding: var(--ds-sp-1);
+  border-radius: var(--ds-r-control);
+  font-size: var(--fs-140); line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.ds-overlay-close:hover { color: var(--ds-text); background: var(--ds-surface-raised); }
+.ds-overlay-body { padding: var(--ds-sp-4) var(--ds-sp-5); }
+.ds-overlay-body p { margin: 0 0 var(--ds-sp-3); }
+.ds-overlay-body p:last-child { margin-bottom: 0; }
+.ds-overlay-losses { margin: var(--ds-sp-2) 0 0; padding-left: 1.25rem; }
+.ds-overlay-losses li { margin-bottom: var(--ds-sp-1); }
+.ds-overlay-footer {
+  display: flex; justify-content: flex-end; gap: var(--ds-sp-3);
+  padding: var(--ds-sp-3) var(--ds-sp-5) var(--ds-sp-4);
+  border-top: 1px solid var(--ds-border);
+  flex-wrap: wrap;
+}
+.ds-overlay-typed-input { margin-top: var(--ds-sp-2); }
+@media (min-width: 600px) {
+  .ds-overlay-backdrop { align-items: center; padding: var(--ds-sp-5); }
+  .ds-overlay--dialog {
+    border-radius: var(--ds-r-sheet);
+    max-height: 90dvh;
+  }
+  .ds-overlay--sheet {
+    width: min(560px, 100%);
+    border-radius: var(--ds-r-sheet) var(--ds-r-sheet) 0 0;
+  }
+  .ds-overlay-backdrop:has(.ds-overlay--fullscreen) { padding: 0; }
+}
