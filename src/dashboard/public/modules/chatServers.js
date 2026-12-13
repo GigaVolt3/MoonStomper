@@ -86,6 +86,28 @@ function initials(name) {
   return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 }
 
+// Discord-style inline markdown on already-escaped text. Text inside links is
+// left alone so URLs keep their underscores and asterisks.
+function applyMarkdown(html) {
+  const codes = [];
+  let h = html.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  let anchor = 0;
+  h = h.split(/(<[^>]+>)/g).map((part) => {
+    if (part.startsWith('<')) {
+      if (/^<a[\s>]/i.test(part)) anchor += 1;
+      else if (/^<\/a>/i.test(part)) anchor = Math.max(0, anchor - 1);
+      return part;
+    }
+    if (anchor) return part;
+    return part
+      .replace(/\*\*([^*\n][^*]*?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\s][^*\n]*?)\*(?!\*)/g, '$1<em>$2</em>')
+      .replace(/__([^_\n]+?)__/g, '<u>$1</u>')
+      .replace(/~~([^~\n]+?)~~/g, '<s>$1</s>');
+  }).join('');
+  return h.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code class="cs-code">${codes[Number(i)]}</code>`);
+}
+
 function renderContent(content) {
   let h = escHtml(content || '');
   h = h.replace(/(^|\s)(https?:\/\/[^\s<]+)/g, (full, pre, url) => {
@@ -103,7 +125,30 @@ function renderContent(content) {
     return `${pre}<a href="${clean}" target="_blank" rel="noopener">${clean}</a>${trail}`;
   });
   h = h.replace(/(^|\s)@([^\s<@]+)/g, '$1<span class="cs-mention">@$2</span>');
-  return h.replace(/\n/g, '<br>');
+  return applyMarkdown(h).replace(/\n/g, '<br>');
+}
+
+function shortTime(ms) {
+  if (!ms) return '';
+  return new Date(Number(ms)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function dayLabel(ms) {
+  if (!ms) return '';
+  const d = new Date(Number(ms));
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86400000);
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+function avatarHtml(m) {
+  const name = m.username || 'Member';
+  if (m.avatar && /^https?:\/\//i.test(String(m.avatar))) {
+    return `<img class="cs-avatar" src="${escHtml(m.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
+  }
+  return `<span class="cs-avatar cs-avatar-fallback" aria-hidden="true">${escHtml(initials(name))}</span>`;
 }
 
 function scrollToBottom(box) {
@@ -123,36 +168,52 @@ function renderMessages(keepScroll) {
   }
   const byMid = new Map(messages.filter((m) => m.message_id).map((m) => [String(m.message_id), m]));
   let dividerDone = false;
+  let prev = null;
   box.innerHTML = messages.map((m) => {
     const mid = String(m.message_id || '');
     const mine = isOwnMessage(m, State.user);
-    const when = m.created_at ? new Date(Number(m.created_at)).toLocaleString() : '';
+    const ts = Number(m.created_at) || 0;
     let divider = '';
+    if (ts && (!prev || new Date(ts).toDateString() !== new Date(Number(prev.created_at) || 0).toDateString())) {
+      divider += `<div class="cs-day" role="separator"><span>${escHtml(dayLabel(ts))}</span></div>`;
+    }
     if (!dividerDone && lastReadId !== '0' && mid && snowCompare(mid, lastReadId) > 0) {
-      divider = '<div class="cs-divider" role="separator">New</div>';
+      divider += '<div class="cs-divider" role="separator"><span>New</span></div>';
       dividerDone = true;
     }
     let reply = '';
     if (m.reply_to && byMid.get(String(m.reply_to))) {
       const r = byMid.get(String(m.reply_to));
-      reply = `<div class="cs-replyref"><b>${escHtml(r.username || 'Member')}</b>: ${escHtml(String(r.content || '').slice(0, 80))}</div>`;
+      reply = `<div class="cs-replyref"><b>${escHtml(r.username || 'Member')}</b> ${escHtml(String(r.content || '').slice(0, 80))}</div>`;
     } else if (m.reply_to) {
       const who = m.reply_author || 'Member';
-      const what = m.reply_content ? `: ${escHtml(String(m.reply_content).slice(0, 80))}` : '';
+      const what = m.reply_content ? ` ${escHtml(String(m.reply_content).slice(0, 80))}` : '';
       reply = `<div class="cs-replyref"><b>${escHtml(who)}</b>${what}</div>`;
     }
+    // Same author within 7 minutes on the same day continues the previous block.
+    const grouped = Boolean(prev && !divider && !reply
+      && String(prev.author_id || prev.username) === String(m.author_id || m.username)
+      && ts && Number(prev.created_at) && ts - Number(prev.created_at) < 7 * 60 * 1000);
+    prev = m;
     const editing = editId && mid === editId;
     const bodyHtml = editing
-      ? `<div class="cs-editbox"><label class="sr-only" for="cs-edit-${escHtml(mid)}">Edit your message</label><textarea id="cs-edit-${escHtml(mid)}" class="cs-input" rows="2" maxlength="2000">${escHtml(m.content || '')}</textarea><div class="cs-actions"><button type="button" class="btn btn-primary btn-sm" data-cs="save-edit" data-mid="${escHtml(mid)}">Save changes</button><button type="button" class="btn btn-ghost btn-sm" data-cs="cancel-edit">Cancel</button></div></div>`
+      ? `<div class="cs-editbox"><label class="sr-only" for="cs-edit-${escHtml(mid)}">Edit your message</label><textarea id="cs-edit-${escHtml(mid)}" class="cs-input" rows="2" maxlength="2000">${escHtml(m.content || '')}</textarea><div class="cs-actions cs-actions-open"><button type="button" class="btn btn-primary btn-sm" data-cs="save-edit" data-mid="${escHtml(mid)}">Save changes</button><button type="button" class="btn btn-ghost btn-sm" data-cs="cancel-edit">Cancel</button></div></div>`
       : `<div class="cs-text">${renderContent(m.content)}</div>`;
     const translated = shownTranslation.has(mid) && translateCache.get(mid)
       ? `<div class="cs-translation"><b>Translation:</b> ${escHtml(translateCache.get(mid))}</div>` : '';
     const own = mine && mid && !editing
       ? `<button type="button" class="btn btn-ghost btn-sm" data-cs="edit" data-mid="${escHtml(mid)}" aria-label="Edit your message">Edit</button><button type="button" class="btn btn-ghost btn-sm" data-cs="delete" data-mid="${escHtml(mid)}" aria-label="Delete your message">Delete</button>` : '';
-    return `${divider}<article class="cs-msg${mine ? ' cs-mine' : ''}" data-mid="${escHtml(mid)}">
-      ${reply}
-      <div class="cs-meta"><span class="cs-who">${escHtml(m.username || 'Member')}</span>${mine ? '<span class="chip acc">You</span>' : ''}<time class="cs-when">${escHtml(when)}</time></div>
-      ${bodyHtml}${translated}
+    const nameColor = /^#[0-9a-f]{6}$/i.test(String(m.color || '')) ? ` style="color:${escHtml(m.color)}"` : '';
+    const gutter = grouped
+      ? `<span class="cs-gutter-time" title="${escHtml(ts ? new Date(ts).toLocaleString() : '')}">${escHtml(shortTime(ts))}</span>`
+      : avatarHtml(m);
+    const head = grouped ? '' : `<div class="cs-meta"><span class="cs-who"${nameColor}>${escHtml(m.username || 'Member')}</span>${mine ? '<span class="chip acc">You</span>' : ''}<time class="cs-when" title="${escHtml(ts ? new Date(ts).toLocaleString() : '')}">${escHtml(shortTime(ts))}</time></div>`;
+    return `${divider}<article class="cs-msg${mine ? ' cs-mine' : ''}${grouped ? ' cs-grouped' : ''}" data-mid="${escHtml(mid)}">
+      <div class="cs-gutter">${gutter}</div>
+      <div class="cs-body">
+        ${reply}${head}
+        ${bodyHtml}${translated}
+      </div>
       <div class="cs-actions">
         <button type="button" class="btn btn-ghost btn-sm" data-cs="reply" data-mid="${escHtml(mid)}" data-user="${escHtml(m.username || 'Member')}" data-snippet="${escHtml(String(m.content || '').slice(0, 60))}">Reply</button>
         <button type="button" class="btn btn-ghost btn-sm" data-cs="translate" data-mid="${escHtml(mid)}" aria-expanded="${shownTranslation.has(mid)}">${shownTranslation.has(mid) ? 'Hide translation' : 'Translate'}</button>
@@ -224,8 +285,8 @@ function renderChannelPane() {
     return;
   }
   list.innerHTML = channels.map((c) => `
-    <button type="button" class="btn btn-ghost cs-channel${c.id === channelId ? ' is-active' : ''}" data-cs-channel="${escHtml(c.id)}" aria-current="${c.id === channelId}" aria-label="Open channel ${escHtml(c.name || '')}">
-      <span># ${escHtml(c.name || c.id)}</span>${c.topic ? `<span class="xs muted">${escHtml(c.topic)}</span>` : ''}
+    <button type="button" class="btn btn-ghost cs-channel${c.id === channelId ? ' is-active' : ''}" data-cs-channel="${escHtml(c.id)}" aria-current="${c.id === channelId}" aria-label="Open channel ${escHtml(c.name || '')}"${c.topic ? ` title="${escHtml(String(c.topic).slice(0, 200))}"` : ''}>
+      <span># ${escHtml(c.name || c.id)}</span>
     </button>`).join('');
   list.querySelectorAll('[data-cs-channel]').forEach((btn) => {
     btn.addEventListener('click', () => selectChannel(btn.dataset.csChannel));
@@ -602,7 +663,7 @@ export async function renderChatServers(root) {
   root.innerHTML = `
     ${isOffline() ? offlineBannerHtml() : ''}
     <div class="cs-layout">
-      <section class="card cs-pane" aria-label="Servers and channels">
+      <section class="card cs-pane cs-sidebar" aria-label="Servers and channels">
         <div class="kicker">Servers</div>
         <div id="cs-servers" class="cs-servers" role="group" aria-label="Switch server">${skeletonHtml({ lines: 2 })}</div>
         <div class="kicker">Text channels</div>
