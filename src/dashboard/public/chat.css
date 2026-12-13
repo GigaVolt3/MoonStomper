@@ -92,3 +92,45 @@
 .typing-dots span:nth-child(1) { animation-delay: -0.32s; }
 .typing-dots span:nth-child(2) { animation-delay: -0.16s; }
 @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+
+/* C1-C3: Chat shell, Servers mirror, Me hub (tokens only) */
+.chat-shell-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 16px; }
+.chat-messages-frame { width: 100%; min-height: 560px; height: calc(100vh - 260px); border: 1px solid var(--ds-border); border-radius: var(--radius-lg); background: var(--ds-surface); }
+.cs-layout { display: grid; gap: 16px; align-items: start; }
+.cs-pane { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.cs-servers { display: flex; gap: 8px; flex-wrap: wrap; }
+.cs-server { width: 48px; height: 48px; border-radius: var(--radius-full); border: 1px solid var(--ds-border-control); background: var(--ds-surface); color: var(--ds-text); font-weight: 700; cursor: pointer; flex: none; }
+.cs-server.is-active { background: var(--ds-accent-soft); border-color: var(--ds-accent); color: var(--ds-accent); }
+.cs-channels { display: grid; gap: 4px; }
+.cs-channel { justify-content: flex-start; text-align: left; min-height: 44px; }
+.cs-channel.is-active { background: var(--ds-accent-soft); color: var(--ds-accent); }
+.cs-conv-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cs-loadolder-row { display: flex; }
+.cs-messages { display: grid; gap: 12px; max-height: 560px; overflow-y: auto; padding-right: 4px; }
+.cs-msg { display: grid; gap: 4px; min-width: 0; padding: 8px 10px; border-radius: var(--radius); background: var(--ds-surface-raised); }
+.cs-meta { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.cs-who { font-weight: 600; color: var(--ds-text); }
+.cs-when { font-size: var(--fs-80); color: var(--ds-text-muted); }
+.cs-text { overflow-wrap: anywhere; color: var(--ds-text); }
+.cs-mention { background: var(--ds-accent-soft); color: var(--ds-accent); border-radius: 4px; padding: 0 4px; font-weight: 600; }
+.cs-replyref { font-size: var(--fs-80); color: var(--ds-text-muted); overflow-wrap: anywhere; }
+.cs-translation { background: var(--ds-info-soft); border-radius: var(--radius); padding: 8px 10px; overflow-wrap: anywhere; }
+.cs-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.cs-editbox { display: grid; gap: 8px; }
+.cs-divider { text-align: center; font-size: var(--fs-80); font-weight: 700; color: var(--ds-accent); border-top: 1px solid var(--ds-accent); padding-top: 6px; }
+.cs-embed { max-width: 100%; max-height: 320px; border-radius: var(--radius); }
+.cs-replybar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--ds-accent-soft); border-radius: var(--radius); padding: 8px 10px; }
+.cs-mentionbox { display: grid; gap: 4px; }
+.cs-mention-item { justify-content: flex-start; min-height: 44px; }
+.cs-composer { display: grid; gap: 8px; border-top: 1px solid var(--ds-border); padding-top: 12px; }
+.cs-input { width: 100%; min-height: 44px; background: var(--ds-surface-raised); border: 1px solid var(--ds-border); border-radius: var(--radius); color: var(--ds-text); padding: 10px; }
+.cs-composer-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cs-langlabel { color: var(--ds-text-muted); font-size: var(--fs-80); }
+.cs-langsel { min-height: 44px; background: var(--ds-surface-raised); border: 1px solid var(--ds-border-control); border-radius: var(--radius); color: var(--ds-text); padding: 0 8px; }
+.me-hub { display: grid; gap: 24px; }
+.me-hub-group { display: grid; gap: 8px; }
+.me-hub-title { font-size: var(--fs-95); color: var(--ds-text-muted); }
+.me-hub-row { width: 100%; text-align: left; min-height: 44px; color: var(--ds-text); background: transparent; border: 0; }
+@media (min-width: 600px) {
+  .cs-layout { grid-template-columns: 280px minmax(0, 1fr); }
+}

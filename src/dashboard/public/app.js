@@ -333,16 +333,14 @@ function getAllowedNavItems() {
 // Manage/Admin are role entries, not primary destinations: Manage for
 // server admins and owners, Admin for owners only.
 function getShellDestinations() {
-  const features = State.user?.features || { ai: true };
   const destinations = [
     { destination: 'home',   id: 'codes',        icon: 'home',          label: 'Home' },
     { destination: 'events', id: 'user-events',  icon: 'calendar',      label: 'Events' },
     { destination: 'wiki',   id: 'wiki',         icon: 'book-open',     label: 'Wiki' },
-    { destination: 'chat',   id: 'user-chat',    icon: 'message-circle', label: 'Chat' },
-    { destination: 'me',     id: 'user-profile', icon: 'user',          label: 'Me' },
+    { destination: 'chat',   id: 'chat',         icon: 'message-circle', label: 'Chat' },
+    { destination: 'me',     id: 'me',           icon: 'user',          label: 'Me' },
   ];
   return destinations.filter(item => {
-    if (item.id === 'user-chat' && State.user && !features.ai) return false;
     if (!State.user && item.id !== 'codes') item.requiresAuth = true;
     return true;
   });
@@ -795,6 +793,8 @@ export async function navigate(pageId, pushState = true) {
     'user-profile':   () => import('./modules/userProfile.js').then(m => m.renderUserProfile()),
     'user-notifications': () => import('./modules/userNotifications.js').then(m => m.renderUserNotifications()),
     'user-chat':      () => import('./modules/userChat.js').then(m => m.renderUserChat()),
+    'chat':           () => import('./modules/chat.js').then(m => m.renderChat()),
+    'me':             () => import('./modules/me.js').then(m => m.renderMe()),
     'downloads':      () => import('./modules/downloads.js').then(m => m.renderDownloads()),
     'user-memory':    () => import('./modules/userMemory.js').then(m => m.renderUserMemory()),
     'user-activity':  () => import('./modules/userActivity.js').then(m => m.renderUserActivity()),
@@ -1008,6 +1008,8 @@ function preloadAllDashboardModules() {
     import('./modules/codes.js').catch(() => {});
     import('./modules/userProfile.js').catch(() => {});
     import('./modules/userChat.js').catch(() => {});
+    import('./modules/chat.js').catch(() => {});
+    import('./modules/me.js').catch(() => {});
     import('./modules/userMemory.js').catch(() => {});
     import('./modules/userActivity.js').catch(() => {});
     import('./modules/userKeys.js').catch(() => {});

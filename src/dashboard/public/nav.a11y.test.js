@@ -145,8 +145,8 @@ describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
       ['home', 'codes', 'Home'],
       ['events', 'user-events', 'Events'],
       ['wiki', 'wiki', 'Wiki'],
-      ['chat', 'user-chat', 'Chat'],
-      ['me', 'user-profile', 'Me'],
+      ['chat', 'chat', 'Chat'],
+      ['me', 'me', 'Me'],
     ]) {
       expect(app).toContain(`destination: '${destination}'`);
       expect(app).toContain(`id: '${id}'`);

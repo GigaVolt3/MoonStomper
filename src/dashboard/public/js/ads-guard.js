@@ -4,7 +4,7 @@ export const ADSENSE_SCRIPT_SRC = `https://pagead2.googlesyndication.com/pagead/
 export function isAdsExcludedRoute(baseRoute) {
   const route = String(baseRoute || '').split('?')[0].toLowerCase().replace(/^\/+/, '');
   if (!route) return false;
-  if (route === 'user-chat' || route === 'wiki-admin' || route === 'messages' || route === 'wiki-mobile') {
+  if (route === 'user-chat' || route === 'chat' || route === 'wiki-admin' || route === 'messages' || route === 'wiki-mobile') {
     return true;
   }
   return route.startsWith('owner-') || route.startsWith('guild-');

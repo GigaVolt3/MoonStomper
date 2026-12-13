@@ -20,8 +20,10 @@ describe('SH3 redirect map', () => {
     expect(ROUTE_ALIASES).toEqual({
       home: 'codes',
       events: 'user-events',
-      chat: 'user-chat',
-      me: 'user-profile',
+      chat: 'chat',
+      me: 'me',
+      profile: 'me',
+      'community-chat': 'chat',
     });
     for (const target of Object.values(ROUTE_ALIASES)) {
       expect(ROUTE_DESTINATION[target]).toBeTruthy();
@@ -30,7 +32,10 @@ describe('SH3 redirect map', () => {
 
   it('resolves aliases while preserving the query string', () => {
     expect(resolveRouteAlias('home')).toBe('codes');
-    expect(resolveRouteAlias('chat?tab=servers')).toBe('user-chat?tab=servers');
+    expect(resolveRouteAlias('chat?tab=servers')).toBe('chat?tab=servers');
+    expect(resolveRouteAlias('profile')).toBe('me');
+    expect(resolveRouteAlias('community-chat?dm=1')).toBe('chat?dm=1');
+    expect(resolveRouteAlias('me')).toBe('me');
     expect(resolveRouteAlias('wiki?page=intro')).toBe('wiki?page=intro');
     expect(resolveRouteAlias('')).toBe('');
     expect(resolveRouteAlias(undefined)).toBeUndefined();
@@ -49,6 +54,9 @@ describe('SH3 redirect map', () => {
     }
     const wikiMobile = SERVER_PAGE_REDIRECTS.find(r => r.from === '/wiki-mobile');
     expect(wikiMobile).toEqual({ from: '/wiki-mobile', to: '/wiki', status: 301 });
+    // C1: /chat and /me are real SPA pages now, not server redirects.
+    expect(SERVER_PAGE_REDIRECTS.some(r => r.from === '/chat')).toBe(false);
+    expect(SERVER_PAGE_REDIRECTS.some(r => r.from === '/me')).toBe(false);
   });
 
   it('preserves query strings on server redirects', () => {
@@ -62,6 +70,8 @@ describe('SH3 redirect map', () => {
     expect(destinationForRoute('tournaments')).toBe('events');
     expect(destinationForRoute('user-events')).toBe('events');
     expect(destinationForRoute('wiki')).toBe('wiki');
+    expect(destinationForRoute('chat')).toBe('chat');
+    expect(destinationForRoute('me')).toBe('me');
     expect(destinationForRoute('user-chat')).toBe('chat');
     expect(destinationForRoute('messages')).toBe('chat');
     expect(destinationForRoute('user-notifications')).toBe('me');
@@ -107,5 +117,10 @@ describe('SH3 server + router wiring', () => {
       expect(app).toContain(`'${route}':`);
     }
     expect(app).toContain("window.location.assign('/messages')");
+    // C1: Chat shell + Me hub routes registered beside the legacy pages.
+    expect(app).toContain("'chat':");
+    expect(app).toContain("'me':");
+    expect(app).toContain("id: 'chat'");
+    expect(app).toContain("id: 'me'");
   });
 });
