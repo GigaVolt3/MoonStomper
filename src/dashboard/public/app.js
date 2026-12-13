@@ -636,7 +636,8 @@ function buildNav() {
         nav.appendChild(group);
         sectionGroup = group;
 
-        if (localStorage.getItem('moonstomper_nav_section_' + item.section) === 'collapsed') {
+        // Declutter: legacy sections start collapsed until the user opens them.
+        if (localStorage.getItem('moonstomper_nav_section_' + item.section) !== 'expanded') {
           group.classList.add('nav-section-collapsed');
           label.setAttribute('aria-expanded', 'false');
         }
@@ -645,6 +646,7 @@ function buildNav() {
     }
 
 
+    if (destinations.some(d => d.id === item.id) || entries.some(e => e.id === item.id)) continue;
     if (nav && sectionGroup) {
       const node = item.href ? el('a', 'nav-item') : el('button', 'nav-item');
       node.dataset.page = item.id;

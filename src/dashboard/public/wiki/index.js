@@ -251,8 +251,13 @@ export async function renderWiki() {
     if (targetBtn) {
       targetBtn.click();
     } else {
-      const firstBtn = nav.querySelector('.wiki-nav-item');
-      if (firstBtn) firstBtn.click();
+      if (window.innerWidth <= 768) {
+        // Phones: show the page list first instead of a random article.
+        openWikiNav();
+      } else {
+        const firstBtn = nav.querySelector('.wiki-nav-item');
+        if (firstBtn) firstBtn.click();
+      }
     }
   }
 
