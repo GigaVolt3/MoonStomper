@@ -89,6 +89,12 @@ assert(A.findReportByContent(G, '2026-W08', fpA, null) === null, 33);
 const changed = big.map((r, i) => (i === 2 ? { ...r, activity_value: 9999 } : r));
 assert(A.findReportByContent(G, '2026-W07', A.contentFingerprint(changed), null) === null, 34);
 
+// Owner "Clear all data" wipes screenshot reports, rows and weekly scores too.
+const cleared = R.clearGuildRewardData(G, 'owner1', 'owner');
+assert(cleared.reports > 0 && cleared.reportRows > 0 && cleared.weekly > 0, 40);
+const left = (t) => db.prepare('SELECT COUNT(*) AS c FROM ' + t + ' WHERE guild_id = ?').get(G).c;
+assert(left('guild_activity_reports') === 0 && left('guild_activity_report_rows') === 0 && left('guild_activity_weekly') === 0, 41);
+
 process.exit(0);
 `;
 

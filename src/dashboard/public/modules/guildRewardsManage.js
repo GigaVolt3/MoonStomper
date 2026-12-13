@@ -182,7 +182,7 @@ export async function openManage(ctx) {
     if (State.user?.role !== 'owner') return;
     const first = await showTypedConfirm({
       title: 'Clear all reward data?',
-      bodyText: 'This deletes every reward, claim, schedule and player history for this server. It cannot be undone.',
+      bodyText: 'This deletes every reward, claim, schedule, uploaded screenshot report and weekly score for this server. It cannot be undone.',
       phrase: 'CLEAR',
       confirmLabel: 'Clear all data',
       danger: true,
@@ -236,7 +236,7 @@ export async function openManage(ctx) {
       ${state.entries.length ? '<button class="btn btn-secondary gr-wide" type="button" data-gr-close-week>Close week</button>' : ''}
       ${isOwner ? `<section class="card gr-danger-zone">
         <h3 class="gr-section" style="margin:0;color:var(--danger);">Clear all data</h3>
-        <p class="gr-muted">Owner only. Deletes every reward, claim, schedule and player history for this server. Needs a typed confirmation.</p>
+        <p class="gr-muted">Owner only. Deletes every reward, claim, schedule, uploaded screenshot report and weekly score for this server. Needs a typed confirmation.</p>
         <button class="btn btn-secondary" type="button" data-gr-clear-all style="color:var(--danger);">Clear all data</button>
       </section>` : ''}
     </div>`;

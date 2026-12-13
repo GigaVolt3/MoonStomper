@@ -761,10 +761,16 @@ export function clearGuildRewardData(guildId, actorId = null, actorRole = 'admin
     counts.campaigns = db.prepare('DELETE FROM reward_campaigns WHERE guild_id = ?').run(guildId).changes || 0;
     counts.scheduleItems = db.prepare('DELETE FROM reward_schedule_items WHERE guild_id = ?').run(guildId).changes || 0;
     counts.schedules = db.prepare('DELETE FROM reward_schedules WHERE guild_id = ?').run(guildId).changes || 0;
+    // Screenshot submissions and the weekly scores built from them, so a
+    // fresh OCR upload starts from an empty slate.
+    counts.reportRows = db.prepare('DELETE FROM guild_activity_report_rows WHERE guild_id = ?').run(guildId).changes || 0;
+    counts.reports = db.prepare('DELETE FROM guild_activity_reports WHERE guild_id = ?').run(guildId).changes || 0;
+    counts.weekly = db.prepare('DELETE FROM guild_activity_weekly WHERE guild_id = ?').run(guildId).changes || 0;
     counts.audit = db.prepare(`
       DELETE FROM reward_audit_log
       WHERE guild_id = ? AND (
         campaign_id IS NOT NULL
+        OR report_id IS NOT NULL
         OR action LIKE 'campaign\\_%' ESCAPE '\\'
         OR action LIKE 'claim\\_%' ESCAPE '\\'
         OR action LIKE 'schedule\\_%' ESCAPE '\\'
@@ -773,7 +779,8 @@ export function clearGuildRewardData(guildId, actorId = null, actorRole = 'admin
     `).run(guildId).changes || 0;
     audit({ guildId, actorId, actorRole, action: 'rewards_cleared', metadata: counts });
   })();
-  dirty('reward_claims', 'reward_items', 'reward_campaigns', 'reward_schedule_items', 'reward_schedules', 'reward_audit_log');
+  dirty('reward_claims', 'reward_items', 'reward_campaigns', 'reward_schedule_items', 'reward_schedules', 'reward_audit_log',
+    'guild_activity_reports', 'guild_activity_report_rows', 'guild_activity_weekly');
   return counts;
 }
 
