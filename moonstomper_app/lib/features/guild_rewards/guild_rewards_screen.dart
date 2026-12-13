@@ -387,6 +387,54 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
     );
   }
 
+  /// Short checklist so the next action is always obvious (mirrors the website).
+  Widget _stepsCard() {
+    final hasName = '${_nameplate?['ign'] ?? ''}'.trim().isNotEmpty;
+    final hasScore = (_weekly?['last_week_activity'] ?? _weekly?['weekly_activity_table']) != null;
+    final steps = <(String, bool)>[
+      ('Player card${hasName ? ' · ${_nameplate?['ign']}' : ''}', hasName),
+      ('Upload your screenshot', hasScore),
+      ('Reserve a reward', false),
+    ];
+    if (hasName && hasScore) return const SizedBox.shrink();
+    final current = steps.indexWhere((e) => !e.$2);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Get your reward in 3 steps', style: AppTypography.label13SemiBold),
+            const SizedBox(height: AppSpacing.sm),
+            for (var i = 0; i < steps.length; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      steps[i].$2 ? Icons.check_circle : Icons.radio_button_unchecked,
+                      size: 20,
+                      color: steps[i].$2 ? AppColors.jade : (i == current ? AppColors.gold : Colors.grey),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        steps[i].$1,
+                        style: TextStyle(
+                          fontWeight: i == current ? FontWeight.bold : FontWeight.normal,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   int _leftOf(_RewardEntry entry) {
     final qty = (entry.item['quantity'] as num?)?.toInt() ?? 0;
     final filled = ((entry.counts['reserved'] as num? ?? 0) +
@@ -416,9 +464,29 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '${entry.item['name'] ?? ''}',
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${entry.item['name'] ?? ''}',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: (_leftOf(entry) > 0 ? AppColors.jade : AppColors.crimson).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        _leftOf(entry) > 0 ? '${_leftOf(entry)} left' : 'All taken',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _leftOf(entry) > 0 ? AppColors.jade : AppColors.crimson,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: AppSpacing.xxs),
                 Text(
@@ -485,7 +553,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 360, child: _scoreCard()),
+              SizedBox(width: 360, child: Column(children: [_stepsCard(), _scoreCard()])),
               const SizedBox(width: AppSpacing.lg),
               Expanded(child: _rewardList()),
             ],
@@ -493,6 +561,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              _stepsCard(),
               _scoreCard(),
               const SizedBox(height: AppSpacing.lg),
               _rewardList(),

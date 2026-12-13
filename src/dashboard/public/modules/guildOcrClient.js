@@ -6,7 +6,16 @@
 // the passes it still needs (or "ready"); once ready the screenshot plus the
 // transcript is sent to /reports/ocr. No names or secrets are ever sent to the
 // browser, and nothing here can write to the database directly.
-import { api } from '../core.js';
+// The website uses its cookie-based api() from core.js (loaded lazily). The Flutter
+// app's hidden WebView page injects its own bearer-token api() instead, so this module
+// has no hard dependency on the SPA.
+let apiImpl = null;
+export function setOcrApi(fn) { apiImpl = fn; }
+async function api(url, options) {
+  if (apiImpl) return apiImpl(url, options);
+  const core = await import('../core.js');
+  return core.api(url, options);
+}
 
 export class OcrReadError extends Error {
   constructor(message, code) { super(message); this.code = code || 'READ_FAILED'; }

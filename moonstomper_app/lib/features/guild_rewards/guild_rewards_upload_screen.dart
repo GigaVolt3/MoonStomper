@@ -16,6 +16,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/skeleton_loader.dart';
+import 'guild_ocr_engine.dart';
 import 'guild_rewards_service.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
@@ -42,6 +43,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
   bool _working = false;
   bool _confirming = false;
   String? _error;
+  String _progress = '';
 
   Map<String, dynamic>? _report;
   List<Map<String, dynamic>> _rows = <Map<String, dynamic>>[];
@@ -120,25 +122,30 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
       _report = <String, dynamic>{'status': 'processing'};
       _rows = <Map<String, dynamic>>[];
     });
-    try {
-      final res = await _svc.submitScreenshotServer(
-        guildId: _guildId,
-        imageBytes: bytes,
-        filename: filename,
-      );
-      final reportId = '${res['reportId'] ?? res['id'] ?? (res['report'] is Map ? (res['report'] as Map)['id'] : '')}';
-      if (reportId.isEmpty || reportId == 'null') {
-        throw const FormatException('Upload failed. Please try again with the full, uncropped screenshot.');
-      }
-      await _poll(reportId);
-    } catch (e) {
-      if (!mounted) return;
+    // Read on this device (same engine and backend path as the website).
+    final outcome = await GuildOcrEngine.instance.readAndSubmit(
+      guildId: _guildId,
+      bytes: bytes,
+      filename: filename,
+      onProgress: (p) {
+        if (_disposed || !mounted) return;
+        setState(() => _progress = p.label);
+      },
+    );
+    if (_disposed || !mounted) return;
+    if (!outcome.ok || outcome.reportId.isEmpty) {
       setState(() {
         _working = false;
         _report = null;
-        _error = e is ApiException ? e.message : 'Upload failed. Please try again with the full, uncropped screenshot.';
+        _progress = '';
+        _error = outcome.message.isNotEmpty
+            ? outcome.message
+            : 'Reading failed. Try again with the full, uncropped screenshot.';
       });
+      return;
     }
+    setState(() => _progress = '');
+    await _poll(outcome.reportId);
   }
 
   Future<void> _poll(String reportId) async {
@@ -360,7 +367,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                           ),
                           if (isChecking) ...[
                             const SizedBox(height: AppSpacing.lg),
-                            const Text('Reading your screenshot...', style: AppTypography.bodyMediumDark),
+                            Text(_progress.isNotEmpty ? _progress : 'Reading your screenshot…', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             const SkeletonLoader(width: double.infinity, height: 14),
                             const SizedBox(height: 8),
