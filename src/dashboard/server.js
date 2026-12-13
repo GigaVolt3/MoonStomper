@@ -6540,6 +6540,10 @@ a:hover{background:#2ea043}
     res.type('html').send(html);
   });
 
+  app.get('/home', (req, res) => {
+    sendIndexHtml(res, req);
+  });
+
   app.get('/codes', (req, res) => {
     sendIndexHtml(res, req);
   });

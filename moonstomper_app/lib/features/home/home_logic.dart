@@ -1,0 +1,112 @@
+import '../../models/event_model.dart';
+import '../../models/tournament_model.dart';
+
+/// HOME-F: pure selection rules for the Home hub cards, shared by the
+/// screen and its unit tests (no Flutter or network dependencies).
+
+const Set<String> _deadEventStatuses = <String>{
+  'cancelled',
+  'deleted',
+  'completed',
+};
+
+/// The next event the member is signed up for. A short grace window keeps
+/// tonight's event visible while check-in is still open.
+EventModel? pickNextSignup(
+  List<EventModel> events, {
+  DateTime? now,
+  Duration grace = const Duration(hours: 6),
+}) {
+  final DateTime reference = now ?? DateTime.now();
+  final DateTime floor = reference.subtract(grace);
+  final List<EventModel> candidates = events.where((EventModel ev) {
+    if (!ev.isRegistered) return false;
+    if (_deadEventStatuses.contains(ev.status.toLowerCase())) return false;
+    final DateTime? start = ev.startTime;
+    if (start == null) return false;
+    return start.isAfter(floor);
+  }).toList()
+    ..sort((EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
+  return candidates.isEmpty ? null : candidates.first;
+}
+
+int _tournamentRank(String status) {
+  switch (status.toLowerCase()) {
+    case 'in_progress':
+    case 'live':
+      return 0;
+    case 'open':
+    case 'published':
+      return 1;
+    case 'upcoming':
+    case 'scheduled':
+      return 2;
+    default:
+      return 99;
+  }
+}
+
+/// The tournament that needs attention: live first, then open/upcoming.
+TournamentModel? pickLiveTournament(List<TournamentModel> tournaments) {
+  final List<TournamentModel> usable = tournaments
+      .where((TournamentModel t) => _tournamentRank(t.status) < 99)
+      .toList()
+    ..sort((TournamentModel a, TournamentModel b) {
+      final int byRank =
+          _tournamentRank(a.status).compareTo(_tournamentRank(b.status));
+      if (byRank != 0) return byRank;
+      final DateTime? aStart = a.startTime;
+      final DateTime? bStart = b.startTime;
+      if (aStart == null && bStart == null) return 0;
+      if (aStart == null) return 1;
+      if (bStart == null) return -1;
+      return aStart.compareTo(bStart);
+    });
+  return usable.isEmpty ? null : usable.first;
+}
+
+/// Four-step rewards progress shared with the web Home card.
+class RewardsProgress {
+  final int done;
+  final int total;
+  final bool due;
+  final bool complete;
+
+  const RewardsProgress({
+    required this.done,
+    required this.total,
+    required this.due,
+    required this.complete,
+  });
+}
+
+RewardsProgress rewardsProgress({
+  bool nameDone = false,
+  bool approved = false,
+  bool uploaded = false,
+  bool claimed = false,
+}) {
+  final List<bool> steps = <bool>[nameDone, approved, uploaded, claimed];
+  final int done = steps.where((bool step) => step).length;
+  return RewardsProgress(
+    done: done,
+    total: steps.length,
+    due: approved && !uploaded,
+    complete: done == steps.length,
+  );
+}
+
+/// A plain member with no accepted guild and no signups gets the
+/// three-step onboarding instead of empty cards.
+bool isNewMember({
+  required String role,
+  required bool hasApprovedGuild,
+  required List<EventModel> events,
+}) {
+  if (role != 'user') return false;
+  if (hasApprovedGuild) return false;
+  return !events.any((EventModel ev) => ev.isRegistered);
+}
+
+/// Guest Home shows codes, wiki and sign-in only.
+bool canShowMemberCards(bool isAuthenticated) => isAuthenticated;

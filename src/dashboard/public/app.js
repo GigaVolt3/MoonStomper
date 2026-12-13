@@ -28,7 +28,7 @@ function getPageIdFromUrl() {
   return null;
 }
 
-const PUBLIC_GUEST_ROUTES = new Set(['codes', 'home']);
+const PUBLIC_GUEST_ROUTES = new Set(['codes', 'home', 'wiki']);
 const GUEST_NAV_ITEMS = [
   { section: 'EXPLORE' },
   { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
@@ -260,7 +260,7 @@ async function init() {
   if (savedGuild && !State.currentGuildId) State.currentGuildId = savedGuild;
 
 
-  const defaultPage = { owner: 'owner-overview', server_admin: 'guild-select', user: 'user-profile' }[State.user.role];
+  const defaultPage = 'home';
   let savedPage = localStorage.getItem('moonstomper_page') || defaultPage;
 
 
@@ -269,7 +269,10 @@ async function init() {
 
 
   const items = getAllowedNavItems();
-  const allowedPages = items.map(i => i.id).filter(Boolean);
+  const allowedPages = [
+    ...items.map(i => i.id).filter(Boolean),
+    ...getShellDestinations().map(d => d.id),
+  ];
 
   let pendingNext = null;
   try {
@@ -293,7 +296,9 @@ async function init() {
   const savedBaseRoute = savedPage.split('?')[0].toLowerCase();
   if (!allowedPages.includes(savedBaseRoute)) {
 
-    savedPage = allowedPages.find(id => !id.startsWith('section-')) || defaultPage;
+    savedPage = allowedPages.includes('home')
+      ? 'home'
+      : (allowedPages.find(id => !id.startsWith('section-')) || defaultPage);
   }
 
   if (pendingNext && savedPage !== urlPageId && urlPageId) {
@@ -335,7 +340,7 @@ function getAllowedNavItems() {
 function getShellDestinations() {
   const features = State.user?.features || { ai: true };
   const destinations = [
-    { destination: 'home',   id: 'codes',        icon: 'home',          label: 'Home' },
+    { destination: 'home',   id: 'home',        icon: 'home',          label: 'Home' },
     { destination: 'events', id: 'user-events',  icon: 'calendar',      label: 'Events' },
     { destination: 'wiki',   id: 'wiki',         icon: 'book-open',     label: 'Wiki' },
     { destination: 'chat',   id: 'user-chat',    icon: 'message-circle', label: 'Chat' },
@@ -343,7 +348,7 @@ function getShellDestinations() {
   ];
   return destinations.filter(item => {
     if (item.id === 'user-chat' && State.user && !features.ai) return false;
-    if (!State.user && item.id !== 'codes') item.requiresAuth = true;
+    if (!State.user && item.id !== 'home' && item.id !== 'wiki') item.requiresAuth = true;
     return true;
   });
 }
@@ -752,7 +757,9 @@ export async function navigate(pageId, pushState = true) {
 
 
   const allItems = Object.values(NAV_CONFIG).flat().filter(i => i.id === baseRoute);
-  const label = allItems[0]?.label || 'Dashboard';
+  const label = allItems[0]?.label
+    || getShellDestinations().find(item => item.destination === baseRoute)?.label
+    || 'Dashboard';
 
 
   document.title = `${label} · MoonStomper`;
@@ -798,6 +805,7 @@ export async function navigate(pageId, pushState = true) {
 
   const routes = {
 
+    'home':           () => import('./modules/home.js').then(m => m.renderHome()),
     'user-events':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents()),
     'codes':          () => import('./modules/codes.js').then(m => m.renderCodes()),
     'tournaments':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents({ segment: 'tournaments' })),
@@ -1013,6 +1021,7 @@ function announceRoute(label) {
 
 function preloadAllDashboardModules() {
   const preload = () => {
+    import('./modules/home.js').catch(() => {});
     import('./modules/userEvents.js').catch(() => {});
     import('./modules/codes.js').catch(() => {});
     import('./modules/userProfile.js').catch(() => {});

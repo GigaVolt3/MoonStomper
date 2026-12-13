@@ -88,7 +88,8 @@ void main() {
       expect(AppRouter.redirectFor(auth, '/owner'), '/login');
       expect(AppRouter.redirectFor(auth, '/profile'), '/login');
       expect(AppRouter.redirectFor(auth, '/me'), '/login');
-      expect(AppRouter.redirectFor(auth, '/home'), '/login');
+      expect(AppRouter.redirectFor(auth, '/home'), isNull);
+      expect(AppRouter.redirectFor(auth, '/wiki'), isNull);
       expect(AppRouter.redirectFor(auth, '/login'), isNull);
       expect(AppRouter.redirectFor(auth, '/codes'), isNull);
       expect(AppRouter.redirectFor(auth, '/home/codes'), isNull);

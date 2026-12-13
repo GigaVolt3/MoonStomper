@@ -1,0 +1,113 @@
+// HOME-W: pure data selection for the Home hub. No DOM access so the
+// cards' rules can be unit-tested without a browser.
+
+const KILLED_EVENT_STATUSES = new Set(['cancelled', 'deleted', 'completed']);
+
+function startOfEvent(ev) {
+  const raw = ev?.start_time ?? ev?.startTime ?? ev?.timestamp ?? 0;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function registrationOf(ev) {
+  if (ev?.my_registration && typeof ev.my_registration === 'object') return ev.my_registration;
+  if (ev?.myStatus != null || ev?.my_status != null) {
+    return { status: ev.myStatus ?? ev.my_status, role_selected: ev.myRole ?? ev.my_role };
+  }
+  return null;
+}
+
+/**
+ * The next event the member is signed up for. Past sessions are skipped
+ * after a short grace window so an event that started this evening keeps
+ * showing while check-in is open.
+ */
+export function pickNextSignup(events, now = Date.now(), graceMs = 6 * 60 * 60 * 1000) {
+  const list = Array.isArray(events) ? events : [];
+  const candidates = list.filter((ev) => {
+    const reg = registrationOf(ev);
+    if (!reg) return false;
+    const status = String(reg.status || '').toLowerCase();
+    if (!status || status === 'cancelled' || status === 'declined') return false;
+    const eventStatus = String(ev?.status || '').toLowerCase();
+    if (KILLED_EVENT_STATUSES.has(eventStatus)) return false;
+    const start = startOfEvent(ev);
+    return start > 0 && start >= now - graceMs;
+  });
+  candidates.sort((a, b) => startOfEvent(a) - startOfEvent(b));
+  return candidates.length ? candidates[0] : null;
+}
+
+/** The tournament that needs attention: live first, then open/upcoming. */
+export function pickLiveTournament(tournaments) {
+  const list = Array.isArray(tournaments) ? tournaments : [];
+  const rank = (status) => {
+    const s = String(status || '').toLowerCase();
+    if (s === 'in_progress' || s === 'live') return 0;
+    if (s === 'open' || s === 'published') return 1;
+    if (s === 'upcoming' || s === 'scheduled') return 2;
+    return 99;
+  };
+  const usable = list.filter((t) => rank(t?.status) < 99);
+  usable.sort((a, b) => rank(a.status) - rank(b.status) || startOfEvent(a) - startOfEvent(b));
+  return usable.length ? usable[0] : null;
+}
+
+/** Active codes, newest first, limited for the hub card. */
+export function latestCodes(codes, limit = 3) {
+  const list = Array.isArray(codes) ? codes : [];
+  return list
+    .filter((code) => String(code?.status || '').toLowerCase() !== 'expired')
+    .slice()
+    .sort((a, b) => {
+      const aTime = Date.parse(a?.addedAt || a?.verifiedAt || '') || Number(a?.firstSeenAt) || 0;
+      const bTime = Date.parse(b?.addedAt || b?.verifiedAt || '') || Number(b?.firstSeenAt) || 0;
+      return bTime - aTime;
+    })
+    .slice(0, Math.max(0, limit));
+}
+
+/** Wiki pages sorted by their last update, newest first. */
+export function topWikiPages(pages, limit = 3) {
+  const list = Array.isArray(pages) ? pages : [];
+  return list
+    .slice()
+    .sort((a, b) => {
+      const aTime = Date.parse(a?.updated_at || a?.updatedAt || '') || 0;
+      const bTime = Date.parse(b?.updated_at || b?.updatedAt || '') || 0;
+      return bTime - aTime;
+    })
+    .slice(0, Math.max(0, limit));
+}
+
+/**
+ * Four-step rewards progress shared by the Home card and the Flutter hub.
+ * `due` is the only state that shows the gold upload button.
+ */
+export function rewardsProgress({ nameDone = false, approved = false, uploaded = false, claimed = false } = {}) {
+  const steps = [Boolean(nameDone), Boolean(approved), Boolean(uploaded), Boolean(claimed)];
+  const done = steps.filter(Boolean).length;
+  return {
+    steps,
+    done,
+    total: steps.length,
+    due: Boolean(approved) && !uploaded,
+    complete: done === steps.length,
+  };
+}
+
+/** A member with no guild and no signups gets the three-step onboarding. */
+export function isNewMember({ role = 'user', approvedGuilds = 0, events = [] } = {}) {
+  if (String(role) !== 'user') return false;
+  if (Number(approvedGuilds) > 0) return false;
+  const list = Array.isArray(events) ? events : [];
+  return !list.some((ev) => Boolean(registrationOf(ev)));
+}
+
+/** Home cache is short-lived: a stale copy is better than a blank hub. */
+export function isFreshHomeCache(cache, now = Date.now(), maxAgeMs = 14 * 24 * 60 * 60 * 1000) {
+  if (!cache || typeof cache !== 'object') return false;
+  const savedAt = Number(cache.savedAt) || 0;
+  if (!savedAt) return false;
+  return now - savedAt <= maxAgeMs;
+}
