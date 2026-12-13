@@ -49,6 +49,7 @@ window.__ocrRun = async ({ token, guildId, imageBase64, filename, mime }) => {
     const res = await readAndSubmitScreenshot({ file, base, cfg, onProgress: (p) => bridge('ocrProgress', p) });
     return { ok: true, reportId: res.reportId, status: res.status, duplicate: Boolean(res.duplicate) };
   } catch (e) {
+    console.warn('[guild-ocr] read failed', e?.code || '', e?.message || String(e), String(e?.stack || '').slice(0, 600));
     return { ok: false, code: e.code || 'READ_FAILED', message: e.message || 'Reading failed. Try again with the full screenshot.' };
   }
 };
