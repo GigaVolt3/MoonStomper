@@ -38,7 +38,7 @@ class SettingsGeneralTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _AccountPasswordCard(),
+              const AccountPasswordCard(),
               const SizedBox(height: 16),
               AppCard(
                 child: Column(
@@ -99,14 +99,14 @@ class SettingsGeneralTab extends StatelessWidget {
   }
 }
 
-class _AccountPasswordCard extends StatefulWidget {
-  const _AccountPasswordCard();
+class AccountPasswordCard extends StatefulWidget {
+  const AccountPasswordCard({super.key});
 
   @override
-  State<_AccountPasswordCard> createState() => _AccountPasswordCardState();
+  State<AccountPasswordCard> createState() => _AccountPasswordCardState();
 }
 
-class _AccountPasswordCardState extends State<_AccountPasswordCard> {
+class _AccountPasswordCardState extends State<AccountPasswordCard> {
   final TextEditingController _pwCtrl = TextEditingController();
   final TextEditingController _pw2Ctrl = TextEditingController();
   final TextEditingController _otpCtrl = TextEditingController();

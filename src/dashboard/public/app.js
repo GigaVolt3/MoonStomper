@@ -314,12 +314,21 @@ function getAllowedNavItems() {
     return GUEST_NAV_ITEMS;
   }
   const items = NAV_CONFIG[State.user.role] || NAV_CONFIG.user;
-  return items.filter(item => {
+  const visible = items.filter(item => {
     if (item.section) return true;
     // C4: Assistant is a Chat segment now; never a separate nav entry.
     if (item.id === 'user-chat') return false;
     return true;
   });
+  // M1-M6 Me sub-pages are reachable from the Me hub; hidden keeps them out
+  // of the sidebar and command palette while direct URLs stay allowed.
+  return [
+    ...visible,
+    { id: 'me-guild', icon: 'users', label: 'My Guild', hidden: true },
+    { id: 'notification-settings', icon: 'bell', label: 'Notification Settings', hidden: true },
+    { id: 'settings', icon: 'settings', label: 'Settings', hidden: true },
+    { id: 'me-advanced', icon: 'refresh-cw', label: 'Advanced', hidden: true },
+  ];
 }
 
 
@@ -361,6 +370,8 @@ function getShellEntries() {
 function applyTheme(next) {
   document.documentElement.setAttribute('data-theme', next);
   localStorage.setItem('theme', next);
+  // M5: a manual toggle overrides the Settings "System" preference.
+  localStorage.setItem('moonstomper_theme_pref', next);
 }
 
 let mobileNavReturnFocus = null;
@@ -392,6 +403,7 @@ function openMobileNav() {
   const sections = [];
   let current = null;
   for (const item of items) {
+    if (item.hidden) continue;
     if (item.section) {
       current = { title: item.section, items: [] };
       sections.push(current);
@@ -578,6 +590,7 @@ function buildNav() {
 
   let sectionGroup = null;
   for (const item of items) {
+    if (item.hidden) continue;
     if (item.section) {
 
       if (nav) {
@@ -741,7 +754,14 @@ export async function navigate(pageId, pushState = true) {
 
 
   const allItems = Object.values(NAV_CONFIG).flat().filter(i => i.id === baseRoute);
-  const label = allItems[0]?.label || 'Dashboard';
+  // Me sub-pages are hidden from nav (M1-M6) but still need a real title.
+  const mePageLabels = {
+    'me-guild': 'My Guild',
+    'notification-settings': 'Notification Settings',
+    settings: 'Settings',
+    'me-advanced': 'Advanced',
+  };
+  const label = allItems[0]?.label || mePageLabels[baseRoute] || 'Dashboard';
 
 
   document.title = `${label} · MoonStomper`;
@@ -795,6 +815,10 @@ export async function navigate(pageId, pushState = true) {
     'user-chat':      () => import('./modules/userChat.js').then(m => m.renderUserChat()),
     'chat':           () => import('./modules/chat.js').then(m => m.renderChat()),
     'me':             () => import('./modules/me.js').then(m => m.renderMe()),
+    'me-guild':       () => import('./modules/meGuild.js').then(m => m.renderMeGuild()),
+    'me-advanced':    () => import('./modules/meAdvanced.js').then(m => m.renderMeAdvanced()),
+    'settings':       () => import('./modules/settings.js').then(m => m.renderSettings()),
+    'notification-settings': () => import('./modules/userNotifications.js').then(m => m.renderNotificationSettings()),
     'downloads':      () => import('./modules/downloads.js').then(m => m.renderDownloads()),
     'user-memory':    () => import('./modules/userMemory.js').then(m => m.renderUserMemory()),
     'user-activity':  () => import('./modules/userActivity.js').then(m => m.renderUserActivity()),

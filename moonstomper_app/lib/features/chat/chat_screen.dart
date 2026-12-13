@@ -197,6 +197,7 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _segment = widget.initialSegment ??
         (widget.initialDmMode ? ChatSegment.messages : ChatSegment.servers);
+    _translateTo = LocalStorage.instance.getString('chat_translate_to') ?? _translateTo;
     _scrollController.addListener(_onChatScroll);
     _guildCtrl.addListener(_onGuildStateChanged);
     _dmCtrl.addListener(_onDmStateChanged);

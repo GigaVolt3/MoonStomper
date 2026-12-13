@@ -24,6 +24,10 @@ describe('SH3 redirect map', () => {
       me: 'me',
       profile: 'me',
       'community-chat': 'chat',
+      notifications: 'user-notifications',
+      advanced: 'me-advanced',
+      'my-guild': 'me-guild',
+      'get-the-app': 'downloads',
     });
     for (const target of Object.values(ROUTE_ALIASES)) {
       expect(ROUTE_DESTINATION[target]).toBeTruthy();
@@ -75,6 +79,10 @@ describe('SH3 redirect map', () => {
     expect(destinationForRoute('user-chat')).toBe('chat');
     expect(destinationForRoute('messages')).toBe('chat');
     expect(destinationForRoute('user-notifications')).toBe('me');
+    expect(destinationForRoute('notification-settings')).toBe('me');
+    expect(destinationForRoute('me-guild')).toBe('me');
+    expect(destinationForRoute('me-advanced')).toBe('me');
+    expect(destinationForRoute('settings')).toBe('me');
     expect(destinationForRoute('user-profile')).toBe('me');
     expect(destinationForRoute('guild-rewards')).toBe('me');
     expect(destinationForRoute('owner-overview')).toBeNull();

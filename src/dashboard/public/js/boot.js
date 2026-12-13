@@ -1,7 +1,16 @@
 (function applyThemeBeforePaint() {
   var stored = null;
-  try { stored = localStorage.getItem('theme') || localStorage.getItem('wiki-theme'); } catch (e) {}
+  var pref = null;
+  try {
+    stored = localStorage.getItem('theme') || localStorage.getItem('wiki-theme');
+    pref = localStorage.getItem('moonstomper_theme_pref');
+  } catch (e) {}
   var theme = (stored === 'light' || stored === 'dark') ? stored : 'dark';
+  if (pref === 'system') {
+    try {
+      theme = (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    } catch (e) {}
+  }
   document.documentElement.setAttribute('data-theme', theme);
 })();
 

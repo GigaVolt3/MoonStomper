@@ -46,21 +46,21 @@ describe('C1-C3 Chat, Me routes and legacy aliases', () => {
   it('me hub links the existing pages without removing them', () => {
     const me = read('modules/me.js');
     expect(me).toContain('renderMe');
-    for (const id of ['user-profile', 'user-notifications', 'guild-public', 'guild-rewards', 'downloads', 'user-memory', 'user-activity', 'user-keys']) {
+    for (const id of ['user-profile', 'me-guild', 'user-notifications', 'settings', 'me-advanced', 'downloads']) {
       expect(me).toContain(id);
     }
   });
 
   it('legacy routes stay registered in the SPA router', () => {
     const app = read('app.js');
-    for (const route of ['user-chat', 'user-profile', 'user-notifications', 'downloads', 'chat', 'me']) {
+    for (const route of ['user-chat', 'user-profile', 'user-notifications', 'downloads', 'chat', 'me', 'me-guild', 'me-advanced', 'settings', 'notification-settings']) {
       expect(app).toContain(`'${route}':`);
     }
     expect(app).toContain("window.location.assign('/messages')");
   });
 
   it('no raw hex colours in the new modules', () => {
-    for (const f of ['modules/chat.js', 'modules/chatServers.js', 'modules/me.js']) {
+    for (const f of ['modules/chat.js', 'modules/chatServers.js', 'modules/me.js', 'modules/meGuild.js', 'modules/meAdvanced.js', 'modules/settings.js', 'modules/userNotifications.js']) {
       const src = read(f);
       expect(src, f).not.toMatch(/(^|[^&])#[0-9a-fA-F]{6}\b/);
     }

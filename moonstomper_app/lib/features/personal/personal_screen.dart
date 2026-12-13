@@ -230,7 +230,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
             Padding(
               padding: AppSpacing.sectionHeader,
               child: Text(
-                'My Data',
+                'Advanced',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),

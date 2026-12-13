@@ -219,7 +219,7 @@ void main() {
         return router.routerDelegate.currentConfiguration.uri;
       }
 
-      expect((await go('/profile')).path, '/me');
+      expect((await go('/profile')).path, '/me/profile');
       expect((await go('/community-chat?dm=1&conversationId=c9')).path,
           '/chat');
       final Uri chatUri =

@@ -22,6 +22,10 @@ export const ROUTE_ALIASES = {
   me: 'me',
   profile: 'me',
   'community-chat': 'chat',
+  notifications: 'user-notifications',
+  advanced: 'me-advanced',
+  'my-guild': 'me-guild',
+  'get-the-app': 'downloads',
 };
 
 export const SERVER_PAGE_REDIRECTS = [
@@ -47,6 +51,10 @@ export const ROUTE_DESTINATION = {
   profile: 'me',
   me: 'me',
   'user-notifications': 'me',
+  'notification-settings': 'me',
+  'me-guild': 'me',
+  'me-advanced': 'me',
+  settings: 'me',
   'user-memory': 'me',
   'user-activity': 'me',
   'user-keys': 'me',

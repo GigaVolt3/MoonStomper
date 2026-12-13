@@ -13,7 +13,7 @@ import '../../widgets/empty_state.dart';
 import 'notification_settings_logic.dart';
 import '../../core/theme/app_typography.dart';
 
-class NotificationsInboxTab extends StatelessWidget {
+class NotificationsInboxTab extends StatefulWidget {
   const NotificationsInboxTab({
     super.key,
     required this.isLoading,
@@ -21,6 +21,7 @@ class NotificationsInboxTab extends StatelessWidget {
     required this.onRefresh,
     required this.onNotificationTap,
     required this.onMarkRead,
+    this.onOpenSettings,
   });
 
   final bool isLoading;
@@ -28,11 +29,50 @@ class NotificationsInboxTab extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final ValueChanged<NotificationModel> onNotificationTap;
   final ValueChanged<String> onMarkRead;
+  final VoidCallback? onOpenSettings;
+
+  @override
+  State<NotificationsInboxTab> createState() => _NotificationsInboxTabState();
+}
+
+class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
+  String _filter = 'all';
+
+  bool _matches(NotificationModel notif) {
+    final String type = notif.type.toLowerCase();
+    switch (_filter) {
+      case 'mentions':
+        return const <String>['mention', 'reply', 'dm', 'message', 'reaction']
+            .contains(type);
+      case 'voice':
+        return type.startsWith('vc_') || type == 'voice';
+      case 'system':
+        return !const <String>['mention', 'reply', 'dm', 'message', 'reaction']
+            .contains(type) && !type.startsWith('vc_');
+      default:
+        return true;
+    }
+  }
+
+  String get _emptyTitle {
+    switch (_filter) {
+      case 'mentions':
+        return 'No mentions';
+      case 'voice':
+        return 'No voice notifications';
+      case 'system':
+        return 'No system notifications';
+      default:
+        return 'No Notifications';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final List<NotificationModel> filtered =
+        widget.notifications.where(_matches).toList();
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: widget.onRefresh,
       child: SingleChildScrollView(
         padding: AppSpacing.all24,
         child: Center(
@@ -40,26 +80,55 @@ class NotificationsInboxTab extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 820),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (isLoading) ...[
+              children: <Widget>[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    for (final List<String> option in const <List<String>>[
+                      <String>['all', 'All'],
+                      <String>['mentions', 'Mentions'],
+                      <String>['voice', 'Voice'],
+                      <String>['system', 'System'],
+                    ])
+                      ChoiceChip(
+                        label: Text(option[1]),
+                        selected: _filter == option[0],
+                        selectedColor: AppColors.goldGlow,
+                        labelStyle: TextStyle(
+                          color: _filter == option[0]
+                              ? AppColors.gold
+                              : AppColors.textSecondaryDark,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        onSelected: (_) =>
+                            setState(() => _filter = option[0]),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (widget.isLoading) ...[
                   const Center(child: CircularProgressIndicator()),
-                ] else if (notifications.isEmpty) ...[
-                  const EmptyState(
+                ] else if (filtered.isEmpty) ...[
+                  EmptyState(
                     icon: Icons.notifications_none,
-                    title: 'No Notifications',
-                    message:
-                        'You are completely caught up! New guild mentions and announcements will appear here.',
+                    title: _emptyTitle,
+                    message: _filter == 'all'
+                        ? 'You are completely caught up! New guild mentions and announcements will appear here.'
+                        : 'Nothing in this filter yet. Quiet categories may be filtering alerts; check Notification settings from Me.',
+                    actionLabel: 'Notification settings',
+                    onAction: widget.onOpenSettings,
                   ),
                 ] else ...[
                   ListView.separated(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    itemCount: notifications.length,
+                    itemCount: filtered.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (context, idx) {
-                      final NotificationModel notif = notifications[idx];
+                      final NotificationModel notif = filtered[idx];
                       return InkWell(
-                        onTap: () => onNotificationTap(notif),
+                        onTap: () => widget.onNotificationTap(notif),
                         borderRadius: BorderRadius.circular(8),
                         child: AppCard(
                           borderColor: notif.isRead ? null : AppColors.gold,
@@ -68,7 +137,7 @@ class NotificationsInboxTab extends StatelessWidget {
                               : AppColors.goldGlow.withValues(alpha: 0.08),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
+                            children: <Widget>[
                               Container(
                                 padding: AppSpacing.all8,
                                 decoration: BoxDecoration(
@@ -93,9 +162,9 @@ class NotificationsInboxTab extends StatelessWidget {
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
+                                  children: <Widget>[
                                     Row(
-                                      children: [
+                                      children: <Widget>[
                                         Expanded(
                                           child: Text(
                                             notif.title,
@@ -121,10 +190,10 @@ class NotificationsInboxTab extends StatelessWidget {
                                           color: AppColors.textSecondaryDark,
                                           height: 1.35),
                                     ),
-                                    if (notif.channelId != null) ...[
+                                    if (notif.channelId != null) ...<Widget>[
                                       const SizedBox(height: 6),
                                       const Row(
-                                        children: [
+                                        children: <Widget>[
                                           Icon(Icons.arrow_forward,
                                               size: 12, color: AppColors.gold),
                                           SizedBox(width: 4),
@@ -138,12 +207,12 @@ class NotificationsInboxTab extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              if (!notif.isRead) ...[
+                              if (!notif.isRead) ...<Widget>[
                                 IconButton(
                                   icon: const Icon(Icons.check,
                                       size: 16, color: AppColors.gold),
                                   tooltip: 'Mark read',
-                                  onPressed: () => onMarkRead(notif.id),
+                                  onPressed: () => widget.onMarkRead(notif.id),
                                 ),
                               ],
                             ],

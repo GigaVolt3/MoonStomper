@@ -7,11 +7,12 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.join(__dirname, 'boot.js'), 'utf8');
 
-function runBoot({ stored = null, prefersLight = false, storedLight = null } = {}) {
+function runBoot({ stored = null, prefersLight = false, storedLight = null, pref = null } = {}) {
   const attrs = {};
   const store = new Map();
   if (stored !== null) store.set('theme', stored);
   if (storedLight !== null) store.set('wiki-theme', storedLight);
+  if (pref !== null) store.set('moonstomper_theme_pref', pref);
   const sandbox = {
     document: {
       documentElement: {
@@ -30,7 +31,7 @@ function runBoot({ stored = null, prefersLight = false, storedLight = null } = {
     navigator: { serviceWorker: { register: () => Promise.resolve() } },
     location: { protocol: 'https:' },
     window: {
-      matchMedia: () => ({ matches: prefersLight }),
+      matchMedia: (query) => ({ matches: String(query).includes('dark') ? !prefersLight : prefersLight }),
       addEventListener: () => {},
     },
   };
@@ -55,6 +56,11 @@ describe('boot.js theme', () => {
 
   it('honours a stored choice under the legacy wiki-theme key', () => {
     expect(runBoot({ stored: null, storedLight: 'light' })).toBe('light');
+  });
+
+  it('follows the OS when the saved preference is System', () => {
+    expect(runBoot({ stored: 'dark', pref: 'system', prefersLight: false })).toBe('dark');
+    expect(runBoot({ stored: 'dark', pref: 'system', prefersLight: true })).toBe('light');
   });
 
   it('falls back to dark for an unknown stored value', () => {

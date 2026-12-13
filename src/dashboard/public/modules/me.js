@@ -1,62 +1,152 @@
-import { State, $, escHtml } from '../core.js';
+import { State, $, escHtml, api, initIcons, toast } from '../core.js';
 import { navigate } from '../app.js';
 
-// C1: Me hub route (/me). Lists the existing Me pages so every current
-// feature keeps its route and APIs; M1 flattens Profile into this hub
-// in its own task. /user-profile and friends stay working unchanged.
+// M1: Me is a list hub. Every row opens an existing page; Profile is now a
+// flattened page (modules/userProfile.js) and the other Me pages are their
+// own routes (M2, M4, M5, M6). Legacy routes stay registered in app.js.
 
-const ME_ENTRIES = [
-  { group: 'Me', items: [
-    { id: 'user-profile', icon: 'user', label: 'Profile', detail: 'Game name, bio, weapons and nameplate' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications', detail: 'Inbox and notification settings' },
-    { id: 'guild-public', icon: 'building-2', label: 'My guild', detail: 'Current guild, find a server and join requests' },
-    { id: 'guild-rewards', icon: 'gift', label: 'Guild rewards', detail: 'Rewards status and claim progress' },
-    { id: 'downloads', icon: 'download', label: 'Get the app', detail: 'App downloads and install steps' },
-  ] },
-  { group: 'Advanced', items: [
-    { id: 'user-memory', icon: 'brain', label: 'AI memories', detail: 'What the assistant remembers about you' },
-    { id: 'user-activity', icon: 'activity', label: 'My activity', detail: 'Your command activity' },
-    { id: 'user-keys', icon: 'key', label: 'API keys', detail: 'Add, enable and remove your keys' },
-  ] },
-];
+function initials(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return '?';
+  return clean.slice(0, 1).toUpperCase();
+}
 
-export function meEntries() {
-  return ME_ENTRIES;
+function vacationChip(profile) {
+  const vac = profile?.vacation || {};
+  const leave = profile?.leave_status || {};
+  if (vac.on_vacation) {
+    const until = vac.end_date ? ` until ${escHtml(String(vac.end_date))}` : '';
+    return `<span class="chip chip-warning">Vacation${until}</span>`;
+  }
+  if (leave.on_leave) return '<span class="chip chip-warning">On leave</span>';
+  return '';
+}
+
+function rowsForRole(user, unread) {
+  const rows = [
+    { id: 'user-profile', icon: 'user', label: 'Profile', detail: 'Name, UID, weapons, Inner Ways and nameplate' },
+    { id: 'me-guild', icon: 'users', label: 'My guild and rewards', detail: 'Current guild, points and join requests' },
+    { id: 'user-notifications', icon: 'bell', label: 'Notifications', detail: 'Mentions, voice invites and system updates', badge: unread > 0 ? String(unread) : '' },
+    { id: 'settings', icon: 'settings', label: 'Settings', detail: 'Appearance, offline data, updates and devices' },
+    { id: 'me-advanced', icon: 'refresh-cw', label: 'Advanced', detail: 'AI memories, command activity and API keys' },
+    { id: 'downloads', icon: 'download', label: 'Get the app', detail: 'PC, Android and web app for this account' },
+  ];
+  if (user?.role === 'server_admin' || user?.role === 'owner') {
+    rows.push({ id: 'guild-select', icon: 'shield', label: 'Manage', detail: 'Guild admins only - events, members and rewards', chip: 'Admins' });
+  }
+  if (user?.role === 'owner') {
+    rows.push({ id: 'owner-overview', icon: 'shield', label: 'Admin', detail: 'Owner only - servers, console and storage', chip: 'Owner' });
+  }
+  return rows;
+}
+
+function renderError() {
+  const pc = $('page-content');
+  if (!pc) return;
+  pc.innerHTML = `
+    <div class="me-page">
+      <div class="page-head"><h1>Me</h1><p>Your profile, guild, notifications and account settings.</p></div>
+      <div class="me-card" role="alert">
+        <h2>Could not load Me</h2>
+        <p class="me-muted">The server did not answer. Your saved profile and settings are not affected.</p>
+        <div><button type="button" class="btn btn-primary" id="me-retry">Try again</button></div>
+      </div>
+    </div>`;
+  $('me-retry')?.addEventListener('click', () => renderMe());
 }
 
 export async function renderMe() {
   const pc = $('page-content');
   if (!pc) return;
   const user = State.user || {};
-  const roleName = user.isTestUser ? 'Demo' : ({ owner: 'Owner', server_admin: 'Server Admin', user: 'Member' }[user.role] || user.role || '');
+  pc.innerHTML = '<div class="me-page" aria-busy="true"><div class="skeleton-page" aria-hidden="true"><div class="skeleton-block" style="height:96px;width:100%;margin-bottom:12px"></div><div class="skeleton-block" style="height:48px;width:100%;margin-bottom:8px"></div><div class="skeleton-block" style="height:48px;width:100%;margin-bottom:8px"></div><div class="skeleton-block" style="height:48px;width:70%"></div></div></div>';
 
-  const groupsHtml = ME_ENTRIES.map((group) => `
-    <section class="me-hub-group" aria-label="${escHtml(group.group)}">
-      <h2 class="me-hub-title">${escHtml(group.group)}</h2>
-      <div class="list me-hub-list">
-        ${group.items.map((item) => `
-          <button type="button" class="row-i me-hub-row" data-me-go="${escHtml(item.id)}">
-            <i data-lucide="${escHtml(item.icon)}" aria-hidden="true"></i>
-            <span class="grow"><span class="t">${escHtml(item.label)}</span><span class="xs muted">${escHtml(item.detail)}</span></span>
-            <i data-lucide="chevron-right" aria-hidden="true"></i>
-          </button>`).join('')}
-      </div>
-    </section>`).join('');
+  const [profileRes, guildRes, unreadRes] = await Promise.allSettled([
+    api('/api/user/profile'),
+    api('/api/guild-rewards/my-guilds'),
+    api('/api/notifications/unread'),
+  ]);
+
+  const profilePayload = profileRes.status === 'fulfilled' ? profileRes.value : null;
+  const profile = profilePayload?.profile || null;
+  const guilds = guildRes.status === 'fulfilled' ? (guildRes.value?.guilds || []) : [];
+  const unread = unreadRes.status === 'fulfilled' ? Number(unreadRes.value?.unread?.total ?? unreadRes.value?.unread ?? 0) : 0;
+
+  if (!profilePayload) {
+    renderError();
+    return;
+  }
+
+  const approved = guilds.filter((g) => g?.approved);
+  const mainGuild = approved.find((g) => String(g.id) === String(guildRes.value?.resolvedMainGuildId)) || approved[0] || null;
+  const ign = profile?.game_username || '';
+  const uid = profile?.game_uid || '';
+  const roleName = user.isTestUser ? 'Demo' : ({ owner: 'Owner', server_admin: 'Server Admin', user: 'Member' }[user.role] || user.role || '');
+  const rows = rowsForRole(user, unread);
 
   pc.innerHTML = `
-    <div class="me-hub">
+    <div class="me-page">
       <div class="page-head">
         <h1>Me</h1>
-        <p class="muted">${user.username ? `${escHtml(user.username)}${roleName ? ` · ${escHtml(roleName)}` : ''}` : 'Your profile, guild and settings.'}</p>
+        <p>Your profile, guild, notifications and account settings.</p>
       </div>
-      ${groupsHtml}
-      <div class="me-hub-list">
-        <a class="row-i me-hub-row" href="/auth/logout"><i data-lucide="log-out" aria-hidden="true"></i><span class="grow"><span class="t">Sign out</span></span></a>
+
+      <section class="me-card" aria-label="Your account">
+        <div class="me-hero">
+          <span class="me-avatar" aria-hidden="true">${user.avatar ? `<img src="${escHtml(user.avatar)}" alt="">` : escHtml(initials(ign || user.username))}</span>
+          <div class="me-hero-main">
+            <h2>${escHtml(ign || user.username || 'Wanderer')}</h2>
+            <div class="me-muted">${user.username ? `Discord @${escHtml(user.username)}` : 'Signed in'}${roleName ? ` &middot; ${escHtml(roleName)}` : ''}</div>
+            ${uid ? `<div class="me-xs me-muted">UID <span class="me-code">${escHtml(uid)}</span></div>` : '<div class="me-xs me-muted">UID not set - add it in Profile</div>'}
+          </div>
+          <button type="button" class="btn btn-secondary" id="me-edit-profile">Edit profile</button>
+        </div>
+        <div class="me-chips">
+          ${mainGuild ? `<span class="chip chip-brand">${escHtml(mainGuild.name || 'Guild')}</span>` : '<span class="chip">No guild yet</span>'}
+          ${profile?.sect && profile.sect !== 'None' ? `<span class="chip chip-info">Sect &middot; ${escHtml(profile.sect)}</span>` : ''}
+          ${vacationChip(profile)}
+        </div>
+      </section>
+
+      <div class="me-list">
+        ${rows.map((row) => `
+          <button type="button" class="me-row" data-me-go="${escHtml(row.id)}">
+            <span class="me-row-icon" aria-hidden="true"><i data-lucide="${escHtml(row.icon)}"></i></span>
+            <span class="me-row-main"><span class="me-row-title">${escHtml(row.label)}</span><span class="me-row-desc">${escHtml(row.detail)}</span></span>
+            ${row.badge ? `<span class="chip chip-danger" aria-label="${escHtml(row.badge)} unread">${escHtml(row.badge)}</span>` : ''}
+            ${row.chip ? `<span class="chip chip-warning">${escHtml(row.chip)}</span>` : ''}
+            <i data-lucide="chevron-right" class="me-row-chevron" aria-hidden="true"></i>
+          </button>`).join('')}
+        <a class="me-row me-row-danger" href="/auth/logout">
+          <span class="me-row-icon" aria-hidden="true"><i data-lucide="log-out"></i></span>
+          <span class="me-row-main"><span class="me-row-title">Sign out</span><span class="me-row-desc">Sign out on this device only</span></span>
+          <i data-lucide="chevron-right" class="me-row-chevron" aria-hidden="true"></i>
+        </a>
       </div>
+
+      <details class="me-card me-details">
+        <summary>More about this account</summary>
+        <p class="me-muted me-xs">Signed in as ${user.username ? `@${escHtml(user.username)}` : 'a member'}. A new sign-in from an unknown device triggers a Discord DM and a system notification.</p>
+        <div class="me-actions">
+          <button type="button" class="btn btn-secondary" id="me-linked-devices">Review devices</button>
+          <button type="button" class="btn btn-ghost" id="me-notification-settings">Notification settings</button>
+        </div>
+      </details>
     </div>`;
 
   pc.querySelectorAll('[data-me-go]').forEach((btn) => {
-    btn.addEventListener('click', () => navigate(btn.dataset.meGo));
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-me-go');
+      if (target) navigate(target);
+    });
   });
-  if (window.lucide) lucide.createIcons();
+  $('me-edit-profile')?.addEventListener('click', () => navigate('user-profile'));
+  $('me-linked-devices')?.addEventListener('click', () => navigate('settings'));
+  $('me-notification-settings')?.addEventListener('click', () => navigate('notification-settings'));
+  initIcons?.(pc);
+}
+
+// Kept for the contract test and for other modules that list Me entries.
+export function meEntries() {
+  return rowsForRole(State.user || {}, 0);
 }

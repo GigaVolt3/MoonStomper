@@ -12,6 +12,8 @@ import '../../features/guild_rewards/guild_rewards_manage_screen.dart';
 import '../../features/guild_rewards/guild_rewards_screen.dart';
 import '../../features/guild_rewards/guild_rewards_upload_screen.dart';
 import '../../features/guilds/guild_roster_screen.dart';
+import '../../features/me/me_screen.dart';
+import '../../features/me/my_guild_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
 import '../../features/owner/owner_screen.dart';
 import '../../features/owner/owner_tools_screen.dart';
@@ -137,7 +139,7 @@ class AppRouter {
           ),
         ),
         // Legacy paths keep working as redirects into the shell.
-        _legacyRedirect('/profile', (_) => '/me'),
+        _legacyRedirect('/profile', (_) => '/me/profile'),
         _legacyRedirect('/community-chat', (_) => '/chat',
             preserveQuery: true),
         _legacyRedirect('/messages', (_) => '/chat?dm=1',
@@ -267,8 +269,16 @@ class AppRouter {
               routes: [
                 GoRoute(
                   path: '/me',
-                  builder: (context, state) => const ProfileScreen(),
+                  builder: (context, state) => const MeScreen(),
                   routes: [
+                    GoRoute(
+                      path: 'profile',
+                      builder: (context, state) => const ProfileScreen(),
+                    ),
+                    GoRoute(
+                      path: 'guild',
+                      builder: (context, state) => const MyGuildScreen(),
+                    ),
                     GoRoute(
                       path: 'notifications',
                       builder: (context, state) =>

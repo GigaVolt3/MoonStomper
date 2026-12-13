@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -177,6 +178,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  // Kept for reference; the guild card now lives in Me > My guild (M2).
+  // ignore: unused_element
   Widget _buildGuildCard() {
     final Map<String, dynamic>? mainGuild = _resolveMainGuild();
     final List<Map<String, dynamic>> approved =
@@ -627,6 +630,48 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Widget _buildMeLinksCard(String guildName) {
+    return AppCard(
+      child: Column(
+        children: <Widget>[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.groups_outlined, color: AppColors.gold),
+            title: const Text('My guild and rewards'),
+            subtitle: Text(
+              guildName.isNotEmpty
+                  ? guildName
+                  : 'Current guild, points and join requests',
+              style: AppTypography.caption12Muted,
+            ),
+            trailing: const Icon(Icons.chevron_right, size: 18),
+            onTap: () => context.go('/me/guild'),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.notifications_outlined, color: AppColors.gold),
+            title: const Text('Notifications'),
+            subtitle: const Text('Inbox, quiet hours and categories',
+                style: AppTypography.caption12Muted),
+            trailing: const Icon(Icons.chevron_right, size: 18),
+            onTap: () => context.go('/me/notifications'),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.settings_outlined, color: AppColors.gold),
+            title: const Text('Settings'),
+            subtitle: const Text('Appearance, offline data and devices',
+                style: AppTypography.caption12Muted),
+            trailing: const Icon(Icons.chevron_right, size: 18),
+            onTap: () => context.go('/me/settings'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading && _profile == null) {
@@ -712,7 +757,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   guildTag: mainGuild?['name']?.toString(),
                 ),
                 const SizedBox(height: 24),
-                _buildGuildCard(),
+                _buildMeLinksCard(mainGuild?['name']?.toString() ?? ''),
                 const SizedBox(height: 24),
                 AppCard(
                   child: Column(
