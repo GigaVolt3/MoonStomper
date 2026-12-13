@@ -15,6 +15,9 @@ import '../../features/guild_rewards/guild_rewards_screen.dart';
 import '../../features/guild_rewards/guild_rewards_upload_screen.dart';
 import '../../features/guilds/guild_roster_screen.dart';
 import '../../features/home/home_screen.dart';
+import '../../features/me/invitations_screen.dart';
+import '../../features/me/me_screen.dart';
+import '../../features/me/my_guild_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
 import '../../features/owner/owner_screen.dart';
 import '../../features/owner/owner_tools_screen.dart';
@@ -146,7 +149,7 @@ class AppRouter {
           ),
         ),
         // Legacy paths keep working as redirects into the shell.
-        _legacyRedirect('/profile', (_) => '/me'),
+        _legacyRedirect('/profile', (_) => '/me/profile'),
         _legacyRedirect('/community-chat', (_) => '/chat',
             preserveQuery: true),
         _legacyRedirect('/messages', (_) => '/chat?dm=1',
@@ -159,6 +162,7 @@ class AppRouter {
         _legacyRedirect('/downloads', (_) => '/me/downloads'),
         _legacyRedirect('/notifications', (_) => '/me/notifications'),
         _legacyRedirect('/personal', (_) => '/me/personal'),
+        _legacyRedirect('/invitations', (_) => '/me/invitations'),
         _legacyRedirect('/settings', (_) => '/me/settings'),
         _legacyRedirect('/guild-rewards', (_) => '/me/guild-rewards'),
         _legacyRedirect('/guild-roster', (_) => '/me/guild-roster'),
@@ -257,11 +261,19 @@ class AppRouter {
                     initialDmMode: state.uri.queryParameters['dm'] == '1',
                     initialConversationId:
                         state.uri.queryParameters['conversationId'],
+                    initialSegment:
+                        state.uri.queryParameters['tab'] == 'assistant'
+                            ? ChatSegment.assistant
+                            : state.uri.queryParameters['tab'] == 'messages'
+                                ? ChatSegment.messages
+                                : null,
                   ),
                   routes: [
                     GoRoute(
                       path: 'assistant',
-                      builder: (context, state) => const AiChatScreen(),
+                      builder: (context, state) => const ChatScreen(
+                        initialSegment: ChatSegment.assistant,
+                      ),
                     ),
                   ],
                 ),
@@ -272,8 +284,20 @@ class AppRouter {
               routes: [
                 GoRoute(
                   path: '/me',
-                  builder: (context, state) => const ProfileScreen(),
+                  builder: (context, state) => const MeScreen(),
                   routes: [
+                    GoRoute(
+                      path: 'profile',
+                      builder: (context, state) => const ProfileScreen(),
+                    ),
+                    GoRoute(
+                      path: 'guild',
+                      builder: (context, state) => const MyGuildScreen(),
+                    ),
+                    GoRoute(
+                      path: 'invitations',
+                      builder: (context, state) => const InvitationsScreen(),
+                    ),
                     GoRoute(
                       path: 'notifications',
                       builder: (context, state) =>

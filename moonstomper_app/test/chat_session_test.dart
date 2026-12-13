@@ -9,6 +9,7 @@ import 'package:moonstomper_app/core/api/api_client.dart';
 import 'package:moonstomper_app/core/services/voice_call_service.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/chat/chat_screen.dart';
+import 'package:moonstomper_app/features/chat/voice_dock.dart';
 import 'package:moonstomper_app/models/guild_model.dart';
 import 'package:moonstomper_app/models/user_model.dart';
 import 'package:moonstomper_app/state/auth_controller.dart';
@@ -167,7 +168,7 @@ void main() {
     expect(find.textContaining('Message not sent'), findsOneWidget);
   });
 
-  testWidgets('disposing the chat screen stops a live voice call',
+  testWidgets('disposing the chat screen keeps a live voice call for the dock',
       (tester) async {
     VoiceCallService.testMode = true;
     addTearDown(() async {
@@ -185,12 +186,17 @@ void main() {
     await _pumpChat(tester);
     final int before = VoiceCallService.instance.leaveCalls;
 
-
+    // C6: the persistent dock owns the call, so leaving Chat does not
+    // hang up. Only an explicit leave ends it.
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: Text('somewhere else'))),
     );
     await tester.pumpAndSettle();
 
-    expect(VoiceCallService.instance.leaveCalls, greaterThan(before));
+    expect(VoiceCallService.instance.leaveCalls, before);
+    expect(VoiceCallService.instance.isConnected, isTrue);
+
+    await VoiceDockController.instance.leave();
+    expect(VoiceCallService.instance.isConnected, isFalse);
   });
 }

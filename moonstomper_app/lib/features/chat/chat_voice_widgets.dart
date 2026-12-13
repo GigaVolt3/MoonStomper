@@ -77,8 +77,6 @@ class ChatVoiceStage extends StatelessWidget {
       color: AppColors.darkCanvas,
       child: Column(
         children: [
-
-
           Offstage(
             child: SizedBox(
               width: 1,
@@ -90,7 +88,6 @@ class ChatVoiceStage extends StatelessWidget {
               ),
             ),
           ),
-
           Container(
             height: 48,
             padding: AppSpacing.h20,
@@ -129,140 +126,169 @@ class ChatVoiceStage extends StatelessWidget {
                       label: 'P2P · $voiceQuality',
                       variant: AppBadgeVariant.jade),
                 ],
-                const Spacer(),
-                if (isConnected) ...[
-                  IconButton(
-                    icon:
-                        Icon(micMuted ? Icons.mic_off : Icons.mic, size: 18),
-                    color: micMuted ? AppColors.crimson : AppColors.jade,
-                    tooltip: micMuted ? 'Unmute Mic' : 'Mute Mic',
-                    onPressed: onToggleMic,
-                  ),
-                  IconButton(
-                    icon: Icon(deafened ? Icons.headset_off : Icons.headset,
-                        size: 18),
-                    color: deafened
-                        ? AppColors.crimson
-                        : AppColors.textPrimaryDark,
-                    tooltip: deafened ? 'Undeafen' : 'Deafen',
-                    onPressed: onToggleDeafen,
-                  ),
-                  if (outputDevices.isNotEmpty)
-                    PopupMenuButton<String>(
-                      tooltip: 'Audio output',
-                      icon: Icon(_outputIcon(selectedOutputDeviceId),
-                          size: 18, color: AppColors.textPrimaryDark),
-                      onSelected: onSelectOutput,
-                      itemBuilder: (BuildContext ctx) => outputDevices
-                          .map((MediaDeviceInfo d) => PopupMenuItem<String>(
-                                value: d.deviceId,
-                                child: Row(
-                                  children: [
-                                    Icon(_outputIcon(d.deviceId),
-                                        size: 16,
-                                        color: AppColors.textPrimaryDark),
-                                    const SizedBox(width: 10),
-                                    Flexible(
-                                      child: Text(
-                                        _outputLabel(d),
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppTypography.body13,
-                                      ),
-                                    ),
-                                    if (d.deviceId == selectedOutputDeviceId)
-                                      const Padding(
-                                        padding: EdgeInsets.only(left: 8),
-                                        child: Icon(Icons.check,
-                                            size: 16, color: AppColors.jade),
-                                      ),
-                                  ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isConnected) ...[
+                            IconButton(
+                              icon: Icon(micMuted ? Icons.mic_off : Icons.mic,
+                                  size: 18),
+                              color:
+                                  micMuted ? AppColors.crimson : AppColors.jade,
+                              tooltip: micMuted ? 'Unmute Mic' : 'Mute Mic',
+                              onPressed: onToggleMic,
+                            ),
+                            IconButton(
+                              icon: Icon(
+                                  deafened ? Icons.headset_off : Icons.headset,
+                                  size: 18),
+                              color: deafened
+                                  ? AppColors.crimson
+                                  : AppColors.textPrimaryDark,
+                              tooltip: deafened ? 'Undeafen' : 'Deafen',
+                              onPressed: onToggleDeafen,
+                            ),
+                            if (outputDevices.isNotEmpty)
+                              PopupMenuButton<String>(
+                                tooltip: 'Audio output',
+                                icon: Icon(_outputIcon(selectedOutputDeviceId),
+                                    size: 18, color: AppColors.textPrimaryDark),
+                                onSelected: onSelectOutput,
+                                itemBuilder: (BuildContext ctx) => outputDevices
+                                    .map((MediaDeviceInfo d) =>
+                                        PopupMenuItem<String>(
+                                          value: d.deviceId,
+                                          child: Row(
+                                            children: [
+                                              Icon(_outputIcon(d.deviceId),
+                                                  size: 16,
+                                                  color: AppColors
+                                                      .textPrimaryDark),
+                                              const SizedBox(width: 10),
+                                              Flexible(
+                                                child: Text(
+                                                  _outputLabel(d),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: AppTypography.body13,
+                                                ),
+                                              ),
+                                              if (d.deviceId ==
+                                                  selectedOutputDeviceId)
+                                                const Padding(
+                                                  padding:
+                                                      EdgeInsets.only(left: 8),
+                                                  child: Icon(Icons.check,
+                                                      size: 16,
+                                                      color: AppColors.jade),
+                                                ),
+                                            ],
+                                          ),
+                                        ))
+                                    .toList(),
+                              ),
+                            IconButton(
+                              icon: const Icon(Icons.tune, size: 18),
+                              color: AppColors.discordTextMuted,
+                              tooltip: 'Audio devices & voice processing',
+                              onPressed: onShowAudioSettings,
+                            ),
+                            if (pttEnabled)
+                              Listener(
+                                onPointerDown: (_) => VoiceCallService.instance
+                                    .setPushToTalk(true),
+                                onPointerUp: (_) => VoiceCallService.instance
+                                    .setPushToTalk(false),
+                                onPointerCancel: (_) => VoiceCallService
+                                    .instance
+                                    .setPushToTalk(false),
+                                child: Container(
+                                  constraints:
+                                      const BoxConstraints(minHeight: 40),
+                                  padding: AppSpacing.h14v10,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: localSpeaking
+                                        ? AppColors.jade
+                                        : AppColors.discordSidebar,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text('PTT',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold)),
                                 ),
-                              ))
-                          .toList(),
-                    ),
-                  IconButton(
-                    icon: const Icon(Icons.tune, size: 18),
-                    color: AppColors.discordTextMuted,
-                    tooltip: 'Audio devices & voice processing',
-                    onPressed: onShowAudioSettings,
-                  ),
-                  if (pttEnabled)
-                    Listener(
-                      onPointerDown: (_) =>
-                          VoiceCallService.instance.setPushToTalk(true),
-                      onPointerUp: (_) =>
-                          VoiceCallService.instance.setPushToTalk(false),
-                      onPointerCancel: (_) =>
-                          VoiceCallService.instance.setPushToTalk(false),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        padding: AppSpacing.h14v10,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: localSpeaking
-                              ? AppColors.jade
-                              : AppColors.discordSidebar,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text('PTT',
-                            style: TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.bold)),
+                              ),
+                            const SizedBox(width: 8),
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.crimson,
+                                foregroundColor: Colors.white,
+                                padding: AppSpacing.h14v8,
+                              ),
+                              icon: const Icon(Icons.call_end, size: 16),
+                              label: wide
+                                  ? const Text('Disconnect VC',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold))
+                                  : const SizedBox.shrink(),
+                              onPressed: onLeaveVoice,
+                            ),
+                          ] else ...[
+                            ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.jade,
+                                foregroundColor: Colors.white,
+                                padding: AppSpacing.h14v8,
+                              ),
+                              icon: isConnecting
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        valueColor:
+                                            AlwaysStoppedAnimation<Color>(
+                                                Colors.white),
+                                      ),
+                                    )
+                                  : const Icon(Icons.phone, size: 16),
+                              label: isConnecting
+                                  ? const Text('Joining…',
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.bold))
+                                  : wide
+                                      ? const Text('Join Voice (P2P)',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold))
+                                      : const Text('Join',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.bold)),
+                              onPressed: isConnecting
+                                  ? null
+                                  : () => onJoinVoice(voiceChan),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.crimson,
-                      foregroundColor: Colors.white,
-                      padding: AppSpacing.h14v8,
-                    ),
-                    icon: const Icon(Icons.call_end, size: 16),
-                    label: rowWide
-                        ? const Text('Disconnect VC',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold))
-                        : const SizedBox.shrink(),
-                    onPressed: onLeaveVoice,
                   ),
-                ] else ...[
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.jade,
-                      foregroundColor: Colors.white,
-                      padding: AppSpacing.h14v8,
-                    ),
-                    icon: isConnecting
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(Colors.white),
-                            ),
-                          )
-                        : const Icon(Icons.phone, size: 16),
-                    label: isConnecting
-                        ? const Text('Joining…',
-                            style: TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.bold))
-                        : wide
-                            ? const Text('Join Voice (P2P)',
-                                style: TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.bold))
-                            : const Text('Join',
-                                style: TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.bold)),
-                    onPressed: isConnecting ? null : () => onJoinVoice(voiceChan),
-                  ),
-                ],
+                ),
               ],
                 );
               },
             ),
           ),
-
-
           Expanded(
             child: SingleChildScrollView(
               padding: EdgeInsets.all(wide ? 24 : 12),
@@ -272,136 +298,133 @@ class ChatVoiceStage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-
-
                       if (wide) ...[
-
-                      Container(
-                        padding: const EdgeInsets.all(18),
-                        decoration: BoxDecoration(
-                          color: AppColors.darkSurface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: isBotInThis
-                                ? AppColors.gold.withValues(alpha: 0.6)
-                                : AppColors.darkBorder,
-                            width: isBotInThis ? 1.5 : 1,
+                        Container(
+                          padding: const EdgeInsets.all(18),
+                          decoration: BoxDecoration(
+                            color: AppColors.darkSurface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isBotInThis
+                                  ? AppColors.gold.withValues(alpha: 0.6)
+                                  : AppColors.darkBorder,
+                              width: isBotInThis ? 1.5 : 1,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: AppSpacing.all8,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.goldGlow,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Icon(Icons.smart_toy,
+                                        color: AppColors.gold, size: 22),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Wrap(
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          spacing: 8,
+                                          runSpacing: 4,
+                                          children: [
+                                            const Text(
+                                              'Discord Voice Bot Bridge',
+                                              style:
+                                                  AppTypography.heading15Bold,
+                                            ),
+                                            AppBadge(
+                                              label: isBotInThis
+                                                  ? 'BRIDGED HERE'
+                                                  : (isBotInOther
+                                                      ? 'IN OTHER VC'
+                                                      : 'STANDBY'),
+                                              variant: isBotInThis
+                                                  ? AppBadgeVariant.gold
+                                                  : (isBotInOther
+                                                      ? AppBadgeVariant.crimson
+                                                      : AppBadgeVariant.muted),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 3),
+                                        const Text(
+                                          'Architecture constraint: Discord limits 1 bot connection per server. Users can VC in any channel over P2P mesh; only 1 channel can bridge the Discord bot simultaneously.',
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              color:
+                                                  AppColors.textSecondaryDark,
+                                              height: 1.3),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  if (isBotActionLoading) ...[
+                                    const SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    ),
+                                  ] else if (isBotInThis) ...[
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            AppColors.darkCardHover,
+                                        foregroundColor: AppColors.crimson,
+                                        side: const BorderSide(
+                                            color: AppColors.crimson, width: 1),
+                                      ),
+                                      icon:
+                                          const Icon(Icons.link_off, size: 16),
+                                      label: const Text('Disconnect Bot'),
+                                      onPressed: onDisconnectBot,
+                                    ),
+                                  ] else if (isBotInOther) ...[
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.gold,
+                                        foregroundColor: Colors.black,
+                                      ),
+                                      icon:
+                                          const Icon(Icons.sync_alt, size: 16),
+                                      label: Text(
+                                          'Move Bot Here (${guild?.connectedVoiceChannelName ?? ''})'),
+                                      onPressed: () => onSummonBot(voiceChan),
+                                    ),
+                                  ] else ...[
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppColors.gold,
+                                        foregroundColor: Colors.black,
+                                      ),
+                                      icon: const Icon(Icons.link, size: 16),
+                                      label: const Text('Summon Bot to Voice'),
+                                      onPressed: () => onSummonBot(voiceChan),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  padding: AppSpacing.all8,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.goldGlow,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(Icons.smart_toy,
-                                      color: AppColors.gold, size: 22),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Wrap(
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        spacing: 8,
-                                        runSpacing: 4,
-                                        children: [
-                                          const Text(
-                                            'Discord Voice Bot Bridge',
-                                            style: AppTypography.heading15Bold,
-                                          ),
-                                          AppBadge(
-                                            label: isBotInThis
-                                                ? 'BRIDGED HERE'
-                                                : (isBotInOther
-                                                    ? 'IN OTHER VC'
-                                                    : 'STANDBY'),
-                                            variant: isBotInThis
-                                                ? AppBadgeVariant.gold
-                                                : (isBotInOther
-                                                    ? AppBadgeVariant.crimson
-                                                    : AppBadgeVariant.muted),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 3),
-                                      const Text(
-                                        'Architecture constraint: Discord limits 1 bot connection per server. Users can VC in any channel over P2P mesh; only 1 channel can bridge the Discord bot simultaneously.',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.textSecondaryDark,
-                                            height: 1.3),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-
-
-                                if (isBotActionLoading) ...[
-                                  const SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2),
-                                  ),
-                                ] else if (isBotInThis) ...[
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.darkCardHover,
-                                      foregroundColor: AppColors.crimson,
-                                      side: const BorderSide(
-                                          color: AppColors.crimson, width: 1),
-                                    ),
-                                    icon: const Icon(Icons.link_off, size: 16),
-                                    label: const Text('Disconnect Bot'),
-                                    onPressed: onDisconnectBot,
-                                  ),
-                                ] else if (isBotInOther) ...[
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.gold,
-                                      foregroundColor: Colors.black,
-                                    ),
-                                    icon: const Icon(Icons.sync_alt, size: 16),
-                                    label: Text(
-                                        'Move Bot Here (${guild?.connectedVoiceChannelName ?? ''})'),
-                                    onPressed: () => onSummonBot(voiceChan),
-                                  ),
-                                ] else ...[
-                                  ElevatedButton.icon(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: AppColors.gold,
-                                      foregroundColor: Colors.black,
-                                    ),
-                                    icon: const Icon(Icons.link, size: 16),
-                                    label: const Text('Summon Bot to Voice'),
-                                    onPressed: () => onSummonBot(voiceChan),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
+                        const SizedBox(height: 24),
                       ],
-
-
                       Text(
                         'Wanderers in VC (${roster.length})',
                         style: AppTypography.heading16Bold,
                       ),
                       const SizedBox(height: 12),
-
                       if (roster.isEmpty) ...[
                         Container(
                           padding: AppSpacing.all20,
@@ -442,8 +465,7 @@ class ChatVoiceStage extends StatelessWidget {
                             mainAxisSpacing: 14,
                             childAspectRatio: wide ? 1.25 : 1.0,
                           ),
-                          itemCount:
-                              roster.length + (isBotInThis ? 1 : 0),
+                          itemCount: roster.length + (isBotInThis ? 1 : 0),
                           itemBuilder: (context, idx) {
                             if (isBotInThis && idx == roster.length) {
                               return _buildBotPeerCard();
@@ -717,8 +739,9 @@ Future<void> showVoiceAudioSettingsDialog(BuildContext context) async {
                     },
                   ),
                   const Divider(),
-                  toggle('Bridge app audio to Discord bot',
-                      s.discordBridgeEnabled, (v) {
+                  toggle(
+                      'Bridge app audio to Discord bot', s.discordBridgeEnabled,
+                      (v) {
                     s.discordBridgeEnabled = v;
                     unawaited(voice.setDiscordBridge(v));
                   }),
@@ -742,9 +765,10 @@ Future<void> showVoiceAudioSettingsDialog(BuildContext context) async {
                       items: voice.snapshot.inputDevices
                           .map((d) => DropdownMenuItem<String>(
                               value: d.deviceId,
-                              child: Text(d.label.isEmpty
-                                  ? 'Microphone ${d.deviceId.substring(0, 6)}'
-                                  : d.label,
+                              child: Text(
+                                  d.label.isEmpty
+                                      ? 'Microphone ${d.deviceId.substring(0, 6)}'
+                                      : d.label,
                                   overflow: TextOverflow.ellipsis)))
                           .toList(),
                       onChanged: (String? id) {
@@ -761,9 +785,10 @@ Future<void> showVoiceAudioSettingsDialog(BuildContext context) async {
                       items: voice.snapshot.outputDevices
                           .map((d) => DropdownMenuItem<String>(
                               value: d.deviceId,
-                              child: Text(d.label.isEmpty
-                                  ? 'Speaker ${d.deviceId.substring(0, 6)}'
-                                  : d.label,
+                              child: Text(
+                                  d.label.isEmpty
+                                      ? 'Speaker ${d.deviceId.substring(0, 6)}'
+                                      : d.label,
                                   overflow: TextOverflow.ellipsis)))
                           .toList(),
                       onChanged: (String? id) async {

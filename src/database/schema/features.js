@@ -117,6 +117,29 @@ export const NOTIFICATION_SCHEMA_STATEMENTS = [
   )`
 ];
 
+// M3/A11: partner and disciple invitations move from DM-only buttons into a
+// persistent, idempotent inbox. Guild join approvals stay in
+// server_join_requests and are surfaced by the same invitations screen.
+export const INVITATIONS_SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS user_invitations (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    inviter_id TEXT NOT NULL,
+    invitee_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    message TEXT DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    decided_at INTEGER
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_user_invitations_invitee ON user_invitations (invitee_id, status, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_user_invitations_inviter ON user_invitations (inviter_id, status, created_at DESC)`,
+  // One pending invite per direction/type; the service treats a conflict as
+  // "already pending" instead of creating duplicates.
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_user_invitations_pending ON user_invitations (type, inviter_id, invitee_id) WHERE status = 'pending'`
+];
+
 export const NOTIFICATION_COLUMN_MIGRATIONS = [
   { table: 'user_notifications', col: 'guild_id', sql: 'ALTER TABLE user_notifications ADD COLUMN guild_id TEXT' },
   { table: 'user_notifications', col: 'channel_id', sql: 'ALTER TABLE user_notifications ADD COLUMN channel_id TEXT' },

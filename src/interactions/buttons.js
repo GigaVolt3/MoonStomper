@@ -6,6 +6,7 @@ import { getProfile, saveProfile, getGuildConfig, hasProfile, markDmSent, clearV
 import { WEAPONS_LIST, INNER_WAYS_DB, SECTS_LIST } from '../utils/innerWays.js';
 import { parseVacationDuration, VACATION_DURATIONS } from '../utils/vacationScheduler.js';
 import { updateOriginalProfileMessage } from './selects.js';
+import { acceptInviteForParties, declineInviteForParties } from '../services/inviteService.js';
 import { getBotOwnerId } from '../utils/constants.js';
 import { splitDiscordMessage } from '../utils/discordChunk.js';
 import { eventBus, Events } from '../services/eventBus.js';
@@ -21,12 +22,14 @@ async function handleDMVerification(interaction) {
   const inviterId = parts[3];
   const inviteeId = parts[4];
 
-
   if (interaction.user.id !== inviteeId) {
     return interaction.reply({ content: 'You cannot respond to this invitation.', flags: MessageFlags.Ephemeral });
   }
 
+  // M3/A11: DM buttons and the app inbox share the same idempotent service,
+  // so an invitation can only be accepted once even if both are used.
   if (type === 'decline') {
+    await declineInviteForParties({ type: roleType, inviterId, inviteeId });
     await interaction.update({
       content: `You declined the request to be <@${inviterId}>'s ${roleType}.`,
       components: []
@@ -40,124 +43,28 @@ async function handleDMVerification(interaction) {
   }
 
   if (type === 'accept') {
-    const inviterProfile = getProfile(inviterId);
-    const inviter = await interaction.client.users.fetch(inviterId).catch(() => null);
-    const inviterUsername = inviter ? inviter.username : "";
-
-    if (roleType === 'partner') {
-
-
-
-
-
-
-      const inviterIsVelvet = inviterProfile.sect === 'Velvet Shade';
-      const currentInviterPartners = inviterProfile.partners || [];
-
-
-      if (currentInviterPartners.includes(inviteeId)) {
-        await interaction.update({
-          content: `You are already <@${inviterId}>'s partner.`,
-          components: []
-        });
-        return;
-      }
-
-
-      let inviterMax = 1;
-      if (inviterIsVelvet) {
-
-        const hasNonVelvetPartner = currentInviterPartners.some(pid => {
-          const pp = getProfile(pid);
-          return pp.sect !== 'Velvet Shade';
-        });
-        inviterMax = hasNonVelvetPartner ? 1 : 5;
-      }
-
-      if (currentInviterPartners.length >= inviterMax) {
-        await interaction.update({
-          content: `<@${inviterId}> already has the maximum number of partners (${inviterMax}).`,
-          components: []
-        });
-        return;
-      }
-
-
-      const inviteeProfile = getProfile(inviteeId);
-      const currentInviteePartners = inviteeProfile.partners || [];
-      const inviteeIsVelvet = inviteeProfile.sect === 'Velvet Shade';
-
-      let inviteeMax = 1;
-      if (inviteeIsVelvet) {
-        const hasNonVelvetPartner = currentInviteePartners.some(pid => {
-          const pp = getProfile(pid);
-          return pp.sect !== 'Velvet Shade';
-        });
-
-
-        inviteeMax = hasNonVelvetPartner ? 1 : 5;
-      }
-
-      if (currentInviteePartners.includes(inviterId)) {
-
-        await interaction.update({
-          content: `You are already <@${inviterId}>'s partner.`,
-          components: []
-        });
-        return;
-      }
-
-      if (currentInviteePartners.length >= inviteeMax) {
-        await interaction.update({
-          content: `You have reached your maximum number of partners (${inviteeMax}). Remove a partner first.`,
-          components: []
-        });
-        return;
-      }
-
-
-      const inviteeUsername = interaction.user.username;
-      saveProfile(inviterId, { partners: [...currentInviterPartners, inviteeId] }, inviterUsername);
-      saveProfile(inviteeId, { partners: [...currentInviteePartners, inviterId] }, inviteeUsername);
-
-    } else if (roleType === 'disciple') {
-      const currentDisciples = inviterProfile.disciples || [];
-
-      if (currentDisciples.includes(inviteeId)) {
-        if (!interaction.deferred && !interaction.replied) {
-          await interaction.update({
-            content: `You are already <@${inviterId}>'s disciple.`,
-            components: []
-          });
-        }
-        return;
-      }
-
-      if (currentDisciples.length >= 5) {
-        if (!interaction.deferred && !interaction.replied) {
-          await interaction.update({
-            content: `<@${inviterId}> already has the maximum number of disciples (5).`,
-            components: []
-          });
-        }
-        return;
-      }
-
-      const updatedDisciples = [...currentDisciples, inviteeId];
-      saveProfile(inviterId, { disciples: updatedDisciples }, inviterUsername);
-    }
-
-    if (!interaction.deferred && !interaction.replied) {
+    const result = await acceptInviteForParties({ type: roleType, inviterId, inviteeId });
+    if (!result.success) {
       await interaction.update({
-        content: `You are now <@${inviterId}>'s ${roleType}. Their profiles have been updated.`,
+        content: result.error || 'Could not accept this invitation.',
         components: []
       });
+      return;
     }
 
-    if (inviter) {
-      await inviter.send(`**Request accepted:** <@${inviteeId}> accepted your request to be their ${roleType}.`).catch(() => null);
-    }
+    await interaction.update({
+      content: result.already
+        ? `You are already <@${inviterId}>'s ${roleType}.`
+        : `You are now <@${inviterId}>'s ${roleType}. Their profiles have been updated.`,
+      components: []
+    });
 
+    if (!result.already) {
+      const inviter = await interaction.client.users.fetch(inviterId).catch(() => null);
+      if (inviter) {
+        await inviter.send(`**Request accepted:** <@${inviteeId}> accepted your request to be their ${roleType}.`).catch(() => null);
+      }
+    }
     await updateOriginalProfileMessage(interaction.client, inviterId, null);
   }
 }

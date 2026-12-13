@@ -128,7 +128,10 @@ describe('chat transcript live region', () => {
     expect(chat).toContain('getNavigationSignal()');
     expect(chat).toContain("navSignal.addEventListener('abort', abortOnNavigate, { once: true })");
     expect(chat).toContain("navSignal.removeEventListener('abort', abortOnNavigate)");
-    const paint = chat.indexOf("$('page-content').innerHTML = `");
+    // C4: the assistant may render into the Chat shell body, so the
+    // transcript paint is `root.innerHTML` now; the abort bail must still
+    // sit before it.
+    const paint = chat.indexOf("root.innerHTML = `");
     const bail = chat.indexOf('if (navSignal?.aborted) return;', 0);
     expect(bail).toBeGreaterThan(-1);
     expect(bail).toBeLessThan(paint);
@@ -166,8 +169,8 @@ describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
       ['home', 'codes', 'Home'],
       ['events', 'user-events', 'Events'],
       ['wiki', 'wiki', 'Wiki'],
-      ['chat', 'user-chat', 'Chat'],
-      ['me', 'user-profile', 'Me'],
+      ['chat', 'chat', 'Chat'],
+      ['me', 'me', 'Me'],
     ]) {
       expect(app).toContain(`destination: '${destination}'`);
       expect(app).toContain(`id: '${id}'`);

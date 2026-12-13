@@ -44,6 +44,7 @@ const state = {
   typingStopTimer: null,
   lastTypingSent: 0,
   voice: null,
+  dockRemote: null,
   vc: {
     joined: false,
     conversationId: null,
@@ -331,6 +332,36 @@ function privateVoiceRoom(conversationId) {
   return 'vc-' + String(conversationId || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 29);
 }
 
+function parentVoiceDock() {
+  if (window.parent === window) return null;
+  try {
+    const dock = window.parent.MoonVoiceDock;
+    return dock && dock.enabled ? dock : null;
+  } catch {
+    return null;
+  }
+}
+
+function voiceDockState() {
+  // C7: when the gated dock owns the call, this page only mirrors its
+  // state into the header button. Embedded in Chat, the parent SPA owns it.
+  if (parentVoiceDock()) return state.dockRemote || null;
+  const dock = window.MoonVoiceDock;
+  if (dock && dock.enabled) return dock.state();
+  return null;
+}
+
+function updateVoiceDockButton() {
+  const btn = $('chat-vc-btn');
+  const bar = $('dm-voice-bar');
+  if (bar) show(bar, false);
+  if (!btn) return;
+  const dock = voiceDockState() || {};
+  const activeHere = dock.active && String(dock.conversationId) === String(state.activeId);
+  btn.classList.toggle('is-vc-active', Boolean(activeHere));
+  btn.title = activeHere ? 'Leave voice call' : 'Start or join voice call';
+}
+
 function updatePrivateVoiceUi() {
   const bar = $('dm-voice-bar');
   const btn = $('chat-vc-btn');
@@ -339,6 +370,10 @@ function updatePrivateVoiceUi() {
   const titleEl = $('dm-voice-title');
   const muteBtn = $('dm-vc-mute');
   const deafBtn = $('dm-vc-deafen');
+  if (parentVoiceDock() || window.MoonVoiceDock?.enabled) {
+    updateVoiceDockButton();
+    return;
+  }
   const vc = state.vc;
   const activeHere = vc.joined && String(vc.conversationId) === String(state.activeId);
   if (btn) {
@@ -606,6 +641,20 @@ async function joinPrivateVoice(conversationId) {
 
 function togglePrivateVoice() {
   if (!state.activeId) return;
+  const conv = conversationById(state.activeId) || state.activeConversation;
+  const label = conv ? conversationName(conv) : 'Private call';
+  if (parentVoiceDock()) {
+    window.parent.postMessage({
+      type: 'moonvoice:toggle',
+      conversationId: state.activeId,
+      label
+    }, window.location.origin);
+    return;
+  }
+  if (window.MoonVoiceDock?.enabled) {
+    window.MoonVoiceDock.toggle({ conversationId: state.activeId, label });
+    return;
+  }
   if (state.vc.joined && String(state.vc.conversationId) === String(state.activeId)) {
     leavePrivateVoice();
   } else {
@@ -2806,7 +2855,12 @@ async function init() {
   } else if (state.conversations.length) {
     selectConversation(state.conversations[0].id, { noFocus: true });
   }
+  window.addEventListener('moonvoice:change', (event) => {
+    state.dockRemote = event.detail || null;
+    updatePrivateVoiceUi();
+  });
   window.addEventListener('load', refreshIcons);
+  updatePrivateVoiceUi();
   refreshIcons();
 }
 

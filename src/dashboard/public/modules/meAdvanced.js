@@ -1,0 +1,219 @@
+import { State, $, escHtml, api, initIcons, toast, setLoading, showDestructiveConfirm, ago } from '../core.js';
+import { navigate } from '../app.js';
+
+// M6: one Me > Advanced page with the three kept sections -
+// AI memories, command activity and API keys - plus the notification
+// diagnostics/reset controls moved here from Notifications (M4).
+// Key values are never rendered after save; only provider and usage.
+
+function memoryRow(memory, index) {
+  const obj = typeof memory === 'object' ? memory : { text: String(memory) };
+  const text = obj.text || obj.fact || String(memory);
+  return `<div class="me-row">
+    <span class="me-row-icon" aria-hidden="true"><i data-lucide="brain"></i></span>
+    <span class="me-row-main"><span class="me-row-title">${escHtml(text)}</span><span class="me-row-desc">${obj.type ? `${escHtml(String(obj.type))} &middot; ` : ''}Importance ${escHtml(String(obj.importance || 5))}/10${obj.usage_count ? ` &middot; Used ${escHtml(String(obj.usage_count))} times` : ''}</span></span>
+    <span class="chip">${index + 1}</span>
+  </div>`;
+}
+
+function progressRow(label, value, max, detail) {
+  const pct = max > 0 ? Math.max(3, Math.round((Number(value || 0) / max) * 100)) : 0;
+  return `<div class="me-row"><span class="me-row-main"><span class="me-row-title">${escHtml(label)}</span><span class="me-progress" role="img" aria-label="${escHtml(label)} ${escHtml(String(value || 0))}"><i style="width:${pct}%"></i></span><span class="me-row-desc">${escHtml(detail)}</span></span></div>`;
+}
+
+function keyRow(key) {
+  const id = String(key.key_id || '');
+  const isDefault = id === 'DEFAULT';
+  const active = String(key.status || '').toLowerCase() === 'active';
+  return `<div class="me-row me-key-row">
+    <span class="me-row-icon" aria-hidden="true"><i data-lucide="key"></i></span>
+    <span class="me-row-main">
+      <span class="me-row-title">${escHtml(String(key.provider || 'Groq'))}${isDefault ? ' (system pool)' : ''}</span>
+      <span class="me-row-desc">Used ${escHtml(String(key.requests_helped || 0))} times${key.tokens_contributed ? ` &middot; ${escHtml(String(key.tokens_contributed))} tokens` : ''}${key.added_at ? ` &middot; Added ${escHtml(ago(key.added_at))}` : ''}</span>
+    </span>
+    <span class="chip ${active ? 'chip-success' : ''}">${active ? 'Enabled' : 'Disabled'}</span>
+    ${isDefault ? '<span class="chip chip-info">System</span>' : `
+      <button type="button" class="btn btn-secondary btn-sm" data-key-toggle="${escHtml(id)}" data-status="${active ? 'DISABLED' : 'ACTIVE'}">${active ? 'Disable' : 'Enable'}</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-key-delete="${escHtml(id)}" aria-label="Delete API key">Delete</button>`}
+  </div>`;
+}
+
+export async function renderMeAdvanced() {
+  setLoading();
+  const [memoryRes, commandRes, keysRes, diagRes] = await Promise.allSettled([
+    api('/api/user/memory'),
+    api('/api/user/commands'),
+    api('/api/user/keys'),
+    api('/api/notifications/diag'),
+  ]);
+  const pc = $('page-content');
+  if (!pc) return;
+
+  const memories = memoryRes.status === 'fulfilled' ? (memoryRes.value?.memories || []) : [];
+  const commands = commandRes.status === 'fulfilled' ? commandRes.value : null;
+  const keys = keysRes.status === 'fulfilled' ? (keysRes.value?.keys || []) : [];
+  const diag = diagRes.status === 'fulfilled' ? (diagRes.value || {}) : {};
+  const failures = [memoryRes, commandRes, keysRes].filter((r) => r.status === 'rejected' || !r.value).length;
+
+  const history = commands?.history || [];
+  const totals = commands?.totals || {};
+  const topCommands = commands?.topCommands || [];
+  const total = Number(totals.total || 0);
+  const successRate = total ? `${Math.round((Number(totals.successes || 0) / total) * 100)}%` : '-';
+  const maxTop = Math.max(1, ...topCommands.map((c) => Number(c.count || 0)));
+
+  pc.innerHTML = `
+    <div class="me-page">
+      <button type="button" class="btn btn-ghost btn-sm me-back" id="adv-back"><i data-lucide="chevron-left"></i> Back to Me</button>
+      <div class="page-head"><h1>Advanced</h1><p>Assistant memories, command activity and API keys for power users.</p></div>
+      ${failures ? '<div class="me-alert is-warning" role="status"><span>Some Advanced data could not load. The sections below show what the server returned.</span></div>' : ''}
+
+      <div class="me-grid">
+        <div class="me-page">
+          <section class="me-card">
+            <div class="me-sec-head"><h2>AI memories</h2><span class="chip">${memories.length}</span></div>
+            <p class="me-muted me-xs">Things the Assistant remembers to help you. Chat history is not stored here.</p>
+            <div class="me-list">
+              ${memories.length ? memories.map(memoryRow).join('') : '<p class="me-muted me-xs">No memories yet. Chat with the Assistant and it will start remembering useful facts.</p>'}
+            </div>
+            <p class="me-help">Memory editing is not available on the website yet. Memories can be cleared by the Assistant when they go stale.</p>
+          </section>
+
+          <section class="me-card">
+            <div class="me-sec-head"><h2>Command activity</h2><span class="chip chip-info">${total} this month</span></div>
+            <div class="me-list">
+              ${progressRow('Total commands', total, Math.max(total, 1), `${successRate} success rate`)}
+              ${topCommands.length ? topCommands.map((c) => progressRow(`/${c.command_name}`, c.count, maxTop, `${c.count} uses`)).join('') : '<p class="me-muted me-xs">No commands run yet.</p>'}
+            </div>
+            ${history.length ? `<details class="me-details"><summary>Recent activity (last 50)</summary>
+              <div class="table-wrap"><table><thead><tr><th scope="col">Command</th><th scope="col">Status</th><th scope="col">When</th></tr></thead><tbody>
+                ${history.slice(0, 15).map((h) => `<tr><td class="mono">/${escHtml(h.command_name)}</td><td>${h.success ? '<span class="chip chip-success">Success</span>' : '<span class="chip chip-danger">Failed</span>'}</td><td class="me-muted">${escHtml(ago(h.timestamp))}</td></tr>`).join('')}
+              </tbody></table></div>
+            </details>` : ''}
+          </section>
+        </div>
+
+        <div class="me-page">
+          <section class="me-card">
+            <div class="me-sec-head"><h2>API keys</h2><span class="chip chip-success">Encrypted</span></div>
+            <p class="me-muted me-xs">Keys are stored encrypted and used by the Assistant. Key values are never shown again after saving.</p>
+            <div class="me-list">${keys.length ? keys.map(keyRow).join('') : '<p class="me-muted me-xs">No API keys yet.</p>'}</div>
+            <form id="adv-key-form" class="me-page" style="gap:12px">
+              <div class="me-field">
+                <label for="adv-key-value">API key</label>
+                <input id="adv-key-value" class="input me-code" type="password" autocomplete="off" placeholder="Paste key here" required />
+                <span class="me-help">Never paste a key into chat. Deleting it stops Assistant calls with it.</span>
+              </div>
+              <div><button type="submit" class="btn btn-secondary" id="adv-key-submit">Add API key</button></div>
+            </form>
+          </section>
+
+          <section class="me-card">
+            <div class="me-sec-head"><h2>Notification diagnostics</h2><span class="chip ${diag.tokenCount ? 'chip-success' : ''}">${diag.tokenCount ? 'Configured' : 'No devices'}</span></div>
+            <div class="me-list">
+              <div class="me-row"><span class="me-row-main"><span class="me-row-title">Push delivery</span><span class="me-row-desc">${diag.fcmConfigured ? 'Firebase push is configured on the server.' : 'Firebase push is not configured on the server.'}</span></span></div>
+              <div class="me-row"><span class="me-row-main"><span class="me-row-title">Registered devices</span><span class="me-row-desc">${Number(diag.tokenCount || 0)} device${Number(diag.tokenCount || 0) === 1 ? '' : 's'}</span></span></div>
+            </div>
+            <div class="me-actions">
+              <button type="button" class="btn btn-secondary" id="adv-diag-send">Send diagnostics</button>
+              <button type="button" class="btn btn-secondary" id="adv-diag-copy">Copy diagnostics</button>
+            </div>
+            <p class="me-help">Resetting restores the defaults for every notification setting. It does not change your profile, guild, chat history or inbox.</p>
+            <div><button type="button" class="btn btn-danger" id="adv-notif-reset">Reset notification settings</button></div>
+          </section>
+        </div>
+      </div>
+    </div>`;
+
+  initIcons?.(pc);
+
+  $('adv-back')?.addEventListener('click', () => navigate('me'));
+
+  pc.querySelectorAll('[data-key-toggle]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      const res = await api('/api/user/keys/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ keyId: btn.getAttribute('data-key-toggle'), status: btn.getAttribute('data-status') }),
+      }).catch(() => null);
+      if (res?.success) { toast('API key updated.', 'success'); renderMeAdvanced(); }
+      else { toast(res?.error || 'Could not update the key.', 'error'); btn.disabled = false; }
+    });
+  });
+
+  pc.querySelectorAll('[data-key-delete]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const keyId = btn.getAttribute('data-key-delete');
+      const ok = await showDestructiveConfirm({
+        title: 'Delete this API key?',
+        body: 'The Assistant stops using this key until you add a new one.',
+        losses: ['Assistant calls that depend on this key', 'The key cannot be recovered from MoonStomper'],
+        confirmLabel: 'Delete key',
+      });
+      if (!ok) return;
+      const res = await api(`/api/user/keys/${encodeURIComponent(keyId)}`, { method: 'DELETE' }).catch(() => null);
+      if (res?.success) { toast('API key deleted.', 'success'); renderMeAdvanced(); }
+      else toast(res?.error || 'Could not delete the key.', 'error');
+    });
+  });
+
+  $('adv-key-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const input = $('adv-key-value');
+    const value = String(input?.value || '').trim();
+    if (!value) return;
+    const submit = $('adv-key-submit');
+    if (submit) { submit.disabled = true; submit.textContent = 'Validating key...'; }
+    const res = await api('/api/user/keys/submit', {
+      method: 'POST',
+      body: JSON.stringify({ apiKey: value, provider: 'groq' }),
+    }).catch(() => null);
+    if (submit) { submit.disabled = false; submit.textContent = 'Add API key'; }
+    if (res?.success) {
+      if (input) input.value = '';
+      toast('API key added.', 'success');
+      renderMeAdvanced();
+    } else {
+      toast(res?.error || 'Could not add the API key.', 'error');
+    }
+  });
+
+  const diagText = () => JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    appVersion: (typeof window !== 'undefined' && window.APP_VERSION) || 'web',
+    pushConfigured: Boolean(diag.fcmConfigured),
+    deviceCount: Number(diag.tokenCount || 0),
+    tokens: (diag.tokens || []).map((t) => ({ platform: t.platform, deviceId: t.deviceId, updatedAt: t.updatedAt })),
+  }, null, 2);
+
+  $('adv-diag-send')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(diagText());
+      toast('Diagnostics copied. Paste them in your support message.', 'success');
+    } catch {
+      toast('Could not copy diagnostics on this device.', 'error');
+    }
+  });
+
+  $('adv-diag-copy')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(diagText());
+      toast('Diagnostics copied.', 'success');
+    } catch {
+      toast('Could not copy diagnostics on this device.', 'error');
+    }
+  });
+
+  $('adv-notif-reset')?.addEventListener('click', async () => {
+    const ok = await showDestructiveConfirm({
+      title: 'Reset all notification settings?',
+      body: 'Every setting on the notification settings page returns to its default. Your profile, guild, inbox and chat history are not changed.',
+      losses: ['Categories, channels, quiet hours, sounds and voice overlay settings'],
+      confirmLabel: 'Reset all settings',
+    });
+    if (!ok) return;
+    const res = await api('/api/notifications/settings/reset', { method: 'POST' }).catch(() => null);
+    if (res?.success) toast('Notification settings reset to defaults.', 'success');
+    else toast(res?.error || 'Could not reset notification settings.', 'error');
+  });
+}

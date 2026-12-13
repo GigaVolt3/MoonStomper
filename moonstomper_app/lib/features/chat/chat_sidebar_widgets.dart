@@ -84,7 +84,7 @@ class ChatDesktopSidebar extends StatelessWidget {
               Tooltip(
                 message: onSelectDms != null
                     ? 'Direct Messages & Group Chats'
-                    : 'Leave chat and open Events',
+                    : 'Home',
                 child: SizedBox(
                   height: 48,
                   child: Stack(

@@ -11,6 +11,7 @@ import '../state/auth_controller.dart';
 import '../state/theme_controller.dart';
 import 'app_badge.dart';
 import '../core/theme/app_typography.dart';
+import '../features/chat/voice_dock.dart';
 
 class NavDestinationItem {
   final String route;
@@ -271,7 +272,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     return Scaffold(
       body: Row(
         children: [
-          AnimatedContainer(
+          ...[
+            AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeInOut,
               width: sidebarWidth,
@@ -496,6 +498,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                 ),
                 _buildGlobalUpdateBanner(context),
                 Expanded(child: widget.child),
+                const VoiceDock(),
               ],
             ),
           ),
@@ -512,10 +515,11 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   ) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final String currentPath = _routePath(widget.currentRoute);
-    // Chat owns its one pinned Discord-style header inside ChatCompactChrome;
-    // a second AppBar here squeezed the message list. Navigation (bottom bar
-    // and pages) stays visible: Chat is a tab, not a mode.
-    final bool isChat = currentPath == '/community-chat';
+    // Chat owns its single compact header inside ChatCompactChrome; this
+    // is header de-duplication only. Navigation (bottom bar/drawer) is
+    // never hidden. C5 removed the Server/Portal mode switch.
+    final bool isChatRoute =
+        currentPath == '/chat' || currentPath == '/community-chat';
 
     const List<String> primaryMobileRoutes = [
       '/events',
@@ -530,7 +534,9 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     final int selectedBottomIdx = hasBottomTab ? rawBottomIdx : 0;
 
     return Scaffold(
-      appBar: isChat
+      // Chat owns its single compact header inside ChatCompactChrome; a
+      // second AppBar here squeezed the message list. The drawer stays.
+      appBar: isChatRoute
           ? null
           : AppBar(
               title: Text(
@@ -602,64 +608,71 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
           ],
         ),
       ),
-      bottomNavigationBar: !auth.isAuthenticated
-          ? _buildGuestMobileBottomBar(context, isDark, currentPath)
-          : NavigationBar(
-              selectedIndex: selectedBottomIdx,
-              backgroundColor:
-                  isDark ? AppColors.darkSurface : AppColors.lightSurface,
-              indicatorColor: hasBottomTab
-                  ? AppColors.gold.withValues(alpha: 0.25)
-                  : Colors.transparent,
-              destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.calendar_month_outlined),
-                  selectedIcon: Icon(
-                    Icons.calendar_month,
-                    color: hasBottomTab ? AppColors.gold : null,
-                  ),
-                  label: 'Events',
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const VoiceDock(),
+          if (!auth.isAuthenticated)
+            _buildGuestMobileBottomBar(context, isDark, currentPath)
+          else
+            NavigationBar(
+                  selectedIndex: selectedBottomIdx,
+                  backgroundColor:
+                      isDark ? AppColors.darkSurface : AppColors.lightSurface,
+                  indicatorColor: hasBottomTab
+                      ? AppColors.gold.withValues(alpha: 0.25)
+                      : Colors.transparent,
+                  destinations: [
+                    NavigationDestination(
+                      icon: const Icon(Icons.calendar_month_outlined),
+                      selectedIcon: Icon(
+                        Icons.calendar_month,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Events',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.confirmation_number_outlined),
+                      selectedIcon: Icon(
+                        Icons.confirmation_number,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Codes',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.emoji_events_outlined),
+                      selectedIcon: Icon(
+                        Icons.emoji_events,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Brackets',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.menu_book_outlined),
+                      selectedIcon: Icon(
+                        Icons.menu_book,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Wiki',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.account_circle_outlined),
+                      selectedIcon: Icon(
+                        Icons.account_circle,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Profile',
+                    ),
+                  ],
+                  onDestinationSelected: (index) {
+                    final String target = primaryMobileRoutes[index];
+                    if (currentPath != target) {
+                      _go(context, target);
+                    }
+                  },
                 ),
-                NavigationDestination(
-                  icon: const Icon(Icons.confirmation_number_outlined),
-                  selectedIcon: Icon(
-                    Icons.confirmation_number,
-                    color: hasBottomTab ? AppColors.gold : null,
-                  ),
-                  label: 'Codes',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.emoji_events_outlined),
-                  selectedIcon: Icon(
-                    Icons.emoji_events,
-                    color: hasBottomTab ? AppColors.gold : null,
-                  ),
-                  label: 'Brackets',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.menu_book_outlined),
-                  selectedIcon: Icon(
-                    Icons.menu_book,
-                    color: hasBottomTab ? AppColors.gold : null,
-                  ),
-                  label: 'Wiki',
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.account_circle_outlined),
-                  selectedIcon: Icon(
-                    Icons.account_circle,
-                    color: hasBottomTab ? AppColors.gold : null,
-                  ),
-                  label: 'Profile',
-                ),
-              ],
-              onDestinationSelected: (index) {
-                final String target = primaryMobileRoutes[index];
-                if (currentPath != target) {
-                  _go(context, target);
-                }
-              },
-            ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [

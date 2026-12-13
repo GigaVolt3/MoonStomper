@@ -45,6 +45,8 @@ const NAV_CONFIG = {
     { id: 'downloads',     icon: 'download', label: 'Download Apps' },
 
     { section: 'PERSONAL' },
+    { id: 'chat',          icon: 'message-circle', label: 'Chat' },
+    { id: 'me',            icon: 'user', label: 'Me' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
@@ -65,6 +67,8 @@ const NAV_CONFIG = {
     { id: 'downloads',     icon: 'download', label: 'Download Apps' },
 
     { section: 'PERSONAL' },
+    { id: 'chat',          icon: 'message-circle', label: 'Chat' },
+    { id: 'me',            icon: 'user', label: 'Me' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
@@ -94,6 +98,8 @@ const NAV_CONFIG = {
     { id: 'downloads',     icon: 'download', label: 'Download Apps' },
 
     { section: 'PERSONAL' },
+    { id: 'chat',          icon: 'message-circle', label: 'Chat' },
+    { id: 'me',            icon: 'user', label: 'Me' },
     { id: 'user-profile',  icon: 'user', label: 'My Profile' },
     { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
     { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },

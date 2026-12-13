@@ -577,38 +577,40 @@ class ChatTextStage extends StatelessWidget {
                         color: AppColors.discordBlurple))
                 : messages.isEmpty
                     ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 68,
-                              height: 68,
-                              decoration: const BoxDecoration(
-                                color: AppColors.chatBadge,
-                                shape: BoxShape.circle,
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Container(
+                                width: 68,
+                                height: 68,
+                                decoration: const BoxDecoration(
+                                  color: AppColors.chatBadge,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Center(
+                                  child: Icon(Icons.tag,
+                                      size: 40, color: Colors.white),
+                                ),
                               ),
-                              child: const Center(
-                                child: Icon(Icons.tag,
-                                    size: 40, color: Colors.white),
+                              const SizedBox(height: 16),
+                              Text(
+                                'Welcome to #${channel?.name ?? 'general'}.',
+                                style: const TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.discordTextActive,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'Welcome to #${channel?.name ?? 'general'}.',
-                              style: const TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.discordTextActive,
+                              const SizedBox(height: 6),
+                              Text(
+                                'This is the start of the #${channel?.name ?? 'general'} channel.',
+                                style: const TextStyle(
+                                    fontSize: 13.5,
+                                    color: AppColors.discordTextMuted),
                               ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'This is the start of the #${channel?.name ?? 'general'} channel.',
-                              style: const TextStyle(
-                                  fontSize: 13.5,
-                                  color: AppColors.discordTextMuted),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       )
                     : ListView.builder(

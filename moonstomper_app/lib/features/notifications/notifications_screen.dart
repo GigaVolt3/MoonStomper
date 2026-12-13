@@ -697,10 +697,10 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 tabs: const [
                   Tab(
                       icon: Icon(Icons.notifications_active, size: 18),
-                      text: 'Inbox & Activity'),
+                      text: 'Inbox'),
                   Tab(
                       icon: Icon(Icons.tune, size: 18),
-                      text: 'Notification Settings'),
+                      text: 'Settings'),
                   Tab(
                       icon: Icon(Icons.settings_input_component, size: 18),
                       text: 'Advanced'),
@@ -721,6 +721,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
                 onRefresh: _fetchNotifications,
                 onNotificationTap: _handleNotificationTap,
                 onMarkRead: _markAsRead,
+                onOpenSettings: () => _tabController.animateTo(1),
               ),
               NotificationsSettingsTab(
                 masterEnabled: _masterEnabled,
