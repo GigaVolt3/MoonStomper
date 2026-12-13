@@ -1072,7 +1072,16 @@ export function registerGuildRewardRoutes(app, ctx) {
   const ROSTER_REPORT_STATUSES = ['accepted', 'awaiting_confirm', 'flagged'];
 
   async function buildRosterData(guildId, weekParam, options = {}) {
-    const { week, rows: weeklyRows, locked } = resolveWeekRows(guildId, weekParam);
+    // No week asked for: show the running week as soon as it has screenshots
+    // (the newest data), otherwise the latest locked week.
+    let weekArg = weekParam;
+    if (!weekArg) {
+      try {
+        const cur = currentIsoWeek();
+        if (listAcceptedReports(guildId, cur, ROSTER_REPORT_STATUSES).length) weekArg = cur;
+      } catch {}
+    }
+    const { week, rows: weeklyRows, locked } = resolveWeekRows(guildId, weekArg);
     const memberships = new Map(listGuildMemberships(guildId).map((m) => [String(m.user_id), m.status]));
 
     const members = new Map();
