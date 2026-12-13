@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../features/ai_chat/ai_chat_screen.dart';
 import '../../features/auth/link_device_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/chat/chat_screen.dart';

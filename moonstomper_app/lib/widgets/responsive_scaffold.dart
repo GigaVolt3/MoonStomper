@@ -440,6 +440,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                 ],
               ),
             ),
+          ],
           Expanded(
             child: Column(
               children: [
@@ -517,7 +518,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     final String currentPath = _routePath(widget.currentRoute);
     // Chat owns its single compact header inside ChatCompactChrome; this
     // is header de-duplication only. Navigation (bottom bar/drawer) is
-    // never hidden. C5 removed the Server/Portal mode switch.
+    // never hidden. The mode switch is gone.
     final bool isChatRoute =
         currentPath == '/chat' || currentPath == '/community-chat';
 

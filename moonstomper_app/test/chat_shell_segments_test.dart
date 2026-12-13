@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:moonstomper_app/core/api/api_client.dart';
-import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/ai_chat/ai_chat_screen.dart';
 import 'package:moonstomper_app/features/chat/chat_screen.dart';
 import 'package:moonstomper_app/features/messages/messages_screen.dart';

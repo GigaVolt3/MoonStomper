@@ -25,7 +25,7 @@ void main() {
 
   test('navigation is never hidden by the chat route', () {
     // Chat may own its pinned header, but the bottom bar always renders.
-    expect(scaffold, contains('bottomNavigationBar: !auth.isAuthenticated'));
+    expect(scaffold, contains('bottomNavigationBar: Column('));
     expect(scaffold, isNot(contains('isServerMode ? null')));
   });
 
