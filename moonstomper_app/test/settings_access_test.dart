@@ -8,7 +8,7 @@ import 'package:moonstomper_app/state/auth_controller.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('storage settings tab is owner-only', (tester) async {
+  testWidgets('owner storage lives in Admin, not personal Settings', (tester) async {
     AuthController.instance.setUserForTesting(const UserModel(
       userId: 'member-1',
       username: 'Member',
@@ -33,6 +33,6 @@ void main() {
       home: const Scaffold(body: SettingsScreen(key: ValueKey('owner'))),
     ));
     await tester.pump();
-    expect(find.text('Storage'), findsOneWidget);
+    expect(find.text('Storage'), findsNothing);
   });
 }

@@ -28,7 +28,7 @@ describe('M3 Manage shell sections', () => {
     expect(sectionForRoute('guild-members')).toBe('members');
     expect(sectionForRoute('guild-advanced-roster')).toBe('members');
     expect(sectionForRoute('guild-events')).toBe('events');
-    expect(sectionForRoute('guild-rewards')).toBe('rewards');
+    expect(sectionForRoute('guild-rewards')).toBeNull();
     expect(sectionForRoute('guild-modules')).toBe('modules');
     expect(sectionForRoute('guild-analytics')).toBe('insights');
     expect(sectionForRoute('guild-logs')).toBe('insights');
@@ -50,7 +50,7 @@ describe('M3 Manage shell sections', () => {
     expect(isManageRoute('manage')).toBe(true);
     expect(isManageRoute('manage-rewards')).toBe(true);
     expect(isManageRoute('guild-overview')).toBe(true);
-    expect(isManageRoute('guild-rewards')).toBe(true);
+    expect(isManageRoute('guild-rewards')).toBe(false);
     expect(isManageRoute('guild-select')).toBe(true);
     expect(isManageRoute('wiki-admin')).toBe(true);
     expect(isManageRoute('guild-public')).toBe(false);
@@ -99,7 +99,7 @@ describe('M3 Manage shell wiring', () => {
       expect(app).toContain(`'${route}':`);
     }
     // Legacy routes keep working unchanged.
-    for (const route of ['guild-select', 'guild-overview', 'guild-members', 'guild-modules', 'guild-analytics', 'guild-logs', 'guild-events', 'guild-rewards', 'guild-advanced-roster', 'wiki-admin']) {
+    for (const route of ['guild-select', 'guild-overview', 'guild-members', 'guild-modules', 'guild-analytics', 'guild-logs', 'guild-events', 'guild-advanced-roster', 'wiki-admin']) {
       expect(app).toContain(`'${route}':`);
     }
     expect(app).toContain('syncManageChrome(baseRoute)');

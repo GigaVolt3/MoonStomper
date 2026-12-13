@@ -139,6 +139,9 @@ export async function renderGuildRewards() {
   if (token !== renderToken) return;
   let nameplate = nameplateRes?.nameplate || { ign: null, uid: null };
   const isAdmin = State.user?.role === 'owner' || State.user?.role === 'server_admin';
+  // Me > guild-rewards is the member view. Leader tools live only under
+  // Manage > Rewards (manage-rewards), which opens them straight away.
+  const manageMode = isAdmin && String(document.body?.dataset?.page || '').startsWith('manage-');
 
   let guildOptions = [];
   if (isAdmin) {
@@ -286,7 +289,7 @@ export async function renderGuildRewards() {
       </div>
       <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
         ${guildPicker}
-        ${isAdmin ? '<button class="btn btn-secondary" id="gr-players-btn" type="button">Players</button><button class="btn btn-primary" id="gr-manage-btn" type="button">Manage rewards</button>' : ''}
+        ${isAdmin && !manageMode ? '<button class="btn btn-secondary" id="gr-manage-btn" type="button">Open Manage &gt; Rewards</button>' : ''}
       </div>
     </div>
 
@@ -1150,7 +1153,7 @@ export async function renderGuildRewards() {
             <div style="margin:4px 0;">${leftChip}</div>
             <div style="color:var(--text-muted);font-size:13px;">${escapeHtml(criteriaText(item.criteria))}</div>
             <div style="margin-top:8px;">${actionHtml}
-            ${isAdmin ? `<button class="btn btn-secondary" type="button" data-gr-edit-item="${escapeHtml(item.id)}" data-gr-edit-campaign="${escapeHtml(c.id)}" style="margin-left:8px;">Edit</button>` : ''}</div>
+            ${manageMode ? `<button class="btn btn-secondary" type="button" data-gr-edit-item="${escapeHtml(item.id)}" data-gr-edit-campaign="${escapeHtml(c.id)}" style="margin-left:8px;">Edit</button>` : ''}</div>
             <div hidden style="color:var(--danger,var(--danger));font-size:13px;margin-top:8px;" data-gr-claim-error></div>`;
           host.appendChild(div);
           div.querySelector('[data-gr-edit-item]')?.addEventListener('click', () => openEditReward(c.id, item));
@@ -1394,11 +1397,11 @@ export async function renderGuildRewards() {
         createReward,
         tab,
         defaultDeadlineMs: cycleDeadlineInstant(0, '18:00', '1week', 1).getTime(),
-        onBack: () => renderGuildRewards(),
+        onBack: () => (manageMode ? window.navigate?.('manage') : renderGuildRewards()),
       });
     };
-    $('gr-manage-btn')?.addEventListener('click', () => openLeaderTools('rewards'));
-    $('gr-players-btn')?.addEventListener('click', () => openLeaderTools('players'));
+    $('gr-manage-btn')?.addEventListener('click', () => window.navigate?.('manage-rewards'));
+    if (manageMode) openLeaderTools('rewards');
     const targetWeekKey = () => isoWeekKeyOf(new Date(Date.now() - 7 * 86400000));
     const submissionWeekKey = () => isoWeekKeyOf(new Date());
 

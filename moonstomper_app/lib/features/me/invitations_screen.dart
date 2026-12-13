@@ -194,58 +194,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
     await _post('/api/invitations/$id/accept', 'Invitation accepted.');
   }
 
-  Future<void> _rejectJoin(Map<String, dynamic> request) async {
-    final String name = request['userName']?.toString() ?? 'this player';
-    final TextEditingController controller = TextEditingController();
-    String? reason = await showAppOverlay<String>(
-      context,
-      title: 'Decline $name',
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-              'Tell $name why, or leave it blank. The reason is sent with the decision.',
-              style: AppTypography.body13Secondary),
-          const SizedBox(height: 12),
-          TextField(
-            controller: controller,
-            maxLength: 200,
-            minLines: 2,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Reason (optional)',
-              hintText: 'Roster is full this week',
-            ),
-          ),
-          const SizedBox(height: 12),
-          AppButton(
-            label: 'Decline request',
-            variant: AppButtonVariant.danger,
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-          ),
-          const SizedBox(height: 8),
-          AppButton(
-            label: 'Keep pending',
-            variant: AppButtonVariant.ghost,
-            onPressed: () => Navigator.of(context).pop(null),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (reason == null) return;
-    final String id = request['id']?.toString() ?? '';
-    final String guildId = request['guildId']?.toString() ?? '';
-    await _post(
-      '/api/guild/$guildId/join-requests/$id/reject',
-      'Join request declined.',
-      body: <String, dynamic>{
-        'reason': reason.isEmpty ? 'Declined by administrator' : reason
-      },
-    );
-  }
-
   Widget _header() {
     final int waiting = int.tryParse(_counts()['total']?.toString() ?? '') ?? 0;
     return Column(
@@ -472,61 +420,6 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
     );
   }
 
-  Widget _approvalRow(Map<String, dynamic> request) {
-    final String id = request['id']?.toString() ?? '';
-    final String guildId = request['guildId']?.toString() ?? '';
-    final String name = request['userName']?.toString() ?? 'Member';
-    final String path = '/api/guild/$guildId/join-requests/$id/approve';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: AppColors.darkCardHover,
-            child: Text(_initials(name),
-                style: const TextStyle(fontSize: 12, color: AppColors.gold)),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text('Join request from $name',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(
-                  '${request['guildName'] ?? 'Guild'}${(request['reason']?.toString() ?? '').isNotEmpty ? ' - ${request['reason']}' : ''}',
-                  style: AppTypography.caption12Muted,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: <Widget>[
-                    AppButton(
-                      label: 'Approve',
-                      isLoading: _busy.contains(path),
-                      onPressed: _busy.contains(path)
-                          ? null
-                          : () => _post(path, 'Join request approved.'),
-                    ),
-                    AppButton(
-                      label: 'Decline',
-                      variant: AppButtonVariant.ghost,
-                      onPressed: () => _rejectJoin(request),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _myRequestRow(Map<String, dynamic> request) {
     final String status = request['status']?.toString() ?? 'pending';
     final AppBadgeVariant variant = switch (status) {
@@ -661,9 +554,21 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
             if (approvals.isNotEmpty) ...<Widget>[
               const SizedBox(height: 12),
               _section(
-                'Join approvals',
-                Column(children: approvals.map(_approvalRow).toList()),
-                note: 'Guild join requests for servers you manage.',
+                'Guild join requests',
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('${approvals.length} waiting',
+                        style: AppTypography.caption12Muted),
+                    const SizedBox(height: 8),
+                    AppButton(
+                      label: 'Review in Manage',
+                      variant: AppButtonVariant.secondary,
+                      onPressed: () => context.go('/me/guild-admin'),
+                    ),
+                  ],
+                ),
+                note: 'Approving members is a server-admin task and lives in Manage.',
               ),
             ],
             const SizedBox(height: 12),

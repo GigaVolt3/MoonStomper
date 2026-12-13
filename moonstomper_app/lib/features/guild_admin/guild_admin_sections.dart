@@ -247,11 +247,6 @@ class _GuildAdminCodesTabState extends State<GuildAdminCodesTab> {
                     variant: AppButtonVariant.secondary,
                     onPressed: _load,
                   ),
-                  AppButton(
-                    label: 'Open Redeem codes',
-                    variant: AppButtonVariant.secondary,
-                    onPressed: () => context.push('/codes'),
-                  ),
                 ],
               ),
             ],

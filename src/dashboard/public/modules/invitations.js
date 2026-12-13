@@ -88,21 +88,6 @@ function outgoingRow(invite) {
     </div>`;
 }
 
-function approvalRow(request) {
-  return `
-    <div class="me-row me-invite-row" role="listitem" data-join-request="${escHtml(request.id)}">
-      <span class="me-avatar me-invite-avatar me-invite-avatar-muted" aria-hidden="true">${escHtml(initials(request.userName))}</span>
-      <span class="me-row-main">
-        <span class="me-row-title">Join request from ${escHtml(request.userName)}</span>
-        <span class="me-row-desc">${escHtml(request.guildName)}${request.reason ? ` &middot; ${escHtml(request.reason)}` : ''} &middot; Applied ${escHtml(isoDay(request.createdAt))}</span>
-      </span>
-      <span class="me-invite-actions">
-        <button type="button" class="btn btn-secondary btn-sm" data-join-approve="${escHtml(request.id)}" data-guild="${escHtml(request.guildId)}" aria-label="Approve ${escHtml(request.userName)} for ${escHtml(request.guildName)}">Approve</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-join-reject="${escHtml(request.id)}" data-guild="${escHtml(request.guildId)}" aria-label="Decline ${escHtml(request.userName)} for ${escHtml(request.guildName)}">Decline</button>
-      </span>
-    </div>`;
-}
-
 function myRequestRow(request) {
   const invite = request.inviteUrl && request.status === 'approved'
     ? `<a class="btn btn-secondary btn-sm" href="${escHtml(request.inviteUrl)}" target="_blank" rel="noopener">Open invite</a>`
@@ -168,12 +153,10 @@ function renderPage(data) {
         ${history.length ? `<details class="me-details"><summary>Past invites (${history.length})</summary><div class="me-list" role="list">${history.map(outgoingRow).join('')}</div></details>` : ''}
       </section>
 
-      ${isAdmin ? `<section class="me-card" aria-labelledby="inv-join">
-        <div class="me-sec-head"><h2 id="inv-join">Join approvals</h2><span class="chip chip-warning">Admins</span></div>
-        <p class="me-muted me-xs">Guild join requests for servers you manage. Approving adds the player as a member.</p>
-        ${approvals.length
-          ? `<div class="me-list" role="list">${approvals.map(approvalRow).join('')}</div>`
-          : emptyBlock('No join requests', 'New join requests from your guilds appear here.', '', '')}
+      ${isAdmin && approvals.length ? `<section class="me-card" aria-labelledby="inv-join">
+        <div class="me-sec-head"><h2 id="inv-join">Guild join requests</h2><span class="chip chip-warning">${approvals.length} waiting</span></div>
+        <p class="me-muted me-xs">Approving members is a server-admin task, so it lives under Manage.</p>
+        <button type="button" class="btn btn-secondary" data-invite-go="manage-members">Review in Manage &gt; Members</button>
       </section>` : ''}
 
       <section class="me-card" aria-labelledby="inv-mine">
@@ -238,25 +221,6 @@ function confirmAccept(invite, onConfirm) {
   });
 }
 
-function confirmRejectJoin(button) {
-  const name = button?.closest('[data-join-request]')?.querySelector('.me-row-title')?.textContent || 'this player';
-  openOverlay({
-    title: 'Decline join request',
-    bodyHtml: `<p>Tell ${escHtml(name)} why, or leave it blank. The reason is sent with the decision.</p>
-      <div class="me-field"><label for="join-reject-reason">Reason (optional)</label>
-      <textarea id="join-reject-reason" class="input" maxlength="200" rows="3" placeholder="Roster is full this week"></textarea></div>`,
-    confirmLabel: 'Decline request',
-    cancelLabel: 'Keep pending',
-    danger: true,
-    onConfirm: async () => {
-      const reason = String($('join-reject-reason')?.value || '').trim() || 'Declined by administrator';
-      const ok = await action(button, `/api/guild/${encodeURIComponent(button.dataset.guild)}/join-requests/${encodeURIComponent(button.dataset.joinReject)}/reject`, { reason }, 'Join request declined.');
-      if (ok) await renderInvitations();
-      return ok;
-    },
-  });
-}
-
 export async function renderInvitations() {
   setLoading();
   let data = null;
@@ -311,16 +275,5 @@ export async function renderInvitations() {
       const ok = await action(btn, `/api/invitations/${encodeURIComponent(btn.dataset.inviteCancel)}/cancel`, {}, 'Invitation cancelled.');
       if (ok) await renderInvitations();
     });
-  });
-
-  pc.querySelectorAll('[data-join-approve]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const ok = await action(btn, `/api/guild/${encodeURIComponent(btn.dataset.guild)}/join-requests/${encodeURIComponent(btn.dataset.joinApprove)}/approve`, {}, 'Join request approved.');
-      if (ok) await renderInvitations();
-    });
-  });
-
-  pc.querySelectorAll('[data-join-reject]').forEach((btn) => {
-    btn.addEventListener('click', () => confirmRejectJoin(btn));
   });
 }

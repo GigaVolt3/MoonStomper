@@ -33,7 +33,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late final bool _canViewStorage;
   final UpdateService _updateService = UpdateService.instance;
   final CacheDatabase _cacheDb = CacheDatabase.instance;
 
@@ -56,7 +55,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _canViewStorage = AuthController.instance.user?.isOwner ?? false;
     _updateService.addListener(_onUpdateChanged);
     _loadCacheStats();
     _loadQuickNotificationSettings();
@@ -379,14 +377,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text('System follows your phone or computer setting.',
               style: AppTypography.caption12Muted),
         ]),
-
-        if (_canViewStorage)
-          _linkRow(
-            icon: Icons.cloud_queue,
-            title: 'Storage',
-            subtitle: 'Owner storage and media (Admin)',
-            onTap: () => context.go('/me/owner'),
-          ),
 
         _sectionCard('Notifications', <Widget>[
           SwitchListTile(

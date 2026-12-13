@@ -21,14 +21,13 @@ export const MANAGE_SECTIONS = [
 
 const SECTION_IDS = new Set(MANAGE_SECTIONS.map((s) => s.id));
 
-// Legacy base route -> Manage section id. guild-public is a member
-// discovery page, not a Manage page, so it stays out of the shell.
+// Legacy base route -> Manage section id. guild-public and guild-rewards
+// are member pages (Me), so they stay out of the shell.
 const LEGACY_ROUTE_SECTION = {
   'guild-overview': 'overview',
   'guild-members': 'members',
   'guild-advanced-roster': 'members',
   'guild-events': 'events',
-  'guild-rewards': 'rewards',
   'guild-modules': 'modules',
   'guild-analytics': 'insights',
   'guild-logs': 'insights',
@@ -50,7 +49,8 @@ export function sectionForRoute(route) {
 export function isManageRoute(route) {
   const base = baseOf(route);
   if (base === 'manage' || base.startsWith('manage-') || base === 'wiki-admin') return true;
-  return base.startsWith('guild-') && base !== 'guild-public';
+  // guild-rewards and guild-public are member (Me) pages, not Manage pages.
+  return base.startsWith('guild-') && base !== 'guild-public' && base !== 'guild-rewards';
 }
 
 const CHROME_ID = 'manage-chrome';
