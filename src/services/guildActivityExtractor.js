@@ -747,6 +747,8 @@ export function parseFooterCounts(text) {
     membersCurrent: members ? Number.parseInt(members[1], 10) : null,
     membersTotal: members ? Number.parseInt(members[2], 10) : null,
     apprentice: apprentice ? `${apprentice[1]}/${apprentice[2]}` : null,
+    apprenticeCurrent: apprentice ? Number.parseInt(apprentice[1], 10) : null,
+    apprenticeTotal: apprentice ? Number.parseInt(apprentice[2], 10) : null,
     raw: t.trim(),
   };
 }
@@ -1890,11 +1892,33 @@ async function extractGuildScreenshotInner(input, options = {}) {
       else if (!registry.length && garbled) needsCjk.push(row);
     }
 
+    // A client with the neural reader reads Chinese/Japanese/Latin names in one
+    // pass, far better than three Tesseract languages x three image variants. Its
+    // read is reused by the open-world pass below (same spec key, read once).
+    const ppocrLang = replay ? (options.openWorldLangs || []).find(isPpocr) : null;
+    if (ppocrLang && needsCjk.length) {
+      for (const row of needsCjk) {
+        const nameRect = rowCellRect(rowBands[row.row_index], template.columns.name, W);
+        passStats.fallbacks++;
+        const res = await ocr(nameRect, { scale: 3, borderCheck: true }, { psm: 7 }, { worker: null, lang: ppocrLang });
+        const text = joinOcrWords(res.words);
+        if (!text) continue;
+        row.name_reads = [...(row.name_reads || []), text];
+        row.name_candidates = [...new Set([...(row.name_candidates || []), text])];
+        const m = matchRegisteredName(text, registry);
+        if (m.matched) { row.name_raw = text; row.registry_match = m; }
+      }
+      barrier();
+      needsCjk = needsCjk.filter((r) => !r.registry_match?.matched);
+    }
+
     if (needsCjk.length) {
       const cjkFactory = options.cjkWorkerFactory || ((lang) => defaultWorkerFactory(lang));
-      const fallbackLangs = registry.length
+      let fallbackLangs = registry.length
         ? detectRegistryLanguages(registry)
         : ['chi_tra', 'chi_sim', 'jpn', 'kor'];
+      // Scripts the neural reader already covers need no Tesseract fallback.
+      if (ppocrLang) fallbackLangs = fallbackLangs.filter((l) => !['chi_tra', 'chi_sim', 'jpn'].includes(l));
       for (const lang of fallbackLangs) {
         if (!needsCjk.length) break;
         let cjkWorker = null;
@@ -2143,6 +2167,8 @@ async function extractGuildScreenshotInner(input, options = {}) {
         members_current: footer.membersCurrent,
         members_total: footer.membersTotal,
         apprentice_footer: footer.apprentice,
+        apprentice_current: footer.apprenticeCurrent,
+        apprentice_total: footer.apprenticeTotal,
         footer_raw: footer.raw,
         screenshot_owner_uid: extractedUid,
         integrity,

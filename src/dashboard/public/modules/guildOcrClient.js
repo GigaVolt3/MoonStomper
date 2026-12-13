@@ -6,19 +6,73 @@
 // the passes it still needs (or "ready"); once ready the screenshot plus the
 // transcript is sent to /reports/ocr. No names or secrets are ever sent to the
 // browser, and nothing here can write to the database directly.
-// The website uses its cookie-based api() from core.js (loaded lazily). The Flutter
-// app's hidden WebView page injects its own bearer-token api() instead, so this module
-// has no hard dependency on the SPA.
+// The website signs in with its cookie; the Flutter app's hidden WebView page passes
+// a bearer token. Both use makeOcrApi below, so this module has no dependency on the SPA.
+export class OcrReadError extends Error {
+  constructor(message, code) { super(message); this.code = code || 'READ_FAILED'; }
+}
+
+// Every call the reader makes is safe to repeat (the step call only computes, and
+// re-uploading the same screenshot replaces the same report), so a slow or briefly
+// unavailable server (502/503/504, often an HTML error page) is retried with a
+// longer wait each time instead of failing the whole read.
+const TRY_WAITS = [1, 1.5, 2.5];
+const RETRY_STATUS = new Set([502, 503, 504]);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function makeOcrApi(token = null) {
+  const once = async (url, options, timeoutMs) => {
+    const headers = { Accept: 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+    if (options.body && !isForm) headers['Content-Type'] = 'application/json';
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    let res;
+    try {
+      res = await fetch(url, {
+        method: options.method || 'GET', headers, body: options.body, signal: ctl.signal,
+        cache: 'no-store', credentials: token ? 'omit' : 'same-origin',
+      });
+    } catch (e) {
+      const err = new OcrReadError(e.name === 'AbortError' ? 'The server took too long. Try again.' : 'Network error. Check your connection and try again.', 'NETWORK');
+      err.retry = true;
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* empty or HTML body */ }
+    if (res.status === 401) throw new OcrReadError('Your sign-in expired. Sign in again, then retry.', 'NO_AUTH');
+    if (!res.ok) {
+      const err = new OcrReadError(data?.error || `Server error (${res.status}).`, data?.code || 'HTTP');
+      err.retry = RETRY_STATUS.has(res.status);
+      throw err;
+    }
+    return data;
+  };
+  return async (url, options = {}) => {
+    const base = options.timeout || 20000;
+    let last;
+    for (let i = 0; i < TRY_WAITS.length; i++) {
+      try {
+        return await once(url, options, Math.round(base * TRY_WAITS[i]));
+      } catch (e) {
+        last = e;
+        if (!e.retry || i === TRY_WAITS.length - 1) break;
+        console.warn('[guild-ocr] retrying', String(url).replace(/^.*\/activity\//, ''), e.message);
+        await pause(1500 * (i + 1));
+      }
+    }
+    throw last;
+  };
+}
+
 let apiImpl = null;
 export function setOcrApi(fn) { apiImpl = fn; }
 async function api(url, options) {
-  if (apiImpl) return apiImpl(url, options);
-  const core = await import('../core.js');
-  return core.api(url, options);
-}
-
-export class OcrReadError extends Error {
-  constructor(message, code) { super(message); this.code = code || 'READ_FAILED'; }
+  if (!apiImpl) apiImpl = makeOcrApi();
+  return apiImpl(url, options);
 }
 
 const REASON_TEXT = {
