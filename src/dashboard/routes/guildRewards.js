@@ -113,8 +113,13 @@ function currentSubmissionWeek(date = new Date()) {
   return submissionWeekAt(date);
 }
 
+// "This week" for scores and rewards. Not the calendar week: once the
+// submission deadline has passed (default Sunday 18:00 UTC, new week opens an
+// hour later) the new week has started, even though the calendar still says
+// Sunday. Using the plain ISO week here filed screenshots uploaded on Sunday
+// night under the finished week, where they were rejected as late.
 function currentIsoWeek(date = new Date()) {
-  return isoWeekKeyFromYmd(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+  return submissionWeekAt(date);
 }
 
 export function registerGuildRewardRoutes(app, ctx) {
