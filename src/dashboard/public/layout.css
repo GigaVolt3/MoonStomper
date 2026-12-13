@@ -512,59 +512,27 @@ body.in-app #dl-wrap { display: none !important; }
 
 .mobile-top-nav { display: none; }
 
-@media (max-width: 1024px) {
+/* Sidebar destination group sits above the page sections. */
+.nav-destinations {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.5rem;
+}
 
-  /* Mobile chrome is the fixed 70px nav below (desktop topbar is hidden),
-     so viewport-height math everywhere must use this value, not 54/56px. */
+/* SH2 shell: bottom bar under 600, rail 600-1023, sidebar from 1024.
+   Breakpoints mirror --ds-bp-tablet / --ds-bp-desktop in design-tokens.css
+   (CSS custom properties cannot be used inside @media). */
+@media (max-width: 1023px) {
+
+  /* Panels sized with --topbar-height must still leave room for the
+     bottom bar / rail chrome, so the value stays 70px below desktop. */
   :root { --topbar-height: 70px; }
 
   .sidebar { display: none !important; }
 
-
-  .topbar { display: none !important; }
-
-
   .main-content {
     margin-left: 0 !important;
     padding-bottom: env(safe-area-inset-bottom);
-  }
-  .page-content {
-    margin-top: var(--topbar-height);
-  }
-
-
-  .mobile-top-nav {
-    display: flex;
-    position: fixed;
-    top: 0; left: 0; right: 0;
-    height: var(--topbar-height);
-    background: var(--bg-base);
-    background: color-mix(in srgb, var(--bg-base) 88%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border-bottom: 1px solid var(--border);
-    z-index: 100;
-
-
-
-    transition: transform 0.3s var(--ease-out);
-    justify-content: flex-start;
-    align-items: center;
-    padding: 0 8px;
-
-
-
-
-    overflow-x: auto;
-    overflow-y: hidden;
-    white-space: nowrap;
-    -webkit-overflow-scrolling: touch;
-    scroll-snap-type: x mandatory;
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-  .mobile-top-nav::-webkit-scrollbar {
-    display: none;
   }
 
   .mobile-top-nav .nav-item {
@@ -576,17 +544,14 @@ body.in-app #dl-wrap { display: none !important; }
     color: var(--text-secondary);
     padding: 6px 4px;
     gap: 4px;
-    flex: 0 0 auto;
-    min-width: 64px;
-    min-height: 44px;
     cursor: pointer;
-    scroll-snap-align: start;
-    border-radius: 12px;
-    margin: 0 2px;
+    border-radius: var(--ds-r-control);
+    margin: 0;
     transition: background 0.2s ease, color 0.2s ease;
   }
   .mobile-top-nav .nav-item:active { background: var(--bg-raised); }
   .mobile-top-nav .nav-item i { width: 21px; height: 21px; pointer-events: none; }
+  .mobile-top-nav .nav-item svg { width: 21px; height: 21px; pointer-events: none; }
   .mobile-top-nav .nav-item span {
     font-size: var(--fs-68); font-weight: 600; pointer-events: none; letter-spacing: 0.01em;
     max-width: 100%; overflow: hidden; text-overflow: ellipsis;
@@ -597,6 +562,95 @@ body.in-app #dl-wrap { display: none !important; }
     font-weight: 700;
   }
   .mobile-top-nav .mobile-menu-btn.active { color: var(--accent); background: var(--accent-glow); }
+}
+
+@media (max-width: 599px) {
+
+  .topbar { display: none !important; }
+
+  .mobile-top-nav {
+    display: flex;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    height: calc(68px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border);
+    z-index: var(--ds-z-nav);
+    align-items: stretch;
+    padding: 0 var(--ds-sp-1) env(safe-area-inset-bottom, 0px);
+    overflow: visible;
+  }
+
+  .mobile-top-nav .nav-item {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: var(--ds-touch-target);
+    position: relative;
+    border-radius: 0;
+  }
+
+  /* Manage/Admin entries live in the Menu sheet on phones (plan 2.2). */
+  .mobile-top-nav .nav-entry { display: none; }
+
+  .mobile-top-nav .nav-item::before {
+    content: '';
+    position: absolute;
+    top: 0; bottom: auto;
+    left: 50%;
+    width: 28px; height: 3px;
+    margin-left: -14px;
+    border-radius: 0 0 3px 3px;
+    background: var(--accent);
+    box-shadow: none;
+    transform: scaleY(0);
+    transform-origin: center;
+  }
+  .mobile-top-nav .nav-item.active::before { transform: scaleY(1); }
+
+  .page-content {
+    margin-top: 0;
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px) + var(--ds-sp-4));
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1023px) {
+
+  .mobile-top-nav {
+    display: flex;
+    position: fixed;
+    top: 0; left: 0; bottom: 0;
+    width: 72px;
+    height: 100dvh;
+    flex-direction: column;
+    align-items: stretch;
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border);
+    z-index: var(--ds-z-nav);
+    padding: var(--ds-sp-3) var(--ds-sp-2);
+    gap: var(--ds-sp-1);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .mobile-top-nav .nav-item {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    min-height: 56px;
+  }
+
+  .mobile-top-nav .mobile-menu-btn { margin-top: auto; }
+
+  .main-content { margin-left: 72px !important; }
+
+  .page-content { margin-top: 0; }
+}
+
+@media (min-width: 1024px) {
+
+  .mobile-top-nav { display: none !important; }
+
+  .mobile-nav-backdrop { display: none !important; }
 }
 
 
@@ -674,11 +728,6 @@ body.mobile-nav-open { overflow: hidden; }
 .mobile-nav-sheet-item.active { color: var(--accent); background: var(--accent-glow); font-weight: 700; }
 .mobile-nav-account { border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 .mobile-nav-logout { color: var(--danger); }
-
-@media (min-width: 1025px) {
-
-  .mobile-nav-backdrop { display: none !important; }
-}
 
 .google-auto-placed,
 ins.adsbygoogle {

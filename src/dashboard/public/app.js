@@ -6,6 +6,7 @@ import { delegate } from './js/delegated.js';
 import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
+import { resolveRouteAlias, destinationForRoute, entryForRoute } from './js/route-redirects.js';
 
 if (typeof window !== 'undefined') window.escapeHtml = escHtml;
 
@@ -27,7 +28,7 @@ function getPageIdFromUrl() {
   return null;
 }
 
-const PUBLIC_GUEST_ROUTES = new Set(['codes']);
+const PUBLIC_GUEST_ROUTES = new Set(['codes', 'home']);
 const GUEST_NAV_ITEMS = [
   { section: 'EXPLORE' },
   { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
@@ -180,7 +181,8 @@ async function init() {
   $('app').classList.remove('hidden');
 
   const data = await api('/auth/user');
-  const urlPageId = getPageIdFromUrl();
+  const rawUrlPageId = getPageIdFromUrl();
+  const urlPageId = rawUrlPageId ? resolveRouteAlias(rawUrlPageId) : rawUrlPageId;
   const urlBase = urlPageId ? urlPageId.split('?')[0].toLowerCase() : '';
   if (!data || !data.loggedIn) {
     if (PUBLIC_GUEST_ROUTES.has(urlBase)) {
@@ -281,7 +283,7 @@ async function init() {
       savedPage = urlPageId;
     }
   } else if (pendingNext && pendingNext.startsWith('/') && !pendingNext.startsWith('//')) {
-    const nextPageId = pendingNext.slice(1);
+    const nextPageId = resolveRouteAlias(pendingNext.slice(1));
     const nextBase = nextPageId.split('?')[0].toLowerCase();
     if (allowedPages.includes(nextBase)) {
       savedPage = nextPageId;
@@ -295,7 +297,7 @@ async function init() {
   }
 
   if (pendingNext && savedPage !== urlPageId && urlPageId) {
-    const nextPageId = pendingNext.slice(1);
+    const nextPageId = resolveRouteAlias(pendingNext.slice(1));
     const nextBase = nextPageId.split('?')[0].toLowerCase();
     if (allowedPages.includes(nextBase)) {
       savedPage = nextPageId;
@@ -326,29 +328,36 @@ function getAllowedNavItems() {
 
 
 
-const MOBILE_RAIL_PRIMARY_COUNT = 4;
-const MOBILE_PRIMARY_BY_ROLE = {
-  owner: ['owner-overview', 'guild-select', 'user-events', 'codes', 'wiki', 'tournaments'],
-  server_admin: ['guild-overview', 'guild-select', 'user-events', 'codes', 'tournaments', 'wiki'],
-  user: ['user-events', 'codes', 'tournaments', 'wiki', 'user-profile', 'downloads'],
-  guest: ['codes', 'user-events', 'tournaments', 'wiki'],
-};
+// SH2: five shell destinations for every role (see route-redirects.js for
+// why each destination targets the page it does until the hub tasks land).
+// Manage/Admin are role entries, not primary destinations: Manage for
+// server admins and owners, Admin for owners only.
+function getShellDestinations() {
+  const features = State.user?.features || { ai: true };
+  const destinations = [
+    { destination: 'home',   id: 'codes',        icon: 'home',          label: 'Home' },
+    { destination: 'events', id: 'user-events',  icon: 'calendar',      label: 'Events' },
+    { destination: 'wiki',   id: 'wiki',         icon: 'book-open',     label: 'Wiki' },
+    { destination: 'chat',   id: 'user-chat',    icon: 'message-circle', label: 'Chat' },
+    { destination: 'me',     id: 'user-profile', icon: 'user',          label: 'Me' },
+  ];
+  return destinations.filter(item => {
+    if (item.id === 'user-chat' && State.user && !features.ai) return false;
+    if (!State.user && item.id !== 'codes') item.requiresAuth = true;
+    return true;
+  });
+}
 
-function getMobilePrimaryItems(items) {
-  const pages = items.filter(item => !item.section);
-  const preferred = MOBILE_PRIMARY_BY_ROLE[State.user?.role || 'guest'] || MOBILE_PRIMARY_BY_ROLE.user;
-  const chosen = [];
-  for (const id of preferred) {
-    const page = pages.find(p => p.id === id);
-    if (page && !chosen.includes(page)) chosen.push(page);
-    if (chosen.length === MOBILE_RAIL_PRIMARY_COUNT) break;
+function getShellEntries() {
+  const role = State.user?.role;
+  const entries = [];
+  if (role === 'server_admin' || role === 'owner') {
+    entries.push({ entry: 'manage', id: 'guild-select', icon: 'server', label: 'Manage' });
   }
-
-  for (const page of pages) {
-    if (chosen.length === MOBILE_RAIL_PRIMARY_COUNT) break;
-    if (!chosen.includes(page)) chosen.push(page);
+  if (role === 'owner') {
+    entries.push({ entry: 'admin', id: 'owner-overview', icon: 'shield', label: 'Admin' });
   }
-  return chosen;
+  return entries;
 }
 
 function applyTheme(next) {
@@ -517,10 +526,57 @@ function buildNav() {
   const nav = $('sidebar-nav');
   const mobileBar = $('mobile-top-nav');
   const items = getAllowedNavItems();
-  const primaryIds = new Set(getMobilePrimaryItems(items).map(item => item.id));
+  const destinations = getShellDestinations();
+  const entries = getShellEntries();
 
   if (nav) nav.innerHTML = '';
   if (mobileBar) mobileBar.innerHTML = '';
+
+  const wireNavClick = (item) => () => {
+    if (item.requiresAuth && !State.user) {
+      openLoginScreen({ returnPath: '/' + item.id, reason: `Sign in to open ${item.label}.`, canReturnToCodes: true });
+      return;
+    }
+    navigate(item.id);
+  };
+
+  // Sidebar variant: icon + label span (labels hide when collapsed).
+  const sidebarButton = (item) => {
+    const node = el('button', item.destination ? 'nav-item nav-destination' : 'nav-item nav-entry');
+    node.type = 'button';
+    node.dataset.page = item.id;
+    if (item.destination) node.dataset.destination = item.destination;
+    if (item.entry) node.dataset.entry = item.entry;
+    node.title = item.label;
+    node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>${item.requiresAuth && !State.user ? '<i data-lucide="lock" class="nav-lock-icon" aria-hidden="true"></i>' : ''}`;
+    node.addEventListener('click', wireNavClick(item));
+    return node;
+  };
+
+  // Bottom-bar / rail variant: icon above a short label.
+  const barButton = (item) => {
+    const node = el('button', item.destination ? 'nav-item nav-destination' : 'nav-item nav-entry');
+    node.type = 'button';
+    node.dataset.page = item.id;
+    if (item.destination) node.dataset.destination = item.destination;
+    if (item.entry) node.dataset.entry = item.entry;
+    node.title = item.label;
+    node.innerHTML = `<i data-lucide="${item.icon}"></i><span>${item.label}</span>`;
+    node.addEventListener('click', wireNavClick(item));
+    return node;
+  };
+
+  // Sidebar: five destinations + role entries first, then every existing
+  // page section below so no route loses its nav entry.
+  if (nav) {
+    const group = el('div', 'nav-section-group nav-destinations');
+    const heading = el('span', 'sr-only');
+    heading.textContent = 'Destinations';
+    group.appendChild(heading);
+    for (const item of destinations) group.appendChild(sidebarButton(item));
+    for (const item of entries) group.appendChild(sidebarButton(item));
+    nav.appendChild(group);
+  }
 
   let sectionGroup = null;
   for (const item of items) {
@@ -557,41 +613,15 @@ function buildNav() {
       else node.type = 'button';
       node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>${item.requiresAuth && !State.user ? '<i data-lucide="lock" class="nav-lock-icon" aria-hidden="true"></i>' : ''}`;
       if (!item.href) {
-        node.addEventListener('click', () => {
-          if (item.requiresAuth && !State.user) {
-            openLoginScreen({ returnPath: '/' + item.id, reason: `Sign in to open ${item.label}.`, canReturnToCodes: true });
-            return;
-          }
-          navigate(item.id);
-        });
+        node.addEventListener('click', wireNavClick(item));
       }
       sectionGroup.appendChild(node);
-    }
-
-
-
-    if (mobileBar && primaryIds.has(item.id)) {
-      const mBtn = item.href ? el('a', 'nav-item') : el('button', 'nav-item');
-      mBtn.dataset.page = item.id;
-      mBtn.title = item.label;
-      if (item.href) mBtn.href = item.href;
-      else mBtn.type = 'button';
-      mBtn.innerHTML = `<i data-lucide="${item.icon}"></i><span>${item.label}</span>`;
-      if (!item.href) {
-        mBtn.addEventListener('click', () => {
-          if (item.requiresAuth && !State.user) {
-            openLoginScreen({ returnPath: '/' + item.id, reason: `Sign in to open ${item.label}.`, canReturnToCodes: true });
-            return;
-          }
-          navigate(item.id);
-        });
-      }
-      mobileBar.appendChild(mBtn);
     }
   }
 
   if (mobileBar) {
-
+    for (const item of destinations) mobileBar.appendChild(barButton(item));
+    for (const item of entries) mobileBar.appendChild(barButton(item));
 
     const menuBtn = el('button', 'nav-item mobile-menu-btn');
     menuBtn.id = 'mobile-menu-btn';
@@ -612,7 +642,7 @@ function buildNav() {
 
 window.addEventListener('popstate', (e) => {
   const urlPageId = getPageIdFromUrl();
-  const targetPageId = (e.state && e.state.pageId) ? e.state.pageId : (urlPageId || '');
+  const targetPageId = resolveRouteAlias((e.state && e.state.pageId) ? e.state.pageId : (urlPageId || ''));
   const targetBase = targetPageId.split('?')[0].toLowerCase();
 
   if (!State.user && !PUBLIC_GUEST_ROUTES.has(targetBase)) {
@@ -650,6 +680,7 @@ export function getNavigationSignal() {
 }
 
 export async function navigate(pageId, pushState = true) {
+  pageId = resolveRouteAlias(pageId);
   if (pageId === 'messages' || pageId.startsWith('messages?')) {
     window.location.assign('/messages');
     return;
@@ -672,12 +703,30 @@ export async function navigate(pageId, pushState = true) {
     else b.removeAttribute('aria-current');
   });
 
+  // Grouped routes (tournaments, notifications, guild/owner pages) light
+  // their shell destination / role entry instead of an exact-match button.
+  const destId = destinationForRoute(baseRoute);
+  document.querySelectorAll('[data-destination]').forEach(b => {
+    const on = b.dataset.destination === destId;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  const entryId = entryForRoute(baseRoute);
+  document.querySelectorAll('[data-entry]').forEach(b => {
+    const on = b.dataset.entry === entryId;
+    b.classList.toggle('active', on);
+    if (on) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+
   const menuBtn = document.getElementById('mobile-menu-btn');
   if (menuBtn) {
-    const onRail = Array.from(document.querySelectorAll('#mobile-top-nav .nav-item[data-page]'))
-      .some(b => b.dataset.page === baseRoute);
-    menuBtn.classList.toggle('active', !onRail);
-    if (onRail) menuBtn.removeAttribute('aria-current');
+    // Entries are hidden in the phone bottom bar, so only destinations
+    // (plus entries on the rail/desktop) count as "on the bar".
+    const onBar = !!destId || (!!entryId && window.matchMedia('(min-width: 600px)').matches);
+    menuBtn.classList.toggle('active', !onBar);
+    if (onBar) menuBtn.removeAttribute('aria-current');
     else menuBtn.setAttribute('aria-current', 'page');
   }
   closeMobileNav({ restoreFocus: false });
@@ -785,6 +834,7 @@ export async function navigate(pageId, pushState = true) {
     rendered = await renderRoute(fn, pageId, navId, navSignal);
   }
   else {
+    console.warn('[routes] unmapped route:', baseRoute);
     rendered = await renderRoute(() => setLoading('<div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div class="empty-title">Page not found</div></div>'), pageId, navId, navSignal);
   }
 

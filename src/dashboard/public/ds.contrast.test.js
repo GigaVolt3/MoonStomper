@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'design-tokens.css'), 'utf8');
+const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'design-tokens.css'), 'utf8').replace(/\r\n/g, '\n');
 
 function block(selectorStart) {
   const i = css.lastIndexOf(selectorStart);

@@ -112,14 +112,16 @@ describe('first-run gate wiring', () => {
   });
 });
 
-describe('mobile rail wiring', () => {
-  it('caps the rail and routes the rest through the menu sheet', () => {
+describe('shell destination wiring (SH2)', () => {
+  it('shows five destinations plus role entries and routes the rest through the menu sheet', () => {
     const src = read('app.js');
-    expect(src).toContain('const MOBILE_RAIL_PRIMARY_COUNT = 4;');
-    expect(src).toContain('getMobilePrimaryItems');
+    expect(src).toContain('function getShellDestinations()');
+    expect(src).toContain('function getShellEntries()');
+    expect(src).toContain('node.dataset.destination = item.destination;');
+    expect(src).toContain('node.dataset.entry = item.entry;');
     expect(src).toContain("menuBtn.id = 'mobile-menu-btn'");
     expect(src).toContain('openMobileNav');
-    expect(src).toContain('primaryIds.has(item.id)');
+    expect(src).not.toContain('getMobilePrimaryItems');
 
     expect(src).not.toContain("logoutBtn.href = '/auth/logout'");
   });

@@ -239,7 +239,17 @@ describe('Website AdSense toggle and route gating', () => {
       expect(csp, pubPath).not.toContain("script-src 'self' 'unsafe-inline'");
     }
 
-    for (const excludedPath of ['/?app=1', '/messages', '/wiki-mobile', '/beta/shell.html', '/owner-controls', '/wiki-admin', '/guild-overview', '/user-chat']) {
+    // SH3: /wiki-mobile now 301s to the responsive /wiki (ads-eligible there).
+    const wikiMobileRes = await fetch(`${baseUrl}/wiki-mobile?page=combat`, { redirect: 'manual' });
+    expect(wikiMobileRes.status).toBe(301);
+    expect(wikiMobileRes.headers.get('location')).toBe('/wiki?page=combat');
+
+    // SH1: /beta/shell.html 302s to the website root (ads-eligible there).
+    const betaShellRes = await fetch(`${baseUrl}/beta/shell.html`, { redirect: 'manual' });
+    expect(betaShellRes.status).toBe(302);
+    expect(betaShellRes.headers.get('location')).toBe('/');
+
+    for (const excludedPath of ['/?app=1', '/messages', '/owner-controls', '/wiki-admin', '/guild-overview', '/user-chat']) {
       const res = await fetch(`${baseUrl}${excludedPath}`);
       expect(res.status, excludedPath).toBe(200);
       const html = await res.text();

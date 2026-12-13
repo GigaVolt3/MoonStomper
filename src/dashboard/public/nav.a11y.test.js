@@ -134,3 +134,51 @@ describe('chat transcript live region', () => {
     expect(bail).toBeLessThan(paint);
   });
 });
+
+describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
+  const app = read('app.js');
+  const layout = read('layout.css');
+  const html = read('index.html');
+
+  it('defines Home, Events, Wiki, Chat and Me destinations', () => {
+    for (const [destination, id, label] of [
+      ['home', 'codes', 'Home'],
+      ['events', 'user-events', 'Events'],
+      ['wiki', 'wiki', 'Wiki'],
+      ['chat', 'user-chat', 'Chat'],
+      ['me', 'user-profile', 'Me'],
+    ]) {
+      expect(app).toContain(`destination: '${destination}'`);
+      expect(app).toContain(`id: '${id}'`);
+      expect(app).toContain(`label: '${label}'`);
+    }
+  });
+
+  it('adds Manage for server admins/owner and Admin for owner only', () => {
+    expect(app).toContain("role === 'server_admin' || role === 'owner'");
+    expect(app).toContain("entry: 'manage', id: 'guild-select'");
+    expect(app).toContain("entry: 'admin', id: 'owner-overview'");
+    expect(app).toContain("if (role === 'owner')");
+  });
+
+  it('marks destination and entry active with aria-current', () => {
+    expect(app).toContain("b.dataset.destination === destId");
+    expect(app).toContain("b.dataset.entry === entryId");
+    expect(app).toContain("b.setAttribute('aria-current', 'page')");
+  });
+
+  it('uses a bottom bar under 600, a 72px rail at 600-1023, sidebar from 1024', () => {
+    expect(layout).toContain('@media (max-width: 599px)');
+    expect(layout).toContain('@media (min-width: 600px) and (max-width: 1023px)');
+    expect(layout).toContain('@media (min-width: 1024px)');
+    expect(layout).toContain('width: 72px;');
+    expect(layout).toContain('margin-left: 72px !important;');
+    expect(html).toContain('id="mobile-top-nav" aria-label="Primary navigation"');
+  });
+
+  it('keeps the sidebar sections so every existing page stays reachable', () => {
+    expect(app).toContain("nav-destinations");
+    expect(app).toContain('sectionGroup.appendChild(node);');
+    expect(app).toContain("menuBtn.id = 'mobile-menu-btn'");
+  });
+});

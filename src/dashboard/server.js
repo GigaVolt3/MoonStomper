@@ -21,6 +21,7 @@ import { allowedExtension, ALLOWED_MEDIA_EXTS, ALLOWED_STICKER_EXTS, randomFilen
 
 import { createAuthMiddleware } from './middleware/auth.js';
 import { AD_CSP_EXTRAS, injectAdsenseScript, isAppEmbedQuery } from './adsConfig.js';
+import { SERVER_PAGE_REDIRECTS, querySuffix } from './public/js/route-redirects.js';
 import { registerClusterRoutes } from './routes/cluster.js';
 import { registerOwnerRoutes } from './routes/owner.js';
 import { registerBetaRoutes } from './routes/beta.js';
@@ -5253,8 +5254,10 @@ a:hover{background:#2ea043}
   });
 
 
+  // SH3: retired mobile wiki app now lands on the responsive wiki,
+  // preserving ?page= / ?slug= deep links.
   app.get('/wiki-mobile', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public/wiki/mobile.html'));
+    res.redirect(301, '/wiki' + querySuffix(req));
   });
 
 
@@ -6541,6 +6544,14 @@ a:hover{background:#2ea043}
   app.get('/codes.html', (req, res) => {
     res.redirect(301, '/codes');
   });
+
+  // SH3: destination aliases (/home, /events, /chat, /me) redirect to their
+  // real pages. The map lives in public/js/route-redirects.js and is shared
+  // with the SPA router. /wiki-mobile is registered beside the wiki routes.
+  for (const { from, to, status } of SERVER_PAGE_REDIRECTS) {
+    if (from === '/wiki-mobile') continue;
+    app.get(from, (req, res) => res.redirect(status, to + querySuffix(req)));
+  }
 
   app.get(['/guild/:guildId', '/guild-overview/:guildId'], async (req, res) => {
     const guildPath = path.join(__dirname, 'public', 'guild-overview.html');
