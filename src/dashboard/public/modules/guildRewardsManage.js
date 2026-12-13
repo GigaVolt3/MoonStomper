@@ -92,6 +92,23 @@ export async function openManage(ctx) {
   }
 
   // Only players who registered for this reward, with real details and the hand-out action.
+  const registeredCount = (itemId) => state.claims.filter((c) => c.reward_item_id === itemId && !GONE.includes(c.status)).length;
+
+  // Registered players live in a popup, not inline under every reward card:
+  // the This week list stays one card per reward, details open on demand.
+  async function openRegisteredSheet(itemId) {
+    const entry = state.entries.find((e) => e.item.id === itemId);
+    if (!entry) return;
+    const handle = openOverlay({
+      title: `${entry.item.name} — registered players`,
+      bodyHtml: registeredHtml(itemId, state.claims, state.pts.get(entry.campaign.week_key), true),
+      size: 'lg',
+      confirmLabel: 'Close',
+      onConfirm: () => true,
+    });
+    wireClaimActions(handle.element, async () => { handle.close(true); await load(); });
+    await handle.promise;
+  }
   function registeredHtml(itemId, claims, pts, editable) {
     const mine = claims
       .filter((c) => c.reward_item_id === itemId && !GONE.includes(c.status))
@@ -116,18 +133,24 @@ export async function openManage(ctx) {
     return `<div class="gr-regs"><div class="gr-reg-head">Registered players (${mine.length}) · ${given} given</div>${rows}</div>`;
   }
 
-  function wireClaimActions() {
-    container.querySelectorAll('[data-gr-give]').forEach((b) => b.addEventListener('click', async () => {
+  function wireClaimActions(scopeEl, afterChange) {
+    const scope = scopeEl || container;
+    const done = async () => {
+      if (afterChange) await afterChange();
+      else if (tab === 'history') renderHistory();
+      else load();
+    };
+    scope.querySelectorAll('[data-gr-give]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grGive)}/distribute`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Marked as given.', 'success'); tab === 'history' ? renderHistory() : load(); } else b.disabled = false;
+      if (res) { toast('Marked as given.', 'success'); done(); } else b.disabled = false;
     }));
-    container.querySelectorAll('[data-gr-undo]').forEach((b) => b.addEventListener('click', async () => {
+    scope.querySelectorAll('[data-gr-undo]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grUndo)}/undistribute`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Marked as not given.', 'success'); tab === 'history' ? renderHistory() : load(); } else b.disabled = false;
+      if (res) { toast('Marked as not given.', 'success'); done(); } else b.disabled = false;
     }));
-    container.querySelectorAll('[data-gr-release]').forEach((b) => b.addEventListener('click', async () => {
+    scope.querySelectorAll('[data-gr-release]').forEach((b) => b.addEventListener('click', async () => {
       if (!(await showOverlayConfirm({
         title: 'Release this reward?',
         bodyText: 'The next player in line (waitlist or standby) gets it.',
@@ -135,7 +158,7 @@ export async function openManage(ctx) {
         variant: 'sheet',
       }))) return;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grRelease)}/release`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Released.', 'success'); tab === 'history' ? renderHistory() : load(); }
+      if (res) { toast('Released.', 'success'); done(); }
     }));
   }
 
@@ -289,18 +312,18 @@ export async function openManage(ctx) {
             </div>
             <div class="gr-btnrow">
               ${e.campaign.status === 'draft' ? `<button class="btn btn-primary btn-sm" type="button" data-gr-publish="${escapeHtml(e.campaign.id)}">Show to members</button>` : ''}
+              <button class="btn btn-secondary btn-sm" type="button" data-gr-show-reg="${escapeHtml(e.item.id)}">Show registered (${registeredCount(e.item.id)})</button>
               <button class="btn btn-secondary btn-sm" type="button" data-gr-edit="${escapeHtml(e.item.id)}">Edit</button>
               <button class="btn btn-secondary btn-sm" type="button" data-gr-copy="${escapeHtml(e.item.id)}">Copy</button>
               <button class="btn btn-secondary btn-sm" type="button" data-gr-pause="${escapeHtml(e.item.id)}">${e.item.status === 'paused' ? 'Resume' : 'Pause'}</button>
               <button class="btn btn-ghost btn-sm" type="button" data-gr-delete="${escapeHtml(e.item.id)}">Delete</button>
             </div>
           </div>
-          ${registeredHtml(e.item.id, state.claims, state.pts.get(e.campaign.week_key), true)}
         </div>`).join('')
       : '<div class="card"><p class="gr-muted" style="margin:0;">No rewards this week yet. Add a reward and players can register for it.</p></div>';
 
     container.innerHTML = `<div class="gr-manage">
-      ${header('Rewards this week', '<p class="gr-muted">Only players who registered for a reward are listed. Mark who received it. Older weeks are in History.</p>')}
+      ${header('Rewards this week', '<p class="gr-muted">Tap <b>Show registered</b> on a reward to see who registered and mark who received it. Older weeks are in History.</p>')}
       ${tabsHtml()}
       ${requestsHtml}
       <div class="gr-toolbar">
@@ -323,6 +346,7 @@ export async function openManage(ctx) {
     const q = (sel) => container.querySelector(sel);
     wireTabs();
     wireClaimActions();
+    container.querySelectorAll('[data-gr-show-reg]').forEach((b) => b.addEventListener('click', () => openRegisteredSheet(b.dataset.grShowReg)));
     q('[data-gr-back]')?.addEventListener('click', onBack);
     q('[data-gr-add]')?.addEventListener('click', () => renderForm(null));
     q('[data-gr-announce]')?.addEventListener('click', openAnnounceSheet);

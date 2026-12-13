@@ -896,7 +896,7 @@ export async function navigate(pageId, pushState = true) {
     'guild-modules':  () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
     'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildInsights()),
     'guild-events':   () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
-    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261214-39').then(m => m.renderGuildRewards()),
+    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261214-40').then(m => m.renderGuildRewards()),
     'guild-public':   () => import('./modules/guildPublic.js').then(m => m.renderGuildPublic()),
     'guild-advanced-roster': () => import('./modules/guildAdvancedRoster.js').then(m => m.renderGuildAdvancedRoster()),
 
@@ -905,7 +905,7 @@ export async function navigate(pageId, pushState = true) {
     'manage-overview':  () => import('./modules/guildManagement.js').then(m => m.renderGuildOverview()),
     'manage-members':   () => import('./modules/guildManagement.js').then(m => m.renderGuildMembers()),
     'manage-events':    () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
-    'manage-rewards':   () => import('./modules/guildRewards.js?v=20261214-39').then(m => m.renderGuildRewards()),
+    'manage-rewards':   () => import('./modules/guildRewards.js?v=20261214-40').then(m => m.renderGuildRewards()),
     'manage-codes':     () => import('./modules/guildCodesAdmin.js').then(m => m.renderGuildCodesAdmin()),
     'manage-notifications': () => import('./modules/guildManagement.js').then(m => m.renderGuildNotifications()),
     'manage-modules':   () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
