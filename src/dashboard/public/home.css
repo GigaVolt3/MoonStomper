@@ -240,3 +240,28 @@
 }
 
 .home-step-head svg { width: 20px; height: 20px; }
+
+/* Home events carousel: slides rotate in place, transparent arrows sit on
+   the left and right edges of the card. */
+.home-ev-carousel { position: relative; }
+.home-ev-viewport { overflow: hidden; }
+.home-ev-track { display: flex; transition: transform 450ms ease; }
+.home-ev-slide { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: 0.6rem; padding: 0 34px; box-sizing: border-box; }
+.home-ev-arrow {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  width: 36px; min-height: 44px; padding: 0;
+  border: 0; background: transparent; color: var(--ds-text-muted);
+  font-size: 2rem; line-height: 1; cursor: pointer; z-index: 2;
+  opacity: 0.55;
+}
+.home-ev-arrow:hover, .home-ev-arrow:focus-visible { opacity: 1; color: var(--ds-accent); }
+.home-ev-prev { left: 0; }
+.home-ev-next { right: 0; }
+.home-ev-dots { display: flex; justify-content: center; gap: 2px; margin-top: 0.4rem; }
+.home-ev-dot { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.home-ev-dot span { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--ds-border); }
+.home-ev-dot.on span { background: var(--ds-accent); }
+.home-ev-count { font-size: 0.8rem; font-weight: 600; color: var(--ds-text-muted); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .home-ev-track { transition: none; }
+}

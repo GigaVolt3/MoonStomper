@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  pickNextSignup,
+  pickNextSignup, pickHomeEvents,
   pickLiveTournament,
   latestCodes,
   topWikiPages,
@@ -53,6 +53,29 @@ describe('HOME-W next signup', () => {
   it('keeps an event visible during its check-in grace window', () => {
     const live = event({ start_time: NOW - 2 * HOUR, my_registration: { status: 'accepted' } });
     expect(pickNextSignup([live], NOW)?.id).toBe('e1');
+  });
+});
+
+describe('HOME-W home events carousel order', () => {
+  it('puts signed-up events first, then unjoined upcoming ones, soonest first in each group', () => {
+    const list = [
+      event({ id: 'gvg', title: 'GVG', start_time: NOW + 2 * HOUR }),
+      event({ id: 'raid', start_time: NOW + 30 * HOUR, my_registration: { status: 'accepted' } }),
+      event({ id: 'war', start_time: NOW + 5 * HOUR, my_registration: { status: 'waitlist' } }),
+      event({ id: 'old', start_time: NOW - 30 * HOUR, my_registration: { status: 'accepted' } }),
+      event({ id: 'done', status: 'completed', start_time: NOW + HOUR }),
+      event({ id: 'past-unjoined', start_time: NOW - 30 * HOUR }),
+    ];
+    expect(pickHomeEvents(list, NOW).map((e) => e.id)).toEqual(['war', 'raid', 'gvg']);
+  });
+
+  it('treats declined/cancelled signups as not joined', () => {
+    const list = [
+      event({ id: 'declined', start_time: NOW + HOUR, my_registration: { status: 'declined' } }),
+      event({ id: 'in', start_time: NOW + 3 * HOUR, my_registration: { status: 'accepted' } }),
+    ];
+    expect(pickHomeEvents(list, NOW).map((e) => e.id)).toEqual(['in', 'declined']);
+    expect(pickNextSignup(list, NOW)?.id).toBe('in');
   });
 });
 

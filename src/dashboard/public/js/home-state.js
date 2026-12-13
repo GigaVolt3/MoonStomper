@@ -17,25 +17,47 @@ function registrationOf(ev) {
   return null;
 }
 
+function hasLiveSignup(ev) {
+  const reg = registrationOf(ev);
+  if (!reg) return false;
+  const status = String(reg.status || '').toLowerCase();
+  return Boolean(status && status !== 'cancelled' && status !== 'declined');
+}
+
+function isUsableEvent(ev, now, graceMs) {
+  const eventStatus = String(ev?.status || '').toLowerCase();
+  if (KILLED_EVENT_STATUSES.has(eventStatus)) return false;
+  const start = startOfEvent(ev);
+  return start > 0 && start >= now - graceMs;
+}
+
 /**
- * The next event the member is signed up for. Past sessions are skipped
- * after a short grace window so an event that started this evening keeps
- * showing while check-in is open.
+ * Every event the member is signed up for, soonest first. Past sessions
+ * are skipped after a short grace window so an event that started this
+ * evening keeps showing while check-in is open.
  */
-export function pickNextSignup(events, now = Date.now(), graceMs = 6 * 60 * 60 * 1000) {
+export function pickRegisteredEvents(events, now = Date.now(), graceMs = 6 * 60 * 60 * 1000) {
   const list = Array.isArray(events) ? events : [];
-  const candidates = list.filter((ev) => {
-    const reg = registrationOf(ev);
-    if (!reg) return false;
-    const status = String(reg.status || '').toLowerCase();
-    if (!status || status === 'cancelled' || status === 'declined') return false;
-    const eventStatus = String(ev?.status || '').toLowerCase();
-    if (KILLED_EVENT_STATUSES.has(eventStatus)) return false;
-    const start = startOfEvent(ev);
-    return start > 0 && start >= now - graceMs;
-  });
-  candidates.sort((a, b) => startOfEvent(a) - startOfEvent(b));
-  return candidates.length ? candidates[0] : null;
+  return list
+    .filter((ev) => hasLiveSignup(ev) && isUsableEvent(ev, now, graceMs))
+    .sort((a, b) => startOfEvent(a) - startOfEvent(b));
+}
+
+export function pickNextSignup(events, now = Date.now(), graceMs = 6 * 60 * 60 * 1000) {
+  return pickRegisteredEvents(events, now, graceMs)[0] || null;
+}
+
+/**
+ * Home events carousel order: signed-up events first (soonest first), then
+ * upcoming events the member has not joined yet (soonest first), so both
+ * kinds rotate through the one small Home card.
+ */
+export function pickHomeEvents(events, now = Date.now(), graceMs = 6 * 60 * 60 * 1000) {
+  const list = Array.isArray(events) ? events : [];
+  const upcoming = list.filter((ev) => isUsableEvent(ev, now, graceMs));
+  const signedUp = upcoming.filter(hasLiveSignup).sort((a, b) => startOfEvent(a) - startOfEvent(b));
+  const notJoined = upcoming.filter((ev) => !hasLiveSignup(ev)).sort((a, b) => startOfEvent(a) - startOfEvent(b));
+  return [...signedUp, ...notJoined];
 }
 
 /** The tournament that needs attention: live first, then open/upcoming. */

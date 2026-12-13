@@ -4,7 +4,7 @@ import {
 } from '../core.js';
 import { navigate, openLoginScreen } from '../app.js';
 import {
-  pickNextSignup, pickLiveTournament, latestCodes, topWikiPages,
+  pickNextSignup, pickHomeEvents, pickLiveTournament, latestCodes, topWikiPages,
   rewardsProgress, isNewMember, isFreshHomeCache,
 } from '../js/home-state.js';
 import { isOffline } from '../js/list-state.js';
@@ -24,6 +24,9 @@ const LOADERS = {
 
 let homeState = null;
 let renderSeq = 0;
+let evCarouselIndex = 0;
+let evCarouselTimer = null;
+const EV_ROTATE_MS = 4000;
 
 function emptyState() {
   const out = {};
@@ -42,7 +45,7 @@ function readCache() {
 
 function writeCache(state) {
   const payload = { savedAt: Date.now() };
-  if (state.events.status === 'ok' && state.events.data) payload.events = { next: state.events.data.next || null };
+  if (state.events.status === 'ok' && state.events.data) payload.events = { next: state.events.data.next || null, carousel: state.events.data.carousel || [] };
   if (state.rewards.status === 'ok' && state.rewards.data) payload.rewards = state.rewards.data;
   if (state.tournament.status === 'ok' && state.tournament.data) payload.tournament = { live: state.tournament.data.live || null };
   if (state.codes.status === 'ok' && state.codes.data) payload.codes = { entries: state.codes.data.entries || [] };
@@ -52,7 +55,7 @@ function writeCache(state) {
 
 function stateFromCache(cache) {
   const state = emptyState();
-  if (cache.events) state.events = { status: 'ok', data: { next: cache.events.next || null, items: null }, stale: true };
+  if (cache.events) state.events = { status: 'ok', data: { next: cache.events.next || null, carousel: cache.events.carousel?.length ? cache.events.carousel : (cache.events.next ? [cache.events.next] : []), items: null }, stale: true };
   if (cache.rewards) state.rewards = { status: 'ok', data: cache.rewards, stale: true };
   if (cache.tournament) state.tournament = { status: 'ok', data: { live: cache.tournament.live || null }, stale: true };
   if (cache.codes) state.codes = { status: 'ok', data: { entries: cache.codes.entries || [] }, stale: true };
@@ -68,7 +71,7 @@ async function fetchArray(url, label) {
 
 async function loadEventsCard() {
   const events = await fetchArray('/api/user-events', 'your events');
-  return { next: pickNextSignup(events), items: events };
+  return { next: pickNextSignup(events), carousel: pickHomeEvents(events), items: events };
 }
 
 async function loadTournamentCard() {
@@ -299,13 +302,53 @@ function cardSkeletonHtml(id, kicker, title) {
   `);
 }
 
+function registrationChip(ev) {
+  const reg = ev?.my_registration || {};
+  const status = String(reg.status || '').toLowerCase();
+  const role = reg.role_selected ? ` as ${reg.role_selected}` : '';
+  if (!status || status === 'cancelled' || status === 'declined') {
+    return { chipClass: 'chip chip-info', chipLabel: 'Not signed up', signedUp: false };
+  }
+  if (status === 'waitlist') return { chipClass: 'chip chip-warning', chipLabel: 'On the waitlist', signedUp: true };
+  if (status === 'accepted') return { chipClass: 'chip chip-success', chipLabel: `You're in${role}`, signedUp: true };
+  if (status === 'tentative') return { chipClass: 'chip chip-info', chipLabel: 'Tentative', signedUp: true };
+  return { chipClass: 'chip', chipLabel: 'Signed up', signedUp: true };
+}
+
+function eventSlideHtml(ev, stale) {
+  const start = formatBrowserLocalTime(ev.start_time || ev.timestamp);
+  const { chipClass, chipLabel, signedUp } = registrationChip(ev);
+  const participants = Number(ev.participant_count) || 0;
+  const capacity = Number(ev.max_participants) || 0;
+  const countText = capacity > 0
+    ? `${participants} of ${capacity} signed up`
+    : `${participants} signed up`;
+  const idAttr = escHtml(encodeURIComponent(ev.id));
+  return `
+    <p class="home-card-sub">${escHtml(start)} · ${escHtml(countText)}</p>
+    <div class="home-chips">
+      <span class="${chipClass}">${escHtml(chipLabel)}</span>
+      ${ev.guild_name ? `<span class="chip">${escHtml(ev.guild_name)}</span>` : ''}
+    </div>
+    <div class="home-card-actions">
+      ${signedUp
+        ? `<button type="button" class="btn btn-secondary" data-home-event="${idAttr}">View details</button>
+           <button type="button" class="btn btn-ghost" data-home-cancel="${idAttr}">Cancel signup</button>`
+        : `<button type="button" class="btn btn-primary" data-home-event="${idAttr}">Sign up</button>`}
+    </div>
+    ${stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
+  `;
+}
+
 function eventsCardHtml() {
   const state = homeState.events;
   if (state.status === 'loading') return cardSkeletonHtml('home-next-title', 'Next event', 'Loading your next event');
   if (state.status === 'error') return cardErrorHtml('events', 'home-next-title', 'Next event', 'Your next event', state.error);
 
-  const ev = state.data?.next;
-  if (!ev) {
+  const list = state.data?.carousel?.length
+    ? state.data.carousel
+    : (state.data?.next ? [state.data.next] : []);
+  if (!list.length) {
     return cardShell('home-next-title', 'Next event', 'Nothing on your calendar yet', `
       <p class="home-card-sub">Sign up for a guild event and it will show up here with your role.</p>
       <div class="home-card-actions">
@@ -314,34 +357,27 @@ function eventsCardHtml() {
     `);
   }
 
-  const start = formatBrowserLocalTime(ev.start_time || ev.timestamp);
-  const reg = ev.my_registration || {};
-  const status = String(reg.status || '').toLowerCase();
-  const role = reg.role_selected ? ` as ${reg.role_selected}` : '';
-  let chipClass = 'chip';
-  let chipLabel = 'Signed up';
-  if (status === 'waitlist') { chipClass = 'chip chip-warning'; chipLabel = 'On the waitlist'; }
-  else if (status === 'accepted') { chipClass = 'chip chip-success'; chipLabel = `You're in${role}`; }
-  else if (status === 'tentative') { chipClass = 'chip chip-info'; chipLabel = 'Tentative'; }
+  const [first] = list;
+  if (list.length === 1) {
+    return cardShell('home-next-title', first.my_registration ? 'Next event' : 'Upcoming event', first.title || 'Guild event', eventSlideHtml(first, state.stale));
+  }
 
-  const participants = Number(ev.participant_count) || 0;
-  const capacity = Number(ev.max_participants) || 0;
-  const countText = capacity > 0
-    ? `${participants} of ${capacity} signed up`
-    : `${participants} signed up`;
-
-  return cardShell('home-next-title', 'Next event', ev.title || 'Guild event', `
-    <p class="home-card-sub">${escHtml(start)} · ${escHtml(countText)}</p>
-    <div class="home-chips">
-      <span class="${chipClass}">${escHtml(chipLabel)}</span>
-      ${ev.guild_name ? `<span class="chip">${escHtml(ev.guild_name)}</span>` : ''}
+  // Multiple upcoming events (signed-up and not-yet-joined) rotate in this
+  // one card: auto-advance every few seconds, transparent arrows on both
+  // edges of the card, dots below. See bindHomeEvents for the timer.
+  const slides = list.map((ev) => `<div class="home-ev-slide" role="group" aria-label="${escHtml(ev.title || 'Guild event')}">${eventSlideHtml(ev, state.stale)}</div>`).join('');
+  const dots = list.map((ev, i) => `<button type="button" class="home-ev-dot${i === 0 ? ' on' : ''}" data-home-ev-dot="${i}" aria-label="Show ${escHtml(ev.title || 'event')}"><span></span></button>`).join('');
+  const counter = `<span class="home-ev-count" data-home-ev-count>1 / ${list.length}</span>`;
+  return cardShell('home-next-title', 'Your events', first.title || 'Guild event', `
+    <div class="home-ev-carousel" data-home-ev-carousel>
+      <div class="home-ev-viewport">
+        <div class="home-ev-track" data-home-ev-track>${slides}</div>
+      </div>
+      <button type="button" class="home-ev-arrow home-ev-prev" data-home-ev-prev aria-label="Previous event">‹</button>
+      <button type="button" class="home-ev-arrow home-ev-next" data-home-ev-next aria-label="Next event">›</button>
+      <div class="home-ev-dots">${dots}</div>
     </div>
-    <div class="home-card-actions">
-      <button type="button" class="btn btn-secondary" data-home-event="${escHtml(encodeURIComponent(ev.id))}">View details</button>
-      <button type="button" class="btn btn-ghost" data-home-cancel="${escHtml(encodeURIComponent(ev.id))}">Cancel signup</button>
-    </div>
-    ${state.stale ? '<p class="home-stale-note">Saved from your last visit.</p>' : ''}
-  `);
+  `, counter);
 }
 
 function rewardsCardHtml() {
@@ -618,9 +654,56 @@ async function refreshCard(key) {
   renderPage();
 }
 
+// Home events carousel: rotates through signed-up + upcoming events in the
+// one card. Auto-advances every few seconds; transparent edge arrows and
+// dots jump manually. Pauses on hover/focus and for reduced-motion users.
+function wireEventsCarousel(container) {
+  clearInterval(evCarouselTimer);
+  evCarouselTimer = null;
+  const track = container.querySelector('[data-home-ev-track]');
+  if (!track) return;
+  const slides = [...track.children];
+  if (slides.length < 2) return;
+  const titleEl = container.querySelector('#home-next-title');
+  const countEl = container.querySelector('[data-home-ev-count]');
+  const dots = [...container.querySelectorAll('[data-home-ev-dot]')];
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+  const show = (i) => {
+    evCarouselIndex = ((i % slides.length) + slides.length) % slides.length;
+    track.style.transform = `translateX(-${evCarouselIndex * 100}%)`;
+    const label = slides[evCarouselIndex].getAttribute('aria-label');
+    if (titleEl && label) titleEl.textContent = label;
+    if (countEl) countEl.textContent = `${evCarouselIndex + 1} / ${slides.length}`;
+    dots.forEach((d, di) => d.classList.toggle('on', di === evCarouselIndex));
+  };
+  const start = () => {
+    clearInterval(evCarouselTimer);
+    if (reduced) return;
+    evCarouselTimer = setInterval(() => {
+      if (document.hidden || !document.contains(track)) { clearInterval(evCarouselTimer); evCarouselTimer = null; return; }
+      show(evCarouselIndex + 1);
+    }, EV_ROTATE_MS);
+  };
+  const restart = () => { show(evCarouselIndex); start(); };
+
+  container.querySelector('[data-home-ev-prev]')?.addEventListener('click', () => { show(evCarouselIndex - 1); start(); });
+  container.querySelector('[data-home-ev-next]')?.addEventListener('click', () => { show(evCarouselIndex + 1); start(); });
+  dots.forEach((d) => d.addEventListener('click', () => { show(Number(d.getAttribute('data-home-ev-dot')) || 0); start(); }));
+  const carousel = container.querySelector('[data-home-ev-carousel]');
+  carousel?.addEventListener('mouseenter', () => clearInterval(evCarouselTimer));
+  carousel?.addEventListener('mouseleave', start);
+  carousel?.addEventListener('focusin', () => clearInterval(evCarouselTimer));
+  carousel?.addEventListener('focusout', restart);
+
+  show(evCarouselIndex);
+  start();
+}
+
 function bindHomeEvents() {
   const container = $('page-content');
   if (!container) return;
+  wireEventsCarousel(container);
 
   container.querySelectorAll('[data-home-retry]').forEach((btn) => {
     btn.addEventListener('click', () => {
