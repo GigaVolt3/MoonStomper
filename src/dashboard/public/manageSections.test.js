@@ -96,9 +96,12 @@ describe('M7 Settings and Insights', () => {
 describe('M6 Rewards admin: API-only features get a UI', () => {
   const src = readModule('guildRewardsManage.js');
 
-  it('has the four sections', () => {
-    expect(src).toContain("t('handout', 'Hand out')");
-    expect(src).toContain("t('schedules', 'Schedules')");
+  it('has this week, repeating, history and all-players sections', () => {
+    expect(src).toContain("t('rewards', 'This week')");
+    expect(src).toContain("t('schedules', 'Repeating')");
+    expect(src).toContain("t('history', 'History')");
+    expect(src).toContain("t('players', 'All players')");
+    expect(src).toContain('data-gr-give');
   });
 
   it('wires announce, CSV, schedules, delete, withdraw and re-OCR', () => {

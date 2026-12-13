@@ -1351,3 +1351,12 @@ a.ds-list-row { width: 100%; font-family: inherit; text-align: left; cursor: poi
 @media (prefers-reduced-motion: reduce) {
   .ds-progress__bar.is-indeterminate { animation: none; margin-left: 0; }
 }
+
+/* Manage > Rewards: registered players per reward */
+.gr-reward-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.gr-regs { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.gr-reg-head { font-weight: 700; font-size: 13px; color: var(--text-muted); }
+.gr-reg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); }
+.gr-reg-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 160px; min-width: 0; }
+.gr-reg-empty { margin: 8px 0 0; }
+.gr-hist-item + .gr-hist-item { margin-top: 14px; }

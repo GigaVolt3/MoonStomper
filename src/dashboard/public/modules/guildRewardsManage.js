@@ -34,8 +34,8 @@ function scheduleLabel(s) {
 
 export async function openManage(ctx) {
   const { container, guildId, base, api, toast, escapeHtml, guildName, createReward, onBack } = ctx;
-  let state = { entries: [], claims: [], requests: [] };
-  let tab = ['rewards', 'players', 'handout', 'schedules', 'history'].includes(ctx.tab) ? ctx.tab : 'rewards';
+  let state = { entries: [], claims: [], requests: [], pts: new Map() };
+  let tab = ['rewards', 'schedules', 'history', 'players'].includes(ctx.tab) ? ctx.tab : 'rewards';
   let pl = { week: null, weeks: [], players: [], search: '', filter: 'all', details: {} };
   let schedules = [];
 
@@ -54,12 +54,79 @@ export async function openManage(ctx) {
       (d.claims || []).forEach((cl) => claims.push({ ...cl, campaign_id: campaigns[i].id }));
     });
     const reqRes = await api(`${base()}/rewards/memberships?status=pending`);
-    state = { entries, claims, requests: reqRes?.memberships || [] };
+    const pts = await loadPointsFor([...new Set(campaigns.map((c) => c.week_key).filter(Boolean))]);
+    state = { entries, claims, requests: reqRes?.memberships || [], pts };
     if (tab === 'players') renderPlayers();
-    else if (tab === 'handout') renderHandOut();
     else if (tab === 'schedules') renderSchedules();
     else if (tab === 'history') renderHistory();
     else renderList();
+  }
+
+  // week_key -> Map(user_id -> weekly row), so each registered player shows real points.
+  async function loadPointsFor(weekKeys) {
+    const out = new Map();
+    await Promise.all(weekKeys.map(async (wk) => {
+      const data = await api(`${base()}/activity/players?week=${encodeURIComponent(wk)}`);
+      out.set(wk, new Map((data?.players || []).map((p) => [String(p.user_id), p])));
+    }));
+    return out;
+  }
+
+  const GONE = ['released', 'expired', 'disqualified'];
+  const CLAIM_ORDER = { reserved: 0, pending_confirmation: 1, applied: 2, waitlisted: 3, not_eligible: 4, distributed: 5, received: 6 };
+
+  function claimChip(c) {
+    switch (c.status) {
+      case 'reserved': return '<span class="gr-chip ok">Qualifies</span>';
+      case 'pending_confirmation': return '<span class="gr-chip warn">Slot offered</span>';
+      case 'applied': return '<span class="gr-chip wait">Registered</span>';
+      case 'waitlisted': return `<span class="gr-chip warn">Waitlist${c.waitlist_position ? ` #${escapeHtml(c.waitlist_position)}` : ''}</span>`;
+      case 'not_eligible': return '<span class="gr-chip no">Not qualified yet</span>';
+      case 'distributed': return '<span class="gr-chip ok">✓ Given</span>';
+      case 'received': return '<span class="gr-chip ok">✓ Received</span>';
+      default: return `<span class="gr-chip wait">${escapeHtml(c.status)}</span>`;
+    }
+  }
+
+  // Only players who registered for this reward, with real details and the hand-out action.
+  function registeredHtml(itemId, claims, pts, editable) {
+    const mine = claims
+      .filter((c) => c.reward_item_id === itemId && !GONE.includes(c.status))
+      .sort((a, b) => (CLAIM_ORDER[a.status] ?? 9) - (CLAIM_ORDER[b.status] ?? 9));
+    if (!mine.length) return '<p class="gr-muted gr-reg-empty">Nobody has registered for this reward yet.</p>';
+    const given = mine.filter((c) => ['distributed', 'received'].includes(c.status)).length;
+    const rows = mine.map((c) => {
+      const row = pts?.get(String(c.user_id)) || null;
+      const p = row ? (row.last_week_activity != null ? row.last_week_activity : row.weekly_activity_table) : null;
+      const meta = [p != null ? `${Number(p).toLocaleString()} points` : null, row?.level != null ? `Lv ${row.level}` : null, row?.position || null]
+        .filter(Boolean).map((x) => escapeHtml(String(x))).join(' · ');
+      const canGive = editable && ['reserved', 'pending_confirmation'].includes(c.status);
+      return `<div class="gr-reg">
+        <div class="gr-reg-main"><b>${escapeHtml(c.ign_registered || c.user_id)}</b>${meta ? `<span class="gr-muted">${meta}</span>` : ''}</div>
+        ${claimChip(c)}
+        ${canGive ? `<span class="gr-btnrow"><button class="btn btn-primary btn-sm" type="button" data-gr-give="${escapeHtml(c.id)}">Mark as given</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button></span>` : ''}
+      </div>`;
+    }).join('');
+    return `<div class="gr-regs"><div class="gr-reg-head">Registered players (${mine.length}) · ${given} given</div>${rows}</div>`;
+  }
+
+  function wireClaimActions() {
+    container.querySelectorAll('[data-gr-give]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grGive)}/distribute`, { method: 'POST', body: JSON.stringify({}) });
+      if (res) { toast('Marked as given.', 'success'); tab === 'history' ? renderHistory() : load(); } else b.disabled = false;
+    }));
+    container.querySelectorAll('[data-gr-release]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await showOverlayConfirm({
+        title: 'Release this reward?',
+        bodyText: 'The next player in line (waitlist or standby) gets it.',
+        confirmLabel: 'Release reward',
+        variant: 'sheet',
+      }))) return;
+      const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grRelease)}/release`, { method: 'POST', body: JSON.stringify({}) });
+      if (res) { toast('Released.', 'success'); tab === 'history' ? renderHistory() : load(); }
+    }));
   }
 
   function header(title, sub) {
@@ -72,7 +139,7 @@ export async function openManage(ctx) {
 
   function tabsHtml() {
     const t = (id, label) => `<button class="gr-tab${tab === id ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-gr-tab="${id}">${label}</button>`;
-    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('rewards', 'Rewards')}${t('players', 'Players')}${t('handout', 'Hand out')}${t('schedules', 'Schedules')}${t('history', 'History')}</div>`;
+    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('rewards', 'This week')}${t('schedules', 'Repeating')}${t('history', 'History')}${t('players', 'All players')}</div>`;
   }
 
   function wireTabs() {
@@ -81,7 +148,6 @@ export async function openManage(ctx) {
       if (next === tab) return;
       tab = next;
       if (tab === 'players') renderPlayers();
-      else if (tab === 'handout') renderHandOut();
       else if (tab === 'schedules') renderSchedules();
       else if (tab === 'history') renderHistory();
       else renderList();
@@ -105,11 +171,6 @@ export async function openManage(ctx) {
     return `<h4 class="gr-section">Profile (from screenshots)</h4><div class="gr-pclaims">`
       + rows.map(([k, v]) => `<div class="gr-pclaim"><span>${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')
       + '</div>';
-  }
-
-  function stepLine(step) {
-    const mk = (n, label) => `<span class="gr-step${step === n ? ' on' : step > n ? ' done' : ''}">${step > n ? '✓ ' : step === n ? `${n} ` : ''}${label}</span>`;
-    return `<div class="gr-steps">${mk(1, 'Add rewards')}${mk(2, 'Close week')}${mk(3, 'Hand out')}</div>`;
   }
 
   function campaignOptions() {
@@ -197,8 +258,6 @@ export async function openManage(ctx) {
   }
 
   function renderList() {
-    const toGive = state.claims.filter((c) => c.status === 'reserved');
-    const step = toGive.length ? 3 : state.entries.length ? 2 : 1;
     const isOwner = State.user?.role === 'owner';
 
     const requestsHtml = state.requests.length
@@ -213,21 +272,25 @@ export async function openManage(ctx) {
     const rewardsHtml = state.entries.length
       ? state.entries.map((e) => `
         <div class="card gr-reward">
-          <div class="gr-reward-name">${escapeHtml(e.item.name)}${e.item.status === 'paused' ? ' <span class="badge badge-warning">Paused</span>' : ''}</div>
-          <div class="gr-muted">${pointsOf(e.item).toLocaleString()} points · <b>${Math.max(0, Number(e.item.quantity) - reservedOf(e.counts))} left</b> (${reservedOf(e.counts)} of ${escapeHtml(e.item.quantity)} taken)${(() => { const w = state.claims.filter((c) => c.reward_item_id === e.item.id && c.status === 'not_eligible').length; return w ? ` · ${w} want it, not qualified yet` : ''; })()}</div>
-          <div class="gr-btnrow">
-            <button class="btn btn-secondary" type="button" data-gr-edit="${escapeHtml(e.item.id)}">Edit</button>
-            <button class="btn btn-secondary" type="button" data-gr-copy="${escapeHtml(e.item.id)}">Copy</button>
-            <button class="btn btn-secondary" type="button" data-gr-pause="${escapeHtml(e.item.id)}">${e.item.status === 'paused' ? 'Resume' : 'Pause'}</button>
-            <button class="btn btn-ghost" type="button" data-gr-delete="${escapeHtml(e.item.id)}">Delete</button>
+          <div class="gr-reward-top">
+            <div>
+              <div class="gr-reward-name">${escapeHtml(e.item.name)}${e.item.status === 'paused' ? ' <span class="badge badge-warning">Paused</span>' : ''}</div>
+              <div class="gr-muted">${pointsOf(e.item).toLocaleString()}+ points · <b>${Math.max(0, Number(e.item.quantity) - reservedOf(e.counts))} of ${escapeHtml(e.item.quantity)} left</b></div>
+            </div>
+            <div class="gr-btnrow">
+              <button class="btn btn-secondary btn-sm" type="button" data-gr-edit="${escapeHtml(e.item.id)}">Edit</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-gr-copy="${escapeHtml(e.item.id)}">Copy</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-gr-pause="${escapeHtml(e.item.id)}">${e.item.status === 'paused' ? 'Resume' : 'Pause'}</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-gr-delete="${escapeHtml(e.item.id)}">Delete</button>
+            </div>
           </div>
+          ${registeredHtml(e.item.id, state.claims, state.pts.get(e.campaign.week_key), true)}
         </div>`).join('')
-      : '<div class="card"><p class="gr-muted" style="margin:0;">No rewards yet. Add your first reward to get started.</p></div>';
+      : '<div class="card"><p class="gr-muted" style="margin:0;">No rewards this week yet. Add a reward and players can register for it.</p></div>';
 
     container.innerHTML = `<div class="gr-manage">
-      ${header('Rewards')}
+      ${header('Rewards this week', '<p class="gr-muted">Only players who registered for a reward are listed. Mark who received it. Older weeks are in History.</p>')}
       ${tabsHtml()}
-      ${stepLine(step)}
       ${requestsHtml}
       <div class="gr-toolbar">
         <button class="btn btn-primary" type="button" data-gr-add>New reward</button>
@@ -248,6 +311,7 @@ export async function openManage(ctx) {
   function wireList() {
     const q = (sel) => container.querySelector(sel);
     wireTabs();
+    wireClaimActions();
     q('[data-gr-back]')?.addEventListener('click', onBack);
     q('[data-gr-add]')?.addEventListener('click', () => renderForm(null));
     q('[data-gr-announce]')?.addEventListener('click', openAnnounceSheet);
@@ -297,47 +361,6 @@ export async function openManage(ctx) {
       const res = await api(`${base()}/activity/weekly/build-lock`, { method: 'POST', body: JSON.stringify({}) });
       if (res) { toast('Week closed. Players can reserve now.', 'success'); load(); }
     });
-  }
-
-  // ---- Hand out tab: reserved rewards waiting for an in-game hand-out ----
-  function renderHandOut() {
-    const toGive = state.claims.filter((c) => c.status === 'reserved');
-    const givenClaims = state.claims.filter((c) => ['distributed', 'received'].includes(c.status));
-    const nameOf = (id) => state.entries.find((e) => e.item.id === id)?.item.name || 'Reward';
-    const claimCard = (c, done) => `
-      <div class="card gr-reward"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="gr-reward-name">${escapeHtml(c.ign_registered || c.user_id)}</span>
-          ${done ? '<span class="gr-chip ok">✓ Awarded</span>' : '<span class="gr-chip wait">Reserved</span>'}</div>
-        <div class="gr-muted">${escapeHtml(nameOf(c.reward_item_id))}</div>
-        ${done ? '' : `<div class="gr-btnrow">
-          <button class="btn btn-primary" type="button" data-gr-give="${escapeHtml(c.id)}">Mark as awarded</button>
-          <button class="btn btn-secondary" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button>
-        </div>`}</div>`;
-    container.innerHTML = `<div class="gr-manage">
-      ${header('Hand out')}
-      ${tabsHtml()}
-      <p class="gr-muted">Reserved rewards waiting to be handed out in game. Mark given after you sent the item; release puts it back on the shelf.</p>
-      <p class="gr-muted">${givenClaims.length} of ${givenClaims.length + toGive.length} awarded</p>
-      ${toGive.length ? toGive.map((c) => claimCard(c, false)).join('') : '<div class="card"><p class="gr-muted" style="margin:0;">Nothing is reserved right now.</p></div>'}
-      ${givenClaims.length ? `<h3 class="gr-section">Already awarded</h3>${givenClaims.map((c) => claimCard(c, true)).join('')}` : ''}
-    </div>`;
-    wireTabs();
-    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
-    container.querySelectorAll('[data-gr-give]').forEach((b) => b.addEventListener('click', async () => {
-      b.disabled = true;
-      const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grGive)}/distribute`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Marked as given.', 'success'); load(); } else b.disabled = false;
-    }));
-    container.querySelectorAll('[data-gr-release]').forEach((b) => b.addEventListener('click', async () => {
-      if (!(await showOverlayConfirm({
-        title: 'Release this reward?',
-        bodyText: 'The next player in line (waitlist or standby) gets it.',
-        confirmLabel: 'Release reward',
-        variant: 'sheet',
-      }))) return;
-      const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grRelease)}/release`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Released.', 'success'); load(); }
-    }));
   }
 
   // ---- Schedules tab: create, list, toggle and generate campaigns ----
@@ -420,27 +443,26 @@ export async function openManage(ctx) {
       .filter((c) => c.status !== 'draft' && (['closed', 'completed', 'cancelled'].includes(c.status) || (c.closes_at && Number(c.closes_at) < now)))
       .sort((a, b) => String(b.week_key).localeCompare(String(a.week_key)));
     const details = await Promise.all(past.map((c) => api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`)));
+    const ptsMaps = await loadPointsFor(past.map((c) => c.week_key));
     const cards = past.map((c, i) => {
       const d = details[i];
       const claims = d?.claims || [];
-      const items = (d?.items || []).map(({ item, counts }) => {
-        const got = claims.filter((cl) => cl.reward_item_id === item.id && ['distributed', 'received'].includes(cl.status));
-        const names = got.map((cl) => escapeHtml(cl.ign_registered || cl.user_id)).join(', ');
-        const taken = (counts?.reserved || 0) + (counts?.pending_confirmation || 0) + (counts?.distributed || 0) + (counts?.received || 0);
-        return `<div class="gr-pclaim"><span>${escapeHtml(item.name)}</span><b>${taken} of ${escapeHtml(item.quantity)} taken · ${(counts?.distributed || 0) + (counts?.received || 0)} handed out</b></div>
-          ${names ? `<div class="gr-muted">Handed out to: ${names}</div>` : ''}`;
-      }).join('') || '<p class="gr-muted">No rewards in this week.</p>';
+      const items = (d?.items || []).map(({ item }) => `
+        <div class="gr-hist-item"><div class="gr-reward-name">${escapeHtml(item.name)} <span class="gr-muted">${pointsOf(item).toLocaleString()}+ points · ${escapeHtml(item.quantity)} available</span></div>
+        ${registeredHtml(item.id, claims, ptsMaps.get(c.week_key), true)}</div>`).join('') || '<p class="gr-muted">No rewards in this week.</p>';
       return `<div class="card gr-reward">
-        <div class="gr-reward-name">${escapeHtml(c.week_key || '')} <span class="gr-chip wait">${escapeHtml(c.status)}</span></div>
-        <div class="gr-muted">${escapeHtml(c.title || 'Guild Rewards')}${c.closes_at ? ` · closed ${escapeHtml(new Date(Number(c.closes_at)).toLocaleString())}` : ''}</div>
-        <div class="gr-pclaims">${items}</div>
-        <div class="gr-btnrow"><button class="btn btn-secondary" type="button" data-gr-hist-csv="${escapeHtml(c.id)}">Download CSV</button></div>
+        <div class="gr-reward-top"><div>
+          <div class="gr-reward-name">Week ${escapeHtml(c.week_key || '')} <span class="gr-chip wait">${escapeHtml(c.status)}</span></div>
+          <div class="gr-muted">${c.closes_at ? `Closed ${escapeHtml(new Date(Number(c.closes_at)).toLocaleString())}` : ''}</div>
+        </div><button class="btn btn-secondary btn-sm" type="button" data-gr-hist-csv="${escapeHtml(c.id)}">Download CSV</button></div>
+        ${items}
       </div>`;
     }).join('');
     container.innerHTML = `<div class="gr-manage">${header('History')}${tabsHtml()}
       ${cards || '<div class="card"><p class="gr-muted" style="margin:0;">No finished weeks yet. Each week appears here once its rewards close.</p></div>'}</div>`;
     wireTabs();
     container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
+    wireClaimActions();
     container.querySelectorAll('[data-gr-hist-csv]').forEach((b) => b.addEventListener('click', () => downloadCampaignCsv(b.dataset.grHistCsv)));
   }
 
