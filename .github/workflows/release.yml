@@ -159,6 +159,15 @@ jobs:
       - run: dotnet tool install -g vpk
       # flutter_inappwebview's Windows plugin downloads WebView2 with nuget.exe at build time.
       - uses: nuget/setup-nuget@v2
+      # Free GitHub cache: skips recompiling the webview plugin and re-downloading
+      # WebView2 each release. Key changes with deps/CMake, so a stale build can't be reused.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            moonstomper_app/build/windows
+            ~/.nuget/packages
+          key: win-build-${{ runner.os }}-${{ hashFiles('moonstomper_app/pubspec.lock', 'moonstomper_app/windows/**/CMakeLists.txt') }}
+          restore-keys: win-build-${{ runner.os }}-
       - run: choco install nsis --no-progress -y
 
       # Optional Authenticode signing: only when WINDOWS_PFX_BASE64 is configured.
