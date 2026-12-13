@@ -8,6 +8,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/updates/update_service.dart';
 import '../../state/auth_controller.dart';
+import '../wiki/wiki_offline_cache.dart';
 import 'settings_logic.dart';
 import 'settings_updates_tab.dart';
 import 'settings_widgets.dart';
@@ -150,8 +151,10 @@ class _SettingsScreenState extends State<SettingsScreen>
         await _cacheDb.clearMessageCache();
       } else if (type == 'wiki') {
         await _cacheDb.clearWikiCache();
+        await WikiOfflineCache.clear();
       } else {
         await _cacheDb.clearAllCache();
+        await WikiOfflineCache.clear();
       }
       await _loadCacheStats();
       if (mounted) {

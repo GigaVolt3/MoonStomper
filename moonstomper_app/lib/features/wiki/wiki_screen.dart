@@ -15,9 +15,10 @@ import '../../widgets/skeleton_loader.dart';
 import 'wiki_article_detail.dart';
 import 'wiki_article_list.dart';
 import 'wiki_block_editor_dialog.dart';
-import 'wiki_defaults.dart';
 import 'wiki_discovery.dart';
+import 'wiki_offline_cache.dart';
 import 'wiki_screen_logic.dart';
+import 'wiki_sync_parser.dart';
 import '../../core/theme/app_typography.dart';
 
 class WikiScreen extends StatefulWidget {
@@ -50,6 +51,8 @@ class _WikiScreenState extends State<WikiScreen> {
 
   bool _isLoading = true;
   bool _isLoadingComments = false;
+  bool _isOffline = false;
+  DateTime? _offlineSavedAt;
   String? _errorMessage;
 
   @override
@@ -96,6 +99,17 @@ class _WikiScreenState extends State<WikiScreen> {
     _bookmarkedSlugs
       ..clear()
       ..addAll(raw.split(',').where((String slug) => slug.trim().isNotEmpty));
+  }
+
+  bool _blockedOffline() {
+    if (!_isOffline) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+            'Editing is paused while offline. Your changes are kept on this device.'),
+      ),
+    );
+    return true;
   }
 
   void _onSearchChanged(String value) {
@@ -152,6 +166,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _suggestEdit(WikiPageModel page) async {
+    if (_blockedOffline()) return;
     final String pageId = page.id.isNotEmpty ? page.id : page.slug;
     if (pageId.isEmpty) return;
     _suggestContentController.text = page.content;
@@ -233,90 +248,159 @@ class _WikiScreenState extends State<WikiScreen> {
     }
   }
 
+  WikiPageModel _pickInitial(List<WikiPageModel> pages) {
+    final String? requested = widget.initialSlug;
+    if (requested != null && requested.isNotEmpty) {
+      for (final WikiPageModel page in pages) {
+        if (page.slug == requested) return page;
+      }
+    }
+    return pages.first;
+  }
+
   Future<void> _fetchWikiData() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
-    try {
-      final dynamic pagesRes =
-          await ApiClient.instance.get(ApiEndpoints.wikiPages);
-      final dynamic catsRes =
-          await ApiClient.instance.get(ApiEndpoints.wikiCategories);
+    final WikiOfflineSnapshot? cached = WikiOfflineCache.loadSnapshot();
+    final List<Map<String, dynamic>> cachedPages =
+        cached?.pages ?? <Map<String, dynamic>>[];
+    final int since = cached?.cursor ?? 0;
+    final bool fullRefresh = since <= 0 || cachedPages.isEmpty;
 
-      if (mounted) {
-        setState(() {
-          if (pagesRes is List<dynamic>) {
-            _pages = pagesRes
-                .map((p) => WikiPageModel.fromJson(p as Map<String, dynamic>))
-                .toList();
-          } else if (pagesRes != null && pagesRes['pages'] is List<dynamic>) {
-            _pages = (pagesRes['pages'] as List<dynamic>)
-                .map((p) => WikiPageModel.fromJson(p as Map<String, dynamic>))
-                .toList();
-          }
-
-          if (catsRes is List<dynamic>) {
-            _categories = catsRes
-                .map((c) =>
-                    WikiCategoryModel.fromJson(c as Map<String, dynamic>))
-                .toList();
-          } else if (catsRes != null &&
-              catsRes['categories'] is List<dynamic>) {
-            _categories = (catsRes['categories'] as List<dynamic>)
-                .map((c) =>
-                    WikiCategoryModel.fromJson(c as Map<String, dynamic>))
-                .toList();
-          }
-
-          if (_pages.isEmpty) {
-            _pages = List<WikiPageModel>.from(wikiDefaultStarterPages);
-          }
-          if (_categories.isEmpty) {
-            _categories = List<WikiCategoryModel>.from(wikiDefaultCategories);
-          }
-
-          if (_pages.isNotEmpty && _selectedPage == null) {
-            final String? requested = widget.initialSlug;
-            if (requested != null && requested.isNotEmpty) {
-              for (final WikiPageModel page in _pages) {
-                if (page.slug == requested) {
-                  _selectedPage = page;
-                  break;
-                }
-              }
-            }
-            _selectedPage ??= _pages.first;
-          }
-          _isLoading = false;
-        });
-
-        if (_pages.isNotEmpty && _selectedPage != null) {
-          _openPage(_selectedPage!);
+    // Paint the saved copy immediately; the network pass below revalidates it
+    // and removes the offline banner on success.
+    if (cachedPages.isNotEmpty) {
+      final List<WikiPageModel> cachedModels = cachedPages
+          .map((Map<String, dynamic> page) => WikiPageModel.fromJson(page))
+          .toList();
+      setState(() {
+        _pages = cachedModels;
+        _categories = _deriveCategories(cachedModels);
+        _isOffline = true;
+        _offlineSavedAt = cached?.savedAt;
+        _errorMessage = null;
+        _isLoading = false;
+        if (_selectedPage == null && cachedModels.isNotEmpty) {
+          _selectedPage = _pickInitial(cachedModels);
         }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = e.toString();
-          if (_pages.isEmpty) {
-            _pages = List<WikiPageModel>.from(wikiDefaultStarterPages);
-          }
-          if (_categories.isEmpty) {
-            _categories = List<WikiCategoryModel>.from(wikiDefaultCategories);
-          }
-          if (_selectedPage == null && _pages.isNotEmpty) {
-            _selectedPage = _pages.first;
-          }
-          _isLoading = false;
-        });
-
-        if (_pages.isNotEmpty && _selectedPage != null) {
-          _openPage(_selectedPage!);
-        }
+      });
+      if (_selectedPage != null) {
+        await _loadCachedArticle(_selectedPage!);
       }
     }
+
+    try {
+      final dynamic pagesRes = await ApiClient.instance.get(
+        fullRefresh ? ApiEndpoints.wikiPages : ApiEndpoints.wikiSync(since),
+      );
+      final List<Map<String, dynamic>> incoming = fullRefresh
+          ? WikiOfflineCache.normalizePages(pagesRes)
+          : WikiSyncParser.pages(pagesRes);
+      final List<Map<String, dynamic>> merged = WikiSyncParser.merge(
+        cachedPages,
+        incoming,
+        fullRefresh: fullRefresh,
+      );
+      final int serverTime = WikiSyncParser.serverTime(pagesRes);
+      final int cursor = serverTime > 0
+          ? serverTime
+          : DateTime.now().millisecondsSinceEpoch;
+      if (merged.isNotEmpty) {
+        await WikiOfflineCache.saveSnapshot(pages: merged, cursor: cursor);
+      }
+
+      dynamic catsRes;
+      try {
+        catsRes = await ApiClient.instance.get(ApiEndpoints.wikiCategories);
+      } catch (_) {
+        catsRes = null;
+      }
+      final List<WikiPageModel> pages = merged
+          .map((Map<String, dynamic> page) => WikiPageModel.fromJson(page))
+          .toList();
+      final List<WikiCategoryModel> categories =
+          _parseCategories(catsRes, pages);
+
+      if (!mounted) return;
+      setState(() {
+        _pages = pages;
+        _categories = categories;
+        _isOffline = false;
+        _offlineSavedAt = null;
+        _errorMessage = null;
+        _isLoading = false;
+        if (_selectedPage == null && pages.isNotEmpty) {
+          _selectedPage = _pickInitial(pages);
+        }
+      });
+      if (_selectedPage != null) {
+        await _openPage(_selectedPage!);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (cachedPages.isNotEmpty) {
+        final List<WikiPageModel> pages = cachedPages
+            .map((Map<String, dynamic> page) => WikiPageModel.fromJson(page))
+            .toList();
+        setState(() {
+          _pages = pages;
+          _categories = _deriveCategories(pages);
+          _isOffline = true;
+          _offlineSavedAt = cached?.savedAt;
+          _errorMessage = null;
+          _isLoading = false;
+          if (_selectedPage == null && pages.isNotEmpty) {
+            _selectedPage = _pickInitial(pages);
+          }
+        });
+        if (_selectedPage != null) {
+          await _loadCachedArticle(_selectedPage!);
+        }
+      } else {
+        setState(() {
+          _pages = <WikiPageModel>[];
+          _categories = <WikiCategoryModel>[];
+          _isOffline = true;
+          _offlineSavedAt = null;
+          _errorMessage = e.toString();
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  List<WikiCategoryModel> _parseCategories(
+      dynamic response, List<WikiPageModel> pages) {
+    final dynamic rows = response is List<dynamic>
+        ? response
+        : (response is Map<String, dynamic> ? response['categories'] : null);
+    if (rows is List<dynamic>) {
+      final List<WikiCategoryModel> parsed = rows
+          .whereType<Map<String, dynamic>>()
+          .map((Map<String, dynamic> row) => WikiCategoryModel.fromJson(row))
+          .toList();
+      if (parsed.isNotEmpty) return parsed;
+    }
+    return _deriveCategories(pages);
+  }
+
+  List<WikiCategoryModel> _deriveCategories(List<WikiPageModel> pages) {
+    final Map<String, int> counts = <String, int>{};
+    for (final WikiPageModel page in pages) {
+      final String name =
+          page.category.trim().isEmpty ? 'General' : page.category;
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    return counts.entries
+        .map((MapEntry<String, int> entry) => WikiCategoryModel(
+              id: entry.key.toLowerCase().replaceAll(' ', '-'),
+              name: entry.key,
+              pageCount: entry.value,
+            ))
+        .toList();
   }
 
   Future<void> _openPage(WikiPageModel page) async {
@@ -325,21 +409,42 @@ class _WikiScreenState extends State<WikiScreen> {
       _comments = <WikiCommentModel>[];
     });
 
+    if (_isOffline) {
+      await _loadCachedArticle(page);
+      return;
+    }
+
     try {
       final dynamic res =
           await ApiClient.instance.get(ApiEndpoints.wikiPage(page.slug));
-      if (res != null && mounted) {
-        setState(() {
-          _selectedPage = WikiPageModel.fromJson(
-              res is Map<String, dynamic> ? res : <String, dynamic>{});
-        });
+      if (res is Map<String, dynamic>) {
+        await WikiOfflineCache.saveArticle(page.slug, res);
+        if (mounted) {
+          setState(() {
+            _selectedPage = WikiPageModel.fromJson(res);
+          });
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      await _loadCachedArticle(page);
+      return;
+    }
 
     await _fetchComments(page.slug);
   }
 
+  Future<void> _loadCachedArticle(WikiPageModel fallback) async {
+    final Map<String, dynamic>? cached =
+        WikiOfflineCache.loadArticle(fallback.slug);
+    if (cached != null && mounted) {
+      setState(() {
+        _selectedPage = WikiPageModel.fromJson(cached);
+      });
+    }
+  }
+
   Future<void> _fetchComments(String pageSlug) async {
+    if (_isOffline) return;
     setState(() => _isLoadingComments = true);
     try {
       final dynamic res =
@@ -361,6 +466,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _postComment() async {
+    if (_blockedOffline()) return;
     if (_selectedPage == null) return;
     final String text = _commentController.text.trim();
     if (text.isEmpty) return;
@@ -388,6 +494,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _deleteComment(String commentId) async {
+    if (_blockedOffline()) return;
     if (_selectedPage == null) return;
     try {
       await ApiClient.instance
@@ -397,6 +504,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _verifyGuide(WikiPageModel page) async {
+    if (_blockedOffline()) return;
     try {
       await ApiClient.instance.post(ApiEndpoints.wikiPageVerify(page.slug),
           body: <String, dynamic>{});
@@ -409,6 +517,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _toggleLock(WikiPageModel page) async {
+    if (_blockedOffline()) return;
     try {
       await ApiClient.instance.post(
         ApiEndpoints.wikiPageLock(page.slug),
@@ -423,6 +532,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _togglePin(WikiPageModel page) async {
+    if (_blockedOffline()) return;
     try {
       await ApiClient.instance.post(
         ApiEndpoints.wikiPagePin(page.slug),
@@ -437,6 +547,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _toggleLike(WikiPageModel page) async {
+    if (_blockedOffline()) return;
     try {
       await ApiClient.instance.post(
         ApiEndpoints.wikiReactions(page.slug),
@@ -447,6 +558,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _togglePublishStatus(WikiPageModel page) async {
+    if (_blockedOffline()) return;
     final String targetId = page.id.isNotEmpty ? page.id : page.slug;
     final String nextStatus =
         page.status == 'published' ? 'draft' : 'published';
@@ -477,6 +589,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _confirmDeleteGuide(WikiPageModel page) async {
+    if (_blockedOffline()) return;
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -535,6 +648,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   Future<void> _showAddCategoryDialog(Function(String) onCreated) async {
+    if (_blockedOffline()) return;
     final TextEditingController catCtrl = TextEditingController();
     final TextEditingController descCtrl = TextEditingController();
     bool isSubmitting = false;
@@ -617,6 +731,7 @@ class _WikiScreenState extends State<WikiScreen> {
   }
 
   void _showArticleEditorDialog({WikiPageModel? editPage}) {
+    if (_blockedOffline()) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -649,6 +764,7 @@ class _WikiScreenState extends State<WikiScreen> {
           (newCat) => setState(() => _selectedCategory = newCat)),
       onOpenPage: _openPage,
       onAuthor: () => _showArticleEditorDialog(),
+      isOffline: _isOffline,
     );
   }
 
@@ -676,6 +792,7 @@ class _WikiScreenState extends State<WikiScreen> {
       onPostComment: _postComment,
       onDeleteComment: _deleteComment,
       onRefreshWiki: _fetchWikiData,
+      isOffline: _isOffline,
     );
   }
 
@@ -757,7 +874,9 @@ class _WikiScreenState extends State<WikiScreen> {
       );
     }
 
-    if (_errorMessage != null) {
+    if (_isOffline) {
+      final String savedTime =
+          WikiOfflineCache.formatSavedTime(_offlineSavedAt);
       return Column(
         children: [
           Container(
@@ -768,10 +887,12 @@ class _WikiScreenState extends State<WikiScreen> {
                 const Icon(Icons.cloud_off,
                     size: 15, color: AppColors.goldLight),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Offline / Cached mode. Displaying local wuxia guides.',
-                    style: TextStyle(fontSize: 12, color: AppColors.goldLight),
+                    'You are reading a saved copy. Editing is paused until you reconnect.'
+                    '${savedTime.isEmpty ? '' : ' Saved copy from $savedTime.'}',
+                    style: const TextStyle(
+                        fontSize: 12, color: AppColors.goldLight),
                   ),
                 ),
                 InkWell(

@@ -328,6 +328,7 @@ export const GUIDE_WIKI_COLUMN_MIGRATIONS = [
   { table: 'guide_changes', col: 'new_content_blocks', sql: 'ALTER TABLE guide_changes ADD COLUMN new_content_blocks TEXT' },
   { table: 'guide_changes', col: 'reviewed_at', sql: 'ALTER TABLE guide_changes ADD COLUMN reviewed_at INTEGER' },
   { table: 'guide_changes', col: 'moderator_notes', sql: 'ALTER TABLE guide_changes ADD COLUMN moderator_notes TEXT' },
+  { table: 'guide_changes', col: 'base_version', sql: 'ALTER TABLE guide_changes ADD COLUMN base_version INTEGER' },
   { table: 'guide_versions', col: 'snapshot_blocks', sql: 'ALTER TABLE guide_versions ADD COLUMN snapshot_blocks TEXT' },
   { table: 'guide_versions', col: 'changed_by_id', sql: "ALTER TABLE guide_versions ADD COLUMN changed_by_id TEXT DEFAULT ''" },
   { table: 'guide_versions', col: 'game_version', sql: "ALTER TABLE guide_versions ADD COLUMN game_version TEXT DEFAULT ''" },

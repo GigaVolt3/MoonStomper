@@ -3,6 +3,7 @@ import { api, toast, showConfirmDialog } from './context.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { wikiEscape } from './helpers.js';
 import { delegate } from '../js/delegated.js';
+import { isWikiOffline } from './offline-cache.js';
 
 window.wikiDeleteComment = async function(commentId, pageId) {
   if (!(await showConfirmDialog('Delete this comment?'))) return;
@@ -83,6 +84,10 @@ window.wikiRenderComments = function(comments, container) {
 };
 
 window.wikiOpenSuggestEdit = function() {
+  if (isWikiOffline()) {
+    toast('Editing is paused while offline. Your draft is kept on this device.', 'warning');
+    return;
+  }
   const page = getActiveWikiPage();
   if (!page) return;
   const overlay = document.createElement('div');
@@ -103,7 +108,7 @@ window.wikiSubmitSuggest = async function() {
   const page = getActiveWikiPage();
   const res = await api('/api/wiki/pages/' + page.id + '/edit-request', {
     method: 'POST',
-    body: JSON.stringify({ new_content: content || '', new_content_blocks: null, reason: reason })
+    body: JSON.stringify({ new_content: content || '', new_content_blocks: null, reason: reason, base_version: page.version })
   });
   if (res?.success) {
     document.getElementById('wiki-suggest-overlay')?.remove();

@@ -601,8 +601,7 @@ export function startDashboardServer(clientInstanceParam) {
     const allowAdCsp = _adsEnabled &&
       !isAppEmbedQuery(req.query) &&
       !req.path.startsWith('/beta') &&
-      !req.path.startsWith('/messages') &&
-      !req.path.startsWith('/wiki-mobile');
+      !req.path.startsWith('/messages');
     const adCsp = allowAdCsp ? AD_CSP_EXTRAS : null;
 
     res.setHeader('Content-Security-Policy', [
@@ -4156,6 +4155,17 @@ a:hover{background:#2ea043}
       if (!page) return res.status(404).json({error: 'Not found'});
       if (page.locked) return res.status(403).json({error: 'Page is locked'});
 
+      // W1: version-conflict guard for member submissions. Clients may send
+      // base_version (expected_version accepted as an alias); when present it
+      // must match the live page version, otherwise the submit is stale.
+      const statedBaseRaw = req.body.base_version !== undefined && req.body.base_version !== null
+        ? req.body.base_version
+        : (req.body.expected_version !== undefined && req.body.expected_version !== null ? req.body.expected_version : null);
+      const statedBase = statedBaseRaw !== null ? Number(statedBaseRaw) : null;
+      if (statedBase !== null && statedBase !== page.version) {
+        return res.status(409).json({ error: 'This page changed since you started editing. Your draft is safe - review the latest version, then submit again.', current_version: page.version, base_version: statedBase });
+      }
+      const storedBaseVersion = statedBase !== null ? statedBase : page.version;
 
       const lastEdit = await memoryGet('SELECT MAX(created_at) as last FROM guide_changes WHERE user_id = ? AND status = \'PENDING\'', [req.user.userId]);
       if (lastEdit?.last && (Date.now() - lastEdit.last) < 30000) {
@@ -4169,11 +4179,11 @@ a:hover{background:#2ea043}
         : null;
 
       await memoryRun(`
-        INSERT INTO guide_changes (id, guide_id, user_id, username, old_content, new_content, new_content_blocks, new_title, new_category, new_tags, new_game_version, new_summary, change_reason, status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
-      `, [changeId, page.id, req.user.userId, req.user.username, page.content, req.body.new_content || '', blocksJson, req.body.new_title || null, req.body.new_category || null, normalizedNewTags, req.body.new_game_version !== undefined ? req.body.new_game_version : null, req.body.new_summary !== undefined ? req.body.new_summary : null, req.body.reason || '', Date.now()]);
+        INSERT INTO guide_changes (id, guide_id, user_id, username, old_content, new_content, new_content_blocks, new_title, new_category, new_tags, new_game_version, new_summary, change_reason, status, base_version, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)
+      `, [changeId, page.id, req.user.userId, req.user.username, page.content, req.body.new_content || '', blocksJson, req.body.new_title || null, req.body.new_category || null, normalizedNewTags, req.body.new_game_version !== undefined ? req.body.new_game_version : null, req.body.new_summary !== undefined ? req.body.new_summary : null, req.body.reason || '', storedBaseVersion, Date.now()]);
 
-      res.json({ success: true, message: 'Edit request submitted for review', change_id: changeId });
+      res.json({ success: true, message: 'Edit request submitted for review', change_id: changeId, base_version: storedBaseVersion });
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });
 
@@ -4196,6 +4206,15 @@ a:hover{background:#2ea043}
       if (!change) return res.status(404).json({error: 'Not found'});
 
       const page = await memoryGet('SELECT * FROM guide_pages WHERE id = ?', [change.guide_id]);
+      if (!page) return res.status(404).json({error: 'Not found'});
+
+      // W1: re-check the submitted base against the live version before any
+      // write. A stale change stays PENDING; a null base_version (legacy rows
+      // submitted before this column existed) keeps the old approve path.
+      if (change.base_version !== null && change.base_version !== undefined && Number(change.base_version) !== page.version) {
+        return res.status(409).json({ error: 'This page changed since the edit was submitted. The change stays pending - ask the submitter to re-check against the latest version.', current_version: page.version, base_version: Number(change.base_version), change_id: change.id });
+      }
+
       const newVersion = page.version + 1;
       const now = Date.now();
 

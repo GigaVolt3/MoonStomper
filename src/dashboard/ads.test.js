@@ -144,7 +144,6 @@ describe('adsConfig helpers', () => {
     expect(isEligibleAdPage('/', { app: '1' }, 'index.html')).toBe(false);
     expect(isEligibleAdPage('/messages', {}, 'messages.html')).toBe(false);
     expect(isEligibleAdPage('/beta/shell.html', {}, 'shell.html')).toBe(false);
-    expect(isEligibleAdPage('/wiki-mobile', {}, 'mobile.html')).toBe(false);
     expect(isEligibleAdPage('/owner-controls', {}, 'index.html')).toBe(false);
     expect(isEligibleAdPage('/wiki-admin', {}, 'index.html')).toBe(false);
     expect(isEligibleAdPage('/guild-overview', {}, 'index.html')).toBe(false);

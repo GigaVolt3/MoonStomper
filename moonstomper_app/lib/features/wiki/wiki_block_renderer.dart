@@ -1,11 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
 import '../../widgets/app_badge.dart';
 import '../../core/theme/app_typography.dart';
+
+// W4: canonical types this renderer paints. The editor palette is checked
+// against this set (test/wiki_block_parity_test.dart) so a block can never be
+// added to the palette without a render path. Aliases are accepted inputs
+// and listed separately.
+const Set<String> kWikiRendererBlockTypes = <String>{
+  'heading',
+  'text',
+  'callout',
+  'warning',
+  'quote',
+  'code_block',
+  'checklist',
+  'list',
+  'pros_cons',
+  'table',
+  'stat_card',
+  'skill_card',
+  'build_card',
+  'gear_card',
+  'image',
+  'divider',
+  'accordion',
+  'spoiler',
+  'patch_note',
+  'timeline',
+  'button',
+  'tabs',
+  'video',
+};
+
+const Set<String> kWikiRendererBlockAliases = <String>{
+  'paragraph',
+  'bullet_list',
+};
 
 
 
@@ -27,6 +63,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
 
   final Map<String, bool> _accordionExpanded = <String, bool>{};
   final Map<String, Set<int>> _checklistChecked = <String, Set<int>>{};
+  final Map<String, int> _tabSelection = <String, int>{};
 
   @override
   Widget build(BuildContext context) {
@@ -79,13 +116,18 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       case 'divider':
         return _buildDivider(data);
       case 'accordion':
-      case 'spoiler':
         return _buildAccordion(block.id, data);
+      case 'spoiler':
+        return _buildSpoiler(block.id, data);
       case 'patch_note':
       case 'timeline':
         return _buildPatchNote(data);
       case 'button':
         return _buildButton(context, data);
+      case 'tabs':
+        return _buildTabs(block.id, data);
+      case 'video':
+        return _buildVideo(context, data);
       default:
 
         final String fallbackText = data['content']?.toString() ?? data['text']?.toString() ?? '';
@@ -802,8 +844,16 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
   Widget _buildGearCard(Map<String, dynamic> data) {
     final String name = data['name']?.toString() ?? 'Equipment';
     final String slot = data['slot']?.toString() ?? 'Gear';
-    final String rarity = data['rarity']?.toString() ?? 'Artifact';
-    final String stats = data['stats']?.toString() ?? '';
+    final String rarity = data['rarity']?.toString() ?? '';
+    final dynamic rawStats = data['stats'];
+    final String setBonus = data['set_bonus']?.toString() ?? '';
+    final Map<String, String> stats = <String, String>{};
+    if (rawStats is Map) {
+      rawStats.forEach((key, value) =>
+          stats[key.toString()] = value?.toString() ?? '');
+    } else if (rawStats != null && rawStats.toString().isNotEmpty) {
+      stats['Stats'] = rawStats.toString();
+    }
 
     return Container(
       margin: AppSpacing.v8,
@@ -813,20 +863,56 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.darkBorder),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.shield, color: AppColors.azure, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                const SizedBox(height: 2),
-                Text('$slot • $rarity • $stats', style: AppTypography.caption12Secondary),
-              ],
-            ),
+          Row(
+            children: [
+              const Icon(Icons.shield, color: AppColors.azure, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 14)),
+                    const SizedBox(height: 2),
+                    Text(
+                      <String>[
+                        if (slot.isNotEmpty) slot,
+                        if (rarity.isNotEmpty) rarity,
+                        if (stats.isNotEmpty) '${stats.length} stats',
+                      ].join(' \u2022 '),
+                      style: AppTypography.caption12Secondary,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
+          if (stats.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ...stats.entries.map((entry) => Padding(
+                  padding: AppSpacing.bottom4,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(entry.key,
+                            style: AppTypography.caption12Secondary),
+                      ),
+                      Text(entry.value,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 12.5)),
+                    ],
+                  ),
+                )),
+          ],
+          if (setBonus.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Set bonus: $setBonus',
+                style: AppTypography.caption12Secondary),
+          ],
         ],
       ),
     );
@@ -954,10 +1040,17 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 const Divider(height: 1, color: AppColors.darkBorder),
                 Padding(
                   padding: AppSpacing.all14,
-                  child: SelectableText(
-                    body,
-                    style: const TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondaryDark),
-                  ),
+                  child: (s['blocks'] is List && (s['blocks'] as List).isNotEmpty)
+                      ? WikiBlockRenderer(
+                          blocks: (s['blocks'] as List)
+                              .whereType<Map>()
+                              .map((raw) => WikiBlockModel.fromJson(
+                                  raw.map((k, v) => MapEntry(k.toString(), v))))
+                              .toList())
+                      : SelectableText(
+                          body,
+                          style: const TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondaryDark),
+                        ),
                 ),
               ],
             ],
@@ -968,9 +1061,11 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
   }
 
   Widget _buildPatchNote(Map<String, dynamic> data) {
+    final String title = data['title']?.toString() ?? '';
     final String version = data['version']?.toString() ?? 'Update';
     final String date = data['date']?.toString() ?? '';
     final String summary = data['summary']?.toString() ?? '';
+    final List<dynamic> changes = (data['changes'] as List?) ?? <dynamic>[];
 
     return Container(
       margin: AppSpacing.v8,
@@ -991,9 +1086,32 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 Text(date, style: AppTypography.caption12Muted),
             ],
           ),
+          if (title.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.bold)),
+          ],
           if (summary.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(summary, style: AppTypography.body13PrimaryHeight),
+          ],
+          if (changes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ...changes.map((change) => Padding(
+                  padding: AppSpacing.bottom4,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('\u2022 ',
+                          style: TextStyle(color: AppColors.goldLight)),
+                      Expanded(
+                        child: Text(change.toString(),
+                            style: AppTypography.body13PrimaryHeight),
+                      ),
+                    ],
+                  ),
+                )),
           ],
         ],
       ),
@@ -1016,13 +1134,216 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         ),
-        onPressed: () {
-          if (url.isNotEmpty) {
+        onPressed: () async {
+          if (url.isEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Action link: $url'), duration: const Duration(seconds: 2)),
+              const SnackBar(
+                  content: Text('This button has no link set.'),
+                  duration: Duration(seconds: 2)),
             );
+            return;
+          }
+          final Uri? uri = Uri.tryParse(url);
+          if (uri == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                  content: Text('This button link is not valid.'),
+                  duration: Duration(seconds: 2)),
+            );
+            return;
+          }
+          try {
+            final bool opened =
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+            if (!opened) throw Exception('launch refused');
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                    content: Text('Could not open $url'),
+                    duration: const Duration(seconds: 3)),
+              );
+            }
           }
         },
+      ),
+    );
+  }
+
+  Widget _buildSpoiler(String blockId, Map<String, dynamic> data) {
+    final String label = data['label']?.toString() ?? 'Spoiler';
+    final String content = data['content']?.toString() ?? '';
+    final bool expanded = _accordionExpanded[blockId] ?? false;
+
+    return Container(
+      margin: AppSpacing.v6,
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder, style: BorderStyle.solid),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _accordionExpanded[blockId] = !expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(expanded ? Icons.visibility_off : Icons.visibility,
+                      size: 18, color: AppColors.goldLight),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(label,
+                        style: const TextStyle(
+                            fontSize: 14, fontWeight: FontWeight.w600)),
+                  ),
+                  Text(expanded ? 'Hide' : 'Show',
+                      style: AppTypography.caption12Secondary),
+                ],
+              ),
+            ),
+          ),
+          if (expanded && content.isNotEmpty) ...[
+            const Divider(height: 1, color: AppColors.darkBorder),
+            Padding(
+              padding: AppSpacing.all14,
+              child: SelectableText(content,
+                  style: AppTypography.body13PrimaryHeight),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabs(String blockId, Map<String, dynamic> data) {
+    final List<Map<String, dynamic>> tabs = <Map<String, dynamic>>[];
+    final dynamic rawTabs = data['tabs'];
+    if (rawTabs is List) {
+      for (final dynamic tab in rawTabs) {
+        if (tab is Map) tabs.add(Map<String, dynamic>.from(tab));
+      }
+    }
+    if (tabs.isEmpty) {
+      return Padding(
+        padding: AppSpacing.all8,
+        child: Text('No tabs configured.', style: AppTypography.caption12Secondary),
+      );
+    }
+    final int selected =
+        (_tabSelection[blockId] ?? 0).clamp(0, tabs.length - 1);
+    final Map<String, dynamic> active = tabs[selected];
+    final List<dynamic> nested = (active['blocks'] as List?) ?? <dynamic>[];
+    final List<WikiBlockModel> nestedBlocks = nested
+        .whereType<Map>()
+        .map((raw) => WikiBlockModel.fromJson(
+            raw.map((k, v) => MapEntry(k.toString(), v))))
+        .toList();
+    final String content = active['content']?.toString() ?? '';
+
+    return Container(
+      margin: AppSpacing.v8,
+      padding: AppSpacing.all10,
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: tabs.asMap().entries.map((entry) {
+              final bool isSelected = entry.key == selected;
+              return InkWell(
+                onTap: () => setState(() => _tabSelection[blockId] = entry.key),
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: AppSpacing.h10v6,
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.darkCardHover : Colors.transparent,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                        color: isSelected ? AppColors.gold : AppColors.darkBorder),
+                  ),
+                  child: Text(
+                    entry.value['label']?.toString() ?? 'Tab ${entry.key + 1}',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight:
+                            isSelected ? FontWeight.bold : FontWeight.normal,
+                        color: isSelected
+                            ? AppColors.goldLight
+                            : AppColors.textSecondaryDark),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          if (nestedBlocks.isNotEmpty)
+            WikiBlockRenderer(blocks: nestedBlocks)
+          else if (content.isNotEmpty)
+            Text(content, style: AppTypography.body13PrimaryHeight)
+          else
+            Text('Empty tab', style: AppTypography.caption12Secondary),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVideo(BuildContext context, Map<String, dynamic> data) {
+    final String url = data['url']?.toString() ?? data['src']?.toString() ?? '';
+    final String caption = data['caption']?.toString() ?? '';
+
+    return Container(
+      margin: AppSpacing.v8,
+      padding: AppSpacing.all12,
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.play_circle_outline,
+                  color: AppColors.goldLight, size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  url.isEmpty ? 'No video URL set.' : url,
+                  style: AppTypography.caption12Secondary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (url.isNotEmpty)
+                TextButton.icon(
+                  icon: const Icon(Icons.open_in_new, size: 14),
+                  label: const Text('Play'),
+                  onPressed: () async {
+                    final Uri? uri = Uri.tryParse(url);
+                    if (uri == null) return;
+                    try {
+                      await launchUrl(uri,
+                          mode: LaunchMode.externalApplication);
+                    } catch (_) {}
+                  },
+                ),
+            ],
+          ),
+          if (caption.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(caption, style: AppTypography.caption12Muted),
+          ],
+        ],
       ),
     );
   }

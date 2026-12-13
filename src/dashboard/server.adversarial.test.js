@@ -511,6 +511,96 @@ describe('PUT /api/wiki/pages/:id optimistic concurrency', () => {
 
 
 
+describe('wiki edit-request / approve base_version conflicts (W1)', () => {
+  const pageRow = { id: 'pg1', slug: 'pg1', title: 'T', locked: 0, version: 5, content: 'old', content_blocks: null };
+
+  function mockChangeAndPage(change) {
+    h.turso.memoryGet.mockImplementation(async (sql) => {
+      if (String(sql).includes('guide_changes')) return change;
+      if (String(sql).includes('guide_pages')) return pageRow;
+      return undefined;
+    });
+  }
+
+  it('rejects a stale edit-request submit with 409 and writes nothing', async () => {
+    h.turso.memoryGet.mockResolvedValue(pageRow);
+    const res = await fetch(`${baseUrl}/api/wiki/pages/pg1/edit-request`, {
+      method: 'POST',
+      headers: bearer(signUser({ userId: 'user-9', username: 'Sub', role: 'user' })),
+      body: JSON.stringify({ new_content: 'draft', reason: 'x', base_version: 4 })
+    });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.current_version).toBe(5);
+    expect(body.base_version).toBe(4);
+    expect(h.turso.memoryRun).not.toHaveBeenCalled();
+  });
+
+  it('stores base_version on a matching submit', async () => {
+    h.turso.memoryGet.mockResolvedValue(pageRow);
+    const res = await fetch(`${baseUrl}/api/wiki/pages/pg1/edit-request`, {
+      method: 'POST',
+      headers: bearer(signUser({ userId: 'user-9', username: 'Sub', role: 'user' })),
+      body: JSON.stringify({ new_content: 'draft', reason: 'x', base_version: 5 })
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.base_version).toBe(5);
+    expect(h.turso.memoryRun).toHaveBeenCalledTimes(1);
+    const [sql, args] = h.turso.memoryRun.mock.calls[0];
+    expect(String(sql)).toContain('base_version');
+    expect(args).toContain(5);
+  });
+
+  it('defaults stored base_version to the live version when the client sends none', async () => {
+    h.turso.memoryGet.mockResolvedValue(pageRow);
+    const res = await fetch(`${baseUrl}/api/wiki/pages/pg1/edit-request`, {
+      method: 'POST',
+      headers: bearer(signUser({ userId: 'user-9', username: 'Sub', role: 'user' })),
+      body: JSON.stringify({ new_content: 'draft', reason: 'x' })
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).base_version).toBe(5);
+  });
+
+  it('returns 409 on stale approve and leaves the change PENDING (no writes)', async () => {
+    mockChangeAndPage({ id: 'chg-1', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: 3, change_reason: 'x' });
+    const res = await fetch(`${baseUrl}/api/wiki/changes/chg-1/approve`, {
+      method: 'POST',
+      headers: bearer(ownerToken())
+    });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.current_version).toBe(5);
+    expect(body.base_version).toBe(3);
+    expect(h.turso.memoryRun).not.toHaveBeenCalled();
+  });
+
+  it('approves when base_version matches the live version', async () => {
+    mockChangeAndPage({ id: 'chg-2', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: 5, change_reason: 'x' });
+    const res = await fetch(`${baseUrl}/api/wiki/changes/chg-2/approve`, {
+      method: 'POST',
+      headers: bearer(ownerToken())
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).success).toBe(true);
+    expect(h.turso.memoryRun).toHaveBeenCalled();
+  });
+
+  it('still approves legacy rows with a null base_version', async () => {
+    mockChangeAndPage({ id: 'chg-3', guide_id: 'pg1', user_id: 'user-9', username: 'Sub', new_content: 'draft', new_content_blocks: null, base_version: null, change_reason: 'x' });
+    const res = await fetch(`${baseUrl}/api/wiki/changes/chg-3/approve`, {
+      method: 'POST',
+      headers: bearer(ownerToken())
+    });
+    expect(res.status).toBe(200);
+    expect(h.turso.memoryRun).toHaveBeenCalled();
+  });
+});
+
+
+
 describe('POST /api/user-events/:eventId/register', () => {
   it('rejects arbitrary status strings that would poison roster counters', async () => {
     const res = await fetch(`${baseUrl}/api/user-events/evt-1/register`, {
@@ -958,15 +1048,12 @@ describe('Voice bridge AudioWorklet CSP & static asset', () => {
 
 describe('PRJ-45 third-party script integrity & CSP', () => {
   const html = fs.readFileSync(new URL('./public/index.html', import.meta.url), 'utf8');
-  const mobile = fs.readFileSync(new URL('./public/wiki/mobile.html', import.meta.url), 'utf8');
 
   it('every remote dashboard script carries sha384 SRI + crossorigin', () => {
-    for (const doc of [html, mobile]) {
-      const tags = [...doc.matchAll(/<script\b[^>]*\bsrc="https?:\/\/[^"]+"[^>]*>/gi)].map(m => m[0]);
-      for (const tag of tags) {
-        expect(tag).toMatch(/\bintegrity="sha384-[A-Za-z0-9+/=]+"/);
-        expect(tag).toMatch(/\bcrossorigin="anonymous"/);
-      }
+    const tags = [...html.matchAll(/<script\b[^>]*\bsrc="https?:\/\/[^"]+"[^>]*>/gi)].map(m => m[0]);
+    for (const tag of tags) {
+      expect(tag).toMatch(/\bintegrity="sha384-[A-Za-z0-9+/=]+"/);
+      expect(tag).toMatch(/\bcrossorigin="anonymous"/);
     }
 
 
@@ -981,8 +1068,6 @@ describe('PRJ-45 third-party script integrity & CSP', () => {
     expect(remote).toHaveLength(1);
     expect(html).not.toMatch(/cdn\.jsdelivr\.net|marked@|diff@/);
     expect(html).not.toContain('src="/vendor/ace/ace.js"');
-    expect(mobile).toContain('src="/vendor/ace/ace.js"');
-    expect(mobile).not.toMatch(/unpkg\.com|cdn\.jsdelivr\.net/);
     for (const file of ['ace.js', 'mode-json.js', 'theme-tomorrow_night_eighties.js', 'worker-json.js', 'LICENSE']) {
       expect(fs.existsSync(new URL(`./public/vendor/ace/${file}`, import.meta.url))).toBe(true);
     }

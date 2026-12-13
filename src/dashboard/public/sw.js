@@ -2,6 +2,7 @@ const BUILD_VERSION = '__BUILD_VERSION__';
 const CACHE_PREFIX = 'moonstomper-';
 const CACHE_NAME = CACHE_PREFIX + BUILD_VERSION;
 const RE_NO_CACHE = /^\/(?:api|auth)\//;
+const WIKI_GET_CACHE = /^\/api\/wiki\/pages(?:\/[^/]+)?\/?$/;
 const SHELL_URLS = ['/', '/index.html'];
 
 self.addEventListener('install', (event) => {
@@ -84,11 +85,59 @@ async function staleWhileRevalidate(req) {
   }
 }
 
+// W7: wiki page GETs are network-first, but a saved copy survives offline.
+// Only these two shapes are cached; auth and every mutating request are not.
+async function cacheWikiResponse(req, res, cache) {
+  try {
+    if (!res || res.status !== 200) return;
+    const headers = new Headers(res.headers);
+    headers.set('X-Wiki-Cached-At', String(Date.now()));
+    const body = await res.clone().text();
+    await cache.put(req, new Response(body, { status: 200, statusText: res.statusText, headers }));
+  } catch {}
+}
+
+async function findCachedWiki(req, cache) {
+  const exact = await cache.match(req).catch(() => null);
+  if (exact) return exact;
+  const target = new URL(req.url);
+  const keys = await cache.keys().catch(() => []);
+  for (const key of keys) {
+    const cachedUrl = new URL(key.url);
+    if (cachedUrl.origin === target.origin && cachedUrl.pathname === target.pathname) {
+      const hit = await cache.match(key).catch(() => null);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+async function wikiNetworkFirst(req) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const res = await fetch(req);
+    if (res && res.status === 200) await cacheWikiResponse(req, res, cache);
+    return res;
+  } catch {
+    const cached = await findCachedWiki(req, cache);
+    if (!cached) return Response.error();
+    const headers = new Headers(cached.headers);
+    headers.set('X-Wiki-Offline', '1');
+    if (!headers.get('X-Wiki-Cached-At')) headers.set('X-Wiki-Cached-At', String(Date.now()));
+    const body = await cached.clone().text();
+    return new Response(body, { status: 200, statusText: 'OK', headers });
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (WIKI_GET_CACHE.test(url.pathname)) {
+    event.respondWith(wikiNetworkFirst(req));
+    return;
+  }
   if (RE_NO_CACHE.test(url.pathname)) return;
 
   const isNavigation = req.mode === 'navigate';

@@ -1,11 +1,12 @@
 import { registry } from './blocks/registry.js';
-import { getActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiEditMode, setWikiEditMode } from './state.js';
+import { getActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiEditMode, setWikiEditMode, getWikiUserRole } from './state.js';
 import { wikiEscape } from './helpers.js';
 import { $, toast, showConfirmDialog } from './context.js';
-import { createRenderContext, wikiRenderBlockWithContext, wikiRenderFlowEditBlocks, wikiInitLazyBlocks } from './render.js';
+import { createRenderContext, wikiRenderBlockWithContext, wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
 import { pushHistory, undo, redo, clearHistory } from './editor/core.js';
 import { showSlashMenu, hideSlashMenu } from './editor/slash-commands.js';
-import { scheduleAutoSave, loadDraft, clearDraft, hasDraft } from './editor/auto-save.js';
+import { scheduleAutoSave, loadDraft, clearDraft, hasDraft, showDraftSavedIndicator } from './editor/auto-save.js';
+import { isWikiOffline } from './offline-cache.js';
 import { initKeyboardShortcuts } from './editor/keyboard.js';
 import { wikiInitDragDropUpload, wikiPasteImageHandler } from './media-library.js';
 import { initInlineEditor, isInlineType, getActiveInlineIndex, wikiEditBlockInline, wikiSaveBlockInline, wikiCancelBlockInline } from './editor/inline-editor.js';
@@ -216,6 +217,10 @@ window.wikiClearDraftBtn = async function() {
 };
 
 export function wikiEnterEditMode() {
+  if (isWikiOffline()) {
+    toast('Editing is paused while offline. Your draft is kept on this device.', 'warning');
+    return;
+  }
   setWikiEditMode(true);
   clearHistory();
   pushHistory(getActiveWikiBlocks());
@@ -272,6 +277,12 @@ export function wikiEnterEditMode() {
   lastClickedIndex = -1;
 
   wikiRenderEditBlocks();
+
+  var editPage = getActiveWikiPage();
+  if (editPage && editPage.id) {
+    var savedDraft = loadDraft(editPage.id);
+    if (savedDraft) showDraftSavedIndicator(savedDraft.savedAt);
+  }
 
   if (!editorInitialized) {
     initKeyboardShortcuts();
@@ -436,6 +447,8 @@ function initDropdownHoverPreviews() {
 
 export function wikiExitEditMode() {
   setWikiEditMode(false);
+  var draftIndicator = document.getElementById('wiki-autosave-indicator');
+  if (draftIndicator) draftIndicator.style.display = 'none';
   document.removeEventListener('wiki-blocks-changed', onBlocksChanged);
   hideSlashMenu();
   hideFormattingToolbar();
@@ -596,14 +609,14 @@ function _doRenderEditBlocks() {
 
   var readBody = document.getElementById('wiki-body-read');
   if (readBody) {
-    readBody.innerHTML = wikiRenderFlowEditBlocks(blocks);
+    readBody.innerHTML = wikiRenderBlocks(blocks, false);
     readBody.classList.remove('wiki-readonly');
     readBody.classList.add('wiki-editable');
     if (insertModeActive) readBody.classList.add('wiki-insert-mode');
   } else {
     var wikiBody = contentArea.querySelector('.wiki-body');
     if (wikiBody) {
-      wikiBody.innerHTML = wikiRenderFlowEditBlocks(blocks);
+      wikiBody.innerHTML = wikiRenderBlocks(blocks, false);
       if (insertModeActive) wikiBody.classList.add('wiki-insert-mode');
     }
   }
@@ -1446,7 +1459,7 @@ function wikiRenderEditSidebar(blocks) {
       '</div>' +
       '<div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:6px;" id="wiki-edit-block-count">' + (blocks ? blocks.length : 0) + ' block' + (blocks && blocks.length !== 1 ? 's' : '') + '</div>' +
       '<button class="btn btn-primary btn-sm wiki-edit-sidebar-btn" id="wiki-save-btn" data-click="wiki.editor.save">' +
-        '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>Save & Submit' +
+        '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>' + ((function(){ var r = getWikiUserRole(); return (r === 'trusted_editor' || r === 'moderator' || r === 'admin') ? 'Publish changes' : 'Submit for review'; })()) +
       '</button>' +
       '<button id="btn-edit-json" class="btn btn-secondary btn-sm wiki-edit-sidebar-btn" data-click="wiki.editor.toggle-json">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>Edit JSON' +
@@ -1459,56 +1472,6 @@ function wikiRenderEditSidebar(blocks) {
       '</button>' +
     '</div>' +
   '</div>';
-}
-
-function wikiRenderCanvasBlocksHTML(blocks) {
-  if (!blocks || !blocks.length) {
-    return '<div class="wiki-edit-empty" style="display:flex;align-items:center;justify-content:center;min-height:400px;"><p style="color:var(--text-muted);text-align:center;">This page is empty. Click "Add Block" to start.</p></div>';
-  }
-
-  var html = '';
-  var maxBottom = 0;
-
-  blocks.forEach(function(block, i) {
-    var layout = (block.data && block.data.layout) || {};
-    var x = layout.x != null ? layout.x : 20;
-    var y = layout.y != null ? layout.y : 20;
-    var w = layout.w != null ? layout.w : 760;
-    var h = layout.h != null ? layout.h : null;
-    var z = layout.z || 0;
-
-    var posStyle = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;z-index:' + z + ';';
-    if (h != null && h > 0) posStyle += 'height:' + h + 'px;';
-
-    var blockHtml = wikiRenderBlockForEdit(block, i);
-    var resizeHandles =
-      '<div class="wiki-canvas-resize wiki-canvas-resize-n" data-direction="n"></div>' +
-      '<div class="wiki-canvas-resize wiki-canvas-resize-ne" data-direction="ne"></div>' +
-      '<div class="wiki-canvas-resize wiki-canvas-resize-e" data-direction="e"></div>' +
-      '<div class="wiki-canvas-resize wiki-canvas-resize-se" data-direction="se"></div>' +
-      '<div class="wiki-canvas-resize wiki-canvas-resize-s" data-direction="s"></div>' +
-      '<div class="wiki-canvas-resize wiki-canvas-resize-sw" data-direction="sw"></div>' +
-      '<div class="wiki-canvas-resize wiki-canvas-resize-w" data-direction="w"></div>' +
-      '<div class="wiki-canvas-resize wiki-canvas-resize-nw" data-direction="nw"></div>';
-
-    html += '<div class="wiki-canvas-block" data-block-index="' + i + '" style="' + posStyle + '">' +
-      resizeHandles + blockHtml + '</div>';
-
-    var bottom = y + (h || 200);
-    if (bottom > maxBottom) maxBottom = bottom;
-  });
-
-  return html;
-}
-
-function wikiRenderEditBlocksHTML(blocks) {
-  return wikiRenderCanvasBlocksHTML(blocks);
-}
-
-function wikiRenderBlockForEdit(block, index) {
-  if (!block || !block.type) return '';
-  var ctx = createRenderContext({ readOnly: false, blockIndex: index, depth: 0 });
-  return wikiRenderBlockWithContext(block, index, ctx);
 }
 
 function initSlashCommandListener() {
@@ -2744,20 +2707,50 @@ window.wikiJsonSubmitEdit = function() {
 
   document.getElementById('wiki-json-diff-overlay').remove();
 
-  var payload = {
-    blocks: newBlocks,
-    new_content_blocks: newBlocks,
-    reason: 'Bulk JSON Editor update'
-  };
+  var activePageForJson = window._getActiveWikiPage ? window._getActiveWikiPage() : null;
+  var jsonRole = getWikiUserRole();
+  var jsonTrusted = jsonRole === 'trusted_editor' || jsonRole === 'moderator' || jsonRole === 'admin';
+  var jsonBaseVersion = activePageForJson ? activePageForJson.version : undefined;
+
+  var payload = jsonTrusted
+    ? {
+        content_blocks: newBlocks,
+        content: JSON.stringify(newBlocks),
+        reason: 'Bulk JSON Editor update',
+        expected_version: jsonBaseVersion
+      }
+    : {
+        blocks: newBlocks,
+        new_content_blocks: newBlocks,
+        reason: 'Bulk JSON Editor update',
+        base_version: jsonBaseVersion
+      };
 
   toast('Submitting changes...', 'info');
-  fetch('/api/wiki/pages/' + pageRef + '/edit-request', {
-    method: 'POST',
+  fetch('/api/wiki/pages/' + pageRef + (jsonTrusted ? '' : '/edit-request'), {
+    method: jsonTrusted ? 'PUT' : 'POST',
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }).then(r => r.json().catch(() => ({ error: 'Invalid response from server' }))).then(res => {
-    if (res.error) throw new Error(res.error);
-    toast('Changes saved successfully', 'success');
+  }).then(async r => {
+    const res = await r.json().catch(() => ({ error: 'Invalid response from server' }));
+    if (r.status === 409) {
+      if (typeof window.wikiShowConflictBanner === 'function') {
+        window.wikiShowConflictBanner(res.current_version, res.base_version !== undefined ? res.base_version : jsonBaseVersion);
+      } else {
+        toast(res.error || 'This page changed since you started editing. Your draft is safe.', 'error');
+      }
+      const err = new Error(res.error || 'Conflict');
+      err.isConflict = true;
+      throw err;
+    }
+    if (!r.ok || res.error) throw new Error(res.error || ('Error ' + r.status));
+    return res;
+  }).then(res => {
+    toast(jsonTrusted ? 'Published. The live page is updated.' : 'Changes saved successfully', 'success');
+    if (jsonTrusted && activePageForJson && res.version !== undefined && res.version !== null) {
+      activePageForJson.version = res.version;
+    }
     localStorage.removeItem('wiki_json_draft_' + pageRef);
 
 
@@ -2772,6 +2765,7 @@ window.wikiJsonSubmitEdit = function() {
       }
     }
   }).catch(err => {
+    if (err && err.isConflict) return; // banner already shown, draft kept
     toast('Failed to save: ' + err.message, 'error');
   });
 };

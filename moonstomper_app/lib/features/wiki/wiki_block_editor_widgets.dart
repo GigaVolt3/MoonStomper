@@ -317,12 +317,14 @@ class WikiEditorFooter extends StatelessWidget {
     required this.isNew,
     required this.onCancel,
     required this.onSave,
+    this.saveLabel,
   });
 
   final bool isSaving;
   final bool isNew;
   final VoidCallback onCancel;
   final VoidCallback onSave;
+  final String? saveLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -337,7 +339,7 @@ class WikiEditorFooter extends StatelessWidget {
         AppButton(
           label: isSaving
               ? 'Saving Article...'
-              : (isNew ? 'Publish Article' : 'Save Revisions'),
+              : (saveLabel ?? (isNew ? 'Publish Article' : 'Save Revisions')),
           icon: isNew ? Icons.publish : Icons.save,
           variant: AppButtonVariant.primary,
           isLoading: isSaving,

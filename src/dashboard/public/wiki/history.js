@@ -1,9 +1,11 @@
-import { getActiveWikiPage, getWikiUserRole } from './state.js';
-import { api, toast, showConfirmDialog } from './context.js';
+import { getActiveWikiPage, getWikiUserRole, getActiveWikiBlocks } from './state.js';
+import { api, toast } from './context.js';
 import { wikiEscape, wikiDate } from './helpers.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { renderVersionTimeline } from './version-timeline.js';
 import { wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
+import { showDestructiveConfirm } from '../js/overlay.js';
+import { diffWikiBlocks, hasBlockSnapshot, summarizeBlockDiff } from './block-diff.js';
 import { delegate } from '../js/delegated.js';
 
 delegate('click', {
@@ -49,6 +51,47 @@ window.wikiViewVersion = async function(versionId) {
   wikiInitLazyBlocks(overlay);
 };
 
+function wikiBlockDiffHtml(entries) {
+  const summary = summarizeBlockDiff(entries);
+  let html = '<div class="wiki-block-diff-summary">' +
+    summary.added + ' added, ' + summary.removed + ' removed, ' + summary.changed + ' changed' +
+    (summary.unchanged ? ', ' + summary.unchanged + ' unchanged' : '') +
+    '</div>';
+  const changed = entries.filter(function (entry) { return entry.status !== 'unchanged'; });
+  if (!changed.length) {
+    html += '<p class="wiki-muted">No block changes between these versions.</p>';
+    return html;
+  }
+  html += changed.map(function (entry) {
+    const symbol = entry.status === 'added' ? '+' : entry.status === 'removed' ? '\u2212' : '~';
+    const detail = entry.changedKeys && entry.changedKeys.length
+      ? ' <span class="wiki-block-diff-fields">(' + wikiEscape(entry.changedKeys.join(', ')) + ')</span>'
+      : '';
+    return '<div class="wiki-diff-line wiki-block-diff-line ' + entry.status + '">' +
+      '<span class="wiki-diff-prefix">' + symbol + '</span>' +
+      '<span class="wiki-block-diff-type">' + wikiEscape(entry.type || 'block') + '</span> ' +
+      wikiEscape(entry.label || '') + detail +
+      '</div>';
+  }).join('');
+  return html;
+}
+
+function wikiTextDiffHtml(oldText, newText) {
+  if (!window.Diff) return '<p>Diff library not loaded.</p>';
+  const parts = Diff.diffLines(oldText || '', newText || '');
+  let html = '';
+  parts.forEach(function (part) {
+    const lines = part.value.split('\n');
+    lines.forEach(function (line, i) {
+      if (i === lines.length - 1 && line === '') return;
+      html += '<div class="wiki-diff-line ' + (part.added ? 'added' : part.removed ? 'removed' : 'unchanged') + '">' +
+        '<span class="wiki-diff-prefix">' + (part.added ? '+' : part.removed ? '-' : ' ') + '</span>' +
+        wikiEscape(line) + '</div>';
+    });
+  });
+  return html;
+}
+
 window.wikiCompareVersions = async function(v1Id, v2Id) {
   const [v1, v2] = await Promise.all([
     api('/api/wiki/versions/' + v1Id),
@@ -60,36 +103,61 @@ window.wikiCompareVersions = async function(v1Id, v2Id) {
   overlay.id = 'wiki-diff-overlay';
   overlay.className = 'modal-overlay wiki-overlay';
   var diffHtml = '<div class="wiki-diff-header">Comparing v' + v1.version + ' \u2192 v' + v2.version + '</div>';
-  if (window.Diff) {
-    var parts = Diff.diffLines(v1.snapshot || '', v2.snapshot || '');
-    parts.forEach(function(part) {
-      var lines = part.value.split('\n');
-      lines.forEach(function(line, i) {
-        if (i === lines.length - 1 && line === '') return;
-        var div = document.createElement('div');
-        div.className = 'wiki-diff-line ' + (part.added ? 'added' : part.removed ? 'removed' : 'unchanged');
-        div.innerHTML = '<span class="wiki-diff-prefix">' + (part.added ? '+' : part.removed ? '-' : ' ') + '</span>' + wikiEscape(line);
-        diffHtml += div.outerHTML;
-      });
-    });
+  // W5: per-block diff when both snapshots carry blocks; legacy text-only
+  // snapshots keep the line diff.
+  if (hasBlockSnapshot(v1.snapshot_blocks) && hasBlockSnapshot(v2.snapshot_blocks)) {
+    diffHtml += wikiBlockDiffHtml(diffWikiBlocks(v1.snapshot_blocks, v2.snapshot_blocks));
   } else {
-    diffHtml += '<p>Diff library not loaded.</p>';
+    const olderHasBlocks = hasBlockSnapshot(v1.snapshot_blocks);
+    const newerHasBlocks = hasBlockSnapshot(v2.snapshot_blocks);
+    if (olderHasBlocks !== newerHasBlocks) {
+      diffHtml += '<p class="wiki-muted">One version has no block snapshot, so the comparison uses the saved text.</p>';
+    }
+    diffHtml += wikiTextDiffHtml(v1.snapshot || '', v2.snapshot || '');
   }
   overlay.innerHTML = '<div class="wiki-diff-modal" role="dialog" aria-label="Version diff"><div class="wiki-edit-modal-header"><h3>Version Diff</h3><button class="btn btn-secondary btn-sm" data-click="wiki.history.close-overlay" data-overlay-id="wiki-diff-overlay">\u2715</button></div><div class="wiki-diff-viewer">' + diffHtml + '</div></div>';
   document.body.appendChild(overlay);
 };
 
+function wikiLiveExcerpt() {
+  const blocks = getActiveWikiBlocks();
+  if (Array.isArray(blocks)) {
+    for (const block of blocks) {
+      const data = (block && block.data) || {};
+      const value = data.text || data.name || data.title || data.label || data.content;
+      const text = value == null ? '' : String(value).replace(/\s+/g, ' ').trim();
+      if (text) return text.length > 90 ? text.slice(0, 87) + '...' : text;
+    }
+  }
+  const page = getActiveWikiPage();
+  const text = page && typeof page.content === 'string'
+    ? page.content.replace(/\s+/g, ' ').trim()
+    : '';
+  return text.length > 90 ? text.slice(0, 87) + '...' : text;
+}
+
 window.wikiRollback = async function(pageId, targetVersion) {
-  if (!(await showConfirmDialog('Restore to version ' + targetVersion + '? This will create a new version with the old content.'))) return;
+  const page = getActiveWikiPage();
+  const liveText = wikiLiveExcerpt();
+  const title = page && page.title ? page.title : 'this page';
+  const lost = liveText ? '"' + wikiEscape(liveText) + '"' : 'the current live text';
+  const confirmed = await showDestructiveConfirm({
+    title: 'Roll back this page?',
+    body: '<p>This replaces the live text on ' + wikiEscape(title) + ' with v' + wikiEscape(targetVersion) + '.</p>' +
+      '<p>What is lost from the live page: ' + lost + '.</p>' +
+      '<p>It stays in History, so you can restore it later.</p>',
+    confirmLabel: 'Confirm roll back to v' + targetVersion,
+  });
+  if (!confirmed) return;
   const res = await api('/api/wiki/pages/' + pageId + '/rollback', {
     method: 'POST',
     body: JSON.stringify({ target_version: targetVersion })
   });
   if (res?.success) {
-    toast('Restored to v' + targetVersion + '', 'success');
+    toast('Rolled back. The page now shows v' + targetVersion + '.', 'success');
     document.getElementById('wiki-history-overlay')?.remove();
-    const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
-    if (page) wikiLoadPageContent(page);
+    const fresh = await api('/api/wiki/pages/' + (page ? page.slug : pageId));
+    if (fresh) wikiLoadPageContent(fresh);
   } else {
     toast(res?.error || 'Failed to rollback', 'error');
   }

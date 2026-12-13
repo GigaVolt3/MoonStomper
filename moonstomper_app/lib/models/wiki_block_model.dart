@@ -203,6 +203,80 @@ class WikiBlockModel {
     );
   }
 
+  static WikiBlockModel accordionSections(List<Map<String, dynamic>> sections) {
+    return WikiBlockModel(
+      type: 'accordion',
+      data: <String, dynamic>{'sections': sections},
+    );
+  }
+
+  static WikiBlockModel spoiler(String label, String content) {
+    return WikiBlockModel(
+      type: 'spoiler',
+      data: <String, dynamic>{'label': label, 'content': content},
+    );
+  }
+
+  static WikiBlockModel gearCard(String name, {
+    String rarity = '',
+    Map<String, String> stats = const <String, String>{},
+    String setBonus = '',
+  }) {
+    return WikiBlockModel(
+      type: 'gear_card',
+      data: <String, dynamic>{
+        'name': name,
+        'rarity': rarity,
+        'stats': Map<String, String>.from(stats),
+        'set_bonus': setBonus,
+      },
+    );
+  }
+
+  static WikiBlockModel patchNote({
+    String title = 'Patch Notes',
+    String version = '',
+    String date = '',
+    List<String> changes = const <String>[],
+  }) {
+    return WikiBlockModel(
+      type: 'patch_note',
+      data: <String, dynamic>{
+        'title': title,
+        'version': version,
+        'date': date,
+        'changes': List<String>.from(changes),
+      },
+    );
+  }
+
+  static WikiBlockModel button(String text, {String url = '', String variant = 'primary', bool newTab = false}) {
+    return WikiBlockModel(
+      type: 'button',
+      data: <String, dynamic>{
+        'text': text,
+        'url': url,
+        'variant': variant,
+        'size': 'md',
+        'newTab': newTab,
+      },
+    );
+  }
+
+  static WikiBlockModel tabs(List<Map<String, dynamic>> tabs) {
+    return WikiBlockModel(
+      type: 'tabs',
+      data: <String, dynamic>{'tabs': tabs},
+    );
+  }
+
+  static WikiBlockModel video(String url, {String caption = ''}) {
+    return WikiBlockModel(
+      type: 'video',
+      data: <String, dynamic>{'url': url, 'caption': caption},
+    );
+  }
+
   static WikiBlockModel divider() {
     return WikiBlockModel(
       type: 'divider',
@@ -314,6 +388,67 @@ class WikiBlockModel {
           sb.writeln('- **Weapon:** ${d['weapon'] ?? ''} | **Role:** ${d['role'] ?? ''} | **Difficulty:** ${d['difficulty'] ?? ''}');
           if (d['rotation'] != null) sb.writeln('- **Rotation:** ${d['rotation']}');
           sb.writeln('${d['explanation'] ?? ''}\n');
+          break;
+        case 'gear_card':
+          sb.writeln('### ${d['name'] ?? 'Gear'}');
+          if (d['rarity'] != null && d['rarity'].toString().isNotEmpty) {
+            sb.writeln('- **Rarity:** ${d['rarity']}');
+          }
+          final dynamic gearStats = d['stats'];
+          if (gearStats is Map) {
+            gearStats.forEach((key, value) => sb.writeln('- **$key:** $value'));
+          } else if (gearStats != null && gearStats.toString().isNotEmpty) {
+            sb.writeln('- **Stats:** $gearStats');
+          }
+          if (d['set_bonus'] != null) sb.writeln('${d['set_bonus']}');
+          sb.writeln();
+          break;
+        case 'spoiler':
+          sb.writeln('> **${d['label'] ?? 'Spoiler'}:** ${d['content'] ?? ''}\n');
+          break;
+        case 'patch_note':
+          sb.writeln('### ${d['title'] ?? 'Patch Notes'} ${d['version'] ?? ''}'.trim());
+          if (d['date'] != null) sb.writeln('*${d['date']}*');
+          final dynamic changes = d['changes'];
+          if (changes is List) {
+            for (final dynamic change in changes) {
+              sb.writeln('- $change');
+            }
+          }
+          sb.writeln();
+          break;
+        case 'button':
+          if (d['url'] != null && d['url'].toString().isNotEmpty) {
+            sb.writeln('[${d['text'] ?? 'Open'}](${d['url']})');
+          } else {
+            sb.writeln('**${d['text'] ?? 'Button'}**');
+          }
+          sb.writeln();
+          break;
+        case 'video':
+          sb.writeln('!video[${d['caption'] ?? ''}](${d['url'] ?? ''})\n');
+          break;
+        case 'tabs':
+          final dynamic tabs = d['tabs'];
+          if (tabs is List) {
+            for (final dynamic tab in tabs) {
+              if (tab is Map) {
+                sb.writeln('### ${tab['label'] ?? 'Tab'}');
+                final dynamic nested = tab['blocks'];
+                if (nested is List && nested.isNotEmpty) {
+                  final List<WikiBlockModel> parsed = nested
+                      .whereType<Map>()
+                      .map((raw) => WikiBlockModel.fromJson(
+                          raw.map((k, v) => MapEntry(k.toString(), v))))
+                      .toList();
+                  sb.writeln(blocksToMarkdown(parsed));
+                } else if (tab['content'] != null) {
+                  sb.writeln('${tab['content']}');
+                }
+              }
+            }
+          }
+          sb.writeln();
           break;
         default:
           final String fallback = d['content']?.toString() ?? d['text']?.toString() ?? '';
