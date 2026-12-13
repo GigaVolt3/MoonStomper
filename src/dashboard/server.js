@@ -610,7 +610,7 @@ export function startDashboardServer(clientInstanceParam) {
       "script-src 'self' 'wasm-unsafe-eval' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com" + (adCsp ? ' ' + adCsp.scriptSrc : ''),
       "worker-src 'self' blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "img-src 'self' data: https: https://cdn.discordapp.com https://media.discordapp.net",
+      "img-src 'self' data: blob: https: https://cdn.discordapp.com https://media.discordapp.net",
       "font-src 'self' https://fonts.gstatic.com" + (adCsp ? ' ' + adCsp.fontSrc : ''),
       "connect-src 'self' wss: https://static.cloudflareinsights.com https://cdn.jsdelivr.net" + (adCsp ? ' ' + adCsp.connectSrc : ''),
       "frame-src 'self' https://www.youtube.com https://player.twitch.tv" + (adCsp ? ' ' + adCsp.frameSrc : ''),

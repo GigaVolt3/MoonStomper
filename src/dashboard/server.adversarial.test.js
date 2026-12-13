@@ -1101,7 +1101,7 @@ describe('PRJ-45 third-party script integrity & CSP', () => {
     expect(csp).not.toContain('*');
 
 
-    expect(csp).toContain("img-src 'self' data: https: https://cdn.discordapp.com https://media.discordapp.net");
+    expect(csp).toContain("img-src 'self' data: blob: https: https://cdn.discordapp.com https://media.discordapp.net");
     expect(csp).toContain("frame-src 'self' https://www.youtube.com https://player.twitch.tv");
   });
 });
