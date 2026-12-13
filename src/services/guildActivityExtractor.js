@@ -45,7 +45,7 @@ export const GUILD_PAGE_TEMPLATE = {
   minWidth: 800,
   // Anchor positions in the reference layout (full-image fractions) used to
   // fit an affine map when the screenshot has a different resolution/aspect.
-  anchors: { nameX: 0.1189, levelX: 0.2817, onlineX: 0.3354, statusX: 0.3719, headerY: 0.1494, uidY: 0.9775, refAspect: 1917 / 1198 },
+  anchors: { nameX: 0.1189, levelX: 0.2817, onlineX: 0.3354, statusX: 0.3719, headerY: 0.1494, uidY: 0.9775, refAspect: 1917 / 1198, refW: 1917, refH: 1198, card: { x: 0.6826, personalY: 0.3418, highestY: 0.8372 } },
   // Table header strip and footer strip (full-image fractions).
   headerRect: { x: 0.064, y: 0.122, w: 0.569, h: 0.058 },
   footerRect: { x: 0.064, y: 0.836, w: 0.22, h: 0.05 },
@@ -110,8 +110,9 @@ export function deriveCalibratedTemplate(base, topWords, bottomWords, W, H) {
   if (!A) return null;
   const pick = (re) => {
     const hits = (topWords || []).filter((w) => re.test(String(w.text).replace(/[^A-Za-z]/g, '')) && w.y0 / H < 0.4);
-    hits.sort((a, b) => b.confidence - a.confidence);
-    return hits[0] || null;
+    // Header row is the topmost occurrence (row cells repeat words like "Online" below it).
+    hits.sort((a, b) => a.y0 - b.y0);
+    return hits.find((h) => h.confidence >= 40) || null;
   };
   const found = [
     [pick(/^name$/i), A.nameX],
@@ -119,6 +120,12 @@ export function deriveCalibratedTemplate(base, topWords, bottomWords, W, H) {
     [pick(/^status$/i), A.statusX],
     [pick(/^online$/i), A.onlineX],
   ].filter(([w]) => w);
+  if (found.length >= 3) {
+    // Drop an outlier that is not on the header row.
+    const ys = found.map(([w]) => w.y0).sort((p, q) => p - q);
+    const med = ys[Math.floor(ys.length / 2)];
+    for (let i = found.length - 1; i >= 0; i--) if (Math.abs(found[i][0].y0 - med) > H * 0.02) found.splice(i, 1);
+  }
   if (found.length < 2) return null;
   // Widest-spaced pair gives the steadiest horizontal scale.
   found.sort((p, q) => p[0].x0 - q[0].x0);
@@ -131,16 +138,37 @@ export function deriveCalibratedTemplate(base, topWords, bottomWords, W, H) {
   const headerYs = found.map(([w]) => w.y0 / H).sort((p, q) => p - q);
   const nameY = headerYs[Math.floor(headerYs.length / 2)];
   const bx = name.x0 / W - ax * nameX;
-  // Bottom-left UID line: the lowest digit-bearing word cluster.
+  // The table block scales uniformly (same pixel scale in x and y); the HUD ID line is
+  // positioned independently, so it is not used for the vertical scale.
   const digitWords = (bottomWords || []).filter((w) => /\d/.test(w.text) && w.x0 / W < 0.25);
-  let ay = ax * (W / H) / A.refAspect;
-  if (digitWords.length) {
-    const lowest = Math.max(...digitWords.map((w) => w.y0));
-    const idY = lowest / H;
-    const cand = (idY - nameY) / (A.uidY - A.headerY);
-    if (cand > 0.25 && cand < 4 && Math.abs(cand / ay - 1) < 0.08) ay = cand;
-  }
+  const ay = ax * (W / H) / A.refAspect;
   const by = nameY - ay * A.headerY;
+  // The ID line is found directly when readable (it sits bottom-left on every layout).
+  let uidOverride = null;
+  let uidDigits = null;
+  const idWords = digitWords.filter((w) => (String(w.text).match(/\d/g) || []).length >= 6);
+  if (idWords.length) {
+    const lowest = idWords.sort((p, q) => q.y0 - p.y0)[0];
+    const line = (bottomWords || []).filter((w) => Math.abs(w.y0 - lowest.y0) < Math.max(6, (lowest.y1 - lowest.y0) * 0.6) && w.x0 / W < 0.3);
+    const x0 = Math.min(...line.map((w) => w.x0));
+    const x1 = Math.max(...line.map((w) => w.x1));
+    const y0 = Math.min(...line.map((w) => w.y0));
+    const y1 = Math.max(...line.map((w) => w.y1));
+    const h = Math.max(8, y1 - y0);
+    // The OCR may split the ID into pieces ("10:", "89", "19608928"): try each piece start.
+    const dw = line.filter((w) => /\d/.test(w.text)).sort((p, q) => p.x0 - q.x0);
+    const dx1 = Math.max(...dw.map((w) => w.x1));
+    uidDigits = {
+      starts: dw.slice(0, 3).map((w) => Math.max(0, (w.x0 - h * 0.3) / W)),
+      x1: Math.min(1, (dx1 + h * 0.4) / W),
+    };
+    if (x1 > x0 && (x1 - x0) < W * 0.3) {
+      uidOverride = {
+        x: Math.max(0, (x0 - h * 0.8) / W), y: Math.max(0, (y0 - h * 0.4) / H),
+        w: Math.min(1, (x1 - x0 + h * 1.6) / W), h: Math.min(1, (h * 1.8) / H),
+      };
+    }
+  }
   const mx = (v) => ax * v + bx;
   const my = (v) => ay * v + by;
   const rect = (r) => ({ x: mx(r.x), y: my(r.y), w: r.w * ax, h: r.h * ay });
@@ -152,7 +180,8 @@ export function deriveCalibratedTemplate(base, topWords, bottomWords, W, H) {
     calibrated: { ax, bx, ay, by },
     headerRect: rect(base.headerRect),
     footerRect: rect(base.footerRect),
-    uidRect: rect(base.uidRect),
+    uidRect: uidOverride || rect(base.uidRect),
+    uidDigits: uidOverride ? uidDigits : null,
     tableRect: rect(base.tableRect),
     headerBottom: my(base.headerBottom),
     columns: cols,
@@ -160,6 +189,32 @@ export function deriveCalibratedTemplate(base, topWords, bottomWords, W, H) {
     cardRect: rect(base.cardRect),
     cardBadge: rect(base.cardBadge),
     cardName: rect(base.cardName),
+  };
+}
+
+// The player card moves independently of the member table on other layouts
+// (phone vs PC). Fit its own uniform scale + offset from its label words.
+export function applyCardCalibration(tpl, cardWords, W, H) {
+  const A = tpl.anchors;
+  const find = (re) => (cardWords || []).filter((w) => re.test(String(w.text).replace(/[^A-Za-z]/g, '')) && w.confidence >= 50)
+    .sort((a, b) => b.confidence - a.confidence)[0] || null;
+  const pe = find(/^personal$/i);
+  const hi = find(/^highest$/i);
+  if (!pe || !hi || !A?.card) return tpl;
+  const refDy = (A.card.highestY - A.card.personalY) * A.refH;
+  const sc = (hi.y0 - pe.y0) / refDy;
+  if (!(sc > 0.3 && sc < 3)) return tpl;
+  const ax = (sc * A.refW) / W;
+  const ay = (sc * A.refH) / H;
+  const bx = pe.x0 / W - ax * A.card.x;
+  const by = pe.y0 / H - ay * A.card.personalY;
+  const rect = (r) => ({ x: ax * r.x + bx, y: ay * r.y + by, w: r.w * ax, h: r.h * ay });
+  return {
+    ...tpl,
+    cardCalibrated: { ax, bx, ay, by },
+    cardRect: rect(tpl.cardRect),
+    cardBadge: rect(tpl.cardBadge),
+    cardName: rect(tpl.cardName),
   };
 }
 
@@ -931,17 +986,19 @@ export function parseCardWords(words, options = {}) {
 
   if (headerLines.length) {
     // Badge sits at the far right of the name line (full-image x >= 0.855w).
-    const badgeLo = width * 0.852;
+    const cr = options.cardRect;
+    const badgeLo = width * (cr ? cr.x + 0.679 * cr.w : 0.852);
     const first = headerLines[0].words;
     const badgeToks = first.filter((w) => w.x0 >= badgeLo);
     const nameToks = first.filter((w) => w.x0 < badgeLo && parseIntegerToken(w.text) === null);
     if (nameToks.length) card.name = nameToks.map((w) => w.text).join(' ').trim();
     if (badgeToks.length) card.position = badgeToks.map((w) => w.text).join(' ').trim();
 
+    const avatarHi = width * (cr ? cr.x + 0.238 * cr.w : 0.735);
     // Avatar level digits sit inside the avatar at the left of the guild line.
     for (const line of headerLines.slice(0, 3)) {
       for (const w of line.words) {
-        if (w.x0 < width * 0.735 && isDigitToken(w.text)) {
+        if (w.x0 < avatarHi && isDigitToken(w.text)) {
           const v = parseIntegerToken(w.text);
           if (v !== null && v >= 1 && v <= 200) card.avatar_level = v;
         }
@@ -949,7 +1006,7 @@ export function parseCardWords(words, options = {}) {
     }
     if (headerLines[1]) {
       const guildToks = headerLines[1].words.filter(
-        (w) => !(w.x0 < width * 0.735 && isDigitToken(w.text)),
+        (w) => !(w.x0 < avatarHi && isDigitToken(w.text)),
       );
       const guild = guildToks.map((w) => w.text).join(' ').trim();
       if (guild) card.guild_name = guild;
@@ -1592,8 +1649,17 @@ async function extractGuildScreenshotInner(input, options = {}) {
       const c = calibrated?.calibrated;
       const identity = c && Math.abs(c.ax - 1) < 0.03 && Math.abs(c.ay - 1) < 0.03 && Math.abs(c.bx) < 0.012 && Math.abs(c.by) < 0.012;
       if (calibrated && !identity) {
+        const baseTpl = template;
         template = calibrated;
-        headerRes = await runFragment('header', template.headerRect, { scale: 2 }, { psm: 6 });
+        // The card may sit elsewhere than the table suggests: fit it on its own labels.
+        const calCard = await ocr(toPixelRect({ x: 0.4, y: 0.1, w: 0.6, h: 0.9 }, W, H), { scale: 2, maxWidth: 3000 }, { psm: 11 }, { name: 'calib_card' });
+        barrier();
+        template = applyCardCalibration({ ...calibrated, cardRect: baseTpl.cardRect, cardBadge: baseTpl.cardBadge, cardName: baseTpl.cardName }, calCard.words, W, H);
+        if (!template.cardCalibrated) template = calibrated;
+        // Smaller UI scale needs a bigger upscale for the two-line header cells.
+        const uiScale = (c.ax * W) / (template.anchors?.refW || 1917);
+        const hdrScale = Math.min(4, Math.max(3, 2.6 / Math.max(0.3, uiScale)));
+        headerRes = await runFragment('header', template.headerRect, { scale: hdrScale, maxWidth: 4000 }, { psm: 6 });
         barrier();
         activityKind = detectActivityKind(headerRes.text);
         headerOk = /member\s*name/i.test(headerRes.text);
@@ -1638,11 +1704,16 @@ async function extractGuildScreenshotInner(input, options = {}) {
       // Italic "ID:" prefix confuses the read and crop start shifts which glyphs
       // survive: vote across a few digits-only crops, 10-digit reads win.
       const votes = new Map();
-      for (const x0 of [0.016, 0.020, 0.022]) {
+      const ud = template.uidDigits;
+      const starts = ud ? ud.starts : [0.016, 0.020, 0.022];
+      const endX = ud ? ud.x1 : 0.096;
+      for (const x0 of starts) {
         for (const mode of ['otsu', 'ink']) {
-          const rectSpec = { x: x0, y: template.uidRect.y, w: 0.096 - x0, h: template.uidRect.h };
+          const rectSpec = { x: x0, y: template.uidRect.y, w: endX - x0, h: template.uidRect.h };
           const res = await runFragment(`uid_digits_${x0}_${mode}`, rectSpec, { scale: 4, binarize: mode, bgSigma: 10 }, { psm: 7, whitelist: '0123456789' });
-          const digits = String(res.text || '').replace(/[^0-9]/g, '');
+          let digits = String(res.text || '').replace(/[^0-9]/g, '');
+          // The italic "ID:" prefix is often read as extra leading digits ("10").
+          if (digits.length > 10 && digits.length <= 13) digits = digits.slice(-10);
           if (digits.length >= 8) votes.set(digits, (votes.get(digits) || 0) + (digits.length === 10 ? 2 : 1));
         }
       }
@@ -1731,7 +1802,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
 
     // Card pass: one recognition over the right panel crop.
     const cardRes = await runFragment('card', template.cardRect, { scale: 2 }, { psm: 6 });
-    let card = parseCardWords(cardRes.words, { width: W, height: H });
+    let card = parseCardWords(cardRes.words, { width: W, height: H, cardRect: template.cardRect });
     const cardNameRect = toPixelRect(template.cardName, W, H);
     // F9 card header: player name on the dark banner (own fragment, upscaled).
     {
@@ -1749,11 +1820,15 @@ async function extractGuildScreenshotInner(input, options = {}) {
     // F10-F19 value cells: digits-only crops are authoritative over the
     // whole-card pass (italic digits pick up stray characters there).
     for (const line of cardValueLines(cardRes.words, H)) {
+      // Value column sits in the right half of the card; sized from the card itself so
+      // other layouts/scales line up (reference card: x .672 w .265 h .755).
+      const cr = template.cardRect;
+      const rowH = 0.0583 * cr.h * H;
       const rect = {
-        left: Math.floor(0.80 * W),
-        top: Math.max(0, Math.round(line.cy - 0.022 * H)),
-        width: Math.round(0.135 * W),
-        height: Math.round(0.044 * H),
+        left: Math.floor((cr.x + 0.483 * cr.w) * W),
+        top: Math.max(0, Math.round(line.cy - rowH / 2)),
+        width: Math.round(0.509 * cr.w * W),
+        height: Math.round(rowH),
       };
       const res = await ocr(rect, { scale: 3, binarize: 'otsu' }, { psm: 7, whitelist: line.type === 'days' ? '0123456789d' : '0123456789' }, {
         name: `card_${line.field}`,

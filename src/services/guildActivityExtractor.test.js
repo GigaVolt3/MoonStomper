@@ -463,3 +463,30 @@ describe('layout calibration', () => {
     expect(deriveCalibratedTemplate(T, [{ text: 'Name', confidence: 90, x0: 100, y0: 100 }], [], 1917, 1198)).toBeNull();
   });
 });
+
+describe('layout calibration: card and UID', () => {
+  it('fits the player card on its own labels', async () => {
+    const { applyCardCalibration, GUILD_PAGE_TEMPLATE: T } = await import('./guildActivityExtractor.js');
+    const W = 2400; const H = 1080; const sc = 0.9;
+    const w = (text, x0, y0) => ({ text, confidence: 95, x0, y0 });
+    const px = (fx, fy) => [1917 * fx * sc + 1500, 1198 * fy * sc + 40];
+    const [px0, py0] = px(0.6826, 0.3418);
+    const [, py1] = px(0.6826, 0.8372);
+    const cal = applyCardCalibration(T, [w('Personal', px0, py0), w('Highest', px0, py1)], W, H);
+    expect(cal.cardCalibrated).toBeTruthy();
+    expect(cal.cardRect.x * W).toBeCloseTo(px(T.cardRect.x, 0)[0], -1);
+    expect(cal.cardRect.w * W).toBeCloseTo(T.cardRect.w * 1917 * sc, -1);
+  });
+  it('returns the template unchanged when card labels are missing', async () => {
+    const { applyCardCalibration, GUILD_PAGE_TEMPLATE: T } = await import('./guildActivityExtractor.js');
+    expect(applyCardCalibration(T, [], 2400, 1080)).toBe(T);
+  });
+  it('reads the ID line position directly when found', async () => {
+    const { deriveCalibratedTemplate, GUILD_PAGE_TEMPLATE: T } = await import('./guildActivityExtractor.js');
+    const hdr = (t, fx) => ({ text: t, confidence: 90, x0: fx * 1917, y0: 0.1494 * 1198, x1: 0, y1: 0 });
+    const bottom = [{ text: 'ID:', confidence: 80, x0: 20, y0: 1000, x1: 45, y1: 1020 }, { text: '0019608928', confidence: 80, x0: 52, y0: 1000, x1: 180, y1: 1020 }];
+    const cal = deriveCalibratedTemplate(T, [hdr('Name', 0.1189), hdr('Status', 0.3719)], bottom, 1917, 1198);
+    expect(cal.uidRect.y * 1198).toBeCloseTo(1000 - 8, -1);
+    expect(cal.uidDigits.starts.length).toBeGreaterThan(0);
+  });
+});
