@@ -4,7 +4,7 @@ import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { db as memoryDb } from '../../database/memoryDb.js';
 import { markTableDirty } from '../../database/githubDbSync.js';
 import { getClientIp } from '../../utils/clientIp.js';
-import { isCodesEnabled, syncCodes } from '../../services/codeSyncService.js';
+import { isCodesEnabled, syncCodes, CODES_SYNC_INTERVAL_MS } from '../../services/codeSyncService.js';
 
 const ALLOWED_SOURCES = new Set(['web', 'app', 'discord']);
 const ALLOWED_STATUS_FILTERS = new Set(['active', 'expired', 'all']);
@@ -51,7 +51,9 @@ export function registerCodeRoutes(app, ctx = {}) {
     markDirty = markTableDirty,
     nowFn = Date.now,
     reportCooldownMs = DEFAULT_REPORT_COOLDOWN_MS,
-    rateLimiter = null
+    rateLimiter = null,
+    // Web-only processes (no bot scheduler) still refresh codes on demand.
+    lazySync = !process.env.VITEST
   } = ctx;
 
   if (typeof requireAppAccount !== 'function' || typeof optionalAppAccount !== 'function' || typeof requireOwner !== 'function') {
@@ -102,6 +104,10 @@ export function registerCodeRoutes(app, ctx = {}) {
       const syncState = db.prepare(
         'SELECT last_ok_at, last_attempt_at, stale, last_error, payload_hash FROM code_sync_state WHERE id = 1'
       ).get() || null;
+
+      if (lazySync && (!syncState?.last_attempt_at || nowFn() - Number(syncState.last_attempt_at) > CODES_SYNC_INTERVAL_MS)) {
+        Promise.resolve(syncCodesFn()).catch(() => {});
+      }
 
       const conditions = [];
       const params = [];
