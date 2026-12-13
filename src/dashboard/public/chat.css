@@ -132,7 +132,8 @@
 .cs-actions { position: absolute; top: -14px; right: 8px; display: none; gap: 2px; background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--radius); padding: 2px; box-shadow: var(--ds-shadow-sm, none); }
 .cs-msg:hover .cs-actions, .cs-msg:focus-within .cs-actions { display: flex; }
 .cs-actions-open { position: static; display: flex; border: 0; padding: 0; background: transparent; box-shadow: none; }
-@media (hover: none) { .cs-actions { position: static; display: flex; grid-column: 2; border: 0; padding: 0; background: transparent; box-shadow: none; } }
+/* Touch: tap a message to reveal its actions underneath it. */
+@media (hover: none) { .cs-actions { position: static; display: none; grid-column: 2; border: 0; padding: 0; background: transparent; box-shadow: none; } .cs-msg:focus-within .cs-actions { display: flex; flex-wrap: wrap; } .cs-msg:focus { outline: none; background: var(--ds-surface-raised); } }
 .cs-editbox { display: grid; gap: 8px; }
 .cs-day { display: flex; align-items: center; gap: 10px; margin: 16px 8px 4px; color: var(--ds-text-muted); font-size: var(--fs-80); font-weight: 600; }
 .cs-day::before, .cs-day::after { content: ''; flex: 1; height: 1px; background: var(--ds-border); }
@@ -153,6 +154,18 @@
 .me-hub-group { display: grid; gap: 8px; }
 .me-hub-title { font-size: var(--fs-95); color: var(--ds-text-muted); }
 .me-hub-row { width: 100%; text-align: left; min-height: 44px; color: var(--ds-text); background: transparent; border: 0; }
+@media (max-width: 599px) {
+  /* Phone: channels become one swipeable row so the conversation is on screen. */
+  .cs-sidebar { gap: 8px; padding: 10px; }
+  .cs-sidebar .kicker:nth-of-type(2) { display: none; }
+  .cs-channels { display: flex; flex-direction: row; gap: 6px; max-height: none; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; scroll-snap-type: x proximity; }
+  .cs-channel { width: auto; flex: none; border: 1px solid var(--ds-border-control); border-radius: var(--radius-full); min-height: 36px; scroll-snap-align: start; }
+  .cs-channel.is-active { border-color: var(--ds-accent); }
+  .cs-messages { height: clamp(320px, calc(100vh - 360px), 640px); }
+  .cs-msg { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; }
+  .cs-avatar { width: 32px; height: 32px; }
+  .cs-embed { max-width: 100%; }
+}
 @media (min-width: 600px) {
   .cs-layout { grid-template-columns: 240px minmax(0, 1fr); }
 }
@@ -172,4 +185,13 @@
 @media (max-width: 599px) {
   .chat-container-inline { height: calc(100vh - 360px); }
   .chat-wiki-search { padding: 0 1rem 1rem; }
+}
+
+/* Short screens (phone landscape): give the conversation the height. */
+@media (max-height: 520px) {
+  .chat-shell .page-head { display: none; }
+  .chat-shell-tabs { margin: 4px 0 8px; }
+  .cs-messages { height: calc(100vh - 210px); min-height: 180px; }
+  .chat-messages-frame { min-height: 280px; height: calc(100vh - 140px); }
+  .chat-container-inline { height: calc(100vh - 150px); min-height: 260px; }
 }

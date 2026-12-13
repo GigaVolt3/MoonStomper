@@ -208,7 +208,7 @@ function renderMessages(keepScroll) {
       ? `<span class="cs-gutter-time" title="${escHtml(ts ? new Date(ts).toLocaleString() : '')}">${escHtml(shortTime(ts))}</span>`
       : avatarHtml(m);
     const head = grouped ? '' : `<div class="cs-meta"><span class="cs-who"${nameColor}>${escHtml(m.username || 'Member')}</span>${mine ? '<span class="chip acc">You</span>' : ''}<time class="cs-when" title="${escHtml(ts ? new Date(ts).toLocaleString() : '')}">${escHtml(shortTime(ts))}</time></div>`;
-    return `${divider}<article class="cs-msg${mine ? ' cs-mine' : ''}${grouped ? ' cs-grouped' : ''}" data-mid="${escHtml(mid)}">
+    return `${divider}<article tabindex="0" class="cs-msg${mine ? ' cs-mine' : ''}${grouped ? ' cs-grouped' : ''}" data-mid="${escHtml(mid)}">
       <div class="cs-gutter">${gutter}</div>
       <div class="cs-body">
         ${reply}${head}
