@@ -490,3 +490,22 @@ describe('layout calibration: card and UID', () => {
     expect(cal.uidDigits.starts.length).toBeGreaterThan(0);
   });
 });
+
+describe('pickOpenWorldName with the neural (ppocr) reader', () => {
+  it('accepts a confident mixed Latin+CJK read', async () => {
+    const { pickOpenWorldName } = await import('./guildActivityExtractor.js');
+    const pick = pickOpenWorldName([{ lang: 'ppocr_cjk', text: 'Mei零', conf: 99, valid: true }], 20);
+    expect(pick).toEqual({ text: 'Mei零', lang: 'ppocr_cjk' });
+  });
+
+  it('accepts a weak CJK read when the English read was junk', async () => {
+    const { pickOpenWorldName } = await import('./guildActivityExtractor.js');
+    const pick = pickOpenWorldName([{ lang: 'ppocr_cjk', text: '彌風薰', conf: 37, valid: true }], 5);
+    expect(pick?.text).toBe('彌風薰');
+  });
+
+  it('keeps client-only neural languages out of server-side passes', async () => {
+    const { CLIENT_OPEN_WORLD_LANGS } = await import('./guildActivityExtractor.js');
+    expect(CLIENT_OPEN_WORLD_LANGS).toEqual(['ppocr_cjk']);
+  });
+});

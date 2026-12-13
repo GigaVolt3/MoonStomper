@@ -10,7 +10,7 @@ import {
   auditClientReportWithReocr, listAcceptedReports,
 } from '../../database/guildActivityDb.js';
 import { saveGuildActivityImage, readGuildActivityImage } from '../../services/guildActivityImageStore.js';
-import { nameSimilarity } from '../../services/guildActivityExtractor.js';
+import { nameSimilarity, CLIENT_OPEN_WORLD_LANGS } from '../../services/guildActivityExtractor.js';
 import { getProfile, getGuildApproval, getGuildConfig } from '../../database/db.js';
 import { db } from '../../database/memoryDb.js';
 
@@ -686,8 +686,19 @@ export function registerGuildRewardRoutes(app, ctx) {
       mode: ocrMode(),
       clientEnabled: clientOcrEnabled(),
       serverEnabled: serverOcrEnabled(),
-      maxRounds: 18,
+      maxRounds: 24,
       engine: {
+        ppocr: {
+          ortUrl: `${cdn}/onnxruntime-web@1.22.0/dist/ort.wasm.min.mjs`,
+          wasmBase: `${cdn}/onnxruntime-web@1.22.0/dist/`,
+          models: {
+            ppocr_cjk: {
+              // Override with PPOCR_MODEL_URL to self-host the (pinned) model file.
+              model: process.env.PPOCR_MODEL_URL || 'https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx',
+              dict: '/ppocr/cjk-dict.json',
+            },
+          },
+        },
         workerPath: `${cdn}/tesseract.js@7.0.0/dist/worker.min.js`,
         corePath: `${cdn}/tesseract.js-core@7.0.0/`,
         langPathFor: `${cdn}/@tesseract.js-data/{lang}@1.0.0/4.0.0_best_int`,
@@ -716,8 +727,8 @@ export function registerGuildRewardRoutes(app, ctx) {
         ocrTranscript: transcript, imageSize: { width, height }, imageSha256: null,
         guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: false,
-        nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: true,
+        nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS,
       });
       if (result.status === 'need_more_ocr') return res.json({ status: 'need_more', needs: result.needs.slice(0, 400) });
       if (result.status === 'rejected') return res.json({ status: 'rejected', reasons: result.reasons || [] });
@@ -757,8 +768,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       const result = await extractGuildScreenshot(buffer, {
         ocrTranscript: transcript, guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: false,
-        nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, verifyOwnRow: true,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: true,
+        nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS, verifyOwnRow: true,
       });
       if (result.status === 'need_more_ocr') {
         return res.status(409).json({ status: 'need_more', needs: result.needs.slice(0, 400), error: 'The reading is not complete yet.' });

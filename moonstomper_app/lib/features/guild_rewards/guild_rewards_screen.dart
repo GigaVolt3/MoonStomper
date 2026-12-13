@@ -141,6 +141,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   List<Map<String, dynamic>> _claims = <Map<String, dynamic>>[];
   List<_RewardEntry> _entries = <_RewardEntry>[];
   String? _busyKey;
+  bool _autoRetried = false;
   // Guilds the user is in but has not been accepted to yet (null = accepted).
   List<Map<String, dynamic>>? _joinGuilds;
 
@@ -203,11 +204,10 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         return;
       }
 
-      Map<String, dynamic>? deadlineData;
-      try {
-        deadlineData = await _svc.getDeadline(_guildId);
-      } catch (_) {}
+      // Independent calls run together so a slow first request doesn't stack up.
+      final deadlineFuture = _svc.getDeadline(_guildId).then<Map<String, dynamic>?>((v) => v).catchError((_) => null);
       final status = await _svc.getMyStatus(_guildId);
+      final Map<String, dynamic>? deadlineData = await deadlineFuture;
 
       List<Map<String, dynamic>> campaigns = <Map<String, dynamic>>[];
       for (final st in ['open', 'distributing']) {
@@ -257,9 +257,18 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
             ? null
             : 'Closes ${DateFormat('EEE, MMM d, h:mm a').format(closesAt)}';
         _loading = false;
+        _autoRetried = false;
       });
     } catch (e) {
       if (!mounted) return;
+      // The first request after the server idles can time out; try once more
+      // quietly before showing an error.
+      if (!_autoRetried) {
+        _autoRetried = true;
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (mounted) return _load();
+        return;
+      }
       setState(() {
         _loading = false;
         _error = e is ApiException ? e.message : 'Couldn\'t load rewards.';
@@ -308,7 +317,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           label: label,
           variant: AppButtonVariant.primary,
           isLoading: _busyKey == key,
-          onPressed: _busyKey != null ? null : () => _act(key, fn, label == 'Reserve' || label == 'Join waitlist' ? 'Reserved.' : 'Done.'),
+          onPressed: _busyKey != null ? null : () => _act(key, fn, label == 'Reserve' || label == 'Join waitlist' || label == 'Join standby' ? 'Reserved.' : 'Done.'),
         ),
       );
     }
@@ -338,8 +347,11 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         );
       }
       if (st == 'waitlisted') {
+        final standby = '${claim['queue_kind']}' == 'standby';
         return Text(
-          'Waitlist #${claim['waitlist_position'] ?? ''}. We\'ll tell you if a slot opens.',
+          standby
+              ? 'Standby #${claim['waitlist_position'] ?? ''}. You get next priority if a slot opens.'
+              : 'Waitlist #${claim['waitlist_position'] ?? ''}. We\'ll tell you if a slot opens.',
           style: grey,
         );
       }
@@ -375,7 +387,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
     }
 
     if (qty > 0 && filled >= qty) {
-      return fullButton('Join waitlist', itemId, () async {
+      final standby = campaign['allow_waitlist'] != true;
+      return fullButton(standby ? 'Join standby' : 'Join waitlist', itemId, () async {
         await _svc.claimReward(guildId: _guildId, campaignId: campaignId, itemId: itemId);
       });
     }

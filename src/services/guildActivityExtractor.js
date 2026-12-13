@@ -393,6 +393,11 @@ const LANG_SCRIPT = {
   ara: /\p{Script=Arabic}/u, vie: /[\u0103\u00e2\u0111\u00ea\u00f4\u01a1\u01b0\u0102\u00c2\u0110\u00ca\u00d4\u01a0\u01af\u1ea0-\u1ef9]|[\u0300-\u036f]/u,
 };
 // Order = likeliest first for this game's community (CJK + SEA).
+// Client-side neural reader (PP-OCR via onnxruntime in the browser/app). It reads
+// stylized CJK + Latin names far better than Tesseract; the server only replays
+// its transcript, it never runs these.
+export const CLIENT_OPEN_WORLD_LANGS = ['ppocr_cjk'];
+const isPpocr = (lang) => String(lang || '').startsWith('ppocr');
 export const OPEN_WORLD_LANGS = ['jpn', 'kor', 'chi_sim', 'chi_tra', 'tha', 'vie', 'khm', 'lao', 'mya'];
 const NO_SPACE_SCRIPTS = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Thai}|\p{Script=Khmer}|\p{Script=Lao}|\p{Script=Myanmar}/u;
 
@@ -438,7 +443,8 @@ export function pickOpenWorldName(reads, engConf = 0) {
     if (agrees) score += 10;
     if (!best || score > best.score) best = { score, read: x };
   }
-  if (!best || best.score < 40 || best.read.conf < engConf) return null;
+  const minScore = isPpocr(best?.read?.lang) ? 15 : 40;
+  if (!best || best.score < minScore || best.read.conf < engConf) return null;
   return { text: best.read.text, lang: best.read.lang };
 }
 
@@ -1974,6 +1980,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
         const reads = new Map(openRows.map((r) => [r.row_index, []]));
         for (const lang of (options.openWorldLangs || OPEN_WORLD_LANGS)) {
           if (!openRows.length) break;
+          if (isPpocr(lang) && !replay) continue; // client-only engine
           let w = null;
           try {
             w = replay ? null : await openFactory(lang);

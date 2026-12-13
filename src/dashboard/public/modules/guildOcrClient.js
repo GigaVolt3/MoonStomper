@@ -229,6 +229,24 @@ export function prepareFragment(srcCanvas, spec, imageSize, opts = {}) {
 // ---------------------------------------------------------------------------
 // Tesseract workers (one per language, created lazily, always terminated).
 // ---------------------------------------------------------------------------
+// Fetch a large static file once and keep it in the Cache Storage (falls back to a plain fetch).
+async function cachedFetch(cacheName, url) {
+  try {
+    const cache = await caches.open(cacheName);
+    let res = await cache.match(url);
+    if (!res) {
+      res = await fetch(url);
+      if (!res.ok) throw new Error(`Model download failed (${res.status})`);
+      await cache.put(url, res.clone());
+    }
+    return await res.arrayBuffer();
+  } catch (e) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Model download failed (${res.status})`);
+    return res.arrayBuffer();
+  }
+}
+
 export class Reader {
   constructor(cfg) {
     this.cfg = cfg;
@@ -253,7 +271,88 @@ export class Reader {
     return p;
   }
 
+  // Neural name reader (PP-OCR recognition model via onnxruntime-web). Loaded once
+  // per read from a CDN, cached by the browser; nothing is sent anywhere.
+  async ppocr(lang) {
+    if (this.ppocrReady?.has(lang)) return this.ppocrReady.get(lang);
+    this.ppocrReady = this.ppocrReady || new Map();
+    const cfg = this.cfg.engine?.ppocr;
+    const m = cfg?.models?.[lang];
+    if (!m) throw new Error(`No neural model for ${lang}`);
+    const p = (async () => {
+      if (!this.ort) {
+        this.ort = await import(/* @vite-ignore */ cfg.ortUrl);
+        const ort = this.ort.default?.env ? this.ort.default : this.ort;
+        ort.env.wasm.wasmPaths = cfg.wasmBase;
+        ort.env.wasm.numThreads = 1;
+        ort.env.logLevel = 'error';
+        this.ortApi = ort;
+      }
+      const bytes = await cachedFetch('ppocr-v1', m.model);
+      const dict = await (await fetch(m.dict, { cache: 'force-cache' })).json();
+      const session = await this.ortApi.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      return { session, chars: ['', ...dict, ' '] };
+    })();
+    this.ppocrReady.set(lang, p);
+    return p;
+  }
+
+  async readPpocr(srcCanvas, spec, imageSize, opts) {
+    const { session, chars } = await this.ppocr(spec.lang);
+    const { canvas, meta } = prepareFragment(srcCanvas, spec, imageSize, opts);
+    // Tight crop around the ink: the model expects text filling a 48px-high strip.
+    const cctx = canvas.getContext('2d', { willReadFrequently: true });
+    const full = cctx.getImageData(0, 0, canvas.width, canvas.height);
+    let x0 = canvas.width, y0 = canvas.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < canvas.height; y++) {
+      for (let x = 0; x < canvas.width; x++) {
+        if (full.data[(y * canvas.width + x) * 4] < 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+    }
+    if (x1 < 0) return { words: [], text: '' };
+    const padX = 10; const padY = 6;
+    const cw = x1 - x0 + 1 + padX * 2; const ch = y1 - y0 + 1 + padY * 2;
+    const H = 48;
+    const W = Math.max(16, Math.min(1280, Math.ceil(H * cw / ch)));
+    const strip = document.createElement('canvas');
+    strip.width = W; strip.height = H;
+    const sctx = strip.getContext('2d', { willReadFrequently: true });
+    const white = sctx.createImageData(W, H); white.data.fill(255); sctx.putImageData(white, 0, 0);
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(canvas, x0 - padX, y0 - padY, cw, ch, 0, 0, W, H);
+    const px = sctx.getImageData(0, 0, W, H).data;
+    const arr = new Float32Array(3 * H * W);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        for (let c = 0; c < 3; c++) arr[c * H * W + y * W + x] = (px[i + (2 - c)] / 255 - 0.5) / 0.5;
+      }
+    }
+    const input = new this.ortApi.Tensor('float32', arr, [1, 3, H, W]);
+    const out = await session.run({ [session.inputNames[0]]: input });
+    const o = out[session.outputNames[0]];
+    const [, T, C] = o.dims;
+    let last = 0; let text = ''; let sum = 0; let n = 0;
+    for (let t = 0; t < T; t++) {
+      let bi = 0; let bv = -Infinity;
+      for (let c = 0; c < C; c++) { const v = o.data[t * C + c]; if (v > bv) { bv = v; bi = c; } }
+      if (bi !== 0 && bi !== last) { text += chars[bi] ?? ''; sum += bv; n++; }
+      last = bi;
+    }
+    text = text.trim();
+    if (!text) return { words: [], text: '' };
+    const r = meta.rect;
+    return {
+      words: [{
+        text, confidence: Math.round((sum / Math.max(1, n)) * 100),
+        x0: r.left, y0: r.top, x1: r.left + r.width, y1: r.top + r.height,
+      }],
+      text,
+    };
+  }
+
   async read(srcCanvas, spec, imageSize, opts = {}) {
+    if (String(spec.lang || '').startsWith('ppocr')) return this.readPpocr(srcCanvas, spec, imageSize, opts);
     const worker = await this.worker(spec.lang);
     const { canvas, meta } = prepareFragment(srcCanvas, spec, imageSize, opts);
     await worker.setParameters({
@@ -281,6 +380,10 @@ export class Reader {
       try { (await p).terminate(); } catch { /* ignore */ }
     }
     this.workers.clear();
+    for (const p of this.ppocrReady?.values() || []) {
+      try { (await p).session.release?.(); } catch { /* ignore */ }
+    }
+    this.ppocrReady?.clear();
   }
 }
 
