@@ -72,12 +72,27 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     if (ctrl.currentGuild == null && ctrl.guilds.isEmpty) {
       await ctrl.fetchGuilds();
     }
+    // Prefer the guild the server has accepted this account into.
+    String? pickId;
+    String pickName = '';
+    try {
+      final mine = await GuildRewardsService().getMyGuilds();
+      final pick = '${mine['resolvedMainGuildId'] ?? ''}';
+      final list = mine['guilds'] is List ? (mine['guilds'] as List).whereType<Map>() : const <Map>[];
+      for (final g in list) {
+        if (pick.isNotEmpty ? '${g['id']}' == pick : g['approved'] == true) {
+          pickId = '${g['id']}';
+          pickName = '${g['name'] ?? ''}';
+          break;
+        }
+      }
+    } catch (_) {}
     if (_disposed || !mounted) return;
     final guild = ctrl.currentGuild;
     setState(() {
       _resolvingGuild = false;
-      _guildId = guild?.id ?? '';
-      _guildName = guild?.name ?? '';
+      _guildId = pickId ?? guild?.id ?? '';
+      _guildName = pickId != null ? pickName : (guild?.name ?? '');
       if (_guildId.isEmpty) _guildError = 'No guild selected. Choose a guild first, then come back.';
     });
   }

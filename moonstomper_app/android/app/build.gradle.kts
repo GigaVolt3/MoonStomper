@@ -105,7 +105,7 @@ android {
 
         minSdk = flutter.minSdkVersion
         targetSdk = 34
-        versionCode = 10174
+        versionCode = 10175
         versionName = flutter.versionName
     }
 

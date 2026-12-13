@@ -151,6 +151,18 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
+  /// Guilds the user can see, with their membership status per guild.
+  Future<Map<String, dynamic>> getMyGuilds() async {
+    final dynamic res = await _api.get('/api/guild-rewards/my-guilds', useCache: false);
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  /// Ask the guild leaders to accept this user.
+  Future<Map<String, dynamic>> requestMembership(String guildId) async {
+    final dynamic res = await _api.post('${_base(guildId)}/activity/membership/request', body: <String, dynamic>{});
+    return Map<String, dynamic>.from(res as Map);
+  }
+
   Future<Map<String, dynamic>> getMyStatus(String guildId) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/activity/my-status',

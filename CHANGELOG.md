@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.47] - 2026-12-13
+
+### 🐛 Bug Fixes
+- The rewards page in the app now opens the guild you were accepted into instead of showing a permission error.
+- If you are not accepted yet, the app lists your guilds with a button to ask to join.
+
 ## [1.0.46] - 2026-12-13
 
 ### ✨ New Features

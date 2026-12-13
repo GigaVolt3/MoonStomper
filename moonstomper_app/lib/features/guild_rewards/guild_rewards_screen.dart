@@ -141,6 +141,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   List<Map<String, dynamic>> _claims = <Map<String, dynamic>>[];
   List<_RewardEntry> _entries = <_RewardEntry>[];
   String? _busyKey;
+  // Guilds the user is in but has not been accepted to yet (null = accepted).
+  List<Map<String, dynamic>>? _joinGuilds;
 
   @override
   void initState() {
@@ -155,9 +157,42 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       if (ctrl.currentGuild == null && ctrl.guilds.isEmpty) {
         await ctrl.fetchGuilds();
       }
-      final guild = ctrl.currentGuild;
-      _guildId = guild?.id ?? '';
-      _guildName = guild?.name ?? '';
+      // Use the guild the server says is accepted for this user, not whichever
+      // guild the app happens to have selected (a different account may not be
+      // in that one, which used to show a bare permission error).
+      Map<String, dynamic> mine = <String, dynamic>{};
+      try {
+        mine = await _svc.getMyGuilds();
+      } catch (_) {}
+      final all = (mine['guilds'] is List ? mine['guilds'] as List : const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (all.isNotEmpty) {
+        final approved = all.where((g) => g['approved'] == true).toList();
+        final pickId = '${mine['resolvedMainGuildId'] ?? ''}'.isNotEmpty
+            ? '${mine['resolvedMainGuildId']}'
+            : (approved.isNotEmpty ? '${approved.first['id']}' : '');
+        if (pickId.isEmpty) {
+          final joined = all.where((g) => g['joined'] == true).toList();
+          if (!mounted) return;
+          setState(() {
+            _joinGuilds = joined.isNotEmpty ? joined : all;
+            _error = null;
+            _loading = false;
+          });
+          return;
+        }
+        final picked = all.firstWhere((g) => '${g['id']}' == pickId, orElse: () => <String, dynamic>{});
+        _guildId = pickId;
+        _guildName = '${picked['name'] ?? ''}';
+        _joinGuilds = null;
+      } else {
+        final guild = ctrl.currentGuild;
+        _guildId = guild?.id ?? '';
+        _guildName = guild?.name ?? '';
+        _joinGuilds = null;
+      }
       if (_guildId.isEmpty) {
         if (mounted) {
           setState(() {
@@ -388,6 +423,49 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   }
 
   /// Short checklist so the next action is always obvious (mirrors the website).
+  Future<void> _requestJoin(String guildId) => _act('join_$guildId', () async {
+        await _svc.requestMembership(guildId);
+      }, 'Request sent. A guild leader will accept you.');
+
+  Widget _joinView() {
+    final guilds = _joinGuilds ?? const <Map<String, dynamic>>[];
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: AppSpacing.all16,
+        children: [
+          const Text('Weekly rewards', style: AppTypography.displayLargeDark),
+          const SizedBox(height: AppSpacing.sm),
+          const Text(
+            'Join a guild to upload your screenshot and claim rewards. A guild leader has to accept you first.',
+            style: AppTypography.bodyMediumDark,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          for (final g in guilds)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: AppCard(
+                child: Row(
+                  children: [
+                    Expanded(child: Text('${g['name'] ?? 'Guild'}', style: AppTypography.label13SemiBold)),
+                    if ('${g['membershipStatus']}' == 'pending')
+                      const Text('Waiting for a leader', style: TextStyle(color: AppColors.gold, fontSize: 13))
+                    else
+                      AppButton(
+                        label: '${g['membershipStatus']}' == 'rejected' ? 'Ask again' : 'Request to join',
+                        variant: AppButtonVariant.primary,
+                        isLoading: _busyKey == 'join_${g['id']}',
+                        onPressed: _busyKey != null ? null : () => _requestJoin('${g['id']}'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _stepsCard() {
     final hasName = '${_nameplate?['ign'] ?? ''}'.trim().isNotEmpty;
     final hasScore = (_weekly?['last_week_activity'] ?? _weekly?['weekly_activity_table']) != null;
@@ -523,6 +601,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         ],
       );
     }
+    if (_joinGuilds != null) return _joinView();
     if (_error != null && _entries.isEmpty && _weekly == null) {
       return EmptyState(
         icon: Icons.card_giftcard,
