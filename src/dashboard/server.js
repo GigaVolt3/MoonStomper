@@ -5436,7 +5436,8 @@ a:hover{background:#2ea043}
             status: myParticipant.status,
             role_selected: myParticipant.role_selected,
             approval_status: myParticipant.approval_status || 'approved',
-            timestamp: myParticipant.timestamp
+            timestamp: myParticipant.timestamp,
+            note: myParticipant.note || ''
           } : null,
           my_responses: myResponses.reduce((acc, r) => { acc[r.field_id] = r.response_value; return acc; }, {}),
           event_roles: enrichedRoles,
@@ -5462,7 +5463,8 @@ a:hover{background:#2ea043}
       const { getProfile } = await import('../database/db.js');
       const profile = getProfile(userId);
       const ign = profile?.game_username?.trim();
-      const { status = 'accepted', role_selected = null, form_responses = {} } = req.body;
+      const { status = 'accepted', role_selected = null, form_responses = {}, note = '' } = req.body;
+      const signupNote = String(note ?? '').slice(0, 500);
 
 
       const VALID_STATUSES = ['accepted', 'waitlist', 'tentative', 'declined', 'absent'];
@@ -5538,7 +5540,8 @@ a:hover{background:#2ea043}
         username: username,
         status: finalStatus,
         role_selected: role_selected,
-        approval_status: approvalStatus
+        approval_status: approvalStatus,
+        note: signupNote
       });
 
       if (form_responses && typeof form_responses === 'object') {

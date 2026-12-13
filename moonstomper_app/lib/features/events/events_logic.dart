@@ -10,12 +10,42 @@ bool isUpcomingEvent(EventModel e, DateTime now) {
   return false;
 }
 
+String eventTypeLabelFor(EventModel e) {
+  if (e.eventType.toLowerCase() == 'giveaway') return 'Giveaway';
+  if (e.eventType.toLowerCase() == 'tournament') return 'Tournament';
+  return 'Standard';
+}
+
+/// Status sent when restoring a cancelled signup via Undo. The server
+/// re-derives waitlist when the event/role is still full.
+String restoreStatusFor(String? myStatus) {
+  if (myStatus == 'waitlist') return 'accepted';
+  return myStatus ?? 'accepted';
+}
+
+/// Shared register payload (web parity): status/role_selected/form_responses
+/// plus the additive optional note.
+Map<String, dynamic> registrationBodyFor({
+  required String status,
+  required String? roleSelected,
+  required Map<String, String> formResponses,
+  required String note,
+}) {
+  return <String, dynamic>{
+    'status': status,
+    'role_selected': roleSelected,
+    'form_responses': formResponses,
+    'note': note,
+  };
+}
+
 List<EventModel> filteredEventsFor({
   required List<EventModel> allEvents,
   required String currentFilter,
   required String selectedServerFilter,
   required String selectedHistoryType,
   required DateTime now,
+  String selectedEventType = 'all',
 }) {
   List<EventModel> filtered = List<EventModel>.from(allEvents);
 
@@ -23,6 +53,12 @@ List<EventModel> filteredEventsFor({
   if (selectedServerFilter != 'all') {
     filtered =
         filtered.where((e) => e.guildId == selectedServerFilter).toList();
+  }
+
+  if (selectedEventType != 'all') {
+    filtered = filtered
+        .where((e) => e.eventType.toLowerCase() == selectedEventType)
+        .toList();
   }
 
 

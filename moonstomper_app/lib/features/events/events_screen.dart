@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -29,8 +30,8 @@ class _EventsScreenState extends State<EventsScreen> {
   String _currentFilter =
       'all';
   String _selectedServerFilter = 'all';
-  String _selectedHistoryType =
-      'all';
+  String _selectedEventType = 'all';
+  String _segment = 'events';
 
   @override
   void initState() {
@@ -178,7 +179,8 @@ class _EventsScreenState extends State<EventsScreen> {
       allEvents: _allEvents,
       currentFilter: _currentFilter,
       selectedServerFilter: _selectedServerFilter,
-      selectedHistoryType: _selectedHistoryType,
+      selectedHistoryType: _selectedEventType,
+      selectedEventType: _selectedEventType,
       now: now,
     );
     final Map<String, String> uniqueServers = uniqueServersFor(_allEvents);
@@ -214,35 +216,79 @@ class _EventsScreenState extends State<EventsScreen> {
                 ),
                 const SizedBox(height: 16),
 
+                SegmentedButton<String>(
+                  segments: const <ButtonSegment<String>>[
+                    ButtonSegment<String>(
+                        value: 'events', label: Text('Events')),
+                    ButtonSegment<String>(
+                        value: 'tournaments', label: Text('Tournaments')),
+                  ],
+                  selected: <String>{_segment},
+                  onSelectionChanged: (Set<String> selection) =>
+                      setState(() => _segment = selection.first),
+                ),
+                const SizedBox(height: 16),
 
-                if (_currentFilter == 'history') ...[
-                  EventsHistorySubBar(
+                if (_segment == 'tournaments') ...[
+                  Container(
+                    padding: AppSpacing.all24,
+                    decoration: BoxDecoration(
+                      color: AppColors.darkCard,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.darkBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Tournaments',
+                            style: TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'The tournament directory, bracket and standings live in the tournament area.',
+                          style: TextStyle(
+                              fontSize: 13.5,
+                              color: AppColors.textSecondaryDark),
+                        ),
+                        const SizedBox(height: 16),
+                        AppButton(
+                          label: 'Open tournaments',
+                          variant: AppButtonVariant.secondary,
+                          onPressed: () => GoRouter.maybeOf(context)
+                              ?.push('/events/tournaments'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  EventsTypeBar(
                     allEvents: _allEvents,
-                    now: now,
-                    selectedHistoryType: _selectedHistoryType,
+                    selectedEventType: _selectedEventType,
                     onTypeSelected: (type) =>
-                        setState(() => _selectedHistoryType = type),
+                        setState(() => _selectedEventType = type),
                   ),
                   const SizedBox(height: 16),
+                  if (displayEvents.isEmpty)
+                    EventsEmptyState(
+                      currentFilter: _currentFilter,
+                      onSeeTournaments: () =>
+                          setState(() => _segment = 'tournaments'),
+                    )
+                  else
+                    EventsGrid(
+                      events: displayEvents,
+                      isHistory: _currentFilter == 'history',
+                      canManageFor: (ev) =>
+                          canManageEvent(AuthController.instance.user, ev),
+                      onOpenDetails: _openEventDetailsModal,
+                      onEdit: (ev) =>
+                          _openEventEditorModal(editEvent: ev),
+                      onDelete: _confirmDeleteEvent,
+                      onRegister: _openRegistrationModal,
+                      onRoster: _openRosterModal,
+                      onCancelRegistration: _cancelRegistrationWithUndo,
+                    ),
                 ],
-
-
-                if (displayEvents.isEmpty)
-                  EventsEmptyState(currentFilter: _currentFilter)
-                else
-                  EventsGrid(
-                    events: displayEvents,
-                    isHistory: _currentFilter == 'history',
-                    canManageFor: (ev) =>
-                        canManageEvent(AuthController.instance.user, ev),
-                    onOpenDetails: _openEventDetailsModal,
-                    onEdit: (ev) =>
-                        _openEventEditorModal(editEvent: ev),
-                    onDelete: _confirmDeleteEvent,
-                    onRegister: _openRegistrationModal,
-                    onRoster: _openRosterModal,
-                    onCancelRegistration: _confirmCancelRegistration,
-                  ),
               ],
             ),
           ),
@@ -262,48 +308,62 @@ class _EventsScreenState extends State<EventsScreen> {
         context,
         ev,
         onRegistered: _fetchEvents,
+        onCancelRegistration: _cancelRegistrationWithUndo,
       );
 
   void _openRosterModal(EventModel ev) => showEventRosterDialog(context, ev);
 
-  Future<void> _confirmCancelRegistration(EventModel ev) async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkBackground,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: AppColors.darkBorder),
+  Future<void> _cancelRegistrationWithUndo(EventModel ev) async {
+    if (!mounted) return;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      await ApiClient.instance.post(ApiEndpoints.eventCancel(ev.id));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Registration cancelled for "${ev.title}".'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () => _restoreRegistration(ev),
+          ),
         ),
-        title: const Text('Cancel Registration?'),
-        content: Text(
-            'Are you sure you want to withdraw your signup for "${ev.title}"?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep Registration'),
-          ),
-          AppButton(
-            label: 'Cancel Signup',
-            variant: AppButtonVariant.danger,
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true && mounted) {
-      final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-      try {
-        await ApiClient.instance.post(ApiEndpoints.eventCancel(ev.id));
+      );
+      await _fetchEvents();
+    } catch (e) {
+      debugPrint(e.toString());
+      if (mounted) {
         messenger.showSnackBar(
-            const SnackBar(content: Text('Registration cancelled.')));
-        await _fetchEvents();
-      } catch (e) {
-            debugPrint(e.toString());
-        messenger.showSnackBar(
-            SnackBar(content: Text('Failed to cancel registration. Try again.')));
+          const SnackBar(
+              content: Text('Failed to cancel registration. Try again.')),
+        );
       }
     }
+  }
+
+  Future<void> _restoreRegistration(EventModel ev) async {
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.eventRegister(ev.id),
+        body: registrationBodyFor(
+          status: restoreStatusFor(ev.myStatus),
+          roleSelected: ev.myRole,
+          formResponses: ev.myResponses,
+          note: ev.myNote,
+        ),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Registration restored.')),
+        );
+      }
+    } catch (e) {
+      debugPrint(e.toString());
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Failed to restore registration. Try again.')),
+        );
+      }
+    }
+    await _fetchEvents();
   }
 }

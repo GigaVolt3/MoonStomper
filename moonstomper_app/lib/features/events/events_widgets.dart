@@ -346,13 +346,62 @@ class EventsHistorySubBar extends StatelessWidget {
   }
 }
 
+class EventsTypeBar extends StatelessWidget {
+  const EventsTypeBar({
+    super.key,
+    required this.allEvents,
+    required this.selectedEventType,
+    required this.onTypeSelected,
+  });
+
+  final List<EventModel> allEvents;
+  final String selectedEventType;
+  final ValueChanged<String> onTypeSelected;
+
+  int _countFor(String type) => type == 'all'
+      ? allEvents.length
+      : allEvents.where((e) => e.eventType.toLowerCase() == type).length;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        EventsFilterButton(
+          label: 'All (${_countFor('all')})',
+          isActive: selectedEventType == 'all',
+          onTap: () => onTypeSelected('all'),
+        ),
+        EventsFilterButton(
+          label: 'Standard (${_countFor('standard')})',
+          isActive: selectedEventType == 'standard',
+          onTap: () => onTypeSelected('standard'),
+        ),
+        EventsFilterButton(
+          label: 'Giveaway (${_countFor('giveaway')})',
+          isActive: selectedEventType == 'giveaway',
+          onTap: () => onTypeSelected('giveaway'),
+        ),
+        EventsFilterButton(
+          label: 'Tournament (${_countFor('tournament')})',
+          isActive: selectedEventType == 'tournament',
+          onTap: () => onTypeSelected('tournament'),
+        ),
+      ],
+    );
+  }
+}
+
 class EventsEmptyState extends StatelessWidget {
   const EventsEmptyState({
     super.key,
     required this.currentFilter,
+    this.onSeeTournaments,
   });
 
   final String currentFilter;
+  final VoidCallback? onSeeTournaments;
 
   @override
   Widget build(BuildContext context) {
@@ -375,10 +424,22 @@ class EventsEmptyState extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(48),
       alignment: Alignment.center,
-      child: EmptyState(
-        icon: Icons.event_available,
-        title: emptyTitle,
-        message: emptyDesc,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          EmptyState(
+            icon: Icons.event_available,
+            title: emptyTitle,
+            message: emptyDesc,
+          ),
+          if (currentFilter == 'all' && onSeeTournaments != null) ...[
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: onSeeTournaments,
+              child: const Text('See tournaments'),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -560,7 +621,7 @@ class EventCard extends StatelessWidget {
     Widget statusBadge;
     if (isPaused) {
       statusBadge = const AppBadge(
-          label: 'SUSPENDED / PAUSED', variant: AppBadgeVariant.crimson);
+          label: 'PAUSED', variant: AppBadgeVariant.crimson);
     } else if (isAccepted) {
       if (ev.approvalStatus == 'pending') {
         statusBadge = const AppBadge(
@@ -570,15 +631,18 @@ class EventCard extends StatelessWidget {
         statusBadge = AppBadge(
             label: 'SIGNED UP$roleLabel', variant: AppBadgeVariant.jade);
       }
+    } else if (ev.myStatus == 'waitlist') {
+      statusBadge =
+          const AppBadge(label: 'WAITLIST', variant: AppBadgeVariant.gold);
+    } else if (ev.myStatus == 'tentative') {
+      statusBadge = const AppBadge(
+          label: 'TENTATIVE', variant: AppBadgeVariant.cyan);
+    } else if (ev.myStatus == 'declined') {
+      statusBadge = const AppBadge(
+          label: 'DECLINED', variant: AppBadgeVariant.muted);
     } else if (isHistory) {
       statusBadge = const AppBadge(
           label: 'MISSED EVENT', variant: AppBadgeVariant.gold);
-    } else if (ev.myStatus == 'waitlist') {
-      statusBadge =
-          const AppBadge(label: 'ON WAITLIST', variant: AppBadgeVariant.gold);
-    } else if (ev.myStatus == 'tentative') {
-      statusBadge = const AppBadge(
-          label: 'TENTATIVE (MAYBE)', variant: AppBadgeVariant.cyan);
     } else {
       statusBadge = const AppBadge(
           label: 'NOT REGISTERED', variant: AppBadgeVariant.muted);

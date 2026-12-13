@@ -357,6 +357,7 @@
       is_healer INTEGER DEFAULT 0,
       role_confirmed INTEGER DEFAULT 0,
       checked_in INTEGER DEFAULT 1,
+      note TEXT DEFAULT '',
       FOREIGN KEY (event_id) REFERENCES events(id)
     );
 
@@ -835,6 +836,7 @@ export const CORE_COLUMN_MIGRATIONS = [
     { table: "event_participants", col: "role_confirmed", sql: "ALTER TABLE event_participants ADD COLUMN role_confirmed INTEGER DEFAULT 0" },
     { table: "event_participants", col: "checked_in", sql: "ALTER TABLE event_participants ADD COLUMN checked_in INTEGER DEFAULT 1" },
     { table: "event_participants", col: "final_placement", sql: "ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0" },
+    { table: "event_participants", col: "note", sql: "ALTER TABLE event_participants ADD COLUMN note TEXT DEFAULT ''" },
     { table: "discord_users", col: "ign", sql: "ALTER TABLE discord_users ADD COLUMN ign TEXT DEFAULT ''" },
     { table: "discord_users", col: "game_uid", sql: "ALTER TABLE discord_users ADD COLUMN game_uid TEXT DEFAULT ''" },
     { table: "discord_users", col: "avatar_url", sql: "ALTER TABLE discord_users ADD COLUMN avatar_url TEXT DEFAULT ''" },

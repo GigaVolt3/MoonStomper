@@ -315,10 +315,12 @@ export function upsertParticipant(participantData) {
   const roleConfirmedVal = participantData.role_confirmed !== undefined ? (participantData.role_confirmed ? 1 : 0) : null;
   const checkedInVal = participantData.checked_in !== undefined ? (participantData.checked_in ? 1 : 0) : null;
 
+  const noteVal = participantData.note !== undefined ? String(participantData.note ?? '') : null;
+
   const doUpsert = () => {
     const stmt = db.prepare(`
-      INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id, is_healer, role_confirmed, checked_in)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 1))
+      INSERT INTO event_participants (id, event_id, user_id, username, status, role_selected, timestamp, approval_status, check_in_time, team_id, is_healer, role_confirmed, checked_in, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0), COALESCE(?, 1), COALESCE(?, ''))
       ON CONFLICT(id) DO UPDATE SET
         status = excluded.status,
         role_selected = excluded.role_selected,
@@ -329,7 +331,8 @@ export function upsertParticipant(participantData) {
         team_id = excluded.team_id,
         is_healer = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.is_healer END,
         role_confirmed = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.role_confirmed END,
-        checked_in = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.checked_in END
+        checked_in = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.checked_in END,
+        note = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.note END
     `);
     stmt.run(
       `${participantData.event_id}_${participantData.user_id}`,
@@ -347,7 +350,9 @@ export function upsertParticipant(participantData) {
       checkedInVal,
       isHealerVal, isHealerVal,
       roleConfirmedVal, roleConfirmedVal,
-      checkedInVal, checkedInVal
+      checkedInVal, checkedInVal,
+      noteVal,
+      noteVal, noteVal
     );
   };
 
@@ -359,6 +364,7 @@ export function upsertParticipant(participantData) {
       try { db.exec("ALTER TABLE event_participants ADD COLUMN role_confirmed INTEGER DEFAULT 0;"); } catch {}
       try { db.exec("ALTER TABLE event_participants ADD COLUMN checked_in INTEGER DEFAULT 1;"); } catch {}
       try { db.exec("ALTER TABLE event_participants ADD COLUMN final_placement INTEGER DEFAULT 0;"); } catch {}
+      try { db.exec("ALTER TABLE event_participants ADD COLUMN note TEXT DEFAULT '';"); } catch {}
       doUpsert();
     } else {
       throw err;

@@ -1,0 +1,106 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const read = (rel) => readFileSync(join(__dirname, rel), 'utf8');
+const src = read('modules/userEvents.js');
+
+describe('EVT-1 events segment + list', () => {
+  it('renders an Events|Tournaments segment with tab semantics', () => {
+    expect(src).toContain("segmentBar.setAttribute('role', 'tablist')");
+    expect(src).toContain('data-evsegment="events"');
+    expect(src).toContain('data-evsegment="tournaments"');
+    expect(src).toContain('btn-open-tournaments');
+    expect(src).toContain("navigate('tournaments')");
+  });
+
+  it('offers Upcoming/My signups/History tabs', () => {
+    for (const id of ['btn-filter-all', 'btn-filter-mine', 'btn-filter-history']) {
+      expect(src).toContain(`id="${id}"`);
+    }
+    expect(src).toContain('Upcoming (');
+    expect(src).toContain('My signups (');
+    expect(src).toContain('History (');
+  });
+
+  it('filters by type chips on every tab, not only history', () => {
+    expect(src).toContain('data-evtype="standard"');
+    expect(src).toContain('data-evtype="giveaway"');
+    expect(src).toContain('data-evtype="tournament"');
+    expect(src).toContain("if (selectedEventType !== 'all')");
+    expect(src).not.toContain('selectedHistoryType');
+  });
+
+  it('shows all eight registration/event status badges', () => {
+    for (const label of [
+      'Not registered',
+      'Pending approval',
+      'Waitlist',
+      'Tentative',
+      'Declined',
+      'Missed',
+      'Paused'
+    ]) {
+      expect(src).toContain(`>${label}<`);
+    }
+    expect(src).toContain('>Signed up');
+  });
+
+  it('keeps capacity/FULL and recurrence on cards', () => {
+    expect(src).toContain('(FULL)');
+    expect(src).toContain('event-recurrence');
+    expect(src).toContain('Repeats ');
+  });
+});
+
+describe('EVT-2 single sign-up sheet + roster tab', () => {
+  it('uses the unified overlay as one sheet, not separate modals', () => {
+    expect(src).toContain('openOverlay({');
+    expect(src).toContain('openEventSheet');
+    expect(src).not.toContain('openRegistrationModal');
+    expect(src).not.toContain('showConfirmDialog');
+    expect(src).not.toContain("prompt('Shareable Roster Link:'");
+  });
+
+  it('has attendance including Declined, roles, custom fields and a note', () => {
+    expect(src).toContain('value="declined"');
+    expect(src).toContain('value="tentative"');
+    expect(src).toContain('id="reg-note"');
+    expect(src).toContain('custom-field-input');
+    expect(src).toContain("f.field_type === 'select'");
+  });
+
+  it('disables full roles with a waitlist reason unless already yours', () => {
+    expect(src).toContain('const roleDisabled = isFull && !isSelected;');
+    expect(src).toContain("roleDisabled ? 'disabled' : ''");
+    expect(src).toContain('· Full — waitlist');
+    expect(src).toContain('signing up joins the waitlist');
+  });
+
+  it('gates signup on an in-game name inside the overlay', () => {
+    expect(src).toContain('Set your in-game name first');
+    expect(src).toContain("navigate('user-profile')");
+  });
+
+  it('includes a Roster tab sharing the public roster rendering', () => {
+    expect(src).toContain('data-sheet-tab="roster"');
+    expect(src).toContain('data-sheet-tab="details"');
+    expect(src).toContain('function rosterDetailsHtml(details)');
+    expect(src).toContain('openEventSheet(ev, \'roster\')');
+    expect(src).toContain('/roster/${escHtml(ev.id)}');
+  });
+
+  it('cancels with an undo toast that re-registers the snapshot', () => {
+    expect(src).toContain('showUndoToast(');
+    expect(src).toContain('async function restoreRegistration(ev)');
+    expect(src).toContain("myReg.status === 'waitlist' ? 'accepted'");
+  });
+
+  it('keeps the register POST contract (status/role_selected/form_responses)', () => {
+    expect(src).toContain("body: JSON.stringify({ status, role_selected, form_responses, note })");
+    expect(src).toContain("api(`/api/user-events/${ev.id}/register`");
+    expect(src).toContain("api(`/api/user-events/${ev.id}/cancel`");
+  });
+});
