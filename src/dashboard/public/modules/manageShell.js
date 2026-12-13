@@ -1,24 +1,22 @@
 import { escapeHtml } from '../js/render-safe.js';
 
-// M3 Manage shell (web): nine sections over the existing guild-admin
-// pages, a pinned server switcher, and legacy route preservation.
-// Section content still renders through the existing modules
-// (guildManagement, guildEvents, guildRewards); this shell only adds
+// M3 Manage shell (web): nine sections over the guild-admin pages,
+// a pinned server switcher, and legacy route preservation.
+// Section content renders through the existing modules (guildManagement,
+// guildEvents, guildRewards, guildCodesAdmin); this shell only adds
 // navigation, the switcher and the section landing page, so every old
-// guild-* URL keeps working unchanged. Sections that today share one
-// mega-page (Notifications on Overview, Settings on Modules) point at
-// that page until the M4-M7 section rebuilds split them out.
+// guild-* URL keeps working unchanged.
 
 export const MANAGE_SECTIONS = [
-  { id: 'overview', label: 'Overview', route: 'guild-overview', description: 'Commands, members and what needs attention' },
-  { id: 'members', label: 'Members', route: 'guild-members', description: 'Roster, away list and join requests' },
-  { id: 'events', label: 'Events', route: 'guild-events', description: 'Upcoming events and the event editor' },
-  { id: 'rewards', label: 'Rewards', route: 'guild-rewards', description: 'Reward cards, players, hand-out and schedules' },
-  { id: 'codes', label: 'Redeem codes', route: 'codes', description: 'Codes and auto-post for this server' },
-  { id: 'notifications', label: 'Notifications', route: 'guild-overview', description: 'Notification policy switches and enforcement' },
-  { id: 'modules', label: 'Modules', route: 'guild-modules', description: 'Profiles, AI chat, Events and Notifications modules' },
-  { id: 'settings', label: 'Settings', route: 'guild-modules', description: 'Server channels, language, prefix and Groq key' },
-  { id: 'insights', label: 'Insights', route: 'guild-analytics', description: 'Usage stats, top users and the command log' },
+  { id: 'overview', label: 'Overview', route: 'manage-overview', description: 'Commands, members and what needs attention' },
+  { id: 'members', label: 'Members', route: 'manage-members', description: 'Roster, away list and join requests' },
+  { id: 'events', label: 'Events', route: 'manage-events', description: 'Upcoming events and the event editor' },
+  { id: 'rewards', label: 'Rewards', route: 'manage-rewards', description: 'Reward cards, players, hand-out and schedules' },
+  { id: 'codes', label: 'Redeem codes', route: 'manage-codes', description: 'Codes and auto-post for this server' },
+  { id: 'notifications', label: 'Notifications', route: 'manage-notifications', description: 'Notification policy switches and enforcement' },
+  { id: 'modules', label: 'Modules', route: 'manage-modules', description: 'Profiles, AI chat, Events and Notifications modules' },
+  { id: 'settings', label: 'Settings', route: 'manage-settings', description: 'Server channels, language, prefix and Groq key' },
+  { id: 'insights', label: 'Insights', route: 'manage-insights', description: 'Usage stats, top users and the command log' },
 ];
 
 const SECTION_IDS = new Set(MANAGE_SECTIONS.map((s) => s.id));

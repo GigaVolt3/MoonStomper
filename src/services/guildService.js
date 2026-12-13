@@ -8,6 +8,8 @@ export function updateGuildSettings(guildId, updates) {
   if (updates.verification_role_id !== undefined) current.verification_role_id = updates.verification_role_id;
   if (updates.welcome_channel_id !== undefined) current.welcome_channel_id = updates.welcome_channel_id;
   if (updates.bot_prefix !== undefined) current.bot_prefix = updates.bot_prefix;
+  if (updates.prefix !== undefined) current.prefix = updates.prefix;
+  if (updates.language !== undefined) current.language = updates.language;
 
 
 
