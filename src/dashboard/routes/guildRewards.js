@@ -1069,6 +1069,10 @@ export function registerGuildRewardRoutes(app, ctx) {
   // Full guild roster for one week: every member seen in accepted
   // screenshots (registered or not) merged with weekly consensus detail.
   // Shared by the leader view and the public Guild Overview page.
+  // Roster enrichment also reads screenshots that are waiting for the player's
+  // correction or whose UID did not match; reward scoring still uses accepted only.
+  const ROSTER_REPORT_STATUSES = ['accepted', 'awaiting_confirm', 'flagged'];
+
   async function buildRosterData(guildId, weekParam, options = {}) {
     const { week, rows: weeklyRows, locked } = resolveWeekRows(guildId, weekParam);
     const memberships = new Map(listGuildMemberships(guildId).map((m) => [String(m.user_id), m.status]));
@@ -1102,7 +1106,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     let screenshots = 0;
     const seenReports = new Set();
     for (const subWeek of [week, shiftWeekKey(week, 1)]) {
-      for (const { report, rows } of listAcceptedReports(guildId, subWeek)) {
+      for (const { report, rows } of listAcceptedReports(guildId, subWeek, ROSTER_REPORT_STATUSES)) {
         if (seenReports.has(report.id)) continue;
         seenReports.add(report.id);
         const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';

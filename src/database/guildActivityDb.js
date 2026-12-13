@@ -404,12 +404,16 @@ export async function auditClientReportWithReocr(reportId, guildId, options = {}
   return { status, reportId, mismatches, reocr_status: result.status };
 }
 
-export function listAcceptedReports(guildId, submissionWeekKey) {
+// `statuses` defaults to accepted only (reward scoring). The roster view also
+// passes flagged/awaiting_confirm so a screenshot whose UID did not match its
+// submitter still enriches the roster (never the reward points).
+export function listAcceptedReports(guildId, submissionWeekKey, statuses = ['accepted']) {
+  const list = (Array.isArray(statuses) && statuses.length ? statuses : ['accepted']).filter((x) => /^[a-z_]+$/.test(String(x)));
   const reports = (db.prepare(`
     SELECT * FROM guild_activity_reports
-    WHERE guild_id = ? AND week_key = ? AND status = 'accepted'
+    WHERE guild_id = ? AND week_key = ? AND status IN (${list.map(() => '?').join(',')})
     ORDER BY created_at ASC
-  `).all(guildId, submissionWeekKey) || []).map(parseReportRow);
+  `).all(guildId, submissionWeekKey, ...list) || []).map(parseReportRow);
   return reports.map((report) => {
     const rows = (db.prepare('SELECT * FROM guild_activity_report_rows WHERE report_id = ? ORDER BY row_index ASC').all(report.id) || []).map(parseReportDataRow);
     return { report, rows };
