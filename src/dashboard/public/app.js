@@ -7,7 +7,7 @@ import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
 import { resolveRouteAlias, destinationForRoute, entryForRoute } from './js/route-redirects.js';
-import { syncManageChrome } from './modules/manageShell.js';
+import { syncManageChrome, sectionForRoute, MANAGE_SECTIONS } from './modules/manageShell.js';
 import { syncAdminChrome, ADMIN_LEGACY_ROUTES, ADMIN_ROUTES, adminPageLabel } from './modules/adminShell.js';
 
 if (typeof window !== 'undefined') window.escapeHtml = escHtml;
@@ -802,7 +802,7 @@ export async function navigate(pageId, pushState = true) {
     'me-advanced': 'Advanced',
     invitations: 'Invitations',
   };
-  const label = allItems[0]?.label || mePageLabels[baseRoute] || adminPageLabel(baseRoute) || getShellDestinations().find(item => item.destination === baseRoute)?.label || 'Dashboard';
+  const label = allItems[0]?.label || mePageLabels[baseRoute] || adminPageLabel(baseRoute) || (baseRoute.startsWith('manage-') && MANAGE_SECTIONS.find(sec => sec.id === sectionForRoute(baseRoute))?.label) || getShellDestinations().find(item => item.destination === baseRoute)?.label || 'Dashboard';
 
 
   document.title = `${label} · MoonStomper`;
