@@ -60,12 +60,14 @@ describe('codeSyncService', () => {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   });
 
-  it('defaults CODES_ENABLED to false and only enables for true/1', () => {
+  it('is on by default and only switches off for false/0/off', () => {
     delete process.env.CODES_ENABLED;
-    expect(isCodesEnabled()).toBe(false);
-    expect(startCodeSyncScheduler()).toBe(false);
+    expect(isCodesEnabled()).toBe(true);
 
     process.env.CODES_ENABLED = 'false';
+    expect(isCodesEnabled()).toBe(false);
+    expect(startCodeSyncScheduler()).toBe(false);
+    process.env.CODES_ENABLED = '0';
     expect(isCodesEnabled()).toBe(false);
 
     process.env.CODES_ENABLED = 'true';
