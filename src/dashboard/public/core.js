@@ -1,7 +1,7 @@
 import { escapeHtml } from './js/render-safe.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
 import { offlineBannerHtml, isOffline, skeletonHtml } from './js/list-state.js';
-import { openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm } from './js/overlay.js';
+import { openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt } from './js/overlay.js';
 
 const State = {
   user: null,
@@ -77,6 +77,7 @@ const NAV_CONFIG = {
     { id: 'user-keys',     icon: 'key', label: 'API Keys' },
 
     { section: 'GUILD MANAGEMENT' },
+    { id: 'manage',        icon: 'server', label: 'Manage' },
     { id: 'guild-select',  icon: 'server', label: 'My Servers' },
     { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
     { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
@@ -108,6 +109,7 @@ const NAV_CONFIG = {
     { id: 'user-keys',     icon: 'key', label: 'API Keys' },
 
     { section: 'GUILD MANAGEMENT' },
+    { id: 'manage',        icon: 'server', label: 'Manage' },
     { id: 'guild-select',  icon: 'server', label: 'My Servers' },
     { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
     { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
@@ -116,18 +118,8 @@ const NAV_CONFIG = {
     { id: 'guild-modules', icon: 'wrench', label: 'Modules' },
     { id: 'guild-analytics',icon:'trending-up', label: 'Server Analytics' },
 
-    { section: 'MONITORING' },
-    { id: 'owner-overview',icon: 'globe', label: 'Global Overview' },
-    { id: 'owner-analytics',icon:'bar-chart-2', label: 'Global Analytics' },
-    { id: 'owner-servers', icon: 'server', label: 'All Servers' },
-    { id: 'owner-console', icon: 'terminal', label: 'Live Console' },
-    { id: 'owner-system',  icon: 'cpu', label: 'System Stats' },
-
-    { section: 'ADMINISTRATION' },
-    { id: 'owner-controls',icon: 'sliders', label: 'Bot Controls' },
-    { id: 'owner-storage', icon: 'hard-drive', label: 'Storage & Media' },
-    { id: 'owner-keys',    icon: 'key', label: 'Contributed Keys' },
-    { id: 'owner-database',icon: 'database', label: 'DB Explorer' },
+    { section: 'ADMIN' },
+    { id: 'admin',         icon: 'shield', label: 'Admin' },
     { id: 'wiki-admin',    icon: 'shield', label: 'Wiki Admin' },
   ],
 };
@@ -1089,4 +1081,4 @@ setInterval(checkGlobalWebCacheVersion, 45000);
 })();
 
 
-export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

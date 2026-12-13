@@ -1,0 +1,134 @@
+/* M8 Admin shell: Owner-only header, five section tabs and the merged
+   Status / Data sub-tab rows. Colours come from the --ds-* tokens only. */
+
+.admin-chrome {
+  background: var(--ds-surface);
+  border-bottom: 1px solid var(--ds-border);
+  padding: 12px var(--content-pad) 8px;
+  display: grid;
+  gap: 8px;
+}
+
+.admin-chrome-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+
+.admin-chrome-title {
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--ds-text);
+}
+
+.admin-owner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--ds-warning-soft);
+  color: var(--ds-warning);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin-chrome-sub {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ds-text-muted);
+}
+
+.admin-back {
+  margin-left: auto;
+}
+
+.admin-sectabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px;
+  background: var(--ds-surface-raised);
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+}
+
+.admin-sectab {
+  min-height: 44px;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.admin-sectab.sel {
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  box-shadow: inset 0 0 0 1px var(--ds-border);
+}
+
+.admin-subtabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 0;
+}
+
+.admin-subtab {
+  min-height: 40px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid var(--ds-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.admin-subtab.sel {
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  border-color: var(--ds-accent);
+}
+
+.admin-sectab:focus-visible,
+.admin-subtab:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+
+.admin-command-readback {
+  margin: 8px 0;
+  padding: 8px 10px;
+  background: var(--ds-bg);
+  border: 1px solid var(--ds-border);
+  border-radius: 8px;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+@media (min-width: 600px) {
+  .admin-sectab {
+    flex: 1 1 0;
+  }
+}

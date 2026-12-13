@@ -353,3 +353,44 @@ export function showTypedConfirm({
   }
   return handle.promise;
 }
+
+// Text prompt built on the unified Overlay (replaces native prompt calls in
+// migrated modules). Resolves the entered string on confirm, null on
+// cancel/Escape/backdrop. multiline renders a textarea sheet field.
+export function showOverlayPrompt({
+  title = 'Input',
+  label = '',
+  helpText = '',
+  defaultValue = '',
+  placeholder = '',
+  confirmLabel = 'OK',
+  cancelLabel = 'Cancel',
+  variant = 'dialog',
+  multiline = false,
+} = {}) {
+  _overlaySeq += 1;
+  const inputId = `ds-overlay-prompt-${_overlaySeq}`;
+  const field = multiline
+    ? `<textarea id="${inputId}" class="form-control ds-overlay-prompt-input" rows="3" placeholder="${escapeHtml(placeholder)}">${escapeHtml(defaultValue)}</textarea>`
+    : `<input id="${inputId}" class="form-control ds-overlay-prompt-input" type="text" autocomplete="off" spellcheck="false" value="${escapeHtml(defaultValue)}" placeholder="${escapeHtml(placeholder)}">`;
+  const bodyHtml = `<div class="form-group"><label class="form-label" for="${inputId}">${escapeHtml(label)}</label>${field}${helpText ? `<div class="field-hint">${escapeHtml(helpText)}</div>` : ''}</div>`;
+  let captured = null;
+  const handle = openOverlay({
+    title, bodyHtml, variant, confirmLabel, cancelLabel,
+    initialFocus: '.ds-overlay-prompt-input',
+    onConfirm: () => {
+      const input = handle.element.querySelector('.ds-overlay-prompt-input');
+      captured = input ? input.value : '';
+      return true;
+    },
+  });
+  handle.element._dsOverlayClose = (result) => handle.close(result);
+  const input = handle.element.querySelector('.ds-overlay-prompt-input');
+  const confirmBtn = handle.element.querySelector('[data-overlay-confirm]');
+  if (input && confirmBtn && !multiline) {
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); confirmBtn.click(); }
+    });
+  }
+  return handle.promise.then((ok) => (ok ? captured : null));
+}

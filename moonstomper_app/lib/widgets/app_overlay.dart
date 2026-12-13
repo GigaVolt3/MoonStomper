@@ -409,3 +409,114 @@ Future<bool> showTypedConfirm(
   );
   return result ?? false;
 }
+
+/// Destructive confirmation as a bottom sheet on phone and a dialog on
+/// tablet/desktop, naming what will be lost. Mirrors the web DS7 sheet used
+/// across Manage and Admin (M9). Returns true only on the confirm action.
+Future<bool> showNamedLossConfirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String? readback,
+  List<String> losses = const <String>[],
+  String confirmLabel = 'Confirm',
+  String cancelLabel = 'Cancel',
+  bool danger = true,
+}) async {
+  final bool isDark = Theme.of(context).brightness == Brightness.dark;
+  final bool? result = await showAppOverlay<bool>(
+    context,
+    title: title,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            message,
+            style: TextStyle(
+              fontSize: 14,
+              height: 20 / 14,
+              color: isDark
+                  ? AppColors.textSecondaryDark
+                  : AppColors.textSecondaryLight,
+            ),
+          ),
+          if (readback != null && readback.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkBackground : AppColors.lightCanvas,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                ),
+              ),
+              child: SelectableText(
+                readback,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                  color: isDark
+                      ? AppColors.textPrimaryDark
+                      : AppColors.textPrimaryLight,
+                ),
+              ),
+            ),
+          ],
+          if (losses.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 12),
+            Text(
+              'This cannot be undone. You will lose:',
+              style: TextStyle(
+                fontSize: 14,
+                height: 20 / 14,
+                fontWeight: FontWeight.w700,
+                color: isDark
+                    ? AppColors.textPrimaryDark
+                    : AppColors.textPrimaryLight,
+              ),
+            ),
+            const SizedBox(height: 4),
+            for (final String loss in losses)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '• $loss',
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 20 / 14,
+                    color: isDark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondaryLight,
+                  ),
+                ),
+              ),
+          ],
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: <Widget>[
+              AppButton(
+                label: cancelLabel,
+                variant: AppButtonVariant.ghost,
+                onPressed: () => Navigator.of(context).pop(false),
+              ),
+              const SizedBox(width: 8),
+              AppButton(
+                label: confirmLabel,
+                variant: danger
+                    ? AppButtonVariant.danger
+                    : AppButtonVariant.primary,
+                onPressed: () => Navigator.of(context).pop(true),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+  return result ?? false;
+}

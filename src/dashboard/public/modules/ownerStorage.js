@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, initIcons } from '../core.js';
+import { State, $, el, fmt, ago, fmtBytes, showModal, showOverlayConfirm, showDestructiveConfirm, closeModal, toast, api, setLoading, badge, initIcons } from '../core.js';
 import { escHtml } from '../app.js';
 
 let currentFolder = '';
@@ -224,7 +224,11 @@ function bindEvents() {
   const reconcileBtn = $('btn-reconcile-storage');
   if (reconcileBtn) {
     reconcileBtn.addEventListener('click', async () => {
-      if (!(await showConfirmDialog('Reconcile storage with GitHub? This will verify all release assets against local metadata and remove orphaned database entries.'))) return;
+      if (!(await showOverlayConfirm({
+        title: 'Reconcile storage?',
+        bodyText: 'Storage is compared with the database. Orphaned and missing files are listed for review. Reconcile itself deletes nothing.',
+        confirmLabel: 'Start reconcile',
+      }))) return;
       reconcileBtn.disabled = true;
       reconcileBtn.innerHTML = '<i data-lucide="loader" class="spin"></i> Reconciling...';
       try {
@@ -246,7 +250,12 @@ function bindEvents() {
     bulkDeleteBtn.addEventListener('click', async () => {
       const ids = Array.from(selectedFileIds);
       if (ids.length === 0) return;
-      if (!(await showConfirmDialog(`Permanently delete ${ids.length} selected media assets from GitHub? This action cannot be undone.`))) return;
+      if (!(await showDestructiveConfirm({
+        title: `Delete ${ids.length} file${ids.length === 1 ? '' : 's'}?`,
+        bodyText: 'The selected media assets are deleted from GitHub storage for everyone, including any Wiki images among them.',
+        losses: ['The selected files stop loading for members', 'Database rows pointing at them are flagged by the next reconcile'],
+        confirmLabel: 'Delete files permanently',
+      }))) return;
 
       try {
         const res = await api('/api/owner/storage/bulk-delete', {
@@ -360,7 +369,12 @@ async function loadFiles() {
     const delBtn = $(`btn-delete-file-${f.id}`);
     if (delBtn) {
       delBtn.addEventListener('click', async () => {
-        if (!(await showConfirmDialog(`Permanently delete "${f.original_filename}" from GitHub Media repository?`))) return;
+        if (!(await showDestructiveConfirm({
+          title: `Delete "${f.original_filename}"?`,
+          bodyText: 'The file is removed from GitHub Media storage for everyone.',
+          losses: ['Anyone with the link loses the file', 'The quota is reclaimed but the file cannot be restored from here'],
+          confirmLabel: 'Delete file',
+        }))) return;
         try {
           const dRes = await api(`/api/owner/storage/files/${f.id}`, { method: 'DELETE' });
           if (dRes && dRes.success) {

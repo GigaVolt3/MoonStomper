@@ -180,8 +180,8 @@ describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
 
   it('adds Manage for server admins/owner and Admin for owner only', () => {
     expect(app).toContain("role === 'server_admin' || role === 'owner'");
-    expect(app).toContain("entry: 'manage', id: 'guild-select'");
-    expect(app).toContain("entry: 'admin', id: 'owner-overview'");
+    expect(app).toContain("entry: 'manage', id: 'manage'");
+    expect(app).toContain("entry: 'admin', id: 'admin'");
     expect(app).toContain("if (role === 'owner')");
   });
 

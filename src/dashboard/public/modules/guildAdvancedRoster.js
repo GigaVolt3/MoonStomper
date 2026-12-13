@@ -1,4 +1,4 @@
-import { State, $, fmt, api, setLoading, toast } from '../core.js';
+import { State, $, fmt, api, toast } from '../core.js';
 import { escHtml, navigate } from '../app.js';
 
 const PERIODS = [
@@ -12,7 +12,12 @@ function cell(value, fallback = '—') {
   return value === null || value === undefined || value === '' ? fallback : escHtml(value);
 }
 
-export async function renderGuildAdvancedRoster() {
+// Renders the advanced roster into any container. Used as the Members >
+// Roster tab (M4) and by the legacy guild-advanced-roster route, so the
+// two never drift. Standalone callers pass the page element.
+export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
+  const mount = root || $('page-content');
+  if (!mount) return;
   if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   const guildId = State.currentGuildId;
   let period = 'weekly';
@@ -22,7 +27,7 @@ export async function renderGuildAdvancedRoster() {
   let lastData = null;
   let weeks = [];
 
-  setLoading();
+  mount.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading roster…</p></div>';
   const weeksRes = await api(`/api/guilds/${guildId}/activity/weeks`).catch(() => null);
   weeks = (weeksRes?.weeks || []).map((w) => w.week_key);
 
@@ -30,7 +35,7 @@ export async function renderGuildAdvancedRoster() {
     const query = new URLSearchParams({ period, include_all: includeAll ? '1' : '0' });
     if (week && period === 'weekly') query.set('week', week);
     const data = await api(`/api/guilds/${guildId}/activity/roster/advanced?${query.toString()}`);
-    if (!data) { $('page-content').innerHTML = '<div class="card"><p>Could not load roster.</p></div>'; return; }
+    if (!data) { mount.innerHTML = '<div class="card"><p role="alert">Could not load roster.</p></div>'; return; }
     lastData = data;
     if (!selected || !data.players.some((p) => p === selected)) selected = data.players[0] || null;
     paint();
@@ -41,12 +46,12 @@ export async function renderGuildAdvancedRoster() {
     if (!data) return;
     const stats = data.stats || {};
     const players = data.players || [];
-    $('page-content').innerHTML = `
-      <div class="page-header mb-2">
+    mount.innerHTML = `
+      ${showHeader ? `<div class="page-header mb-2">
         <div>
           <p class="page-header-sub">Admin roster · all readable names from accepted screenshots · history by period</p>
         </div>
-      </div>
+      </div>` : ''}
       <div class="card mb-3">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           ${PERIODS.map(([id, label]) => `<button class="btn ${period === id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-ar-period="${id}">${label}</button>`).join('')}
@@ -154,4 +159,8 @@ export async function renderGuildAdvancedRoster() {
   }
 
   await load();
+}
+
+export async function renderGuildAdvancedRoster() {
+  await renderAdvancedRoster($('page-content'));
 }

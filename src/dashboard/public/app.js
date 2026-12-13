@@ -7,6 +7,8 @@ import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
 import { resolveRouteAlias, destinationForRoute, entryForRoute } from './js/route-redirects.js';
+import { syncManageChrome } from './modules/manageShell.js';
+import { syncAdminChrome, ADMIN_LEGACY_ROUTES, ADMIN_ROUTES, adminPageLabel } from './modules/adminShell.js';
 
 if (typeof window !== 'undefined') window.escapeHtml = escHtml;
 
@@ -278,6 +280,7 @@ async function init() {
     ...items.map(i => i.id).filter(Boolean),
     ...getShellDestinations().map(d => d.id),
   ];
+  if (State.user?.role === 'owner') allowedPages.push(...ADMIN_ROUTES, ...ADMIN_LEGACY_ROUTES);
 
   let pendingNext = null;
   try {
@@ -374,10 +377,10 @@ function getShellEntries() {
   const role = State.user?.role;
   const entries = [];
   if (role === 'server_admin' || role === 'owner') {
-    entries.push({ entry: 'manage', id: 'guild-select', icon: 'server', label: 'Manage' });
+    entries.push({ entry: 'manage', id: 'manage', icon: 'server', label: 'Manage' });
   }
   if (role === 'owner') {
-    entries.push({ entry: 'admin', id: 'owner-overview', icon: 'shield', label: 'Admin' });
+    entries.push({ entry: 'admin', id: 'admin', icon: 'shield', label: 'Admin' });
   }
   return entries;
 }
@@ -798,7 +801,7 @@ export async function navigate(pageId, pushState = true) {
     'me-advanced': 'Advanced',
     invitations: 'Invitations',
   };
-  const label = allItems[0]?.label || mePageLabels[baseRoute] || getShellDestinations().find(item => item.destination === baseRoute)?.label || 'Dashboard';
+  const label = allItems[0]?.label || mePageLabels[baseRoute] || adminPageLabel(baseRoute) || getShellDestinations().find(item => item.destination === baseRoute)?.label || 'Dashboard';
 
 
   document.title = `${label} · MoonStomper`;
@@ -810,11 +813,32 @@ export async function navigate(pageId, pushState = true) {
 
 
   const breadcrumbMap = {
-    'guild-overview':   { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-members':    { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-logs':       { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-modules':    { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-analytics':  { parent: 'guild-select',    parentLabel: 'My Servers' },
+    'guild-overview':   { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-members':    { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-logs':       { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-modules':    { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-analytics':  { parent: 'manage',    parentLabel: 'Manage' },
+    'owner-overview':   { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-analytics':  { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-servers':    { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-console':    { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-system':     { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-controls':   { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-database':   { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-storage':    { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-keys':       { parent: 'admin',     parentLabel: 'Admin' },
+    'admin':            { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-status':     { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-analytics':  { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-system':     { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-controls':   { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-servers':    { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-console':    { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-data':       { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-database':   { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-storage':    { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-keys':       { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-cluster':    { parent: 'admin',     parentLabel: 'Admin' },
   };
   const crumb = breadcrumbMap[baseRoute];
   const titleEl = $('topbar-title');
@@ -867,13 +891,25 @@ export async function navigate(pageId, pushState = true) {
     'guild-select':   () => import('./modules/guildManagement.js').then(m => m.renderGuildSelect()),
     'guild-overview': () => import('./modules/guildManagement.js').then(m => m.renderGuildOverview()),
     'guild-members':  () => import('./modules/guildManagement.js').then(m => m.renderGuildMembers()),
-    'guild-logs':     () => import('./modules/guildManagement.js').then(m => m.renderGuildLogs()),
+    'guild-logs':     () => import('./modules/guildManagement.js').then(m => m.renderGuildInsights()),
     'guild-modules':  () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
-    'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildAnalytics()),
+    'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildInsights()),
     'guild-events':   () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
     'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-32').then(m => m.renderGuildRewards()),
     'guild-public':   () => import('./modules/guildPublic.js').then(m => m.renderGuildPublic()),
     'guild-advanced-roster': () => import('./modules/guildAdvancedRoster.js').then(m => m.renderGuildAdvancedRoster()),
+
+    // M3 Manage shell: section URLs alias the existing guild pages above.
+    'manage':           () => import('./modules/manageShell.js').then(m => m.renderManageHome()),
+    'manage-overview':  () => import('./modules/guildManagement.js').then(m => m.renderGuildOverview()),
+    'manage-members':   () => import('./modules/guildManagement.js').then(m => m.renderGuildMembers()),
+    'manage-events':    () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
+    'manage-rewards':   () => import('./modules/guildRewards.js?v=20261213-32').then(m => m.renderGuildRewards()),
+    'manage-codes':     () => import('./modules/guildCodesAdmin.js').then(m => m.renderGuildCodesAdmin()),
+    'manage-notifications': () => import('./modules/guildManagement.js').then(m => m.renderGuildNotifications()),
+    'manage-modules':   () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
+    'manage-settings':  () => import('./modules/guildManagement.js').then(m => m.renderGuildSettings()),
+    'manage-insights':  () => import('./modules/guildManagement.js').then(m => m.renderGuildInsights()),
 
     'owner-overview': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
     'owner-analytics':() => import('./modules/ownerManagement.js').then(m => m.renderOwnerAnalytics()),
@@ -884,6 +920,21 @@ export async function navigate(pageId, pushState = true) {
     'owner-system':   () => import('./modules/ownerManagement.js').then(m => m.renderOwnerSystem()),
     'owner-controls': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerControls()),
     'owner-keys':     () => import('./modules/ownerManagement.js').then(m => m.renderOwnerKeys()),
+
+    // M8 Admin shell: five sections. The owner-* routes above stay as
+    // aliases so bookmarks keep working; these are the canonical URLs.
+    'admin':            () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
+    'admin-status':     () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
+    'admin-analytics':  () => import('./modules/ownerManagement.js').then(m => m.renderOwnerAnalytics()),
+    'admin-system':     () => import('./modules/ownerManagement.js').then(m => m.renderOwnerSystem()),
+    'admin-controls':   () => import('./modules/ownerManagement.js').then(m => m.renderOwnerControls()),
+    'admin-servers':    () => import('./modules/ownerManagement.js').then(m => m.renderOwnerServers()),
+    'admin-console':    () => import('./modules/ownerManagement.js').then(m => m.renderOwnerConsole()),
+    'admin-data':       () => import('./modules/ownerManagement.js').then(m => m.renderOwnerDatabase()),
+    'admin-database':   () => import('./modules/ownerManagement.js').then(m => m.renderOwnerDatabase()),
+    'admin-storage':    () => import('./modules/ownerStorage.js').then(m => m.renderOwnerStorage()),
+    'admin-keys':       () => import('./modules/ownerManagement.js').then(m => m.renderOwnerKeys()),
+    'admin-cluster':    () => import('./modules/ownerManagement.js').then(m => m.renderOwnerCluster()),
 
 
     'wiki':           () => loadWikiVendor().then(() => import('./wiki/index.js')).then(m => m.renderWiki()),
@@ -953,6 +1004,8 @@ async function renderNow(fn, pageId, navId, navSignal) {
 
     const baseRoute = typeof pageId === 'string' ? pageId.split('?')[0].toLowerCase() : '';
     syncRouteAdsState({ baseRoute, adsEnabled: State.adsEnabled, clearPageAds: true });
+    syncManageChrome(baseRoute);
+    syncAdminChrome(baseRoute);
 
     if (!isWiki) {
       document.body.classList.remove('wiki-theme-dark', 'wiki-theme-light');

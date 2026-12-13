@@ -1,4 +1,4 @@
-import { $, api, State, toast } from '../core.js';
+import { $, api, State, toast, showDestructiveConfirm } from '../core.js';
 import { escapeHtml } from '../js/render-safe.js';
 import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
@@ -1271,7 +1271,11 @@ export async function renderGuildRewards() {
       if (res) { toast('Reward updated.', 'success'); close(); loadCampaigns(); }
     });
     card.querySelector('[data-gr-edit-delete]')?.addEventListener('click', async () => {
-      if (!window.confirm(`Delete reward "${item.name}"?`)) return;
+      if (!(await showDestructiveConfirm({
+        title: 'Delete this reward?',
+        losses: [`The "${item.name}" reward`],
+        confirmLabel: 'Delete reward',
+      }))) return;
       const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(campaignId)}/items/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
       if (res) { toast('Reward deleted.', 'success'); close(); loadCampaigns(); }
     });
@@ -1383,7 +1387,7 @@ export async function renderGuildRewards() {
   if (isAdmin) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const openLeaderTools = async (tab) => {
-      const mod = await import('./guildRewardsManage.js?v=20261213-10');
+      const mod = await import('./guildRewardsManage.js?v=20261213-33');
       mod.openManage({
         container, guildId, base, api, toast, escapeHtml,
         guildName: currentGuildName,

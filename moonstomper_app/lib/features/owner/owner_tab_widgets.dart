@@ -307,29 +307,54 @@ class OwnerControlsTab extends StatelessWidget {
                     const Text('Cluster Process Controls',
                         style: AppTypography.heading16Bold),
                     const SizedBox(height: 14),
-                    ListTile(
-                      leading: const Icon(Icons.refresh, color: AppColors.gold),
-                      title: const Text('Re-elect Bot Role'),
-                      subtitle: const Text(
-                          'Forces instant leadership election across active cluster nodes.'),
-                      trailing: AppButton(
-                        label: 'Re-elect',
-                        variant: AppButtonVariant.outline,
-                        onPressed: () => onBotControl('re-elect'),
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Icon(Icons.refresh, color: AppColors.gold),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              const Text('Re-elect Bot Role'),
+                              const SizedBox(height: 2),
+                              const Text(
+                                  'Forces instant leadership election across active cluster nodes.'),
+                              const SizedBox(height: 8),
+                              AppButton(
+                                label: 'Re-elect',
+                                variant: AppButtonVariant.outline,
+                                onPressed: () => onBotControl('re-elect'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                     const Divider(),
-                    ListTile(
-                      leading: const Icon(Icons.restart_alt,
-                          color: AppColors.crimson),
-                      title: const Text('Trigger Clean Restart'),
-                      subtitle: const Text(
-                          'Gracefully backup dirty DB tables and exit process for Render restart.'),
-                      trailing: AppButton(
-                        label: 'Restart Bot',
-                        variant: AppButtonVariant.danger,
-                        onPressed: () => onBotControl('restart'),
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        const Icon(Icons.restart_alt, color: AppColors.crimson),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              const Text('Trigger Clean Restart'),
+                              const SizedBox(height: 2),
+                              const Text(
+                                  'Gracefully backup dirty DB tables and exit process for Render restart.'),
+                              const SizedBox(height: 8),
+                              AppButton(
+                                label: 'Restart Bot',
+                                variant: AppButtonVariant.danger,
+                                onPressed: () => onBotControl('restart'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

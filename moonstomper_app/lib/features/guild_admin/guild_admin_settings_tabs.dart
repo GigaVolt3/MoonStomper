@@ -7,7 +7,6 @@ import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
-import 'guild_admin_parsers.dart';
 import '../../core/theme/app_typography.dart';
 
 class GuildAdminJoiningRequestsTab extends StatelessWidget {
@@ -365,21 +364,13 @@ class GuildAdminModulesTab extends StatelessWidget {
   const GuildAdminModulesTab({
     super.key,
     required this.modules,
-    required this.guildConfig,
-    required this.groqKeyController,
     required this.onToggleModule,
-    required this.onSaveKey,
-    required this.onClearKey,
     required this.onRequestModule,
     required this.onResolveModule,
   });
 
   final Map<String, dynamic> modules;
-  final Map<String, dynamic> guildConfig;
-  final TextEditingController groqKeyController;
   final void Function(String key, bool value) onToggleModule;
-  final VoidCallback onSaveKey;
-  final VoidCallback onClearKey;
   final VoidCallback onRequestModule;
   final VoidCallback onResolveModule;
 
@@ -437,42 +428,6 @@ class GuildAdminModulesTab extends StatelessWidget {
                   value: modules['notifications'] == true,
                   activeThumbColor: AppColors.gold,
                   onChanged: (val) => onToggleModule('notifications', val),
-                ),
-                const Divider(),
-                const Text('Server AI Configuration',
-                    style: AppTypography.heading15Bold),
-                const SizedBox(height: 8),
-                if (guildConfig['groq_api_key_set'] == true)
-                  Text(
-                    'Stored key: ${GuildAdminParsers.storedKeyHint(guildConfig)}. Leave blank to keep it.',
-                    style: AppTypography.caption12,
-                  ),
-                TextField(
-                  controller: groqKeyController,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Server-wide Groq API key',
-                    hintText: 'gsk_...',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  children: <Widget>[
-                    AppButton(
-                      label: 'Save Key',
-                      icon: Icons.save,
-                      variant: AppButtonVariant.secondary,
-                      onPressed: onSaveKey,
-                    ),
-                    if (guildConfig['groq_api_key_set'] == true)
-                      AppButton(
-                        label: 'Remove stored key',
-                        icon: Icons.delete_outline,
-                        variant: AppButtonVariant.danger,
-                        onPressed: onClearKey,
-                      ),
-                  ],
                 ),
                 const Divider(),
                 const Text('Module access',

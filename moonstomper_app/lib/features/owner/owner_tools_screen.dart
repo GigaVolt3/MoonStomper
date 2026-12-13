@@ -7,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import 'owner_tools_parsers.dart';
 import '../../core/theme/app_typography.dart';
@@ -118,6 +119,18 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
     final String command = _commandController.text.trim();
     if (command.isEmpty) return;
     if (!mounted) return;
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Run this command?',
+      message:
+          'The command below runs as the bot, with full permissions. Read it back before you confirm.',
+      readback: command,
+      losses: <String>[
+        'Anything this command changes or deletes',
+      ],
+      confirmLabel: 'Run command',
+    );
+    if (!confirm || !mounted) return;
     setState(() => _runningCommand = true);
     try {
       final dynamic res = await ApiClient.instance.post(
@@ -184,28 +197,40 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
   }
 
   Future<void> _powerAction(String nodeId, String action) async {
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('${action.toUpperCase()} $nodeId?'),
-        content: Text(
-          action == 'restart'
-              ? 'Brief outage while the node redeploys its current commit.'
-              : 'This changes the node lifecycle state.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirm'),
-          ),
-        ],
+    final Map<String, ({String title, String message, List<String> losses})> copy =
+        <String, ({String title, String message, List<String> losses})>{
+      'wake': (
+        title: 'Wake $nodeId?',
+        message: 'The node starts and catches up with the database. This takes about a minute and restarts hosting charges for this node.',
+        losses: const <String>[],
       ),
+      'resume': (
+        title: 'Resume $nodeId?',
+        message: 'The node starts taking jobs again and works through the queued uploads.',
+        losses: const <String>[],
+      ),
+      'suspend': (
+        title: 'Suspend $nodeId?',
+        message: 'The node stops taking jobs. Queued uploads wait. Chat keeps running on the primary node.',
+        losses: const <String>['Jobs this node was running', 'Uploads waiting in this node\'s queue'],
+      ),
+      'restart': (
+        title: 'Restart $nodeId?',
+        message: 'Jobs on this node pause for under a minute while it redeploys its current commit.',
+        losses: const <String>['In-flight jobs on this node during the restart'],
+      ),
+    };
+    final entry = copy[action];
+    if (entry == null) return;
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: entry.title,
+      message: entry.message,
+      losses: entry.losses,
+      confirmLabel: '${action[0].toUpperCase()}${action.substring(1)} node',
+      danger: action == 'suspend' || action == 'restart',
     );
-    if (confirm != true || !mounted) return;
+    if (!confirm || !mounted) return;
     try {
       await ApiClient.instance.post(ApiEndpoints.clusterPower(action, nodeId));
       _toast('$action requested for $nodeId.');
@@ -268,26 +293,22 @@ class _OwnerToolsScreenState extends State<OwnerToolsScreen> {
   }
 
   Future<void> _gitHubAction(bool restore) async {
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(restore ? 'Restore from GitHub?' : 'Sync to GitHub?'),
-        content: Text(restore
-            ? 'This can overwrite local data. Continue only with a verified backup.'
-            : 'Push the current database snapshot to the configured GitHub store.'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: restore ? 'Restore from GitHub?' : 'Sync to GitHub?',
+      message: restore
+          ? 'The live database is replaced with the latest snapshot from the configured GitHub store.'
+          : 'A fresh snapshot of the current database is pushed to the configured GitHub store.',
+      losses: restore
+          ? const <String>[
+              'Every change made here since the last GitHub snapshot',
+              'Local tables that are not in the snapshot',
+            ]
+          : const <String>[],
+      confirmLabel: restore ? 'Restore snapshot' : 'Sync now',
+      danger: restore,
     );
-    if (confirm != true || !mounted) return;
+    if (!confirm || !mounted) return;
     try {
       final dynamic res = await ApiClient.instance.post(
         ApiEndpoints.botControl(restore ? 'github-restore' : 'github-sync'),

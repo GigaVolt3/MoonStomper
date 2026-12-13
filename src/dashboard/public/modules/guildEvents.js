@@ -1,4 +1,4 @@
-import { $, el, api, State, toast, showPromptDialog, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
+import { $, el, api, State, toast, showPromptDialog, showOverlayConfirm, showDestructiveConfirm, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
 import { navigate } from '../app.js';
 import { escapeHtml, eventRowHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
@@ -22,6 +22,12 @@ let lastEventsLoad = null;
 
 delegate('click', {
   'guild.events.retry-page': () => renderGuildEvents(),
+  'guild.events.new': () => openEventEditorModal(State.currentGuildId, null),
+  'guild.events.clear-type': () => {
+    currentHistoryType = 'all';
+    const mode = lastEventsLoad?.filterMode || 'active';
+    loadEvents(State.currentGuildId, mode);
+  },
   'guild.events.retry-table': () => {
     if (lastEventsLoad) loadEvents(lastEventsLoad.guildId, lastEventsLoad.filterMode);
   },
@@ -90,6 +96,7 @@ export async function renderGuildEvents() {
       </select>
       <button class="btn btn-primary" id="btn-create-event"><i data-lucide="plus"></i> Create Event</button>
       <button class="btn btn-secondary" id="btn-create-template"><i data-lucide="layout"></i> New Template</button>
+      <button class="btn btn-secondary" id="btn-event-library"><i data-lucide="image"></i> Library</button>
     </div>
   `;
   container.appendChild(header);
@@ -106,8 +113,8 @@ export async function renderGuildEvents() {
         <button class="btn btn-sm btn-secondary" id="filter-tab-history" aria-pressed="false">Event History</button>
       </div>
     </div>
-    <div id="history-type-tabs" class="flex gap-2" style="display:none; padding:8px 16px; border-bottom:1px solid var(--border); flex-wrap:wrap;">
-      <button class="btn btn-sm btn-primary" data-history-type="all" aria-pressed="true">All History</button>
+    <div id="history-type-tabs" class="flex gap-2" style="display:flex; padding:8px 16px; border-bottom:1px solid var(--border); flex-wrap:wrap;" role="group" aria-label="Event type filter">
+      <button class="btn btn-sm btn-primary" data-history-type="all" aria-pressed="true">All types</button>
       <button class="btn btn-sm btn-secondary" data-history-type="standard" aria-pressed="false">Standard</button>
       <button class="btn btn-sm btn-secondary" data-history-type="giveaway" aria-pressed="false">Giveaway</button>
       <button class="btn btn-sm btn-secondary" data-history-type="tournament" aria-pressed="false">Tournament</button>
@@ -152,7 +159,6 @@ export async function renderGuildEvents() {
     tabActiveBtn.setAttribute('aria-pressed', 'true');
     tabHistoryBtn.className = 'btn btn-sm btn-secondary';
     tabHistoryBtn.setAttribute('aria-pressed', 'false');
-    if (historyTabsEl) historyTabsEl.style.display = 'none';
     loadEvents(guildId, 'active');
   });
 
@@ -162,10 +168,7 @@ export async function renderGuildEvents() {
     tabActiveBtn.setAttribute('aria-pressed', 'false');
     tabHistoryBtn.className = 'btn btn-sm btn-primary';
     tabHistoryBtn.setAttribute('aria-pressed', 'true');
-    if (historyTabsEl) {
-      historyTabsEl.style.display = 'flex';
-      syncHistoryTypeTabStyles();
-    }
+    syncHistoryTypeTabStyles();
     loadEvents(guildId, 'history');
   });
 
@@ -175,7 +178,7 @@ export async function renderGuildEvents() {
       if (!btn) return;
       currentHistoryType = btn.dataset.historyType;
       syncHistoryTypeTabStyles();
-      loadEvents(guildId, 'history');
+      loadEvents(guildId, currentEventFilter);
     });
   }
 
@@ -202,6 +205,16 @@ export async function renderGuildEvents() {
     </div>
   `;
   grid.appendChild(templatesCard);
+
+  const libraryCard = el('div', 'card');
+  libraryCard.innerHTML = `
+    <div class="card-header">
+      <h3 class="card-header-title">Library</h3>
+      <button class="btn btn-sm btn-secondary" id="btn-manage-library"><i data-lucide="image"></i> Manage emoji &amp; stickers</button>
+    </div>
+    <div id="events-library-summary" style="padding:12px 16px;color:var(--text-muted);">Loading library…</div>
+  `;
+  grid.appendChild(libraryCard);
 
   container.appendChild(grid);
   initIcons();
@@ -237,6 +250,7 @@ export async function renderGuildEvents() {
       cachedChannelsAndRoles = cRoles || { channels: [], roles: [] };
       loadEvents(selectedGuildId, 'active', evData);
       loadTemplates(selectedGuildId, tpData || []);
+      loadLibrarySummary(selectedGuildId);
     });
   }
 
@@ -256,6 +270,35 @@ export async function renderGuildEvents() {
       loadTemplates(targetGuildId);
     }
   });
+
+  $('btn-manage-library')?.addEventListener('click', () => {
+    openEmojiAndStickerPicker('', () => {}, { title: 'Emoji & stickers library' });
+  });
+
+  loadLibrarySummary(guildId);
+  async function loadLibrarySummary(targetGuildId) {
+    const box = document.getElementById('events-library-summary');
+    if (!box) return;
+    const [all, discordEmojis] = await Promise.all([
+      api('/api/stickers').catch(() => null),
+      targetGuildId !== 'global' ? api(`/api/emoji/list?guild_id=${encodeURIComponent(targetGuildId)}`).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (!box.isConnected) return;
+    if (!Array.isArray(all) && !discordEmojis) {
+      box.innerHTML = '<span role="alert">Could not load the library.</span> <button class="btn btn-secondary btn-sm" type="button" data-library-retry>Retry</button>';
+      box.querySelector('[data-library-retry]')?.addEventListener('click', () => loadLibrarySummary(targetGuildId));
+      return;
+    }
+    const items = (all || []).filter((s) => String(s.guild_id) === String(targetGuildId));
+    const emojiCount = items.filter((s) => s.kind === 'emoji').length + (discordEmojis?.emojis?.length || 0);
+    const stickerCount = items.filter((s) => s.kind !== 'emoji').length;
+    box.innerHTML = `<div class="flex gap-2 flex-wrap">
+      <span class="chip chip-brand">${emojiCount} emoji</span>
+      <span class="chip">${stickerCount} sticker${stickerCount === 1 ? '' : 's'}</span>
+      <span class="chip chip-muted">Role icons for events and announcements</span>
+    </div>
+    <p class="field-hint" style="margin-top:8px;">Uploads are stored per server. Open the library to upload an emoji or remove an uploaded one.</p>`;
+  }
 }
 
 function formatDateTimeLocal(ts) {
@@ -316,6 +359,7 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
     }
 
     if (ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'deleted') return false;
+    if (currentHistoryType !== 'all' && (ev.event_type || 'standard') !== currentHistoryType) return false;
     if (!isPast || ev.status === 'paused') return true;
 
 
@@ -335,10 +379,16 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
   });
 
   if (!events || events.length === 0) {
-    const emptyMsg = filterMode === 'history'
-      ? 'No past event history found for this server.'
-      : 'No upcoming active events found. Click "Create Event" to build one!';
-    tbody.innerHTML = `<tr><td colspan="6" class="text-center" data-label="" style="color: var(--text-muted); padding:20px;">${emptyMsg}</td></tr>`;
+    const filtered = currentHistoryType !== 'all';
+    const emptyMsg = filtered
+      ? `No ${currentHistoryType} events match this filter.`
+      : (filterMode === 'history' ? 'No past event history found for this server.' : 'No upcoming active events found.');
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center" data-label="" style="padding:20px;">
+      <div style="color:var(--text-muted);margin-bottom:10px;">${emptyMsg}</div>
+      ${filtered
+        ? '<button type="button" class="btn btn-secondary btn-sm" data-click="guild.events.clear-type">Show all types</button>'
+        : '<button type="button" class="btn btn-primary btn-sm" data-click="guild.events.new">Create event</button>'}
+    </td></tr>`;
     return;
   }
 
@@ -411,7 +461,11 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
       if (!ev) return;
       const newStatus = ev.status === 'paused' ? 'published' : 'paused';
       const actionName = newStatus === 'paused' ? 'hold/pause' : 'resume';
-      if (!confirm(`Are you sure you want to ${actionName} "${ev.title}"?`)) return;
+      if (!(await showOverlayConfirm({
+        title: newStatus === 'paused' ? 'Pause this event?' : 'Resume this event?',
+        bodyText: `Are you sure you want to ${actionName} "${ev.title}"?`,
+        confirmLabel: newStatus === 'paused' ? 'Pause event' : 'Resume event',
+      }))) return;
 
       const res = await api(`/api/guild/${guildId}/events/${ev.id}`, {
         method: 'PUT',
@@ -426,7 +480,13 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
 
   tbody.querySelectorAll('.btn-delete-event').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm("Are you sure you want to delete this event? This action cannot be undone.")) {
+      const ev = allEvents.find(e => e.id === btn.dataset.id);
+      if (await showDestructiveConfirm({
+        title: 'Delete this event?',
+        bodyText: ev ? `"${ev.title}" will be removed for everyone signed up.` : 'This event will be removed for everyone signed up.',
+        losses: ['The event', 'Its sign-ups and roster', 'Pending reminders for signed-up members'],
+        confirmLabel: 'Delete event',
+      })) {
         const res = await api(`/api/guild/${guildId}/events/${btn.dataset.id}`, { method: 'DELETE' });
         if (res && res.success) {
           toast('Event deleted');
@@ -471,7 +531,7 @@ async function openEventEditorModal(guildId, eventId) {
 
   const backdrop = el('div', 'modal-backdrop');
 
-  const modal = el('div', 'modal modal-lg');
+  const modal = el('div', 'modal modal-lg modal-event-editor');
 
 
   const guildTemplates = await api(`/api/guild/${guildId}/event-templates`) || [];
@@ -1286,7 +1346,11 @@ function loadTemplates(guildId, preFetched = null) {
 
     tbody.querySelectorAll('.btn-tpl-delete').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm(`Delete template "${btn.dataset.name}"? This cannot be undone.`)) return;
+        if (!(await showDestructiveConfirm({
+          title: 'Delete this template?',
+          losses: [`The "${btn.dataset.name}" template and its saved setup`],
+          confirmLabel: 'Delete template',
+        }))) return;
         const res = await api(`/api/guild/${guildId}/event-templates/${btn.dataset.id}`, { method: 'DELETE' });
         if (res && res.success) {
           toast(`Template deleted`);
@@ -1428,7 +1492,7 @@ async function openTemplateEditorModal(guildId, tpl) {
 
 
 
-async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
+async function openEmojiAndStickerPicker(currentVal, onSelectCallback, options = {}) {
   const backdrop = el('div', 'modal-backdrop');
 
   const modal = el('div', 'modal modal-sm');
@@ -1439,7 +1503,7 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
 
   modal.innerHTML = `
     <div class="modal-header" style="padding:1.25rem 1.5rem;">
-      <h3 class="modal-title">Select Role Icon / Custom Emoji</h3>
+      <h3 class="modal-title">${escapeHtml(options.title || 'Select Role Icon / Custom Emoji')}</h3>
       <button class="modal-close" id="picker-close-x" aria-label="Close">✕</button>
     </div>
 
@@ -1703,7 +1767,11 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
           });
           delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            if (!confirm(`Delete ${isEmoji ? 'emoji' : 'sticker'} "${st.name}"? This cannot be undone.`)) return;
+            if (!(await showDestructiveConfirm({
+              title: `Delete this ${isEmoji ? 'emoji' : 'sticker'}?`,
+              losses: [`The ${isEmoji ? 'emoji' : 'sticker'} "${st.name}"`],
+              confirmLabel: `Delete ${isEmoji ? 'emoji' : 'sticker'}`,
+            }))) return;
 
 
             const res = st.untracked

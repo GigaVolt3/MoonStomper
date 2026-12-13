@@ -107,6 +107,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   List<Map<String, dynamic>> _reports = <Map<String, dynamic>>[];
   bool _showRequests = false;
   String? _busyKey;
+  String _view = 'rewards';
+  bool _repeatWeekly = false;
+  List<Map<String, dynamic>> _weeks = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _players = <Map<String, dynamic>>[];
+  String? _weekKey;
+  bool _playersLoading = false;
 
   // Form state (non-null entry = editing, _showForm = adding or editing).
   bool _showForm = false;
@@ -453,6 +459,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       _pointsCtrl.text = '5000';
       _descCtrl.text = '';
       _showMore = false;
+      _repeatWeekly = false;
       _deadline = _defaultDeadline();
       _qualifyText = '';
     });
@@ -477,6 +484,167 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       _showForm = false;
       _formEntry = null;
     });
+  }
+
+  Future<void> _openPlayers() async {
+    setState(() {
+      _view = 'players';
+      _showForm = false;
+    });
+    await _loadPlayerWeeks();
+  }
+
+  Future<void> _loadPlayerWeeks() async {
+    if (_guildId.isEmpty) return;
+    setState(() => _playersLoading = true);
+    try {
+      final res = await _svc.listActivityWeeks(_guildId);
+      final raw = res['weeks'];
+      final weeks = raw is List
+          ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : <Map<String, dynamic>>[];
+      String? week = _weekKey;
+      if (week == null || !weeks.any((w) => '${w['week_key']}' == week)) {
+        final withPlayers = weeks.where((w) => ((w['players'] as num?) ?? 0) > 0);
+        week = weeks.isEmpty
+            ? null
+            : '${(withPlayers.isNotEmpty ? withPlayers.first : weeks.first)['week_key']}';
+      }
+      if (!mounted) return;
+      setState(() {
+        _weeks = weeks;
+        _weekKey = week;
+      });
+      await _loadPlayersForWeek();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _playersLoading = false);
+      showAppSnackBar(context, e is ApiException ? e.message : 'Could not load players.', isError: true);
+    }
+  }
+
+  Future<void> _loadPlayersForWeek() async {
+    final week = _weekKey;
+    if (_guildId.isEmpty || week == null) {
+      if (mounted) setState(() => _playersLoading = false);
+      return;
+    }
+    setState(() => _playersLoading = true);
+    try {
+      final res = await _svc.listActivityPlayers(_guildId, weekKey: week);
+      final raw = res['players'];
+      if (!mounted) return;
+      setState(() {
+        _players = raw is List
+            ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+            : <Map<String, dynamic>>[];
+        _playersLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _playersLoading = false);
+      showAppSnackBar(context, e is ApiException ? e.message : 'Could not load players.', isError: true);
+    }
+  }
+
+  Widget _viewToggle() {
+    return Row(
+      children: <Widget>[
+        AppButton(
+          label: 'Rewards',
+          variant: _view == 'rewards' ? AppButtonVariant.primary : AppButtonVariant.secondary,
+          onPressed: () => setState(() => _view = 'rewards'),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        AppButton(
+          label: 'Players',
+          variant: _view == 'players' ? AppButtonVariant.primary : AppButtonVariant.secondary,
+          onPressed: _openPlayers,
+        ),
+      ],
+    );
+  }
+
+  Widget _playersView() {
+    return RefreshIndicator(
+      onRefresh: _loadPlayerWeeks,
+      child: ListView(
+        padding: AppSpacing.all16,
+        children: <Widget>[
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _header('Players'),
+                  const SizedBox(height: AppSpacing.md),
+                  _viewToggle(),
+                  const SizedBox(height: AppSpacing.md),
+                  if (_weeks.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      initialValue: _weekKey,
+                      decoration: const InputDecoration(labelText: 'Week'),
+                      items: _weeks
+                          .map((w) => DropdownMenuItem<String>(
+                                value: '${w['week_key']}',
+                                child: Text(
+                                  'Week ${w['week_key']} · ${w['players'] ?? 0} player${((w['players'] as num?) ?? 0) == 1 ? '' : 's'}${w['locked'] == true ? ' · closed' : ''}',
+                                ),
+                              ))
+                          .toList(),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _weekKey = value);
+                        _loadPlayersForWeek();
+                      },
+                    ),
+                  const SizedBox(height: AppSpacing.md),
+                  if (_playersLoading)
+                    const Center(child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: CircularProgressIndicator(),
+                    ))
+                  else if (_players.isEmpty)
+                    const AppCard(
+                      child: Text(
+                        'No players for this week yet. Players appear after members upload screenshots.',
+                        style: AppTypography.bodyMediumDark,
+                      ),
+                    )
+                  else
+                    for (final p in _players) ...<Widget>[
+                      AppCard(
+                        child: Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    '${p['ign'] ?? p['name'] ?? p['user_id'] ?? 'Player'}',
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                                  ),
+                                  const SizedBox(height: AppSpacing.xxs),
+                                  Text(
+                                    '${(p['last_week_activity'] ?? p['weekly_activity_table'] ?? 0)} points · ${p['status'] ?? 'registered'}',
+                                    style: AppTypography.bodyMediumDark,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -538,6 +706,39 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           },
           if (_descCtrl.text.trim().isNotEmpty) 'description': _descCtrl.text.trim(),
         };
+        if (_repeatWeekly) {
+          final now = DateTime.now().toUtc();
+          var sunday = DateTime.utc(now.year, now.month, now.day);
+          sunday = sunday.add(Duration(days: (7 - sunday.weekday) % 7));
+          var opens = sunday.add(const Duration(hours: 18, minutes: 1));
+          if (!opens.isAfter(now)) opens = opens.add(const Duration(days: 7));
+          final String runTime =
+              '${opens.hour.toString().padLeft(2, '0')}:${opens.minute.toString().padLeft(2, '0')}';
+          await _svc.createSchedule(_guildId, <String, dynamic>{
+            'name': 'Repeating rewards',
+            'recurrence_type': 'weekly',
+            'recurrence_interval': 1,
+            'timezone': 'UTC',
+            'start_at': opens.toIso8601String(),
+            'run_time': runTime,
+            'duration_hours': 168,
+            'auto_open': true,
+            'allow_multiple_rewards': true,
+            'dataset_week_offset_weeks': -1,
+            'submission_deadline_weekday': 0,
+            'submission_deadline_time': '18:00',
+            'submission_deadline_timezone': 'UTC',
+            'items': <Map<String, dynamic>>[item],
+          });
+          if (!mounted) return;
+          setState(() {
+            _saving = false;
+            _repeatWeekly = false;
+          });
+          showAppSnackBar(context, 'Repeating reward created. It opens every Sunday at 18:00 UTC.');
+          await _load();
+          return;
+        }
         final target = _isoWeekKeyOf(DateTime.now().subtract(const Duration(days: 7)));
         final listData = await _svc.listCampaigns(_guildId);
         final all = listData['campaigns'] is List
@@ -692,6 +893,14 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       subtitle: Text(DateFormat('EEE, MMM d, h:mm a').format(_deadline.toLocal())),
                       trailing: const Icon(Icons.calendar_month),
                       onTap: _pickDeadline,
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Repeat every week'),
+                      subtitle: const Text('Creates a weekly schedule that auto-opens a campaign every Sunday at 18:00 UTC.'),
+                      value: _repeatWeekly,
+                      activeThumbColor: AppColors.gold,
+                      onChanged: (v) => setState(() => _repeatWeekly = v),
                     ),
                   ],
                 ],
@@ -863,6 +1072,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                     ),
                     const SizedBox(height: AppSpacing.lg),
                   ],
+                  _viewToggle(),
+                  const SizedBox(height: AppSpacing.md),
                   SizedBox(
                     width: double.infinity,
                     child: AppButton(
@@ -1054,6 +1265,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       );
     }
     if (_showForm) return _form();
+    if (_view == 'players') return _playersView();
     return _list();
   }
 }
