@@ -327,7 +327,7 @@ export async function openManage(ctx) {
       <h4 class="gr-section" style="margin:12px 0 6px;">Rewards they chose</h4>
       ${mine.length ? mine.map(claimRow).join('') : '<p class="gr-muted" style="margin:0;">None yet.</p>'}
       <div class="gr-btnrow" style="margin-top:12px;">
-        ${reports.length ? `<button class="btn btn-secondary" type="button" data-gr-shot="${escapeHtml(reports[0].reportId)}">View screenshot</button>` : '<span class="gr-muted">No screenshot saved.</span>'}
+        ${reports.length ? `<button class="btn btn-secondary" type="button" data-gr-shot="${escapeHtml(reports[0].reportId)}">View screenshot</button><button class="btn btn-secondary" type="button" data-gr-reocr="${escapeHtml(reports[0].reportId)}">Re-OCR</button>` : '<span class="gr-muted">No screenshot saved.</span>'}
         ${p.membershipStatus === 'pending' ? `<button class="btn btn-primary" type="button" data-gr-paccept="${escapeHtml(uid)}">Accept as member</button>` : ''}
       </div>`;
     det.querySelector('[data-gr-shot]')?.addEventListener('click', (ev) => {
@@ -336,6 +336,25 @@ export async function openManage(ctx) {
       lb.innerHTML = `<img alt="Guild screenshot" src="${base()}/activity/reports/${encodeURIComponent(ev.currentTarget.getAttribute('data-gr-shot'))}/image">`;
       lb.addEventListener('click', () => lb.remove());
       document.body.appendChild(lb);
+    });
+    // R6/G10: on-demand re-read proves a client-extracted screenshot. Uses
+    // the existing audit endpoint; the report id is unchanged.
+    det.querySelector('[data-gr-reocr]')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      const rid = btn.getAttribute('data-gr-reocr');
+      btn.disabled = true;
+      btn.textContent = 'Reading again…';
+      const res = await api(`${base()}/activity/reports/${encodeURIComponent(rid)}/audit-reocr`, { method: 'POST', body: JSON.stringify({}) });
+      btn.disabled = false;
+      btn.textContent = 'Re-OCR';
+      const audit = res?.audit;
+      if (!audit) return;
+      if (audit.status === 'match') toast('Re-OCR matched the stored rows.', 'success');
+      else if (audit.status === 'mismatch') {
+        const n = Array.isArray(audit.mismatches) ? audit.mismatches.length : 0;
+        toast(`Re-OCR found ${n} difference${n === 1 ? '' : 's'} in the stored rows.`, 'warning');
+      } else if (audit.status === 'image_unavailable') toast('No original image is stored for this report.', 'warning');
+      else toast('Re-OCR could not read this screenshot again.', 'error');
     });
     det.querySelectorAll('[data-gr-pgive]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;

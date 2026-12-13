@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/features/guild_rewards/guild_rewards_screen.dart' as home;
 import 'package:moonstomper_app/features/guild_rewards/guild_rewards_upload_screen.dart' as upload;
+import 'package:moonstomper_app/features/guild_rewards/rewards_upload_queue.dart' as queue;
 
 void main() {
   group('reward reason map parity (R3)', () {
@@ -69,6 +70,27 @@ void main() {
       }
       expect(home.pointsLabelForRow({'activity_kind': 'last_week'}), 'last week');
       expect(upload.pointsLabelForRow({'activity_kind': 'weekly_current'}), 'this week');
+    });
+  });
+
+  group('pending report persistence (R4/G9)', () {
+    test('round-trips a saved report id', () {
+      final entry = queue.PendingReport.fromJson(<String, dynamic>{
+        'guildId': 'g1',
+        'reportId': 'r1',
+        'savedAt': 1000,
+      });
+      expect(entry, isNotNull);
+      expect(entry!.guildId, 'g1');
+      expect(entry.reportId, 'r1');
+      expect(entry.toJson()['savedAt'], 1000);
+    });
+
+    test('rejects malformed entries instead of resuming them', () {
+      expect(queue.PendingReport.fromJson(null), isNull);
+      expect(queue.PendingReport.fromJson(<String, dynamic>{}), isNull);
+      expect(queue.PendingReport.fromJson(<String, dynamic>{'guildId': 'g1', 'reportId': ''}), isNull);
+      expect(queue.PendingReport.fromJson(<String, dynamic>{'guildId': 'g1', 'reportId': 'r1'}), isNull);
     });
   });
 }

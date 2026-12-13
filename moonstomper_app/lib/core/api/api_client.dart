@@ -263,6 +263,27 @@ class ApiClient {
 
 
 
+  /// Raw bytes for binary GET endpoints (guild screenshots). Bypasses the
+  /// JSON cache and never runs the body through [_decodeResponseBody].
+  Future<Uint8List> getBytes(
+    String path, {
+    Map<String, String>? queryParams,
+  }) async {
+    final Uri uri = _buildUri(path, queryParams);
+    try {
+      final http.Response response = await _sendGet(uri, _buildHeaders(), true);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return response.bodyBytes;
+      }
+      final dynamic errorData = _decodeResponseBody(response);
+      throw _createApiException(response, errorData, path: uri.path);
+    } on SocketException catch (e) {
+      throw ApiException(statusCode: 0, message: 'Network connection failed: ${e.message}');
+    } on TimeoutException {
+      throw ApiException(statusCode: 408, message: 'Request timed out. Server may be sleeping.');
+    }
+  }
+
   Future<dynamic> _executeGet(
     Uri uri,
     String cacheKey,

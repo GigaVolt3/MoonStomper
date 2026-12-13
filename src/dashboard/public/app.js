@@ -809,7 +809,7 @@ export async function navigate(pageId, pushState = true) {
     'guild-modules':  () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
     'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildAnalytics()),
     'guild-events':   () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
-    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-31').then(m => m.renderGuildRewards()),
+    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-32').then(m => m.renderGuildRewards()),
     'guild-public':   () => import('./modules/guildPublic.js').then(m => m.renderGuildPublic()),
     'guild-advanced-roster': () => import('./modules/guildAdvancedRoster.js').then(m => m.renderGuildAdvancedRoster()),
 

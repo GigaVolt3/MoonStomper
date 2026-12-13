@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import '../../widgets/app_stepper.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'guild_ocr_engine.dart';
 import 'guild_rewards_service.dart';
+import 'rewards_upload_queue.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
 
@@ -113,7 +115,7 @@ class GuildRewardsUploadScreen extends StatefulWidget {
   State<GuildRewardsUploadScreen> createState() => _GuildRewardsUploadScreenState();
 }
 
-class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
+class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> with WidgetsBindingObserver {
   final GuildRewardsService _svc = GuildRewardsService();
   final ImagePicker _picker = ImagePicker();
 
@@ -140,17 +142,31 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
   bool _showTips = true;
   bool _cancelPoll = false;
   bool _resolving = false;
+  // R4/G9/G11: resume + offline queue state.
+  String _pendingReportId = '';
+  bool _resumeError = false;
+  QueuedUpload? _queued;
+  bool _restoring = false;
+  Timer? _queueTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tipsSeen = LocalStorage.instance.getBool('gr_rewards_tips_seen') ?? false;
     _showTips = !_tipsSeen;
     _resolveGuild();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _retryQueuedIfOnline();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _queueTimer?.cancel();
     _disposed = true;
     // Leaving the screen: free the hidden reader now (no-op while a read is running).
     unawaited(GuildOcrEngine.instance.dispose());
@@ -189,6 +205,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
       _guildName = pickId != null ? pickName : (guild?.name ?? '');
       if (_guildId.isEmpty) _guildError = 'No guild selected. Choose a guild first, then come back.';
     });
+    if (_guildId.isNotEmpty) unawaited(_restoreUploadState());
   }
 
   /// The signed-in user's identity (used only to pick their row out of the
@@ -221,6 +238,189 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     return out;
   }
 
+  // R4/G9: restore an in-flight check or the last pick on entry.
+  Future<void> _restoreUploadState() async {
+    if (_guildId.isEmpty || _restoring) return;
+    _restoring = true;
+    try {
+      final queued = await RewardsUploadQueue.instance.listQueued(_guildId);
+      if (_disposed || !mounted) return;
+      if (queued.isNotEmpty) {
+        setState(() {
+          _queued = queued.first;
+          _report = null;
+          _rows = <Map<String, dynamic>>[];
+          _bytes = null;
+          _filename = null;
+          _error = null;
+        });
+        _watchQueue();
+        unawaited(_retryQueuedIfOnline());
+        return;
+      }
+      final pending = RewardsUploadQueue.instance.readPendingReport(_guildId);
+      if (pending != null) {
+        try {
+          final data = await _svc.getReport(_guildId, pending.reportId);
+          if (_disposed || !mounted) return;
+          final report = data['report'] is Map
+              ? Map<String, dynamic>.from(data['report'] as Map)
+              : <String, dynamic>{};
+          final rowsRaw = data['rows'];
+          final rows = rowsRaw is List
+              ? rowsRaw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+              : <Map<String, dynamic>>[];
+          _pendingReportId = pending.reportId;
+          setState(() {
+            _report = report;
+            _rows = rows;
+            _working = false;
+            _error = null;
+            _syncCorrectionCtrls(rows);
+          });
+          if (const ['queued', 'processing'].contains('${report['status'] ?? ''}')) {
+            unawaited(_poll(pending.reportId));
+            return;
+          }
+          await RewardsUploadQueue.instance.clearPendingReport();
+          await RewardsUploadQueue.instance.deleteDraft();
+          return;
+        } on ApiException catch (e) {
+          if (e.statusCode == 404 || e.statusCode == 403) {
+            await RewardsUploadQueue.instance.clearPendingReport();
+          } else {
+            if (_disposed || !mounted) return;
+            _pendingReportId = pending.reportId;
+            setState(() {
+              _report = <String, dynamic>{'id': pending.reportId, 'status': 'processing'};
+              _rows = <Map<String, dynamic>>[];
+              _working = false;
+              _resumeError = true;
+            });
+            return;
+          }
+        } catch (_) {
+          if (_disposed || !mounted) return;
+          _pendingReportId = pending.reportId;
+          setState(() {
+            _report = <String, dynamic>{'id': pending.reportId, 'status': 'processing'};
+            _rows = <Map<String, dynamic>>[];
+            _working = false;
+            _resumeError = true;
+          });
+          return;
+        }
+      }
+      final draft = await RewardsUploadQueue.instance.readDraft(_guildId);
+      if (_disposed || !mounted) return;
+      if (draft != null && _bytes == null && _report == null) {
+        setState(() {
+          _bytes = draft.bytes;
+          _filename = draft.filename;
+        });
+      }
+    } finally {
+      _restoring = false;
+    }
+  }
+
+  Future<bool> _networkAvailable() async {
+    try {
+      final uri = Uri.parse(ApiClient.instance.baseUrl);
+      if (uri.host.isEmpty) return true;
+      final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+      final socket = await Socket.connect(
+        uri.host,
+        port,
+        timeout: const Duration(seconds: 3),
+      );
+      socket.destroy();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _watchQueue() {
+    _queueTimer?.cancel();
+    if (_queued == null) return;
+    _queueTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(_retryQueuedIfOnline()),
+    );
+  }
+
+  // G11: send the saved file as soon as the network is back.
+  Future<void> _retryQueuedIfOnline() async {
+    final rec = _queued;
+    if (rec == null || _working || _report != null || _guildId.isEmpty) return;
+    if (!await _networkAvailable()) return;
+    if (_disposed || !mounted || _queued?.id != rec.id) return;
+    // Keep the bytes recoverable if this attempt is interrupted.
+    await RewardsUploadQueue.instance.saveDraft(
+      guildId: _guildId,
+      bytes: rec.bytes,
+      filename: rec.filename,
+    );
+    await RewardsUploadQueue.instance.removeQueued(rec.id);
+    if (_disposed || !mounted) return;
+    _queueTimer?.cancel();
+    setState(() {
+      _queued = null;
+      _bytes = rec.bytes;
+      _filename = rec.filename;
+      _error = null;
+    });
+    await _submitBytes(rec.bytes, rec.filename);
+  }
+
+  // G11: queue instead of failing Send while offline.
+  Future<void> _queueOffline(List<int> bytes, String filename) async {
+    if (_queued != null) {
+      await RewardsUploadQueue.instance.removeQueued(_queued!.id);
+    }
+    final rec = await RewardsUploadQueue.instance.enqueue(
+      guildId: _guildId,
+      bytes: bytes,
+      filename: filename,
+    );
+    if (_disposed || !mounted) return;
+    if (rec == null) {
+      setState(() {
+        _working = false;
+        _progress = '';
+        _bytes = bytes;
+        _filename = filename;
+        _error = 'This device could not save the screenshot. Try again when you are online.';
+      });
+      return;
+    }
+    await RewardsUploadQueue.instance.deleteDraft();
+    if (_disposed || !mounted) return;
+    setState(() {
+      _queued = rec;
+      _working = false;
+      _progress = '';
+      _error = null;
+      _report = null;
+      _rows = <Map<String, dynamic>>[];
+      _bytes = null;
+      _filename = null;
+      _cancelPoll = false;
+    });
+    _watchQueue();
+    showAppSnackBar(context, 'Saved on this device. It will be checked when you are back online.');
+  }
+
+  bool _looksOffline(String message) {
+    final m = message.toLowerCase();
+    return m.contains('failed to fetch') ||
+        m.contains('network') ||
+        m.contains('connection') ||
+        m.contains('timed out') ||
+        m.contains('offline');
+  }
+
   // R2/G2: picking only stores the bytes locally. Nothing is sent until
   // the user taps "Send for checking" (_submitBytes).
   Future<void> _pick([ImageSource source = ImageSource.gallery]) async {
@@ -241,6 +441,12 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
         _rows = <Map<String, dynamic>>[];
         _clearCorrections();
       });
+      // G9: the pick survives leaving the screen before Send.
+      unawaited(RewardsUploadQueue.instance.saveDraft(
+        guildId: _guildId,
+        bytes: bytes,
+        filename: fname,
+      ));
     } catch (_) {
       if (!mounted) return;
       showAppSnackBar(context, 'Could not pick that image. Try again.', isError: true);
@@ -262,9 +468,16 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     setState(() {
       _working = true;
       _error = null;
+      _resumeError = false;
       _report = <String, dynamic>{'status': 'processing'};
       _rows = <Map<String, dynamic>>[];
     });
+    // G11: do not start the reader when the device is already offline.
+    if (!await _networkAvailable()) {
+      if (_disposed || !mounted) return;
+      await _queueOffline(bytes, filename);
+      return;
+    }
     // Read on this device (same engine and backend path as the website).
     final outcome = await GuildOcrEngine.instance.readAndSubmit(
       guildId: _guildId,
@@ -286,6 +499,11 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
       return;
     }
     if (!outcome.ok || outcome.reportId.isEmpty) {
+      // G11: a network failure queues the file instead of losing the Send.
+      if (_looksOffline(outcome.message)) {
+        await _queueOffline(bytes, filename);
+        return;
+      }
       setState(() {
         _working = false;
         _report = null;
@@ -296,17 +514,25 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
       });
       return;
     }
+    _pendingReportId = outcome.reportId;
+    await RewardsUploadQueue.instance.savePendingReport(
+      guildId: _guildId,
+      reportId: outcome.reportId,
+    );
+    if (_disposed || !mounted) return;
     setState(() => _progress = '');
     await _poll(outcome.reportId);
   }
 
   void _resetToReady() {
     // Cancel stops polling; the picked screenshot stays for a re-send.
+    unawaited(RewardsUploadQueue.instance.clearPendingReport());
     setState(() {
       _working = false;
       _report = null;
       _rows = <Map<String, dynamic>>[];
       _progress = '';
+      _resumeError = false;
       _clearCorrections();
     });
   }
@@ -337,19 +563,30 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
           _syncCorrectionCtrls(rows);
         });
         final status = '${report['status'] ?? ''}';
-        if (!const ['queued', 'processing'].contains(status)) return;
+        if (!const ['queued', 'processing'].contains(status)) {
+          _pendingReportId = '';
+          await RewardsUploadQueue.instance.clearPendingReport();
+          await RewardsUploadQueue.instance.deleteDraft();
+          return;
+        }
       } catch (e) {
         if (_disposed || !mounted) return;
+        // R4/G9: keep the report id; Retry resumes the same check.
         setState(() {
           _working = false;
-          _error = e is ApiException ? e.message : 'Couldn\'t check your screenshot. Try again.';
+          _resumeError = true;
         });
         return;
       }
       setState(() => _working = true);
       await Future<void>.delayed(const Duration(seconds: 3));
     }
-    if (mounted) setState(() => _working = false);
+    if (!mounted) return;
+    // R4/G9: a poll timeout is resumable, not a silent loss.
+    setState(() {
+      _working = false;
+      _resumeError = true;
+    });
   }
 
   void _syncCorrectionCtrls(List<Map<String, dynamic>> rows) {
@@ -492,7 +729,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     if (accepted) {
       return const [AppStepState.done, AppStepState.done, AppStepState.done, AppStepState.current];
     }
-    if (!_tipsSeen && _bytes == null && _report == null) {
+    if (!_tipsSeen && _bytes == null && _report == null && _queued == null) {
       return const [AppStepState.done, AppStepState.current, AppStepState.upcoming, AppStepState.upcoming];
     }
     return const [AppStepState.done, AppStepState.done, AppStepState.current, AppStepState.upcoming];
@@ -549,7 +786,45 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                     child: Text(_guildError!, style: AppTypography.bodyMediumDark),
                   ),
                 ] else ...[
-                  if (_bytes == null) ...[
+                  if (_queued != null) ...[
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text('Waiting for connection.', style: AppTypography.titleMediumDark),
+                          const SizedBox(height: AppSpacing.xs),
+                          const Text(
+                            'Your screenshot is saved on this device and will be checked automatically when you are back online.',
+                            style: AppTypography.bodyMediumDark,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text('Queued · ${_queued!.filename}', style: AppTypography.label13SemiBold),
+                          const SizedBox(height: AppSpacing.md),
+                          AppButton(
+                            label: 'Try now',
+                            variant: AppButtonVariant.primary,
+                            onPressed: _retryQueuedIfOnline,
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          AppButton(
+                            label: 'Remove from queue',
+                            variant: AppButtonVariant.secondary,
+                            onPressed: () async {
+                              final rec = _queued;
+                              _queueTimer?.cancel();
+                              setState(() => _queued = null);
+                              if (rec != null) {
+                                await RewardsUploadQueue.instance.removeQueued(rec.id);
+                              }
+                              if (context.mounted) {
+                                showAppSnackBar(context, 'Removed from the queue.');
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else if (_bytes == null) ...[
                     if (_showTips) ...[
                       AppCard(
                         child: Column(
@@ -666,12 +941,62 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                                 label: 'Choose a different one',
                                 variant: AppButtonVariant.ghost,
                                 onPressed: () {
+                                  unawaited(RewardsUploadQueue.instance.deleteDraft());
                                   setState(() {
                                     _bytes = null;
                                     _filename = null;
                                     _report = null;
                                     _error = null;
                                   });
+                                },
+                              ),
+                            ),
+                          ] else if (_resumeError && isChecking) ...[
+                            const SizedBox(height: AppSpacing.lg),
+                            const Text('We couldn\'t check your screenshot', style: AppTypography.titleMediumDark),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text(
+                              'Something went wrong on our side. Your screenshot is still here, nothing was lost.',
+                              style: AppTypography.bodyMediumDark,
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            SizedBox(
+                              width: double.infinity,
+                              child: AppButton(
+                                label: 'Try again',
+                                variant: AppButtonVariant.primary,
+                                onPressed: () {
+                                  final rid = _pendingReportId.isNotEmpty
+                                      ? _pendingReportId
+                                      : '${_report?['id'] ?? ''}';
+                                  if (rid.isEmpty) return;
+                                  setState(() {
+                                    _resumeError = false;
+                                    _working = true;
+                                  });
+                                  unawaited(_poll(rid));
+                                },
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            SizedBox(
+                              width: double.infinity,
+                              child: AppButton(
+                                label: 'Upload another',
+                                variant: AppButtonVariant.secondary,
+                                onPressed: () async {
+                                  await RewardsUploadQueue.instance.clearPendingReport();
+                                  _pendingReportId = '';
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _report = null;
+                                    _rows = <Map<String, dynamic>>[];
+                                    _resumeError = false;
+                                    _bytes = null;
+                                    _filename = null;
+                                    _error = null;
+                                  });
+                                  _pick();
                                 },
                               ),
                             ),

@@ -4,6 +4,11 @@ import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
   canConfirmReport, pointsLabelForRow, rewardStepperStates, REWARD_STEPS,
 } from './rewardsFlow.js';
+import {
+  savePendingReport, readPendingReport, clearPendingReport,
+  saveDraft, readDraft, deleteDraft,
+  enqueueUpload, listQueued, removeQueued,
+} from './rewardsOfflineStore.js';
 
 // Guild Rewards SPA page. Simple player flow first (upload -> confirm ->
 // reserve), leader tools collapsed at the bottom. Identity (IGN + UID)
@@ -11,6 +16,18 @@ import {
 // when a nameplate exists.
 
 let renderToken = 0;
+
+// G11: one listener for the whole module; the active render swaps the handler.
+let onlineRetry = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    try { onlineRetry?.(); } catch {}
+  });
+}
+
+function isOffline() {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
 
 // Client-side mirror of server criteria, used only to list rewards this
 // user qualifies for. Server re-checks on claim.
@@ -111,6 +128,11 @@ export async function renderGuildRewards() {
   let pickedPreviewUrl = '';
   let showTipsNow = false;
   let checkStage = 0;
+  // R4/G9/G11 resume state: an offline Send waits here; a timed-out poll
+  // becomes a retryable error instead of a silent loss.
+  let queuedUpload = null;
+  let resumeError = '';
+  let restoringUpload = false;
   container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading guild rewards…</p></div>';
 
   const nameplateRes = await api('/api/guild-rewards/nameplate');
@@ -513,6 +535,66 @@ export async function renderGuildRewards() {
     hasScoreNow = false;
     const body = $('gr-score-body');
     if (!body) return;
+    // R4/G11: an offline queue is the whole state until it drains, even when
+    // the status fetch itself failed offline.
+    if (queuedUpload) {
+      body.innerHTML = `
+        <div style="border:1px solid var(--warning);border-radius:10px;padding:12px;margin-bottom:12px;">
+          <p style="margin:0 0 4px;"><b>Waiting for connection.</b></p>
+          <p style="color:var(--text-muted);font-size:13px;margin:0;">Your screenshot is saved on this device and will be checked automatically when you're back online.</p>
+        </div>
+        <div style="border:1px solid var(--border);border-radius:10px;padding:12px;">
+          <p style="margin:0 0 6px;"><span class="gr-chip warn">Queued</span></p>
+          <p style="color:var(--text-muted);font-size:13px;margin:0 0 10px;">${escapeHtml(queuedUpload.filename || 'screenshot')}</p>
+          <div class="gr-btnrow">
+            <button class="btn btn-primary" type="button" id="gr-queue-retry" style="flex:1;padding:12px;">Try now</button>
+            <button class="btn btn-secondary" type="button" id="gr-queue-remove" style="flex:1;padding:12px;">Remove from queue</button>
+          </div>
+        </div>`;
+      $('gr-queue-retry')?.addEventListener('click', () => {
+        if (isOffline()) { toast('Still offline. We will send it automatically when the connection returns.', 'warning'); return; }
+        retryQueuedUpload();
+      });
+      $('gr-queue-remove')?.addEventListener('click', async () => {
+        const rec = queuedUpload;
+        queuedUpload = null;
+        if (rec?.id) await removeQueued(rec.id);
+        toast('Removed from the queue.', 'success');
+        renderScore();
+      });
+      return;
+    }
+
+    // R4/G9: poll timeout/failure keeps the report id and offers Retry.
+    if (resumeError && scoreReport && ['queued', 'processing'].includes(scoreReport.status)) {
+      const reportId = scoreReport.id || readPendingReport(guildId)?.reportId || '';
+      body.innerHTML = `
+        <div style="border:1px solid var(--danger);border-radius:10px;padding:12px;">
+          <p style="margin:0 0 4px;"><b>We couldn't check your screenshot</b></p>
+          <p style="color:var(--text-muted);font-size:13px;margin:0 0 10px;">Something went wrong on our side. Your screenshot is still here, nothing was lost.</p>
+          <div class="gr-btnrow">
+            <button class="btn btn-primary" type="button" id="gr-resume-retry" style="flex:1;padding:12px;"${reportId ? '' : ' disabled'}>Try again</button>
+            <button class="btn btn-ghost" type="button" id="gr-resume-other" style="flex:1;padding:12px;">Upload another</button>
+          </div>
+        </div>`;
+      $('gr-resume-retry')?.addEventListener('click', () => {
+        const rid = scoreReport?.id || readPendingReport(guildId)?.reportId;
+        if (!rid) return;
+        resumeError = '';
+        renderScore();
+        pollReport(rid);
+      });
+      $('gr-resume-other')?.addEventListener('click', () => {
+        scoreReport = null;
+        scoreRows = [];
+        resumeError = '';
+        clearPendingReport();
+        renderScore();
+        $('gr-file')?.click();
+      });
+      return;
+    }
+
     if (scoreLoadFailed) {
       body.innerHTML = `<p>Couldn't load. Please try again.</p><button class="btn btn-primary" type="button" id="gr-score-retry" style="width:100%;padding:12px;">Retry</button>`;
       $('gr-score-retry')?.addEventListener('click', () => { scoreLoadFailed = false; loadAll(); });
@@ -565,6 +647,8 @@ export async function renderGuildRewards() {
       </div><div id="gr-report"></div>`;
       $('gr-cancel-check')?.addEventListener('click', () => {
         pollCancelled = true;
+        // Cancel stops resuming this report; the picked screenshot stays.
+        clearPendingReport();
         scoreReport = null;
         scoreRows = [];
         renderScore();
@@ -644,13 +728,20 @@ export async function renderGuildRewards() {
     const storePick = (f) => {
       if (!f) return;
       pickedFile = f;
+      resumeError = '';
       if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
       try { pickedPreviewUrl = URL.createObjectURL(f); } catch { pickedPreviewUrl = ''; }
+      // G9: the pick survives a reload until it is sent (or replaced).
+      saveDraft({ guildId, blob: f, filename: f.name || 'screenshot.png', type: f.type || '' }).catch(() => {});
       renderScore();
     };
     const fileInput = $('gr-file') || $('gr-file-alt');
     fileInput?.addEventListener('change', () => storePick(fileInput.files?.[0]));
-    $('gr-send-checking')?.addEventListener('click', () => { if (pickedFile) uploadScreenshotFile(pickedFile); });
+    $('gr-send-checking')?.addEventListener('click', () => {
+      if (!pickedFile) return;
+      if (isOffline()) { queueFile(pickedFile); return; }
+      uploadScreenshotFile(pickedFile);
+    });
     $('gr-pick-different')?.addEventListener('click', () => {
       pickedFile = null;
       if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
@@ -705,19 +796,65 @@ export async function renderGuildRewards() {
     return res?.reportId ? { reportId: res.reportId, duplicate: Boolean(res.duplicate), status: res.status || '' } : { error: '' };
   }
 
-  async function uploadScreenshotFile(file) {
+  // G11: save the file locally and show "Waiting for connection" instead of
+  // failing the Send. Auto-submits on the next `online` event.
+  async function queueFile(file) {
+    if (!file) return false;
+    if (queuedUpload?.id) await removeQueued(queuedUpload.id);
+    const rec = await enqueueUpload({ guildId, blob: file, filename: file.name || 'screenshot.png', type: file.type || '' });
+    if (token !== renderToken) return false;
+    if (!rec) {
+      toast('This browser could not save the screenshot on the device. Try again when you are online.', 'error');
+      return false;
+    }
+    await deleteDraft();
+    scoreReport = null;
+    scoreRows = [];
+    resumeError = '';
+    pickedFile = null;
+    if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
+    queuedUpload = rec;
+    toast('Saved on this device. It will be checked when you are back online.', 'warning');
+    renderScore();
+    return true;
+  }
+
+  async function uploadScreenshotFile(file, queuedRecord = null) {
     scoreErrorMsg = null;
     pollCancelled = false;
     checkStage = 0;
+    resumeError = '';
     scoreReport = { status: 'processing' };
     scoreRows = [];
+    // A queued retry leaves the queue view and shows the normal check state.
+    if (queuedRecord) queuedUpload = null;
     renderScore();
-    const out = await submitScreenshot(file);
+    let out;
+    try {
+      out = await submitScreenshot(file);
+    } catch {
+      out = { error: '' };
+    }
     if (pollCancelled) { scoreReport = null; renderScore(); return; }
     if (out.reportId) {
+      if (queuedRecord?.id) await removeQueued(queuedRecord.id);
+      // G9: resume mid-check after leaving the screen or reloading. The draft
+      // stays until the check finishes, so Cancel can still re-use the pick.
+      savePendingReport({ guildId, reportId: out.reportId });
       pollReport(out.reportId, out);
     } else {
+      if (queuedRecord) {
+        // A queued retry that failed again (still offline) keeps its slot.
+        queuedUpload = { ...queuedRecord };
+        scoreReport = null;
+        renderScore();
+        return;
+      }
       scoreReport = null;
+      if (isOffline()) {
+        await queueFile(file);
+        return;
+      }
       scoreErrorMsg = out.error || 'Upload failed. Please try again with the full, uncropped screenshot.';
       renderScore();
     }
@@ -728,7 +865,12 @@ export async function renderGuildRewards() {
     for (let i = 0; i < 40; i++) {
       if (pollCancelled) { scoreReport = null; renderScore(); return; }
       const data = await api(`${base()}/activity/reports/${encodeURIComponent(reportId)}`, { cache: false });
-      if (!data) { scoreLoadFailed = true; renderScore(); return; }
+      if (!data) {
+        // R4/G9: keep the persisted id; Retry resumes the same report.
+        resumeError = "We couldn't check your screenshot";
+        renderScore();
+        return;
+      }
       scoreReport = data.report;
       scoreRows = data.rows || [];
       renderScore();
@@ -736,6 +878,15 @@ export async function renderGuildRewards() {
       await new Promise((r) => setTimeout(r, 3000));
       if (token !== renderToken) return;
     }
+    if (scoreReport && ['queued', 'processing'].includes(scoreReport.status)) {
+      // R4/G9: a poll timeout is resumable, not a silent loss.
+      resumeError = "We couldn't check your screenshot";
+      renderScore();
+      return;
+    }
+    resumeError = '';
+    clearPendingReport();
+    deleteDraft();
     // R3: a duplicate re-read must say so instead of silently reusing the
     // old report (the server response flag is display-only here).
     if (submitOut?.duplicate) {
@@ -775,6 +926,76 @@ export async function renderGuildRewards() {
     // replace the initial Loading state with the Ready view.
     renderScore();
     renderCampaigns(cachedCampaignData);
+  }
+
+  // R4/G9/G11: on entry, prefer a queued offline upload, then a saved
+  // in-flight report, then the last unsent pick (IndexedDB).
+  async function restoreUploadState() {
+    if (!guildId || restoringUpload) return;
+    restoringUpload = true;
+    try {
+      const queued = await listQueued(guildId);
+      if (token !== renderToken) return;
+      if (queued.length) {
+        queuedUpload = queued[0];
+        scoreReport = null;
+        scoreRows = [];
+        renderScore();
+        if (!isOffline()) retryQueuedUpload();
+        return;
+      }
+      const pending = readPendingReport(guildId);
+      if (pending) {
+        scoreReport = { id: pending.reportId, status: 'processing' };
+        renderScore();
+        const detail = await api(`${base()}/activity/reports/${encodeURIComponent(pending.reportId)}`, { cache: false });
+        if (token !== renderToken) return;
+        if (!detail?.report) {
+          // Offline or a stale id: keep it for Retry instead of dropping it.
+          scoreReport = { id: pending.reportId, status: 'processing' };
+          resumeError = "We couldn't check your screenshot";
+          renderScore();
+          return;
+        }
+        scoreReport = detail.report;
+        scoreRows = detail.rows || [];
+        resumeError = '';
+        renderScore();
+        if (['queued', 'processing'].includes(detail.report.status)) {
+          pollReport(pending.reportId);
+          return;
+        }
+        clearPendingReport();
+        deleteDraft();
+        return;
+      }
+      const draft = await readDraft(guildId);
+      if (token !== renderToken) return;
+      if (draft?.blob && !pickedFile && !scoreReport) {
+        pickedFile = new File([draft.blob], draft.filename || 'screenshot.png', { type: draft.type || draft.blob.type || 'image/png' });
+        if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
+        try { pickedPreviewUrl = URL.createObjectURL(pickedFile); } catch { pickedPreviewUrl = ''; }
+        renderScore();
+      }
+    } catch {
+      // Storage/network hiccup while restoring: the normal flow still works.
+    } finally {
+      restoringUpload = false;
+    }
+  }
+
+  async function retryQueuedUpload() {
+    const rec = queuedUpload;
+    if (!rec?.blob || isOffline() || scoreReport) return;
+    let file = null;
+    try {
+      file = new File([rec.blob], rec.filename || 'screenshot.png', { type: rec.type || rec.blob.type || 'image/png' });
+    } catch {
+      file = null;
+    }
+    if (!file) return;
+    pickedFile = file;
+    await uploadScreenshotFile(file, rec);
   }
 
   let cachedCampaignData = { open: [], past: [] };
@@ -1060,6 +1281,9 @@ export async function renderGuildRewards() {
     if (!guildId) { toast('Choose your guild first.', 'warning'); return; }
     State.currentGuildId = guildId;
     localStorage.setItem('moonstomper_guild', guildId);
+    // Restore queued/resume state first so a pending check is not hidden by
+    // the normal score fetch.
+    restoreUploadState();
     loadWeekClose();
     Promise.allSettled([loadMyStatus(), loadCampaigns()]);
   }
@@ -1137,18 +1361,29 @@ export async function renderGuildRewards() {
     if (!nameplate.ign) { toast('Add your game name and UID on your player card first.', 'warning'); return; }
     const file = $('gr-file')?.files?.[0];
     if (!file) { toast('Choose your screenshot first.', 'warning'); return; }
+    if (isOffline()) { queueFile(file); return; }
     // No IGN/UID fields: server resolves both from your nameplate profile.
     const box = $('gr-report');
     if (box) { box.hidden = false; box.innerHTML = '<p id="gr-read-status" style="color:var(--text-muted);">Checking your screenshot…</p>'; }
     const out = await submitScreenshot(file);
-    if (out.reportId) pollReport(out.reportId);
-    else if (box) box.innerHTML = out.error ? `<p style="color:var(--danger);">${escapeHtml(out.error)}</p>` : '';
+    if (out.reportId) {
+      savePendingReport({ guildId, reportId: out.reportId });
+      pollReport(out.reportId);
+    } else if (isOffline()) {
+      queueFile(file);
+    } else if (box) box.innerHTML = out.error ? `<p style="color:var(--danger);">${escapeHtml(out.error)}</p>` : '';
   });
+
+  // G11: retry a queued upload when the connection returns.
+  onlineRetry = () => {
+    if (token !== renderToken) return;
+    if (queuedUpload?.blob && !isOffline()) retryQueuedUpload();
+  };
 
   if (isAdmin) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const openLeaderTools = async (tab) => {
-      const mod = await import('./guildRewardsManage.js?v=20261213-9');
+      const mod = await import('./guildRewardsManage.js?v=20261213-10');
       mod.openManage({
         container, guildId, base, api, toast, escapeHtml,
         guildName: currentGuildName,

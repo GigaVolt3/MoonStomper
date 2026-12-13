@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -103,6 +104,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   List<_Entry> _entries = <_Entry>[];
   List<Map<String, dynamic>> _claims = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _requests = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _reports = <Map<String, dynamic>>[];
   bool _showRequests = false;
   String? _busyKey;
 
@@ -253,6 +255,22 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         }
       }
 
+      // R6/G10: only flagged / awaiting / rejected reports need a spot-check.
+      final reports = <Map<String, dynamic>>[];
+      try {
+        final res = await _svc.listReports(_guildId, limit: 100);
+        final list = res['reports'];
+        if (list is List) {
+          for (final raw in list) {
+            if (raw is! Map) continue;
+            final r = Map<String, dynamic>.from(raw);
+            if (const ['flagged', 'awaiting_confirm', 'rejected'].contains('${r['status'] ?? ''}')) {
+              reports.add(r);
+            }
+          }
+        }
+      } catch (_) {}
+
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -261,6 +279,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         _entries = entries;
         _claims = claims;
         _requests = requests;
+        _reports = reports.take(8).toList();
         _showForm = false;
         _formEntry = null;
       });
@@ -286,6 +305,143 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     } finally {
       if (mounted) setState(() => _busyKey = null);
     }
+  }
+
+  String _reportWho(Map<String, dynamic> report) {
+    final v = report['verification'] is Map
+        ? Map<String, dynamic>.from(report['verification'] as Map)
+        : <String, dynamic>{};
+    final ign = '${v['claimed_ign'] ?? ''}'.trim();
+    if (ign.isNotEmpty) return ign;
+    final by = '${report['submitted_by'] ?? ''}'.trim();
+    return by.isNotEmpty ? by : 'Unknown player';
+  }
+
+  String _reportReasons(Map<String, dynamic> report) {
+    final v = report['verification'] is Map
+        ? Map<String, dynamic>.from(report['verification'] as Map)
+        : <String, dynamic>{};
+    final reasons = v['reasons'];
+    if (reasons is! List) return '';
+    return reasons.map((e) => '$e'.replaceAll('_', ' ')).join(', ');
+  }
+
+  // R6/G10: report detail with the stored screenshot + re-OCR. Existing
+  // endpoints only; no download or share action is offered.
+  Future<void> _openReport(Map<String, dynamic> report) async {
+    final reportId = '${report['id'] ?? ''}';
+    if (reportId.isEmpty) return;
+    Uint8List? image;
+    String? imageError;
+    try {
+      image = await _svc.getReportImage(_guildId, reportId);
+    } catch (e) {
+      imageError = e is ApiException ? e.message : 'Could not load the screenshot.';
+    }
+    if (!mounted) return;
+    String reocrText = '';
+    bool reocrBusy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Dialog(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900, maxHeight: 760),
+            child: Padding(
+              padding: AppSpacing.all16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_reportWho(report)} · ${report['status'] ?? ''}',
+                          style: AppTypography.titleMediumDark,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  if (_reportReasons(report).isNotEmpty) ...[
+                    Text(_reportReasons(report), style: AppTypography.bodyMediumDark),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  Expanded(
+                    child: image != null
+                        ? InteractiveViewer(
+                            child: Image.memory(
+                              image,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const Center(
+                                child: Text('The screenshot could not be shown.', style: AppTypography.bodyMediumDark),
+                              ),
+                            ),
+                          )
+                        : Center(
+                            child: Text(
+                              imageError ?? 'No screenshot is stored for this report.',
+                              style: AppTypography.bodyMediumDark,
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                  ),
+                  if (reocrText.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(reocrText, style: AppTypography.bodyMediumDark),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton(
+                    label: 'Re-OCR',
+                    variant: AppButtonVariant.secondary,
+                    isLoading: reocrBusy,
+                    onPressed: reocrBusy
+                        ? null
+                        : () async {
+                            setLocal(() {
+                              reocrBusy = true;
+                              reocrText = '';
+                            });
+                            String message;
+                            try {
+                              final res = await _svc.auditReocr(_guildId, reportId);
+                              final audit = res['audit'] is Map
+                                  ? Map<String, dynamic>.from(res['audit'] as Map)
+                                  : <String, dynamic>{};
+                              final status = '${audit['status'] ?? ''}';
+                              if (status == 'match') {
+                                message = 'Re-OCR matched the stored rows.';
+                              } else if (status == 'mismatch') {
+                                final n = audit['mismatches'] is List
+                                    ? (audit['mismatches'] as List).length
+                                    : 0;
+                                message = 'Re-OCR found $n difference${n == 1 ? '' : 's'} in the stored rows.';
+                              } else if (status == 'image_unavailable') {
+                                message = 'No original image is stored for this report.';
+                              } else {
+                                message = 'Re-OCR could not read this screenshot again.';
+                              }
+                            } catch (e) {
+                              message = e is ApiException ? e.message : 'Re-OCR failed. Try again.';
+                            }
+                            if (!ctx.mounted) return;
+                            setLocal(() {
+                              reocrBusy = false;
+                              reocrText = message;
+                            });
+                          },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _openAdd() {
@@ -662,6 +818,46 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                 ),
                               ),
                           ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+                  if (_reports.isNotEmpty) ...[
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text('Screenshots to check', style: AppTypography.titleMediumDark),
+                          const SizedBox(height: AppSpacing.xs),
+                          const Text(
+                            'Flagged or waiting reports. Open the image to spot-check it; Re-OCR re-reads the saved file.',
+                            style: AppTypography.bodyMediumDark,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          for (final r in _reports)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('${_reportWho(r)} · ${r['status'] ?? ''}', style: AppTypography.label13SemiBold),
+                                        if (_reportReasons(r).isNotEmpty)
+                                          Text(_reportReasons(r), style: AppTypography.bodyMediumDark),
+                                      ],
+                                    ),
+                                  ),
+                                  AppButton(
+                                    label: 'View',
+                                    variant: AppButtonVariant.secondary,
+                                    onPressed: () => _openReport(r),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ),
