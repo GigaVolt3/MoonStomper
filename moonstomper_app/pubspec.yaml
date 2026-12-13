@@ -47,3 +47,15 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # Variable fonts (SIL OFL; licences next to the files). Weight axis follows FontWeight.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono.ttf

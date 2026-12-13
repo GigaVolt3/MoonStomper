@@ -5,8 +5,8 @@ import 'app_colors.dart';
 class AppTypography {
   AppTypography._();
 
-  static const String fontSans = 'Segoe UI, Inter, Roboto, Arial, sans-serif';
-  static const String fontMono = 'Consolas, JetBrains Mono, monospace';
+  static const String fontSans = 'Inter';
+  static const String fontMono = 'JetBrains Mono';
 
 
   static const TextStyle displayLargeDark = TextStyle(
