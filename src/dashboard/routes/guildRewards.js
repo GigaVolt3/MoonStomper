@@ -1,0 +1,1373 @@
+import crypto from 'node:crypto';
+import { readFile as readFileAsync } from 'node:fs/promises';
+import multer from 'multer';
+import { deny, denyInternal } from './routeHelpers.js';
+import { extractGuildScreenshot, verifySubmitterIdentity, matchRegisteredName, sanitizeOcrTranscript, getImageSize } from '../../services/guildActivityExtractor.js';
+import {
+  createPendingReport, saveExtractorReport, saveClientReport,
+  getReportWithRows, getReport, listReports, acceptReport, withdrawReport,
+  getGlobalIgnRegistry, buildWeeklySnapshot, updateReportStatus, findReportByHash, findReportByContent, contentFingerprint, resolveReportRow,
+  auditClientReportWithReocr, listAcceptedReports,
+} from '../../database/guildActivityDb.js';
+import { saveGuildActivityImage, readGuildActivityImage } from '../../services/guildActivityImageStore.js';
+import { nameSimilarity } from '../../services/guildActivityExtractor.js';
+import { getProfile, getGuildApproval, getGuildConfig } from '../../database/db.js';
+import { db } from '../../database/memoryDb.js';
+
+// Nameplate is the single identity source: registered game name + UID from
+// the user's MoonStomper profile. Users never re-type it per submission;
+// form input is only a fallback for accounts without a nameplate yet.
+function getNameplate(userId) {
+  try {
+    const p = getProfile(String(userId));
+    const ign = p?.game_username && String(p.game_username).trim() ? String(p.game_username).trim() : null;
+    const uidRaw = p?.game_uid ? String(p.game_uid).replace(/[^0-9]/g, '') : '';
+    return { ign, uid: uidRaw || null };
+  } catch {
+    return { ign: null, uid: null };
+  }
+}
+
+function resolveIdentity(req, bodyIgn, bodyUid) {
+  const plate = getNameplate(req.user?.userId);
+  return {
+    ign: plate.ign || (bodyIgn && String(bodyIgn).trim() ? String(bodyIgn).trim() : null),
+    uid: plate.uid || (bodyUid ? String(bodyUid) : null),
+    fromNameplate: Boolean(plate.ign),
+  };
+}
+import {
+  listWeeklyRows, listCampaigns, listRewardItems,
+  createCampaign, openCampaign, addRewardItem, updateRewardItem,
+  claimReward, listClaims, markDistributed, releaseClaim, deleteRewardItem, clearGuildRewardData,
+  confirmReceived, confirmPromotion, getCampaignCounters, exportClaimsCsv,
+  createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
+  listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule,
+  getMainGuildId, setMainGuildId,
+  getGuildMembership, requestGuildMembership, reviewGuildMembership, listGuildMemberships,
+} from '../../database/rewardDb.js';
+import {
+  isoWeekKeyFromYmd, shiftWeekKey, isSubmissionOpenAt, parseWeekKey, getSubmissionDeadline,
+  countEligible, validateCriteria,
+} from '../../services/rewardEngine.js';
+import {
+  buildAnnouncementPayloadForCampaign, recordAnnouncementMessage,
+} from '../../services/rewardDiscordService.js';
+
+// Resilient to test mocks that only provide diskStorage.
+const multerFactory = multer.default || multer;
+const upload = multerFactory({
+  storage: multerFactory.memoryStorage ? multerFactory.memoryStorage() : multerFactory.diskStorage({}),
+  limits: { fileSize: 12 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (String(file.mimetype || '').startsWith('image/')) cb(null, true);
+    else cb(new Error('Only image uploads are allowed'));
+  },
+}).single('screenshot');
+
+async function uploadedBuffer(req) {
+  if (req.file?.buffer) return req.file.buffer;
+  if (req.file?.path) return readFileAsync(req.file.path);
+  return null;
+}
+
+function handleUpload(req, res, next) {
+  upload(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+    next();
+  });
+}
+
+function sendError(res, err) {
+  const codeMap = {
+    VALIDATION_FAILED: 400,
+    NOT_FOUND: 404,
+    NOT_ELIGIBLE: 422,
+    ALREADY_HAS_REWARD: 409,
+    ITEM_FULL: 409,
+    CAMPAIGN_NOT_OPEN: 409,
+    CAMPAIGN_CLOSED: 409,
+    ITEM_NOT_ACTIVE: 409,
+    ITEM_HAS_CLAIMS: 409,
+    INVALID_STATE: 409,
+    CRITERIA_LOCKED: 409,
+    QUANTITY_BELOW_CLAIMED: 409,
+    SNAPSHOT_NOT_LOCKED: 409,
+    WEEK_LOCKED: 409,
+    HASH_MISMATCH: 400,
+    FORBIDDEN: 403,
+    NOT_GUILD_MEMBER: 403,
+  };
+  const status = codeMap[err.code] || 500;
+  if (status === 500) return denyInternal(res, 500, 'Guild rewards operation failed', err);
+  return res.status(status).json({ error: err.message, code: err.code || null, evaluation: err.evaluation || undefined });
+}
+
+function currentIsoWeek(date = new Date()) {
+  return isoWeekKeyFromYmd(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate());
+}
+
+export function registerGuildRewardRoutes(app, ctx) {
+  const { requireAuth, requireGuildAccess, getClientInstance } = ctx;
+  const lastSubmitByUser = new Map();
+  // Screenshot reading runs one at a time (memory gate). Cap how many wait so a
+  // burst of uploads cannot pile up buffers and OCR time.
+  const inflightByUser = new Set();
+  const MAX_OCR_QUEUE = Math.max(1, Number(process.env.GUILD_OCR_MAX_QUEUE) || 8);
+
+
+  // A player only ever sees their own result. Other players' rows, names and
+  // the raw extraction stay server-side (leaders see everything).
+  function ownReportView(report, rows, user) {
+    const uid = String(user.userId);
+    const plate = getNameplate(uid);
+    const ignKey = String(plate.ign || '').trim().toLowerCase();
+    const mine = (rows || []).filter((r) =>
+      String(r.matched_user_id || '') === uid
+      || (ignKey && String(r.name_raw || '').trim().toLowerCase() === ignKey));
+    const clean = { ...report };
+    for (const k of ['raw_extraction', 'raw_extraction_json', 'page', 'card']) delete clean[k];
+    return { report: clean, rows: mine.map((r) => ({ ...r, card_json: undefined, candidates: undefined, name_candidates: undefined, name_reads: undefined })) };
+  }
+
+  function isGuildAdminUser(user, guildId) {
+    if (!user) return false;
+    if (user.role === 'owner') return true;
+    if (user.role !== 'server_admin') return false;
+    return (user.managedGuilds || []).map(String).includes(String(guildId));
+  }
+
+  // Player-level guild membership: owner/server_admin managed guilds pass,
+  // regular authenticated users are live-checked against Discord membership
+  // when a client is available (fail closed, mirroring auth middleware).
+  async function requireGuildMember(req, res, next) {
+    const user = req.user;
+    if (!user) return res.status(401).json({ error: 'Sign in required.' });
+    const guildId = req.params.guildId;
+    if (user.role === 'owner') return next();
+    if (user.role === 'server_admin') {
+      if ((user.managedGuilds || []).map(String).includes(String(guildId))) return next();
+      return res.status(403).json({ error: 'You do not have permission to do that.' });
+    }
+    if (process.env.DEV_MODE === 'true') return next();
+    const client = getClientInstance ? getClientInstance() : null;
+    if (!client || client.isDummy) {
+      return res.status(503).json({ error: 'Could not verify Discord membership. Please try again.' });
+    }
+    try {
+      const guild = client.guilds?.cache?.get(String(guildId));
+      if (!guild) return res.status(403).json({ error: 'You do not have permission to do that.' });
+      const member = await guild.members.fetch(user.userId).catch(() => null);
+      if (!member) return res.status(403).json({ error: 'You do not have permission to do that.' });
+      return next();
+    } catch (err) {
+      return denyInternal(res, 500, 'Guild membership check failed', err);
+    }
+  }
+
+  function effectiveMembership(req, guildId) {
+    if (isGuildAdminUser(req.user, guildId)) return { status: 'approved', implicit: true, approved: true };
+    const row = getGuildMembership(guildId, req.user.userId);
+    if (!row) return { status: 'none', approved: false };
+    return { ...row, approved: row.status === 'approved' };
+  }
+
+  // Participation gate: only owner-accepted guild members may submit proofs.
+  function requireApprovedMembership(req, res, next) {
+    const eff = effectiveMembership(req, req.params.guildId);
+    if (eff.approved) return next();
+    return res.status(403).json({
+      error: 'A guild leader must accept you as a guild member before you can submit screenshots or reserve rewards.',
+      code: 'NOT_GUILD_MEMBER',
+      membershipStatus: eff.status,
+    });
+  }
+
+  // Resolve activity week + consensus rows and per-player report evidence.
+  function resolveWeekRows(guildId, weekParam) {
+    let week = weekParam || null;
+    if (!week) {
+      try {
+        const row = db.prepare(`
+          SELECT week_key FROM guild_activity_weekly
+          WHERE guild_id = ? AND consensus_status = 'locked'
+          ORDER BY week_key DESC LIMIT 1
+        `).get(guildId);
+        week = row?.week_key || null;
+      } catch {}
+    }
+    if (!week) week = shiftWeekKey(currentIsoWeek(), -1);
+    let rows = listWeeklyRows(guildId, week, { lockedOnly: true });
+    let locked = rows.length > 0;
+    if (!locked) {
+      try { buildWeeklySnapshot(guildId, shiftWeekKey(week, 1), { lock: false }); } catch {}
+      try { buildWeeklySnapshot(guildId, week, { lock: false }); } catch {}
+      rows = listWeeklyRows(guildId, week, { lockedOnly: false });
+      // No explicit week and nothing for last week: this week's screenshots
+      // (weekly activity) are the data players will be judged on.
+      if (!weekParam && !rows.length) {
+        const cur = currentIsoWeek();
+        try { buildWeeklySnapshot(guildId, cur, { lock: false }); } catch {}
+        const curRows = listWeeklyRows(guildId, cur, { lockedOnly: false });
+        if (curRows.length) return { week: cur, rows: curRows, locked: false };
+      }
+    }
+    return { week, rows, locked };
+  }
+
+  function collectPlayerEvidence(guildId, week) {
+    const byUser = new Map();
+    const seenReports = new Set();
+    const entryFor = (userId) => {
+      if (!byUser.has(userId)) {
+        byUser.set(userId, {
+          reportsCount: 0, distinctSubmitters: new Set(), lastReportAt: null,
+          hasServerExtracted: false, imagesAvailable: 0, verificationStatus: null,
+        });
+      }
+      return byUser.get(userId);
+    };
+    const rank = { verified: 4, partial: 3, unverifiable: 2, not_found: 1, mismatch: 0 };
+    for (const subWeek of [week, shiftWeekKey(week, 1)]) {
+      for (const { report, rows } of listAcceptedReports(guildId, subWeek)) {
+        if (seenReports.has(report.id)) continue;
+        seenReports.add(report.id);
+        const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
+        const target = kind === 'last_week' ? shiftWeekKey(subWeek, -1) : subWeek;
+        if (target !== week) continue;
+        const ver = report.verification?.status || null;
+        for (const row of rows) {
+          if (!row.matched_user_id) continue;
+          const ev = entryFor(String(row.matched_user_id));
+          ev.reportsCount++;
+          if (report.submitted_by) ev.distinctSubmitters.add(String(report.submitted_by));
+          ev.lastReportAt = Math.max(ev.lastReportAt || 0, report.created_at || 0);
+          if (report.trust_level === 'server_extracted') ev.hasServerExtracted = true;
+          if (report.image_storage_ref) ev.imagesAvailable++;
+          if (ver && (ev.verificationStatus === null || (rank[ver] || 0) > (rank[ev.verificationStatus] || 0))) {
+            ev.verificationStatus = ver;
+          }
+        }
+      }
+    }
+    for (const ev of byUser.values()) ev.distinctSubmitters = ev.distinctSubmitters.size;
+    return byUser;
+  }
+
+  function nextDeadlineForConfig(cfg, fromDate = new Date()) {
+    const cur = currentIsoWeek(fromDate);
+    let dl = getSubmissionDeadline(cur, cfg);
+    if (dl.getTime() <= fromDate.getTime()) dl = getSubmissionDeadline(shiftWeekKey(cur, 1), cfg);
+    return dl;
+  }
+
+  // Where screenshots are read: 'client' (browser, default), 'server' (OCR on
+  // this server) or 'both'. Server reading stays in the code, just switched off.
+  const ocrMode = () => {
+    const m = String(process.env.GUILD_OCR_MODE || 'client').toLowerCase();
+    return ['client', 'server', 'both'].includes(m) ? m : 'client';
+  };
+  const clientOcrEnabled = () => ocrMode() !== 'server';
+  const serverOcrEnabled = () => ocrMode() !== 'client';
+  // Browser reads fewer name variants than the server (browser CPU is the cost).
+  const CLIENT_NAME_VARIANTS = [
+    { scale: 3, binarize: undefined }, { scale: 3, binarize: 'otsu' }, { scale: 4, binarize: false },
+  ];
+  const ocrStepByUser = new Map();
+  function rateLimitOcrStep(req, res, next) {
+    const key = `${req.params.guildId}:${req.user?.userId}`;
+    const now = Date.now();
+    const hits = (ocrStepByUser.get(key) || []).filter((t) => now - t < 60000);
+    if (hits.length >= 40) return res.status(429).json({ error: 'Too many reading steps. Wait a minute and try again.' });
+    hits.push(now);
+    ocrStepByUser.set(key, hits);
+    return next();
+  }
+
+  // Shared by server and browser reading: wrong tab / duplicate table checks.
+  function classifyExtraction(result, guildId, excludeId) {
+    let dbStatus = result.status === 'rejected' ? 'rejected' : result.status === 'flagged' ? 'flagged' : 'awaiting_confirm';
+    if (result.reasons?.includes('wrong_week_tab')) {
+      result.report.verification = { status: 'rejected', reasons: ['wrong_week_tab'] };
+    } else if (dbStatus !== 'rejected') {
+      const dupContent = findReportByContent(
+        guildId, result.report.week_key, contentFingerprint(result.report.rows), excludeId || null,
+      );
+      if (dupContent) {
+        dbStatus = 'rejected';
+        result.report.verification = { status: 'rejected', reasons: ['duplicate_content'] };
+      }
+    }
+    return dbStatus;
+  }
+
+  function rateLimitSubmit(req, res, next) {
+    const key = `${req.params.guildId}:${req.user?.userId}`;
+    const last = lastSubmitByUser.get(key) || 0;
+    if (Date.now() - last < 5000) {
+      return res.status(429).json({ error: 'Please wait a few seconds between screenshot submissions.' });
+    }
+    lastSubmitByUser.set(key, Date.now());
+    return next();
+  }
+
+  // Guilds the signed-in user belongs to (from login token guild lists,
+  // plus live Discord cache membership when available) + saved main guild.
+  // IMPORTANT: joined (in the Discord server) is NOT accepted. `joined`
+  // means Discord membership only; acceptance is the separate
+  // guild_memberships approval annotated in the my-guilds handler.
+  function listUserGuilds(req) {
+    const user = req.user || {};
+    const meta = new Map();
+    const mark = (e, joined, leader) => {
+      const id = typeof e === 'string' ? e : (e?.id || e?.guild_id || null);
+      if (!id) return;
+      const key = String(id);
+      const cur = meta.get(key) || { joined: false, leader: false };
+      cur.joined = cur.joined || joined;
+      cur.leader = cur.leader || leader;
+      meta.set(key, cur);
+    };
+    (user.sharedGuilds || []).forEach((e) => mark(e, true, false));
+    (user.managedGuilds || []).forEach((e) => mark(e, true, true));
+    const client = getClientInstance ? getClientInstance() : null;
+    if (client && !client.isDummy && client.guilds?.cache) {
+      try {
+        client.guilds.cache.forEach((g) => {
+          if (user.role === 'owner') mark(g.id, true, true);
+          else if (g.members?.cache?.has(String(user.userId))) {
+            mark(g.id, true, String(g.ownerId || '') === String(user.userId));
+          }
+        });
+      } catch {}
+    }
+    if (!meta.size) {
+      // Fallback (web-only/dev sessions with empty token guild lists):
+      // offer approved bot guilds as selectable options with joined=false.
+      // Participation is still gated by Discord membership checks + leader approval.
+      try {
+        const rows = db.prepare("SELECT guild_id FROM guild_approval WHERE status = 'approved'").all() || [];
+        for (const r of rows) if (r.guild_id) mark(r.guild_id, false, false);
+      } catch {}
+    }
+    return [...meta.entries()].map(([id, m]) => {
+      let name = null;
+      try { name = client?.guilds?.cache?.get(id)?.name || null; } catch {}
+      if (!name) {
+        try { name = getGuildApproval(id)?.guild_name || null; } catch {}
+      }
+      return { id, name: name || `Guild •••${id.slice(-4)}`, joined: m.joined, leader: m.leader };
+    });
+  }
+
+  app.get('/api/guild-rewards/my-guilds', requireAuth, async (req, res) => {
+    try {
+      const guilds = listUserGuilds(req);
+      const membershipByGuild = new Map();
+      try {
+        const rows = db.prepare('SELECT guild_id, status FROM guild_memberships WHERE user_id = ?').all(String(req.user.userId)) || [];
+        for (const r of rows) membershipByGuild.set(String(r.guild_id), r.status);
+      } catch {}
+      const annotated = guilds.map((g) => {
+        const dbStatus = membershipByGuild.get(g.id) || 'none';
+        const implicit = isGuildAdminUser(req.user, g.id);
+        const membershipStatus = implicit ? 'approved' : dbStatus;
+        return {
+          ...g,
+          membershipStatus,
+          approved: membershipStatus === 'approved',
+          leader: Boolean(g.leader || implicit),
+          acceptedViaLeader: Boolean(implicit && dbStatus !== 'approved'),
+          joined: Boolean(g.joined),
+        };
+      });
+      const saved = getMainGuildId(req.user.userId);
+      const savedValid = saved && annotated.some((g) => g.id === saved) ? saved : null;
+      const approvedGuilds = annotated.filter((g) => g.approved);
+      // The shown/default guild is the accepted one: saved main if it is
+      // approved, otherwise the single approved guild, otherwise saved main.
+      let resolvedMainGuildId = null;
+      if (savedValid && approvedGuilds.some((g) => g.id === savedValid)) resolvedMainGuildId = savedValid;
+      else if (approvedGuilds.length === 1) resolvedMainGuildId = approvedGuilds[0].id;
+      else resolvedMainGuildId = savedValid;
+      return res.json({
+        guilds: annotated,
+        mainGuildId: savedValid,
+        resolvedMainGuildId,
+        approvedGuildIds: approvedGuilds.map((g) => g.id),
+      });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guild-rewards/main-guild', requireAuth, async (req, res) => {
+    try {
+      const guildId = String(req.body?.guildId || '').trim();
+      if (!/^[A-Za-z0-9_-]{5,32}$/.test(guildId)) return res.status(400).json({ error: 'guildId must be a valid guild ID.' });
+      const guilds = listUserGuilds(req);
+      if (guilds.length && !guilds.some((g) => g.id === guildId)) {
+        return res.status(403).json({ error: 'That guild is not in your guild list.' });
+      }
+      setMainGuildId(req.user.userId, guildId);
+      return res.json({ mainGuildId: guildId });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Nameplate identity for the signed-in user (IGN + UID), used to prefill
+  // and lock submission forms so users are never asked repeatedly.
+  app.get('/api/guild-rewards/nameplate', requireAuth, async (req, res) => {
+    try {
+      const nameplate = getNameplate(req.user.userId);
+      return res.json({ nameplate, hasNameplate: Boolean(nameplate.ign) });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Next proof-submission close for this guild, from saved config:
+  // guild_config keys if ever set, else earliest enabled schedule's
+  // deadline config, else the system default (Sunday 18:00 UTC).
+  app.get('/api/guilds/:guildId/activity/deadline', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      let cfg = null;
+      let source = 'default';
+      let scheduleId = null;
+      try {
+        const gc = getGuildConfig(guildId);
+        if (gc?.submission_deadline_time) {
+          cfg = {
+            submission_deadline_weekday: gc.submission_deadline_weekday,
+            submission_deadline_time: gc.submission_deadline_time,
+            submission_deadline_timezone: gc.submission_deadline_timezone,
+          };
+          source = 'guild_config';
+        }
+      } catch {}
+      if (!cfg) {
+        let best = null;
+        for (const s of listSchedules(guildId).filter((x) => x.enabled)) {
+          const c = {
+            submission_deadline_weekday: s.submission_deadline_weekday,
+            submission_deadline_time: s.submission_deadline_time,
+            submission_deadline_timezone: s.submission_deadline_timezone,
+          };
+          const dl = nextDeadlineForConfig(c);
+          if (!best || dl.getTime() < best.dl.getTime()) best = { dl, cfg: c, scheduleId: s.id };
+        }
+        if (best) {
+          cfg = best.cfg;
+          source = 'schedule';
+          scheduleId = best.scheduleId;
+        }
+      }
+      if (!cfg) {
+        cfg = { submission_deadline_weekday: 0, submission_deadline_time: '18:00', submission_deadline_timezone: 'UTC' };
+      }
+      const closesAt = nextDeadlineForConfig(cfg);
+      const wallYmd = new Intl.DateTimeFormat('en-CA', {
+        timeZone: cfg.submission_deadline_timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(closesAt).split('-').map(Number);
+      return res.json({
+        closesAt: closesAt.toISOString(),
+        weekKey: isoWeekKeyFromYmd(wallYmd[0], wallYmd[1], wallYmd[2]),
+        weekday: cfg.submission_deadline_weekday,
+        time: cfg.submission_deadline_time,
+        timezone: cfg.submission_deadline_timezone,
+        source,
+        scheduleId,
+      });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // ---- Guild membership approval ----
+  app.get('/api/guilds/:guildId/activity/membership', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      return res.json({ membership: effectiveMembership(req, req.params.guildId) });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/activity/membership/request', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      if (isGuildAdminUser(req.user, guildId)) {
+        return res.json({ membership: { status: 'approved', implicit: true, approved: true } });
+      }
+      const identity = resolveIdentity(req, req.body?.ign, req.body?.uid);
+      const membership = requestGuildMembership(guildId, String(req.user.userId), identity.ign, req.user.userId);
+      return res.status(201).json({ membership: { ...membership, approved: false } });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/rewards/memberships', requireGuildAccess, async (req, res) => {
+    try {
+      const memberships = listGuildMemberships(req.params.guildId, { status: req.query.status || null });
+      return res.json({ memberships });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/memberships/:targetUserId/review', requireGuildAccess, async (req, res) => {
+    try {
+      const membership = reviewGuildMembership(
+        req.params.guildId,
+        req.params.targetUserId,
+        { approve: Boolean(req.body?.approve), reason: req.body?.reason || null },
+        req.user.userId,
+        'admin',
+      );
+      // Best-effort DM notification to the member.
+      try {
+        const client = getClientInstance ? getClientInstance() : null;
+        if (client && !client.isDummy) {
+          const target = await client.users.fetch(req.params.targetUserId).catch(() => null);
+          if (target) {
+            await target.send(membership.status === 'approved'
+              ? 'You have been accepted as a guild member. You can now submit screenshots and reserve rewards.'
+              : `Your guild membership request was not approved${membership.review_reason ? `: ${membership.review_reason}` : ''}.`);
+          }
+        }
+      } catch {}
+      return res.json({ membership });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // ---- Screenshot submission (server processing) ----
+  const requireServerOcr = (req, res, next) => (serverOcrEnabled() ? next()
+    : res.status(403).json({ error: 'Screenshot reading on the server is turned off. Use the website upload in an up-to-date browser.', code: 'SERVER_OCR_DISABLED' }));
+  app.post('/api/guilds/:guildId/activity/reports', requireAuth, requireGuildMember, requireApprovedMembership, requireServerOcr, rateLimitSubmit, handleUpload, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      const identity = resolveIdentity(req, req.body?.ign, req.body?.uid);
+      const ign = identity.ign;
+      const uid = identity.uid;
+      if (!ign) return res.status(400).json({ error: 'Set your nameplate game name first (Profile page), then submissions need no IGN entry.' });
+      if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
+      const submissionWeek = currentIsoWeek();
+      if (!isSubmissionOpenAt(new Date(), submissionWeek)) {
+        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild).' });
+      }
+      const imageSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
+      const duplicate = findReportByHash(guildId, imageSha256);
+      if (duplicate) {
+        if (String(duplicate.submitted_by || '') !== String(req.user.userId)) {
+          return res.status(409).json({ error: 'This screenshot was already submitted. Upload your own screenshot from the game.' });
+        }
+        return res.status(200).json({ reportId: duplicate.id, duplicate: true, status: duplicate.status });
+      }
+      const inflightKey = `${guildId}:${req.user.userId}`;
+      if (inflightByUser.has(inflightKey)) {
+        return res.status(429).json({ error: 'Your previous screenshot is still being read. Wait for the result first.' });
+      }
+      if (inflightByUser.size >= MAX_OCR_QUEUE) {
+        res.setHeader('Retry-After', '60');
+        return res.status(503).json({ error: 'Many screenshots are being read right now. Try again in a minute.' });
+      }
+      inflightByUser.add(inflightKey);
+      let reportId;
+      try {
+      reportId = createPendingReport({
+        guildId, weekKey: submissionWeek, submittedBy: req.user.userId,
+        source: 'website', claimedIgn: ign, claimedUid: uid, imageSha256,
+      });
+      } catch (e) { inflightByUser.delete(inflightKey); throw e; }
+      res.status(202).json({ reportId, status: 'queued' });
+
+      const buffer = req.file.buffer;
+      (async () => {
+        try {
+          const result = await extractGuildScreenshot(buffer, {
+            guildId,
+            submittedBy: req.user.userId,
+            source: 'website',
+            submitterIgn: ign,
+            submitterUid: uid,
+            registry: getGlobalIgnRegistry(),
+            rejectLastWeek: true,
+          });
+          if (['failed_retry', 'deferred_memory'].includes(result.status)) {
+            updateReportStatus(reportId, guildId, 'failed_retry');
+            return;
+          }
+          const dbStatus = classifyExtraction(result, guildId, reportId);
+          let imageStorageRef = null;
+          try { imageStorageRef = await saveGuildActivityImage(buffer, guildId, result.report.image_sha256); } catch {}
+          saveExtractorReport(result.report, {
+            guildId, submittedBy: req.user.userId, source: 'website', status: dbStatus, existingId: reportId, imageStorageRef,
+          });
+        } catch (err) {
+          console.error('[guild-rewards] extraction job failed:', err.message);
+          try { updateReportStatus(reportId, guildId, 'failed_retry'); } catch {}
+        } finally {
+          inflightByUser.delete(inflightKey);
+        }
+      })();
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // ---- Browser reading (replay): config, step, final ----
+  app.get('/api/guilds/:guildId/activity/ocr/config', requireAuth, requireGuildMember, async (req, res) => {
+    const cdn = 'https://cdn.jsdelivr.net/npm';
+    return res.json({
+      mode: ocrMode(),
+      clientEnabled: clientOcrEnabled(),
+      serverEnabled: serverOcrEnabled(),
+      maxRounds: 18,
+      engine: {
+        workerPath: `${cdn}/tesseract.js@7.0.0/dist/worker.min.js`,
+        corePath: `${cdn}/tesseract.js-core@7.0.0/`,
+        langPathFor: `${cdn}/@tesseract.js-data/{lang}@1.0.0/4.0.0_best_int`,
+      },
+    });
+  });
+
+  app.post('/api/guilds/:guildId/activity/ocr/step', requireAuth, requireGuildMember, requireApprovedMembership, rateLimitOcrStep, async (req, res) => {
+    try {
+      if (!clientOcrEnabled()) return res.status(403).json({ error: 'Reading in the browser is turned off.', code: 'CLIENT_OCR_DISABLED' });
+      const guildId = req.params.guildId;
+      const width = Number(req.body?.width);
+      const height = Number(req.body?.height);
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width < 300 || height < 200 || width > 8000 || height > 8000) {
+        return res.status(400).json({ error: 'Invalid image size.' });
+      }
+      if (!isSubmissionOpenAt(new Date(), currentIsoWeek())) {
+        return res.status(409).json({ error: 'Proof submissions for this week are closed.' });
+      }
+      const identity = resolveIdentity(req, null, null);
+      if (!identity.ign) return res.status(400).json({ error: 'Add your game name and UID on your player card first.' });
+      let transcript;
+      try { transcript = sanitizeOcrTranscript(req.body?.transcript || {}, { width, height }); }
+      catch (e) { return res.status(400).json({ error: e.message }); }
+      const result = await extractGuildScreenshot(null, {
+        ocrTranscript: transcript, imageSize: { width, height }, imageSha256: null,
+        guildId, submittedBy: req.user.userId, source: 'website',
+        submitterIgn: identity.ign, submitterUid: identity.uid,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: false,
+        nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false,
+      });
+      if (result.status === 'need_more_ocr') return res.json({ status: 'need_more', needs: result.needs.slice(0, 400) });
+      if (result.status === 'rejected') return res.json({ status: 'rejected', reasons: result.reasons || [] });
+      if (result.status === 'failed_retry') return res.status(422).json({ error: 'Could not read this screenshot. Try a full, uncropped one.' });
+      return res.json({ status: 'ready' });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/activity/reports/ocr', requireAuth, requireGuildMember, requireApprovedMembership, rateLimitSubmit, handleUpload, async (req, res) => {
+    try {
+      if (!clientOcrEnabled()) return res.status(403).json({ error: 'Reading in the browser is turned off.', code: 'CLIENT_OCR_DISABLED' });
+      const guildId = req.params.guildId;
+      const identity = resolveIdentity(req, null, null);
+      if (!identity.ign) return res.status(400).json({ error: 'Add your game name and UID on your player card first.' });
+      if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
+      const submissionWeek = currentIsoWeek();
+      if (!isSubmissionOpenAt(new Date(), submissionWeek)) {
+        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild).' });
+      }
+      const buffer = req.file.buffer;
+      const imageSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+      const duplicate = findReportByHash(guildId, imageSha256);
+      if (duplicate) {
+        if (String(duplicate.submitted_by || '') !== String(req.user.userId)) {
+          return res.status(409).json({ error: 'This screenshot was already submitted. Upload your own screenshot from the game.' });
+        }
+        return res.status(200).json({ reportId: duplicate.id, duplicate: true, status: duplicate.status });
+      }
+      let meta;
+      try { meta = await getImageSize(buffer); if (!meta.width) throw new Error('empty'); } catch { return res.status(400).json({ error: 'This file is not a readable image.' }); }
+      let transcript;
+      try {
+        transcript = sanitizeOcrTranscript(JSON.parse(String(req.body?.transcript_json || '{}')), { width: meta.width, height: meta.height });
+      } catch (e) { return res.status(400).json({ error: e.code === 'VALIDATION_FAILED' ? e.message : 'transcript_json must be valid JSON.' }); }
+      const result = await extractGuildScreenshot(buffer, {
+        ocrTranscript: transcript, guildId, submittedBy: req.user.userId, source: 'website',
+        submitterIgn: identity.ign, submitterUid: identity.uid,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: false,
+        nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, verifyOwnRow: true,
+      });
+      if (result.status === 'need_more_ocr') {
+        return res.status(409).json({ status: 'need_more', needs: result.needs.slice(0, 400), error: 'The reading is not complete yet.' });
+      }
+      if (result.status === 'failed_retry') return res.status(422).json({ error: 'Could not read this screenshot. Try a full, uncropped one.' });
+      const dbStatus = classifyExtraction(result, guildId, null);
+      let imageStorageRef = null;
+      try { imageStorageRef = await saveGuildActivityImage(buffer, guildId, result.report.image_sha256); } catch {}
+      const saved = saveExtractorReport(result.report, { guildId, submittedBy: req.user.userId, source: 'website', status: dbStatus, imageStorageRef });
+      return res.status(201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), status: dbStatus });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // ---- Client-extracted submission (app/exe inbuilt processing) ----
+  app.post('/api/guilds/:guildId/activity/reports/client', requireAuth, requireGuildMember, requireApprovedMembership, rateLimitSubmit, handleUpload, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
+      let extraction;
+      try {
+        extraction = JSON.parse(String(req.body?.extraction_json || ''));
+      } catch {
+        return res.status(400).json({ error: 'extraction_json must be valid JSON from the inbuilt app/exe extractor.' });
+      }
+      const identity = resolveIdentity(
+        req,
+        String(req.body?.ign || extraction.verification?.claimed_ign || '').trim() || null,
+        String(req.body?.uid || extraction.verification?.claimed_uid || '') || null,
+      );
+      const claimedIgn = identity.ign;
+      if (!claimedIgn) return res.status(400).json({ error: 'Set your nameplate game name first (Profile page), then submissions need no IGN entry.' });
+      const claimedUid = identity.uid;
+      const imageSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
+      // Server never trusts client verification: recompute from rows + UID.
+      const registry = getGlobalIgnRegistry();
+      const extractedUid = extraction.page?.screenshot_owner_uid || extraction.screenshot_owner_uid || null;
+      extraction.verification = verifySubmitterIdentity({
+        claimedIgn,
+        claimedUid,
+        rows: extraction.rows || [],
+        extractedUid,
+        registry,
+        submittedBy: req.user.userId,
+      });
+      if (extraction.page?.activity_kind === 'last_week' || (extraction.rows || []).some((r) => r.activity_kind === 'last_week')) {
+        return res.status(422).json({ error: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab and take a new screenshot." });
+      }
+      const clientWeek = extraction.week_key || currentIsoWeek();
+      if (findReportByContent(guildId, clientWeek, contentFingerprint(extraction.rows), null)) {
+        return res.status(409).json({ error: 'This screenshot was already submitted this week.' });
+      }
+      extraction.trust_level = 'client_extracted';
+      extraction.processing_location = 'client';
+      let imageStorageRef = null;
+      try { imageStorageRef = await saveGuildActivityImage(req.file.buffer, guildId, imageSha256); } catch {}
+      const saved = saveClientReport({
+        guildId,
+        weekKey: extraction.week_key || currentIsoWeek(),
+        submittedBy: req.user.userId,
+        source: String(req.body?.source || 'app'),
+        extraction,
+        imageSha256,
+        imageStorageRef,
+      });
+      return res.status(201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), verification: extraction.verification });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/activity/reports/:reportId', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const data = getReportWithRows(req.params.reportId, req.params.guildId);
+      if (!data) return deny(res, 404, 'Report not found');
+      const isOwn = String(data.report.submitted_by || '') === String(req.user.userId);
+      if (!isOwn && !isGuildAdminUser(req.user, req.params.guildId)) return deny(res, 403, 'Forbidden');
+      if (isGuildAdminUser(req.user, req.params.guildId)) return res.json({ report: data.report, rows: data.rows });
+      return res.json(ownReportView(data.report, data.rows, req.user));
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/activity/reports/:reportId/confirm', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const data = getReportWithRows(req.params.reportId, req.params.guildId);
+      if (!data) return deny(res, 404, 'Report not found');
+      if (String(data.report.submitted_by || '') !== String(req.user.userId)) return deny(res, 403, 'Only the submitter can confirm this report');
+      const report = acceptReport(req.params.reportId, req.params.guildId, req.user.userId, 'player');
+      return res.json({ report });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/activity/reports/:reportId/withdraw', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const isAdmin = isGuildAdminUser(req.user, req.params.guildId);
+      const report = withdrawReport(req.params.reportId, req.params.guildId, req.user.userId, {
+        isAdmin,
+        reason: req.body?.reason || null,
+      });
+      return res.json({ report });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/activity/reports/:reportId/rows/:rowIndex/resolve', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const data = getReportWithRows(req.params.reportId, req.params.guildId);
+      if (!data) return deny(res, 404, 'Report not found');
+      const isOwn = String(data.report.submitted_by || '') === String(req.user.userId);
+      if (!isOwn && !isGuildAdminUser(req.user, req.params.guildId)) return deny(res, 403, 'Forbidden');
+      const registry = getGlobalIgnRegistry();
+      let matchedUserId = req.body?.userId || null;
+      let matchedName = req.body?.name || null;
+      let matchedUid = req.body?.uid || null;
+      if (!matchedUserId && matchedName) {
+        const m = matchRegisteredName(matchedName, registry);
+        if (m.matched) {
+          matchedUserId = m.matchedUserId;
+          matchedName = m.matchedName;
+          matchedUid = matchedUid || m.matchedUid;
+        }
+      }
+      const row = resolveReportRow(
+        req.params.reportId, req.params.guildId, Number.parseInt(req.params.rowIndex, 10),
+        { matchedUserId, matchedName, matchedUid },
+        req.user.userId,
+      );
+      return res.json({ row });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // On-demand server re-OCR audit (admin only). The only server OCR applied
+  // to client-extracted reports; compares stored client rows to a fresh
+  // server extraction of the stored original image.
+  app.post('/api/guilds/:guildId/activity/reports/:reportId/audit-reocr', requireGuildAccess, async (req, res) => {
+    try {
+      const audit = await auditClientReportWithReocr(req.params.reportId, req.params.guildId, { actorId: req.user.userId });
+      return res.json({ audit });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/activity/reports', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const mine = String(req.query.mine || '') === '1';
+      const reports = listReports(req.params.guildId, {
+        weekKey: req.query.week || null,
+        status: req.query.status || null,
+        submittedBy: mine ? String(req.user.userId) : null,
+        limit: req.query.limit || 50,
+      });
+      const visible = mine || isGuildAdminUser(req.user, req.params.guildId)
+        ? reports
+        : reports.filter((r) => String(r.submitted_by) === String(req.user.userId));
+      return res.json({ reports: visible });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/activity/overview', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const week = req.query.week || null;
+      const candidates = week ? [week] : [shiftWeekKey(currentIsoWeek(), -1), currentIsoWeek()];
+      for (const w of candidates) {
+        const rows = listWeeklyRows(req.params.guildId, w, { lockedOnly: true });
+        if (rows.length) return res.json({ week_key: w, rows });
+      }
+      return res.json({ week_key: week || candidates[0], rows: [] });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Admin week cards: one entry per week with player/proof counts.
+  app.get('/api/guilds/:guildId/activity/weeks', requireGuildAccess, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      const rows = db.prepare(`
+        SELECT week_key,
+               COUNT(*) AS players,
+               SUM(CASE WHEN consensus_status = 'locked' THEN 1 ELSE 0 END) AS lockedRows,
+               MAX(locked_at) AS lockedAt
+        FROM guild_activity_weekly
+        WHERE guild_id = ?
+        GROUP BY week_key
+        ORDER BY week_key DESC
+      `).all(guildId) || [];
+      const weeks = rows.map((r) => ({
+        week_key: r.week_key,
+        locked: Number(r.lockedRows || 0) > 0,
+        players: Number(r.players || 0),
+        lockedAt: r.lockedAt || null,
+        reports: 0,
+        images: 0,
+      }));
+      const currentTarget = shiftWeekKey(currentIsoWeek(), -1);
+      if (!weeks.some((w) => w.week_key === currentTarget)) {
+        weeks.unshift({ week_key: currentTarget, locked: false, players: 0, lockedAt: null, reports: 0, images: 0 });
+      }
+      for (const w of weeks) {
+        const evidence = collectPlayerEvidence(guildId, w.week_key);
+        let reports = 0;
+        let images = 0;
+        for (const ev of evidence.values()) {
+          reports += ev.reportsCount;
+          images += ev.imagesAvailable;
+        }
+        w.reports = reports;
+        w.images = images;
+      }
+      weeks.sort((a, b) => b.week_key.localeCompare(a.week_key));
+      return res.json({ weeks });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Admin player data view: every player's clean weekly row + evidence.
+  app.get('/api/guilds/:guildId/activity/players', requireGuildAccess, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      const weekParam = req.query.week || null;
+      if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
+      const { week, rows, locked } = resolveWeekRows(guildId, weekParam);
+      const evidence = collectPlayerEvidence(guildId, week);
+      const memberships = new Map(listGuildMemberships(guildId).map((m) => [String(m.user_id), m.status]));
+      let players = rows.map((r) => {
+        const ev = evidence.get(String(r.user_id)) || {
+          reportsCount: 0, distinctSubmitters: 0, lastReportAt: null,
+          hasServerExtracted: false, imagesAvailable: 0, verificationStatus: null,
+        };
+        const membershipStatus = memberships.get(String(r.user_id)) || 'none';
+        return {
+          ...r,
+          membershipStatus,
+          evidence: ev,
+          flagged: Boolean((r.consensus_flags || []).length || (ev.verificationStatus && ev.verificationStatus !== 'verified')),
+        };
+      });
+      const search = String(req.query.search || '').trim().toLowerCase();
+      if (search) {
+        players = players.filter((p) =>
+          String(p.ign_registered || '').toLowerCase().includes(search) || String(p.user_id).includes(search));
+      }
+      if (String(req.query.flaggedOnly || '') === '1') players = players.filter((p) => p.flagged);
+      return res.json({ week_key: week, locked, players });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/activity/players/:targetUserId/detail', requireGuildAccess, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      const targetUserId = String(req.params.targetUserId);
+      const weekParam = req.query.week || null;
+      if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
+      const { week, rows } = resolveWeekRows(guildId, weekParam);
+      const player = rows.find((r) => String(r.user_id) === targetUserId) || null;
+      const membershipRow = getGuildMembership(guildId, targetUserId);
+      const membership = membershipRow
+        ? { ...membershipRow, approved: membershipRow.status === 'approved' }
+        : { status: 'none', approved: false };
+
+      const reports = [];
+      const seen = new Set();
+      for (const subWeek of [week, shiftWeekKey(week, 1)]) {
+        for (const { report, rows: rRows } of listAcceptedReports(guildId, subWeek)) {
+          if (seen.has(report.id)) continue;
+          seen.add(report.id);
+          const kind = report.raw_extraction?.page?.activity_kind || rRows[0]?.activity_kind || 'unknown';
+          const target = kind === 'last_week' ? shiftWeekKey(subWeek, -1) : subWeek;
+          if (target !== week) continue;
+          for (const row of rRows) {
+            const byId = String(row.matched_user_id || '') === targetUserId;
+            const byName = !row.matched_user_id && player?.ign_registered
+              && nameSimilarity(row.name_raw || '', player.ign_registered) >= 0.86;
+            if (!byId && !byName) continue;
+            reports.push({
+              reportId: report.id,
+              submittedAt: report.created_at,
+              submittedBy: report.submitted_by,
+              source: report.source,
+              trustLevel: report.trust_level,
+              verification: report.verification || null,
+              hasImage: Boolean(report.image_storage_ref),
+              row,
+            });
+          }
+        }
+      }
+      reports.sort((a, b) => b.submittedAt - a.submittedAt);
+      return res.json({ week_key: week, player, membership, reports });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Leader-only per-player history: one row per tracked week built from ANY
+  // member's screenshots, so players who never upload are still tracked.
+  app.get('/api/guilds/:guildId/activity/players/:targetUserId/history', requireGuildAccess, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      const targetUserId = String(req.params.targetUserId);
+      const limit = Math.min(52, Math.max(1, Number(req.query.weeks) || 12));
+      const rows = db.prepare(`
+        SELECT * FROM guild_activity_weekly
+        WHERE guild_id = ? AND user_id = ?
+        ORDER BY week_key DESC LIMIT ?
+      `).all(guildId, targetUserId, limit) || [];
+      const submitterOf = new Map();
+      const ids = [...new Set(rows.flatMap((r) => { try { return JSON.parse(r.source_report_ids_json || '[]'); } catch { return []; } }))];
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200);
+        const found = db.prepare(`SELECT id, submitted_by FROM guild_activity_reports WHERE guild_id = ? AND id IN (${chunk.map(() => '?').join(',')})`).all(guildId, ...chunk);
+        for (const f of found) submitterOf.set(f.id, String(f.submitted_by || ''));
+      }
+      const weeks = rows.map((r) => {
+        let reportIds = [];
+        try { reportIds = JSON.parse(r.source_report_ids_json || '[]'); } catch { reportIds = []; }
+        const submitters = new Set(reportIds.map((id) => submitterOf.get(id)).filter(Boolean));
+        const own = submitters.has(targetUserId);
+        const others = [...submitters].filter((s) => s !== targetUserId).length;
+        return {
+          week_key: r.week_key,
+          points: r.last_week_activity ?? r.weekly_activity_table ?? null,
+          rank: r.activity_rank ?? null,
+          level: r.level ?? null,
+          position: r.position || null,
+          online_status: r.online_status || null,
+          hero_realm_clears: r.hero_realm_clears ?? null,
+          locked: r.consensus_status === 'locked',
+          source: own ? (others ? 'own+others' : 'own') : 'others',
+          own_screenshot: own,
+          other_submitters: others,
+          flags: (() => { try { return JSON.parse(r.consensus_flags_json || '[]'); } catch { return []; } })(),
+        };
+      });
+      const pts = weeks.map((w) => w.points).filter((v) => Number.isFinite(v));
+      const latest = weeks[0] || null;
+      const prev = weeks[1] || null;
+      const oldest = weeks[weeks.length - 1] || null;
+      const summary = {
+        weeks_tracked: weeks.length,
+        avg_points: pts.length ? Math.round(pts.reduce((a, b) => a + b, 0) / pts.length) : null,
+        best_points: pts.length ? Math.max(...pts) : null,
+        latest_points: latest?.points ?? null,
+        trend: latest && prev && Number.isFinite(latest.points) && Number.isFinite(prev.points) ? latest.points - prev.points : null,
+        own_weeks: weeks.filter((w) => w.own_screenshot).length,
+        recovered_weeks: weeks.filter((w) => !w.own_screenshot).length,
+        level_gain: latest && oldest && Number.isFinite(latest.level) && Number.isFinite(oldest.level) ? latest.level - oldest.level : null,
+        position: latest?.position || null,
+        online_status: latest?.online_status || null,
+        // Consecutive most-recent weeks at/below 0 points (inactivity signal).
+        inactive_streak: (() => { let n = 0; for (const w of weeks) { if ((w.points ?? 0) <= 0) n++; else break; } return n; })(),
+      };
+      return res.json({ user_id: targetUserId, summary, weeks });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Original screenshot for verification (submitter or guild admin only).
+  app.get('/api/guilds/:guildId/activity/reports/:reportId/image', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const report = getReport(req.params.reportId, req.params.guildId);
+      if (!report) return deny(res, 404, 'Report not found');
+      const isOwn = String(report.submitted_by || '') === String(req.user.userId);
+      if (!isOwn && !isGuildAdminUser(req.user, req.params.guildId)) return deny(res, 403, 'Forbidden');
+      const buffer = await readGuildActivityImage(report.image_storage_ref);
+      if (!buffer) return deny(res, 404, 'Original image is not stored for this report');
+      const isPng = buffer[0] === 0x89 && buffer[1] === 0x50;
+      const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8;
+      res.setHeader('Content-Type', isPng ? 'image/png' : isJpeg ? 'image/jpeg' : 'application/octet-stream');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.send(buffer);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/activity/my-status', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      const userId = String(req.user.userId);
+      const reports = listReports(guildId, { submittedBy: userId, limit: 5 }).map((r) => ownReportView(r, [], { userId }).report);
+      const cur = currentIsoWeek();
+      let weekly = null;
+      for (const w of [shiftWeekKey(cur, -1), cur]) {
+        weekly = listWeeklyRows(guildId, w, { lockedOnly: true }).find((r) => String(r.user_id) === userId) || weekly;
+      }
+      const claims = [];
+      for (const campaign of listCampaigns(guildId)) {
+        claims.push(...listClaims(campaign.id, guildId, { userId }));
+      }
+      return res.json({ reports, weekly, claims, nameplate: getNameplate(userId), membership: effectiveMembership(req, guildId) });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/activity/weekly/build-lock', requireGuildAccess, async (req, res) => {
+    try {
+      const week = req.body?.weekKey || currentIsoWeek();
+      if (!parseWeekKey(week)) return res.status(400).json({ error: 'weekKey must look like 2026-W01' });
+      const built = buildWeeklySnapshot(req.params.guildId, week, {
+        lock: true,
+        actorId: req.user.userId,
+        deadlineConfig: req.body?.deadlineConfig || {},
+      });
+      return res.json(built);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // ---- Rewards: player-visible campaign views ----
+  app.get('/api/guilds/:guildId/rewards/campaigns', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const isAdmin = isGuildAdminUser(req.user, req.params.guildId);
+      let campaigns = listCampaigns(req.params.guildId, { weekKey: req.query.week || null, status: req.query.status || null });
+      if (!isAdmin && !req.query.status) campaigns = campaigns.filter((c) => c.status === 'open');
+      return res.json({ campaigns });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/rewards/campaigns/:campaignId', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const counters = getCampaignCounters(req.params.campaignId, req.params.guildId);
+      const claims = listClaims(req.params.campaignId, req.params.guildId)
+        .filter((c) => isGuildAdminUser(req.user, req.params.guildId) || String(c.user_id) === String(req.user.userId) || ['reserved', 'distributed', 'received'].includes(c.status));
+      return res.json({ ...counters, claims });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/claims', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const result = claimReward({
+        campaignId: req.body?.campaignId,
+        itemId: req.body?.itemId,
+        guildId: req.params.guildId,
+        userId: String(req.user.userId),
+        actorId: req.user.userId,
+        bypassMembership: isGuildAdminUser(req.user, req.params.guildId),
+      });
+      return res.status(201).json(result);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-received', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const claim = confirmReceived(req.params.claimId, req.params.guildId, String(req.user.userId));
+      return res.json({ claim });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-promotion', requireAuth, requireGuildMember, async (req, res) => {
+    try {
+      const claim = confirmPromotion(req.params.claimId, req.params.guildId, String(req.user.userId));
+      return res.json({ claim });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // ---- Rewards: admin management ----
+  app.post('/api/guilds/:guildId/rewards/campaigns', requireGuildAccess, async (req, res) => {
+    try {
+      const campaign = createCampaign(req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      return res.status(201).json({ campaign, items: listRewardItems(campaign.id, req.params.guildId) });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Live "N members qualify" preview for the reward form. Read-only.
+  app.post('/api/guilds/:guildId/rewards/preview-eligible', requireGuildAccess, async (req, res) => {
+    try {
+      const v = validateCriteria(req.body?.criteria);
+      if (!v.valid) return res.status(400).json({ error: v.errors.join('; ') });
+      const { week, rows } = resolveWeekRows(req.params.guildId, req.body?.weekKey || null);
+      const matched = (rows || []).filter((r) => r.user_id);
+      return res.json({ eligible: countEligible(v.normalized, matched), total: matched.length, week });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/campaigns/:campaignId/open', requireGuildAccess, async (req, res) => {
+    try {
+      const campaign = openCampaign(req.params.campaignId, req.params.guildId, req.user.userId, 'admin');
+      return res.json({ campaign });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/campaigns/:campaignId/items', requireGuildAccess, async (req, res) => {
+    try {
+      const item = addRewardItem(req.params.campaignId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      return res.status(201).json({ item });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.patch('/api/guilds/:guildId/rewards/campaigns/:campaignId/items/:itemId', requireGuildAccess, async (req, res) => {
+    try {
+      const item = updateRewardItem(req.params.itemId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      return res.json({ item });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.delete('/api/guilds/:guildId/rewards/campaigns/:campaignId/items/:itemId', requireGuildAccess, async (req, res) => {
+    try {
+      const result = deleteRewardItem(req.params.itemId, req.params.guildId, req.user.userId, 'admin');
+      return res.json(result);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/clear-all', requireGuildAccess, async (req, res) => {
+    try {
+      const counts = clearGuildRewardData(req.params.guildId, req.user.userId, 'admin');
+      return res.json({ cleared: counts });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/campaigns/:campaignId/announce', requireGuildAccess, async (req, res) => {
+    try {
+      const client = getClientInstance ? getClientInstance() : null;
+      if (!client || client.isDummy) {
+        return res.status(503).json({ error: 'Discord bot is not connected in this environment; announcement unavailable.' });
+      }
+      const channelId = String(req.body?.channelId || '');
+      if (!channelId) return res.status(400).json({ error: 'channelId is required' });
+      const payload = buildAnnouncementPayloadForCampaign(req.params.campaignId, req.params.guildId);
+      if (!payload) return deny(res, 404, 'Campaign not found');
+      const channel = await client.channels.fetch(channelId).catch(() => null);
+      if (!channel?.isTextBased()) return res.status(400).json({ error: 'Channel is not text-based or not found' });
+      const msg = await channel.send(payload);
+      recordAnnouncementMessage(req.params.campaignId, req.params.guildId, channel.id, msg.id);
+      return res.json({ success: true, channelId: channel.id, messageId: msg.id });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/distribute', requireGuildAccess, async (req, res) => {
+    try {
+      const claim = markDistributed(req.params.claimId, req.params.guildId, req.user.userId, 'admin');
+      return res.json({ claim });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/release', requireGuildAccess, async (req, res) => {
+    try {
+      const result = releaseClaim(req.params.claimId, req.params.guildId, req.user.userId, 'admin', {
+        reason: req.body?.reason || null,
+        disqualify: Boolean(req.body?.disqualify),
+      });
+      return res.json(result);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.get('/api/guilds/:guildId/rewards/campaigns/:campaignId/export.csv', requireGuildAccess, async (req, res) => {
+    try {
+      const csv = exportClaimsCsv(req.params.campaignId, req.params.guildId);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="reward-claims-${req.params.campaignId}.csv"`);
+      return res.send(csv);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // ---- Schedules (admin) ----
+  app.get('/api/guilds/:guildId/rewards/schedules', requireGuildAccess, async (req, res) => {
+    try {
+      const schedules = listSchedules(req.params.guildId);
+      return res.json({
+        schedules: schedules.map((s) => ({ ...s, items: listScheduleItems(s.id, req.params.guildId) })),
+      });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/schedules', requireGuildAccess, async (req, res) => {
+    try {
+      const schedule = createSchedule(req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      return res.status(201).json({ schedule, items: listScheduleItems(schedule.id, req.params.guildId) });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.patch('/api/guilds/:guildId/rewards/schedules/:scheduleId', requireGuildAccess, async (req, res) => {
+    try {
+      const schedule = updateSchedule(req.params.scheduleId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      return res.json({ schedule });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/schedules/:scheduleId/toggle', requireGuildAccess, async (req, res) => {
+    try {
+      const schedule = setScheduleEnabled(req.params.scheduleId, req.params.guildId, Boolean(req.body?.enabled), req.user.userId, 'admin');
+      return res.json({ schedule });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.put('/api/guilds/:guildId/rewards/schedules/:scheduleId/items', requireGuildAccess, async (req, res) => {
+    try {
+      const items = replaceScheduleItems(req.params.scheduleId, req.params.guildId, req.body?.items || [], req.user.userId, 'admin');
+      return res.json({ items });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/schedules/:scheduleId/generate', requireGuildAccess, async (req, res) => {
+    try {
+      const generated = generateCampaignsForSchedule(req.params.scheduleId, req.params.guildId, {});
+      return res.json({ generated });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.post('/api/guilds/:guildId/rewards/scheduler/run', requireGuildAccess, async (req, res) => {
+    try {
+      const generated = [];
+      for (const s of listSchedules(req.params.guildId).filter((x) => x.enabled)) {
+        generated.push(...generateCampaignsForSchedule(s.id, req.params.guildId, {}));
+      }
+      return res.json({ generated });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+}

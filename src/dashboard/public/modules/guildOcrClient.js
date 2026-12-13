@@ -1,0 +1,356 @@
+// Browser-side screenshot reading for the guild rewards page.
+//
+// The browser only READS text (Tesseract, WebAssembly). The server owns every
+// rule: which regions to read, parsing, name matching, verification and storage.
+// Protocol: POST /ocr/step with the transcript so far -> the server answers with
+// the passes it still needs (or "ready"); once ready the screenshot plus the
+// transcript is sent to /reports/ocr. No names or secrets are ever sent to the
+// browser, and nothing here can write to the database directly.
+import { api } from '../core.js';
+
+export class OcrReadError extends Error {
+  constructor(message, code) { super(message); this.code = code || 'READ_FAILED'; }
+}
+
+const REASON_TEXT = {
+  wrong_week_tab: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab (this week) and take a new screenshot.",
+  full_image_validation_failed: 'This does not look like the full Guild Members page. Upload the whole screen with the table header and footer visible.',
+  template_aspect_mismatch: 'The screenshot shape is not the full game screen. Upload it uncropped.',
+  image_too_small: 'The screenshot is too small. Upload the original resolution.',
+  invalid_image: 'This file is not a readable image.',
+};
+
+export function isClientOcrSupported() {
+  try {
+    return typeof WebAssembly === 'object'
+      && typeof Worker === 'function'
+      && typeof createImageBitmap === 'function'
+      && !!document.createElement('canvas').getContext('2d');
+  } catch { return false; }
+}
+
+// ---------------------------------------------------------------------------
+// Image preprocessing: a canvas port of the server's cropFragment so the same
+// regions are read the same way (crop, upscale, grayscale, normalise, sharpen,
+// background-subtracted binarisation). Pure pixel maths, no network.
+// ---------------------------------------------------------------------------
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// Unsharp-mask strength. Tuned on real screenshots: 0.4-0.7 reads the small two-line
+// column headers; 1.0 over-thickens the strokes. Header reads retry other strengths.
+const DEFAULT_SHARP = 0.55;
+const HEADER_SHARP_TRIES = [0.55, 0.45, 0.7];
+
+function otsu(data) {
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < data.length; i++) hist[data[i]]++;
+  const total = data.length;
+  let sum = 0;
+  for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let sumB = 0; let wB = 0; let best = 0; let level = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; level = t; }
+  }
+  return level;
+}
+
+// Gaussian blur approximated by three box blurs (O(n) per pass).
+function boxBlurH(src, dst, w, h, r) {
+  const iarr = 1 / (r + r + 1);
+  for (let i = 0; i < h; i++) {
+    let ti = i * w; let li = ti; let ri = ti + r;
+    const fv = src[ti]; const lv = src[ti + w - 1];
+    let val = (r + 1) * fv;
+    for (let j = 0; j < r; j++) val += src[ti + j];
+    for (let j = 0; j <= r; j++) { val += src[ri++] - fv; dst[ti++] = val * iarr; }
+    for (let j = r + 1; j < w - r; j++) { val += src[ri++] - src[li++]; dst[ti++] = val * iarr; }
+    for (let j = w - r; j < w; j++) { val += lv - src[li++]; dst[ti++] = val * iarr; }
+  }
+}
+function boxBlurV(src, dst, w, h, r) {
+  const iarr = 1 / (r + r + 1);
+  for (let i = 0; i < w; i++) {
+    let ti = i; let li = ti; let ri = ti + r * w;
+    const fv = src[ti]; const lv = src[ti + w * (h - 1)];
+    let val = (r + 1) * fv;
+    for (let j = 0; j < r; j++) val += src[ti + j * w];
+    for (let j = 0; j <= r; j++) { val += src[ri] - fv; dst[ti] = val * iarr; ri += w; ti += w; }
+    for (let j = r + 1; j < h - r; j++) { val += src[ri] - src[li]; dst[ti] = val * iarr; li += w; ri += w; ti += w; }
+    for (let j = h - r; j < h; j++) { val += lv - src[li]; dst[ti] = val * iarr; li += w; ti += w; }
+  }
+}
+function gaussianBlur(src, w, h, sigma) {
+  const n = 3;
+  const wIdeal = Math.sqrt((12 * sigma * sigma) / n + 1);
+  let wl = Math.floor(wIdeal); if (wl % 2 === 0) wl--;
+  const wu = wl + 2;
+  const m = Math.round((12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4));
+  const sizes = [0, 1, 2].map((i) => (i < m ? wl : wu));
+  const a = Float32Array.from(src);
+  const b = new Float32Array(src.length);
+  for (const size of sizes) {
+    const r = Math.floor((size - 1) / 2);
+    const rh = Math.min(r, Math.floor((w - 1) / 2));
+    const rv = Math.min(r, Math.floor((h - 1) / 2));
+    if (rh > 0) boxBlurH(a, b, w, h, rh); else b.set(a);
+    if (rv > 0) boxBlurV(b, a, w, h, rv); else a.set(b);
+  }
+  return a;
+}
+
+function grayOf(ctx, rect) {
+  const { data } = ctx.getImageData(rect.left, rect.top, rect.width, rect.height);
+  const out = new Float32Array(rect.width * rect.height);
+  for (let i = 0, p = 0; i < out.length; i++, p += 4) out[i] = 0.2126 * data[p] + 0.7152 * data[p + 1] + 0.0722 * data[p + 2];
+  return out;
+}
+
+function borderDarkRatio(gray, w, h) {
+  let dark = 0; let total = 0;
+  const isDark = (x, y) => gray[y * w + x] < 140;
+  for (let x = 0; x < w; x++) { total += 2; if (isDark(x, 0)) dark++; if (isDark(x, h - 1)) dark++; }
+  for (let y = 0; y < h; y++) { total += 2; if (isDark(0, y)) dark++; if (isDark(w - 1, y)) dark++; }
+  return total ? dark / total : 0;
+}
+
+function normalise(g) {
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < g.length; i++) hist[clamp(Math.round(g[i]), 0, 255)]++;
+  const lowCut = g.length * 0.01; const highCut = g.length * 0.99;
+  let acc = 0; let lo = 0; let hi = 255;
+  for (let t = 0; t < 256; t++) { acc += hist[t]; if (acc >= lowCut) { lo = t; break; } }
+  acc = 0;
+  for (let t = 0; t < 256; t++) { acc += hist[t]; if (acc >= highCut) { hi = t; break; } }
+  if (hi <= lo) return g;
+  const k = 255 / (hi - lo);
+  for (let i = 0; i < g.length; i++) g[i] = clamp((g[i] - lo) * k, 0, 255);
+  return g;
+}
+
+// Returns { canvas, meta: { rect, scale, pad } } ready for Tesseract.
+export function prepareFragment(srcCanvas, spec, imageSize, opts = {}) {
+  const { crop } = spec;
+  const pad = crop.pad ?? 20;
+  let cur = { ...spec.rect };
+  const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
+  if (crop.borderCheck) {
+    for (let iter = 0; iter < 3; iter++) {
+      const ratio = borderDarkRatio(grayOf(srcCtx, cur), cur.width, cur.height);
+      if (ratio <= 0.03 || ratio >= 0.6) break;
+      const dx = Math.max(6, Math.round(imageSize.width * 0.008));
+      const dy = Math.max(4, Math.round(imageSize.height * 0.008));
+      const left = clamp(cur.left - dx, 0, imageSize.width - 1);
+      const top = clamp(cur.top - dy, 0, imageSize.height - 1);
+      const right = clamp(cur.left + cur.width + dx, left + 1, imageSize.width);
+      const bottom = clamp(cur.top + cur.height + dy, top + 1, imageSize.height);
+      if (left === cur.left && top === cur.top && right === cur.left + cur.width && bottom === cur.top + cur.height) break;
+      cur = { left, top, width: right - left, height: bottom - top };
+    }
+  }
+  const scale = Math.min(crop.scale, Math.max(1, (crop.maxWidth ?? 1800) / cur.width));
+  const w2 = Math.max(1, Math.round(cur.width * scale));
+  const h2 = Math.max(1, Math.round(cur.height * (w2 / cur.width)));
+  const tmp = document.createElement('canvas');
+  tmp.width = w2; tmp.height = h2;
+  const tctx = tmp.getContext('2d', { willReadFrequently: true });
+  tctx.imageSmoothingEnabled = true;
+  tctx.imageSmoothingQuality = 'high';
+  tctx.drawImage(srcCanvas, cur.left, cur.top, cur.width, cur.height, 0, 0, w2, h2);
+  let g = grayOf(tctx, { left: 0, top: 0, width: w2, height: h2 });
+  if (crop.invert) for (let i = 0; i < g.length; i++) g[i] = 255 - g[i];
+  g = normalise(g);
+  // Mild sharpen (unsharp mask) like the server's default sharpen().
+  const soft = gaussianBlur(g, w2, h2, 1);
+  const sharpAmount = opts.sharp ?? DEFAULT_SHARP;
+  for (let i = 0; i < g.length; i++) g[i] = clamp(g[i] + (g[i] - soft[i]) * sharpAmount, 0, 255);
+
+  let out = Uint8Array.from(g, (v) => Math.round(v));
+  if (crop.binarize === 'otsu') {
+    const level = otsu(out);
+    let dark = 0; let total = 0;
+    for (let y = Math.floor(h2 * 0.25); y < Math.ceil(h2 * 0.75); y++) {
+      for (let x = Math.floor(w2 * 0.25); x < Math.ceil(w2 * 0.75); x++) { total++; if (out[y * w2 + x] <= level) dark++; }
+    }
+    const flip = dark > total / 2;
+    const bin = new Uint8Array(out.length);
+    for (let i = 0; i < bin.length; i++) bin[i] = (out[i] > level) !== flip ? 255 : 0;
+    const stack = [];
+    const push = (x, y) => { const i = y * w2 + x; if (bin[i] === 0) { bin[i] = 255; stack.push(i); } };
+    for (let x = 0; x < w2; x++) { push(x, 0); push(x, h2 - 1); }
+    for (let y = 0; y < h2; y++) { push(0, y); push(w2 - 1, y); }
+    while (stack.length) {
+      const i = stack.pop(); const x = i % w2; const y = (i - x) / w2;
+      if (x > 0) push(x - 1, y);
+      if (x < w2 - 1) push(x + 1, y);
+      if (y > 0) push(x, y - 1);
+      if (y < h2 - 1) push(x, y + 1);
+    }
+    out = bin;
+  } else if (crop.binarize !== 'none') {
+    // 'ink': |pixel - local background| so light-on-dark and dark-on-light both
+    // become black text on white, then Otsu picks the cut.
+    const sigma = Math.max(2, crop.bgSigma ?? Math.min(40, Math.max(6, Math.round(h2 * 0.25))));
+    const bg = gaussianBlur(Uint8Array.from(out), w2, h2, sigma);
+    const diff = new Uint8Array(out.length);
+    for (let i = 0; i < diff.length; i++) diff[i] = Math.min(255, Math.abs(out[i] - bg[i]) * 3);
+    const cut = Math.max(12, otsu(diff));
+    const bin = new Uint8Array(out.length);
+    for (let i = 0; i < bin.length; i++) bin[i] = diff[i] > cut ? 0 : 255;
+    out = bin;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = w2 + pad * 2; canvas.height = h2 + pad * 2;
+  const cctx = canvas.getContext('2d');
+  const blank = cctx.createImageData(canvas.width, canvas.height);
+  blank.data.fill(255);
+  cctx.putImageData(blank, 0, 0);
+  const img = cctx.createImageData(w2, h2);
+  for (let i = 0, p = 0; i < out.length; i++, p += 4) { img.data[p] = img.data[p + 1] = img.data[p + 2] = out[i]; img.data[p + 3] = 255; }
+  cctx.putImageData(img, pad, pad);
+  return { canvas, meta: { rect: cur, scale, pad } };
+}
+
+// ---------------------------------------------------------------------------
+// Tesseract workers (one per language, created lazily, always terminated).
+// ---------------------------------------------------------------------------
+export class Reader {
+  constructor(cfg) {
+    this.cfg = cfg;
+    this.workers = new Map();
+    this.tesseract = null;
+  }
+
+  async worker(lang) {
+    if (this.workers.has(lang)) return this.workers.get(lang);
+    if (!this.tesseract) {
+      this.tesseract = await import(/* @vite-ignore */ `https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js`);
+    }
+    const { createWorker } = this.tesseract.default?.createWorker ? this.tesseract.default : this.tesseract;
+    const e = this.cfg.engine;
+    const p = createWorker(lang, 1, {
+      workerPath: e.workerPath,
+      corePath: e.corePath,
+      langPath: e.langPathFor.replace('{lang}', lang),
+      gzip: true,
+    });
+    this.workers.set(lang, p);
+    return p;
+  }
+
+  async read(srcCanvas, spec, imageSize, opts = {}) {
+    const worker = await this.worker(spec.lang);
+    const { canvas, meta } = prepareFragment(srcCanvas, spec, imageSize, opts);
+    await worker.setParameters({
+      tessedit_pageseg_mode: String(spec.ocr.psm),
+      tessedit_char_whitelist: spec.ocr.whitelist || '',
+    });
+    const ret = await worker.recognize(canvas, {}, { blocks: true });
+    const rawWords = Array.isArray(ret.data?.words) && ret.data.words.length
+      ? ret.data.words
+      : (ret.data?.blocks || []).flatMap((b) => (b.paragraphs || []).flatMap((p) => (p.lines || []).flatMap((l) => l.words || [])));
+    const round = (n) => Math.round(n * 10) / 10;
+    const words = rawWords.map((w) => ({
+      text: String(w.text || '').trim(),
+      confidence: Math.round(Number(w.confidence ?? 0)),
+      x0: round(meta.rect.left + (w.bbox.x0 - meta.pad) / meta.scale),
+      y0: round(meta.rect.top + (w.bbox.y0 - meta.pad) / meta.scale),
+      x1: round(meta.rect.left + (w.bbox.x1 - meta.pad) / meta.scale),
+      y1: round(meta.rect.top + (w.bbox.y1 - meta.pad) / meta.scale),
+    })).filter((w) => w.text.length > 0);
+    return { words, text: String(ret.data?.text || '').trim() };
+  }
+
+  async close() {
+    for (const p of this.workers.values()) {
+      try { (await p).terminate(); } catch { /* ignore */ }
+    }
+    this.workers.clear();
+  }
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// Public entry: read the screenshot in the browser and submit it.
+// onProgress({ phase, round, done, total }) drives the progress text.
+export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = () => {} }) {
+  if (!isClientOcrSupported()) throw new OcrReadError('This browser cannot read screenshots on your device.', 'UNSUPPORTED');
+  onProgress({ phase: 'loading' });
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { throw new OcrReadError('This file is not a readable image.', 'BAD_IMAGE'); }
+  const imageSize = { width: bitmap.width, height: bitmap.height };
+  const src = document.createElement('canvas');
+  src.width = imageSize.width; src.height = imageSize.height;
+  src.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+
+  const reader = new Reader(cfg);
+  const transcript = {};
+  const wanted = new Set();
+  try {
+    let ready = false;
+    let headerTry = 0;
+    for (let round = 1; round <= (cfg.maxRounds || 18); round++) {
+      const step = await api(`${base}/activity/ocr/step`, {
+        method: 'POST',
+        body: JSON.stringify({ width: imageSize.width, height: imageSize.height, transcript: pick(transcript, wanted) }),
+        timeout: 20000,
+      });
+      if (!step) throw new OcrReadError('', 'HANDLED'); // api() already showed the error
+      if (step.status === 'rejected' && (step.reasons || []).includes('full_image_validation_failed') && headerTry < HEADER_SHARP_TRIES.length - 1) {
+        // The header is small text; re-read it with a different sharpening before giving up.
+        headerTry++;
+        for (const k of [...wanted]) { delete transcript[k]; wanted.delete(k); }
+        continue;
+      }
+      if (step.status === 'rejected') {
+        const reason = (step.reasons || []).find((r) => REASON_TEXT[r]);
+        throw new OcrReadError(REASON_TEXT[reason] || 'This screenshot could not be used. Upload the full, uncropped Guild Members page.', 'REJECTED');
+      }
+      if (step.status === 'ready') { ready = true; break; }
+      const needs = step.needs || [];
+      if (!needs.length) throw new OcrReadError('The server did not request a reading.', 'PROTOCOL');
+      for (let i = 0; i < needs.length; i++) {
+        const spec = needs[i];
+        onProgress({ phase: 'reading', round, done: i, total: needs.length });
+        transcript[spec.key] = await reader.read(src, spec, imageSize, spec.name === 'header' ? { sharp: HEADER_SHARP_TRIES[headerTry] } : {});
+        wanted.add(spec.key);
+        if (i % 4 === 3) await tick();
+      }
+    }
+    if (!ready) throw new OcrReadError('Reading took too many steps. Try again with the original screenshot.', 'TOO_MANY_ROUNDS');
+
+    onProgress({ phase: 'uploading' });
+    const upload = await webpCopy(src, file);
+    const fd = new FormData();
+    fd.append('screenshot', upload);
+    fd.append('transcript_json', JSON.stringify(pick(transcript, wanted)));
+    const res = await api(`${base}/activity/reports/ocr`, { method: 'POST', body: fd, timeout: 30000 });
+    if (!res?.reportId) throw new OcrReadError('', 'HANDLED');
+    return res;
+  } finally {
+    await reader.close();
+  }
+}
+
+function pick(transcript, keys) {
+  const out = {};
+  for (const k of keys) if (transcript[k]) out[k] = transcript[k];
+  return out;
+}
+
+// Same pixels, much smaller file (the server only stores this copy).
+async function webpCopy(canvas, original) {
+  try {
+    if (original.size < 200 * 1024) return original;
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9));
+    if (!blob || blob.type !== 'image/webp' || blob.size >= original.size * 0.9) return original;
+    return new File([blob], String(original.name || 'screenshot').replace(/\.[^.]+$/, '') + '.webp', { type: 'image/webp' });
+  } catch { return original; }
+}

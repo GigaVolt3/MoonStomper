@@ -56,6 +56,11 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       label: 'Get Apps',
       icon: Icons.download,
       section: 'EXPLORE'),
+  NavDestinationItem(
+      route: '/guild-rewards',
+      label: 'Guild Rewards',
+      icon: Icons.card_giftcard,
+      section: 'EXPLORE'),
 
 
   NavDestinationItem(
@@ -106,6 +111,12 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       route: '/guild-admin',
       label: 'Server Admin',
       icon: Icons.admin_panel_settings,
+      section: 'GUILD MANAGEMENT',
+      requiresAdmin: true),
+  NavDestinationItem(
+      route: '/guild-rewards/manage',
+      label: 'Manage Rewards',
+      icon: Icons.card_giftcard,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
 

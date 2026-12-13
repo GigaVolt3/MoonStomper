@@ -376,6 +376,269 @@
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS guild_activity_reports (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      week_key TEXT NOT NULL,
+      submitted_by TEXT,
+      source TEXT NOT NULL,
+      processing_location TEXT NOT NULL,
+      trust_level TEXT NOT NULL,
+      extractor_engine TEXT,
+      extractor_version TEXT,
+      template_profile TEXT,
+      image_sha256 TEXT NOT NULL,
+      image_storage_ref TEXT,
+      raw_extraction_json TEXT,
+      overall_confidence INTEGER,
+      verification_json TEXT,
+      status TEXT NOT NULL DEFAULT 'queued',
+      supersedes_report_id TEXT,
+      superseded_by_report_id TEXT,
+      withdrawn_by TEXT,
+      withdrawn_at INTEGER,
+      withdraw_reason TEXT,
+      created_at INTEGER NOT NULL,
+      accepted_at INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ga_reports_guild_week ON guild_activity_reports (guild_id, week_key, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ga_reports_hash ON guild_activity_reports (guild_id, image_sha256);
+    CREATE INDEX IF NOT EXISTS idx_ga_reports_submitter ON guild_activity_reports (guild_id, submitted_by, week_key);
+
+    CREATE TABLE IF NOT EXISTS guild_activity_report_rows (
+      id TEXT PRIMARY KEY,
+      report_id TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      week_key TEXT NOT NULL,
+      row_index INTEGER NOT NULL,
+      name_raw TEXT,
+      matched_user_id TEXT,
+      matched_uid TEXT,
+      name_match_confidence INTEGER,
+      position TEXT,
+      level INTEGER,
+      online_status TEXT,
+      online_raw TEXT,
+      activity_kind TEXT,
+      activity_value INTEGER,
+      last_week_activity INTEGER,
+      weekly_activity_table INTEGER,
+      hero_realm_clears INTEGER,
+      is_selected INTEGER DEFAULT 0,
+      card_json TEXT,
+      confidence_json TEXT,
+      flags_json TEXT DEFAULT '[]',
+      debug_tokens_json TEXT,
+      UNIQUE(report_id, row_index),
+      FOREIGN KEY (report_id) REFERENCES guild_activity_reports(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ga_rows_guild_week_user ON guild_activity_report_rows (guild_id, week_key, matched_user_id);
+
+    CREATE TABLE IF NOT EXISTS guild_activity_weekly (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      week_key TEXT NOT NULL,
+      user_id TEXT,
+      ign_registered TEXT,
+      position TEXT,
+      level INTEGER,
+      online_status TEXT,
+      last_week_activity INTEGER,
+      weekly_activity_table INTEGER,
+      hero_realm_clears INTEGER,
+      activity_rank INTEGER,
+      card_json TEXT,
+      consensus_status TEXT NOT NULL DEFAULT 'draft',
+      snapshot_version INTEGER DEFAULT 0,
+      distinct_submitters INTEGER DEFAULT 0,
+      agreeing_reports INTEGER DEFAULT 0,
+      source_report_ids_json TEXT DEFAULT '[]',
+      verification_status TEXT,
+      consensus_flags_json TEXT DEFAULT '[]',
+      locked_at INTEGER,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(guild_id, week_key, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ga_weekly_guild_week_status ON guild_activity_weekly (guild_id, week_key, consensus_status, snapshot_version);
+
+    CREATE TABLE IF NOT EXISTS user_guild_preferences (
+      user_id TEXT PRIMARY KEY,
+      main_guild_id TEXT,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS guild_memberships (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      ign_snapshot TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      requested_at INTEGER NOT NULL,
+      reviewed_by TEXT,
+      reviewed_at INTEGER,
+      review_reason TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(guild_id, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_guild_memberships_guild_status ON guild_memberships (guild_id, status, requested_at);
+
+    CREATE TABLE IF NOT EXISTS reward_schedules (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      enabled INTEGER DEFAULT 1,
+      recurrence_type TEXT NOT NULL DEFAULT 'none',
+      recurrence_interval INTEGER DEFAULT 1,
+      recurrence_weekdays_json TEXT DEFAULT '[]',
+      monthly_day_of_month INTEGER,
+      monthly_ordinal INTEGER,
+      monthly_weekday INTEGER,
+      timezone TEXT NOT NULL DEFAULT 'UTC',
+      start_at INTEGER NOT NULL,
+      run_time TEXT,
+      end_at INTEGER,
+      max_occurrences INTEGER,
+      occurrence_count INTEGER DEFAULT 0,
+      last_generated_at INTEGER,
+      next_run_at INTEGER,
+      open_delay_hours REAL DEFAULT 0,
+      duration_hours REAL,
+      dataset_week_offset_weeks INTEGER DEFAULT -1,
+      submission_deadline_weekday INTEGER DEFAULT 0,
+      submission_deadline_time TEXT DEFAULT '18:00',
+      submission_deadline_timezone TEXT DEFAULT 'UTC',
+      auto_open INTEGER DEFAULT 0,
+      snapshot_wait_mode TEXT DEFAULT 'wait',
+      allow_multiple_rewards INTEGER DEFAULT 0,
+      allow_waitlist INTEGER DEFAULT 1,
+      reserve_expiry_hours REAL DEFAULT 24,
+      promoted_confirm_hours REAL DEFAULT 2,
+      confirm_received_required INTEGER DEFAULT 1,
+      title_template TEXT,
+      description_template TEXT,
+      created_by TEXT,
+      updated_by TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reward_schedules_guild ON reward_schedules (guild_id, enabled, next_run_at);
+
+    CREATE TABLE IF NOT EXISTS reward_schedule_items (
+      id TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      quantity INTEGER NOT NULL,
+      criteria_json TEXT NOT NULL,
+      sort_order INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (schedule_id) REFERENCES reward_schedules(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS reward_campaigns (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      week_key TEXT NOT NULL,
+      snapshot_version INTEGER,
+      schedule_id TEXT,
+      occurrence_key TEXT,
+      title TEXT NOT NULL,
+      description TEXT,
+      status TEXT NOT NULL DEFAULT 'draft',
+      allow_multiple_rewards INTEGER DEFAULT 0,
+      allow_waitlist INTEGER DEFAULT 1,
+      reserve_expiry_hours REAL DEFAULT 24,
+      promoted_confirm_hours REAL DEFAULT 2,
+      confirm_received_required INTEGER DEFAULT 1,
+      opens_at INTEGER,
+      closes_at INTEGER,
+      channel_id TEXT,
+      message_id TEXT,
+      created_by TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE(guild_id, occurrence_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reward_campaigns_guild_week ON reward_campaigns (guild_id, week_key, status);
+
+    CREATE TABLE IF NOT EXISTS reward_items (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      quantity INTEGER NOT NULL,
+      criteria_json TEXT NOT NULL,
+      sort_order INTEGER DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'draft',
+      created_by TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (campaign_id) REFERENCES reward_campaigns(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reward_items_campaign ON reward_items (campaign_id, status, sort_order);
+
+    CREATE TABLE IF NOT EXISTS reward_claims (
+      id TEXT PRIMARY KEY,
+      campaign_id TEXT NOT NULL,
+      reward_item_id TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      ign_registered TEXT,
+      eligibility_snapshot_json TEXT,
+      status TEXT NOT NULL,
+      queue_kind TEXT NOT NULL,
+      slot_number INTEGER,
+      source TEXT NOT NULL DEFAULT 'self',
+      claimed_at INTEGER NOT NULL,
+      reserved_expires_at INTEGER,
+      promoted_at INTEGER,
+      distributed_by TEXT,
+      distributed_at INTEGER,
+      received_confirmed_at INTEGER,
+      released_by TEXT,
+      released_at INTEGER,
+      release_reason TEXT,
+      disqualified_by TEXT,
+      disqualified_at INTEGER,
+      disqualify_reason TEXT,
+      UNIQUE(reward_item_id, user_id),
+      FOREIGN KEY (campaign_id) REFERENCES reward_campaigns(id),
+      FOREIGN KEY (reward_item_id) REFERENCES reward_items(id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reward_claims_campaign_item ON reward_claims (campaign_id, reward_item_id, status, claimed_at);
+    CREATE INDEX IF NOT EXISTS idx_reward_claims_user ON reward_claims (guild_id, user_id, status);
+
+    CREATE TABLE IF NOT EXISTS reward_audit_log (
+      id TEXT PRIMARY KEY,
+      guild_id TEXT NOT NULL,
+      campaign_id TEXT,
+      reward_item_id TEXT,
+      claim_id TEXT,
+      report_id TEXT,
+      actor_id TEXT,
+      actor_role TEXT,
+      action TEXT NOT NULL,
+      target_user_id TEXT,
+      before_status TEXT,
+      after_status TEXT,
+      reason TEXT,
+      metadata_json TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reward_audit_guild_time ON reward_audit_log (guild_id, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS custom_stickers (
       id TEXT PRIMARY KEY,
       guild_id TEXT NOT NULL,

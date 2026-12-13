@@ -34,6 +34,7 @@ const NAV_CONFIG = {
   user: [
     { section: 'EXPLORE' },
     { id: 'user-events',   icon: 'calendar', label: 'Events' },
+    { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
     { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'player-search', icon: 'search', label: 'Player Search' },
@@ -51,6 +52,7 @@ const NAV_CONFIG = {
     { section: 'EXPLORE' },
     { id: 'user-events',   icon: 'calendar', label: 'Events' },
     { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Management' },
+    { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
     { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'player-search', icon: 'search', label: 'Player Search' },
@@ -76,6 +78,7 @@ const NAV_CONFIG = {
     { section: 'EXPLORE' },
     { id: 'user-events',   icon: 'calendar', label: 'Events' },
     { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Management' },
+    { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
     { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'player-search', icon: 'search', label: 'Player Search' },
@@ -460,7 +463,10 @@ async function api(url, opts = {}) {
       const defaultHeaders = isFormData ? {} : { 'Content-Type': 'application/json' };
       const cacheHeaders = { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' };
       const mergedHeaders = { ...defaultHeaders, ...cacheHeaders, ...(opts.headers || {}) };
-      const r = await fetch(targetUrl, { signal: controller.signal, cache: 'no-store', ...opts, headers: mergedHeaders });
+      // Strip api()-only options (cache/timeout) so they never reach fetch
+      // RequestInit - an invalid `cache` enum value throws in Chrome.
+      const { cache: _apiCacheOpt, timeout: _apiTimeoutOpt, ...fetchOpts } = opts;
+      const r = await fetch(targetUrl, { signal: controller.signal, cache: 'no-store', ...fetchOpts, headers: mergedHeaders });
       clearTimeout(timer);
 
 

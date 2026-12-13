@@ -235,7 +235,7 @@ describe('Website AdSense toggle and route gating', () => {
       const csp = res.headers.get('content-security-policy') || '';
       expect(csp, pubPath).toContain('https://pagead2.googlesyndication.com');
       expect(csp, pubPath).not.toContain('*');
-      expect(csp, pubPath).not.toContain('unsafe-eval');
+      expect(csp.replace(/'wasm-unsafe-eval'/g, ''), pubPath).not.toContain('unsafe-eval'); // WebAssembly-only allowance for browser OCR
       expect(csp, pubPath).not.toContain("script-src 'self' 'unsafe-inline'");
     }
 

@@ -14,6 +14,7 @@ const EXPECTED = {
   'buttons.js': { handleButton: 1, getInnerWaysComponents: 2 },
   'selects.js': { handleSelect: 1, updateOriginalProfileMessage: 3 },
   'modals.js': { handleModal: 1 },
+  'rewardInteraction.js': { handleRewardInteraction: 1 },
   'eventsInteraction.js': {
     handleEventButton: 1,
     handleEventModal: 1,
@@ -32,6 +33,7 @@ const DISPATCHERS = {
   'buttons.js': ['handleButton'],
   'selects.js': ['handleSelect'],
   'modals.js': ['handleModal'],
+  'rewardInteraction.js': ['handleRewardInteraction'],
   'eventsInteraction.js': [
     'handleEventButton',
     'handleEventModal',

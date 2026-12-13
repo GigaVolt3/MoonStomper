@@ -9,6 +9,9 @@ import '../../features/downloads/downloads_screen.dart';
 import '../../features/events/event_admin_screen.dart';
 import '../../features/events/events_screen.dart';
 import '../../features/guild_admin/guild_admin_screen.dart';
+import '../../features/guild_rewards/guild_rewards_manage_screen.dart';
+import '../../features/guild_rewards/guild_rewards_screen.dart';
+import '../../features/guild_rewards/guild_rewards_upload_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
 import '../../features/owner/owner_screen.dart';
 import '../../features/owner/owner_tools_screen.dart';
@@ -146,6 +149,18 @@ class AppRouter {
             GoRoute(
               path: '/guild-admin',
               builder: (context, state) => const GuildAdminScreen(),
+            ),
+            GoRoute(
+              path: '/guild-rewards',
+              builder: (context, state) => const GuildRewardsScreen(),
+            ),
+            GoRoute(
+              path: '/guild-rewards/upload',
+              builder: (context, state) => const GuildRewardsUploadScreen(),
+            ),
+            GoRoute(
+              path: '/guild-rewards/manage',
+              builder: (context, state) => const GuildRewardsManageScreen(),
             ),
             GoRoute(
               path: '/owner',

@@ -461,6 +461,11 @@ if (PROFILE_RANK >= 4) scheduler.addPhase('Background', [
   },
 
   async () => {
+    const { startRewardScheduler } = await import('./services/rewardScheduler.js');
+    startRewardScheduler();
+  },
+
+  async () => {
     const restartHours = parseFloat(process.env.AUTO_RESTART_HOURS || '24');
     if (restartHours > 0) {
       const restartMs = restartHours * 60 * 60 * 1000;

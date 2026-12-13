@@ -1,0 +1,60 @@
+import { db } from '../database/memoryDb.js';
+import { runRewardScheduler } from '../database/rewardDb.js';
+import { autoBuildAndLockDueWeeks } from '../database/guildActivityDb.js';
+
+let timer = null;
+
+export function listRewardGuildIds() {
+  try {
+    const rows = db.prepare(`
+      SELECT guild_id FROM reward_schedules WHERE enabled = 1
+      UNION
+      SELECT guild_id FROM reward_campaigns WHERE status IN ('open', 'distributing', 'draft')
+      UNION
+      SELECT guild_id FROM guild_activity_reports WHERE status = 'accepted'
+    `).all() || [];
+    return rows.map((r) => String(r.guild_id)).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export async function tickRewardScheduler({ now = new Date() } = {}) {
+  const summary = { generated: 0, closed: 0, expired: 0, lockedWeeks: [] };
+  try {
+    const result = runRewardScheduler({ now });
+    summary.generated = result.generated;
+    summary.closed = result.closed;
+    summary.expired = result.expired;
+  } catch (err) {
+    console.error('[reward-scheduler] run failed:', err.message);
+  }
+  for (const guildId of listRewardGuildIds()) {
+    try {
+      const built = autoBuildAndLockDueWeeks(guildId, { now });
+      for (const b of built || []) summary.lockedWeeks.push({ guildId, ...b });
+    } catch (err) {
+      console.error(`[reward-scheduler] weekly build failed for guild ${guildId}:`, err.message);
+    }
+  }
+  if (summary.generated || summary.closed || summary.expired || summary.lockedWeeks.length) {
+    console.log(`[reward-scheduler] generated=${summary.generated} closed=${summary.closed} expired=${summary.expired} lockedWeeks=${summary.lockedWeeks.length}`);
+  }
+  return summary;
+}
+
+export function startRewardScheduler({ intervalMs = 60000 } = {}) {
+  if (timer) return timer;
+  timer = setInterval(() => {
+    tickRewardScheduler().catch(() => {});
+  }, intervalMs);
+  timer.unref?.();
+  // Run once shortly after startup to catch anything due while offline.
+  setTimeout(() => { tickRewardScheduler().catch(() => {}); }, 15000).unref?.();
+  return {
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null;
+    },
+  };
+}

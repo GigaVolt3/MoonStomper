@@ -1,0 +1,340 @@
+import 'dart:convert';
+
+import '../../core/api/api_client.dart';
+
+/// Inbuilt on-device OCR engine hook.
+/// The concrete engine (ML Kit Text Recognition on mobile, ONNX PP-OCR or
+/// Tesseract on desktop) is selected by the Phase 0 benchmark; whatever
+/// engine is used, it must emit the shared extractor JSON schema:
+/// {
+///   rows: [{name_raw, position, level, online_status,
+///           activity_value, hero_realm_clears, is_selected, card}],
+///   page: {screenshot_owner_uid},
+///   image_sha256: "hex of the original image bytes",
+///   verification: {claimed_ign, claimed_uid}
+/// }
+/// The server recomputes verification from rows + UID and never runs OCR
+/// on client-extracted submissions.
+typedef GuildExtractionEngine = Future<Map<String, dynamic>> Function(
+  List<int> imageBytes,
+);
+
+/// Client for guild activity screenshots + dynamic rewards.
+///
+/// Two submission paths, matching the server contract:
+/// - Server-extracted: image only, server OCRs (same path as website).
+/// - Client-extracted: inbuilt engine JSON + original image (storage/audit).
+class GuildRewardsService {
+  GuildRewardsService({ApiClient? api}) : _api = api ?? ApiClient.instance;
+
+  final ApiClient _api;
+
+  String _base(String guildId) => '/api/guilds/$guildId';
+
+  /// Registered nameplate identity (IGN + UID) for the signed-in user.
+  /// This is the single identity source - submissions normally omit
+  /// ign/uid entirely and the server resolves them from the nameplate.
+  Future<Map<String, dynamic>> getNameplate() async {
+    final dynamic res = await _api.get('/api/guild-rewards/nameplate');
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<({String ign, String? uid})> _resolveIdentity(String? ign, String? uid) async {
+    if (ign != null && ign.isNotEmpty) return (ign: ign, uid: uid);
+    final plate = await getNameplate();
+    final plateMap = plate['nameplate'] as Map? ?? const {};
+    final plateIgn = plateMap['ign'] as String?;
+    if (plateIgn == null || plateIgn.isEmpty) {
+      throw const FormatException(
+        'Set your game name on your nameplate first, then submissions need no IGN entry.',
+      );
+    }
+    return (ign: plateIgn, uid: uid ?? plateMap['uid'] as String?);
+  }
+
+  /// Upload image for server-side extraction. Returns the queued report id;
+  /// poll [getReport] until status leaves queued/processing.
+  /// [ign]/[uid] are optional overrides; when omitted they resolve from
+  /// the user's registered nameplate.
+  Future<Map<String, dynamic>> submitScreenshotServer({
+    required String guildId,
+    required List<int> imageBytes,
+    required String filename,
+    String? ign,
+    String? uid,
+  }) async {
+    final identity = await _resolveIdentity(ign, uid);
+    final dynamic res = await _api.uploadMultipart(
+      '${_base(guildId)}/activity/reports',
+      fileBytes: imageBytes,
+      filename: filename,
+      fields: {
+        'ign': identity.ign,
+        if (identity.uid != null && identity.uid!.isNotEmpty) 'uid': identity.uid!,
+      },
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  /// Upload an inbuilt extraction (app/exe processing) for storage.
+  /// Server validates schema + image hash and recomputes verification.
+  Future<Map<String, dynamic>> submitClientExtraction({
+    required String guildId,
+    required List<int> imageBytes,
+    required String filename,
+    required Map<String, dynamic> extraction,
+    String? ign,
+    String? uid,
+    String source = 'app',
+  }) async {
+    final identity = await _resolveIdentity(
+      ign ?? extraction['verification']?['claimed_ign'] as String?,
+      uid ?? extraction['verification']?['claimed_uid'] as String?,
+    );
+    final dynamic res = await _api.uploadMultipart(
+      '${_base(guildId)}/activity/reports/client',
+      fileBytes: imageBytes,
+      filename: filename,
+      fields: {
+        'ign': identity.ign,
+        if (identity.uid != null && identity.uid!.isNotEmpty) 'uid': identity.uid!,
+        'source': source,
+        'extraction_json': jsonEncode(extraction),
+      },
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  /// Run the inbuilt engine on device, then submit client-extracted.
+  Future<Map<String, dynamic>> submitWithInbuiltEngine({
+    required String guildId,
+    required List<int> imageBytes,
+    required String filename,
+    String? ign,
+    String? uid,
+    required GuildExtractionEngine engine,
+    String source = 'app',
+  }) async {
+    final extraction = await engine(imageBytes);
+    return submitClientExtraction(
+      guildId: guildId,
+      imageBytes: imageBytes,
+      filename: filename,
+      extraction: extraction,
+      ign: ign,
+      uid: uid,
+      source: source,
+    );
+  }
+
+  Future<Map<String, dynamic>> getReport(String guildId, String reportId) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/reports/$reportId',
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> confirmReport(String guildId, String reportId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/activity/reports/$reportId/confirm',
+      body: <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> getOverview(String guildId, {String? week}) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/overview',
+      queryParams: week == null ? null : {'week': week},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> getMyStatus(String guildId) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/my-status',
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> listCampaigns(String guildId, {String? status}) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/rewards/campaigns',
+      queryParams: status == null ? null : {'status': status},
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> getDeadline(String guildId) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/deadline',
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> createCampaign(
+    String guildId,
+    Map<String, dynamic> body,
+  ) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/campaigns',
+      body: body,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> openCampaign(String guildId, String campaignId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/campaigns/$campaignId/open',
+      body: const <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> addItem(
+    String guildId,
+    String campaignId,
+    Map<String, dynamic> item,
+  ) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/campaigns/$campaignId/items',
+      body: item,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> updateItem(
+    String guildId,
+    String campaignId,
+    String itemId,
+    Map<String, dynamic> body,
+  ) async {
+    final dynamic res = await _api.patch(
+      '${_base(guildId)}/rewards/campaigns/$campaignId/items/$itemId',
+      body: body,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> deleteItem(
+    String guildId,
+    String campaignId,
+    String itemId,
+  ) async {
+    final dynamic res = await _api.delete(
+      '${_base(guildId)}/rewards/campaigns/$campaignId/items/$itemId',
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> distribute(String guildId, String claimId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/claims/$claimId/distribute',
+      body: const <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> release(String guildId, String claimId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/claims/$claimId/release',
+      body: const <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> previewEligible(
+    String guildId,
+    Map<String, dynamic> criteria,
+  ) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/preview-eligible',
+      body: <String, dynamic>{'criteria': criteria},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> listMemberships(String guildId, {String? status}) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/rewards/memberships',
+      queryParams: status == null ? null : {'status': status},
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> reviewMembership(
+    String guildId,
+    String targetUserId, {
+    required bool approve,
+  }) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/memberships/$targetUserId/review',
+      body: <String, dynamic>{'approve': approve},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> resolveRow(
+    String guildId,
+    String reportId,
+    int rowIndex,
+    String name,
+  ) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/activity/reports/$reportId/rows/$rowIndex/resolve',
+      body: <String, dynamic>{'name': name},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> buildLock(String guildId, {String? weekKey}) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/activity/weekly/build-lock',
+      body: <String, dynamic>{
+        if (weekKey != null && weekKey.isNotEmpty) 'weekKey': weekKey,
+      },
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> getCampaign(String guildId, String campaignId) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/rewards/campaigns/$campaignId',
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> claimReward({
+    required String guildId,
+    required String campaignId,
+    required String itemId,
+  }) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/claims',
+      body: <String, dynamic>{'campaignId': campaignId, 'itemId': itemId},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> confirmReceived(String guildId, String claimId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/claims/$claimId/confirm-received',
+      body: <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> confirmPromotion(String guildId, String claimId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/claims/$claimId/confirm-promotion',
+      body: <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+}

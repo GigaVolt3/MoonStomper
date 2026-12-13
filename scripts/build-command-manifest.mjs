@@ -4,7 +4,7 @@ import path from 'path';
 const COMMAND_FILES = [
   'profile', 'vacation', 'admin', 'lookup', 'stats', 'help', 'invite',
   'key', 'status', 'register', 'server', 'playercard', 'wiki', 'mystats',
-  'memories', 'event', 'giveaway', 'tournament', 'cluster', 'set',
+  'memories', 'event', 'giveaway', 'tournament', 'cluster', 'set', 'reward',
 ];
 
 const manifest = [];

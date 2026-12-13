@@ -393,6 +393,50 @@ function deepMerge(target, source) {
   return target;
 }
 
+/**
+ * Canonical key for in-game-name uniqueness: NFKC, case-folded, with spaces
+ * and common separators removed so "Volt-Z", "volt z" and "ＶＯＬＴ_Ｚ" collide.
+ * CJK characters are kept as-is.
+ */
+export function ignKey(ign) {
+  return String(ign ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s_\-.·'’`]+/g, '');
+}
+
+function listIgnUidRows() {
+  initDb();
+  return db.prepare(`
+    SELECT user_id, json_extract(profile_data, '$.game_username') AS game_username,
+           json_extract(profile_data, '$.game_uid') AS game_uid
+    FROM profiles
+    WHERE (game_username IS NOT NULL AND game_username != '') OR (game_uid IS NOT NULL AND game_uid != '')
+  `).all();
+}
+
+/** Returns the user_id that already owns this IGN (by canonical key), or null. */
+export function findIgnOwner(ign, excludeUserId = null) {
+  const key = ignKey(ign);
+  if (!key) return null;
+  for (const row of listIgnUidRows()) {
+    if (excludeUserId && String(row.user_id) === String(excludeUserId)) continue;
+    if (row.game_username && ignKey(row.game_username) === key) return row.user_id;
+  }
+  return null;
+}
+
+/** Returns the user_id that already owns this 10-digit game UID, or null. */
+export function findUidOwner(uid, excludeUserId = null) {
+  const digits = String(uid ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  for (const row of listIgnUidRows()) {
+    if (excludeUserId && String(row.user_id) === String(excludeUserId)) continue;
+    if (row.game_uid && String(row.game_uid).replace(/[^0-9]/g, '') === digits) return row.user_id;
+  }
+  return null;
+}
+
 export function saveProfile(userId, profileData, username) {
   initDb();
   const result = db.transaction(() => {
@@ -412,6 +456,19 @@ export function saveProfile(userId, profileData, username) {
     const defaults = getDefaultProfile(userId);
 
     const base = deepMerge(deepMerge(defaults, existing), profileData);
+
+    // IGN and UID are unique project-wide. Only enforced when the value
+    // actually changes, so pre-existing duplicates never block unrelated saves.
+    if (typeof profileData?.game_username === 'string' && profileData.game_username.trim()
+      && ignKey(profileData.game_username) !== ignKey(existing.game_username)
+      && findIgnOwner(profileData.game_username, userId)) {
+      throw Object.assign(new Error('That in-game name is already registered by another player.'), { code: 'IGN_TAKEN' });
+    }
+    if (typeof profileData?.game_uid === 'string' && profileData.game_uid.trim()
+      && String(profileData.game_uid).replace(/\D/g, '') !== String(existing.game_uid || '').replace(/\D/g, '')
+      && findUidOwner(profileData.game_uid, userId)) {
+      throw Object.assign(new Error('That in-game UID is already registered by another player.'), { code: 'UID_TAKEN' });
+    }
 
     if (username) {
       base.username = username;

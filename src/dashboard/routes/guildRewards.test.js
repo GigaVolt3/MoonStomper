@@ -1,0 +1,266 @@
+import { describe, it, expect } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+
+const script = `
+const { initializeMemorySchemas, db } = await import('./src/database/memoryDb.js');
+initializeMemorySchemas();
+db.prepare('INSERT INTO profiles (user_id, username, profile_data, updated_at) VALUES (?, ?, ?, ?)').run(
+  'u1', 'player1', JSON.stringify({ game_username: 'Volt-Z', game_uid: '0019608928' }), Date.now(),
+);
+const express = (await import('express')).default;
+const { registerGuildRewardRoutes } = await import('./src/dashboard/routes/guildRewards.js');
+const R = await import('./src/database/rewardDb.js');
+const { buildAnnouncementPayload } = await import('./src/services/rewardDiscordService.js');
+const crypto = await import('node:crypto');
+const assert = (cond, code, extra) => { if (!cond) { console.error('assert failed', code, extra || ''); process.exit(code); } };
+
+const G = 'guild-1';
+R.saveWeeklyConsensusRows(G, '2026-W01', [
+  { user_id: 'u1', ign_registered: 'Volt-Z', position: 'Army Breaker', level: 100, last_week_activity: 6100, hero_realm_clears: 2, activity_rank: 1 },
+  { user_id: 'u2', ign_registered: 'Mei', position: 'Guild Steward', level: 100, last_week_activity: 5000, hero_realm_clears: 2, activity_rank: 2 },
+], 'admin1');
+R.lockWeeklySnapshot(G, '2026-W01', 'admin1');
+R.requestGuildMembership(G, 'u1', 'Volt-Z', 'u1');
+R.reviewGuildMembership(G, 'u1', { approve: true }, 'admin1', 'admin');
+R.requestGuildMembership(G, 'u2', 'Mei', 'u2');
+R.reviewGuildMembership(G, 'u2', { approve: true }, 'admin1', 'admin');
+
+// Announcement payload pure-builder check.
+const payload = buildAnnouncementPayload({
+  campaign: { id: 'c1', title: 'Weekly', week_key: '2026-W01', status: 'open', description: null },
+  perItem: [{ item: { id: 'i1', name: 'Pack', quantity: 2, status: 'active', criteria: { logic: 'AND', conditions: [{ field: 'last_week_activity', op: '>=', value: 5000 }] } }, counts: { reserved: 1 }, reservedNames: [{ ign: 'Volt-Z', status: 'reserved' }] }],
+});
+assert(payload.embeds[0].data.fields.length === 1, 30);
+assert(payload.components[0].components[0].data.custom_id === 'reward_claim:c1:i1', 31);
+
+const app = express();
+app.use(express.json());
+const requireAuth = (req, res, next) => { req.user = JSON.parse(req.headers['x-test-user'] || '{"userId":"u1","role":"user"}'); next(); };
+const requireGuildAccess = (req, res, next) => {
+  req.user = JSON.parse(req.headers['x-admin-user'] || '{"userId":"u1","role":"user"}');
+  if (req.user.role === 'owner') return next();
+  if (req.user.role === 'server_admin' && (req.user.managedGuilds || []).includes(req.params.guildId)) return next();
+  return res.status(403).json({ error: 'forbidden' });
+};
+registerGuildRewardRoutes(app, { requireAuth, requireGuildAccess, getClientInstance: () => null });
+const server = app.listen(0);
+const port = server.address().port;
+const base = 'http://127.0.0.1:' + port + '/api/guilds/' + G;
+const asPlayer = (uid) => ({ 'x-test-user': JSON.stringify({ userId: uid, role: 'user', sharedGuilds: [G] }) });
+const asAdmin = () => ({ 'x-admin-user': JSON.stringify({ userId: 'admin1', role: 'server_admin', managedGuilds: [G] }) });
+const j = async (path, opts = {}) => {
+  const res = await fetch(base + path, opts);
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  return { status: res.status, data };
+};
+
+// Overview (player).
+let r = await j('/activity/overview?week=2026-W01', { headers: asPlayer('u1') });
+assert(r.status === 200 && r.data.rows.length === 2, 2, JSON.stringify(r.data));
+
+// Create + open campaign (admin).
+r = await j('/rewards/campaigns', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Weekly Pack', weekKey: '2026-W01', items: [{ name: 'Pack A', quantity: 1, criteria: { conditions: [{ field: 'last_week_activity', op: '>=', value: 5000 }] } }] }) });
+assert(r.status === 201, 3, JSON.stringify(r.data));
+const campaignId = r.data.campaign.id;
+const itemId = r.data.items[0].id;
+// Draft campaigns are invisible to regular members until opened.
+{
+  const draftList = await j('/rewards/campaigns', { headers: asPlayer('u1') });
+  assert(draftList.status === 200 && !draftList.data.campaigns.some((c) => c.id === campaignId), 43, JSON.stringify(draftList.data));
+}
+r = await j('/rewards/campaigns/' + campaignId + '/open', { method: 'POST', headers: asAdmin() });
+assert(r.status === 200 && r.data.campaign.status === 'open', 4, JSON.stringify(r.data));
+
+// Claims: u1 reserved, u2 waitlisted.
+r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
+assert(r.status === 201 && r.data.claim.status === 'reserved', 5, JSON.stringify(r.data));
+r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u2'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
+assert(r.status === 201 && r.data.claim.status === 'waitlisted', 6, JSON.stringify(r.data));
+
+// Schedule create + generate (admin).
+r = await j('/rewards/schedules', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Weekly', recurrence_type: 'weekly', timezone: 'UTC', start_at: '2026-01-05T10:00:00Z', items: [{ name: 'Pack', quantity: 1, criteria: { conditions: [{ field: 'level', op: '>=', value: 100 }] } }] }) });
+assert(r.status === 201, 7, JSON.stringify(r.data));
+const firstScheduleId = r.data.schedule.id;
+r = await j('/rewards/schedules/' + r.data.schedule.id + '/generate', { method: 'POST', headers: asAdmin() });
+assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.data));
+
+// Nameplate endpoint: identity comes from the registered profile.
+{
+  const npRes = await fetch(base.replace('/api/guilds/' + G, '/api/guild-rewards/nameplate'), { headers: asPlayer('u1') });
+  const np = await npRes.json();
+  assert(npRes.status === 200 && np.nameplate.ign === 'Volt-Z' && np.nameplate.uid === '0019608928', 28, JSON.stringify(np));
+}
+
+// Main guild selection + membership approval lifecycle via API.
+{
+  const rootBase = base.replace('/api/guilds/' + G, '/api/guild-rewards');
+  let mgRes = await fetch(rootBase + '/my-guilds', { headers: asPlayer('u1') });
+  let mg = await mgRes.json();
+  assert(mgRes.status === 200 && mg.guilds.some((g) => g.id === G) && mg.guilds.find((g) => g.id === G).approved === true && mg.guilds.find((g) => g.id === G).joined === true && mg.guilds.find((g) => g.id === G).leader === false, 31, JSON.stringify(mg));
+  mgRes = await fetch(rootBase + '/main-guild', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: JSON.stringify({ guildId: G }) });
+  mg = await mgRes.json();
+  assert(mgRes.status === 200 && mg.mainGuildId === G, 32, JSON.stringify(mg));
+  mgRes = await fetch(rootBase + '/main-guild', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: JSON.stringify({ guildId: '999999999' }) });
+  assert(mgRes.status === 403, 33, 'main-guild outside user guild list must be forbidden');
+
+  let mr = await j('/activity/membership', { headers: asPlayer('u3') });
+  assert(mr.data.membership.status === 'none', 34, JSON.stringify(mr.data));
+  mr = await j('/activity/membership/request', { method: 'POST', headers: { ...asPlayer('u3'), 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+  assert(mr.status === 201 && mr.data.membership.status === 'pending', 35, JSON.stringify(mr.data));
+  mr = await j('/rewards/memberships?status=pending', { headers: asAdmin() });
+  assert(mr.data.memberships.some((m) => m.user_id === 'u3'), 36, JSON.stringify(mr.data));
+  mr = await j('/rewards/memberships/u3/review', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ approve: true }) });
+  assert(mr.status === 200 && mr.data.membership.status === 'approved', 37, JSON.stringify(mr.data));
+  mr = await j('/activity/membership', { headers: asPlayer('u3') });
+  assert(mr.data.membership.approved === true, 38, JSON.stringify(mr.data));
+}
+
+// Admin player data view: seeded u1 is approved, appears with evidence.
+{
+  const pr = await j('/activity/players?week=2026-W01', { headers: asAdmin() });
+  assert(pr.status === 200 && pr.data.players.some((p) => p.user_id === 'u1' && p.membershipStatus === 'approved' && typeof p.evidence === 'object'), 39, JSON.stringify(pr.data).slice(0, 400));
+  const det = await j('/activity/players/u1/detail?week=2026-W01', { headers: asAdmin() });
+  assert(det.status === 200 && det.data.player && det.data.player.user_id === 'u1' && Array.isArray(det.data.reports), 40, JSON.stringify(det.data).slice(0, 400));
+  const hist = await j('/activity/players/u1/history?weeks=8', { headers: asAdmin() });
+  assert(hist.status === 200 && hist.data.summary && Array.isArray(hist.data.weeks) && hist.data.weeks.length >= 1 && typeof hist.data.weeks[0].own_screenshot === 'boolean', 60, JSON.stringify(hist.data).slice(0, 400));
+  const histPlayer = await j('/activity/players/u1/history', { headers: asPlayer('u1') });
+  assert(histPlayer.status === 401 || histPlayer.status === 403, 61, String(histPlayer.status));
+  // Browser reading: config is public to members, server reading is switched off by default.
+  const ocrCfg = await j('/activity/ocr/config', { headers: asPlayer('u1') });
+  assert(ocrCfg.status === 200 && ocrCfg.data.clientEnabled === true && ocrCfg.data.serverEnabled === false && ocrCfg.data.engine.workerPath.startsWith('https://cdn.jsdelivr.net/'), 62, JSON.stringify(ocrCfg.data));
+  const srvOff = await fetch(base + '/activity/reports', { method: 'POST', headers: asPlayer('u1') });
+  const srvOffData = await srvOff.json();
+  assert(srvOff.status === 403 && srvOffData.code === 'SERVER_OCR_DISABLED', 63, JSON.stringify(srvOffData));
+  const stepBad = await j('/activity/ocr/step', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: JSON.stringify({ width: 10, height: 10, transcript: {} }) });
+  assert(stepBad.status === 400, 64, JSON.stringify(stepBad.data));
+  const wkRes = await j('/activity/weeks', { headers: asAdmin() });
+  assert(wkRes.status === 200 && wkRes.data.weeks.some((w) => w.week_key === '2026-W01' && w.locked === true && w.players === 2), 44, JSON.stringify(wkRes.data).slice(0, 400));
+  const dlRes = await fetch(base + '/activity/deadline', { headers: asAdmin() });
+  const dl = await dlRes.json();
+  assert(dlRes.status === 200 && dl.source === 'schedule' && dl.closesAt.endsWith('T18:00:00.000Z') && new Date(dl.closesAt).getTime() > Date.now(), 45, JSON.stringify(dl));
+  const dl2Res = await fetch(base.replace('/api/guilds/' + G, '/api/guilds/guild-2') + '/activity/deadline', { headers: asPlayer('u1') });
+  const dl2 = await dl2Res.json();
+  assert(dl2Res.status === 200 && dl2.source === 'default' && dl2.closesAt.endsWith('T18:00:00.000Z'), 46, JSON.stringify(dl2));
+  // Two enabled schedules with different deadlines: earliest next close wins.
+  const s2 = R.createSchedule(G, {
+    name: 'Friday deadline', recurrence_type: 'weekly', timezone: 'Asia/Kolkata',
+    start_at: '2026-01-05T10:00:00+05:30',
+    submission_deadline_weekday: 5, submission_deadline_time: '09:30', submission_deadline_timezone: 'Asia/Kolkata',
+    items: [{ name: 'Fri Pack', quantity: 1, criteria: { conditions: [{ field: 'level', op: '>=', value: 1 }] } }],
+  }, 'admin1', 'admin');
+  const nextUtcWeekday = (dow, hh, mm) => {
+    const n = new Date();
+    const c = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), hh, mm));
+    while (c.getUTCDay() !== dow || c.getTime() <= Date.now()) c.setUTCDate(c.getUTCDate() + 1);
+    return c;
+  };
+  const friDl = nextUtcWeekday(5, 4, 0);
+  const sunDl = nextUtcWeekday(0, 18, 0);
+  const expectedDl = friDl < sunDl ? { t: friDl, id: s2.id } : { t: sunDl, id: firstScheduleId };
+  let dlNow = await (await fetch(base + '/activity/deadline', { headers: asAdmin() })).json();
+  assert(dlNow.source === 'schedule' && dlNow.scheduleId === expectedDl.id && dlNow.closesAt === expectedDl.t.toISOString(), 47, JSON.stringify(dlNow));
+  // Disabled schedule no longer drives the returned close time.
+  R.setScheduleEnabled(s2.id, G, false, 'admin1', 'admin');
+  dlNow = await (await fetch(base + '/activity/deadline', { headers: asAdmin() })).json();
+  assert(dlNow.scheduleId !== s2.id && dlNow.closesAt.endsWith('T18:00:00.000Z'), 48, JSON.stringify(dlNow));
+  // Deadline that just passed (today 00:00 UTC) rolls to next week.
+  const todayDow = new Date().getUTCDay();
+  const s3 = R.createSchedule(G, {
+    name: 'Passed deadline', recurrence_type: 'weekly', timezone: 'UTC',
+    start_at: '2026-01-05T10:00:00Z',
+    submission_deadline_weekday: todayDow, submission_deadline_time: '00:00', submission_deadline_timezone: 'UTC',
+    items: [{ name: 'Passed Pack', quantity: 1, criteria: { conditions: [{ field: 'level', op: '>=', value: 1 }] } }],
+  }, 'admin1', 'admin');
+  R.setScheduleEnabled(firstScheduleId, G, false, 'admin1', 'admin');
+  dlNow = await (await fetch(base + '/activity/deadline', { headers: asAdmin() })).json();
+  assert(dlNow.scheduleId === s3.id && new Date(dlNow.closesAt).getTime() > Date.now()
+    && new Date(dlNow.closesAt).getUTCDay() === todayDow && dlNow.closesAt.endsWith('T00:00:00.000Z'), 49, JSON.stringify(dlNow));
+}
+
+// Client-extracted report: wrong hash rejected, correct hash accepted + server-recomputed verification.
+const imgBytes = Buffer.from('fake-but-consistent-image-bytes');
+const goodHash = crypto.createHash('sha256').update(imgBytes).digest('hex');
+const mkForm = (hash, withIdentity = true) => {
+  const fd = new FormData();
+  fd.append('screenshot', new Blob([imgBytes], { type: 'image/png' }), 'shot.png');
+  if (withIdentity) {
+    fd.append('ign', 'Volt-Z');
+    fd.append('uid', '0019608928');
+  }
+  fd.append('extraction_json', JSON.stringify({
+    image_sha256: hash,
+    page: { screenshot_owner_uid: '0019608928' },
+    rows: [{ row_index: 0, name_raw: 'Volt-Z', matched_user_id: 'u1', matched_name: 'Volt-Z', position: 'Army Breaker', level: 100, activity_value: 6100, hero_realm_clears: 2 }],
+  }));
+  return fd;
+};
+r = await j('/activity/reports/client', { method: 'POST', headers: asPlayer('u2'), body: mkForm('deadbeef') });
+assert(r.status === 400, 9, JSON.stringify(r.data));
+// No ign/uid fields sent: server resolves both from u1's nameplate profile.
+r = await j('/activity/reports/client', { method: 'POST', headers: asPlayer('u1'), body: mkForm(goodHash, false) });
+assert(r.status === 201 && r.data.verification.status === 'verified', 10, JSON.stringify(r.data));
+const clientReportId = r.data.reportId;
+{
+  const imgRes = await fetch(base + '/activity/reports/' + clientReportId + '/image', { headers: asAdmin() });
+  const imgBuf = Buffer.from(await imgRes.arrayBuffer());
+  assert(imgRes.status === 200 && imgBuf.length > 0, 41, 'stored screenshot must stream for admin verification');
+  const deniedRes = await fetch(base + '/activity/reports/' + clientReportId + '/image', { headers: asPlayer('u2') });
+  assert(deniedRes.status === 403, 42, 'non-submitter non-admin must not view screenshot');
+}
+
+// Privacy: a player only gets their own row and no raw extraction; leaders get everything.
+{
+  const own = await j('/activity/reports/' + clientReportId, { headers: asPlayer('u1') });
+  assert(own.status === 200 && own.data.rows.length === 1 && own.data.rows[0].matched_user_id === 'u1'
+    && own.data.report.raw_extraction === undefined && own.data.report.raw_extraction_json === undefined, 53, JSON.stringify(own.data).slice(0, 300));
+  const adm = await j('/activity/reports/' + clientReportId, { headers: asAdmin() });
+  assert(adm.status === 200 && adm.data.rows.length >= 1 && !('card_json' in own.data.rows[0]), 54, JSON.stringify(adm.data.rows).slice(0, 300));
+}
+
+// Live eligible-count preview: admin only, validates criteria, read-only.
+r = await j('/rewards/preview-eligible', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ criteria: { logic: 'AND', conditions: [{ field: 'last_week_activity', op: '>=', value: 0 }] } }) });
+assert(r.status === 200 && Number.isInteger(r.data.eligible) && Number.isInteger(r.data.total), 50, JSON.stringify(r.data));
+r = await j('/rewards/preview-eligible', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ criteria: { conditions: [{ field: 'nope', op: '>=', value: 1 }] } }) });
+assert(r.status === 400, 51, JSON.stringify(r.data));
+r = await j('/rewards/preview-eligible', { method: 'POST', headers: { ...asPlayer('u2'), 'Content-Type': 'application/json' }, body: JSON.stringify({ criteria: { conditions: [{ field: 'level', op: '>=', value: 1 }] } }) });
+assert(r.status === 403, 52, JSON.stringify(r.data));
+
+// My status includes the claim.
+r = await j('/activity/my-status', { headers: asPlayer('u1') });
+assert(r.status === 200 && r.data.claims.length >= 1, 11, JSON.stringify(r.data));
+
+server.close();
+process.exit(0);
+`;
+
+describe('guildRewards dashboard routes (fresh schema, stub auth)', () => {
+  it('overview, campaign lifecycle, claims, schedule generation, client report hash + verification', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-grewards-'));
+    try {
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          DEV_MODE: 'true',
+          MEM_DB_PATH: path.join(tmpDir, 'memory.db'),
+          GITHUB_DB_LOCAL_DIR: path.join(tmpDir, 'ghdb'),
+          GUILD_ACTIVITY_IMAGE_DIR: path.join(tmpDir, 'images'),
+        },
+        encoding: 'utf8',
+        timeout: 90000,
+      });
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }, 180000);
+});

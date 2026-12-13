@@ -545,6 +545,11 @@ export async function handleButton(interaction) {
     return handleEventButton(interaction);
   }
 
+  if (customId.startsWith('ga_') || customId.startsWith('reward_')) {
+    const { handleRewardInteraction } = await import('./rewardInteraction.js');
+    if (await handleRewardInteraction(interaction)) return;
+  }
+
 
   if (customId.startsWith('btn_owner_approve_') || customId.startsWith('btn_owner_deny_')) {
     const isApprove = customId.startsWith('btn_owner_approve_');

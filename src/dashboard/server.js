@@ -30,6 +30,7 @@ import { registerOwnerStorageRoutes } from './routes/ownerStorage.js';
 import { registerUpdateRoutes } from './routes/updates.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { registerMessagingRoutes } from './routes/messaging.js';
+import { registerGuildRewardRoutes } from './routes/guildRewards.js';
 import { createAppAuthMiddleware } from './middleware/appAuth.js';
 import { initMessagingHub, getMessagingHub } from '../services/messagingHub.js';
 import { initGithubMediaStore, uploadMediaAsset, streamMediaAsset, deleteMediaAsset, getMediaConfig } from '../services/githubMediaStore.js';
@@ -441,13 +442,28 @@ export function createRateLimitKey() {
 
 
 export function createApiRateLimiter(keyGenerator = createRateLimitKey()) {
+  const skipVoice = (req) => {
+    const u = req.originalUrl || req.url || '';
+    return u.startsWith('/api/beta/voice');
+  };
+  // Local dev gets a generous limit so dashboard preloads/reloads during
+  // development do not burn the production 500/15min budget. The exported
+  // API_RATE_LIMIT_CONFIG (production) is unchanged.
+  if (process.env.DEV_MODE === 'true') {
+    return rateLimit({
+      windowMs: 60 * 1000,
+      limit: 100000,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: API_RATE_LIMIT_CONFIG.message,
+      keyGenerator,
+      skip: skipVoice,
+    });
+  }
   return rateLimit({
     ...API_RATE_LIMIT_CONFIG,
     keyGenerator,
-    skip: (req) => {
-      const u = req.originalUrl || req.url || '';
-      return u.startsWith('/api/beta/voice');
-    }
+    skip: skipVoice,
   });
 }
 
@@ -597,12 +613,12 @@ export function startDashboardServer(clientInstanceParam) {
 
     res.setHeader('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com" + (adCsp ? ' ' + adCsp.scriptSrc : ''),
+      "script-src 'self' 'wasm-unsafe-eval' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com" + (adCsp ? ' ' + adCsp.scriptSrc : ''),
       "worker-src 'self' blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: https: https://cdn.discordapp.com https://media.discordapp.net",
       "font-src 'self' https://fonts.gstatic.com" + (adCsp ? ' ' + adCsp.fontSrc : ''),
-      "connect-src 'self' wss: https://static.cloudflareinsights.com" + (adCsp ? ' ' + adCsp.connectSrc : ''),
+      "connect-src 'self' wss: https://static.cloudflareinsights.com https://cdn.jsdelivr.net" + (adCsp ? ' ' + adCsp.connectSrc : ''),
       "frame-src 'self' https://www.youtube.com https://player.twitch.tv" + (adCsp ? ' ' + adCsp.frameSrc : ''),
       "frame-ancestors 'self'"
     ].join('; '));
@@ -3297,6 +3313,12 @@ a:hover{background:#2ea043}
 
 
   registerUpdateRoutes(app);
+
+  registerGuildRewardRoutes(app, {
+    requireAuth,
+    requireGuildAccess,
+    getClientInstance: () => getClientInstance() || clientInstance,
+  });
 
 
 

@@ -70,6 +70,36 @@ export const SCHEMA_MIGRATIONS = [
       execSchemaSql(handle, PRESENCE_SCHEMA_SQL, 'presence');
       execSchemaSql(handle, MEDIA_ASSETS_SCHEMA_STATEMENTS.join(';\n'), 'media-assets');
     }
+  },
+  {
+    // Guild activity + rewards tables live in CORE_SCHEMA_SQL for fresh
+    // databases; existing databases already applied v1, so v6 creates the
+    // reward tables (idempotent) and backfills campaign announcement cols.
+    version: 6,
+    name: 'guild_rewards',
+    up(handle) {
+      const rewardTables = [
+        'guild_activity_reports',
+        'guild_activity_report_rows',
+        'guild_activity_weekly',
+        'user_guild_preferences',
+        'guild_memberships',
+        'reward_schedules',
+        'reward_schedule_items',
+        'reward_campaigns',
+        'reward_items',
+        'reward_claims',
+        'reward_audit_log',
+      ];
+      const parts = splitSchemaParts(CORE_SCHEMA_SQL);
+      for (const statement of [...parts.tables, ...parts.indexes]) {
+        if (rewardTables.some((t) => statement.includes(`EXISTS ${t}`)) || statement.includes('EXISTS idx_ga_') || statement.includes('EXISTS idx_reward_') || statement.includes('EXISTS idx_guild_memberships')) {
+          execSchemaSql(handle, statement, 'guild-rewards');
+        }
+      }
+      ensureSchemaColumn(handle, { table: 'reward_campaigns', col: 'channel_id', sql: 'ALTER TABLE reward_campaigns ADD COLUMN channel_id TEXT' }, 'guild-rewards');
+      ensureSchemaColumn(handle, { table: 'reward_campaigns', col: 'message_id', sql: 'ALTER TABLE reward_campaigns ADD COLUMN message_id TEXT' }, 'guild-rewards');
+    }
   }
 ];
 

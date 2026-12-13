@@ -144,7 +144,13 @@ export async function updateNameplate(userId, username, updatesPayload) {
   }
 
 
-  saveProfile(userId, updates, username);
+  try {
+    saveProfile(userId, updates, username);
+  } catch (err) {
+    if (err?.code === 'IGN_TAKEN') return { success: false, error: 'That in-game name is already registered by another player. Names must be unique; if it is yours, ask a guild leader for help.' };
+    if (err?.code === 'UID_TAKEN') return { success: false, error: 'That in-game UID is already registered by another player.' };
+    throw err;
+  }
 
 
   await botBridge.syncMemberProfile(userId);

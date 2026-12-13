@@ -934,7 +934,7 @@ describe('Voice bridge AudioWorklet CSP & static asset', () => {
   it('serves CSP with blob: allowed in script-src and worker-src for AudioWorklet', async () => {
     const res = await fetch(`${baseUrl}/health`);
     const csp = res.headers.get('content-security-policy') || '';
-    expect(csp).toContain("script-src 'self' blob:");
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval' blob:");
     expect(csp).toContain("worker-src 'self' blob:");
 
     expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
@@ -1011,8 +1011,8 @@ describe('PRJ-45 third-party script integrity & CSP', () => {
   it('CSP is explicit: no unsafe-eval, no wildcard hosts, named image hosts', async () => {
     const res = await fetch(`${baseUrl}/health`);
     const csp = res.headers.get('content-security-policy') || '';
-    expect(csp).toContain("script-src 'self' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com");
-    expect(csp).not.toContain('unsafe-eval');
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval' blob: https://unpkg.com https://cdn.jsdelivr.net https://static.cloudflareinsights.com");
+    expect(csp.replace(/'wasm-unsafe-eval'/g, '')).not.toContain('unsafe-eval'); // wasm-only allowance for browser OCR
     expect(csp).not.toContain('*');
 
 
