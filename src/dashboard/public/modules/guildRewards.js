@@ -1401,7 +1401,7 @@ export async function renderGuildRewards() {
   if (isAdmin) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const openLeaderTools = async (tab) => {
-      const mod = await import('./guildRewardsManage.js?v=20261213-33');
+      const mod = await import('./guildRewardsManage.js?v=20261214-34');
       mod.openManage({
         container, guildId, base, api, toast, escapeHtml,
         guildName: currentGuildName,
@@ -1462,7 +1462,10 @@ export async function renderGuildRewards() {
         if (weeks.length) target = weeks[weeks.length - 1];
       } catch {}
       const listData = await api(`${base()}/rewards/campaigns`);
-      const existing = (listData?.campaigns || []).find((c) => c.week_key === target && (c.status === 'draft' || c.status === 'open'));
+      // Prefer a campaign that is already open so a stray draft never
+      // captures the new reward and hides it from members.
+      const sameWeek = (listData?.campaigns || []).filter((c) => c.week_key === target && (c.status === 'draft' || c.status === 'open'));
+      const existing = sameWeek.find((c) => c.status === 'open') || sameWeek[0];
       let campaignId = null;
       if (!existing) {
         const res = await api(`${base()}/rewards/campaigns`, {
@@ -1479,11 +1482,16 @@ export async function renderGuildRewards() {
         // evaluated when the weekly snapshot locks.
         // Already-open campaigns just gain the new reward; only drafts need opening.
         const alreadyOpen = Boolean(existing && existing.status === 'open');
-        const openRes = alreadyOpen ? true : await api(`${base()}/rewards/campaigns/${encodeURIComponent(campaignId)}/open`, { method: 'POST', body: JSON.stringify({}) });
-        const opened = Boolean(openRes);
-        toast(opened
-          ? 'Reward added and now open for members.'
-          : 'Reward added as draft. Press "Lock week & open rewards" when ready.', 'success');
+        // Retry the open call: a slow or busy server used to leave the reward
+        // as a draft that members could not see.
+        let opened = alreadyOpen;
+        for (let attempt = 0; !opened && attempt < 3; attempt++) {
+          const openRes = await api(`${base()}/rewards/campaigns/${encodeURIComponent(campaignId)}/open`, { method: 'POST', body: JSON.stringify({}) });
+          opened = Boolean(openRes);
+          if (!opened) await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        }
+        if (opened) toast('Reward added and now open for members.', 'success');
+        else toast('Reward saved but members cannot see it yet. Open Manage > Rewards and press "Show to members".', 'warning');
       }
       loadCampaigns();
     }

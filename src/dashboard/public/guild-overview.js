@@ -118,7 +118,7 @@ function render(data) {
       const pts = pointsOf(m);
       const initial = (String(m.ign || '?').trim().charAt(0) || '?').toUpperCase();
       return `<div class="go-row${m === selected ? ' sel' : ''}" data-idx="${members.indexOf(m)}">
-        <div class="go-name"><span class="go-avatar">${esc(initial)}</span><span class="go-ign">${esc(m.ign || 'Unknown')}</span></div>
+        <div class="go-name"><span class="go-avatar">${esc(initial)}</span><span class="go-ign">${esc(m.ign || 'Unknown')}</span>${m.verified ? '<span class="go-check" title="Verified MoonStomper player" aria-label="Verified">✓</span>' : ''}</div>
         <div>${m.position ? `<span class="go-badge">${esc(m.position)}</span>` : ''}</div>
         <div class="go-num">${esc(m.level ?? '—')}</div>
         <div class="go-num">${pts != null ? esc(Number(pts).toLocaleString()) : '—'}</div>
@@ -162,5 +162,16 @@ async function load() {
     root.innerHTML = stateHtml('Could not load guild', 'Check your connection and try again.');
   }
 }
+
+// Back goes to the page the visitor came from; opened directly (shared link),
+// it falls back to the MoonStomper home page.
+document.getElementById('go-back')?.addEventListener('click', (event) => {
+  let sameSite = false;
+  try { sameSite = Boolean(document.referrer) && new URL(document.referrer).origin === window.location.origin; } catch {}
+  if (sameSite && window.history.length > 1) {
+    event.preventDefault();
+    window.history.back();
+  }
+});
 
 load();

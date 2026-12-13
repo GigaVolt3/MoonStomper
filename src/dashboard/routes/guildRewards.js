@@ -1275,15 +1275,22 @@ export function registerGuildRewardRoutes(app, ctx) {
       const cacheKey = `${guildId}:${weekParam || 'latest'}`;
       const cached = publicRosterCache.get(cacheKey);
       if (cached && Date.now() - cached.at < 30000) return res.json(cached.data);
-      const data = await buildRosterData(guildId, weekParam);
-      // Clean view for everyone: only real registered names whose UID was
-      // verified against the nameplate at least once.
+      // Everyone the screenshots read is listed, not only registered players:
+      // a guild page that shows one person out of 78 is useless. Players whose
+      // name and UID matched a registered nameplate carry `verified: true`
+      // (shown with a check mark); the rest are names read from the in-game
+      // roster. No Discord IDs, UIDs, or approval state leave the server.
+      const data = await buildRosterData(guildId, weekParam, { includeUnregistered: true });
       const verifiedMembers = data.members.filter((m) => m.verified);
-      const members = verifiedMembers.map((m) => {
-        const { user_id, membership_status, matched_uid, online_status, online_raw, ...rest } = m;
-        void user_id; void membership_status; void matched_uid; void online_status; void online_raw;
-        return rest;
-      });
+      const members = data.members
+        .filter((m) => m.ign)
+        .map((m) => {
+          const { user_id, membership_status, matched_uid, online_status, online_raw, ...rest } = m;
+          void user_id; void membership_status; void matched_uid; void online_status; void online_raw;
+          // Profile cards only exist for verified players.
+          return m.verified ? rest : { ...rest, card: null };
+        });
+      const levels = members.map((m) => m.level).filter((v) => v != null);
       const payload = {
         guild_id: guildId,
         // Public header always uses the approved Discord server name; the
@@ -1295,19 +1302,19 @@ export function registerGuildRewardRoutes(app, ctx) {
         footer: data.footer,
         counts: {
           ...data.counts,
-          seen: verifiedMembers.length,
+          seen: members.length,
           registered: verifiedMembers.length,
-          unregistered: 0,
+          unregistered: members.length - verifiedMembers.length,
         },
         stats: {
-          total_seen: verifiedMembers.length,
+          total_seen: members.length,
           registered: verifiedMembers.length,
-          avg_level: verifiedMembers.length
-            ? Math.round((verifiedMembers.reduce((s, m) => s + (m.level || 0), 0) / verifiedMembers.length) * 10) / 10
+          avg_level: levels.length
+            ? Math.round((levels.reduce((s, v) => s + v, 0) / levels.length) * 10) / 10
             : null,
-          total_activity: verifiedMembers.reduce((s, m) => s + (m.last_week_activity ?? m.weekly_activity_table ?? 0), 0),
-          total_clears: verifiedMembers.reduce((s, m) => s + (m.hero_realm_clears || 0), 0),
-          positions: data.stats.positions.filter((p) => verifiedMembers.some((m) => (m.position || 'Unknown') === p.name)),
+          total_activity: members.reduce((s, m) => s + (m.last_week_activity ?? m.weekly_activity_table ?? 0), 0),
+          total_clears: members.reduce((s, m) => s + (m.hero_realm_clears || 0), 0),
+          positions: data.stats.positions.filter((p) => members.some((m) => (m.position || 'Unknown') === p.name)),
           regions: data.stats.regions,
         },
         members,

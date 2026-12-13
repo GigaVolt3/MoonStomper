@@ -274,10 +274,11 @@ export async function openManage(ctx) {
         <div class="card gr-reward">
           <div class="gr-reward-top">
             <div>
-              <div class="gr-reward-name">${escapeHtml(e.item.name)}${e.item.status === 'paused' ? ' <span class="badge badge-warning">Paused</span>' : ''}</div>
+              <div class="gr-reward-name">${escapeHtml(e.item.name)}${e.item.status === 'paused' ? ' <span class="badge badge-warning">Paused</span>' : ''}${e.campaign.status === 'draft' ? ' <span class="badge badge-warning">Hidden from members</span>' : ''}</div>
               <div class="gr-muted">${pointsOf(e.item).toLocaleString()}+ points · <b>${Math.max(0, Number(e.item.quantity) - reservedOf(e.counts))} of ${escapeHtml(e.item.quantity)} left</b></div>
             </div>
             <div class="gr-btnrow">
+              ${e.campaign.status === 'draft' ? `<button class="btn btn-primary btn-sm" type="button" data-gr-publish="${escapeHtml(e.campaign.id)}">Show to members</button>` : ''}
               <button class="btn btn-secondary btn-sm" type="button" data-gr-edit="${escapeHtml(e.item.id)}">Edit</button>
               <button class="btn btn-secondary btn-sm" type="button" data-gr-copy="${escapeHtml(e.item.id)}">Copy</button>
               <button class="btn btn-secondary btn-sm" type="button" data-gr-pause="${escapeHtml(e.item.id)}">${e.item.status === 'paused' ? 'Resume' : 'Pause'}</button>
@@ -325,6 +326,14 @@ export async function openManage(ctx) {
       if (res) { toast(b.dataset.approve === '1' ? 'Member accepted.' : 'Request rejected.', 'success'); load(); }
     }));
     const entryOf = (id) => state.entries.find((e) => e.item.id === id);
+    // A reward whose campaign never got opened (the open call failed or the
+    // server was slow) is invisible to members. One click publishes it.
+    container.querySelectorAll('[data-gr-publish]').forEach((b) => b.addEventListener('click', async () => {
+      b.disabled = true;
+      const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(b.dataset.grPublish)}/open`, { method: 'POST', body: JSON.stringify({}) });
+      if (res) { toast('Members can see these rewards now.', 'success'); load(); }
+      else { b.disabled = false; toast('Could not show the reward to members. Try again.', 'error'); }
+    }));
     container.querySelectorAll('[data-gr-edit]').forEach((b) => b.addEventListener('click', () => renderForm(entryOf(b.dataset.grEdit))));
     container.querySelectorAll('[data-gr-copy]').forEach((b) => b.addEventListener('click', async () => {
       const e = entryOf(b.dataset.grCopy);

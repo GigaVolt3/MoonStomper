@@ -224,7 +224,10 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   const pubData = await pub.json();
   assert(pub.status === 200 && pubData.members.length >= 1 && ['Guild One', 'Midnight Blades'].includes(pubData.guild_name), 87, JSON.stringify(pubData).slice(0, 400));
   assert(pubData.members.every((m) => !('user_id' in m) && !('matched_uid' in m) && !('membership_status' in m)), 88, JSON.stringify(pubData.members[0]));
-  assert(pubData.members.every((m) => m.verified === true), 96, JSON.stringify(pubData.members));
+  assert(pubData.members.some((m) => m.ign === 'Volt-Z' && m.verified === true), 96, JSON.stringify(pubData.members));
+  const ghostPub = pubData.members.find((m) => m.ign === 'GhostPlayer');
+  assert(ghostPub && ghostPub.verified === false && ghostPub.card === null && ghostPub.level === 89, 97, JSON.stringify(pubData.members));
+  assert(pubData.stats.registered === 1 && pubData.stats.total_seen === pubData.members.length && pubData.counts.unregistered >= 1, 98, JSON.stringify(pubData.stats));
   assert(pubData.stats && pubData.stats.total_seen >= 1 && !('approved_members' in pubData.stats), 89, JSON.stringify(pubData.stats));
   const missing = await fetch(base.replace('/api/guilds/' + G, '/api/public/guilds/nope') + '/roster');
   assert(missing.status === 404, 90, String(missing.status));
