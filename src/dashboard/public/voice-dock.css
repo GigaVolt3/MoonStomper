@@ -140,6 +140,8 @@
 }
 
 @media (max-width: 599px) {
+  /* Sit above the phone bottom bar instead of covering it. */
+  #moon-voice-dock { bottom: calc(68px + env(safe-area-inset-bottom, 0px) + 12px); }
   .vd-dock { flex-wrap: wrap; }
   .vd-status { white-space: normal; }
 }

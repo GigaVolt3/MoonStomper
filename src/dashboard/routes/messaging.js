@@ -569,7 +569,7 @@ export function registerMessagingRoutes(app, deps = {}) {
   app.post('/api/messages/conversations/:id/read', requireAppAccount, asyncHandler(async (req, res) => {
     const userId = req.appUser.discord_user_id;
     const result = await markConversationRead(req.params.id, userId, req.body?.messageId);
-    emitConversation(req.params.id, { type: 'read.updated', ...result });
+    emitConversation(req.params.id, { type: 'read.updated', ...result, readerId: String(userId) });
     try { await engine?.markDirectRead?.(userId, String(req.params.id)); } catch {}
     res.json(result);
   }));

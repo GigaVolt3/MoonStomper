@@ -771,7 +771,7 @@ class VoiceCallService with WidgetsBindingObserver {
       try { await pc.close(); } catch (_) {}
       return null;
     }
-    final bool polite = (_peerId ?? '').compareTo(id) > 0;
+    final bool polite = (_peerId ?? '').compareTo(id) < 0; // same rule as the web clients
     final _Peer peer = _Peer(id: id, pc: pc, polite: polite);
     _peers[id] = peer;
 

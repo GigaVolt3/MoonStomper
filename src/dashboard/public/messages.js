@@ -784,11 +784,15 @@ function messageMarkup(message) {
   </div>`;
 }
 
+// The "Load older" row lives inside #message-list; keep the node so the
+// list.innerHTML rewrite below cannot destroy it (and its click handler).
+let loadOlderNode = null;
+
 function renderMessages() {
   const list = $('message-list');
   if (!list) return;
-  const loadWrap = $('msg-load-older');
-  if (loadWrap) show(loadWrap, state.hasMore);
+  const loadWrap = $('msg-load-older') || loadOlderNode;
+  if (loadWrap) { loadOlderNode = loadWrap; show(loadWrap, state.hasMore); }
   let html = '';
   let day = '';
   for (const message of state.messages) {
@@ -803,6 +807,7 @@ function renderMessages() {
     html = '<div class="msg-list-empty"><p>No messages yet. Say hello.</p></div>';
   }
   list.innerHTML = html;
+  if (loadOlderNode) list.prepend(loadOlderNode);
   refreshIcons();
   updateScrollButton();
 }
@@ -865,7 +870,7 @@ async function loadMessages(conversationId, before) {
     scrollToBottom(false);
   }
   state.hasMore = Boolean(data.hasMore);
-  const loadWrap = $('msg-load-older');
+  const loadWrap = $('msg-load-older') || loadOlderNode;
   if (loadWrap) show(loadWrap, state.hasMore);
 }
 
@@ -1084,8 +1089,10 @@ function handleSocketEvent(event) {
     }
     case 'read.updated': {
       if (String(event.conversationId) === String(state.activeId)) {
+        // Only my own read clears my unread badge; others reading just update receipts.
+        const mineRead = !event.readerId || String(event.readerId) === String(state.me && state.me.discordUserId);
         const conv = conversationById(state.activeId);
-        if (conv) conv.unreadCount = 0;
+        if (conv && mineRead) conv.unreadCount = 0;
         renderConversationList();
         setTitleUnread();
         refreshReceipts();
@@ -1105,7 +1112,8 @@ function handleSocketEvent(event) {
       if (!message) break;
       const index = state.messages.findIndex(item => Number(item.id) === Number(message.id));
       if (index >= 0) {
-        state.messages[index] = message;
+        // The server payload is relative to the editor; keep my own `mine` flag.
+        state.messages[index] = { ...message, mine: state.messages[index].mine };
       }
       if (String(message.conversationId) === String(state.activeId)) {
         const stick = isNearBottom();
@@ -2521,6 +2529,16 @@ function bindEvents() {
     state.vc.pcs.forEach(entry => {
       if (entry.audio) entry.audio.muted = state.vc.deafened;
     });
+    // Deafen also silences the mic (as the voice dock does); undeafen restores it.
+    if (state.vc.deafened) {
+      state.vc.mutedBeforeDeafen = state.vc.muted;
+      state.vc.muted = true;
+    } else {
+      state.vc.muted = Boolean(state.vc.mutedBeforeDeafen);
+    }
+    if (state.vc.stream) {
+      state.vc.stream.getAudioTracks().forEach(t => { t.enabled = !state.vc.muted; });
+    }
     updatePrivateVoiceUi();
   });
   const vcLeaveBtn = $('dm-vc-leave');
@@ -2849,7 +2867,7 @@ async function init() {
     openInvite(invite);
     return;
   }
-  const conversationId = params.get('c');
+  const conversationId = params.get('c') || params.get('conversationId');
   if (conversationId && conversationById(conversationId)) {
     selectConversation(conversationId, { noFocus: true });
   } else if (state.conversations.length) {

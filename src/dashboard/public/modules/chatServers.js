@@ -307,19 +307,40 @@ async function loadOlder() {
   }
 }
 
+// Retry for a failed history load: re-run the load for the channel on screen.
+async function reloadActiveChannel() {
+  if (!guildId || !channelId) return;
+  const g = guildId;
+  const c = channelId;
+  try {
+    await loadReadMark();
+    await loadMessages();
+    if (guildId === g && channelId === c) startStream();
+  } catch (e) {
+    if (guildId !== g || channelId !== c) return;
+    const box = $('cs-messages');
+    if (box) box.innerHTML = errorStateHtml({ title: 'Chat could not load', detail: e.message || 'The server did not answer.', retryLabel: 'Try again', retryAction: 'chat.servers.retry' });
+    wireRetry($('cs-messages'), () => reloadActiveChannel());
+  }
+}
+
 async function selectChannel(id) {
   if (!id || id === channelId) return;
   channelId = String(id);
   try { localStorage.setItem(channelKey(guildId), channelId); } catch {}
   renderChannelPane();
+  const startGuild = guildId;
+  const startChannel = channelId;
   try {
     await loadReadMark();
     await loadMessages();
+    if (guildId !== startGuild || channelId !== startChannel) return;
     startStream();
   } catch (e) {
     const box = $('cs-messages');
-    if (box) box.innerHTML = errorStateHtml({ title: 'Chat could not load', detail: e.message || 'The server did not answer.', retryLabel: 'Try again' });
-    wireRetry($('cs-messages'), () => selectChannel(channelId) || loadMessages());
+    if (guildId !== startGuild || channelId !== startChannel) return;
+    if (box) box.innerHTML = errorStateHtml({ title: 'Chat could not load', detail: e.message || 'The server did not answer.', retryLabel: 'Try again', retryAction: 'chat.servers.retry' });
+    wireRetry($('cs-messages'), () => reloadActiveChannel());
   }
 }
 
@@ -331,13 +352,22 @@ async function selectServer(id) {
   renderServerPane();
   const chanBox = $('cs-channels');
   if (chanBox) chanBox.innerHTML = skeletonHtml({ lines: 4 });
+  const requestedGuild = guildId;
   const [chanData, memData] = await Promise.allSettled([
     fetchJson(channelsUrl(guildId)),
     fetchJson(membersUrl(guildId)),
   ]);
+  if (guildId !== requestedGuild) return; // a newer server was picked meanwhile
   if (chanData.status !== 'fulfilled') {
+    // Drop the previous server's channel so Send never pairs the two.
+    channelId = '';
+    messages = [];
+    stopChatServersStream();
     const box = $('cs-channels');
-    if (box) box.innerHTML = errorStateHtml({ title: 'Channels could not load', detail: chanData.reason?.message || 'Try again.' });
+    if (box) box.innerHTML = errorStateHtml({ title: 'Channels could not load', detail: chanData.reason?.message || 'Try again.', retryLabel: 'Try again', retryAction: 'chat.servers.retry-server' });
+    wireRetry(box, () => selectServer(requestedGuild));
+    const msgBox = $('cs-messages');
+    if (msgBox) msgBox.innerHTML = emptyStateHtml({ title: 'Pick a channel', detail: 'Channels for this server could not load yet.' });
     toast(chanData.reason?.message || 'Failed to load channels', 'error');
     return;
   }
@@ -351,13 +381,17 @@ async function selectServer(id) {
     if (box) box.innerHTML = emptyStateHtml({ title: 'No channels to show', detail: 'Pick another server, or ask an admin to add a text channel.' });
     return;
   }
+  const loadedChannel = channelId;
   try {
     await loadReadMark();
     await loadMessages();
+    if (guildId !== requestedGuild || channelId !== loadedChannel) return;
     startStream();
   } catch (e) {
+    if (guildId !== requestedGuild || channelId !== loadedChannel) return;
     const box = $('cs-messages');
-    if (box) box.innerHTML = errorStateHtml({ title: 'Chat could not load', detail: e.message || 'The server did not answer.' });
+    if (box) box.innerHTML = errorStateHtml({ title: 'Chat could not load', detail: e.message || 'The server did not answer.', retryLabel: 'Try again', retryAction: 'chat.servers.retry' });
+    wireRetry(box, () => reloadActiveChannel());
   }
 }
 
@@ -413,12 +447,16 @@ function renderMentions(input) {
   });
 }
 
+let sendingNow = false;
+
 async function sendMessage() {
   const input = $('cs-input');
   const sendBtn = $('cs-send');
   const content = (input?.value || '').trim();
   if (!content) return;
   if (!guildId || !channelId) { toast('Pick a channel first', 'warning'); return; }
+  if (sendingNow) return; // Enter + button + slow Discord must not post twice
+  sendingNow = true;
   if (sendBtn) sendBtn.disabled = true;
   try {
     const payload = { content: content.slice(0, 2000), idempotency_key: `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}` };
@@ -447,6 +485,7 @@ async function sendMessage() {
   } catch (e) {
     toast(e.message || 'Could not send message', 'error');
   } finally {
+    sendingNow = false;
     if (sendBtn) sendBtn.disabled = false;
     input?.focus();
   }
