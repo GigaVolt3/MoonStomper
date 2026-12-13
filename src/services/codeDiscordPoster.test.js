@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { DatabaseSync } from 'node:sqlite';
 import { EmbedBuilder } from 'discord.js';
 import { buildCodeBatchEmbed, markPostedCodesExpired } from './codeDiscordPoster.js';
 
@@ -17,13 +16,10 @@ describe('code embed', () => {
   });
 
   it('edits the posted message so only the expired code flips to Expired', async () => {
-    const db = new DatabaseSync(':memory:');
-    db.exec(`
-      CREATE TABLE guild_code_channels (guild_id TEXT, channel_id TEXT);
-      CREATE TABLE posted_codes (guild_id TEXT, code TEXT, message_id TEXT, posted_at INTEGER);
-      INSERT INTO guild_code_channels VALUES ('g1', 'c1');
-      INSERT INTO posted_codes VALUES ('g1', 'AAA111', 'm1', 1), ('g1', 'BBB222', 'm1', 1);
-    `);
+    // Stub of the one query markPostedCodesExpired runs (no real database needed).
+    const db = {
+      prepare: () => ({ all: () => [{ guild_id: 'g1', message_id: 'm1', channel_id: 'c1' }] }),
+    };
     const embed = buildCodeBatchEmbed([{ code: 'AAA111' }, { code: 'BBB222' }], { totalCount: 2 });
     let edited = null;
     const message = { embeds: [embed.toJSON()], edit: async (payload) => { edited = payload; } };
