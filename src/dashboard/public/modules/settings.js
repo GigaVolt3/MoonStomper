@@ -79,6 +79,8 @@ function dataCard() {
 }
 
 function updatesCard(manifest) {
+  // The website always serves the latest build; app updates belong to the installed apps only.
+  if (typeof document !== 'undefined' && !document.body.classList.contains('in-app')) return '';
   const current = manifest?.currentVersion || 'Unknown';
   const latest = manifest?.latestVersion || current;
   const available = Boolean(manifest?.updateAvailable);
@@ -102,7 +104,7 @@ function accountCard(meUser) {
     <h2>Account and devices</h2>
     <div class="me-list">
       <div class="me-row"><span class="me-row-main"><span class="me-row-title">Signed in with Discord</span><span class="me-row-desc">@${escHtml(discord)}</span></span></div>
-      <div class="me-row"><span class="me-row-main"><span class="me-row-title">Start with Windows</span><span class="me-row-desc">Available in the desktop app</span></span><span class="chip">App only</span></div>
+      ${typeof document !== 'undefined' && document.body.classList.contains('in-app') ? `<div class="me-row"><span class="me-row-main"><span class="me-row-title">Start with Windows</span><span class="me-row-desc">Available in the desktop app</span></span><span class="chip">App only</span></div>` : ''}
     </div>
 
     <details class="me-details" open>
@@ -196,7 +198,7 @@ export async function renderSettings() {
     <div class="me-page">
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - settings below still apply on this device." }) : ''}
       <button type="button" class="btn btn-ghost btn-sm me-back" id="settings-back"><i data-lucide="chevron-left"></i> Back to Me</button>
-      <div class="page-head"><h1>Settings</h1><p>Appearance, offline data, updates and your devices.</p></div>
+      <div class="page-head"><h1>Settings</h1><p>Appearance, offline data, account and your devices.</p></div>
       <div class="me-grid">
         <div class="me-page">
           ${themeRow()}

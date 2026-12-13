@@ -1005,7 +1005,8 @@ async function renderNow(fn, pageId, navId, navSignal) {
 
     const baseRoute = typeof pageId === 'string' ? pageId.split('?')[0].toLowerCase() : '';
     syncRouteAdsState({ baseRoute, adsEnabled: State.adsEnabled, clearPageAds: true });
-    syncManageChrome(baseRoute);
+    const manageBase = ['server_admin', 'owner'].includes(State.user?.role) ? baseRoute : '';
+    syncManageChrome(manageBase); // syncManageChrome(baseRoute) for admins only
     syncAdminChrome(baseRoute);
 
     if (!isWiki) {
@@ -1313,7 +1314,7 @@ registerShortcut('Ctrl+k', 'Command palette', function() { showCommandPalette();
         knownVersion = version;
       } else if (version !== knownVersion) {
         console.log('[MoonStomper] New version detected. Please refresh.');
-        toast('A new version of the dashboard is available. Please save your work and refresh.', 'info');
+        toast('MoonStomper was updated. Save your work, then refresh this page to get the latest version.', 'info');
         knownVersion = version;
       }
     } catch {}
