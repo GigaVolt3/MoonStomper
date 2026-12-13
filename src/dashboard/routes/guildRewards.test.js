@@ -129,6 +129,13 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   assert(mr.status === 200 && mr.data.membership.status === 'approved', 37, JSON.stringify(mr.data));
   mr = await j('/activity/membership', { headers: asPlayer('u3') });
   assert(mr.data.membership.approved === true, 38, JSON.stringify(mr.data));
+  // Same Discord server is not the same guild: a never-accepted user sees no rewards and cannot claim.
+  const outsiderList = await j('/rewards/campaigns', { headers: asPlayer('u-outsider') });
+  assert(outsiderList.status === 200 && outsiderList.data.campaigns.length === 0 && outsiderList.data.membershipStatus === 'none', 301, JSON.stringify(outsiderList.data));
+  const outsiderOverview = await j('/activity/overview', { headers: asPlayer('u-outsider') });
+  assert(outsiderOverview.status === 200 && outsiderOverview.data.rows.length === 0, 302, JSON.stringify(outsiderOverview.data));
+  const outsiderClaim = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u-outsider'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId: 'x', itemId: 'y' }) });
+  assert(outsiderClaim.status === 403 && outsiderClaim.data.code === 'NOT_GUILD_MEMBER', 303, JSON.stringify(outsiderClaim.data));
 }
 
 // Owner-only DM with Accept/Reject buttons when a fresh request arrives.

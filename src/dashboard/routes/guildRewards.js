@@ -956,6 +956,8 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   app.get('/api/guilds/:guildId/activity/overview', requireAuth, requireGuildMember, async (req, res) => {
     try {
+      const eff = effectiveMembership(req, req.params.guildId);
+      if (!eff.approved) return res.json({ week_key: req.query.week || null, rows: [], membershipStatus: eff.status });
       const week = req.query.week || null;
       const candidates = week ? [week] : [shiftWeekKey(currentIsoWeek(), -1), currentIsoWeek()];
       for (const w of candidates) {
@@ -1575,6 +1577,10 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.get('/api/guilds/:guildId/rewards/campaigns', requireAuth, requireGuildMember, async (req, res) => {
     try {
       const isAdmin = isGuildAdminUser(req.user, req.params.guildId);
+      // Being in the Discord server is not being in the guild: only accepted
+      // guild members (and admins) see the rewards.
+      const eff = effectiveMembership(req, req.params.guildId);
+      if (!eff.approved) return res.json({ campaigns: [], membershipStatus: eff.status });
       let campaigns = listCampaigns(req.params.guildId, { weekKey: req.query.week || null, status: req.query.status || null });
       if (!isAdmin && !req.query.status) campaigns = campaigns.filter((c) => c.status === 'open');
       return res.json({ campaigns });
@@ -1583,7 +1589,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     }
   });
 
-  app.get('/api/guilds/:guildId/rewards/campaigns/:campaignId', requireAuth, requireGuildMember, async (req, res) => {
+  app.get('/api/guilds/:guildId/rewards/campaigns/:campaignId', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
     try {
       const counters = getCampaignCounters(req.params.campaignId, req.params.guildId);
       const claims = listClaims(req.params.campaignId, req.params.guildId)
@@ -1594,7 +1600,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/guilds/:guildId/rewards/claims', requireAuth, requireGuildMember, async (req, res) => {
+  app.post('/api/guilds/:guildId/rewards/claims', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
     try {
       const result = claimReward({
         campaignId: req.body?.campaignId,
@@ -1610,7 +1616,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-received', requireAuth, requireGuildMember, async (req, res) => {
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-received', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
     try {
       const claim = confirmReceived(req.params.claimId, req.params.guildId, String(req.user.userId));
       return res.json({ claim });
@@ -1619,7 +1625,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     }
   });
 
-  app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-promotion', requireAuth, requireGuildMember, async (req, res) => {
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-promotion', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
     try {
       const claim = confirmPromotion(req.params.claimId, req.params.guildId, String(req.user.userId));
       return res.json({ claim });
