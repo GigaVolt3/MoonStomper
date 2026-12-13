@@ -60,40 +60,51 @@ void main() {
       expect(AppRouter.redirectFor(auth, '/guild-admin'), isNull);
       expect(AppRouter.redirectFor(auth, '/wiki-admin'), isNull);
       expect(AppRouter.redirectFor(auth, '/event-admin'), isNull);
-      expect(AppRouter.redirectFor(auth, '/owner'), '/profile');
-      expect(AppRouter.redirectFor(auth, '/owner-tools'), '/profile');
+      expect(AppRouter.redirectFor(auth, '/me/guild-admin'), isNull);
+      expect(AppRouter.redirectFor(auth, '/owner'), '/me');
+      expect(AppRouter.redirectFor(auth, '/owner-tools'), '/me');
+      expect(AppRouter.redirectFor(auth, '/me/owner'), '/me');
     });
 
-    test('regular user deep links to owner/admin routes go to /profile', () {
+    test('regular user deep links to owner/admin routes go to /me', () {
       auth.setUserForTesting(_user('user'));
-      expect(AppRouter.redirectFor(auth, '/owner'), '/profile');
-      expect(AppRouter.redirectFor(auth, '/owner-tools'), '/profile');
-      expect(AppRouter.redirectFor(auth, '/guild-admin'), '/profile');
-      expect(AppRouter.redirectFor(auth, '/wiki-admin'), '/profile');
-      expect(AppRouter.redirectFor(auth, '/event-admin'), '/profile');
+      expect(AppRouter.redirectFor(auth, '/owner'), '/me');
+      expect(AppRouter.redirectFor(auth, '/owner-tools'), '/me');
+      expect(AppRouter.redirectFor(auth, '/guild-admin'), '/me');
+      expect(AppRouter.redirectFor(auth, '/wiki-admin'), '/me');
+      expect(AppRouter.redirectFor(auth, '/event-admin'), '/me');
+      expect(AppRouter.redirectFor(auth, '/me/guild-admin'), '/me');
+      expect(AppRouter.redirectFor(auth, '/me/guild-rewards/manage'), '/me');
+      expect(AppRouter.redirectFor(auth, '/wiki/admin'), '/me');
       expect(AppRouter.redirectFor(auth, '/profile'), isNull);
+      expect(AppRouter.redirectFor(auth, '/me'), isNull);
       expect(AppRouter.redirectFor(auth, '/events'), isNull);
+      expect(AppRouter.redirectFor(auth, '/home'), isNull);
+      expect(AppRouter.redirectFor(auth, '/chat'), isNull);
+      expect(AppRouter.redirectFor(auth, '/wiki'), isNull);
     });
 
     test('unauthenticated users go to /login except on public routes', () {
       expect(AppRouter.redirectFor(auth, '/owner'), '/login');
       expect(AppRouter.redirectFor(auth, '/profile'), '/login');
+      expect(AppRouter.redirectFor(auth, '/me'), '/login');
+      expect(AppRouter.redirectFor(auth, '/home'), '/login');
       expect(AppRouter.redirectFor(auth, '/login'), isNull);
       expect(AppRouter.redirectFor(auth, '/codes'), isNull);
+      expect(AppRouter.redirectFor(auth, '/home/codes'), isNull);
     });
 
-    test('signed-in users on /login go to /community-chat unless ?next is valid',
-        () {
+    test('signed-in users on /login go to /home unless ?next is valid', () {
       auth.setUserForTesting(_user('user'));
-      expect(AppRouter.redirectFor(auth, '/login'), '/community-chat');
+      expect(AppRouter.redirectFor(auth, '/login'), '/home');
       expect(AppRouter.redirectFor(auth, '/login?next=%2Fcodes'), '/codes');
       expect(
         AppRouter.redirectFor(auth, '/login?next=https://evil.example'),
-        '/community-chat',
+        '/home',
       );
       expect(
         AppRouter.redirectFor(auth, '/login?next=//evil.example'),
-        '/community-chat',
+        '/home',
       );
     });
   });
@@ -125,16 +136,17 @@ void main() {
       await tester.pump();
       expect(
         router.routerDelegate.currentConfiguration.uri.path,
-        '/owner',
-        reason: 'must not bounce while the role is loading',
+        '/me/owner',
+        reason: 'legacy path redirects into the shell, no bounce while '
+            'the role is loading',
       );
 
       auth.setLoadingForTesting(false);
       await tester.pump();
       expect(
         router.routerDelegate.currentConfiguration.uri.path,
-        '/owner',
-        reason: 'owner stays on /owner once loading finishes',
+        '/me/owner',
+        reason: 'owner stays on /me/owner once loading finishes',
       );
     });
 
@@ -154,15 +166,15 @@ void main() {
       await tester.pump();
       expect(
         router.routerDelegate.currentConfiguration.uri.path,
-        '/owner',
-        reason: 'no redirect while the role is still loading',
+        '/me/owner',
+        reason: 'legacy path redirects into the shell while loading',
       );
 
       auth.setLoadingForTesting(false);
       await tester.pump();
       expect(
         router.routerDelegate.currentConfiguration.uri.path,
-        '/profile',
+        '/me',
         reason: 'denied once the role is known',
       );
     });
@@ -185,8 +197,45 @@ void main() {
       await tester.pump();
       expect(
         router.routerDelegate.currentConfiguration.uri.path,
-        '/guild-admin',
+        '/me/guild-admin',
       );
+    });
+
+    testWidgets('legacy paths redirect into the five-destination shell',
+        (tester) async {
+      useDesktopSurface(tester);
+      auth.setUserForTesting(_user('user'));
+      final router = AppRouter.createRouter();
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        router.dispose();
+      });
+
+      Future<Uri> go(String location) async {
+        router.go(location);
+        await tester.pump();
+        await tester.pump();
+        return router.routerDelegate.currentConfiguration.uri;
+      }
+
+      expect((await go('/profile')).path, '/me');
+      expect((await go('/community-chat?dm=1&conversationId=c9')).path,
+          '/chat');
+      final Uri chatUri =
+          await go('/community-chat?dm=1&conversationId=c9');
+      expect(chatUri.queryParameters['dm'], '1');
+      expect(chatUri.queryParameters['conversationId'], 'c9');
+      final Uri messagesUri = await go('/messages');
+      expect(messagesUri.path, '/chat');
+      expect(messagesUri.queryParameters['dm'], '1');
+      final Uri tournamentsUri = await go('/tournaments?eventId=e1');
+      expect(tournamentsUri.path, '/events/tournaments');
+      expect(tournamentsUri.queryParameters['eventId'], 'e1');
+      expect((await go('/ai-chat')).path, '/chat/assistant');
+      expect((await go('/settings')).path, '/me/settings');
+      expect((await go('/wiki')).path, '/wiki');
+      expect((await go('/home')).path, '/home');
     });
   });
 }

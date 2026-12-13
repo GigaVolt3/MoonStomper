@@ -25,7 +25,7 @@ import '../../features/tournaments/tournament_screen.dart';
 import '../../features/wiki/wiki_admin_screen.dart';
 import '../../features/wiki/wiki_screen.dart';
 import '../../state/auth_controller.dart';
-import '../../widgets/responsive_scaffold.dart';
+import '../../widgets/app_shell_scaffold.dart';
 
 class AppRouter {
   AppRouter._();
@@ -43,35 +43,81 @@ class AppRouter {
   ///
   /// While auth is loading the role is not known yet, so nothing
   /// redirects: owners and admins must not be bounced to /login or
-  /// /profile on refresh or deep links while the session resolves.
+  /// /me on refresh or deep links while the session resolves.
   static String? redirectFor(AuthController auth, String location) {
     final Uri uri = Uri.tryParse(location) ?? Uri();
     final String path = uri.path.isEmpty ? '/' : uri.path;
     final bool isLoggingIn = path == '/login';
-    const Set<String> publicRoutes = <String>{'/login', '/codes'};
+    const Set<String> publicRoutes = <String>{
+      '/login',
+      '/codes',
+      '/home/codes',
+    };
     if (auth.isLoading) return null;
     if (!auth.isAuthenticated) {
       return publicRoutes.contains(path) ? null : '/login';
     }
     if (isLoggingIn) {
-      return sanitizeNextRoute(uri.queryParameters['next']) ??
-          '/community-chat';
+      return sanitizeNextRoute(uri.queryParameters['next']) ?? '/home';
     }
-    const ownerRoutes = <String>{'/owner', '/owner-tools'};
-    const adminRoutes = <String>{'/guild-admin', '/wiki-admin', '/event-admin'};
+    // Both the legacy paths and their five-destination homes are listed:
+    // a legacy deep link is route-redirected into the shell, and the
+    // guard must hold on whichever spelling arrives first.
+    const ownerRoutes = <String>{
+      '/owner',
+      '/owner-tools',
+      '/me/owner',
+      '/me/owner-tools',
+    };
+    const adminRoutes = <String>{
+      '/guild-admin',
+      '/wiki-admin',
+      '/event-admin',
+      '/me/guild-admin',
+      '/me/guild-rewards/manage',
+      '/wiki/admin',
+      '/events/admin',
+    };
     if (ownerRoutes.contains(path) && !(auth.user?.isOwner ?? false)) {
-      return '/profile';
+      return '/me';
     }
     if (adminRoutes.contains(path) && !(auth.user?.isAdmin ?? false)) {
-      return '/profile';
+      return '/me';
     }
     return null;
   }
 
   static final GlobalKey<NavigatorState> _rootNavigatorKey =
       GlobalKey<NavigatorState>();
-  static final GlobalKey<NavigatorState> _shellNavigatorKey =
-      GlobalKey<NavigatorState>();
+  static final List<GlobalKey<NavigatorState>> _branchNavigatorKeys =
+      List<GlobalKey<NavigatorState>>.generate(
+    5,
+    (_) => GlobalKey<NavigatorState>(),
+  );
+
+  /// Legacy path -> five-destination home. Query params are preserved
+  /// unless [target] already fixes them (e.g. /messages forces dm=1).
+  static GoRoute _legacyRedirect(
+    String path,
+    String Function(GoRouterState state) target, {
+    bool preserveQuery = false,
+  }) {
+    return GoRoute(
+      path: path,
+      redirect: (context, state) {
+        final String dest = target(state);
+        if (!preserveQuery || state.uri.queryParameters.isEmpty) {
+          return dest;
+        }
+        final Uri destUri = Uri.parse(dest);
+        final Map<String, String> merged = <String, String>{
+          ...state.uri.queryParameters,
+          ...destUri.queryParameters,
+        };
+        return destUri.replace(queryParameters: merged).toString();
+      },
+    );
+  }
 
   static GoRouter createRouter() {
     final AuthController auth = AuthController.instance;
@@ -80,8 +126,8 @@ class AppRouter {
       navigatorKey: _rootNavigatorKey,
       initialLocation: (const bool.fromEnvironment('VOICE_HARNESS_CHAT') ||
               Platform.environment['VOICE_HARNESS_CHAT'] == '1')
-          ? '/community-chat'
-          : '/profile',
+          ? '/chat'
+          : '/home',
       refreshListenable: auth,
       redirect: (context, state) => redirectFor(auth, state.uri.toString()),
       routes: [
@@ -91,113 +137,186 @@ class AppRouter {
             nextRoute: sanitizeNextRoute(state.uri.queryParameters['next']),
           ),
         ),
-        ShellRoute(
-          navigatorKey: _shellNavigatorKey,
-          builder: (context, state, child) {
+        // Legacy paths keep working as redirects into the shell.
+        _legacyRedirect('/profile', (_) => '/me'),
+        _legacyRedirect('/community-chat', (_) => '/chat',
+            preserveQuery: true),
+        _legacyRedirect('/messages', (_) => '/chat?dm=1',
+            preserveQuery: true),
+        _legacyRedirect('/ai-chat', (_) => '/chat/assistant'),
+        _legacyRedirect('/tournaments', (_) => '/events/tournaments',
+            preserveQuery: true),
+        _legacyRedirect('/codes', (_) => '/home/codes'),
+        _legacyRedirect('/search', (_) => '/home/search'),
+        _legacyRedirect('/downloads', (_) => '/me/downloads'),
+        _legacyRedirect('/notifications', (_) => '/me/notifications'),
+        _legacyRedirect('/personal', (_) => '/me/personal'),
+        _legacyRedirect('/settings', (_) => '/me/settings'),
+        _legacyRedirect('/guild-rewards', (_) => '/me/guild-rewards'),
+        _legacyRedirect('/guild-roster', (_) => '/me/guild-roster'),
+        _legacyRedirect(
+            '/guild-rewards/upload', (_) => '/me/guild-rewards/upload'),
+        _legacyRedirect(
+            '/guild-rewards/manage', (_) => '/me/guild-rewards/manage'),
+        _legacyRedirect('/guild-admin', (_) => '/me/guild-admin'),
+        _legacyRedirect('/wiki-admin', (_) => '/wiki/admin'),
+        _legacyRedirect('/event-admin', (_) => '/events/admin'),
+        _legacyRedirect('/owner', (_) => '/me/owner'),
+        _legacyRedirect('/owner-tools', (_) => '/me/owner-tools'),
+        StatefulShellRoute.indexedStack(
+          builder: (context, state, navigationShell) {
             if (auth.isLoading && auth.user == null) {
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
             }
-            return ResponsiveScaffold(
-              currentRoute: state.uri.toString(),
-              child: child,
+            return AppShellScaffold(
+              navigationShell: navigationShell,
+              currentPath: state.uri.path,
             );
           },
-          routes: [
-            GoRoute(
-              path: '/profile',
-              builder: (context, state) => const ProfileScreen(),
+          branches: [
+            // Home: ProfileScreen is today's landing content; the hub
+            // cards are HOME-F. Codes/search keep their screens here.
+            StatefulShellBranch(
+              navigatorKey: _branchNavigatorKeys[0],
+              routes: [
+                GoRoute(
+                  path: '/home',
+                  builder: (context, state) => const ProfileScreen(),
+                  routes: [
+                    GoRoute(
+                      path: 'codes',
+                      builder: (context, state) =>
+                          const RedeemCodesScreen(),
+                    ),
+                    GoRoute(
+                      path: 'search',
+                      builder: (context, state) =>
+                          const PlayerSearchScreen(),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            GoRoute(
-              path: '/community-chat',
-              builder: (context, state) => ChatScreen(
-                initialDmMode: state.uri.queryParameters['dm'] == '1',
-                initialConversationId:
-                    state.uri.queryParameters['conversationId'],
-              ),
+            StatefulShellBranch(
+              navigatorKey: _branchNavigatorKeys[1],
+              routes: [
+                GoRoute(
+                  path: '/events',
+                  builder: (context, state) => const EventsScreen(),
+                  routes: [
+                    GoRoute(
+                      path: 'tournaments',
+                      builder: (context, state) => TournamentScreen(
+                        initialEventId:
+                            state.uri.queryParameters['eventId'],
+                      ),
+                    ),
+                    GoRoute(
+                      path: 'admin',
+                      builder: (context, state) => const EventAdminScreen(),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            GoRoute(
-              path: '/messages',
-              redirect: (context, state) => '/community-chat?dm=1',
+            StatefulShellBranch(
+              navigatorKey: _branchNavigatorKeys[2],
+              routes: [
+                GoRoute(
+                  path: '/wiki',
+                  builder: (context, state) => const WikiScreen(),
+                  routes: [
+                    GoRoute(
+                      path: 'admin',
+                      builder: (context, state) => const WikiAdminScreen(),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            GoRoute(
-              path: '/ai-chat',
-              builder: (context, state) => const AiChatScreen(),
+            StatefulShellBranch(
+              navigatorKey: _branchNavigatorKeys[3],
+              routes: [
+                GoRoute(
+                  path: '/chat',
+                  builder: (context, state) => ChatScreen(
+                    initialDmMode: state.uri.queryParameters['dm'] == '1',
+                    initialConversationId:
+                        state.uri.queryParameters['conversationId'],
+                  ),
+                  routes: [
+                    GoRoute(
+                      path: 'assistant',
+                      builder: (context, state) => const AiChatScreen(),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            GoRoute(
-              path: '/events',
-              builder: (context, state) => const EventsScreen(),
-            ),
-            GoRoute(
-              path: '/codes',
-              builder: (context, state) => const RedeemCodesScreen(),
-            ),
-            GoRoute(
-              path: '/event-admin',
-              builder: (context, state) => const EventAdminScreen(),
-            ),
-            GoRoute(
-              path: '/tournaments',
-              builder: (context, state) => TournamentScreen(
-                initialEventId: state.uri.queryParameters['eventId'],
-              ),
-            ),
-            GoRoute(
-              path: '/wiki',
-              builder: (context, state) => const WikiScreen(),
-            ),
-            GoRoute(
-              path: '/wiki-admin',
-              builder: (context, state) => const WikiAdminScreen(),
-            ),
-            GoRoute(
-              path: '/search',
-              builder: (context, state) => const PlayerSearchScreen(),
-            ),
-            GoRoute(
-              path: '/downloads',
-              builder: (context, state) => const DownloadsScreen(),
-            ),
-            GoRoute(
-              path: '/notifications',
-              builder: (context, state) => const NotificationsScreen(),
-            ),
-            GoRoute(
-              path: '/personal',
-              builder: (context, state) => const PersonalScreen(),
-            ),
-            GoRoute(
-              path: '/guild-admin',
-              builder: (context, state) => const GuildAdminScreen(),
-            ),
-            GoRoute(
-              path: '/guild-rewards',
-              builder: (context, state) => const GuildRewardsScreen(),
-            ),
-            GoRoute(
-              path: '/guild-roster',
-              builder: (context, state) => const GuildRosterScreen(),
-            ),
-            GoRoute(
-              path: '/guild-rewards/upload',
-              builder: (context, state) => const GuildRewardsUploadScreen(),
-            ),
-            GoRoute(
-              path: '/guild-rewards/manage',
-              builder: (context, state) => const GuildRewardsManageScreen(),
-            ),
-            GoRoute(
-              path: '/owner',
-              builder: (context, state) => const OwnerScreen(),
-            ),
-            GoRoute(
-              path: '/owner-tools',
-              builder: (context, state) => const OwnerToolsScreen(),
-            ),
-            GoRoute(
-              path: '/settings',
-              builder: (context, state) => const SettingsScreen(),
+            StatefulShellBranch(
+              navigatorKey: _branchNavigatorKeys[4],
+              routes: [
+                GoRoute(
+                  path: '/me',
+                  builder: (context, state) => const ProfileScreen(),
+                  routes: [
+                    GoRoute(
+                      path: 'notifications',
+                      builder: (context, state) =>
+                          const NotificationsScreen(),
+                    ),
+                    GoRoute(
+                      path: 'settings',
+                      builder: (context, state) => const SettingsScreen(),
+                    ),
+                    GoRoute(
+                      path: 'personal',
+                      builder: (context, state) => const PersonalScreen(),
+                    ),
+                    GoRoute(
+                      path: 'downloads',
+                      builder: (context, state) => const DownloadsScreen(),
+                    ),
+                    GoRoute(
+                      path: 'guild-rewards',
+                      builder: (context, state) =>
+                          const GuildRewardsScreen(),
+                      routes: [
+                        GoRoute(
+                          path: 'upload',
+                          builder: (context, state) =>
+                              const GuildRewardsUploadScreen(),
+                        ),
+                        GoRoute(
+                          path: 'manage',
+                          builder: (context, state) =>
+                              const GuildRewardsManageScreen(),
+                        ),
+                      ],
+                    ),
+                    GoRoute(
+                      path: 'guild-roster',
+                      builder: (context, state) =>
+                          const GuildRosterScreen(),
+                    ),
+                    GoRoute(
+                      path: 'guild-admin',
+                      builder: (context, state) =>
+                          const GuildAdminScreen(),
+                    ),
+                    GoRoute(
+                      path: 'owner',
+                      builder: (context, state) => const OwnerScreen(),
+                    ),
+                    GoRoute(
+                      path: 'owner-tools',
+                      builder: (context, state) => const OwnerToolsScreen(),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         ),

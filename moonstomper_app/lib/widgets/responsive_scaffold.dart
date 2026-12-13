@@ -842,94 +842,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   }
 
   Widget _buildGlobalUpdateBanner(BuildContext context) {
-    return ListenableBuilder(
-      listenable: UpdateService.instance,
-      builder: (BuildContext context, _) {
-        final UpdateService svc = UpdateService.instance;
-        final UpdateManifest? manifest = svc.manifest;
-        if (manifest == null) return const SizedBox.shrink();
-        final bool isMandatory = manifest.effectiveMandatory;
-        if (svc.bannerDismissed && !isMandatory) return const SizedBox.shrink();
-        if (widget.currentRoute == '/settings') return const SizedBox.shrink();
-
-        final bool show = isMandatory &&
-                (svc.status == UpdateStatus.updateAvailable ||
-                    svc.status == UpdateStatus.readyToInstall ||
-                    svc.status == UpdateStatus.downloading ||
-                    svc.status == UpdateStatus.reconstructing) ||
-            svc.status == UpdateStatus.readyToInstall;
-        if (!show) return const SizedBox.shrink();
-
-        final bool ready = svc.status == UpdateStatus.readyToInstall;
-        final int dlBytes = svc.plannedDownloadBytes;
-        final Color accent = isMandatory ? AppColors.crimson : AppColors.gold;
-
-        return Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.14),
-            border: Border(
-              bottom: BorderSide(color: accent.withValues(alpha: 0.35)),
-            ),
-          ),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 10,
-            runSpacing: 6,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    ready ? Icons.system_update_alt : Icons.new_releases,
-                    size: 16,
-                    color: accent,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    ready
-                        ? 'Update v${manifest.latestVersion} ready to install'
-                        : (isMandatory
-                            ? 'Required update v${manifest.latestVersion} (${Formatters.formatBytes(dlBytes)})'
-                            : 'Update v${manifest.latestVersion} available'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: accent,
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextButton(
-                    onPressed: () {
-                      if (ready && !svc.isCriticalOperationActive) {
-                        svc.installUpdate();
-                      } else {
-                        context.go('/settings');
-                      }
-                    },
-                    child: Text(ready && !svc.isCriticalOperationActive
-                        ? 'Install Now'
-                        : 'Open Updates'),
-                  ),
-                  if (!isMandatory)
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 16),
-                      tooltip: 'Dismiss',
-                      onPressed: svc.dismissBanner,
-                    ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
+    return GlobalUpdateBanner(currentRoute: widget.currentRoute);
   }
 
   List<Widget> _buildGroupedSidebarWidgets(
@@ -1091,6 +1004,109 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
               orElse: () => null,
             );
     return item?.label ?? 'MoonStomper';
+  }
+}
+
+/// Mandatory/ready update banner shared by the legacy [ResponsiveScaffold]
+/// and the five-destination app shell. Hidden on the settings routes, where
+/// update state is already shown in full.
+class GlobalUpdateBanner extends StatelessWidget {
+  final String currentRoute;
+
+  const GlobalUpdateBanner({super.key, required this.currentRoute});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: UpdateService.instance,
+      builder: (BuildContext context, _) {
+        final UpdateService svc = UpdateService.instance;
+        final UpdateManifest? manifest = svc.manifest;
+        if (manifest == null) return const SizedBox.shrink();
+        final bool isMandatory = manifest.effectiveMandatory;
+        if (svc.bannerDismissed && !isMandatory) return const SizedBox.shrink();
+        if (currentRoute == '/settings' || currentRoute == '/me/settings') {
+          return const SizedBox.shrink();
+        }
+
+        final bool show = isMandatory &&
+                (svc.status == UpdateStatus.updateAvailable ||
+                    svc.status == UpdateStatus.readyToInstall ||
+                    svc.status == UpdateStatus.downloading ||
+                    svc.status == UpdateStatus.reconstructing) ||
+            svc.status == UpdateStatus.readyToInstall;
+        if (!show) return const SizedBox.shrink();
+
+        final bool ready = svc.status == UpdateStatus.readyToInstall;
+        final int dlBytes = svc.plannedDownloadBytes;
+        final Color accent = isMandatory ? AppColors.crimson : AppColors.gold;
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.14),
+            border: Border(
+              bottom: BorderSide(color: accent.withValues(alpha: 0.35)),
+            ),
+          ),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    ready ? Icons.system_update_alt : Icons.new_releases,
+                    size: 16,
+                    color: accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    ready
+                        ? 'Update v${manifest.latestVersion} ready to install'
+                        : (isMandatory
+                            ? 'Required update v${manifest.latestVersion} (${Formatters.formatBytes(dlBytes)})'
+                            : 'Update v${manifest.latestVersion} available'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: accent,
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      if (ready && !svc.isCriticalOperationActive) {
+                        svc.installUpdate();
+                      } else {
+                        context.go('/settings');
+                      }
+                    },
+                    child: Text(ready && !svc.isCriticalOperationActive
+                        ? 'Install Now'
+                        : 'Open Updates'),
+                  ),
+                  if (!isMandatory)
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 16),
+                      tooltip: 'Dismiss',
+                      onPressed: svc.dismissBanner,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 }
 
