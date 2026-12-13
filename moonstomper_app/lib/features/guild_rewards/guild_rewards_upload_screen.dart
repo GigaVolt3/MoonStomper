@@ -59,6 +59,8 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
   @override
   void dispose() {
     _disposed = true;
+    // Leaving the screen: free the hidden reader now (no-op while a read is running).
+    unawaited(GuildOcrEngine.instance.dispose());
     for (final c in _correctCtrls.values) {
       c.dispose();
     }

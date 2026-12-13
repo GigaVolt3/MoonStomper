@@ -43,6 +43,12 @@ class GuildOcrEngine {
   Completer<void>? _ready;
   void Function(OcrProgress)? _onProgress;
   bool _busy = false;
+  Timer? _idleTimer;
+
+  /// The hidden WebView (Tesseract engine, workers, image canvases) holds a lot of
+  /// memory, so it is freed shortly after each read. A quick retake within this
+  /// window reuses it; otherwise it is released and restarts on the next read.
+  static const Duration idleRelease = Duration(seconds: 45);
 
   /// Test hooks only (the probe harness points the engine at a local server).
   String? baseUrlOverride;
@@ -111,6 +117,7 @@ class GuildOcrEngine {
     if (_busy) {
       return const OcrOutcome.fail(code: 'BUSY', message: 'Another screenshot is still being read.');
     }
+    _idleTimer?.cancel();
     _busy = true;
     _onProgress = onProgress;
     try {
@@ -162,11 +169,16 @@ class GuildOcrEngine {
     } finally {
       _onProgress = null;
       _busy = false;
+      _idleTimer?.cancel();
+      _idleTimer = Timer(idleRelease, () => unawaited(dispose()));
     }
   }
 
   /// Frees the hidden WebView (the engine restarts on the next screenshot).
   Future<void> dispose() async {
+    if (_busy) return;
+    _idleTimer?.cancel();
+    _idleTimer = null;
     final web = _web;
     _web = null;
     _controller = null;
