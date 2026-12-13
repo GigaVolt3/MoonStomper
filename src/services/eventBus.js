@@ -12,5 +12,6 @@ export const Events = {
   VACATION_STARTED: 'vacation.started',
   VACATION_ENDED: 'vacation.ended',
   MAINTENANCE_TOGGLED: 'maintenance.toggled',
-  CODES_NEW: 'codes:new'
+  CODES_NEW: 'codes:new',
+  CODES_EXPIRED: 'codes:expired'
 };

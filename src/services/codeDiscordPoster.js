@@ -31,14 +31,6 @@ function formatMonthDay(isoOrMs) {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
 }
 
-function formatShortExpiry(iso) {
-  if (!iso) return 'No expiry listed';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'No expiry listed';
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  return `expires ${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
-
 function defaultCodesPageUrl() {
   try {
     return dashboardUrl('codes');
@@ -54,6 +46,53 @@ export function isChannelGoneError(err) {
   if (status === 403 || status === 404) return true;
   if (code === 10003 || code === 50001 || code === 50013) return true;
   return false;
+}
+
+function codeFieldValue(code, statusLabel) {
+  return `\`\`\`\n${code}\n\`\`\`\nStatus: ${statusLabel}`;
+}
+
+const CODE_FIELD_RE = /```\n?([^\n`]+)\n?```/;
+
+/**
+ * Flip the status line of already-posted codes to "Expired" by editing the
+ * messages they were posted in. Best effort: a missing message or channel is skipped.
+ */
+export async function markPostedCodesExpired({ client, codes, db = memoryDb } = {}) {
+  const expired = new Set((codes || []).map((c) => c?.code).filter(Boolean));
+  if (!client || client.isDummy || !expired.size) return { edited: 0 };
+  const rows = db.prepare(`
+    SELECT p.guild_id, p.message_id, b.channel_id
+    FROM posted_codes p JOIN guild_code_channels b ON b.guild_id = p.guild_id
+    WHERE p.message_id IS NOT NULL AND p.code IN (${[...expired].map(() => '?').join(',')})
+    GROUP BY p.guild_id, p.message_id
+  `).all(...expired);
+  let edited = 0;
+  for (const row of rows) {
+    try {
+      const channel = await client.channels.fetch(row.channel_id);
+      const message = await channel?.messages?.fetch(row.message_id);
+      const current = message?.embeds?.[0];
+      if (!current) continue;
+      const embed = EmbedBuilder.from(current);
+      let changed = false;
+      const fields = (current.fields || []).map((f) => {
+        const match = CODE_FIELD_RE.exec(f.value || '');
+        if (match && expired.has(match[1].trim()) && !/Status: Expired/.test(f.value)) {
+          changed = true;
+          return { ...f, value: codeFieldValue(match[1].trim(), 'Expired') };
+        }
+        return { name: f.name, value: f.value, inline: f.inline };
+      });
+      if (!changed) continue;
+      embed.setFields(fields);
+      await message.edit({ embeds: [embed] });
+      edited++;
+    } catch (err) {
+      console.warn('[CodePoster] Could not mark a posted code as expired:', err?.message || err);
+    }
+  }
+  return { edited };
 }
 
 export function buildCodeBatchEmbed(batch, { totalCount, updatedAt, codesPageUrl, chunkIndex = 0, totalChunks = 1, truncatedRemaining = 0 } = {}) {
@@ -78,11 +117,12 @@ export function buildCodeBatchEmbed(batch, { totalCount, updatedAt, codesPageUrl
     .setColor(0xF59E0B);
 
   for (const item of batch) {
-    const addedPart = item.addedAt ? `added ${formatMonthDay(item.addedAt)}` : `added ${addedLabel}`;
-    const expiryPart = formatShortExpiry(item.expiresAt);
+    // The source gives no expiry date, so show only a status. A code block
+    // gives every code its own copy button in Discord.
+    const addedPart = item.addedAt ? `Added ${formatMonthDay(item.addedAt)}` : `Added ${addedLabel}`;
     embed.addFields({
-      name: `\`${item.code}\``,
-      value: `${addedPart} · ${expiryPart}`,
+      name: addedPart,
+      value: codeFieldValue(item.code, item.status === 'expired' ? 'Expired' : 'Active'),
       inline: false
     });
   }
@@ -235,11 +275,13 @@ export async function postNewCodesToGuilds({
 
 let _boundHandler = null;
 let _boundBus = null;
+let _boundExpired = null;
 
 export function registerCodeDiscordListener(client, opts = {}) {
   const bus = opts.bus || eventBus;
   if (_boundHandler && _boundBus) {
     _boundBus.off?.(Events.CODES_NEW, _boundHandler);
+    if (_boundExpired) _boundBus.off?.(Events.CODES_EXPIRED, _boundExpired);
   }
   _boundBus = bus;
   _boundHandler = async (payload) => {
@@ -255,10 +297,21 @@ export function registerCodeDiscordListener(client, opts = {}) {
     }
   };
   bus.on(Events.CODES_NEW, _boundHandler);
+  const expiredHandler = async (payload) => {
+    try {
+      await markPostedCodesExpired({ client, codes: payload?.codes || [], db: opts.db });
+    } catch (err) {
+      console.warn('[CodePoster] Expired-code update failed:', err?.message || err);
+    }
+  };
+  _boundExpired = expiredHandler;
+  bus.on(Events.CODES_EXPIRED, expiredHandler);
   return () => {
     bus.off?.(Events.CODES_NEW, _boundHandler);
+    bus.off?.(Events.CODES_EXPIRED, expiredHandler);
     if (_boundBus === bus) {
       _boundHandler = null;
+      _boundExpired = null;
       _boundBus = null;
     }
   };

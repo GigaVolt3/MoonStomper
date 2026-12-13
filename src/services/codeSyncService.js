@@ -290,6 +290,8 @@ async function executeSync(options = {}) {
         );
 
         const newCodes = [];
+
+        const newlyExpired = [];
         let added = 0;
         let expiredCount = 0;
         let removedCount = 0;
@@ -335,6 +337,7 @@ async function executeSync(options = {}) {
           );
           if (prev && prev.status === 'active') {
             expiredCount++;
+            newlyExpired.push({ code: item.code });
           }
         }
 
@@ -354,13 +357,16 @@ async function executeSync(options = {}) {
           lastError: null
         });
 
-        return { newCodes, added, expiredCount, removedCount };
+        return { newCodes, newlyExpired, added, expiredCount, removedCount };
       })();
 
       safeMarkDirty(markDirty, 'redeem_codes');
       safeMarkDirty(markDirty, 'code_sync_state');
 
       const updatedAt = parsed.updatedAt || new Date(attemptAt).toISOString();
+      if (diffResult.newlyExpired.length > 0 && bus && typeof bus.emit === 'function') {
+        bus.emit(Events.CODES_EXPIRED, { codes: diffResult.newlyExpired });
+      }
       if (diffResult.newCodes.length > 0 && bus && typeof bus.emit === 'function') {
         bus.emit(Events.CODES_NEW, {
           codes: diffResult.newCodes,
