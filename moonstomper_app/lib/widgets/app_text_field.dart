@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 class AppTextField extends StatelessWidget {
   final String? label;
   final String? hint;
+  final String? helperText;
+  final String? errorText;
   final TextEditingController? controller;
   final bool obscureText;
+  final bool enabled;
   final int maxLines;
   final ValueChanged<String>? onChanged;
   final FormFieldValidator<String>? validator;
@@ -17,8 +20,11 @@ class AppTextField extends StatelessWidget {
     super.key,
     this.label,
     this.hint,
+    this.helperText,
+    this.errorText,
     this.controller,
     this.obscureText = false,
+    this.enabled = true,
     this.maxLines = 1,
     this.onChanged,
     this.validator,
@@ -30,9 +36,12 @@ class AppTextField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Flutter has no aria-invalid; the decoration errorText (plus validator)
+    // marks the field invalid in the semantics tree.
     final field = TextFormField(
       controller: controller,
       obscureText: obscureText,
+      enabled: enabled,
       maxLines: maxLines,
       onChanged: onChanged,
       validator: validator,
@@ -40,6 +49,8 @@ class AppTextField extends StatelessWidget {
       autofillHints: autofillHints,
       decoration: InputDecoration(
         hintText: hint,
+        helperText: helperText,
+        errorText: errorText,
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,
       ),

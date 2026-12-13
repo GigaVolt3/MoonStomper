@@ -21,6 +21,12 @@ class EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color titleColor =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final Color messageColor =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final Color iconColor = isDark ? AppColors.gold : AppColors.goldOnLight;
 
     return Center(
       child: SingleChildScrollView(
@@ -35,15 +41,16 @@ class EmptyState extends StatelessWidget {
                   color: AppColors.goldGlow,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon, size: 40, color: AppColors.gold),
+                child: Icon(icon, size: 40, color: iconColor),
               ),
               const SizedBox(height: 16),
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.2,
+                  color: titleColor,
                 ),
                 textAlign: TextAlign.center,
               ),
@@ -52,9 +59,9 @@ class EmptyState extends StatelessWidget {
                 constraints: const BoxConstraints(maxWidth: 380),
                 child: Text(
                   message,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
-                    color: AppColors.textSecondaryDark,
+                    color: messageColor,
                     height: 1.4,
                   ),
                   textAlign: TextAlign.center,

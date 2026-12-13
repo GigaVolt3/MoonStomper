@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 
-
 class AppColors {
-
   AppColors._();
-
 
   static const Color darkCanvas = Color(0xFF0B0E14);
   static const Color darkBackground = darkCanvas;
@@ -14,7 +11,6 @@ class AppColors {
   static const Color darkBorder = Color(0xFF2A3245);
   static const Color darkBorderLight = Color(0xFF384259);
 
-
   static const Color lightCanvas = Color(0xFFF4F6F9);
   static const Color lightSurface = Color(0xFFFFFFFF);
   static const Color lightCard = Color(0xFFFFFFFF);
@@ -22,15 +18,14 @@ class AppColors {
   static const Color lightBorder = Color(0xFFE2E8F0);
   static const Color lightBorderLight = Color(0xFFCBD5E1);
 
-
   static const Color gold = Color(0xFFF59E0B);
   static const Color goldLight = Color(0xFFFBBF24);
   static const Color goldDark = Color(0xFFD97706);
   static const Color goldGlow = Color(0x33F59E0B);
+
   /// Accent for the light theme: #F59E0B on white is only 2.15:1, this is 5.0:1.
   static const Color goldOnLight = Color(0xFFB45309);
   static const Color goldOnLightStrong = Color(0xFF92400E);
-
 
   static const Color jade = Color(0xFF10B981);
   static const Color jadeGlow = Color(0x3310B981);
@@ -44,16 +39,27 @@ class AppColors {
   static const Color violet = Color(0xFF8B5CF6);
   static const Color violetGlow = Color(0x338B5CF6);
 
+  // Semantic aliases (DS1 tokens). Light variants meet 4.5:1 on white.
+  static const Color success = jade;
+  static const Color warning = orange;
+  static const Color danger = crimson;
+  static const Color info = azure;
+  static const Color focus = cyan;
+  static const Color successOnLight = Color(0xFF047857);
+  static const Color warningOnLight = Color(0xFFC2410C);
+  static const Color dangerOnLight = Color(0xFFB91C1C);
+  static const Color infoOnLight = Color(0xFF1D4ED8);
+  static const Color focusOnLight = Color(0xFF0E7490);
+  static const Color rarity = Color(0xFFA78BFA);
+  static const Color rarityOnLight = Color(0xFF6D28D9);
 
   static const Color textPrimaryDark = Color(0xFFF9FAFB);
   static const Color textSecondaryDark = Color(0xFF9CA3AF);
   static const Color textMutedDark = Color(0xFF9BA3B4);
 
-
   static const Color textPrimaryLight = Color(0xFF0F172A);
   static const Color textSecondaryLight = Color(0xFF475569);
   static const Color textMutedLight = Color(0xFF5B6B7F);
-
 
   static const Color discordRail = Color(0xFF1E1F22);
   static const Color discordSidebar = Color(0xFF2B2D31);
@@ -68,8 +74,6 @@ class AppColors {
   static const Color discordTextActive = Color(0xFFF2F3F5);
   static const Color discordInput = Color(0xFF383A40);
   static const Color discordUserTray = Color(0xFF232428);
-
-
 
   static const Color coral = Color(0xFFFF6B6B);
   static const Color alizarin = Color(0xFFE74C3C);

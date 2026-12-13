@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 
-enum AppButtonVariant { primary, secondary, outline, danger }
+enum AppButtonVariant { primary, secondary, outline, danger, ghost }
 
+/// Flat gold primary (no gradient), secondary, outline, ghost, danger.
+/// Loading keeps the label and width, showing a spinner beside the label.
 class AppButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -23,76 +25,106 @@ class AppButton extends StatelessWidget {
     this.customForegroundColor,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    if (isLoading) {
-      return Container(
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        decoration: BoxDecoration(
-          color: (customBackgroundColor ?? _getBgColor()).withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Center(
-          child: SizedBox(
-            width: 18,
-            height: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: customForegroundColor ?? _getFgColor(),
-            ),
-          ),
-        ),
-      );
-    }
+  bool _isDark(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark;
 
-    if (variant == AppButtonVariant.outline) {
-      return OutlinedButton.icon(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: customForegroundColor,
-          minimumSize: const Size(0, 48),
-        ),
-        icon: icon != null ? Icon(icon, size: 18) : const SizedBox.shrink(),
-        label: Text(label),
-      );
-    }
-
-    return ElevatedButton.icon(
-      onPressed: onPressed,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: customBackgroundColor ?? _getBgColor(),
-        foregroundColor: customForegroundColor ?? _getFgColor(),
-        minimumSize: const Size(0, 48),
-      ),
-      icon: icon != null ? Icon(icon, size: 18) : const SizedBox.shrink(),
-      label: Text(label),
-    );
-  }
-
-  Color _getBgColor() {
+  Color _bgColor(BuildContext context) {
+    final bool dark = _isDark(context);
     switch (variant) {
       case AppButtonVariant.primary:
-        return AppColors.gold;
+        return dark ? AppColors.gold : AppColors.goldOnLight;
       case AppButtonVariant.secondary:
-        return AppColors.darkCardHover;
+        return dark ? AppColors.darkCardHover : AppColors.lightCardHover;
       case AppButtonVariant.danger:
-        return AppColors.crimson;
+        return dark ? AppColors.crimson : AppColors.dangerOnLight;
       case AppButtonVariant.outline:
+      case AppButtonVariant.ghost:
         return Colors.transparent;
     }
   }
 
-  Color _getFgColor() {
+  Color _fgColor(BuildContext context) {
+    final bool dark = _isDark(context);
     switch (variant) {
       case AppButtonVariant.primary:
-        return Colors.black;
+        return dark ? Colors.black : Colors.white;
       case AppButtonVariant.secondary:
-        return AppColors.textPrimaryDark;
+        return dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
       case AppButtonVariant.danger:
         return Colors.white;
       case AppButtonVariant.outline:
-        return AppColors.gold;
+        return dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+      case AppButtonVariant.ghost:
+        return dark ? AppColors.textMutedDark : AppColors.textMutedLight;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool dark = _isDark(context);
+    final Color bg = customBackgroundColor ?? _bgColor(context);
+    final Color fg = customForegroundColor ?? _fgColor(context);
+    final VoidCallback? handler = isLoading ? null : onPressed;
+
+    final Widget child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isLoading) ...[
+          SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+          ),
+          const SizedBox(width: 8),
+        ] else if (icon != null) ...[
+          Icon(icon, size: 18),
+          const SizedBox(width: 8),
+        ],
+        Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+      ],
+    );
+
+    switch (variant) {
+      case AppButtonVariant.outline:
+        return OutlinedButton(
+          onPressed: handler,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: fg,
+            backgroundColor: bg,
+            side: BorderSide(
+              color: dark ? AppColors.darkBorder : AppColors.lightBorder,
+            ),
+            minimumSize: const Size(0, 48),
+          ),
+          child: child,
+        );
+      case AppButtonVariant.ghost:
+        return TextButton(
+          onPressed: handler,
+          style: TextButton.styleFrom(
+            foregroundColor: fg,
+            minimumSize: const Size(0, 48),
+          ),
+          child: child,
+        );
+      case AppButtonVariant.primary:
+      case AppButtonVariant.secondary:
+      case AppButtonVariant.danger:
+        return ElevatedButton(
+          onPressed: handler,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: isLoading ? bg.withValues(alpha: 0.6) : bg,
+            foregroundColor: fg,
+            elevation: 0,
+            minimumSize: const Size(0, 48),
+            side: variant == AppButtonVariant.secondary
+                ? BorderSide(
+                    color: dark ? AppColors.darkBorder : AppColors.lightBorder,
+                  )
+                : null,
+          ),
+          child: child,
+        );
     }
   }
 }

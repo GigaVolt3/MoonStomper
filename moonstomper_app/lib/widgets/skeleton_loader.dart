@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
+import 'app_error_state.dart';
 
 class SkeletonLoader extends StatefulWidget {
   final double width;
@@ -79,5 +82,81 @@ class _SkeletonLoaderState extends State<SkeletonLoader>
         );
       },
     );
+  }
+}
+
+/// Shows [skeleton] while [isLoading], then falls back to an error state
+/// with Retry after [timeout] (default 15s, DS6). Once loading finishes
+/// the timer resets.
+class SkeletonWithTimeout extends StatefulWidget {
+  final bool isLoading;
+  final Widget skeleton;
+  final Widget child;
+  final VoidCallback? onRetry;
+  final Duration timeout;
+  final String errorTitle;
+  final String errorMessage;
+
+  const SkeletonWithTimeout({
+    super.key,
+    required this.isLoading,
+    required this.skeleton,
+    required this.child,
+    this.onRetry,
+    this.timeout = const Duration(seconds: 15),
+    this.errorTitle = 'Slow to load',
+    this.errorMessage =
+        'This is taking longer than usual. Check your connection and try again.',
+  });
+
+  @override
+  State<SkeletonWithTimeout> createState() => _SkeletonWithTimeoutState();
+}
+
+class _SkeletonWithTimeoutState extends State<SkeletonWithTimeout> {
+  Timer? _timer;
+  bool _timedOut = false;
+
+  void _armTimer() {
+    _timer?.cancel();
+    _timedOut = false;
+    if (!widget.isLoading) return;
+    _timer = Timer(widget.timeout, () {
+      if (mounted) setState(() => _timedOut = true);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _armTimer();
+  }
+
+  @override
+  void didUpdateWidget(SkeletonWithTimeout oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isLoading != widget.isLoading ||
+        oldWidget.timeout != widget.timeout) {
+      _armTimer();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.isLoading) return widget.child;
+    if (_timedOut) {
+      return AppErrorState(
+        title: widget.errorTitle,
+        message: widget.errorMessage,
+        onRetry: widget.onRetry,
+      );
+    }
+    return widget.skeleton;
   }
 }

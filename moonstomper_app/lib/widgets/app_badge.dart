@@ -2,7 +2,23 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 
-enum AppBadgeVariant { gold, jade, crimson, azure, violet, muted, cyan }
+/// Semantic variants (success/warning/danger/info/neutral) plus rarity.
+/// Legacy names (gold/jade/crimson/azure/violet/muted/cyan) still work.
+enum AppBadgeVariant {
+  gold,
+  jade,
+  crimson,
+  azure,
+  violet,
+  muted,
+  cyan,
+  success,
+  warning,
+  danger,
+  info,
+  neutral,
+  rarity,
+}
 
 class AppBadge extends StatelessWidget {
   final String label;
@@ -18,10 +34,9 @@ class AppBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color color = _getColor();
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color color = _getColor(isDark);
     final Color bg = color.withValues(alpha: 0.15);
-
-
 
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 240),
@@ -29,7 +44,7 @@ class AppBadge extends StatelessWidget {
         padding: AppSpacing.h8v4,
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
         ),
         child: Row(
@@ -57,22 +72,101 @@ class AppBadge extends StatelessWidget {
     );
   }
 
-  Color _getColor() {
+  Color _getColor(bool isDark) {
     switch (variant) {
       case AppBadgeVariant.gold:
-        return AppColors.gold;
+        return isDark ? AppColors.gold : AppColors.goldOnLight;
       case AppBadgeVariant.jade:
-        return AppColors.jade;
+      case AppBadgeVariant.success:
+        return isDark ? AppColors.jade : AppColors.successOnLight;
       case AppBadgeVariant.crimson:
-        return AppColors.crimson;
+      case AppBadgeVariant.danger:
+        return isDark ? AppColors.crimson : AppColors.dangerOnLight;
       case AppBadgeVariant.azure:
-        return AppColors.azure;
+      case AppBadgeVariant.info:
+        return isDark ? AppColors.azure : AppColors.infoOnLight;
       case AppBadgeVariant.violet:
         return AppColors.violet;
+      case AppBadgeVariant.warning:
+        return isDark ? AppColors.warning : AppColors.warningOnLight;
+      case AppBadgeVariant.rarity:
+        return isDark ? AppColors.rarity : AppColors.rarityOnLight;
       case AppBadgeVariant.cyan:
-        return AppColors.cyan;
+        return isDark ? AppColors.cyan : AppColors.focusOnLight;
       case AppBadgeVariant.muted:
-        return AppColors.textMutedDark;
+      case AppBadgeVariant.neutral:
+        return isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
     }
+  }
+}
+
+/// Selectable chip (DS8). Non-interactive when [onTap] is null.
+class AppChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  const AppChip({
+    super.key,
+    required this.label,
+    this.selected = false,
+    this.onTap,
+    this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color accent = isDark ? AppColors.gold : AppColors.goldOnLight;
+    final Color fg = selected
+        ? accent
+        : (isDark ? AppColors.textMutedDark : AppColors.textMutedLight);
+    final Color bg = selected
+        ? accent.withValues(alpha: 0.14)
+        : (isDark ? AppColors.darkCardHover : AppColors.lightCardHover);
+    final Color border = selected
+        ? accent
+        : (isDark ? AppColors.darkBorder : AppColors.lightBorder);
+
+    final Widget chip = Container(
+      constraints: const BoxConstraints(minHeight: 36),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 14, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (onTap == null) return chip;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      onTap: onTap,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: chip,
+      ),
+    );
   }
 }
