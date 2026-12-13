@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -5,11 +7,13 @@ import 'package:intl/intl.dart';
 import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_typography.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
+import '../../widgets/app_stepper.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'guild_rewards_service.dart';
@@ -25,6 +29,16 @@ DateTime? _parseDate(Object? v) {
   if (v == null) return null;
   if (v is num) return DateTime.fromMillisecondsSinceEpoch(v.toInt());
   return DateTime.tryParse('$v')?.toLocal();
+}
+
+/// Score label from activity_kind when present, else field heuristic (G7).
+/// Mirror of pointsLabelForRow() in web rewardsFlow.js.
+String pointsLabelForRow(Map<String, dynamic>? row) {
+  if (row == null) return 'this week';
+  final kind = '${row['activity_kind'] ?? ''}';
+  if (kind == 'last_week') return 'last week';
+  if (kind.isNotEmpty) return 'this week';
+  return row['last_week_activity'] != null ? 'last week' : 'this week';
 }
 
 /// Mirror of criteriaText() in guildRewards.js.
@@ -144,6 +158,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   bool _autoRetried = false;
   // Guilds the user is in but has not been accepted to yet (null = accepted).
   List<Map<String, dynamic>>? _joinGuilds;
+  Timer? _pendingTimer;
+  String _joinQuery = '';
 
   @override
   void initState() {
@@ -151,8 +167,30 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    if (mounted) setState(() => _loading = true);
+  @override
+  void dispose() {
+    _pendingTimer?.cancel();
+    super.dispose();
+  }
+
+  // R1/G8: while a join request is pending, refresh by itself (15s) so an
+  // approval appears without a manual pull-to-refresh.
+  void _syncPendingPoll() {
+    final hasPending = (_joinGuilds ?? const <Map<String, dynamic>>[])
+        .any((g) => '${g['membershipStatus']}' == 'pending');
+    if (!hasPending) {
+      _pendingTimer?.cancel();
+      _pendingTimer = null;
+      return;
+    }
+    _pendingTimer ??= Timer.periodic(const Duration(seconds: 15), (_) {
+      if (!mounted || _loading || _busyKey != null) return;
+      _load(silent: true);
+    });
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent && mounted) setState(() => _loading = true);
     try {
       final ctrl = GuildController.instance;
       if (ctrl.currentGuild == null && ctrl.guilds.isEmpty) {
@@ -182,6 +220,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
             _error = null;
             _loading = false;
           });
+          _syncPendingPoll();
           return;
         }
         final picked = all.firstWhere((g) => '${g['id']}' == pickId, orElse: () => <String, dynamic>{});
@@ -259,6 +298,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         _loading = false;
         _autoRetried = false;
       });
+      _joinGuilds = null;
+      _syncPendingPoll();
     } catch (e) {
       if (!mounted) return;
       // The first request after the server idles can time out; try once more
@@ -405,7 +446,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Your score last week', style: AppTypography.label13SemiBold),
+          Text('Your score ${pointsLabelForRow(_weekly)}', style: AppTypography.label13SemiBold),
           const SizedBox(height: AppSpacing.sm),
           Text(
             hasPoints ? _fmtNum(points) : '-',
@@ -441,7 +482,11 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       }, 'Request sent. A guild leader will accept you.');
 
   Widget _joinView() {
-    final guilds = _joinGuilds ?? const <Map<String, dynamic>>[];
+    final all = _joinGuilds ?? const <Map<String, dynamic>>[];
+    final guilds = _joinQuery.trim().isEmpty
+        ? all
+        : all.where((g) => '${g['name'] ?? ''}'.toLowerCase().contains(_joinQuery.trim().toLowerCase())).toList();
+    final anyRejected = all.any((g) => '${g['membershipStatus']}' == 'rejected');
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -453,17 +498,46 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
             'Join a guild to upload your screenshot and claim rewards. A guild leader has to accept you first.',
             style: AppTypography.bodyMediumDark,
           ),
+          const SizedBox(height: AppSpacing.md),
+          AppStepper(steps: [
+            AppStep(label: 'Join guild', state: anyRejected ? AppStepState.blocked : AppStepState.current),
+            const AppStep(label: 'Prepare'),
+            const AppStep(label: 'Upload'),
+            const AppStep(label: 'Claim'),
+          ]),
           const SizedBox(height: AppSpacing.lg),
+          TextField(
+            decoration: const InputDecoration(
+              labelText: 'Guild name',
+              hintText: 'Search detected guilds by name',
+              helperText: 'Not sure? Ask your guild leader for the exact name.',
+            ),
+            onChanged: (v) => setState(() => _joinQuery = v),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          if (guilds.isEmpty)
+            const Text('No guilds match that name. Check the spelling, or ask your guild leader.', style: AppTypography.bodyMediumDark),
           for (final g in guilds)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
               child: AppCard(
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text('${g['name'] ?? 'Guild'}', style: AppTypography.label13SemiBold)),
-                    if ('${g['membershipStatus']}' == 'pending')
-                      const Text('Waiting for a leader', style: TextStyle(color: AppColors.gold, fontSize: 13))
-                    else
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${g['name'] ?? 'Guild'}', style: AppTypography.label13SemiBold),
+                          if ('${g['membershipStatus']}' == 'pending')
+                            const Text('Waiting for a leader — this screen refreshes by itself.', style: TextStyle(color: AppColors.gold, fontSize: 13)),
+                          if ('${g['membershipStatus']}' == 'rejected')
+                            const Text('Declined. Set your in-game name first, then ask again.', style: AppTypography.bodyMediumDark),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    if ('${g['membershipStatus']}' != 'pending')
                       AppButton(
                         label: '${g['membershipStatus']}' == 'rejected' ? 'Ask again' : 'Request to join',
                         variant: AppButtonVariant.primary,
@@ -480,49 +554,29 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   }
 
   Widget _stepsCard() {
-    final hasName = '${_nameplate?['ign'] ?? ''}'.trim().isNotEmpty;
+    // R1: shared 4-step stepper, always visible (mirrors web rewardsFlow).
     final hasScore = (_weekly?['last_week_activity'] ?? _weekly?['weekly_activity_table']) != null;
-    final steps = <(String, bool)>[
-      ('Player card${hasName ? ' · ${_nameplate?['ign']}' : ''}', hasName),
-      ('Upload your screenshot', hasScore),
-      ('Reserve a reward', false),
-    ];
-    if (hasName && hasScore) return const SizedBox.shrink();
-    final current = steps.indexWhere((e) => !e.$2);
+    final tipsSeen = LocalStorage.instance.getBool('gr_rewards_tips_seen') ?? false;
+    const activeClaim = <String>{'applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received', 'not_eligible'};
+    final hasClaim = _claims.any((c) => activeClaim.contains('${c['status']}'));
+    final List<AppStepState> states;
+    if (!tipsSeen && !hasScore) {
+      states = const [AppStepState.done, AppStepState.current, AppStepState.upcoming, AppStepState.upcoming];
+    } else if (!hasScore) {
+      states = const [AppStepState.done, AppStepState.done, AppStepState.current, AppStepState.upcoming];
+    } else if (hasClaim) {
+      states = const [AppStepState.done, AppStepState.done, AppStepState.done, AppStepState.done];
+    } else {
+      states = const [AppStepState.done, AppStepState.done, AppStepState.done, AppStepState.current];
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Get your reward in 3 steps', style: AppTypography.label13SemiBold),
-            const SizedBox(height: AppSpacing.sm),
-            for (var i = 0; i < steps.length; i++)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: [
-                    Icon(
-                      steps[i].$2 ? Icons.check_circle : Icons.radio_button_unchecked,
-                      size: 20,
-                      color: steps[i].$2 ? AppColors.jade : (i == current ? AppColors.gold : Colors.grey),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        steps[i].$1,
-                        style: TextStyle(
-                          fontWeight: i == current ? FontWeight.bold : FontWeight.normal,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
+      child: AppStepper(steps: [
+        AppStep(label: 'Join guild', state: states[0]),
+        AppStep(label: 'Prepare', state: states[1]),
+        AppStep(label: 'Upload', state: states[2]),
+        AppStep(label: 'Claim', state: states[3]),
+      ]),
     );
   }
 

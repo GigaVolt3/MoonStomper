@@ -21,6 +21,8 @@ export const ROUTE_ALIASES = {
 
 export const SERVER_PAGE_REDIRECTS = [
   { from: '/wiki-mobile', to: '/wiki', status: 301 },
+  // R1: standalone guild-rewards.html retired; SPA route keeps ?guild=.
+  { from: '/guild-rewards.html', to: '/guild-rewards', status: 301 },
   { from: '/home', to: '/codes', status: 301 },
   { from: '/events', to: '/user-events', status: 301 },
   { from: '/chat', to: '/user-chat', status: 301 },

@@ -1,5 +1,9 @@
 import { $, api, State, toast } from '../core.js';
 import { escapeHtml } from '../js/render-safe.js';
+import {
+  TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
+  canConfirmReport, pointsLabelForRow, rewardStepperStates, REWARD_STEPS,
+} from './rewardsFlow.js';
 
 // Guild Rewards SPA page. Simple player flow first (upload -> confirm ->
 // reserve), leader tools collapsed at the bottom. Identity (IGN + UID)
@@ -102,6 +106,11 @@ export async function renderGuildRewards() {
   const container = $('page-content');
   if (!container) return;
   const token = ++renderToken;
+  // R2/R3 local state: picked file is held client-side only until Send.
+  let pickedFile = null;
+  let pickedPreviewUrl = '';
+  let showTipsNow = false;
+  let checkStage = 0;
   container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading guild rewards…</p></div>';
 
   const nameplateRes = await api('/api/guild-rewards/nameplate');
@@ -138,35 +147,76 @@ export async function renderGuildRewards() {
   }
   if (guildId) State.currentGuildId = guildId;
 
+  // R1 stepper (always visible) + R2 tips checklist, shared by both branches.
+  const stepperHtml = (states) => `<ol class="ds-stepper" aria-label="Progress" style="margin:0 0 16px;">${REWARD_STEPS.map((label, i) => {
+    const st = states[i] || 'todo';
+    const cls = st === 'done' ? 'done' : st === 'cur' ? 'cur' : st === 'blocked' ? 'is-blocked' : '';
+    return `<li class="${cls}"${st === 'cur' ? ' aria-current="step"' : ''}><span class="ds-stepper__num">${st === 'done' ? '✓' : i + 1}</span>${escapeHtml(label)}</li>`;
+  }).join('')}</ol>`;
+  const tipsHtml = () => `<div class="card" id="gr-tips" style="margin-bottom:12px;">
+      <h3 class="card-header-title">Prepare your screenshot</h3>
+      <p style="color:var(--text-muted);font-size:13px;">Most rejected uploads break one of these. It takes 10 seconds to check.</p>
+      <ul style="margin:8px 0;padding-left:18px;font-size:14px;">
+        <li><b>Full screen.</b> Don't crop or zoom.</li>
+        <li>Open the <b>Weekly activity</b> tab (this week).</li>
+        <li>Your <b>name must be visible</b> in the list.</li>
+        <li>One screenshot per week is enough.</li>
+      </ul>
+      <button class="btn btn-primary" type="button" id="gr-tips-gotit" style="width:100%;padding:12px;">Got it, choose screenshot</button>
+      <p style="color:var(--text-muted);font-size:12px;margin:8px 0 0;">We'll remember this. Find tips again with <b>Show tips</b> on the upload screen.</p>
+    </div>`;
+  const wireTips = () => {
+    $('gr-tips-gotit')?.addEventListener('click', () => {
+      try { localStorage.setItem(TIPS_SEEN_KEY, '1'); } catch {}
+      showTipsNow = false;
+      renderScore();
+      $('gr-file')?.click();
+    });
+  };
+
   // No guild selected yet: guild picker is the whole page until one is chosen.
   if (!guildId) {
     const approvedGuilds = userGuilds.filter((g) => g.approved);
     const joinedNotAccepted = userGuilds.filter((g) => !g.approved && g.joined);
     const notJoined = userGuilds.filter((g) => !g.approved && !g.joined);
-    const pickButtons = [
-      ...(approvedGuilds.length ? ['<p style="color:var(--text-muted);font-size:13px;font-weight:700;margin:10px 0 4px;">Accepted guilds</p>'] : []),
-      ...approvedGuilds.map((g) =>
-        `<button class="btn btn-primary" type="button" data-gr-pick="${escapeHtml(g.id)}" style="width:100%;margin:6px 0;padding:14px;">${escapeHtml(g.name)}${g.acceptedViaLeader ? ' (you lead this guild)' : ''}</button>`),
-      ...(joinedNotAccepted.length ? ['<p style="color:var(--text-muted);font-size:13px;font-weight:700;margin:10px 0 4px;">Joined guilds — not accepted yet</p>'] : []),
-      ...joinedNotAccepted.map((g) =>
-        `<button class="btn btn-secondary" type="button" data-gr-pick="${escapeHtml(g.id)}" style="width:100%;margin:6px 0;padding:14px;">${escapeHtml(g.name)} — needs leader approval</button>`),
-      ...(notJoined.length ? ['<p style="color:var(--text-muted);font-size:13px;font-weight:700;margin:10px 0 4px;">More guilds</p>'] : []),
-      ...notJoined.map((g) =>
-        `<button class="btn btn-secondary" type="button" data-gr-pick="${escapeHtml(g.id)}" style="width:100%;margin:6px 0;padding:14px;">${escapeHtml(g.name)} — not joined</button>`),
-    ].join('');
+    // R1: detected guilds first, searchable by name; raw ID stays as a fallback.
+    const pickButtonsHtml = (filter) => {
+      const q = String(filter || '').trim().toLowerCase();
+      const match = (g) => !q || String(g.name || '').toLowerCase().includes(q);
+      const btn = (g, suffix, primary) =>
+        `<button class="btn ${primary ? 'btn-primary' : 'btn-secondary'}" type="button" data-gr-pick="${escapeHtml(g.id)}" style="width:100%;margin:6px 0;padding:14px;">${escapeHtml(g.name)}${suffix}</button>`;
+      const sections = [
+        [approvedGuilds, 'Accepted guilds', (g) => btn(g, g.acceptedViaLeader ? ' (you lead this guild)' : '', true)],
+        [joinedNotAccepted, 'Joined guilds — not accepted yet', (g) => btn(g, ' — needs leader approval', false)],
+        [notJoined, 'More guilds', (g) => btn(g, ' — not joined', false)],
+      ].filter(([list]) => list.some(match)).map(([list, heading, renderBtn]) =>
+        `<p style="color:var(--text-muted);font-size:13px;font-weight:700;margin:10px 0 4px;">${heading}</p>` + list.filter(match).map(renderBtn).join(''));
+      if (sections.length) return sections.join('');
+      return q
+        ? '<p style="color:var(--text-muted);">No guilds match that name. Check the spelling, or ask your guild leader for the exact name.</p>'
+        : '<p style="color:var(--text-muted);">No guilds found automatically. Paste your Guild ID below.</p>';
+    };
     container.innerHTML = `
       <div class="page-header"><div>
         <h2 style="margin:0;">Guild Rewards</h2>
-        <p style="color:var(--text-muted);margin:4px 0 0;">Choose your guild first.</p>
+        <p style="color:var(--text-muted);margin:4px 0 0;">Upload your weekly screenshot to earn this week's rewards.</p>
       </div></div>
+      ${stepperHtml(['cur', 'todo', 'todo', 'todo'])}
       <div class="card">
-        <h3 class="card-header-title">1. Choose your guild</h3>
-        <p style="color:var(--text-muted);font-size:13px;">Pick the guild you want to earn rewards in. This becomes your main guild.</p>
-        ${pickButtons || '<p style="color:var(--text-muted);">No guilds found automatically. Paste your Guild ID below.</p>'}
-        <label style="display:block;margin:12px 0 8px;">Guild ID
-          <input id="gr-guild-input2" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" style="width:100%;">
+        <h3 class="card-header-title">Find your guild</h3>
+        <p style="color:var(--text-muted);font-size:13px;">Search by name. An admin approves new members, usually within a day. This becomes your main guild.</p>
+        <label style="display:block;margin:12px 0 8px;">Guild name
+          <input id="gr-guild-search" class="input" type="search" placeholder="Search detected guilds by name" autocomplete="off" style="width:100%;" aria-describedby="gr-guild-search-help">
+          <span id="gr-guild-search-help" style="color:var(--text-muted);font-size:12px;">Not sure? Ask your guild leader for the exact name.</span>
         </label>
-        <button class="btn btn-primary" id="gr-guild-manual" type="button" style="width:100%;padding:12px;">Continue with this guild</button>
+        <div id="gr-guild-list">${pickButtonsHtml('')}</div>
+        <details style="margin-top:12px;">
+          <summary style="cursor:pointer;font-weight:600;">Paste a Guild ID instead</summary>
+          <label style="display:block;margin:12px 0 8px;">Guild ID
+            <input id="gr-guild-input2" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" style="width:100%;">
+          </label>
+          <button class="btn btn-primary" id="gr-guild-manual" type="button" style="width:100%;padding:12px;">Continue with this guild</button>
+        </details>
       </div>`;
     const selectMain = async (id) => {
       guildId = String(id);
@@ -176,8 +226,16 @@ export async function renderGuildRewards() {
       await api('/api/guild-rewards/main-guild', { method: 'POST', body: JSON.stringify({ guildId }) });
       renderGuildRewards();
     };
-    container.querySelectorAll('[data-gr-pick]').forEach((b) => {
-      b.addEventListener('click', () => selectMain(b.getAttribute('data-gr-pick')));
+    const wirePicks = () => {
+      container.querySelectorAll('[data-gr-pick]').forEach((b) => {
+        b.addEventListener('click', () => selectMain(b.getAttribute('data-gr-pick')));
+      });
+    };
+    wirePicks();
+    $('gr-guild-search')?.addEventListener('input', (e) => {
+      const host = $('gr-guild-list');
+      if (host) host.innerHTML = pickButtonsHtml(e.target.value);
+      wirePicks();
     });
     $('gr-guild-manual')?.addEventListener('click', () => {
       const v = $('gr-guild-input2')?.value.trim();
@@ -232,6 +290,7 @@ export async function renderGuildRewards() {
 
   // ---- Card 1: Your score (single-state machine) ----
   let scoreReport = null;
+  let pollCancelled = false;
   let scoreRows = [];
   let scoreLoadFailed = false;
   let scoreErrorMsg = null;
@@ -264,30 +323,9 @@ export async function renderGuildRewards() {
 
   // Players only ever see their own result: verification + their own points.
   // Everything else read from the screenshot stays on the server.
+  // R3: problems with fixes come from rewardsFlow.js (shared reason map).
   function problemLines(report, rows) {
-    const lines = [];
-    const v = report.verification || {};
-    const reasonText = {
-      uid_mismatch_screenshot_owner: 'The UID at the bottom of this screenshot does not match your profile UID.',
-      claimed_ign_not_in_screenshot: 'Your game name was not found in this screenshot.',
-      uid_not_readable_in_screenshot: 'We could not read the UID at the bottom of this screenshot.',
-      registered_to_different_user: 'This game name belongs to a different profile.',
-      submitter_ign_missing: 'Add your game name first.',
-      wrong_week_tab: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab (this week) and take a new screenshot.",
-      duplicate_content: 'This screenshot was already submitted this week. Upload a new one after your numbers change.',
-    };
-    for (const code of v.reasons || []) {
-      if (reasonText[code]) lines.push(reasonText[code]);
-    }
-    if (v.status && v.status !== 'verified' && v.status !== 'partial' && !lines.length) {
-      lines.push('We could not verify this screenshot against your profile.');
-    }
-    const mine = ownRowFrom(rows);
-    if (!mine && !lines.length) lines.push('We could not find your game name in this screenshot. Upload the full guild members page.');
-    else if (mine && (mine.flags || []).some((f) => ['activity_missing', 'level_missing', 'hero_clears_missing', 'name_missing'].includes(f))) {
-      lines.push('We could not read your numbers clearly. Upload the screenshot again.');
-    }
-    return lines;
+    return rewardProblems(report, rows, nameplate.ign).map((p) => `${p.title} ${p.fix}`);
   }
 
   function renderReportInto(report, rows) {
@@ -296,7 +334,8 @@ export async function renderGuildRewards() {
     const v = report.verification || {};
     const mine = ownRowFrom(rows);
     const myPts = mine ? (mine.last_week_activity != null ? mine.last_week_activity : mine.weekly_activity_table) : null;
-    const problems = problemLines(report, rows);
+    const problems = rewardProblems(report, rows, nameplate.ign);
+    const unresolved = unresolvedOwnRows(rows, nameplate.ign);
     const verified = v.status === 'verified' || (v.status === 'partial' && mine);
     const title = report.status === 'accepted' ? 'Screenshot confirmed.'
       : report.status === 'rejected' ? 'This screenshot could not be used.'
@@ -304,19 +343,42 @@ export async function renderGuildRewards() {
     let html = `<div style="border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:12px;"><b>${escapeHtml(title)}</b>`;
     if (verified && mine && !problems.length) {
       html += `<p style="margin:8px 0;color:var(--success);font-size:14px;">✓ Verified: ${escapeHtml(nameplate.ign || '')}${v.extracted_uid ? ` · UID ${escapeHtml(v.extracted_uid)}` : ''}</p>
-        <p style="margin:4px 0;color:var(--text-muted);">Your points</p>
+        <p style="margin:4px 0;color:var(--text-muted);">Your score (${escapeHtml(pointsLabelForRow(mine))})</p>
         <p style="font-size:40px;line-height:1.1;margin:0 0 8px;"><b>${escapeHtml(myPts != null ? Number(myPts).toLocaleString() : '-')}</b></p>`;
     } else if (problems.length) {
-      html += `<ul style="margin:8px 0;padding-left:18px;color:var(--warning);font-size:13px;">${problems.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>`;
+      html += `<ul style="margin:8px 0;padding-left:18px;color:var(--warning);font-size:13px;">${problems.map((x) => `<li><b>${escapeHtml(x.title)}</b> ${escapeHtml(x.fix)}</li>`).join('')}</ul>`;
+    }
+    // R3 inline name resolver: only own rows are ever returned by the
+    // server, so the fix posts the corrected name for that row index.
+    if (unresolved.length && ['awaiting_confirm', 'flagged'].includes(report.status)) {
+      html += unresolved.map(({ row, rowIndex }) => `<div style="margin-top:10px;">
+        <label style="display:block;font-size:13px;">Which row is you? We read "${escapeHtml(row.name_raw || '')}" — correct the name:
+          <input class="input" type="text" data-gr-resolve-input="${rowIndex}" value="${escapeHtml(row.name_raw || '')}" style="width:100%;margin-top:4px;">
+        </label>
+        <button class="btn btn-secondary" type="button" data-gr-resolve="${rowIndex}" style="margin-top:6px;padding:10px;">Fix my name</button>
+      </div>`).join('');
     }
     if (report.status === 'awaiting_confirm' || report.status === 'flagged') {
+      const canConfirm = canConfirmReport(report, rows, nameplate.ign);
       html += `<div class="gr-btnrow" style="margin-top:10px;">
-        <button class="btn btn-primary" id="gr-confirm-report" type="button" style="flex:1;padding:12px;"${mine ? '' : ' disabled'}>Correct, submit</button>
+        <button class="btn btn-primary" id="gr-confirm-report" type="button" style="flex:1;padding:12px;"${canConfirm ? '' : ' disabled'}>Correct, submit</button>
         <button class="btn btn-secondary" type="button" id="gr-upload-again" style="flex:1;padding:12px;">Upload again</button>
-      </div>`;
+      </div>${canConfirm ? '' : '<p style="color:var(--text-muted);font-size:12px;margin:6px 0 0;">Fix the problem above first — Confirm unlocks when your result is clean.</p>'}`;
     }
     html += '</div>';
     box.innerHTML = html;
+    box.querySelectorAll('[data-gr-resolve]').forEach((b) => b.addEventListener('click', async () => {
+      const rowIndex = b.getAttribute('data-gr-resolve');
+      const input = box.querySelector(`[data-gr-resolve-input="${rowIndex}"]`);
+      const name = String(input?.value || '').trim();
+      if (!name) { toast('Type your in-game name as shown in the screenshot.', 'warning'); return; }
+      b.disabled = true;
+      const res = await api(`${base()}/activity/reports/${encodeURIComponent(report.id)}/rows/${encodeURIComponent(rowIndex)}/resolve`, { method: 'POST', body: JSON.stringify({ name }) });
+      if (!res) { b.disabled = false; return; }
+      toast('Name fixed. Checking your result again.', 'success');
+      const detail = await api(`${base()}/activity/reports/${encodeURIComponent(report.id)}`, { cache: false });
+      if (detail?.report) { scoreReport = detail.report; scoreRows = detail.rows || []; renderScore(); }
+    }));
 
     $('gr-confirm-report')?.addEventListener('click', async () => {
       const res = await api(`${base()}/activity/reports/${encodeURIComponent(report.id)}/confirm`, { method: 'POST', body: JSON.stringify({}) });
@@ -330,8 +392,11 @@ export async function renderGuildRewards() {
     $('gr-upload-again')?.addEventListener('click', () => {
       scoreReport = null;
       scoreRows = [];
+      pickedFile = null;
+      if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
       renderScore();
-      $('gr-file')?.click();
+      if (localStorage.getItem(TIPS_SEEN_KEY)) $('gr-file')?.click();
+      else { showTipsNow = true; renderScore(); }
     });
   }
 
@@ -407,9 +472,20 @@ export async function renderGuildRewards() {
     else if (!hasScoreNow) s4 = { state: 'todo', hint: 'Upload your screenshot first.' };
     else s4 = { state: 'now', hint: 'Press Reserve on a reward you qualify for. If it says the week is not closed yet, a leader still has to close it.' };
     steps.push({ title: 'Reserve a reward', ...s4 });
-    if (steps.every((x) => x.state === 'done')) { host.innerHTML = ''; return; }
+    // R1: the shared stepper is always visible; the checklist below it
+    // keeps the existing guidance and actions.
+    const tipsSeenNow = localStorage.getItem(TIPS_SEEN_KEY) === '1';
+    const stepper = stepperHtml(rewardStepperStates({
+      approved: isApproved,
+      pending,
+      rejected: membership.status === 'rejected',
+      tipsSeen: tipsSeenNow,
+      hasScore: hasScoreNow,
+      hasClaim: hasActiveClaim,
+    }));
+    if (steps.every((x) => x.state === 'done')) { host.innerHTML = stepper; return; }
     const nowIdx = steps.findIndex((x) => x.state === 'now' || x.state === 'wait');
-    host.innerHTML = `<div class="card gr-setup"><h3 class="card-header-title">Get your reward in 4 steps</h3>${steps.map((x, i) => `
+    host.innerHTML = `${stepper}<div class="card gr-setup"><h3 class="card-header-title">Get your reward in 4 steps</h3>${steps.map((x, i) => `
       <div class="gr-sstep ${x.state}${i === nowIdx ? ' current' : ''}">
         <span class="gr-snum">${x.state === 'done' ? '✓' : i + 1}</span>
         <div class="gr-sbody"><b>${escapeHtml(x.title)}</b><div class="gr-muted">${x.hint}</div>${x.extra || ''}</div>
@@ -421,7 +497,10 @@ export async function renderGuildRewards() {
       if (id === 'name') window.navigate?.('user-profile');
       else if (id === 'join') requestMembership();
       else if (id === 'refresh') renderGuildRewards();
-      else if (id === 'upload') $('gr-file')?.click();
+      else if (id === 'upload') {
+        if (localStorage.getItem(TIPS_SEEN_KEY)) ($('gr-file') || $('gr-file-alt'))?.click();
+        else { showTipsNow = true; renderScore(); document.getElementById('gr-tips')?.scrollIntoView({ block: 'start' }); }
+      }
     }));
   }
 
@@ -448,7 +527,8 @@ export async function renderGuildRewards() {
     }
     if (!isApproved) {
       if (membership.status === 'pending') {
-        body.innerHTML = `<p>Waiting for your leader to approve you.</p>`;
+        body.innerHTML = `<p><b>Request sent — waiting for approval.</b></p>
+          <p style="color:var(--text-muted);font-size:13px;">We'll tell you here and in a notification as soon as a leader decides. This page checks for you automatically; you can leave and come back.</p>`;
         if (!membershipPollTimer) {
           membershipPollTimer = setInterval(async () => {
             if (token !== renderToken) { clearInterval(membershipPollTimer); membershipPollTimer = null; return; }
@@ -462,9 +542,12 @@ export async function renderGuildRewards() {
           }, 15000);
         }
       } else {
+        const rejectReason = membership.review_reason || membership.reason || '';
         body.innerHTML = `
-          <p style="color:var(--text-muted);font-size:13px;">${membership.status === 'rejected' ? 'Your guild membership request was not approved. You can request again.' : 'A guild leader needs to accept you as a guild member before you can submit screenshots or reserve rewards.'}</p>
-          <button class="btn btn-primary" id="gr-request-membership" type="button" style="width:100%;padding:12px;">Request to join this guild</button>`;
+          ${membership.status === 'rejected'
+            ? `<p style="color:var(--danger);font-size:13px;"><b>${escapeHtml(currentGuildName)} declined your request.</b>${rejectReason ? `<br>Reason from the admin: "${escapeHtml(rejectReason)}"` : '<br>Set your in-game name on your player card, then request to join again.'}</p>`
+            : '<p style="color:var(--text-muted);font-size:13px;">A guild leader needs to accept you as a guild member before you can submit screenshots or reserve rewards.</p>'}
+          <button class="btn btn-primary" id="gr-request-membership" type="button" style="width:100%;padding:12px;">${membership.status === 'rejected' ? 'Request to join again' : 'Request to join this guild'}</button>`;
         $('gr-request-membership')?.addEventListener('click', requestMembership);
       }
       return;
@@ -472,7 +555,20 @@ export async function renderGuildRewards() {
     if (membershipPollTimer) { clearInterval(membershipPollTimer); membershipPollTimer = null; }
 
     if (scoreReport && ['queued', 'processing'].includes(scoreReport.status)) {
-      body.innerHTML = '<p id="gr-read-status">Reading your screenshot…</p><div id="gr-report"></div>';
+      const pct = Math.round((checkStage / (CHECKING_STAGES.length - 1)) * 100);
+      body.innerHTML = `<div aria-live="polite">
+        <p id="gr-read-status" style="margin:0 0 8px;">Checking your screenshot…</p>
+        <div class="ds-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Checking" style="margin-bottom:12px;"><span class="ds-progress__bar" style="width:${pct}%;"></span></div>
+        ${CHECKING_STAGES.map((s, i) => `<p style="margin:4px 0;font-size:13px;color:${i < checkStage ? 'var(--success)' : i === checkStage ? 'var(--text-primary)' : 'var(--text-muted)'};">${i < checkStage ? '✓' : i === checkStage ? '●' : '○'} ${escapeHtml(s)}</p>`).join('')}
+        <p style="color:var(--text-muted);font-size:12px;">This usually takes under a minute. You can leave this screen; we'll keep going.</p>
+        <button class="btn btn-secondary" type="button" id="gr-cancel-check" style="padding:10px;">Cancel</button>
+      </div><div id="gr-report"></div>`;
+      $('gr-cancel-check')?.addEventListener('click', () => {
+        pollCancelled = true;
+        scoreReport = null;
+        scoreRows = [];
+        renderScore();
+      });
       return;
     }
     if (scoreReport && ['awaiting_confirm', 'flagged'].includes(scoreReport.status)) {
@@ -485,7 +581,7 @@ export async function renderGuildRewards() {
     let pointsKind = null;
     if (myWeekly) {
       points = myWeekly.last_week_activity != null ? myWeekly.last_week_activity : myWeekly.weekly_activity_table;
-      pointsKind = myWeekly.last_week_activity != null ? 'last_week' : 'weekly_current';
+      pointsKind = pointsLabelForRow(myWeekly);
     }
     if (points === null || points === undefined) {
       const accepted = scoreReport?.status === 'accepted' ? scoreReport : latestAcceptedReport;
@@ -493,13 +589,13 @@ export async function renderGuildRewards() {
       const mineRow = accepted ? ownRowFrom(acceptedRows) : null;
       if (mineRow) {
         points = mineRow.last_week_activity != null ? mineRow.last_week_activity : mineRow.weekly_activity_table;
-        pointsKind = mineRow.last_week_activity != null ? 'last_week' : 'weekly_current';
+        pointsKind = pointsLabelForRow(mineRow);
       }
     }
     const hasPoints = points !== null && points !== undefined;
     hasScoreNow = hasPoints;
     const pointsHtml = hasPoints
-      ? `<p style="color:var(--text-muted);margin:0;">Your score ${pointsKind === 'last_week' ? 'last week' : 'this week'}</p>
+      ? `<p style="color:var(--text-muted);margin:0;">Your score ${escapeHtml(pointsKind || 'this week')}</p>
          <p style="font-size:44px;line-height:1.1;margin:4px 0 8px;"><b>${escapeHtml(Number(points).toLocaleString())}</b></p>
          <p style="color:var(--text-muted);margin:0 0 12px;">Confirmed. ${escapeHtml(nameplate.ign || '')}</p>`
       : '';
@@ -515,27 +611,67 @@ export async function renderGuildRewards() {
     const cardHtml = cardRows.length
       ? `<div style="margin:0 0 12px;">${cardRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:.3rem 0;border-top:1px solid var(--border);font-size:.85rem"><span class="text-muted">${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
       : '';
+    // R2: tips before picking (remembered), then a local pick only.
+    // Nothing is sent until "Send for checking" (G2).
+    const tipsSeen = localStorage.getItem(TIPS_SEEN_KEY) === '1';
+    const fileSizeLabel = pickedFile ? `${pickedFile.name} · ${(pickedFile.size / 1024 / 1024).toFixed(1)} MB` : '';
     body.innerHTML = `
       ${pointsHtml}
       ${cardHtml}
       ${scoreErrorMsg ? `<p style="color:var(--danger,var(--danger));">${escapeHtml(scoreErrorMsg)}</p>` : ''}
+      ${!tipsSeen || showTipsNow ? tipsHtml() : ''}
+      ${pickedFile ? `
+      <div>
+        <p style="margin:0 0 8px;font-weight:600;">Check your screenshot</p>
+        ${pickedPreviewUrl ? `<img src="${escapeHtml(pickedPreviewUrl)}" alt="Your screenshot" style="display:block;width:100%;max-height:320px;object-fit:contain;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;">` : ''}
+        <p style="color:var(--text-muted);font-size:13px;margin:0 0 8px;">${escapeHtml(fileSizeLabel)}</p>
+        <p style="color:var(--text-muted);font-size:13px;">Is the whole screen visible, with the Weekly activity tab open?</p>
+        <button class="btn btn-primary" type="button" id="gr-send-checking" style="width:100%;padding:12px;">Send for checking</button>
+        <button class="btn btn-ghost" type="button" id="gr-pick-different" style="width:100%;padding:12px;">Choose a different one</button>
+      </div>` : `
       <form id="gr-upload-form">
         <label style="display:block;border:2px dashed var(--border);border-radius:10px;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px;min-height:44px;">
           <input id="gr-file" type="file" accept="image/*" required style="display:none;">
           <span id="gr-file-label">${hasPoints ? 'Upload new screenshot' : 'Upload screenshot'}</span>
         </label>
       </form>
+      <p style="color:var(--text-muted);font-size:12px;margin:0 0 8px;">Nothing is sent until you press <b>Send for checking</b>.</p>
+      ${tipsSeen ? `<button class="btn btn-ghost" type="button" id="gr-show-tips" style="padding:8px;">${showTipsNow ? 'Hide tips' : 'Show tips'}</button>` : ''}`}
+      <input id="gr-file-alt" type="file" accept="image/*" style="display:none;">
       <div id="gr-report"></div>`;
-    const fileInput = $('gr-file');
-    fileInput?.addEventListener('change', () => {
-      const f = fileInput.files?.[0];
-      if (f) uploadScreenshotFile(f);
+    wireTips();
+    $('gr-show-tips')?.addEventListener('click', () => { showTipsNow = !showTipsNow; renderScore(); });
+    const storePick = (f) => {
+      if (!f) return;
+      pickedFile = f;
+      if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
+      try { pickedPreviewUrl = URL.createObjectURL(f); } catch { pickedPreviewUrl = ''; }
+      renderScore();
+    };
+    const fileInput = $('gr-file') || $('gr-file-alt');
+    fileInput?.addEventListener('change', () => storePick(fileInput.files?.[0]));
+    $('gr-send-checking')?.addEventListener('click', () => { if (pickedFile) uploadScreenshotFile(pickedFile); });
+    $('gr-pick-different')?.addEventListener('click', () => {
+      pickedFile = null;
+      if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
+      renderScore();
+      $('gr-file-alt')?.click();
     });
+  }
+
+  // R3 checking stages: loading -> reading -> (poll) finding name -> saving.
+  // The OCR engine itself is untouched; this only mirrors its progress.
+  function renderCheckingStage(p) {
+    const next = p?.phase === 'loading' ? 0 : p?.phase === 'reading' ? 1 : p?.phase === 'uploading' ? 3 : checkStage;
+    if (next !== checkStage) {
+      checkStage = next;
+      if (scoreReport && ['queued', 'processing'].includes(scoreReport.status)) renderScoreBody();
+    }
   }
 
   // Reads the screenshot in the browser when the server allows it (default) and
   // falls back to the old server upload only if the server has that switched on.
-  // Returns { reportId } or { error }.
+  // Returns { reportId, duplicate } or { error }.
   async function submitScreenshot(file) {
     const cfg = await api(`${base()}/activity/ocr/config`, { cache: false });
     if (!cfg) return { error: '' };
@@ -549,12 +685,13 @@ export async function renderGuildRewards() {
         const out = await ocrMod.readAndSubmitScreenshot({
           file, base: base(), cfg,
           onProgress: (p) => {
+            renderCheckingStage(p);
             if (p.phase === 'loading') setStatus('Opening your screenshot…');
             else if (p.phase === 'reading') setStatus(`Reading on your device… step ${p.round}, ${p.done + 1} of ${p.total}`);
             else if (p.phase === 'uploading') setStatus('Saving your result…');
           },
         });
-        return { reportId: out.reportId };
+        return { reportId: out.reportId, duplicate: Boolean(out.duplicate), status: out.status || '' };
       } catch (e) {
         if (e.code === 'HANDLED') return { error: '' };
         if (e.code !== 'UNSUPPORTED' || !cfg.serverEnabled) return { error: e.message || 'Reading failed. Try again with the full screenshot.' };
@@ -565,17 +702,20 @@ export async function renderGuildRewards() {
     const fd = new FormData();
     fd.append('screenshot', await compressScreenshot(file));
     const res = await api(`${base()}/activity/reports`, { method: 'POST', body: fd, timeout: 20000 });
-    return res?.reportId ? { reportId: res.reportId } : { error: '' };
+    return res?.reportId ? { reportId: res.reportId, duplicate: Boolean(res.duplicate), status: res.status || '' } : { error: '' };
   }
 
   async function uploadScreenshotFile(file) {
     scoreErrorMsg = null;
+    pollCancelled = false;
+    checkStage = 0;
     scoreReport = { status: 'processing' };
     scoreRows = [];
     renderScore();
     const out = await submitScreenshot(file);
+    if (pollCancelled) { scoreReport = null; renderScore(); return; }
     if (out.reportId) {
-      pollReport(out.reportId);
+      pollReport(out.reportId, out);
     } else {
       scoreReport = null;
       scoreErrorMsg = out.error || 'Upload failed. Please try again with the full, uncropped screenshot.';
@@ -583,8 +723,10 @@ export async function renderGuildRewards() {
     }
   }
 
-  async function pollReport(reportId) {
+  async function pollReport(reportId, submitOut) {
+    checkStage = Math.max(checkStage, 2);
     for (let i = 0; i < 40; i++) {
+      if (pollCancelled) { scoreReport = null; renderScore(); return; }
       const data = await api(`${base()}/activity/reports/${encodeURIComponent(reportId)}`, { cache: false });
       if (!data) { scoreLoadFailed = true; renderScore(); return; }
       scoreReport = data.report;
@@ -593,6 +735,11 @@ export async function renderGuildRewards() {
       if (!['queued', 'processing'].includes(data.report.status)) break;
       await new Promise((r) => setTimeout(r, 3000));
       if (token !== renderToken) return;
+    }
+    // R3: a duplicate re-read must say so instead of silently reusing the
+    // old report (the server response flag is display-only here).
+    if (submitOut?.duplicate) {
+      toast('This screenshot was already checked this week. Showing that result.', 'warning');
     }
     loadMyStatus();
   }
@@ -933,6 +1080,9 @@ export async function renderGuildRewards() {
         <button class="btn btn-secondary" type="button" data-gr-close-picker>Close</button>
       </div>
       <p style="color:var(--text-muted);font-size:13px;">This becomes your main guild. If you are not accepted there yet, that guild's leader needs to approve you first.</p>
+      <label style="display:block;margin:12px 0 8px;">Search by name
+        <input id="gr-picker-search" class="input" type="search" placeholder="Search guilds by name" autocomplete="off" style="width:100%;">
+      </label>
       ${approvedGuilds.length ? '<p style="font-weight:700;font-size:13px;margin:12px 0 4px;">Accepted guilds</p>' + approvedGuilds.map((g) => pickBtn(g, g.acceptedViaLeader ? ' (you lead this guild)' : '', true)).join('') : ''}
       ${joinedNotAccepted.length ? '<p style="font-weight:700;font-size:13px;margin:12px 0 4px;">Joined guilds — not accepted yet</p>' + joinedNotAccepted.map((g) => pickBtn(g, ' — needs leader approval', false)).join('') : ''}
       ${notJoined.length ? '<p style="font-weight:700;font-size:13px;margin:12px 0 4px;">More guilds</p>' + notJoined.map((g) => pickBtn(g, ' — not joined', false)).join('') : ''}
@@ -957,6 +1107,12 @@ export async function renderGuildRewards() {
     };
     card.querySelectorAll('[data-gr-pick]').forEach((b) => {
       b.addEventListener('click', () => selectMain(b.getAttribute('data-gr-pick')));
+    });
+    card.querySelector('#gr-picker-search')?.addEventListener('input', (e) => {
+      const q = String(e.target.value || '').trim().toLowerCase();
+      card.querySelectorAll('[data-gr-pick]').forEach((b) => {
+        b.style.display = !q || b.textContent.toLowerCase().includes(q) ? '' : 'none';
+      });
     });
     card.querySelector('[data-gr-picker-manual]')?.addEventListener('click', () => {
       const v = card.querySelector('#gr-picker-input')?.value.trim();

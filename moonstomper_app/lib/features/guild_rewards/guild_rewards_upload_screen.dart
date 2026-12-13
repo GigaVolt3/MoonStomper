@@ -10,17 +10,101 @@ import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
+import '../../core/storage/local_storage.dart';
 import '../../core/utils/responsive.dart';
 import '../../state/auth_controller.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
+import '../../widgets/app_stepper.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'guild_ocr_engine.dart';
 import 'guild_rewards_service.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
+
+/// Plain-language reason + fix per server verification code (R3).
+/// Mirror of REASON_FIXES in web rewardsFlow.js.
+const Map<String, (String, String)> rewardReasonFixes = <String, (String, String)>{
+  'wrong_week_tab': (
+    'This looks like the wrong tab.',
+    'Open Guild > Activity > Weekly activity (this week), take a full-screen screenshot, then upload again.',
+  ),
+  'duplicate_content': (
+    'This screenshot was already submitted this week.',
+    'Upload a new screenshot after your numbers change.',
+  ),
+  'claimed_ign_not_in_screenshot': (
+    "We couldn't find your name in this screenshot.",
+    'Make sure your name is visible in the list, take a full-screen screenshot of the Weekly activity tab, then upload again. If the spelling differs, fix your name below.',
+  ),
+  'uid_not_readable_in_screenshot': (
+    "We couldn't read the UID at the bottom of this screenshot.",
+    'Take a full-screen, uncropped screenshot so the whole screen including the bottom ID is visible, then upload again.',
+  ),
+  'uid_mismatch_screenshot_owner': (
+    'The UID at the bottom of this screenshot does not match your profile UID.',
+    'Check your profile UID, then upload a screenshot taken on your own account.',
+  ),
+  'registered_to_different_user': (
+    'This game name belongs to a different profile.',
+    'Upload a screenshot showing your own row, or fix your player card name first.',
+  ),
+  'submitter_ign_missing': (
+    'Add your game name first.',
+    'Set your in-game name on your player card, then upload again.',
+  ),
+  'cropped_unreadable': (
+    "We couldn't read your numbers clearly.",
+    'Upload a full-screen, uncropped screenshot of the Weekly activity tab.',
+  ),
+  'name_not_found': (
+    "We couldn't find your game name in this screenshot.",
+    'Take a full-screen screenshot of the Weekly activity tab with your name visible, then upload again.',
+  ),
+};
+
+/// Score label from activity_kind when present, else the field heuristic (G7).
+String pointsLabelForRow(Map<String, dynamic>? row) {
+  if (row == null) return 'this week';
+  final kind = '${row['activity_kind'] ?? ''}';
+  if (kind == 'last_week') return 'last week';
+  if (kind.isNotEmpty) return 'this week';
+  return row['last_week_activity'] != null ? 'last week' : 'this week';
+}
+
+/// Problems for the result screen as (title, fix) records (R3).
+/// Only the user's own rows are considered (privacy: server filters rows).
+List<(String, String)> rewardProblemsFor(
+  Map<String, dynamic> report,
+  List<Map<String, dynamic>> rows,
+  bool Function(Map<String, dynamic>) isOwnRow,
+) {
+  final problems = <(String, String)>[];
+  final v = report['verification'] is Map ? Map<String, dynamic>.from(report['verification'] as Map) : <String, dynamic>{};
+  final reasons = v['reasons'] is List ? v['reasons'] as List : const [];
+  for (final code in reasons) {
+    final fixed = rewardReasonFixes['$code'];
+    if (fixed != null) problems.add(fixed);
+  }
+  final own = rows.where(isOwnRow).toList();
+  const unreadable = <String>{'activity_missing', 'level_missing', 'hero_clears_missing', 'name_missing'};
+  if (own.any((r) => r['flags'] is List && (r['flags'] as List).map((e) => '$e').any(unreadable.contains))) {
+    problems.add(rewardReasonFixes['cropped_unreadable']!);
+  }
+  if (own.isEmpty && problems.isEmpty) {
+    problems.add(rewardReasonFixes['name_not_found']!);
+  }
+  final vStatus = '${v['status'] ?? ''}';
+  if (vStatus.isNotEmpty && vStatus != 'verified' && vStatus != 'partial' && problems.isEmpty) {
+    problems.add((
+      'We could not verify this screenshot against your profile.',
+      'Upload a full-screen Weekly activity screenshot, or contact a guild admin.',
+    ));
+  }
+  return problems;
+}
 
 class GuildRewardsUploadScreen extends StatefulWidget {
   const GuildRewardsUploadScreen({super.key});
@@ -52,10 +136,16 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
   String _ownUserId = '';
   String _ownIgn = '';
   bool _disposed = false;
+  bool _tipsSeen = false;
+  bool _showTips = true;
+  bool _cancelPoll = false;
+  bool _resolving = false;
 
   @override
   void initState() {
     super.initState();
+    _tipsSeen = LocalStorage.instance.getBool('gr_rewards_tips_seen') ?? false;
+    _showTips = !_tipsSeen;
     _resolveGuild();
   }
 
@@ -131,13 +221,15 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     return out;
   }
 
-  Future<void> _pick() async {
+  // R2/G2: picking only stores the bytes locally. Nothing is sent until
+  // the user taps "Send for checking" (_submitBytes).
+  Future<void> _pick([ImageSource source = ImageSource.gallery]) async {
     setState(() {
       _picking = true;
       _error = null;
     });
     try {
-      final x = await _picker.pickImage(source: ImageSource.gallery);
+      final x = await _picker.pickImage(source: source);
       if (x == null) return;
       final bytes = await x.readAsBytes();
       if (!mounted) return;
@@ -149,7 +241,6 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
         _rows = <Map<String, dynamic>>[];
         _clearCorrections();
       });
-      if (_guildId.isNotEmpty) unawaited(_submitBytes(bytes, fname));
     } catch (_) {
       if (!mounted) return;
       showAppSnackBar(context, 'Could not pick that image. Try again.', isError: true);
@@ -167,6 +258,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
 
   Future<void> _submitBytes(List<int> bytes, String filename) async {
     if (_guildId.isEmpty) return;
+    _cancelPoll = false;
     setState(() {
       _working = true;
       _error = null;
@@ -184,6 +276,15 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
       },
     );
     if (_disposed || !mounted) return;
+    if (_cancelPoll) {
+      // Cancel during reading: keep the picked bytes, back to Ready.
+      setState(() {
+        _working = false;
+        _report = null;
+        _progress = '';
+      });
+      return;
+    }
     if (!outcome.ok || outcome.reportId.isEmpty) {
       setState(() {
         _working = false;
@@ -199,9 +300,21 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     await _poll(outcome.reportId);
   }
 
+  void _resetToReady() {
+    // Cancel stops polling; the picked screenshot stays for a re-send.
+    setState(() {
+      _working = false;
+      _report = null;
+      _rows = <Map<String, dynamic>>[];
+      _progress = '';
+      _clearCorrections();
+    });
+  }
+
   Future<void> _poll(String reportId) async {
     for (var i = 0; i < 40; i++) {
       if (_disposed || !mounted) return;
+      if (_cancelPoll) { _resetToReady(); return; }
       try {
         final data = await _svc.getReport(_guildId, reportId);
         if (_disposed || !mounted) return;
@@ -272,32 +385,46 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
   }
 
   List<String> _problems(Map<String, dynamic> report, List<Map<String, dynamic>> rows) {
-    final lines = <String>[];
-    final v = report['verification'] is Map ? Map<String, dynamic>.from(report['verification'] as Map) : <String, dynamic>{};
-    const reasonText = <String, String>{
-      'uid_mismatch_screenshot_owner': 'The UID in this screenshot does not match your profile UID.',
-      'claimed_ign_not_in_screenshot': 'Your profile name was not found in this screenshot.',
-      'uid_not_readable_in_screenshot': 'We could not read the UID at the bottom of this screenshot.',
-      'registered_to_different_user': 'This game name belongs to a different profile.',
-      'submitter_ign_missing': 'No game name was linked to this upload.',
-    };
-    final reasons = v['reasons'] is List ? v['reasons'] as List : const [];
-    for (final code in reasons) {
-      final t = reasonText['$code'];
-      if (t != null) lines.add(t);
-    }
-    final vStatus = '${v['status'] ?? ''}';
-    if (vStatus.isNotEmpty && vStatus != 'verified' && vStatus != 'partial' && lines.isEmpty) {
-      lines.add('We could not verify this screenshot against your profile.');
-    }
-    final own = _ownRows(rows);
-    final unmatched = _unmatched(rows).length;
-    if (unmatched > 0) {
+    final lines = rewardProblemsFor(report, rows, _isOwnRow)
+        .map((p) => '${p.$1} ${p.$2}')
+        .toList();
+    if (_unmatched(rows).isNotEmpty) {
       lines.add('Your name could not be matched to a registered player. Correct it below.');
-    } else if (own.isEmpty && lines.isEmpty) {
-      lines.add('We could not find your game name in this screenshot. Upload the full guild members page.');
     }
     return lines;
+  }
+
+  /// R3 resolver: post the corrected name for one row, then refresh.
+  Future<void> _resolveUnmatched((Map<String, dynamic>, int) entry) async {
+    final report = _report;
+    if (report == null || _guildId.isEmpty || _resolving) return;
+    final name = _correctCtrls[entry.$2]?.text.trim() ?? '';
+    if (name.isEmpty) {
+      showAppSnackBar(context, 'Type your in-game name as shown in the screenshot.', isError: true);
+      return;
+    }
+    setState(() => _resolving = true);
+    try {
+      await _svc.resolveRow(_guildId, '${report['id']}', entry.$2, name);
+      final data = await _svc.getReport(_guildId, '${report['id']}');
+      if (!mounted) return;
+      final fresh = data['report'] is Map ? Map<String, dynamic>.from(data['report'] as Map) : report;
+      final rowsRaw = data['rows'];
+      final rows = rowsRaw is List
+          ? rowsRaw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+          : _rows;
+      setState(() {
+        _report = fresh;
+        _rows = rows;
+        _syncCorrectionCtrls(rows);
+      });
+      showAppSnackBar(context, 'Name fixed. Check your result again.');
+    } catch (e) {
+      if (!mounted) return;
+      showAppSnackBar(context, e is ApiException ? e.message : 'Could not fix that name. Try again.', isError: true);
+    } finally {
+      if (mounted) setState(() => _resolving = false);
+    }
   }
 
   Future<void> _confirm() async {
@@ -305,25 +432,14 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     if (report == null || _guildId.isEmpty) return;
     final reportId = '${report['id'] ?? ''}';
     if (reportId.isEmpty) return;
+    // G6 gate (button disabled in build): problems/unmatched must be
+    // resolved first via _resolveUnmatched. Server confirm is unchanged.
+    if (_problems(report, _rows).isNotEmpty || _unmatched(_rows).isNotEmpty) {
+      showAppSnackBar(context, 'Fix the problem above first.', isError: true);
+      return;
+    }
     setState(() => _confirming = true);
     try {
-      final unmatched = _unmatched(_rows);
-      if (unmatched.isNotEmpty) {
-        var savedAny = false;
-        for (final entry in unmatched) {
-          final ctrl = _correctCtrls[entry.$2];
-          final name = ctrl?.text.trim() ?? '';
-          if (name.isEmpty) continue;
-          await _svc.resolveRow(_guildId, reportId, entry.$2, name);
-          savedAny = true;
-        }
-        if (!savedAny) {
-          if (!mounted) return;
-          showAppSnackBar(context, 'Correct the highlighted names first.', isError: true);
-          setState(() => _confirming = false);
-          return;
-        }
-      }
       await _svc.confirmReport(_guildId, reportId);
       if (!mounted) return;
       setState(() {
@@ -354,21 +470,47 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
               ],
             ),
           ),
-          Text(
-            pts == null ? '-' : _num.format(pts is num ? pts : num.tryParse('$pts') ?? 0),
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                pts == null ? '-' : _num.format(pts is num ? pts : num.tryParse('$pts') ?? 0),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              ),
+              Text('points ${pointsLabelForRow(r)}', style: AppTypography.bodyMediumDark),
+            ],
           ),
         ],
       ),
     );
   }
 
+  List<AppStepState> _stepStates(bool accepted) {
+    if (_guildError != null) {
+      return const [AppStepState.blocked, AppStepState.upcoming, AppStepState.upcoming, AppStepState.upcoming];
+    }
+    if (accepted) {
+      return const [AppStepState.done, AppStepState.done, AppStepState.done, AppStepState.current];
+    }
+    if (!_tipsSeen && _bytes == null && _report == null) {
+      return const [AppStepState.done, AppStepState.current, AppStepState.upcoming, AppStepState.upcoming];
+    }
+    return const [AppStepState.done, AppStepState.done, AppStepState.current, AppStepState.upcoming];
+  }
+
+  int _stageIndex() {
+    if (_progress.contains('Saving')) return 3;
+    if (_progress.contains('Reading')) return 1;
+    if (_progress.isNotEmpty) return 0;
+    return 2; // polling the server: finding your name
+  }
+
   @override
   Widget build(BuildContext context) {
     final isPhone = Responsive.isCompact(context);
     final subtitle = isPhone
-        ? 'Read on this phone. Nothing is submitted until you confirm.'
-        : 'Read on this PC. Nothing is submitted until you confirm.';
+        ? 'Read on this phone. Nothing is sent until you tap Send for checking.'
+        : 'Read on this PC. Nothing is sent until you tap Send for checking.';
     final status = '${_report?['status'] ?? ''}';
     final isChecking = _working || const ['queued', 'processing'].contains(status);
     final isAwaiting = const ['awaiting_confirm', 'flagged'].contains(status);
@@ -390,6 +532,13 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                 const Text('Check your screenshot', style: AppTypography.displayLargeDark),
                 const SizedBox(height: AppSpacing.xs),
                 Text(subtitle, style: AppTypography.bodyMediumDark),
+                const SizedBox(height: AppSpacing.md),
+                AppStepper(steps: [
+                  AppStep(label: 'Join guild', state: _stepStates(isAccepted)[0]),
+                  AppStep(label: 'Prepare', state: _stepStates(isAccepted)[1]),
+                  AppStep(label: 'Upload', state: _stepStates(isAccepted)[2]),
+                  AppStep(label: 'Claim', state: _stepStates(isAccepted)[3]),
+                ]),
                 const SizedBox(height: AppSpacing.lg),
                 if (_resolvingGuild) ...const [
                   SkeletonLoader(width: double.infinity, height: 180),
@@ -401,21 +550,77 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                   ),
                 ] else ...[
                   if (_bytes == null) ...[
-                    AppCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text('Choose a screenshot of the guild activity list.', style: AppTypography.bodyMediumDark),
-                          const SizedBox(height: AppSpacing.md),
-                          AppButton(
-                            label: 'Choose a screenshot',
-                            variant: AppButtonVariant.primary,
-                            isLoading: _picking,
-                            onPressed: _picking ? null : _pick,
-                          ),
-                        ],
+                    if (_showTips) ...[
+                      AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Text('Prepare your screenshot', style: AppTypography.titleMediumDark),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('Most rejected uploads break one of these. It takes 10 seconds to check.', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.md),
+                            const Text('•  Full screen. Don\'t crop or zoom.', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('•  Open the Weekly activity tab (this week).', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('•  Your name must be visible in the list.', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('•  One screenshot per week is enough.', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.md),
+                            AppButton(
+                              label: 'Got it, choose screenshot',
+                              variant: AppButtonVariant.primary,
+                              onPressed: () async {
+                                _tipsSeen = true;
+                                await LocalStorage.instance.setBool('gr_rewards_tips_seen', true);
+                                if (!mounted) return;
+                                setState(() => _showTips = false);
+                              },
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('We\'ll remember this. Find tips again with Show tips on the next screen.', style: AppTypography.bodyMediumDark),
+                          ],
+                        ),
                       ),
-                    ),
+                    ] else ...[
+                      AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                const Expanded(child: Text('Choose your screenshot', style: AppTypography.titleMediumDark)),
+                                AppButton(
+                                  label: 'Show tips',
+                                  variant: AppButtonVariant.ghost,
+                                  onPressed: () => setState(() => _showTips = true),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('Full screen · Weekly activity tab', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.md),
+                            AppButton(
+                              label: 'Choose from gallery',
+                              variant: AppButtonVariant.secondary,
+                              icon: Icons.image,
+                              isLoading: _picking,
+                              onPressed: _picking ? null : () => _pick(ImageSource.gallery),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            AppButton(
+                              label: 'Take a photo',
+                              variant: AppButtonVariant.secondary,
+                              icon: Icons.photo_camera,
+                              isLoading: _picking,
+                              onPressed: _picking ? null : () => _pick(ImageSource.camera),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            const Text('Nothing is sent until you press Send for checking.', style: AppTypography.bodyMediumDark),
+                          ],
+                        ),
+                      ),
+                    ],
                   ] else ...[
                     AppCard(
                       child: Column(
@@ -425,22 +630,86 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                             borderRadius: BorderRadius.circular(10),
                             child: Image.memory(
                               Uint8List.fromList(_bytes!),
-                              fit: BoxFit.cover,
+                              fit: BoxFit.contain,
                               errorBuilder: (_, __, ___) => const Padding(
                                 padding: AppSpacing.all16,
                                 child: Text('Your screenshot', style: AppTypography.bodyMediumDark),
                               ),
                             ),
                           ),
-                          if (isChecking) ...[
+                          if (!_working && _report == null) ...[
                             const SizedBox(height: AppSpacing.lg),
-                            Text(_progress.isNotEmpty ? _progress : 'Reading your screenshot…', style: AppTypography.bodyMediumDark),
+                            const Text('Check your screenshot', style: AppTypography.titleMediumDark),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              '${_filename ?? 'screenshot.png'}${_bytes!.isNotEmpty ? ' · ${(_bytes!.length / 1024 / 1024).toStringAsFixed(1)} MB' : ''}',
+                              style: AppTypography.bodyMediumDark,
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('Is the whole screen visible, with the Weekly activity tab open?', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
-                            const SkeletonLoader(width: double.infinity, height: 14),
-                            const SizedBox(height: 8),
-                            const SkeletonLoader(width: double.infinity, height: 14),
-                            const SizedBox(height: 8),
-                            const SkeletonLoader(width: double.infinity, height: 14),
+                            SizedBox(
+                              width: double.infinity,
+                              child: AppButton(
+                                label: 'Send for checking',
+                                variant: AppButtonVariant.primary,
+                                icon: Icons.upload,
+                                onPressed: _guildId.isEmpty
+                                    ? null
+                                    : () => _submitBytes(_bytes!, _filename ?? 'screenshot.png'),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            SizedBox(
+                              width: double.infinity,
+                              child: AppButton(
+                                label: 'Choose a different one',
+                                variant: AppButtonVariant.ghost,
+                                onPressed: () {
+                                  setState(() {
+                                    _bytes = null;
+                                    _filename = null;
+                                    _report = null;
+                                    _error = null;
+                                  });
+                                },
+                              ),
+                            ),
+                          ] else if (isChecking) ...[
+                            const SizedBox(height: AppSpacing.lg),
+                            Text(_progress.isNotEmpty ? _progress : 'Checking your screenshot…', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.md),
+                            for (var i = 0; i < 4; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      i < _stageIndex() ? Icons.check_circle : i == _stageIndex() ? Icons.hourglass_top : Icons.radio_button_unchecked,
+                                      size: 18,
+                                      color: i < _stageIndex() ? AppColors.jade : (i == _stageIndex() ? AppColors.gold : Colors.grey),
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        const ['Opened screenshot', 'Reading the list', 'Finding your name', 'Saving points'][i],
+                                        style: AppTypography.bodyMediumDark,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: AppSpacing.sm),
+                            const Text('This usually takes under a minute. You can leave this screen; we\'ll keep going.', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.md),
+                            SizedBox(
+                              width: double.infinity,
+                              child: AppButton(
+                                label: 'Cancel',
+                                variant: AppButtonVariant.secondary,
+                                onPressed: () => setState(() => _cancelPoll = true),
+                              ),
+                            ),
                           ] else if (isAccepted) ...[
                             const SizedBox(height: AppSpacing.lg),
                             const Text('Screenshot confirmed.', style: AppTypography.titleMediumDark),
@@ -483,6 +752,13 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                                     labelText: 'Correct name for row "${entry.$1['name_raw'] ?? ''}"',
                                   ),
                                 ),
+                                const SizedBox(height: AppSpacing.sm),
+                                AppButton(
+                                  label: 'Fix my name',
+                                  variant: AppButtonVariant.secondary,
+                                  isLoading: _resolving,
+                                  onPressed: _resolving ? null : () => _resolveUnmatched(entry),
+                                ),
                                 const SizedBox(height: AppSpacing.md),
                               ],
                             ],
@@ -493,9 +769,13 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                                 label: 'Correct, submit',
                                 variant: AppButtonVariant.primary,
                                 isLoading: _confirming,
-                                onPressed: _confirming ? null : _confirm,
+                                onPressed: (_confirming || problems.isNotEmpty || unmatched.isNotEmpty) ? null : _confirm,
                               ),
                             ),
+                            if (problems.isNotEmpty || unmatched.isNotEmpty) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              const Text('Fix the problem above first — Confirm unlocks when your result is clean.', style: AppTypography.bodyMediumDark),
+                            ],
                             const SizedBox(height: AppSpacing.md),
                             SizedBox(
                               width: double.infinity,
