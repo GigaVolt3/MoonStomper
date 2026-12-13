@@ -1,6 +1,7 @@
 import { permissionBits, PERM_ADMINISTRATOR, PERM_MANAGE_GUILD } from './guildClaims.js';
 
 const GUILD_CACHE_TTL_MS = 5 * 60 * 1000;
+const GUILD_CACHE_MAX = 2000;
 const guildCache = new Map();
 
 export function clearDiscordGuildAccessCache() {
@@ -35,6 +36,7 @@ async function getGuildMetadata(guildId, opts) {
     roles,
     everyone: roles.get(key) || 0n,
   };
+  if (guildCache.size >= GUILD_CACHE_MAX) guildCache.delete(guildCache.keys().next().value);
   guildCache.set(key, { value, expiresAt: Date.now() + GUILD_CACHE_TTL_MS });
   return value;
 }

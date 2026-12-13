@@ -586,6 +586,8 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
         JWT_SECRET: process.env.JWT_SECRET,
         OWNER_ID: 'owner-1',
         getClientInstance: () => null,
+        getApprovedGuildIds: async () => ['900000000000000001'],
+        getGuildPermissions: async () => ({ owner: false, admin: false, manageGuild: false }),
         getIp: () => '127.0.0.1',
         resolveUser: async () => ({ ok: false, code: 'UNKNOWN_USER', error: 'unused' }),
         sendOtp: async ({ discordUserId, code, purpose }) => {

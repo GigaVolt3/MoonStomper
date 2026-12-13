@@ -127,6 +127,8 @@ describe('memory budget: unbounded structures', () => {
 
       'src/utils/userChatChannel.js': 'LRUCache max 500',
 
+      'src/dashboard/discordGuildAccess.js': 'size cap 2000 + 5m TTL',
+
       'src/utils/groqChat.js': 'size cap 5000 + interval prune',
 
       'src/services/discordPresence.js': 'size cap 5000 + 30m sweep',
