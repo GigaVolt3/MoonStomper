@@ -2,7 +2,7 @@
 // same browser OCR + upload flow as the website, so the app and the site share
 // one backend path: read here (Tesseract), masked WebP copy, POST /reports/ocr.
 // The app passes its bearer token to window.__ocrRun; nothing is stored here.
-import { readAndSubmitScreenshot, setOcrApi, OcrReadError } from './modules/guildOcrClient.js?v=9';
+import { readAndSubmitScreenshot, setOcrApi, OcrReadError } from './modules/guildOcrClient.js?v=10';
 
 function bridge(name, payload) {
   try { window.flutter_inappwebview?.callHandler(name, payload); } catch { /* not hosted by the app */ }

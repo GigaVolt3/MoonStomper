@@ -693,8 +693,9 @@ export function registerGuildRewardRoutes(app, ctx) {
           wasmBase: `${cdn}/onnxruntime-web@1.22.0/dist/`,
           models: {
             ppocr_cjk: {
-              // Override with PPOCR_MODEL_URL to self-host the (pinned) model file.
-              model: process.env.PPOCR_MODEL_URL || 'https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx/resolve/ed152b8b495f84de93cda5709d768548a9127622/inference.onnx',
+              // Self-hosted (PaddlePaddle PP-OCRv5 mobile rec, Apache-2.0): browsers and
+              // the app webview could not reliably reach Hugging Face directly.
+              model: process.env.PPOCR_MODEL_URL || '/ppocr/rec-v5-mobile.onnx',
               dict: '/ppocr/cjk-dict.json',
             },
           },

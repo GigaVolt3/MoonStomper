@@ -229,6 +229,12 @@ export function prepareFragment(srcCanvas, spec, imageSize, opts = {}) {
 // ---------------------------------------------------------------------------
 // Tesseract workers (one per language, created lazily, always terminated).
 // ---------------------------------------------------------------------------
+function withTimeout(promise, ms, label) {
+  let t;
+  const timeout = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(label)), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(t));
+}
+
 // Fetch a large static file once and keep it in the Cache Storage (falls back to a plain fetch).
 async function cachedFetch(cacheName, url) {
   try {
@@ -352,7 +358,16 @@ export class Reader {
   }
 
   async read(srcCanvas, spec, imageSize, opts = {}) {
-    if (String(spec.lang || '').startsWith('ppocr')) return this.readPpocr(srcCanvas, spec, imageSize, opts);
+    if (String(spec.lang || '').startsWith('ppocr')) {
+      // The neural reader only improves hard names; if it cannot load, finish the
+      // read without it instead of failing the whole screenshot.
+      try {
+        return await withTimeout(this.readPpocr(srcCanvas, spec, imageSize, opts), 90000, 'name reader timed out');
+      } catch (e) {
+        console.warn('[guild-ocr] neural name reader unavailable:', e?.message || e);
+        return { words: [], text: '' };
+      }
+    }
     const worker = await this.worker(spec.lang);
     const { canvas, meta } = prepareFragment(srcCanvas, spec, imageSize, opts);
     await worker.setParameters({

@@ -528,7 +528,7 @@ export async function renderGuildRewards() {
     if (!cfg) return { error: '' };
     let ocrMod = null;
     if (cfg.clientEnabled) {
-      try { ocrMod = await import('./guildOcrClient.js?v=9'); } catch { ocrMod = null; }
+      try { ocrMod = await import('./guildOcrClient.js?v=10'); } catch { ocrMod = null; }
     }
     if (ocrMod && ocrMod.isClientOcrSupported()) {
       const setStatus = (t) => { const el = $('gr-read-status'); if (el) el.textContent = t; };
