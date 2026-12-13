@@ -2,6 +2,23 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.48] - 2026-12-14
+
+### ✨ New Features
+- My guild and rewards is now one page: your guild at the top with an Edit guild button to switch guilds or ask to join another, and this week's rewards right below it.
+- Tick the rewards you want. A reward you leave unticked is not given to you, even if you qualify, and you can change your mind until it is handed out.
+- Guild leaders can now manage rewards for each of their own servers.
+
+### 🚀 Improvements
+- You need to be accepted into a guild to take part in its rewards, and you are asked to complete your profile (game name and UID) first.
+- The new week of rewards opens one hour after the previous one closes.
+- Players seen in any uploaded screenshot now appear on that guild's roster, even before the screenshot is confirmed.
+- The Manage area has a back button and follows the server you are managing.
+
+### 🎨 UI & Experience
+- Chat in the app now uses the same colours as the rest of MoonStomper.
+- Moved settings that were in the wrong place between Me and Manage.
+
 ## [1.0.47] - 2026-12-13
 
 ### 🐛 Bug Fixes
