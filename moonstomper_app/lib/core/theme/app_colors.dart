@@ -27,6 +27,9 @@ class AppColors {
   static const Color goldLight = Color(0xFFFBBF24);
   static const Color goldDark = Color(0xFFD97706);
   static const Color goldGlow = Color(0x33F59E0B);
+  /// Accent for the light theme: #F59E0B on white is only 2.15:1, this is 5.0:1.
+  static const Color goldOnLight = Color(0xFFB45309);
+  static const Color goldOnLightStrong = Color(0xFF92400E);
 
 
   static const Color jade = Color(0xFF10B981);

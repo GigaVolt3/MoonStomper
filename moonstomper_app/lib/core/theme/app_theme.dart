@@ -95,10 +95,10 @@ class AppTheme {
     return ThemeData(
       brightness: Brightness.light,
       scaffoldBackgroundColor: AppColors.lightCanvas,
-      primaryColor: AppColors.goldDark,
+      primaryColor: AppColors.goldOnLight,
       colorScheme: const ColorScheme.light(
-        primary: AppColors.goldDark,
-        secondary: AppColors.gold,
+        primary: AppColors.goldOnLight,
+        secondary: AppColors.goldOnLightStrong,
         surface: AppColors.lightSurface,
         error: AppColors.crimson,
         onPrimary: Colors.white,
@@ -134,12 +134,12 @@ class AppTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.goldDark, width: 1.5),
+          borderSide: const BorderSide(color: AppColors.goldOnLight, width: 1.5),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.goldDark,
+          backgroundColor: AppColors.goldOnLight,
           foregroundColor: Colors.white,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),

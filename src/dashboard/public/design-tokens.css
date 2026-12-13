@@ -642,3 +642,115 @@ body {
   .sidebar-toggle svg, .sidebar-toggle i { animation: none !important; }
   html { scroll-behavior: auto; }
 }
+
+
+/* ==========================================================================
+   Redesign foundation (release R1: DS1 + DS4)
+   Source of truth: design-review/02-plan.md section 3 and mockups/assets/tokens.css.
+   New semantic tokens use the --ds- prefix. Legacy names (--accent, --bg-base,
+   --text-primary ...) are kept as aliases for one release and now resolve to
+   the same gold-on-dark brand. Contrast ratios are listed in
+   design-review/mockups/index.html.
+   ========================================================================== */
+:root,
+[data-theme="dark"] {
+  --ds-bg: #0B0E14;
+  --ds-surface: #151922;
+  --ds-surface-raised: #1E2330;
+  --ds-border: #2A3245;
+  --ds-border-control: #6B7589;
+  --ds-text: #F9FAFB;
+  --ds-text-muted: #9CA3AF;
+  --ds-accent: #F59E0B;
+  --ds-accent-strong: #FBBF24;
+  --ds-on-accent: #1A1203;
+  --ds-accent-soft: rgba(245, 158, 11, 0.14);
+  --ds-success: #10B981;
+  --ds-warning: #F97316;
+  --ds-danger: #EF4444;
+  --ds-info: #3B82F6;
+  --ds-focus: #06B6D4;
+  --ds-scrim: rgba(0, 0, 0, 0.6);
+  --ds-shadow-2: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+[data-theme="light"] {
+  --ds-bg: #F4F6F9;
+  --ds-surface: #FFFFFF;
+  --ds-surface-raised: #FFFFFF;
+  --ds-border: #E2E8F0;
+  --ds-border-control: #64748B;
+  --ds-text: #0F172A;
+  --ds-text-muted: #475569;
+  --ds-accent: #B45309;
+  --ds-accent-strong: #92400E;
+  --ds-on-accent: #FFFFFF;
+  --ds-accent-soft: rgba(180, 83, 9, 0.10);
+  --ds-success: #047857;
+  --ds-warning: #C2410C;
+  --ds-danger: #B91C1C;
+  --ds-info: #1D4ED8;
+  --ds-focus: #0E7490;
+  --ds-scrim: rgba(15, 23, 42, 0.45);
+  --ds-shadow-2: 0 8px 28px rgba(15, 23, 42, 0.18);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    --ds-bg: #F4F6F9;
+    --ds-surface: #FFFFFF;
+    --ds-surface-raised: #FFFFFF;
+    --ds-border: #E2E8F0;
+    --ds-border-control: #64748B;
+    --ds-text: #0F172A;
+    --ds-text-muted: #475569;
+    --ds-accent: #B45309;
+    --ds-accent-strong: #92400E;
+    --ds-on-accent: #FFFFFF;
+    --ds-accent-soft: rgba(180, 83, 9, 0.10);
+    --ds-success: #047857;
+    --ds-warning: #C2410C;
+    --ds-danger: #B91C1C;
+    --ds-info: #1D4ED8;
+    --ds-focus: #0E7490;
+    --ds-scrim: rgba(15, 23, 42, 0.45);
+    --ds-shadow-2: 0 8px 28px rgba(15, 23, 42, 0.18);
+  }
+}
+
+/* Spacing, radius, breakpoints (as documentation: CSS cannot use vars in @media), motion, z-index */
+:root {
+  --ds-sp-1: 4px; --ds-sp-2: 8px; --ds-sp-3: 12px; --ds-sp-4: 16px;
+  --ds-sp-5: 24px; --ds-sp-6: 32px; --ds-sp-7: 48px;
+  --ds-r-control: 8px; --ds-r-card: 12px; --ds-r-sheet: 16px; --ds-r-full: 999px;
+  --ds-bp-tablet: 600px;   /* rail navigation from here */
+  --ds-bp-desktop: 1024px; /* sidebar navigation from here */
+  --ds-motion-fast: 150ms; --ds-motion-base: 250ms;
+  --ds-z-nav: 20; --ds-z-overlay: 30; --ds-z-toast: 40;
+  --ds-touch-target: 44px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --ds-motion-fast: 0ms; --ds-motion-base: 0ms; }
+}
+
+/* Legacy aliases now point at the new brand (gold accent, flat focus ring). */
+:root,
+[data-theme="dark"],
+[data-theme="light"] {
+  --accent: var(--ds-accent);
+  --accent-hover: var(--ds-accent-strong);
+  --accent-text: var(--ds-accent);
+  --border-focus: var(--ds-focus);
+  --focus-ring: 0 0 0 3px var(--ds-accent-soft), 0 0 0 2px var(--ds-focus);
+}
+:root,
+[data-theme="dark"] { --accent-glow: rgba(245, 158, 11, 0.2); --accent-text: var(--ds-accent-strong); }
+[data-theme="light"] { --accent-glow: rgba(180, 83, 9, 0.12); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    --accent: var(--ds-accent);
+    --accent-hover: var(--ds-accent-strong);
+    --accent-text: var(--ds-accent);
+    --accent-glow: rgba(180, 83, 9, 0.12);
+    --border-focus: var(--ds-focus);
+    --focus-ring: 0 0 0 3px var(--ds-accent-soft), 0 0 0 2px var(--ds-focus);
+  }
+}
