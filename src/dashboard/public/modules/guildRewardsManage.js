@@ -714,7 +714,7 @@ export async function openManage(ctx) {
         ? '<p class="gr-muted">Points can\'t change once someone has reserved. Copy the reward to use a new rule.</p>'
         : '<p class="gr-ok" id="gr-f-qualify" aria-live="polite">&nbsp;</p>'}
       ${editing ? '' : `<label class="gr-pick"><input type="checkbox" id="gr-f-repeat" checked><span>Repeat every week</span></label>
-      <p class="gr-muted" id="gr-f-repeat-hint">A new round opens every week with the same reward and rules. Each round closes Sunday 18:00 UTC. Untick for a one-time reward.</p>`}
+      <p class="gr-muted" id="gr-f-repeat-hint">This week's reward is added now, then a new round opens every week with the same reward and rules. Each round closes Sunday 18:00 UTC. Untick for a one-time reward.</p>`}
       <button class="btn btn-primary gr-wide" type="button" data-gr-save>${editing ? 'Save changes' : 'Save reward'}</button>
       <button class="btn btn-secondary gr-wide" type="button" data-gr-cancel>Cancel</button>
     </div>`;
@@ -770,10 +770,12 @@ export async function openManage(ctx) {
         if (ok) toast('Reward updated.', 'success');
       } else {
         const repeats = Boolean($f('#gr-f-repeat')?.checked);
-        ok = await createReward({
-          name, points, qty, deadlineMs: ctx.defaultDeadlineMs,
-          repeatOpts: repeats ? { repeat: '1week', weekday: 0, time: '18:00' } : null,
-        });
+        // The reward shows up for this week right away; the repeat then
+        // creates the same reward for every following week.
+        ok = await createReward({ name, points, qty, deadlineMs: ctx.defaultDeadlineMs, repeatOpts: null });
+        if (ok && repeats) {
+          ok = await createReward({ name, points, qty, deadlineMs: ctx.defaultDeadlineMs, repeatOpts: { repeat: '1week', weekday: 0, time: '18:00' } });
+        }
       }
       btn.disabled = false;
       if (ok) load();
