@@ -1,6 +1,6 @@
 import { db } from '../database/memoryDb.js';
 import { runRewardScheduler } from '../database/rewardDb.js';
-import { autoBuildAndLockDueWeeks } from '../database/guildActivityDb.js';
+import { autoBuildAndLockDueWeeks, refileLateReports } from '../database/guildActivityDb.js';
 
 let timer = null;
 
@@ -21,6 +21,12 @@ export function listRewardGuildIds() {
 
 export async function tickRewardScheduler({ now = new Date() } = {}) {
   const summary = { generated: 0, closed: 0, expired: 0, lockedWeeks: [] };
+  try {
+    const moved = refileLateReports();
+    if (moved) console.log(`[reward-scheduler] moved ${moved} late screenshot report(s) into the new week`);
+  } catch (err) {
+    console.error('[reward-scheduler] refile failed:', err.message);
+  }
   try {
     const result = runRewardScheduler({ now });
     summary.generated = result.generated;

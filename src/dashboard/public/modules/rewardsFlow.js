@@ -139,3 +139,23 @@ export function rewardStepperStates({ approved, pending, rejected, tipsSeen, has
   if (upload === 'cur') return ['done', 'done', 'cur', 'todo'];
   return ['done', 'done', upload, claim];
 }
+
+// ISO week key (UTC) of a date, e.g. 2026-W50.
+export function isoWeekKeyOf(date) {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const dayNum = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dayNum + 3);
+  const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  const fDay = (firstThu.getUTCDay() + 6) % 7;
+  firstThu.setUTCDate(firstThu.getUTCDate() - fDay + 3);
+  const week = 1 + Math.round((d - firstThu) / (7 * 86400000));
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+// Same rule as the server's submissionWeekAt: the new week starts at the
+// Sunday 18:00 UTC deadline plus a 1 hour gap, which is 5 hours before the
+// calendar Monday. offsetWeeks=-1 gives the week rewards are judged on.
+export const WEEK_ROLL_SHIFT_MS = 5 * 3600000;
+export function submissionWeekKeyAt(date = new Date(), offsetWeeks = 0) {
+  return isoWeekKeyOf(new Date(date.getTime() + WEEK_ROLL_SHIFT_MS + offsetWeeks * 7 * 86400000));
+}

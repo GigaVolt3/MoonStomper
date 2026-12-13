@@ -346,6 +346,7 @@ assert(r.status === 403, 52, JSON.stringify(r.data));
 // My status includes the claim.
 r = await j('/activity/my-status', { headers: asPlayer('u1') });
 assert(r.status === 200 && r.data.claims.length >= 1, 11, JSON.stringify(r.data));
+assert('current' in r.data, 12, 'my-status must return the live current-week row (or null)');
 
 server.close();
 process.exit(0);

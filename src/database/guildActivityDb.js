@@ -495,3 +495,35 @@ export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineCo
   }
   return results;
 }
+
+// Screenshots uploaded after a week's deadline used to be filed under that
+// (finished) calendar week, where the snapshot builder rejects them as late,
+// so a new upload on Sunday night never reached the new week. Move every
+// report that was created after the next week's window opened into that next
+// week. Idempotent: a report already in the right week is untouched, and a
+// report whose image is already filed in the next week is left alone.
+export function refileLateReports({ deadlineConfig = {} } = {}) {
+  let moved = 0;
+  const reports = db.prepare(`
+    SELECT id, guild_id, week_key, created_at, image_sha256 FROM guild_activity_reports
+    WHERE status IN ('accepted', 'awaiting_confirm', 'flagged')
+  `).all() || [];
+  for (const r of reports) {
+    const next = shiftWeekKey(r.week_key, 1);
+    if (!next || !r.created_at) continue;
+    const opensAt = getSubmissionWindow(next, deadlineConfig).opens_at.getTime();
+    if (Number(r.created_at) < opensAt) continue;
+    if (r.image_sha256) {
+      const twin = db.prepare('SELECT id FROM guild_activity_reports WHERE guild_id = ? AND image_sha256 = ? AND week_key = ? AND id != ?')
+        .get(r.guild_id, r.image_sha256, next, r.id);
+      if (twin) continue;
+    }
+    db.transaction(() => {
+      db.prepare('UPDATE guild_activity_reports SET week_key = ? WHERE id = ?').run(next, r.id);
+      db.prepare('UPDATE guild_activity_report_rows SET week_key = ? WHERE report_id = ?').run(next, r.id);
+    })();
+    moved++;
+  }
+  if (moved) dirty('guild_activity_reports', 'guild_activity_report_rows');
+  return moved;
+}

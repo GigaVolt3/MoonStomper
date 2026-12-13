@@ -850,7 +850,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (extraction.page?.activity_kind === 'last_week' || (extraction.rows || []).some((r) => r.activity_kind === 'last_week')) {
         return res.status(422).json({ error: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab and take a new screenshot." });
       }
-      const clientWeek = extraction.week_key || currentSubmissionWeek();
+      const clientWeek = currentSubmissionWeek();
       if (findReportByContent(guildId, clientWeek, contentFingerprint(extraction.rows), null)) {
         return res.status(409).json({ error: 'This screenshot was already submitted this week.' });
       }
@@ -860,7 +860,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       try { imageStorageRef = await saveGuildActivityImage(req.file.buffer, guildId, imageSha256); } catch {}
       const saved = saveClientReport({
         guildId,
-        weekKey: extraction.week_key || currentSubmissionWeek(),
+        weekKey: currentSubmissionWeek(),
         submittedBy: req.user.userId,
         source: String(req.body?.source || 'app'),
         extraction,
@@ -1575,13 +1575,23 @@ export function registerGuildRewardRoutes(app, ctx) {
       for (const w of [shiftWeekKey(cur, -1), cur]) {
         weekly = listWeeklyRows(guildId, w, { lockedOnly: true }).find((r) => String(r.user_id) === userId) || weekly;
       }
+      // Score for the week that is running now. The locked snapshot above is
+      // the finished week the rewards are judged on; this is the newest
+      // screenshot of the new week, shown as "your score this week".
+      let current = null;
+      try {
+        if (listReports(guildId, { weekKey: cur, submittedBy: userId, status: 'accepted', limit: 1 }).length) {
+          buildWeeklySnapshot(guildId, cur, { lock: false });
+          current = listWeeklyRows(guildId, cur, { lockedOnly: false }).find((r) => String(r.user_id) === userId) || null;
+        }
+      } catch {}
       const claims = [];
       for (const campaign of listCampaigns(guildId)) {
         // Rewards the player opted out of are simply "not ticked" again.
         claims.push(...listClaims(campaign.id, guildId, { userId })
           .filter((c) => !(c.status === 'released' && c.release_reason === 'self_withdrawn')));
       }
-      return res.json({ reports, weekly, claims, nameplate: getNameplate(userId), membership: effectiveMembership(req, guildId) });
+      return res.json({ reports, weekly, current, claims, nameplate: getNameplate(userId), membership: effectiveMembership(req, guildId) });
     } catch (err) {
       return sendError(res, err);
     }

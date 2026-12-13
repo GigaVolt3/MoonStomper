@@ -85,3 +85,15 @@ describe('rewardsFlow stepper (G8)', () => {
     expect(rewardStepperStates({ approved: true, hasScore: true, hasClaim: true })).toEqual(['done', 'done', 'done', 'done']);
   });
 });
+
+describe('week rollover (mirrors the server submissionWeekAt)', () => {
+  it('Sunday before 19:00 UTC is still the old week, after it the new one', async () => {
+    const { submissionWeekKeyAt, isoWeekKeyOf } = await import('./rewardsFlow.js');
+    expect(isoWeekKeyOf(new Date('2026-12-13T21:00:00Z'))).toBe('2026-W50');
+    expect(submissionWeekKeyAt(new Date('2026-12-13T18:59:59Z'))).toBe('2026-W50');
+    expect(submissionWeekKeyAt(new Date('2026-12-13T19:00:00Z'))).toBe('2026-W51');
+    expect(submissionWeekKeyAt(new Date('2026-12-13T21:42:49Z'))).toBe('2026-W51');
+    expect(submissionWeekKeyAt(new Date('2026-12-13T21:42:49Z'), -1)).toBe('2026-W50');
+    expect(submissionWeekKeyAt(new Date('2026-12-16T12:00:00Z'))).toBe('2026-W51');
+  });
+});

@@ -3,7 +3,8 @@ import { escapeHtml } from '../js/render-safe.js';
 import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
   canConfirmReport, pointsLabelForRow, rewardStepperStates, REWARD_STEPS,
-} from './rewardsFlow.js';
+  isoWeekKeyOf, submissionWeekKeyAt,
+} from './rewardsFlow.js?v=20261214-35';
 import {
   savePendingReport, readPendingReport, clearPendingReport,
   saveDraft, readDraft, deleteDraft,
@@ -31,16 +32,6 @@ function isOffline() {
 
 // Client-side mirror of server criteria, used only to list rewards this
 // user qualifies for. Server re-checks on claim.
-function isoWeekKeyOf(date) {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  const dayNum = (d.getUTCDay() + 6) % 7;
-  d.setUTCDate(d.getUTCDate() - dayNum + 3);
-  const firstThu = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
-  const fDay = (firstThu.getUTCDay() + 6) % 7;
-  firstThu.setUTCDate(firstThu.getUTCDate() - fDay + 3);
-  const week = 1 + Math.round((d - firstThu) / (7 * 86400000));
-  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-}
 
 function cycleDeadlineInstant(weekday, timeStr, repeat, interval) {
   const [hh, mm] = String(timeStr || '18:00').split(':').map((x) => Number.parseInt(x, 10));
@@ -315,6 +306,7 @@ export async function renderGuildRewards() {
   const base = () => `/api/guilds/${encodeURIComponent(guildId)}`;
   let myClaims = [];
   let myWeekly = null;
+  let myCurrent = null;
 
   // ---- Card 1: Your score (single-state machine) ----
   let scoreReport = null;
@@ -670,7 +662,16 @@ export async function renderGuildRewards() {
 
     let points = null;
     let pointsKind = null;
-    if (myWeekly) {
+    // The newest screenshot of the running week beats the locked snapshot of
+    // the finished week, otherwise a fresh upload never changes the number.
+    if (myCurrent) {
+      const cur = myCurrent.last_week_activity != null ? myCurrent.last_week_activity : myCurrent.weekly_activity_table;
+      if (cur != null) {
+        points = cur;
+        pointsKind = pointsLabelForRow(myCurrent);
+      }
+    }
+    if (points === null && myWeekly) {
       points = myWeekly.last_week_activity != null ? myWeekly.last_week_activity : myWeekly.weekly_activity_table;
       pointsKind = pointsLabelForRow(myWeekly);
     }
@@ -912,6 +913,7 @@ export async function renderGuildRewards() {
     scoreLoadFailed = false;
     myClaims = data.claims || [];
     myWeekly = data.weekly || null;
+    myCurrent = data.current || null;
     latestAcceptedReport = (data.reports || []).find((r) => r.status === 'accepted') || null;
     latestAcceptedRows = [];
     if (latestAcceptedReport) {
@@ -1401,7 +1403,7 @@ export async function renderGuildRewards() {
   if (isAdmin) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const openLeaderTools = async (tab) => {
-      const mod = await import('./guildRewardsManage.js?v=20261214-34');
+      const mod = await import('./guildRewardsManage.js?v=20261214-35');
       mod.openManage({
         container, guildId, base, api, toast, escapeHtml,
         guildName: currentGuildName,
@@ -1413,8 +1415,9 @@ export async function renderGuildRewards() {
     };
     $('gr-manage-btn')?.addEventListener('click', () => window.navigate?.('manage-rewards'));
     if (manageMode) openLeaderTools('rewards');
-    const targetWeekKey = () => isoWeekKeyOf(new Date(Date.now() - 7 * 86400000));
-    const submissionWeekKey = () => isoWeekKeyOf(new Date());
+    // Same rule as the server (submissionWeekAt), see rewardsFlow.js.
+    const submissionWeekKey = () => submissionWeekKeyAt(new Date());
+    const targetWeekKey = () => submissionWeekKeyAt(new Date(), -1);
 
     async function createReward({ name, points, qty, deadlineMs, repeatOpts }) {
     const item = {
