@@ -10,7 +10,7 @@ const KNOWN_PAGES = new Set([
   'user-events', 'user-profile', 'user-chat', 'user-memory', 'user-activity',
   'user-keys', 'player-search',
   'guild-select', 'guild-overview', 'guild-members', 'guild-logs',
-  'guild-modules', 'guild-analytics', 'guild-events',
+  'guild-modules', 'guild-analytics', 'guild-events', 'guild-rewards',
   'owner-overview', 'owner-analytics', 'owner-servers', 'owner-console',
   'owner-database', 'owner-system', 'owner-controls', 'owner-keys',
   'wiki', 'wiki-admin'

@@ -14,6 +14,8 @@ describe('dashboardLinks', () => {
   it('appends guild context as an encoded query param', () => {
     expect(dashboardUrl('guild-events', { guild: '123456' }))
       .toBe('https://dash.example.com/guild-events?guild=123456');
+    expect(dashboardUrl('guild-rewards', { guild: '123456' }))
+      .toBe('https://dash.example.com/guild-rewards?guild=123456');
   });
 
   it('throws on unknown pages instead of misdirecting users', () => {
