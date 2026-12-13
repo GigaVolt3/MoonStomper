@@ -5,7 +5,7 @@ import zlib from 'zlib';
 import crypto from 'crypto';
 import Database from 'libsql';
 import { getGithubDbConfig } from './githubDbSync.js';
-import { githubFetchWithRetry } from '../utils/githubRateGuard.js';
+import { githubFetchWithRetry, getGithubRateState } from '../utils/githubRateGuard.js';
 
 export const APP_CHAT_RELEASE_TAG = process.env.APP_CHAT_RELEASE_TAG || 'app-chat-snapshot';
 export const APP_CHAT_KEEP_ASSETS = Math.min(
@@ -650,6 +650,17 @@ export async function syncAppChatBackupNow(opts = {}) {
     return { success: false, reason: 'boot_restore_failed' };
   }
 
+  // While the shared GitHub rate guard is paused every upload fails at the
+  // first API call, after the snapshot and gzip have already been paid for.
+  // Retrying every 60-90s that way kept the free Render instance at its CPU
+  // cap. Skip the work and retry once, right after the pause ends.
+  const __pausedUntil = getGithubRateState().pausedUntil || 0;
+  if (__pausedUntil > Date.now()) {
+    if (opts.reason === 'priority') _priorityPending = true;
+    if (_schedulerActive) schedulePauseRetry(__pausedUntil);
+    return { success: false, reason: 'github_paused', retryAt: __pausedUntil };
+  }
+
   // Coalescing cooldown for scheduler-driven syncs: at most one upload per
   // APP_CHAT_MIN_SYNC_INTERVAL_MS window no matter how many users write.
   // Direct/manual/shutdown calls (opts.force) bypass the cooldown only.
@@ -752,6 +763,23 @@ export async function syncAppChatBackupNow(opts = {}) {
 
   _inFlightSyncPromise = run;
   return run;
+}
+
+// One retry timer for the end of a GitHub rate pause. It occupies the
+// priority slot so markAppChatDirty() cannot start a 60-90s retry loop.
+function schedulePauseRetry(pausedUntil) {
+  if (!_schedulerActive) return;
+  if (_priorityTimer) {
+    clearTimeout(_priorityTimer);
+    _priorityTimer = null;
+  }
+  const delayMs = Math.max(1000, pausedUntil - Date.now()) + randomIntInclusive(5000, 30000);
+  _priorityTimer = setTimeout(() => {
+    _priorityTimer = null;
+    if (!_schedulerActive || !_isDirty) return;
+    syncAppChatBackupNow({ reason: 'priority' }).catch(() => null);
+  }, delayMs);
+  _priorityTimer.unref?.();
 }
 
 function schedulePriorityDebounce(timings = {}) {

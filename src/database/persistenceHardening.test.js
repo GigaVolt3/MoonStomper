@@ -8,6 +8,7 @@ import {
   markTableDirty,
   getDirtyTables,
   flushDirtyTables,
+  isParkedGuardResult,
   evaluateExportGuard,
   restoreFromGithubStructured,
   saveAllGithubTables,
@@ -23,6 +24,7 @@ import {
   resetGithubRateGuardForTests,
   getGithubRateState,
   GithubRatePausedError,
+  recordRateLimitHeaders,
 } from '../utils/githubRateGuard.js';
 import {
   syncAppChatBackupNow,
@@ -253,6 +255,57 @@ describe('empty-overwrite protection', () => {
     expect(res.retryAfterMs).toBeLessThanOrEqual(APP_CHAT_MIN_SYNC_INTERVAL_MS);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(getAppChatBackupStatus().isDirty).toBe(true);
+  });
+
+  it('appChat skips the snapshot while the GitHub rate guard is paused', async () => {
+    const resetSec = Math.floor((Date.now() + 30 * 60 * 1000) / 1000);
+    recordRateLimitHeaders({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(resetSec) });
+    expect(getGithubRateState().pausedUntil).toBeGreaterThan(Date.now());
+    const fetchImpl = vi.fn();
+    const res = await syncAppChatBackupNow({ reason: 'priority', fetchImpl });
+    expect(res).toMatchObject({ success: false, reason: 'github_paused' });
+    expect(res.retryAt).toBe(resetSec * 1000);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('priority sync does not loop on export-guard refusals', () => {
+  it('parks guarded tables instead of re-queueing them every pass', async () => {
+    markTableDirty('pending_conversations');
+    markTableDirty('user_presence');
+    await flushDirtyTables({
+      pushTablesToGithub: async (tables) => ({
+        success: true,
+        results: tables.map((t) => (t === 'pending_conversations'
+          ? { table: t, success: false, guarded: true, code: 'emptied', error: 'local table is empty' }
+          : { table: t, success: true })),
+      }),
+    });
+    expect(getDirtyTables()).not.toContain('pending_conversations');
+    expect(getDirtyTables()).not.toContain('user_presence');
+  });
+
+  it('still retries transient failures', async () => {
+    markTableDirty('events');
+    markTableDirty('profiles');
+    await flushDirtyTables({
+      pushTablesToGithub: async (tables) => ({
+        success: true,
+        results: tables.map((t) => (t === 'events'
+          ? { table: t, success: false, guarded: true, code: 'rest_backoff', error: 'REST API in backoff' }
+          : { table: t, success: false, error: 'network' })),
+      }),
+    });
+    expect(getDirtyTables()).toEqual(expect.arrayContaining(['events', 'profiles']));
+  });
+
+  it('classifies parked guard codes', () => {
+    for (const code of ['emptied', 'shrunk', 'partial_restore', 'too_large', 'empty_file']) {
+      expect(isParkedGuardResult({ guarded: true, code })).toBe(true);
+    }
+    expect(isParkedGuardResult({ guarded: true, code: 'rest_backoff' })).toBe(false);
+    expect(isParkedGuardResult({ guarded: true, code: 'boot_restore_failed' })).toBe(false);
+    expect(isParkedGuardResult({ success: false, error: 'x' })).toBe(false);
   });
 });
 

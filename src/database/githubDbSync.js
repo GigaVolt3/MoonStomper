@@ -1449,13 +1449,24 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
       }
       await flushBatch();
       persistExportManifest();
-      return { success: restResults.every(r => r.success), results: restResults };
+      return { success: restResults.every(r => r.success || isParkedGuardResult(r)), results: restResults };
     } catch (restErr) {
       setRestBackoff();
       console.warn('[GithubDbSync] REST fallback failed, entering 2min backoff:', restErr.message);
       return { success: false, error: restErr.message, results: tableNames.map(t => ({ table: t, success: false, error: restErr.message })) };
     }
   }
+}
+
+// Export-guard refusals ("local table is empty but the remote has rows", a
+// table that shrank too much, a file over the size cap) give the same answer
+// on every retry until the table itself changes. Re-queueing them made the
+// 75s priority sync run forever (fetch, reset, export, push each pass) and
+// kept the free Render instance at its CPU cap. The next write to the table
+// marks it dirty again, so parking it loses nothing.
+const PARKED_GUARD_CODES = new Set(['emptied', 'shrunk', 'partial_restore', 'too_large', 'empty_file']);
+export function isParkedGuardResult(res) {
+  return Boolean(res && res.guarded && PARKED_GUARD_CODES.has(res.code));
 }
 
 export async function flushDirtyTables(deps = {}) {
@@ -1507,7 +1518,7 @@ export async function flushDirtyTables(deps = {}) {
           for (const t of tables) dirtyTables.add(t);
         } else {
           for (const res of results) {
-            if (!res.success) dirtyTables.add(res.table);
+            if (!res.success && !isParkedGuardResult(res)) dirtyTables.add(res.table);
           }
         }
       } catch (err) {

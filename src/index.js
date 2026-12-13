@@ -116,6 +116,9 @@ if (PROFILE_RANK >= 2) {
     import('./database/appChatGithubSync.js')
       .then(({ startAppChatBackupScheduler }) => startAppChatBackupScheduler())
       .catch((err) => console.warn('[AppChatSync] Scheduler start skipped:', err.message));
+    import('./utils/cpuProfiler.js')
+      .then(({ startCpuDiagnostics }) => startCpuDiagnostics())
+      .catch((err) => console.warn('[CpuProfile] Start skipped:', err.message));
     import('./utils/groqModelCatalog.js')
       .then(({ startGroqModelCatalog }) => startGroqModelCatalog())
       .catch((err) => console.warn('[GroqCatalog] Startup skipped:', err.message));

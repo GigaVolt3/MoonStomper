@@ -343,6 +343,21 @@ export function registerOwnerRoutes(app, ctx) {
     });
   });
 
+  // On-demand CPU capture: top JS functions by self time plus CPU per process
+  // in the container. Owner only; returns function names and process names,
+  // no command lines or data.
+  app.get('/api/owner/diag/cpu', requireAuth, requireOwner, async (req, res) => {
+    try {
+      const seconds = Math.min(60, Math.max(5, parseInt(req.query.seconds, 10) || 20));
+      const { captureCpuDiagnostics } = await import('../../utils/cpuProfiler.js');
+      const result = await captureCpuDiagnostics({ durationMs: seconds * 1000 });
+      if (result?.busy) return res.status(409).json({ error: 'A CPU capture is already running.' });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err?.message || 'CPU capture failed' });
+    }
+  });
+
   app.get('/api/system/stats', requireOwner, async (req, res) => {
     try {
       const systemStats = await memoryAll('SELECT stat_key, stat_value FROM system_stats');
