@@ -462,7 +462,13 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
     fd.append('transcript_json', JSON.stringify(pick(transcript, wanted)));
     const dbg = String(globalThis.location?.hash || '').includes('ocrdebug') ? '?debug=1' : '';
     const res = await api(`${base}/activity/reports/ocr${dbg}`, { method: 'POST', body: fd, timeout: 30000 });
-    if (res?.debug) console.info('[ocrdebug] server', JSON.stringify(res.debug));
+    if (dbg) {
+      console.info('[ocrdebug] response keys', JSON.stringify(Object.keys(res || {})));
+      if (res?.debug) console.info('[ocrdebug] server', JSON.stringify(res.debug));
+      const tj = JSON.stringify({ w: imageSize.width, h: imageSize.height, t: pick(transcript, wanted) });
+      for (let i = 0; i < tj.length; i += 6000) console.info(`[ocrdump] ${i / 6000}|${tj.slice(i, i + 6000)}`);
+      console.info('[ocrdump] end');
+    }
     if (!res?.reportId) throw new OcrReadError('', 'HANDLED');
     if (String(globalThis.location?.hash || '').includes('ocrdebug')) {
       try {
