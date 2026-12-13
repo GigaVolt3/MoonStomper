@@ -86,14 +86,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Text(
-              'MoonStomper Apps',
+              'Get the app',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
             ),
             const SizedBox(height: 4),
             const Text(
-              'Native community client for desktop and mobile.',
+              'Same account everywhere. Pick your device, or use the web app with no install.',
               style: AppTypography.secondaryText,
             ),
             const SizedBox(height: 20),
@@ -145,6 +145,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                           ],
                           legacyFile: _info!.legacyMobile?.file,
                           legacyUrl: _info!.legacyMobileUrl,
+                          variant: AppButtonVariant.secondary,
                         ),
                       ),
                       SizedBox(
@@ -158,14 +159,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                                   const Icon(Icons.public, color: AppColors.gold),
                                   const SizedBox(width: 8),
                                   Text(
-                                    'Web Browser',
+                                    'Use the web app',
                                     style: Theme.of(context).textTheme.titleMedium,
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 10),
                               const Text(
-                                'No installation needed. Open the browser client on any modern browser.',
+                                'Install MoonStomper from your browser in three steps. This also works on iPhone.',
                               ),
                               const SizedBox(height: 16),
                               AppButton(
@@ -179,12 +180,16 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                               ),
                               const SizedBox(height: 12),
                               const Text(
-                                '1. Open the link above.\n2. Log in with Discord or your MoonStomper account.',
+                                '1. Open MoonStomper in your browser.\n2. Use the browser menu - Install app or Add to Home Screen.\n3. Sign in once to sync your account.',
                                 style: AppTypography.caption12,
                               ),
                             ],
                           ),
                         ),
+                      ),
+                      SizedBox(
+                        width: constraints.maxWidth,
+                        child: _buildUpdatesCard(),
                       ),
                     ],
                   );
@@ -206,6 +211,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     required List<String> steps,
     String? legacyFile,
     String? legacyUrl,
+    AppButtonVariant variant = AppButtonVariant.primary,
   }) {
     final Color badgeColor =
         build.isWebpageBased ? AppColors.violet : AppColors.jade;
@@ -252,6 +258,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             child: AppButton(
               label: actionLabel,
               icon: Icons.download,
+              variant: variant,
               onPressed: () => _open(url, title),
             ),
           ),
@@ -285,6 +292,42 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       child: Text(
         label,
         style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+
+  Widget _buildUpdatesCard() {
+    final String version = _info!.pc.versionLabel.isNotEmpty
+        ? _info!.pc.versionLabel
+        : _info!.mobile.versionLabel;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Icon(Icons.system_update, color: AppColors.gold),
+              const SizedBox(width: 8),
+              Text(
+                'Updates',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(width: 8),
+              if (version.isNotEmpty) _chip(version, AppColors.jade),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'The PC app and APK check for updates on their own. The web app updates itself.',
+          ),
+          const SizedBox(height: 14),
+          AppButton(
+            label: 'Check for updates',
+            icon: Icons.refresh,
+            variant: AppButtonVariant.secondary,
+            onPressed: _load,
+          ),
+        ],
       ),
     );
   }

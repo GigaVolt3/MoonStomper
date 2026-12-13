@@ -43,6 +43,7 @@ export async function renderDownloads() {
     : '<span class="badge badge-secondary" style="font-size:0.75rem; vertical-align:middle; margin-left:6px;">Webpage Shell</span>';
 
   $('page-content').innerHTML = `
+    <div class="ph"><div><h1>Get the app</h1><p>Same account everywhere. Pick your device, or use the web app with no install.</p></div></div>
     ${infoFailed ? `
       <div class="card list-error-card" role="status" style="padding:16px 18px;text-align:left;max-width:none;margin-bottom:16px;">
         <p style="margin:0 0 10px;color:var(--text-secondary);">
@@ -70,7 +71,7 @@ export async function renderDownloads() {
         <p class="text-secondary mb-2 text-sm" style="line-height: 1.4;">
           Android application with community chat, notifications, guild events, and voice channels.
         </p>
-        <a class="btn btn-primary w-full" href="${mobileHref}" download style="text-align:center;display:block;">Download Android APK (.apk)</a>
+        <a class="btn btn-secondary w-full" href="${mobileHref}" download style="text-align:center;display:block;">Download Android APK (.apk)</a>
         <ol class="step-list" style="margin-top:.75rem">
           <li>Open <strong>${escHtml(mobile.file) || 'MoonStomper.apk'}</strong> on your Android phone.</li>
           <li>Allow <strong>install from this source</strong> once and tap install.</li>
@@ -78,14 +79,24 @@ export async function renderDownloads() {
       </div>
 
       <div class="card" style="flex: 1 1 280px;">
-        <div class="card-title mb-1">Web Browser <span class="text-secondary text-sm">Online</span></div>
+        <div class="card-title mb-1">Use the web app <span class="text-secondary text-sm">No install</span></div>
         <p class="text-secondary mb-2 text-sm" style="line-height: 1.4;">
-          Runs in your browser. No installation.
+          Install MoonStomper from your browser in three steps. This also works on iPhone.
         </p>
-        <a class="btn btn-secondary w-full" href="/messages" target="_blank" style="text-align:center;display:block;">Open Web App</a>
+        <a class="btn btn-secondary w-full" href="/" style="text-align:center;display:block;">Open web app</a>
         <ol class="step-list" style="margin-top:.75rem">
-          <li>Log in with Discord or your MoonStomper account.</li>
+          <li>Open MoonStomper in your browser.</li>
+          <li>Use the browser menu - <strong>Install app</strong> or <strong>Add to Home Screen</strong>.</li>
+          <li>Sign in once to sync your account.</li>
         </ol>
+      </div>
+
+      <div class="card" style="flex: 1 1 100%;">
+        <div class="card-title mb-1">Updates <span class="text-secondary text-sm">${ver(pc.version) || ver(mobile.version)}</span></div>
+        <p class="text-secondary mb-2 text-sm" style="line-height: 1.4;">
+          The PC app and APK check for updates on their own. The web app updates itself.
+        </p>
+        <button type="button" class="btn btn-secondary btn-sm" data-click="downloads.retry">Check for updates</button>
       </div>
     </div>`;
 

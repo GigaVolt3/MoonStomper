@@ -46,4 +46,46 @@ describe('/codes native main-website integration', () => {
     expect(codesModuleJs).toContain('id="codes-carousel-report"');
     expect(codesModuleJs).toContain('copyCarouselCode');
   });
+
+  it('C1: uses one card pattern with status, expiry and queued chips plus sort/filter control', () => {
+    expect(codesModuleJs).toContain('function expiryChip');
+    expect(codesModuleJs).toContain('chip chip-warning');
+    expect(codesModuleJs).toContain('chip chip-danger');
+    expect(codesModuleJs).toContain('Queued');
+    for (const tab of ['all', 'new', 'unused', 'used', 'reported']) {
+      expect(codesModuleJs).toContain(`data-tab="${tab}"`);
+    }
+    expect(codesModuleJs).toContain('Not used');
+    expect(codesModuleJs).toContain('renderSortMarkup');
+    expect(codesModuleJs).toContain('data-sort="${s.id}"');
+    expect(codesModuleJs).toContain("id: 'newest'");
+    expect(codesModuleJs).toContain("id: 'expiring'");
+    expect(codesModuleJs).toContain("id: 'az'");
+    expect(codesModuleJs).toContain('aria-pressed');
+    expect(codesModuleJs).toContain('mergeLocalUsedOnLogin');
+  });
+
+  it('C1: keeps a last-known snapshot with a saved-time offline banner and a retry/next-step state', () => {
+    expect(codesModuleJs).toContain('id="codes-offline-banner"');
+    expect(codesModuleJs).toContain('id="codes-offline-text"');
+    expect(codesModuleJs).toContain('Saved ');
+    expect(codesModuleJs).toContain('cacheSnapshot');
+    expect(codesModuleJs).toContain("title: 'No codes yet'");
+    expect(codesModuleJs).toContain('Refresh codes');
+    expect(codesModuleJs).toContain('id="codes-retry-btn"');
+    expect(codesModuleJs).toContain('codes-wiki-link');
+  });
+
+  it('C3: reports open one sheet with reasons and a gold send action', () => {
+    expect(codesModuleJs).toContain('const REPORT_REASONS');
+    for (const reason of ['used', 'notwork', 'wrong', 'expired', 'spam']) {
+      expect(codesModuleJs).toContain(`id: '${reason}'`);
+    }
+    expect(codesModuleJs).toContain('buildReportSheetHtml');
+    expect(codesModuleJs).toContain('role="radiogroup"');
+    expect(codesModuleJs).toContain("confirmLabel: 'Send report'");
+    expect(codesModuleJs).toContain("variant: 'sheet'");
+    expect(codesModuleJs).toContain('flushPendingReports');
+    expect(codesModuleJs).toContain('openLoginScreen');
+  });
 });

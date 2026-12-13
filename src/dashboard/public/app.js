@@ -28,15 +28,13 @@ function getPageIdFromUrl() {
   return null;
 }
 
-const PUBLIC_GUEST_ROUTES = new Set(['codes', 'home']);
+const PUBLIC_GUEST_ROUTES = new Set(['codes', 'home', 'wiki', 'downloads']);
 const GUEST_NAV_ITEMS = [
   { section: 'EXPLORE' },
+  { id: 'home',          icon: 'home', label: 'Home' },
   { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
-  { id: 'user-events',   icon: 'calendar', label: 'Events', requiresAuth: true },
-  { id: 'tournaments',   icon: 'trophy', label: 'Tournaments', requiresAuth: true },
-  { id: 'wiki',          icon: 'book-open', label: 'Game Wiki', requiresAuth: true },
-  { id: 'player-search', icon: 'search', label: 'Player Search', requiresAuth: true },
-  { id: 'downloads',     icon: 'download', label: 'Download Apps', requiresAuth: true },
+  { id: 'wiki',          icon: 'book-open', label: 'Wiki' },
+  { id: 'downloads',     icon: 'download', label: 'Get the app' },
 ];
 
 function normalizeReturnPath(raw) {
@@ -350,7 +348,10 @@ function getShellDestinations() {
   ];
   return destinations.filter(item => {
     if (item.id === 'user-chat' && State.user && !features.ai) return false;
-    if (!State.user && item.id !== 'codes') item.requiresAuth = true;
+    // H1: guests get Home, Wiki and Sign in only (sign-in lives in the
+    // sidebar footer / mobile sheet account row).
+    if (!State.user && item.destination !== 'home' && item.destination !== 'wiki') return false;
+    if (!State.user && item.id !== 'codes' && item.id !== 'wiki') item.requiresAuth = true;
     return true;
   });
 }
@@ -827,7 +828,7 @@ export async function navigate(pageId, pushState = true) {
     'guild-modules':  () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
     'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildAnalytics()),
     'guild-events':   () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
-    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-31').then(m => m.renderGuildRewards()),
+    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-32').then(m => m.renderGuildRewards()),
     'guild-public':   () => import('./modules/guildPublic.js').then(m => m.renderGuildPublic()),
     'guild-advanced-roster': () => import('./modules/guildAdvancedRoster.js').then(m => m.renderGuildAdvancedRoster()),
 

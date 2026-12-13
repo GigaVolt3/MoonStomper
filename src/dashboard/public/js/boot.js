@@ -41,6 +41,8 @@ document.addEventListener('DOMContentLoaded', function () {
   fetch('/api/dev/status').then(r => r.json().catch(() => ({}))).then(function (data) {
     var demoSection = document.getElementById('demo-section');
     if (data && data.demoEnabled === false && demoSection) demoSection.style.display = 'none';
+    var devDetails = document.getElementById('developer-demo-details');
+    if (devDetails && data && data.demoEnabled === false && !data.devMode) devDetails.style.display = 'none';
     if (data && data.devMode) {
       document.getElementById('dev-login-section').style.display = 'block';
       var badge = document.getElementById('dev-mode-badge');

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/ai_chat/ai_chat_screen.dart';
+import '../../features/auth/link_device_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/chat/chat_screen.dart';
 import '../../features/downloads/downloads_screen.dart';
@@ -52,6 +53,11 @@ class AppRouter {
       '/login',
       '/codes',
       '/home/codes',
+      // H1: guests can open the wiki and Get the app (downloads legacy
+      // path redirects to /me/downloads, so both spellings are public).
+      '/wiki',
+      '/downloads',
+      '/me/downloads',
     };
     if (auth.isLoading) return null;
     if (!auth.isAuthenticated) {
@@ -274,6 +280,13 @@ class AppRouter {
                     GoRoute(
                       path: 'settings',
                       builder: (context, state) => const SettingsScreen(),
+                      routes: <RouteBase>[
+                        GoRoute(
+                          path: 'link-device',
+                          builder: (context, state) =>
+                              const LinkDeviceScreen(),
+                        ),
+                      ],
                     ),
                     GoRoute(
                       path: 'personal',

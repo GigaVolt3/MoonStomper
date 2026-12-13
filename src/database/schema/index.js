@@ -12,7 +12,8 @@ import {
   MEDIA_ASSETS_SCHEMA_STATEMENTS,
   GUIDE_WIKI_SCHEMA_SQL,
   GUIDE_WIKI_COLUMN_MIGRATIONS,
-  REDEEM_CODES_SCHEMA_SQL
+  REDEEM_CODES_SCHEMA_SQL,
+  CODE_REPORTS_SCHEMA_SQL
 } from './features.js';
 import { ensureGuideContributorsPk } from './guideContributors.js';
 import { execSchemaSql, ensureSchemaColumn, runSchemaMigrations, splitSchemaParts } from './runner.js';
@@ -107,6 +108,15 @@ export const SCHEMA_MIGRATIONS = [
     name: 'redeem_codes',
     up(handle) {
       execSchemaSql(handle, REDEEM_CODES_SCHEMA_SQL, 'redeem-codes');
+    }
+  },
+  {
+    // Additive: per-reason reports live beside code_usage so a 'used' usage
+    // row is never overwritten by a report.
+    version: 8,
+    name: 'code_reports',
+    up(handle) {
+      execSchemaSql(handle, CODE_REPORTS_SCHEMA_SQL, 'code-reports');
     }
   }
 ];

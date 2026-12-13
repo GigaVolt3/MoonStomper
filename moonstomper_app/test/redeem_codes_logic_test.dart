@@ -296,6 +296,78 @@ void main() {
     expect(errors, isEmpty);
   });
 
+  testWidgets('report sheet sends the picked reason and marks the code Reported',
+      (WidgetTester tester) async {
+    final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
+    final List<Map<String, dynamic>> reportBodies = <Map<String, dynamic>>[];
+    final CodeRepository repo = CodeRepository(
+      cache: cache,
+      transport: (String path,
+          {required String method,
+          Map<String, String>? queryParams,
+          dynamic body,
+          bool useCache = true}) async {
+        if (path == '/api/codes' && method == 'GET') return _samplePayload();
+        if (path == '/api/codes/stats' && method == 'GET') {
+          return <String, dynamic>{'used': 0, 'left': 2, 'total': 2};
+        }
+        if (path.endsWith('/report')) {
+          reportBodies.add(Map<String, dynamic>.from(body as Map));
+          return <String, dynamic>{
+            'ok': true,
+            'code': 'YM4HTEP6H8',
+            'state': 'reported_expired',
+            'reason': 'wrong',
+            'reportedAt': 8000,
+          };
+        }
+        return <String, dynamic>{'ok': true};
+      },
+    );
+    final RedeemCodesController ctrl = RedeemCodesController(
+      repository: repo,
+      isAuthenticatedFn: () => true,
+    );
+
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(body: RedeemCodesScreen(controller: ctrl)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Report').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report this code'), findsOneWidget);
+    for (final String label in <String>[
+      'Already used',
+      'Code does not work',
+      'Wrong reward',
+      'Expired but listed',
+      'Spam or unsafe',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('Send report'), findsOneWidget);
+
+    await tester.tap(find.text('Wrong reward'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send report'));
+    await tester.pumpAndSettle();
+
+    expect(reportBodies.single['reason'], 'wrong');
+    expect(reportBodies.single['source'], 'app');
+    expect(find.text('View report'), findsAtLeastNWidgets(1));
+    expect(ctrl.reportedActiveCount, 1);
+  });
+
   test('guest mode stores marks locally and migrates anon queue after sign-in',
       () async {
     final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
@@ -342,7 +414,7 @@ void main() {
     expect(cache.pending.map((PendingCodeAction a) => a.code), <String>['YM4HTEP6H8']);
 
     final String? guestReportErr = await guestCtrl.reportExpired('WEJQM7HX8P');
-    expect(guestReportErr, 'Sign in to report expired codes.');
+    expect(guestReportErr, 'Sign in to report codes.');
     expect(networkWrites, isEmpty);
 
     // Move guest pending into anonPending and simulate signing into an account.
@@ -424,5 +496,177 @@ void main() {
       '/api/codes/YM4HTEP6H8/used',
       '/api/codes/WEJQM7HX8P/used',
     ]);
+  });
+
+  test('reporting sends the chosen reason, stores it, and filters as Reported', () async {
+    final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
+    final List<Map<String, dynamic>> reportBodies = <Map<String, dynamic>>[];
+    final Map<String, dynamic> payload = _samplePayload();
+
+    final CodeRepository repo = CodeRepository(
+      cache: cache,
+      transport: (String path,
+          {required String method,
+          Map<String, String>? queryParams,
+          dynamic body,
+          bool useCache = true}) async {
+        if (path == '/api/codes' && method == 'GET') return payload;
+        if (path == '/api/codes/stats' && method == 'GET') {
+          return <String, dynamic>{'used': 0, 'left': 2, 'total': 2};
+        }
+        if (path.endsWith('/report')) {
+          reportBodies.add(Map<String, dynamic>.from(body as Map));
+          return <String, dynamic>{
+            'ok': true,
+            'code': 'WEJQM7HX8P',
+            'state': 'reported_expired',
+            'reason': 'wrong',
+            'reportedAt': 9000,
+          };
+        }
+        return <String, dynamic>{'ok': true};
+      },
+    );
+
+    final RedeemCodesController ctrl = RedeemCodesController(
+      repository: repo,
+      nowFn: () => 9000,
+      isAuthenticatedFn: () => true,
+    );
+    await ctrl.load();
+
+    expect(await ctrl.reportExpired('WEJQM7HX8P', reason: 'wrong'), isNull);
+    expect(reportBodies.single['reason'], 'wrong');
+    expect(reportBodies.single['source'], 'app');
+
+    final RedeemCodeEntry reported =
+        ctrl.allActiveCodes.firstWhere((RedeemCodeEntry c) => c.code == 'WEJQM7HX8P');
+    expect(reported.isReported, isTrue);
+    expect(reported.reportReason, 'wrong');
+    expect(ctrl.statusOf(reported), 'reported');
+    expect(ctrl.reportedActiveCount, 1);
+    expect(ctrl.unusedActiveCount, 1);
+
+    ctrl.setTab(CodeFilterTab.reported);
+    expect(ctrl.filteredActiveCodes.map((RedeemCodeEntry c) => c.code),
+        <String>['WEJQM7HX8P']);
+
+    ctrl.setTab(CodeFilterTab.unused);
+    expect(ctrl.filteredActiveCodes.map((RedeemCodeEntry c) => c.code),
+        isNot(contains('WEJQM7HX8P')));
+
+    // The reported code is not offered by the carousel.
+    expect(ctrl.carouselCode, isNot('WEJQM7HX8P'));
+  });
+
+  test('queues an offline report with its reason and replays it on reconnect', () async {
+    final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
+    bool online = true;
+    final List<Map<String, dynamic>> reportBodies = <Map<String, dynamic>>[];
+
+    final CodeRepository repo = CodeRepository(
+      cache: cache,
+      transport: (String path,
+          {required String method,
+          Map<String, String>? queryParams,
+          dynamic body,
+          bool useCache = true}) async {
+        if (!online) throw const SocketException('No internet');
+        if (path == '/api/codes' && method == 'GET') return _samplePayload();
+        if (path == '/api/codes/stats' && method == 'GET') {
+          return <String, dynamic>{'used': 0, 'left': 2, 'total': 2};
+        }
+        if (path.endsWith('/report')) {
+          reportBodies.add(Map<String, dynamic>.from(body as Map));
+        }
+        return <String, dynamic>{'ok': true};
+      },
+    );
+
+    final RedeemCodesController ctrl = RedeemCodesController(
+      repository: repo,
+      nowFn: () => 7000,
+      isAuthenticatedFn: () => true,
+    );
+    await ctrl.load();
+
+    online = false;
+    expect(await ctrl.reportExpired('WEJQM7HX8P', reason: 'spam'), isNull);
+    expect(ctrl.isOffline, isTrue);
+    expect(cache.pending.single.action, 'report_expired');
+    expect(cache.pending.single.reason, 'spam');
+    expect(ctrl.allActiveCodes
+        .firstWhere((RedeemCodeEntry c) => c.code == 'WEJQM7HX8P')
+        .reportReason, 'spam');
+
+    online = true;
+    final int replayed = await ctrl.flushPendingQueue();
+    expect(replayed, 1);
+    expect(reportBodies.single['reason'], 'spam');
+    expect(cache.pending, isEmpty);
+  });
+
+  test('sorts by newest, expiring and A-Z and keeps a saved timestamp for offline', () async {
+    final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'authenticated': true,
+      'stale': false,
+      'updatedAt': '2026-12-12T17:57:01.802Z',
+      'codes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'code': 'ZZZ-LATE',
+          'status': 'active',
+          'expiresAt': '2027-03-01T00:00:00.000Z',
+          'firstSeenAt': 100,
+        },
+        <String, dynamic>{
+          'code': 'AAA-SOON',
+          'status': 'active',
+          'expiresAt': '2026-12-14T00:00:00.000Z',
+          'firstSeenAt': 300,
+        },
+        <String, dynamic>{
+          'code': 'MMM-NOEXP',
+          'status': 'active',
+          'firstSeenAt': 200,
+        },
+      ],
+    };
+
+    final CodeRepository repo = CodeRepository(
+      cache: cache,
+      transport: (String path,
+          {required String method,
+          Map<String, String>? queryParams,
+          dynamic body,
+          bool useCache = true}) async {
+        if (path == '/api/codes' && method == 'GET') return payload;
+        if (path == '/api/codes/stats' && method == 'GET') {
+          return <String, dynamic>{'used': 0, 'left': 3, 'total': 3};
+        }
+        return <String, dynamic>{'ok': true};
+      },
+    );
+
+    final RedeemCodesController ctrl = RedeemCodesController(
+      repository: repo,
+      nowFn: () => 4242,
+      isAuthenticatedFn: () => true,
+    );
+    await ctrl.load();
+
+    expect(ctrl.filteredActiveCodes.map((RedeemCodeEntry c) => c.code),
+        <String>['AAA-SOON', 'MMM-NOEXP', 'ZZZ-LATE']);
+
+    ctrl.setSort(CodeSort.az);
+    expect(ctrl.filteredActiveCodes.map((RedeemCodeEntry c) => c.code),
+        <String>['AAA-SOON', 'MMM-NOEXP', 'ZZZ-LATE']);
+
+    ctrl.setSort(CodeSort.expiring);
+    expect(ctrl.filteredActiveCodes.map((RedeemCodeEntry c) => c.code),
+        <String>['AAA-SOON', 'ZZZ-LATE', 'MMM-NOEXP']);
+
+    expect(cache.snapshot?.savedAt, 4242);
+    expect(ctrl.savedAt, 4242);
   });
 }

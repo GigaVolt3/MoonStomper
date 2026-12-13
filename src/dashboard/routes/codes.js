@@ -8,11 +8,18 @@ import { isCodesEnabled, syncCodes } from '../../services/codeSyncService.js';
 
 const ALLOWED_SOURCES = new Set(['web', 'app', 'discord']);
 const ALLOWED_STATUS_FILTERS = new Set(['active', 'expired', 'all']);
+const ALLOWED_REPORT_REASONS = new Set(['used', 'notwork', 'wrong', 'expired', 'spam']);
 const DEFAULT_REPORT_COOLDOWN_MS = 60 * 1000;
 
 function normalizeSource(raw) {
   const s = String(raw || '').trim().toLowerCase();
   return ALLOWED_SOURCES.has(s) ? s : 'web';
+}
+
+// Old clients send { source } only; unknown reasons degrade to 'expired'.
+function normalizeReportReason(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  return ALLOWED_REPORT_REASONS.has(s) ? s : 'expired';
 }
 
 function escapeLike(str) {
@@ -120,6 +127,7 @@ export function registerCodeRoutes(app, ctx = {}) {
 
       const accountId = req.appUser ? String(req.appUser.discord_user_id) : null;
       const usageMap = new Map();
+      const reportMap = new Map();
       if (accountId) {
         const usageRows = db.prepare(
           'SELECT code, state, marked_at, source FROM code_usage WHERE account_id = ?'
@@ -127,10 +135,17 @@ export function registerCodeRoutes(app, ctx = {}) {
         for (const u of usageRows) {
           usageMap.set(u.code, u);
         }
+        const reportRows = db.prepare(
+          'SELECT code, reason, reported_at FROM code_reports WHERE account_id = ?'
+        ).all(accountId);
+        for (const r of reportRows) {
+          reportMap.set(r.code, r);
+        }
       }
 
       const codes = rows.map((r) => {
         const u = usageMap.get(r.code);
+        const rep = reportMap.get(r.code);
         return {
           code: r.code,
           status: r.status,
@@ -143,7 +158,9 @@ export function registerCodeRoutes(app, ctx = {}) {
           lastSyncedAt: Number(r.last_synced_at),
           usageState: u ? u.state : null,
           usageMarkedAt: u ? Number(u.marked_at) : null,
-          usageSource: u ? u.source : null
+          usageSource: u ? u.source : null,
+          reportReason: rep ? rep.reason : null,
+          reportedAt: rep ? Number(rep.reported_at) : null
         };
       });
 
@@ -296,24 +313,51 @@ export function registerCodeRoutes(app, ctx = {}) {
       }
 
       const source = normalizeSource(req.body?.source);
+      const reason = normalizeReportReason(req.body?.reason);
+
+      // A report is recorded in code_reports (one row per account+code, latest
+      // reason wins). code_usage is only flipped to reported_expired when the
+      // player has not already marked the code used - a 'used' row stays.
       db.prepare(`
-        INSERT INTO code_usage (account_id, code, state, marked_at, source)
-        VALUES (?, ?, 'reported_expired', ?, ?)
+        INSERT INTO code_reports (account_id, code, reason, source, reported_at)
+        VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(account_id, code) DO UPDATE SET
-          state = 'reported_expired',
-          marked_at = excluded.marked_at,
-          source = excluded.source
-      `).run(accountId, found.code, now, source);
+          reason = excluded.reason,
+          source = excluded.source,
+          reported_at = excluded.reported_at
+      `).run(accountId, found.code, reason, source, now);
+      safeMarkDirty(markDirty, 'code_reports');
+
+      const usageRow = db.prepare(
+        'SELECT state, marked_at FROM code_usage WHERE account_id = ? AND code = ?'
+      ).get(accountId, found.code);
+
+      let state = 'used';
+      let markedAt = usageRow ? Number(usageRow.marked_at) : now;
+      if (usageRow?.state !== 'used') {
+        db.prepare(`
+          INSERT INTO code_usage (account_id, code, state, marked_at, source)
+          VALUES (?, ?, 'reported_expired', ?, ?)
+          ON CONFLICT(account_id, code) DO UPDATE SET
+            state = 'reported_expired',
+            marked_at = excluded.marked_at,
+            source = excluded.source
+        `).run(accountId, found.code, now, source);
+        state = 'reported_expired';
+        markedAt = now;
+        safeMarkDirty(markDirty, 'code_usage');
+      }
 
       pruneReportMap(now);
       reportLastAt.set(accountId, now);
-      safeMarkDirty(markDirty, 'code_usage');
 
       return res.json({
         ok: true,
         code: found.code,
-        state: 'reported_expired',
-        markedAt: now,
+        state,
+        reason,
+        markedAt,
+        reportedAt: now,
         source
       });
     } catch (err) {

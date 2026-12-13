@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
+import 'package:moonstomper_app/features/auth/link_device_screen.dart';
 import 'package:moonstomper_app/features/auth/login_screen.dart';
 import 'package:moonstomper_app/features/chat/chat_voice_widgets.dart';
 import 'package:moonstomper_app/models/guild_model.dart';
@@ -99,19 +100,43 @@ void main() {
   });
 
   group('Feature Screen Widget Rendering', () {
-    testWidgets('LoginScreen renders header, quick logins, and device code entry', (WidgetTester tester) async {
+    testWidgets('LoginScreen renders Discord primary, password sheet trigger and guest links', (WidgetTester tester) async {
       await tester.pumpWidget(
         buildTestableWidget(const LoginScreen()),
       );
 
-
-      expect(find.text('MoonStomper'), findsOneWidget);
-      expect(find.textContaining('One login covers community chat, wiki and dashboard'), findsOneWidget);
-      expect(find.text('Discord'), findsOneWidget);
+      expect(find.text('Welcome to MoonStomper'), findsOneWidget);
+      expect(find.textContaining('Codes, events, wiki and chat'), findsOneWidget);
       // Quick Demo is hidden unless compiled with SHOW_DEMO_LOGIN=true.
       expect(find.text('Quick Demo'), findsNothing);
-      expect(find.text('Pair Code'), findsOneWidget);
-      expect(find.text('Login with Discord'), findsOneWidget);
+      // L2: pair-code moved to Settings > Link a device; password is a sheet.
+      expect(find.text('Pair Code'), findsNothing);
+      expect(find.text('Continue with Discord'), findsOneWidget);
+      expect(find.text('Use password'), findsOneWidget);
+      expect(find.text('Browse codes and wiki'), findsOneWidget);
+      expect(find.text('Get the app'), findsOneWidget);
+
+      await tester.tap(find.text('Use password'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(find.text('Forgot password'), findsOneWidget);
+    });
+
+    testWidgets('LinkDeviceScreen shows Enter code and Open in browser tabs', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        buildTestableWidget(const LinkDeviceScreen()),
+      );
+
+      expect(find.text('Link this device'), findsWidgets);
+      expect(find.text('Enter code'), findsOneWidget);
+      expect(find.text('Open in browser'), findsOneWidget);
+      expect(find.text('Enter the 12-digit code'), findsOneWidget);
+      expect(find.textContaining('Never share a link code'), findsOneWidget);
+
+      await tester.tap(find.text('Open in browser'));
+      await tester.pumpAndSettle();
+      expect(find.text('Continue in browser'), findsOneWidget);
+      expect(find.text('Use a code instead'), findsOneWidget);
     });
 
     testWidgets('ChatVoiceStage shows Joining state while connecting', (WidgetTester tester) async {

@@ -251,7 +251,7 @@ class ApiEndpoints {
   static const String versionCheck = '/api/version/check';
   static const String downloadsInfo = '/api/downloads/info';
   static String downloadDirect(String target) => '/downloads/direct/$target';
-  static const String webAppShell = 'https://moonstomper.onrender.com/beta/shell.html';
+  static const String webAppShell = 'https://moonstomper.onrender.com/';
 
 
   static const String mediaUpload = '/api/wiki/media/upload';

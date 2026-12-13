@@ -24,6 +24,8 @@ class RedeemCodeEntry {
   final String? usageState;
   final int? usageMarkedAt;
   final String? usageSource;
+  final String? reportReason;
+  final int? reportedAt;
 
   const RedeemCodeEntry({
     required this.code,
@@ -38,18 +40,24 @@ class RedeemCodeEntry {
     this.usageState,
     this.usageMarkedAt,
     this.usageSource,
+    this.reportReason,
+    this.reportedAt,
   });
 
   bool get isActive => status == 'active';
   bool get isExpired => status == 'expired';
   bool get isUsed => usageState == 'used';
   bool get isReportedExpired => usageState == 'reported_expired';
+  bool get isReported => (reportReason ?? '').isNotEmpty;
 
   RedeemCodeEntry copyWith({
     String? usageState,
     bool clearUsageState = false,
     int? usageMarkedAt,
     String? usageSource,
+    String? reportReason,
+    int? reportedAt,
+    bool clearReport = false,
   }) {
     return RedeemCodeEntry(
       code: code,
@@ -64,6 +72,8 @@ class RedeemCodeEntry {
       usageState: clearUsageState ? null : (usageState ?? this.usageState),
       usageMarkedAt: clearUsageState ? null : (usageMarkedAt ?? this.usageMarkedAt),
       usageSource: clearUsageState ? null : (usageSource ?? this.usageSource),
+      reportReason: clearReport ? null : (reportReason ?? this.reportReason),
+      reportedAt: clearReport ? null : (reportedAt ?? this.reportedAt),
     );
   }
 
@@ -81,6 +91,8 @@ class RedeemCodeEntry {
       usageState: json['usageState']?.toString(),
       usageMarkedAt: json['usageMarkedAt'] is num ? (json['usageMarkedAt'] as num).toInt() : null,
       usageSource: json['usageSource']?.toString(),
+      reportReason: json['reportReason']?.toString(),
+      reportedAt: json['reportedAt'] is num ? (json['reportedAt'] as num).toInt() : null,
     );
   }
 
@@ -98,6 +110,8 @@ class RedeemCodeEntry {
       'usageState': usageState,
       'usageMarkedAt': usageMarkedAt,
       'usageSource': usageSource,
+      'reportReason': reportReason,
+      'reportedAt': reportedAt,
     };
   }
 }
@@ -108,6 +122,7 @@ class CodesSnapshot {
   final bool stale;
   final String? updatedAt;
   final String? lastAttemptAt;
+  final int? savedAt;
 
   const CodesSnapshot({
     required this.authenticated,
@@ -115,6 +130,7 @@ class CodesSnapshot {
     required this.stale,
     this.updatedAt,
     this.lastAttemptAt,
+    this.savedAt,
   });
 
   factory CodesSnapshot.fromJson(Map<dynamic, dynamic> json) {
@@ -128,6 +144,7 @@ class CodesSnapshot {
       stale: json['stale'] == true,
       updatedAt: json['updatedAt']?.toString(),
       lastAttemptAt: json['lastAttemptAt']?.toString(),
+      savedAt: json['savedAt'] is num ? (json['savedAt'] as num).toInt() : null,
     );
   }
 
@@ -138,6 +155,7 @@ class CodesSnapshot {
       'stale': stale,
       'updatedAt': updatedAt,
       'lastAttemptAt': lastAttemptAt,
+      'savedAt': savedAt,
     };
   }
 }
@@ -183,11 +201,13 @@ class PendingCodeAction {
   final String code;
   final String action; // 'mark_used' | 'unmark_used' | 'report_expired'
   final int queuedAt;
+  final String? reason;
 
   const PendingCodeAction({
     required this.code,
     required this.action,
     required this.queuedAt,
+    this.reason,
   });
 
   factory PendingCodeAction.fromJson(Map<dynamic, dynamic> json) {
@@ -195,6 +215,7 @@ class PendingCodeAction {
       code: (json['code'] ?? '').toString(),
       action: (json['action'] ?? '').toString(),
       queuedAt: json['queuedAt'] is num ? (json['queuedAt'] as num).toInt() : 0,
+      reason: json['reason']?.toString(),
     );
   }
 
@@ -203,6 +224,7 @@ class PendingCodeAction {
       'code': code,
       'action': action,
       'queuedAt': queuedAt,
+      'reason': reason,
     };
   }
 }
@@ -373,11 +395,11 @@ class CodeRepository {
     );
   }
 
-  Future<void> reportExpired(String code) async {
+  Future<void> reportExpired(String code, {String reason = 'expired'}) async {
     await _transport(
       ApiEndpoints.codeReport(code),
       method: 'POST',
-      body: const <String, dynamic>{'source': 'app'},
+      body: <String, dynamic>{'source': 'app', 'reason': reason},
       useCache: false,
     );
   }

@@ -96,19 +96,24 @@ void main() {
       ),
     );
 
-    expect(find.text('Login with Discord'), findsOneWidget);
-    expect(find.text('Discord Username'), findsOneWidget);
-    expect(find.text('Sign In'), findsOneWidget);
-    expect(find.text('Forgot password?'), findsOneWidget);
+    // L2: Discord is primary; username/password lives in a sheet.
+    expect(find.text('Continue with Discord'), findsOneWidget);
+    expect(find.text('Discord Username'), findsNothing);
     expect(find.text('Verify with Discord ID'), findsNothing);
 
-    await tester.tap(find.text('Forgot password?'));
+    await tester.tap(find.text('Use password'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discord Username'), findsOneWidget);
+    expect(find.text('Sign in'), findsOneWidget);
+    expect(find.text('Forgot password'), findsOneWidget);
+
+    await tester.tap(find.text('Forgot password'));
     await tester.pumpAndSettle();
     expect(find.text('Send Reset Code'), findsOneWidget);
 
     await tester.tap(find.text('Back to sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('Continue with Discord'), findsOneWidget);
   });
 
   testWidgets('SettingsScreen exposes Quick Password Login OTP card',

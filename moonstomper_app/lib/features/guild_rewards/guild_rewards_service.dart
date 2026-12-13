@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../core/api/api_client.dart';
 
@@ -130,6 +131,41 @@ class GuildRewardsService {
   Future<Map<String, dynamic>> getReport(String guildId, String reportId) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/activity/reports/$reportId',
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  /// R6: the original screenshot for an admin spot-check. The endpoint is
+  /// guild-member gated; no download/share button is shown in the UI.
+  Future<Uint8List> getReportImage(String guildId, String reportId) {
+    return _api.getBytes(
+      '${_base(guildId)}/activity/reports/$reportId/image',
+    );
+  }
+
+  /// R6: re-read a client-extracted screenshot on the server. The report id
+  /// is unchanged; the response only compares fresh OCR with stored rows.
+  Future<Map<String, dynamic>> auditReocr(String guildId, String reportId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/activity/reports/$reportId/audit-reocr',
+      body: const <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  /// Newest reports for the admin review queue (R6).
+  Future<Map<String, dynamic>> listReports(
+    String guildId, {
+    String? status,
+    int limit = 50,
+  }) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/reports',
+      queryParams: <String, String>{
+        if (status != null && status.isNotEmpty) 'status': status,
+        'limit': '$limit',
+      },
       useCache: false,
     );
     return Map<String, dynamic>.from(res as Map);

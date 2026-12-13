@@ -69,11 +69,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('MoonStomper Apps'), findsOneWidget);
+    expect(find.text('Get the app'), findsOneWidget);
     expect(find.text('PC Client'), findsOneWidget);
     expect(find.text('Mobile App'), findsOneWidget);
-    expect(find.text('Web Browser'), findsOneWidget);
-    expect(find.text('v1.0.23'), findsOneWidget);
+    expect(find.text('Use the web app'), findsOneWidget);
+    expect(find.text('Updates'), findsOneWidget);
+    expect(find.text('Check for updates'), findsOneWidget);
+    expect(find.text('v1.0.23'), findsWidgets);
     expect(find.text('110.0 MB'), findsOneWidget);
     expect(find.text('Native App'), findsOneWidget);
     expect(find.text('Webpage Shell'), findsOneWidget);
