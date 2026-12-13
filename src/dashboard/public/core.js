@@ -112,18 +112,8 @@ const NAV_CONFIG = {
     { id: 'guild-modules', icon: 'wrench', label: 'Modules' },
     { id: 'guild-analytics',icon:'trending-up', label: 'Server Analytics' },
 
-    { section: 'MONITORING' },
-    { id: 'owner-overview',icon: 'globe', label: 'Global Overview' },
-    { id: 'owner-analytics',icon:'bar-chart-2', label: 'Global Analytics' },
-    { id: 'owner-servers', icon: 'server', label: 'All Servers' },
-    { id: 'owner-console', icon: 'terminal', label: 'Live Console' },
-    { id: 'owner-system',  icon: 'cpu', label: 'System Stats' },
-
-    { section: 'ADMINISTRATION' },
-    { id: 'owner-controls',icon: 'sliders', label: 'Bot Controls' },
-    { id: 'owner-storage', icon: 'hard-drive', label: 'Storage & Media' },
-    { id: 'owner-keys',    icon: 'key', label: 'Contributed Keys' },
-    { id: 'owner-database',icon: 'database', label: 'DB Explorer' },
+    { section: 'ADMIN' },
+    { id: 'admin',         icon: 'shield', label: 'Admin' },
     { id: 'wiki-admin',    icon: 'shield', label: 'Wiki Admin' },
   ],
 };

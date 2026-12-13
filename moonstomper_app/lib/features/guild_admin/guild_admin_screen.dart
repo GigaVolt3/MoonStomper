@@ -7,9 +7,11 @@ import '../../core/theme/app_spacing.dart';
 import '../../models/guild_model.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'guild_admin_overview_tabs.dart';
 import 'guild_admin_parsers.dart';
+import 'guild_admin_sections.dart';
 import 'guild_admin_settings_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -37,6 +39,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   };
   Map<String, dynamic> _guildConfig = <String, dynamic>{};
   final TextEditingController _groqKeyController = TextEditingController();
+  final TextEditingController _prefixController = TextEditingController(text: '!');
+  final TextEditingController _languageController = TextEditingController(text: 'en');
+  final TextEditingController _welcomeController = TextEditingController();
+  final TextEditingController _leaveChannelController = TextEditingController();
+  final TextEditingController _logChannelController = TextEditingController();
 
 
   Map<String, dynamic> _joiningPolicy = <String, dynamic>{
@@ -62,7 +69,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 7, vsync: this);
+    _tabController = TabController(length: 9, vsync: this);
     _loadAdminData();
   }
 
@@ -70,6 +77,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   void dispose() {
     _tabController.dispose();
     _groqKeyController.dispose();
+    _prefixController.dispose();
+    _languageController.dispose();
+    _welcomeController.dispose();
+    _leaveChannelController.dispose();
+    _logChannelController.dispose();
     super.dispose();
   }
 
@@ -140,6 +152,7 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
               settingsRes['config'] is Map<String, dynamic>) {
             _guildConfig =
                 Map<String, dynamic>.from(settingsRes['config'] as Map);
+            _syncConfigControllers();
           }
           _isLoading = false;
         });
@@ -147,6 +160,14 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _syncConfigControllers() {
+    _prefixController.text = '${_guildConfig['prefix'] ?? '!'}';
+    _languageController.text = '${_guildConfig['language'] ?? 'en'}';
+    _welcomeController.text = '${_guildConfig['welcomeMessage'] ?? ''}';
+    _leaveChannelController.text = '${_guildConfig['leave_channel_id'] ?? ''}';
+    _logChannelController.text = '${_guildConfig['logChannel'] ?? ''}';
   }
 
   Future<void> _loadJoinRequests(String guildId) async {
@@ -227,31 +248,41 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   Future<void> _rejectJoinRequest(String requestId) async {
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     if (guildId.isEmpty) return;
-    final String? reason = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        final TextEditingController reasonCtrl = TextEditingController();
-        return AlertDialog(
-          backgroundColor: AppColors.darkSurface,
-          title: const Text('Reject Membership Request',
-              style: AppTypography.bold),
-          content: TextField(
-            controller: reasonCtrl,
-            decoration: const InputDecoration(
-                hintText: 'Reason for rejection (optional)'),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(null),
-                child: const Text('Cancel')),
+    final TextEditingController reasonCtrl = TextEditingController();
+    final String? reason = await showAppSheet<String>(
+      context,
+      title: 'Reject membership request',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              controller: reasonCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Reason for rejection',
+                hintText: 'Optional, sent to the member',
+              ),
+              maxLines: 2,
+            ),
+            const SizedBox(height: 20),
             AppButton(
-                label: 'Reject',
-                variant: AppButtonVariant.danger,
-                onPressed: () => Navigator.of(ctx).pop(reasonCtrl.text.trim())),
+              label: 'Reject request',
+              variant: AppButtonVariant.danger,
+              onPressed: () => Navigator.of(context).pop(reasonCtrl.text.trim()),
+            ),
+            const SizedBox(height: 8),
+            AppButton(
+              label: 'Cancel',
+              variant: AppButtonVariant.ghost,
+              onPressed: () => Navigator.of(context).pop(null),
+            ),
           ],
-        );
-      },
+        ),
+      ),
     );
+    reasonCtrl.dispose();
     if (reason == null) return;
     try {
       final dynamic res = await ApiClient.instance.post(
@@ -333,25 +364,13 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     );
   }
 
-  Future<bool> _confirm(String title, String message) async {
-    final bool? result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirm'),
-          ),
-        ],
-      ),
+  Future<bool> _confirm(String title, String message) {
+    return showNamedLossConfirm(
+      context,
+      title: title,
+      message: message,
+      confirmLabel: 'Confirm',
     );
-    return result ?? false;
   }
 
   Future<void> _clearAway(dynamic member) async {
@@ -416,19 +435,26 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
   Future<void> _saveGuildConfig() async {
     final String guildId = _guildCtrl.currentGuild?.id ?? '';
     final String key = _groqKeyController.text.trim();
-    if (guildId.isEmpty || key.isEmpty) return;
+    if (guildId.isEmpty) return;
     try {
       await ApiClient.instance.post(
         ApiEndpoints.guildSettings(guildId),
         body: <String, dynamic>{
-          'config': <String, dynamic>{'groq_api_key': key},
+          'config': <String, dynamic>{
+            'prefix': _prefixController.text.trim(),
+            'language': _languageController.text.trim(),
+            'welcomeMessage': _welcomeController.text,
+            'leave_channel_id': _leaveChannelController.text.trim(),
+            'logChannel': _logChannelController.text.trim(),
+            if (key.isNotEmpty) 'groq_api_key': key,
+          },
         },
       );
       _groqKeyController.clear();
       await _loadAdminData();
-      _notify('Server Groq key saved.');
+      _notify(key.isEmpty ? 'Server settings saved.' : 'Server settings and Groq key saved.');
     } catch (e) {
-      _notify('Failed to save server key: $e', isError: true);
+      _notify('Failed to save server settings: $e', isError: true);
     }
   }
 
@@ -578,20 +604,16 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                 unselectedLabelColor: AppColors.textMutedDark,
                 tabs: const [
                   Tab(icon: Icon(Icons.dashboard, size: 18), text: 'Overview'),
-                  Tab(
-                      icon: Icon(Icons.how_to_reg, size: 18),
-                      text: 'Joining & Requests'),
+                  Tab(icon: Icon(Icons.group, size: 18), text: 'Members'),
+                  Tab(icon: Icon(Icons.event, size: 18), text: 'Events'),
+                  Tab(icon: Icon(Icons.card_giftcard, size: 18), text: 'Rewards'),
+                  Tab(icon: Icon(Icons.confirmation_number, size: 18), text: 'Codes'),
                   Tab(
                       icon: Icon(Icons.notifications_active, size: 18),
-                      text: 'Notification Policy'),
-                  Tab(
-                      icon: Icon(Icons.beach_access, size: 18),
-                      text: 'Away Members'),
-                  Tab(icon: Icon(Icons.insights, size: 18), text: 'Analytics'),
+                      text: 'Notifications'),
                   Tab(icon: Icon(Icons.toggle_on, size: 18), text: 'Modules'),
-                  Tab(
-                      icon: Icon(Icons.list_alt, size: 18),
-                      text: 'Command Logs'),
+                  Tab(icon: Icon(Icons.settings, size: 18), text: 'Settings'),
+                  Tab(icon: Icon(Icons.insights, size: 18), text: 'Insights'),
                 ],
               ),
             ],
@@ -622,19 +644,45 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                       channelName:
                           _guildCtrl.currentChannel?.name ?? 'general',
                     ),
-                    GuildAdminJoiningRequestsTab(
-                      joiningPolicy: _joiningPolicy,
-                      isLoadingRequests: _isLoadingRequests,
-                      joinRequests: _joinRequests,
-                      onUpdatePolicy: _updateJoiningPolicy,
-                      onRefreshRequests: () {
-                        final String gid =
-                            _guildCtrl.currentGuild?.id ?? '';
-                        if (gid.isNotEmpty) _loadJoinRequests(gid);
-                      },
-                      onApproveRequest: _approveJoinRequest,
-                      onRejectRequest: _rejectJoinRequest,
+                    GuildAdminSegmentedTab(
+                      labels: const <String>['Joining & requests', 'Away'],
+                      children: <Widget>[
+                        GuildAdminJoiningRequestsTab(
+                          joiningPolicy: _joiningPolicy,
+                          isLoadingRequests: _isLoadingRequests,
+                          joinRequests: _joinRequests,
+                          onUpdatePolicy: _updateJoiningPolicy,
+                          onRefreshRequests: () {
+                            final String gid =
+                                _guildCtrl.currentGuild?.id ?? '';
+                            if (gid.isNotEmpty) _loadJoinRequests(gid);
+                          },
+                          onApproveRequest: _approveJoinRequest,
+                          onRejectRequest: _rejectJoinRequest,
+                        ),
+                        GuildAdminAwayMembersTab(
+                          awayMembers: _awayMembers,
+                          onClearAway: _clearAway,
+                        ),
+                      ],
                     ),
+                    GuildAdminLinkTab(
+                      title: 'Events',
+                      description:
+                          'Create and edit events, manage templates, and curate the emoji and sticker library. The full editor keeps every existing field.',
+                      route: '/events/admin',
+                      actionLabel: 'Open event management',
+                      icon: Icons.event,
+                    ),
+                    GuildAdminLinkTab(
+                      title: 'Rewards',
+                      description:
+                          'Add reward items, close the week, hand out rewards and review weekly players. Server permissions stay server-side.',
+                      route: '/me/guild-rewards/manage',
+                      actionLabel: 'Open rewards management',
+                      icon: Icons.card_giftcard,
+                    ),
+                    const GuildAdminCodesTab(),
                     GuildAdminNotificationPolicyTab(
                       policy: _serverNotificationPolicy,
                       isSavingPolicy: _isSavingPolicy,
@@ -644,28 +692,36 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                           () => _serverNotificationPolicy['policyMode'] = mode),
                       onSavePolicy: _saveNotificationPolicy,
                     ),
-                    GuildAdminAwayMembersTab(
-                      awayMembers: _awayMembers,
-                      onClearAway: _clearAway,
-                    ),
-                    GuildAdminAnalyticsTab(
-                      analytics: _analytics,
-                      overview: _overview,
-                      commandLogsCount: _commandLogs.length,
-                    ),
                     GuildAdminModulesTab(
                       modules: _modules,
-                      guildConfig: _guildConfig,
-                      groqKeyController: _groqKeyController,
                       onToggleModule: _toggleModule,
-                      onSaveKey: _saveGuildConfig,
-                      onClearKey: _clearGuildKey,
                       onRequestModule: () =>
                           _showModuleRequestDialog(resolve: false),
                       onResolveModule: () =>
                           _showModuleRequestDialog(resolve: true),
                     ),
-                    GuildAdminCommandLogsTab(commandLogs: _commandLogs),
+                    GuildAdminSettingsTab(
+                      guildConfig: _guildConfig,
+                      prefixController: _prefixController,
+                      languageController: _languageController,
+                      welcomeController: _welcomeController,
+                      leaveChannelController: _leaveChannelController,
+                      logChannelController: _logChannelController,
+                      groqKeyController: _groqKeyController,
+                      onSave: _saveGuildConfig,
+                      onClearKey: _clearGuildKey,
+                    ),
+                    GuildAdminSegmentedTab(
+                      labels: const <String>['Analytics', 'Command log'],
+                      children: <Widget>[
+                        GuildAdminAnalyticsTab(
+                          analytics: _analytics,
+                          overview: _overview,
+                          commandLogsCount: _commandLogs.length,
+                        ),
+                        GuildAdminCommandLogsTab(commandLogs: _commandLogs),
+                      ],
+                    ),
                   ],
                 ),
         ),

@@ -314,6 +314,37 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
+  Future<Map<String, dynamic>> listActivityWeeks(String guildId) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/weeks',
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> listActivityPlayers(
+    String guildId, {
+    required String weekKey,
+  }) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/players',
+      queryParams: <String, String>{'week': weekKey},
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> createSchedule(
+    String guildId,
+    Map<String, dynamic> schedule,
+  ) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/schedules',
+      body: schedule,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
   Future<Map<String, dynamic>> getCampaign(String guildId, String campaignId) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/rewards/campaigns/$campaignId',

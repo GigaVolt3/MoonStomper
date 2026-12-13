@@ -8,6 +8,7 @@ import { loadWikiVendor } from './js/wiki-vendor.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
 import { resolveRouteAlias, destinationForRoute, entryForRoute } from './js/route-redirects.js';
 import { syncManageChrome } from './modules/manageShell.js';
+import { syncAdminChrome, ADMIN_LEGACY_ROUTES, ADMIN_ROUTES, adminPageLabel } from './modules/adminShell.js';
 
 if (typeof window !== 'undefined') window.escapeHtml = escHtml;
 
@@ -261,7 +262,7 @@ async function init() {
   if (savedGuild && !State.currentGuildId) State.currentGuildId = savedGuild;
 
 
-  const defaultPage = { owner: 'owner-overview', server_admin: 'guild-select', user: 'user-profile' }[State.user.role];
+  const defaultPage = { owner: 'admin', server_admin: 'guild-select', user: 'user-profile' }[State.user.role];
   let savedPage = localStorage.getItem('moonstomper_page') || defaultPage;
 
 
@@ -271,6 +272,7 @@ async function init() {
 
   const items = getAllowedNavItems();
   const allowedPages = items.map(i => i.id).filter(Boolean);
+  if (State.user?.role === 'owner') allowedPages.push(...ADMIN_ROUTES, ...ADMIN_LEGACY_ROUTES);
 
   let pendingNext = null;
   try {
@@ -356,7 +358,7 @@ function getShellEntries() {
     entries.push({ entry: 'manage', id: 'manage', icon: 'server', label: 'Manage' });
   }
   if (role === 'owner') {
-    entries.push({ entry: 'admin', id: 'owner-overview', icon: 'shield', label: 'Admin' });
+    entries.push({ entry: 'admin', id: 'admin', icon: 'shield', label: 'Admin' });
   }
   return entries;
 }
@@ -744,7 +746,7 @@ export async function navigate(pageId, pushState = true) {
 
 
   const allItems = Object.values(NAV_CONFIG).flat().filter(i => i.id === baseRoute);
-  const label = allItems[0]?.label || 'Dashboard';
+  const label = allItems[0]?.label || adminPageLabel(baseRoute) || 'Dashboard';
 
 
   document.title = `${label} · MoonStomper`;
@@ -761,6 +763,27 @@ export async function navigate(pageId, pushState = true) {
     'guild-logs':       { parent: 'manage',    parentLabel: 'Manage' },
     'guild-modules':    { parent: 'manage',    parentLabel: 'Manage' },
     'guild-analytics':  { parent: 'manage',    parentLabel: 'Manage' },
+    'owner-overview':   { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-analytics':  { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-servers':    { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-console':    { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-system':     { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-controls':   { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-database':   { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-storage':    { parent: 'admin',     parentLabel: 'Admin' },
+    'owner-keys':       { parent: 'admin',     parentLabel: 'Admin' },
+    'admin':            { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-status':     { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-analytics':  { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-system':     { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-controls':   { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-servers':    { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-console':    { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-data':       { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-database':   { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-storage':    { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-keys':       { parent: 'admin',     parentLabel: 'Admin' },
+    'admin-cluster':    { parent: 'admin',     parentLabel: 'Admin' },
   };
   const crumb = breadcrumbMap[baseRoute];
   const titleEl = $('topbar-title');
@@ -835,6 +858,21 @@ export async function navigate(pageId, pushState = true) {
     'owner-controls': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerControls()),
     'owner-keys':     () => import('./modules/ownerManagement.js').then(m => m.renderOwnerKeys()),
 
+    // M8 Admin shell: five sections. The owner-* routes above stay as
+    // aliases so bookmarks keep working; these are the canonical URLs.
+    'admin':            () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
+    'admin-status':     () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
+    'admin-analytics':  () => import('./modules/ownerManagement.js').then(m => m.renderOwnerAnalytics()),
+    'admin-system':     () => import('./modules/ownerManagement.js').then(m => m.renderOwnerSystem()),
+    'admin-controls':   () => import('./modules/ownerManagement.js').then(m => m.renderOwnerControls()),
+    'admin-servers':    () => import('./modules/ownerManagement.js').then(m => m.renderOwnerServers()),
+    'admin-console':    () => import('./modules/ownerManagement.js').then(m => m.renderOwnerConsole()),
+    'admin-data':       () => import('./modules/ownerManagement.js').then(m => m.renderOwnerDatabase()),
+    'admin-database':   () => import('./modules/ownerManagement.js').then(m => m.renderOwnerDatabase()),
+    'admin-storage':    () => import('./modules/ownerStorage.js').then(m => m.renderOwnerStorage()),
+    'admin-keys':       () => import('./modules/ownerManagement.js').then(m => m.renderOwnerKeys()),
+    'admin-cluster':    () => import('./modules/ownerManagement.js').then(m => m.renderOwnerCluster()),
+
 
     'wiki':           () => loadWikiVendor().then(() => import('./wiki/index.js')).then(m => m.renderWiki()),
     'wiki-admin':     () => loadWikiVendor().then(() => import('./wiki/index.js')).then(m => m.renderWikiAdmin()),
@@ -904,6 +942,7 @@ async function renderNow(fn, pageId, navId, navSignal) {
     const baseRoute = typeof pageId === 'string' ? pageId.split('?')[0].toLowerCase() : '';
     syncRouteAdsState({ baseRoute, adsEnabled: State.adsEnabled, clearPageAds: true });
     syncManageChrome(baseRoute);
+    syncAdminChrome(baseRoute);
 
     if (!isWiki) {
       document.body.classList.remove('wiki-theme-dark', 'wiki-theme-light');

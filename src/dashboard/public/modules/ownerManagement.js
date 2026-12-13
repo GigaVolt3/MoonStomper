@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, showOverlayConfirm, showTypedConfirm, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showPromptDialog, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
 import { navigate, escHtml, appendLogLine, updateTelemetryDisplay, renderSparkline } from '../app.js';
 import { renderGuildMembers } from './guildManagement.js';
 import { wikiEscape } from '../wiki/helpers.js';
@@ -36,6 +36,7 @@ delegate('click', {
   'owner.reload-config': () => window.botControl('reload-config'),
   'owner.github-sync': () => window.triggerGithubSync(),
   'owner.github-restore': () => window.triggerGithubRestore(),
+  'owner.rollover-reset': () => window.rolloverReset(),
 
 
   'owner.download-backup': () => fetch('/api/bot/control/download-backup', { method: 'POST' }).catch(() => {}),
@@ -44,7 +45,11 @@ delegate('click', {
   'owner.confirm-restart': () => window.confirmRestart(),
   'owner.close-node-manager': () => window.closeNodeManager(),
   'owner.node-power': (btn) => window.nodePowerAction(btn.dataset.nodeId, btn.dataset.action),
-  'owner.refresh-node': () => window.refreshNodeManager()
+  'owner.refresh-node': () => window.refreshNodeManager(),
+  'owner.server-status': (btn, event) => {
+    event.stopPropagation();
+    window.setServerStatus(btn.dataset.guildId, btn.dataset.status, btn.dataset.guildName);
+  }
 });
 
 delegate('keydown', {
@@ -295,6 +300,16 @@ async function renderOwnerServers() {
       <div class="flex flex-wrap gap-1">
         ${Object.entries(mods).filter(([k,v])=>v && ['nameplate','ai'].includes(k)).map(([k]) => badge(escHtml(k), 'blue')).join('') || badge('no modules', 'gray')}
       </div>
+      <div class="flex flex-wrap gap-1 mt-2">
+        ${g.status === 'pending' ? `
+          <button class="btn btn-secondary btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="approved">Approve server</button>
+          <button class="btn btn-outline-danger btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="blocked">Deny request</button>
+        ` : g.status === 'blocked' ? `
+          <button class="btn btn-secondary btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="approved">Unblock server</button>
+        ` : `
+          <button class="btn btn-outline-danger btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="blocked">Block server</button>
+        `}
+      </div>
     `;
     const openGuild = () => {
       State.currentGuildId = g.id;
@@ -311,6 +326,41 @@ async function renderOwnerServers() {
   }
   initIcons();
 }
+
+// M9: approving, blocking or denying a server changes access for a whole
+// guild, so it always confirms and names the consequence first.
+window.setServerStatus = async function(guildId, status, guildName) {
+  if (!guildId || !status) return;
+  const name = guildName || guildId;
+  if (status === 'blocked') {
+    const blocked = await showDestructiveConfirm({
+      title: `Block ${name}?`,
+      bodyText: 'The server is removed from the whitelist at once. Its members lose access and see a short blocked notice.',
+      losses: ['Bot replies, event sign-ups and reward uploads for every member of this server'],
+      confirmLabel: 'Block server',
+    });
+    if (!blocked) return;
+  } else if (status === 'approved') {
+    const approved = await showOverlayConfirm({
+      title: `Approve ${name}?`,
+      bodyText: 'The server joins the whitelist and can use MoonStomper right away. Its members can sign up for events and upload screenshots.',
+      confirmLabel: 'Approve server',
+    });
+    if (!approved) return;
+  } else {
+    return;
+  }
+  const result = await api(`/api/guild/${guildId}/settings`, {
+    method: 'POST',
+    body: JSON.stringify({ status })
+  });
+  if (result?.success) {
+    toast(status === 'blocked' ? `${name} blocked.` : `${name} approved and whitelisted.`, 'success');
+    renderOwnerServers();
+  } else {
+    toast(result?.error || 'Server status not changed.', 'error');
+  }
+};
 
 function renderOwnerConsole() {
   $('page-content').innerHTML = `
@@ -400,6 +450,15 @@ window.executeConsoleCommand = async function() {
   const input = document.getElementById('console-cmd-input');
   if (!input || !input.value.trim()) return;
   const command = input.value.trim();
+  // M9: console exec names the command back and states its powers before
+  // anything runs. The batch is sent to the bot, so a wrong command is a
+  // real state change, not a view refresh.
+  if (!(await showOverlayConfirm({
+    title: 'Run this command?',
+    body: `<p>The command runs as the bot, with full permissions:</p><pre class="admin-command-readback mono">${escHtml(command)}</pre><ul class="ds-overlay-losses"><li>It can change settings, post messages or delete data depending on the command.</li><li>The run is added to command history with this time.</li></ul><p class="text-secondary">If you are not sure what it does, cancel and check the command first.</p>`,
+    confirmLabel: 'Run command',
+    danger: true,
+  }))) return;
   input.value = '';
 
   const box = document.getElementById('interactive-log-box');
@@ -685,8 +744,9 @@ async function renderOwnerControls() {
       </div>
     </div>
 
+    <section id="owner-cluster-panel" class="admin-cluster-panel">
     <div class="section-header mt-2">
-      <div class="section-title">Cluster & Hosting</div>
+      <div class="section-title">Cluster &amp; Hosting</div>
     </div>
     <div class="card mb-3">
       <div class="card-title mb-2" style="display:flex; justify-content:space-between; align-items:center;">
@@ -780,6 +840,7 @@ async function renderOwnerControls() {
         </table>
       </div>
     </div>
+    </section>
 
     <div class="section-header mt-4">
       <div class="section-title">Bot Operations</div>
@@ -931,6 +992,23 @@ async function renderOwnerControls() {
   initIcons();
 }
 
+// M8 Admin > Cluster: reuse the exact cluster panel from Bot Controls so
+// there is one source of truth for node telemetry and node actions.
+async function renderOwnerCluster() {
+  await renderOwnerControls();
+  const content = $('page-content');
+  const panel = document.getElementById('owner-cluster-panel');
+  if (!content || !panel) return;
+  Array.from(content.children).forEach((node) => {
+    if (node === panel) return;
+    if (node.classList.contains('page-header')) return;
+    node.remove();
+  });
+  const sub = content.querySelector('.page-header-sub');
+  if (sub) sub.textContent = 'Cluster and hosting telemetry for every render node. Node actions always confirm first.';
+  initIcons();
+}
+
 window.botControl = async function(action, body = {}) {
   const result = await api(`/api/bot/control/${action}`, {
     method: 'POST',
@@ -945,7 +1023,12 @@ window.toggleBotSilence = async function() {
   const st = await api('/api/bot/status');
   const enabling = !st?.silentMode;
   if (enabling) {
-    if (!(await showConfirmDialog('Silence the bot? NO Discord messages (announcements, DMs, replies, roster posts) will be sent until you resume. The bot keeps running internally.'))) return;
+    if (!(await showOverlayConfirm({
+      title: 'Silence the bot?',
+      body: '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>No Discord messages go out: announcements, DMs, replies, edits and roster posts all stop.</li><li>The bot keeps running internally. Commands, schedulers and database syncs continue.</li><li>Nothing is deleted. Resume Bot Messages brings sends back.</li></ul>',
+      confirmLabel: 'Stop bot messages',
+      danger: true,
+    }))) return;
   }
   const result = await api('/api/bot/control/silent', {
     method: 'POST',
@@ -962,7 +1045,7 @@ window.toggleBotSilence = async function() {
 window.confirmRestart = async function() {
   if (!(await showOverlayConfirm({
     title: 'Restart the bot?',
-    bodyText: 'The bot process restarts and is offline for ~5 seconds.',
+    body: '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>Chat replies, checks and reminders pause for under a minute.</li><li>Queued uploads and reminders run after the restart.</li><li>Nothing is deleted.</li></ul>',
     confirmLabel: 'Restart bot',
     danger: true,
   }))) return;
@@ -982,9 +1065,9 @@ window.confirmUpdate = async function() {
 
 window.bumpWebCacheVersion = async function() {
   if (!(await showOverlayConfirm({
-    title: 'Bump website cache version?',
-    bodyText: 'All connected user browser tabs across the ENTIRE website will automatically hard-reload fresh code & clear stale browser caches.',
-    confirmLabel: 'Bump cache version',
+    title: 'Force web clients to refresh?',
+    body: '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>Every open web client drops the cached copy and loads the latest version on its next visit.</li><li>Anyone mid-signup on the web should finish first. The bot and Flutter app are not affected.</li><li>There is no undo, but a forced refresh is safe to repeat.</li></ul>',
+    confirmLabel: 'Force refresh now',
     danger: true,
   }))) return;
   const result = await api('/api/system/bump-cache-version', { method: 'POST' });
@@ -1066,7 +1149,11 @@ async function renderOwnerKeys() {
 
 window.adminClearVacation = async function(targetUserId, guildId) {
   if (!targetUserId) { toast('User not found.', 'error'); return; }
-  if (!(await showConfirmDialog("Force-clear this member's vacation/leave status?"))) return;
+  if (!(await showOverlayConfirm({
+    title: 'End this member\'s leave?',
+    bodyText: 'Their away status is cleared now and they can sign up for events again. They are not removed from the server.',
+    confirmLabel: 'End leave',
+  }))) return;
   const gId = guildId || State.currentGuildId;
   const res = await api(`/api/guild/${gId}/vacation/clear`, {
     method: 'POST',
@@ -1077,7 +1164,12 @@ window.adminClearVacation = async function(targetUserId, guildId) {
 
 
 window.ownerRevokeKey = async function(keyId) {
-  if (!(await showConfirmDialog('Revoke this API key? The contributor loses model selection access.'))) return;
+  if (!(await showDestructiveConfirm({
+    title: 'Revoke this API key?',
+    bodyText: 'The contributor loses model selection access until the key is restored.',
+    losses: ['The contributor loses model selection access in AI Chat'],
+    confirmLabel: 'Revoke key',
+  }))) return;
   const res = await api(`/api/owner/keys/${keyId}/revoke`, { method: 'POST' });
   if (res && res.success) { toast('Key revoked.', 'success'); renderOwnerKeys(); }
 };
@@ -1089,9 +1181,14 @@ window.ownerRestoreKey = async function(keyId) {
 
 window.toggleMaintenance = async function(currentlyEnabled) {
   const enable = !currentlyEnabled;
-  if (!(await showConfirmDialog(enable
-    ? 'Enable maintenance mode? All bot commands will be blocked for non-owners.'
-    : 'Disable maintenance mode? Commands will be restored for everyone.'))) return;
+  if (!(await showOverlayConfirm({
+    title: enable ? 'Enable maintenance mode?' : 'Disable maintenance mode?',
+    body: enable
+      ? '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>All bot commands are blocked for every server and member.</li><li>Only the bot owner can still use commands.</li><li>Nothing is deleted. Disable maintenance mode restores commands.</li></ul>'
+      : '<p>Commands are restored for everyone right away. No data changes.</p>',
+    confirmLabel: enable ? 'Enable maintenance' : 'Disable maintenance',
+    danger: enable,
+  }))) return;
   const result = await api('/api/bot/control/maintenance', {
     method: 'POST',
     body: JSON.stringify({ enable })
@@ -1131,7 +1228,12 @@ window.triggerGithubSync = async function() {
 };
 
 window.triggerGithubRestore = async function() {
-  if (!(await showConfirmDialog('Restore database from GitHub? This will overwrite local SQLite tables with the latest schema and data from your GitHub database repository.'))) return;
+  if (!(await showDestructiveConfirm({
+    title: 'Restore from GitHub?',
+    bodyText: 'The live SQLite tables are replaced with the latest schema and data from the GitHub database repo. A snapshot of the current database is saved first.',
+    losses: ['Everything changed on this copy since the last sync is replaced by the GitHub snapshot'],
+    confirmLabel: 'Restore snapshot',
+  }))) return;
   toast('Restoring database from GitHub...', 'info');
   const res = await api('/api/bot/control/github-restore', {
     method: 'POST',
@@ -1233,17 +1335,47 @@ window.refreshNodeManager = async function(nodeId, minutes) {
 };
 
 window.nodePowerAction = async function(nodeId, action) {
-  const labels = {
-    wake: ['Wake this node (ping, no restart)?', `/api/cluster/wake/${nodeId}`],
-    resume: ['Resume this node (unsuspend, starts serving + billing)?', `/api/cluster/resume/${nodeId}`],
-    suspend: ['Suspend this node (stops serving immediately)?', `/api/cluster/suspend/${nodeId}`],
-    restart: ['Restart this node (brief outage, new deploy of current commit)?', `/api/cluster/restart/${nodeId}`]
+  const config = {
+    wake: {
+      url: `/api/cluster/wake/${nodeId}`,
+      title: 'Wake this node?',
+      bodyText: `A wake ping is sent to ${nodeId}. It starts catching up and hosting charges resume for this node.`,
+      confirmLabel: 'Wake node',
+      danger: false,
+    },
+    resume: {
+      url: `/api/cluster/resume/${nodeId}`,
+      title: 'Resume this node?',
+      bodyText: `${nodeId} starts taking jobs again, works through queued uploads and hosting charges resume.`,
+      confirmLabel: 'Resume node',
+      danger: false,
+    },
+    suspend: {
+      url: `/api/cluster/suspend/${nodeId}`,
+      title: 'Suspend this node?',
+      body: `<p>If you confirm:</p><ul class="ds-overlay-losses"><li>${escHtml(nodeId)} stops taking jobs immediately. Queued uploads wait.</li><li>Chat keeps running on the primary node.</li><li>Resume brings it back with the same data.</li></ul>`,
+      confirmLabel: 'Suspend node',
+      danger: true,
+    },
+    restart: {
+      url: `/api/cluster/restart/${nodeId}`,
+      title: 'Restart this node?',
+      body: `<p>If you confirm:</p><ul class="ds-overlay-losses"><li>Jobs on ${escHtml(nodeId)} pause for under a minute while it redeploys its current commit.</li><li>The queue resumes after the restart. Nothing is deleted.</li></ul>`,
+      confirmLabel: 'Restart node',
+      danger: true,
+    }
   };
-  const [prompt, url] = labels[action] || [];
-  if (!prompt) return;
-  if (!(await showConfirmDialog(prompt))) return;
+  const cfg = config[action];
+  if (!cfg) return;
+  if (!(await showOverlayConfirm({
+    title: cfg.title,
+    body: cfg.body,
+    bodyText: cfg.body ? undefined : cfg.bodyText,
+    confirmLabel: cfg.confirmLabel,
+    danger: cfg.danger,
+  }))) return;
   toast(`${action} requested...`, 'info');
-  const result = await api(url, { method: 'POST' });
+  const result = await api(cfg.url, { method: 'POST' });
   if (result && (result.success || result.result)) {
     toast(result.message || `${action} done.`, 'success');
     setTimeout(() => { window.refreshNodeManager(); renderOwnerControls(); }, 1500);
@@ -1254,4 +1386,21 @@ window.nodePowerAction = async function(nodeId, action) {
 
 
 
-export { renderOwnerOverview, renderOwnerAnalytics, renderOwnerServers, renderOwnerConsole, renderOwnerDatabase, renderOwnerSystem, renderOwnerControls, renderOwnerKeys };
+window.rolloverReset = async function() {
+  if (!(await showOverlayConfirm({
+    title: 'Reset the month rollover?',
+    body: '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>The primary Render node is resumed and takes chat traffic.</li><li>The standby nodes are suspended to stop their hosting charges.</li><li>Chat can pause for about a minute during the switch. No data is deleted.</li></ul>',
+    confirmLabel: 'Start rollover',
+    danger: true,
+  }))) return;
+  toast('Rollover reset requested...', 'info');
+  const result = await api('/api/cluster/rollover-reset', { method: 'POST' });
+  if (result && result.success) {
+    toast(result.running ? 'A rollover is already running.' : 'Rollover reset started.', 'success');
+    setTimeout(() => renderOwnerCluster(), 2000);
+  } else {
+    toast(result?.error || 'Failed to reset the month rollover', 'error');
+  }
+};
+
+export { renderOwnerOverview, renderOwnerAnalytics, renderOwnerServers, renderOwnerCluster, renderOwnerConsole, renderOwnerDatabase, renderOwnerSystem, renderOwnerControls, renderOwnerKeys };

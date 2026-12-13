@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
 import 'owner_parsers.dart';
 import 'owner_storage_tab.dart';
@@ -43,12 +46,17 @@ class _OwnerScreenState extends State<OwnerScreen>
 
   String? _selectedFolder;
   String _searchQuery = '';
+  int _statusView = 0;
+  int _dataView = 0;
+  final TextEditingController _consoleController = TextEditingController();
+  final List<String> _consoleOutput = <String>[];
+  bool _consoleBusy = false;
   bool _isGridView = true;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _loadOwnerData();
     _loadInsights();
   }
@@ -56,6 +64,7 @@ class _OwnerScreenState extends State<OwnerScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _consoleController.dispose();
     super.dispose();
   }
 
@@ -144,27 +153,19 @@ class _OwnerScreenState extends State<OwnerScreen>
 
   Future<void> _bulkDeleteFiles() async {
     if (_selectedFileIds.isEmpty) return;
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete selected assets?'),
-        content: Text(
-          'Permanently remove ${_selectedFileIds.length} selected asset(s)? Referenced assets are skipped.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.crimson),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final int count = _selectedFileIds.length;
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Delete $count file${count == 1 ? '' : 's'}?',
+      message:
+          'The selected media assets are removed from GitHub storage for everyone, including any Wiki images among them.',
+      losses: const <String>[
+        'The selected files stop loading for members',
+        'Database rows pointing at them are flagged by the next reconcile',
+      ],
+      confirmLabel: 'Delete files permanently',
     );
-    if (confirm != true || !mounted) return;
+    if (!confirm || !mounted) return;
     try {
       await ApiClient.instance.post(
         ApiEndpoints.ownerStorageBulkDelete,
@@ -180,25 +181,18 @@ class _OwnerScreenState extends State<OwnerScreen>
   }
 
   Future<void> _bumpCacheVersion() async {
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Bump web cache version?'),
-        content: const Text(
-            'All connected clients will be asked to refresh their cached assets.'),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Bump'),
-          ),
-        ],
-      ),
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Force web clients to refresh?',
+      message:
+          'Every open web client drops the cached copy and loads the latest version on its next visit. The bot and the Flutter app are not affected.',
+      losses: const <String>[
+        'Unsaved form input in open browser tabs',
+        'The old cached web bundle',
+      ],
+      confirmLabel: 'Force refresh now',
     );
-    if (confirm != true || !mounted) return;
+    if (!confirm || !mounted) return;
     setState(() => _isBumpingCache = true);
     try {
       await ApiClient.instance.post(ApiEndpoints.bumpCacheVersion);
@@ -213,6 +207,19 @@ class _OwnerScreenState extends State<OwnerScreen>
 
   Future<void> _ownerKeyAction(String keyId, bool revoke) async {
     if (keyId.isEmpty) return;
+    if (revoke) {
+      final bool confirm = await showNamedLossConfirm(
+        context,
+        title: 'Revoke this API key?',
+        message:
+            'The contributor loses model selection access until the key is restored.',
+        losses: const <String>[
+          'This contributor\'s model selection access in AI Chat',
+        ],
+        confirmLabel: 'Revoke key',
+      );
+      if (!confirm || !mounted) return;
+    }
     try {
       await ApiClient.instance.post(
         revoke
@@ -232,27 +239,19 @@ class _OwnerScreenState extends State<OwnerScreen>
   }
 
   Future<void> _deleteMediaFile(String id, String filename) async {
-    final bool? confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkSurface,
-        title: const Text('Confirm Asset Deletion'),
-        content: Text(
-            'Permanently delete "$filename" from GitHub Release storage and application database? This cannot be undone.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          AppButton(
-            label: 'Delete Asset',
-            variant: AppButtonVariant.danger,
-            onPressed: () => Navigator.pop(ctx, true),
-          ),
-        ],
-      ),
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Delete "$filename"?',
+      message:
+          'The file is removed from GitHub Release storage and the application database for everyone.',
+      losses: <String>[
+        'Anyone with the link loses the file',
+        'The file cannot be restored from this screen',
+      ],
+      confirmLabel: 'Delete asset',
     );
 
-    if (confirm != true) return;
+    if (!confirm || !mounted) return;
 
     try {
       await ApiClient.instance.delete(ApiEndpoints.ownerStorageFile(id));
@@ -324,16 +323,269 @@ class _OwnerScreenState extends State<OwnerScreen>
     }
   }
 
-  Future<void> _approveServer(String id) async {
+  Future<void> _runConsoleCommand() async {
+    final String command = _consoleController.text.trim();
+    if (command.isEmpty || _consoleBusy) return;
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Run this command?',
+      message:
+          'The command below runs as the bot, with full permissions. Read it back before you confirm.',
+      readback: command,
+      losses: const <String>['Anything this command changes or deletes'],
+      confirmLabel: 'Run command',
+    );
+    if (!confirm || !mounted) return;
+    setState(() => _consoleBusy = true);
     try {
-      await ApiClient.instance.post(ApiEndpoints.serverApprove(id));
+      final dynamic res = await ApiClient.instance.post(
+        ApiEndpoints.ownerConsoleExec,
+        body: <String, dynamic>{'command': command},
+      );
+      if (!mounted) return;
+      setState(() {
+        _consoleOutput.insert(0, res?.toString() ?? 'No output.');
+        _consoleController.clear();
+      });
+    } catch (e) {
+      _ownerToast('Command failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _consoleBusy = false);
+    }
+  }
+
+  Widget _sectionSwitch(List<String> labels, int selected, ValueChanged<int> onSelect) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: <Widget>[
+          for (int i = 0; i < labels.length; i++)
+            AppButton(
+              label: labels[i],
+              variant: i == selected
+                  ? AppButtonVariant.primary
+                  : AppButtonVariant.secondary,
+              onPressed: () => onSelect(i),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statusSection() {
+    return Column(
+      children: <Widget>[
+        _sectionSwitch(
+          const <String>['Health & insights', 'Bot controls'],
+          _statusView,
+          (v) => setState(() => _statusView = v),
+        ),
+        Expanded(
+          child: _statusView == 0
+              ? OwnerInsightsTab(
+                  botStatus: _botStatus,
+                  botAnalytics: _botAnalytics,
+                  systemStats: _systemStats,
+                  syncStatus: _syncStatus,
+                  ownerKeys: _ownerKeys,
+                  isBumpingCache: _isBumpingCache,
+                  onRefresh: _loadInsights,
+                  onBumpCache: _bumpCacheVersion,
+                  onKeyAction: _ownerKeyAction,
+                )
+              : OwnerControlsTab(onBotControl: _triggerBotControl),
+        ),
+      ],
+    );
+  }
+
+  Widget _dataSection() {
+    return Column(
+      children: <Widget>[
+        _sectionSwitch(
+          const <String>['Database', 'Storage & media'],
+          _dataView,
+          (v) => setState(() => _dataView = v),
+        ),
+        Expanded(
+          child: _dataView == 0
+              ? OwnerDatabaseTab(
+                  dbStats: _dbStats,
+                  onForceSync: () => _triggerBotControl('force-sync'),
+                )
+              : OwnerStorageTab(
+                    storageOverview: _storageOverview,
+                    mediaFiles: _mediaFiles,
+                    selectedFileIds: _selectedFileIds,
+                    isLoadingStorage: _isLoadingStorage,
+                    isReconciling: _isReconciling,
+                    selectedFolder: _selectedFolder,
+                    isGridView: _isGridView,
+                    onReconcile: _reconcileStorage,
+                    onBulkDelete: _bulkDeleteFiles,
+                    onDeleteFile: _deleteMediaFile,
+                    onSearchChanged: (v) {
+                      _searchQuery = v;
+                      _loadStorageData();
+                    },
+                    onToggleView: () => setState(() => _isGridView = !_isGridView),
+                    onRefresh: _loadStorageData,
+                    onFolderSelected: (folder) {
+                      setState(() => _selectedFolder = folder);
+                      _loadStorageData();
+                    },
+                    onSelectionChanged: (id, selected) => setState(() {
+                      if (selected) {
+                        _selectedFileIds.add(id);
+                      } else {
+                        _selectedFileIds.remove(id);
+                      }
+                    }),
+                  ),
+
+        ),
+      ],
+    );
+  }
+
+  Widget _consoleSection() {
+    return ListView(
+      padding: AppSpacing.all16,
+      children: <Widget>[
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              const Text('Owner console', style: AppTypography.heading16Bold),
+              const SizedBox(height: 6),
+              const Text(
+                'Commands run as the bot with full permissions. Every command is read back in the confirm sheet before it runs.',
+                style: AppTypography.body13Secondary,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _consoleController,
+                decoration: const InputDecoration(
+                  labelText: 'Command',
+                  hintText: '/reload-events',
+                ),
+                onSubmitted: (_) => _runConsoleCommand(),
+              ),
+              const SizedBox(height: 12),
+              AppButton(
+                label: 'Run command',
+                icon: Icons.play_arrow,
+                isLoading: _consoleBusy,
+                onPressed: _runConsoleCommand,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              const Text('GitHub persistence', style: AppTypography.heading16Bold),
+              const SizedBox(height: 6),
+              const Text(
+                'Sync pushes a fresh snapshot. Restore replaces the live database and asks first.',
+                style: AppTypography.body13Secondary,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  AppButton(
+                    label: 'Sync to GitHub',
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () => _triggerBotControl('github-sync'),
+                  ),
+                  AppButton(
+                    label: 'Restore from GitHub',
+                    variant: AppButtonVariant.danger,
+                    onPressed: () => _confirmGitHubRestore(),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (_consoleOutput.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 16),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Output', style: AppTypography.heading16Bold),
+                const SizedBox(height: 8),
+                for (final line in _consoleOutput.take(10))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: SelectableText(
+                      line,
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _confirmGitHubRestore() async {
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Restore from GitHub?',
+      message: 'The live database is replaced with the latest GitHub snapshot. A snapshot of the current database is saved first.',
+      losses: const <String>['Every change made here since the last GitHub snapshot'],
+      confirmLabel: 'Restore snapshot',
+    );
+    if (!confirm || !mounted) return;
+    await _triggerBotControl('github-restore');
+  }
+
+  Future<void> _approveServer(String id) async {
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Approve this server?',
+      message:
+          'The server joins the whitelist and can use MoonStomper right away. Its members can sign up for events and upload screenshots.',
+      confirmLabel: 'Approve server',
+      danger: false,
+    );
+    if (!confirm || !mounted) return;
+    try {
+      await ApiClient.instance.post(
+        ApiEndpoints.guildSettings(id),
+        body: <String, dynamic>{'status': 'approved'},
+      );
       await _loadOwnerData();
     } catch (_) {}
   }
 
   Future<void> _blockServer(String id) async {
+    final bool confirm = await showNamedLossConfirm(
+      context,
+      title: 'Block this server?',
+      message:
+          'The server is removed from the whitelist at once. Its members lose access and see a short blocked notice.',
+      losses: const <String>[
+        'Bot replies, event sign-ups and reward uploads for every member of this server',
+      ],
+      confirmLabel: 'Block server',
+    );
+    if (!confirm || !mounted) return;
     try {
-      await ApiClient.instance.post(ApiEndpoints.serverBlock(id));
+      await ApiClient.instance.post(
+        ApiEndpoints.guildSettings(id),
+        body: <String, dynamic>{'status': 'blocked'},
+      );
       await _loadOwnerData();
     } catch (_) {}
   }
@@ -377,17 +629,11 @@ class _OwnerScreenState extends State<OwnerScreen>
                 unselectedLabelColor: AppColors.textMutedDark,
                 isScrollable: true,
                 tabs: const [
-                  Tab(
-                      icon: Icon(Icons.cloud_sync, size: 18),
-                      text: 'Cluster Health'),
-                  Tab(icon: Icon(Icons.dns, size: 18), text: 'All Servers'),
-                  Tab(icon: Icon(Icons.storage, size: 18), text: 'Database'),
-                  Tab(
-                      icon: Icon(Icons.folder_special, size: 18),
-                      text: 'Storage & Media'),
-                  Tab(icon: Icon(Icons.tune, size: 18), text: 'Bot Controls'),
-                  Tab(
-                      icon: Icon(Icons.insights, size: 18), text: 'Insights'),
+                  Tab(icon: Icon(Icons.shield, size: 18), text: 'Status'),
+                  Tab(icon: Icon(Icons.dns, size: 18), text: 'Servers'),
+                  Tab(icon: Icon(Icons.terminal, size: 18), text: 'Console'),
+                  Tab(icon: Icon(Icons.storage, size: 18), text: 'Data'),
+                  Tab(icon: Icon(Icons.cloud_sync, size: 18), text: 'Cluster'),
                 ],
               ),
             ],
@@ -401,61 +647,34 @@ class _OwnerScreenState extends State<OwnerScreen>
               : TabBarView(
                   controller: _tabController,
                   children: [
-                    OwnerClusterTab(
-                      health: _health,
-                      onProbeCluster: () =>
-                          _triggerBotControl('probe-cluster'),
-                    ),
+                    _statusSection(),
                     OwnerServersTab(
                       servers: _servers,
                       onApprove: _approveServer,
                       onBlock: _blockServer,
                     ),
-                    OwnerDatabaseTab(
-                      dbStats: _dbStats,
-                      onForceSync: () => _triggerBotControl('force-sync'),
-                    ),
-                    OwnerStorageTab(
-                      storageOverview: _storageOverview,
-                      mediaFiles: _mediaFiles,
-                      selectedFileIds: _selectedFileIds,
-                      isLoadingStorage: _isLoadingStorage,
-                      isReconciling: _isReconciling,
-                      selectedFolder: _selectedFolder,
-                      isGridView: _isGridView,
-                      onReconcile: _reconcileStorage,
-                      onBulkDelete: _bulkDeleteFiles,
-                      onDeleteFile: _deleteMediaFile,
-                      onSearchChanged: (v) {
-                        _searchQuery = v;
-                        _loadStorageData();
-                      },
-                      onToggleView: () =>
-                          setState(() => _isGridView = !_isGridView),
-                      onRefresh: _loadStorageData,
-                      onFolderSelected: (folder) {
-                        setState(() => _selectedFolder = folder);
-                        _loadStorageData();
-                      },
-                      onSelectionChanged: (id, selected) => setState(() {
-                        if (selected) {
-                          _selectedFileIds.add(id);
-                        } else {
-                          _selectedFileIds.remove(id);
-                        }
-                      }),
-                    ),
-                    OwnerControlsTab(onBotControl: _triggerBotControl),
-                    OwnerInsightsTab(
-                      botStatus: _botStatus,
-                      botAnalytics: _botAnalytics,
-                      systemStats: _systemStats,
-                      syncStatus: _syncStatus,
-                      ownerKeys: _ownerKeys,
-                      isBumpingCache: _isBumpingCache,
-                      onRefresh: _loadInsights,
-                      onBumpCache: _bumpCacheVersion,
-                      onKeyAction: _ownerKeyAction,
+                    _consoleSection(),
+                    _dataSection(),
+                    Column(
+                      children: <Widget>[
+                        Expanded(
+                          child: OwnerClusterTab(
+                            health: _health,
+                            onProbeCluster: () => _triggerBotControl('probe-cluster'),
+                          ),
+                        ),
+                        Padding(
+                          padding: AppSpacing.all16,
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: AppButton(
+                              label: 'Open owner tools (node actions)',
+                              variant: AppButtonVariant.secondary,
+                              onPressed: () => context.push('/me/owner-tools'),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

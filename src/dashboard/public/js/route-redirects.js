@@ -60,6 +60,7 @@ export function destinationForRoute(baseRoute) {
 export function entryForRoute(baseRoute) {
   const base = String(baseRoute || '').toLowerCase();
   if (base === 'manage' || base.startsWith('manage-')) return 'manage';
+  if (base === 'admin' || base.startsWith('admin-')) return 'admin';
   if (base.startsWith('owner-')) return 'admin';
   if (base === 'wiki-admin') return 'manage';
   if (base.startsWith('guild-') && !MANAGE_EXCLUDED.has(base)) return 'manage';
