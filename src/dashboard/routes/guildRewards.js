@@ -104,10 +104,8 @@ function sendError(res, err) {
   return res.status(status).json({ error: err.message, code: err.code || null, evaluation: err.evaluation || undefined });
 }
 
-// Local testing only: DEV_MODE skips the submission window so OCR can be tried
-// at any time. Never true on the live deployment.
 function submissionsOpen(week) {
-  return process.env.DEV_MODE === 'true' || isSubmissionOpenAt(new Date(), week);
+  return isSubmissionOpenAt(new Date(), week);
 }
 
 // Week that proof submissions count towards right now (see submissionWeekAt).
