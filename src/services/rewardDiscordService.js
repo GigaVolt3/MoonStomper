@@ -7,6 +7,7 @@ import {
   getCampaignCounters,
   listClaims,
 } from '../database/rewardDb.js';
+import { getCachedPrimaryUrl } from '../utils/instanceRegistry.js';
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = _discordPkg;
 
@@ -31,19 +32,46 @@ function progressBar(filled, total) {
   return '▰'.repeat(Math.min(filled, total)) + '▱'.repeat(Math.max(0, total - filled)) + ` ${filled}/${total}`;
 }
 
-export function buildAnnouncementPayload({ campaign, perItem }) {
+// Registration happens on the website, not in Discord: the player signs in,
+// opens Guild Rewards and uploads their guild screenshot there. OCR reads
+// the points from that image and verifies the player, so a Discord click
+// alone can never reserve a reward without an image to verify.
+export function rewardsRegisterUrl(baseUrl) {
+  const base = String(baseUrl || getCachedPrimaryUrl() || '').replace(/\/+$/, '');
+  return base ? `${base}/#guild-rewards` : '';
+}
+
+function remainingOf(entry) {
+  if (entry.remaining != null) return Math.max(0, Number(entry.remaining) || 0);
+  return Math.max(0, (Number(entry.item.quantity) || 0) - slotCount(entry.counts));
+}
+
+export function buildAnnouncementPayload({ campaign, perItem, registerUrl }) {
+  const url = rewardsRegisterUrl(registerUrl);
   const embed = new EmbedBuilder()
     .setTitle(String(campaign.title || 'Guild Rewards').slice(0, 256))
     .setColor(0x5865F2)
     .setFooter({ text: `Guild Rewards • Week ${campaign.week_key} • ${campaign.status}` })
     .setTimestamp(campaign.opens_at ? new Date(campaign.opens_at) : new Date());
-  if (campaign.description) embed.setDescription(String(campaign.description).slice(0, 4096));
+  const intro = [
+    campaign.description ? String(campaign.description) : '',
+    url
+      ? '📸 **Register on the website** — press the button below, sign in, open Guild Rewards, upload your guild screenshot (OCR reads your points and verifies you), then pick your reward there. A Discord click alone does not register.'
+      : '📸 Register on the website: sign in, open Guild Rewards, upload your guild screenshot (OCR verifies you), then pick your reward there.',
+    campaign.closes_at ? `Closes <t:${Math.floor(Number(campaign.closes_at) / 1000)}:R>` : '',
+  ].filter(Boolean).join('\n');
+  if (intro) embed.setDescription(intro.slice(0, 4096));
 
   for (const entry of perItem || []) {
     const item = entry.item;
     const filled = slotCount(entry.counts);
+    const left = remainingOf(entry);
+    const requirement = item.criteria?.conditions?.length
+      ? criteriaSummary(item.criteria)
+      : 'Open to all registered guild members';
     const lines = [
-      criteriaSummary(item.criteria),
+      `Requirement: ${requirement}`,
+      `Left: **${left}** of ${item.quantity}${filled ? ` · ${filled} taken` : ''}`,
       progressBar(filled, item.quantity),
     ];
     const names = (entry.reservedNames || []).slice(0, 10);
@@ -52,8 +80,9 @@ export function buildAnnouncementPayload({ campaign, perItem }) {
       if ((entry.reservedNames || []).length > 10) lines.push(`+${entry.reservedNames.length - 10} more`);
     }
     if (entry.counts?.waitlisted) lines.push(`Waitlist/standby: ${entry.counts.waitlisted}`);
+    const statusSuffix = item.status && item.status !== 'active' ? ` (${item.status})` : '';
     embed.addFields({
-      name: `${String(item.name).slice(0, 240)} — ${filled}/${item.quantity}`,
+      name: `${String(item.name).slice(0, 220)} — ${left} left${statusSuffix}`.slice(0, 256),
       value: lines.join('\n').slice(0, 1024),
       inline: false,
     });
@@ -63,18 +92,13 @@ export function buildAnnouncementPayload({ campaign, perItem }) {
   }
 
   const components = [];
-  const activeItems = (perItem || []).map((e) => e.item).filter((i) => i.status === 'active').slice(0, 5);
-  if (campaign.status === 'open' && activeItems.length) {
-    const row = new ActionRowBuilder();
-    for (const item of activeItems) {
-      row.addComponents(
-        new ButtonBuilder()
-          .setCustomId(`reward_claim:${campaign.id}:${item.id}`)
-          .setLabel(`Apply: ${String(item.name).slice(0, 65)}`)
-          .setStyle(ButtonStyle.Primary),
-      );
-    }
-    components.push(row);
+  if (url) {
+    components.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel('Register on website (upload screenshot)')
+        .setStyle(ButtonStyle.Link)
+        .setURL(url),
+    ));
   }
   return { embeds: [embed], components };
 }
@@ -83,12 +107,12 @@ export function buildAnnouncementPayloadForCampaign(campaignId, guildId) {
   const campaign = getCampaign(campaignId, guildId);
   if (!campaign) return null;
   const counters = getCampaignCounters(campaignId, guildId);
-  const perItem = counters.items.map(({ item, counts }) => {
+  const perItem = counters.items.map(({ item, counts, remaining }) => {
     const claims = listClaims(campaignId, guildId, { itemId: item.id });
     const reservedNames = claims
       .filter((c) => SLOT_STATUSES.includes(c.status))
       .map((c) => ({ ign: c.ign_registered || c.user_id, status: c.status }));
-    return { item, counts, reservedNames };
+    return { item, counts, reservedNames, remaining };
   });
   return buildAnnouncementPayload({ campaign, perItem });
 }

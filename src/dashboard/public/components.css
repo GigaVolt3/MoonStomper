@@ -1029,11 +1029,22 @@ button[data-htype].btn-primary,
 .gr-fchip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-raised); color: var(--text-muted); font-weight: 700; cursor: pointer; }
 .gr-fchip.on { color: var(--color-black); background: var(--accent); border-color: transparent; }
 .gr-player { padding: 0; overflow: hidden; }
-.gr-prow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; min-height: 56px; }
+.gr-prow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px; border: 0; background: transparent; color: inherit; text-align: left; min-height: 56px; }
 .gr-rank { width: 26px; text-align: center; color: var(--text-muted); font-weight: 700; flex: none; }
 .gr-pname { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .gr-pchips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
-.gr-ppts { text-align: right; display: flex; flex-direction: column; flex: none; font-size: 18px; }
+.gr-ppts { text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; font-size: 18px; }
+.gr-pexpand { margin-top: 2px; width: 32px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-raised); color: var(--text-muted); font-size: 12px; line-height: 1; cursor: pointer; transition: transform .15s ease; }
+.gr-pexpand.on { transform: rotate(180deg); color: var(--accent); border-color: var(--accent); }
+/* Reward toggles: four fit at a time, the rest scroll sideways. */
+.gr-ptoggles { display: flex; gap: 6px; flex: 0 1 386px; min-width: 0; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 4px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.gr-ptoggle { flex: 0 0 92px; padding: 6px 8px; min-height: 40px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-raised); color: var(--text-muted); font-size: 12px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; scroll-snap-align: start; }
+.gr-ptoggle.given { background: var(--success); border-color: transparent; color: var(--color-black); }
+.gr-ptoggle:disabled { opacity: .55; cursor: default; }
+@media (max-width: 720px) {
+  .gr-prow { flex-wrap: wrap; }
+  .gr-ptoggles { flex: 1 0 100%; order: 4; }
+}
 .gr-pdetail { padding: 0 12px 12px; border-top: 1px solid var(--border); }
 .gr-pclaim { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
 .gr-lightbox { position: fixed; inset: 0; background: rgba(var(--rgb-black), .9); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 14px; cursor: zoom-out; }

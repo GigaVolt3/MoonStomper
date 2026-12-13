@@ -35,13 +35,21 @@ R.reviewGuildMembership(G, 'u1', { approve: true }, 'admin1', 'admin');
 R.requestGuildMembership(G, 'u2', 'Mei', 'u2');
 R.reviewGuildMembership(G, 'u2', { approve: true }, 'admin1', 'admin');
 
-// Announcement payload pure-builder check.
+// Announcement payload pure-builder check: every reward listed with its
+// requirement and how many are left, and registration is a website link
+// (upload screenshot + OCR), never a direct Discord claim.
 const payload = buildAnnouncementPayload({
-  campaign: { id: 'c1', title: 'Weekly', week_key: '2026-W01', status: 'open', description: null },
-  perItem: [{ item: { id: 'i1', name: 'Pack', quantity: 2, status: 'active', criteria: { logic: 'AND', conditions: [{ field: 'last_week_activity', op: '>=', value: 5000 }] } }, counts: { reserved: 1 }, reservedNames: [{ ign: 'Volt-Z', status: 'reserved' }] }],
+  campaign: { id: 'c1', title: 'Weekly', week_key: '2026-W01', status: 'open', description: null, closes_at: 1767225600000 },
+  registerUrl: 'https://example.test',
+  perItem: [{ item: { id: 'i1', name: 'Pack', quantity: 2, status: 'active', criteria: { logic: 'AND', conditions: [{ field: 'last_week_activity', op: '>=', value: 5000 }] } }, counts: { reserved: 1 }, reservedNames: [{ ign: 'Volt-Z', status: 'reserved' }], remaining: 1 }],
 });
 assert(payload.embeds[0].data.fields.length === 1, 30);
-assert(payload.components[0].components[0].data.custom_id === 'reward_claim:c1:i1', 31);
+assert(payload.embeds[0].data.fields[0].name === 'Pack — 1 left', 310, JSON.stringify(payload.embeds[0].data.fields[0]));
+assert(payload.embeds[0].data.fields[0].value.includes('Requirement: last week activity >= 5000'), 311, payload.embeds[0].data.fields[0].value);
+assert(payload.embeds[0].data.fields[0].value.includes('Left: **1** of 2'), 312, payload.embeds[0].data.fields[0].value);
+assert(payload.embeds[0].data.description.includes('upload your guild screenshot'), 313, payload.embeds[0].data.description);
+const linkBtn = payload.components[0].components[0].data;
+assert(linkBtn.style === 5 && !linkBtn.custom_id && linkBtn.url === 'https://example.test/#guild-rewards', 31, JSON.stringify(linkBtn));
 const notice = buildMembershipRequestNotice({ guildId: 'g-1', userId: 'u-1', guildName: 'Midnight Blades', requesterName: 'Player One', ign: 'Volt-Z' });
 assert(notice.content.startsWith('**New guild membership request') && notice.content.includes('Volt-Z'), 70);
 assert(notice.components[0].components[0].data.custom_id === 'membership_review:g-1:u-1:accept'

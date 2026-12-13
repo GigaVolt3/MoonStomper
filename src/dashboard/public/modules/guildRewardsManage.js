@@ -232,7 +232,7 @@ export async function openManage(ctx) {
       bodyHtml: `<div class="form-group"><label class="form-label" for="gr-announce-campaign">Campaign</label>
           <select class="form-control" id="gr-announce-campaign">${campaigns.map(([id, name]) => `<option value="${escapeHtml(id)}">${escapeHtml(name)}</option>`).join('')}</select></div>
         <div class="form-group"><label class="form-label" for="gr-announce-channel">Channel</label>${channelField}</div>
-        <p class="field-hint">The post lists the rewards and the claim deadline.</p>`,
+        <p class="field-hint">The post lists every reward with its requirement, how many are left, and a button that opens the website — players upload their screenshot there (OCR verifies them) and register there.</p>`,
       confirmLabel: 'Send announcement',
       cancelLabel: 'Cancel',
       onConfirm: async () => {
@@ -553,6 +553,18 @@ export async function openManage(ctx) {
   const ptsOfRow = (p) => (p.last_week_activity != null ? p.last_week_activity : p.weekly_activity_table);
   const claimsOf = (uid) => state.claims.filter((c) => String(c.user_id) === String(uid));
   const itemName = (id) => state.entries.find((e) => e.item.id === id)?.item.name || 'Reward';
+  // One tap per reward beside the player's name. Four fit at a time; more
+  // scroll horizontally. Green = given by an admin, ghost = still to hand out.
+  const rewardToggles = (p) => {
+    const live = claimsOf(p.user_id).filter((c) => !GONE.includes(c.status));
+    if (!live.length) return '';
+    const btns = live.map((c) => {
+      const given = GIVEN.includes(c.status);
+      const name = itemName(c.reward_item_id);
+      return `<button class="gr-ptoggle${given ? ' given' : ''}" type="button" data-gr-tgl="${escapeHtml(c.id)}" data-gr-tgl-state="${given ? 'given' : 'open'}" aria-pressed="${given}" aria-label="${escapeHtml(name)}: ${given ? 'given' : 'not given'}" title="${escapeHtml(name)} — ${given ? 'given' : 'not given'}">${escapeHtml(name)}</button>`;
+    }).join('');
+    return `<div class="gr-ptoggles" role="group" aria-label="Rewards for this player">${btns}</div>`;
+  };
 
   async function renderPlayers() {
     container.innerHTML = `<div class="gr-manage gr-wideview">
@@ -629,15 +641,26 @@ export async function openManage(ctx) {
         given ? `<span class="gr-chip ok">✓ ${given} rewarded</span>` : '',
       ].join('');
       return `<div class="card gr-player" data-gr-player="${escapeHtml(p.user_id)}">
-        <button class="gr-prow" type="button" data-gr-expand="${escapeHtml(p.user_id)}" aria-expanded="false">
+        <div class="gr-prow">
           <span class="gr-rank">${i + 1}</span>
           <span class="gr-pname"><b>${escapeHtml(p.ign_registered || p.user_id)}</b><span class="gr-muted">${escapeHtml(p.position || '-')} · Lv ${escapeHtml(p.level ?? '-')}</span><span class="gr-pchips">${chips}</span></span>
-          <span class="gr-ppts"><b>${escapeHtml(nf(ptsOfRow(p)))}</b><span class="gr-muted">points</span></span>
-        </button>
+          ${rewardToggles(p)}
+          <span class="gr-ppts"><b>${escapeHtml(nf(ptsOfRow(p)))}</b><span class="gr-muted">points</span>
+            <button class="gr-pexpand" type="button" data-gr-expand="${escapeHtml(p.user_id)}" aria-expanded="false" aria-label="Show player details" title="Show details">▾</button>
+          </span>
+        </div>
         <div class="gr-pdetail" hidden></div>
       </div>`;
     }).join('');
     box.querySelectorAll('[data-gr-expand]').forEach((b) => b.addEventListener('click', () => toggleDetail(b)));
+    box.querySelectorAll('[data-gr-tgl]').forEach((b) => b.addEventListener('click', async () => {
+      const given = b.getAttribute('data-gr-tgl-state') === 'given';
+      const id = b.getAttribute('data-gr-tgl');
+      b.disabled = true;
+      const res = await api(`${base()}/rewards/claims/${encodeURIComponent(id)}/${given ? 'undistribute' : 'distribute'}`, { method: 'POST', body: JSON.stringify({}) });
+      if (res) { toast(given ? 'Marked as not rewarded.' : 'Marked as rewarded.', 'success'); await load(); }
+      else { b.disabled = false; toast(res?.error || 'Could not change the reward', 'error'); }
+    }));
   }
 
   async function toggleDetail(btn) {
@@ -647,6 +670,8 @@ export async function openManage(ctx) {
     const open = det.hidden;
     det.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? 'Hide player details' : 'Show player details');
+    btn.classList.toggle('on', open);
     if (!open) return;
     const p = pl.players.find((x) => String(x.user_id) === String(uid)) || {};
     det.innerHTML = '<p class="gr-muted">Loading…</p>';
