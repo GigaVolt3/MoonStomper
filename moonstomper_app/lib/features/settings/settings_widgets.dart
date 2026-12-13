@@ -9,6 +9,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../state/auth_controller.dart';
+import '../../features/auth/link_device_screen.dart';
 import '../../state/theme_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
@@ -39,6 +40,8 @@ class SettingsGeneralTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const _AccountPasswordCard(),
+              const SizedBox(height: 16),
+              const _LinkDeviceCard(),
               const SizedBox(height: 16),
               AppCard(
                 child: Column(
@@ -399,6 +402,51 @@ class _AccountPasswordCardState extends State<_AccountPasswordCard> {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _LinkDeviceCard extends StatelessWidget {
+  const _LinkDeviceCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Row(
+            children: <Widget>[
+              Icon(Icons.pin_outlined, size: 20, color: AppColors.gold),
+              SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Link a device',
+                  style: AppTypography.heading16Bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Link another phone or computer with a 12-digit code, or finish sign-in in your browser. Never share a link code.',
+            style: AppTypography.body13Secondary,
+          ),
+          const SizedBox(height: 14),
+          AppButton(
+            label: 'Link a device',
+            icon: Icons.link,
+            variant: AppButtonVariant.secondary,
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const LinkDeviceScreen(),
+                ),
+              );
+            },
+          ),
         ],
       ),
     );

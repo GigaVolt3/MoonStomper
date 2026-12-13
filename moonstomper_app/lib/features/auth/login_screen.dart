@@ -11,6 +11,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../state/auth_controller.dart';
 import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import '../../widgets/app_text_field.dart';
 
 /// Quick Demo is a test affordance only: hidden in production builds,
@@ -19,7 +20,7 @@ const bool _showDemoLogin = bool.fromEnvironment('SHOW_DEMO_LOGIN');
 
 enum _OtpFlowKind { reset }
 
-enum _AuthViewMode { main, forgot, pairCode }
+enum _AuthViewMode { main, forgot }
 
 class LoginScreen extends StatefulWidget {
   final String? nextRoute;
@@ -35,15 +36,16 @@ class _LoginScreenState extends State<LoginScreen> {
 
   final AuthController _auth = AuthController.instance;
 
-  final TextEditingController _codeController = TextEditingController();
   final TextEditingController _siIdentifierController = TextEditingController();
   final TextEditingController _siPasswordController = TextEditingController();
   final TextEditingController _rpDiscordController = TextEditingController();
 
   final List<TextEditingController> _otpControllers =
       List<TextEditingController>.generate(6, (_) => TextEditingController());
-  final List<FocusNode> _otpFocusNodes =
-      List<FocusNode>.generate(6, (_) => FocusNode());
+  final List<FocusNode> _otpFocusNodes = List<FocusNode>.generate(
+    6,
+    (_) => FocusNode(),
+  );
   final TextEditingController _otpNewPassController = TextEditingController();
   final TextEditingController _otpNewPass2Controller = TextEditingController();
 
@@ -66,7 +68,6 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _resendTimer?.cancel();
-    _codeController.dispose();
     _siIdentifierController.dispose();
     _siPasswordController.dispose();
     _rpDiscordController.dispose();
@@ -100,7 +101,7 @@ class _LoginScreenState extends State<LoginScreen> {
       case '/search':
         return 'Player Search';
       case '/downloads':
-        return 'Get Apps';
+        return 'Get the app';
       case '/profile':
         return 'My Profile';
       default:
@@ -130,19 +131,6 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _isDemoLoading = false);
       if (success) _routeAfterAuth();
     }
-  }
-
-  Future<void> _handleDeviceLogin() async {
-    final String code = _codeController.text.trim();
-    if (code.isEmpty) return;
-
-    final bool success = await _auth.redeemDeviceCode(code);
-    if (success) _routeAfterAuth();
-  }
-
-  Future<void> _handlePasteAndLogin() async {
-    final bool success = await _auth.checkClipboardForCode();
-    if (success) _routeAfterAuth();
   }
 
   void _copyDiscordLoginLink() {
@@ -184,7 +172,9 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   String _currentOtpCode() {
-    return _otpControllers.map((TextEditingController c) => c.text.trim()).join();
+    return _otpControllers
+        .map((TextEditingController c) => c.text.trim())
+        .join();
   }
 
   void _applyPastedOtp(String raw) {
@@ -214,7 +204,8 @@ class _LoginScreenState extends State<LoginScreen> {
       _localError = null;
       if (dmFailure != null) {
         _dmErrorMsg = dmFailure.error;
-        _dmInstructions = dmFailure.instructions ??
+        _dmInstructions =
+            dmFailure.instructions ??
             'Join the MoonStomper Discord server, enable Direct Messages from server members, and request a new code.';
         _dmInviteUrl = dmFailure.inviteUrl;
       } else {
@@ -231,15 +222,21 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  Future<void> _handleSignInSubmit() async {
+  Future<bool> _handleSignInSubmit([StateSetter? sheetSetState]) async {
+    void sync(VoidCallback fn) {
+      setState(fn);
+      if (sheetSetState != null) sheetSetState(fn);
+    }
+
     final String id = _siIdentifierController.text.trim();
     final String password = _siPasswordController.text;
     if (id.isEmpty || password.isEmpty) {
-      setState(
-          () => _localError = 'Enter your username or Discord ID and password.');
-      return;
+      sync(
+        () => _localError = 'Enter your username or Discord ID and password.',
+      );
+      return false;
     }
-    setState(() {
+    sync(() {
       _isAccountBusy = true;
       _localError = null;
     });
@@ -247,13 +244,95 @@ class _LoginScreenState extends State<LoginScreen> {
       identifier: id,
       password: password,
     );
-    if (!mounted) return;
-    setState(() => _isAccountBusy = false);
+    if (!mounted) return false;
+    sync(() => _isAccountBusy = false);
     if (res.ok) {
       _routeAfterAuth();
-    } else {
-      setState(() => _localError = res.error);
+      return true;
     }
+    sync(() => _localError = res.error);
+    return false;
+  }
+
+  Future<void> _openPasswordSheet() async {
+    await showAppSheet<void>(
+      context,
+      title: 'Use password',
+      child: StatefulBuilder(
+        builder: (BuildContext sheetContext, StateSetter setSheetState) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                const Text(
+                  'For accounts with a password. Discord sign-in is faster.',
+                  style: TextStyle(fontSize: 13, height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                AppTextField(
+                  label: 'Discord Username',
+                  hint: 'your_discord_username',
+                  controller: _siIdentifierController,
+                  prefixIcon: const Icon(Icons.person_outline),
+                ),
+                const SizedBox(height: 10),
+                AppTextField(
+                  label: 'Password',
+                  hint: 'Your password',
+                  controller: _siPasswordController,
+                  obscureText: true,
+                  prefixIcon: const Icon(Icons.lock_outline),
+                ),
+                if (_localError != null && _localError!.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    _localError!,
+                    style: const TextStyle(
+                      color: AppColors.crimson,
+                      fontSize: 13,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                AppButton(
+                  label: 'Sign in',
+                  icon: Icons.login,
+                  isLoading: _isAccountBusy,
+                  onPressed: () async {
+                    final bool ok = await _handleSignInSubmit(setSheetState);
+                    if (ok && sheetContext.mounted) {
+                      Navigator.of(sheetContext).pop();
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: _isAccountBusy
+                      ? null
+                      : () {
+                          Navigator.of(sheetContext).pop();
+                          setState(() {
+                            _viewMode = _AuthViewMode.forgot;
+                            _localError = null;
+                          });
+                        },
+                  child: const Text('Forgot password'),
+                ),
+                TextButton(
+                  onPressed: _isAccountBusy
+                      ? null
+                      : () => Navigator.of(sheetContext).pop(),
+                  child: const Text('Back'),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _handleResetRequest() async {
@@ -267,8 +346,9 @@ class _LoginScreenState extends State<LoginScreen> {
       _localError = null;
       _pendingResetIdentifier = id;
     });
-    final AccountAuthResult res =
-        await _auth.requestPasswordReset(discordId: id);
+    final AccountAuthResult res = await _auth.requestPasswordReset(
+      discordId: id,
+    );
     if (!mounted) return;
     setState(() => _isAccountBusy = false);
     if (res.ok) {
@@ -280,11 +360,7 @@ class _LoginScreenState extends State<LoginScreen> {
       );
     } else if (res.code == 'DM_CLOSED' ||
         (res.inviteUrl != null && res.inviteUrl!.isNotEmpty)) {
-      _openOtpPanel(
-        kind: _OtpFlowKind.reset,
-        resendAfter: 0,
-        dmFailure: res,
-      );
+      _openOtpPanel(kind: _OtpFlowKind.reset, resendAfter: 0, dmFailure: res);
     } else {
       setState(() => _localError = res.error);
     }
@@ -305,7 +381,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final String pass2 = _otpNewPass2Controller.text;
     if (pass.length < 8) {
       setState(
-          () => _localError = 'New password must be at least 8 characters.');
+        () => _localError = 'New password must be at least 8 characters.',
+      );
       return;
     }
     if (pass != pass2) {
@@ -390,13 +467,16 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color canvas = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
-    final Color surface =
-        isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final Color surface = isDark
+        ? AppColors.darkSurface
+        : AppColors.lightSurface;
     final Color border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
-    final Color secondaryText =
-        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
-    final Color mutedText =
-        isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
+    final Color secondaryText = isDark
+        ? AppColors.textSecondaryDark
+        : AppColors.textSecondaryLight;
+    final Color mutedText = isDark
+        ? AppColors.textMutedDark
+        : AppColors.textMutedLight;
 
     return Scaffold(
       backgroundColor: canvas,
@@ -413,53 +493,35 @@ class _LoginScreenState extends State<LoginScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 80,
-                      height: 80,
+                      width: 56,
+                      height: 56,
                       decoration: BoxDecoration(
-                        gradient: const RadialGradient(
-                          colors: [
-                            AppColors.goldLight,
-                            AppColors.goldDark,
-                          ],
-                        ),
+                        color: AppColors.gold.withValues(alpha: 0.14),
                         shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.gold.withValues(alpha: 0.35),
-                            blurRadius: 28,
-                            spreadRadius: 4,
-                          ),
-                        ],
                       ),
                       child: const Center(
-                        child: Icon(Icons.brightness_3, size: 42, color: Colors.white),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    ShaderMask(
-                      shaderCallback: (Rect bounds) => LinearGradient(
-                        colors: [
-                          isDark
-                              ? AppColors.textPrimaryDark
-                              : AppColors.textPrimaryLight,
-                          AppColors.goldLight,
-                        ],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ).createShader(bounds),
-                      child: const Text(
-                        'MoonStomper',
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
-                          color: Colors.white,
+                        child: Icon(
+                          Icons.brightness_3,
+                          size: 28,
+                          color: AppColors.gold,
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Welcome to MoonStomper',
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                        color: isDark
+                            ? AppColors.textPrimaryDark
+                            : AppColors.textPrimaryLight,
+                      ),
+                      textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'One login covers community chat, wiki and dashboard.',
+                      'Codes, events, wiki and chat for Jade Lotus and friends.',
                       style: TextStyle(
                         fontSize: 13.5,
                         color: secondaryText,
@@ -536,9 +598,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ],
-                    if (_isDiscordLoading) ...[
-                      _buildDiscordLoadingCard(),
-                    ],
+                    if (_isDiscordLoading) ...[_buildDiscordLoadingCard()],
                     Container(
                       decoration: BoxDecoration(
                         color: surface,
@@ -591,11 +651,6 @@ class _LoginScreenState extends State<LoginScreen> {
           key: const ValueKey<String>('view_forgot'),
           child: _buildForgotView(secondaryText),
         );
-      case _AuthViewMode.pairCode:
-        return KeyedSubtree(
-          key: const ValueKey<String>('view_pair_code'),
-          child: _buildCodeTab(),
-        );
       case _AuthViewMode.main:
         return KeyedSubtree(
           key: const ValueKey<String>('view_main'),
@@ -609,116 +664,52 @@ class _LoginScreenState extends State<LoginScreen> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 6,
-          children: [
-            const Text('Discord', style: AppTypography.heading15Bold),
-            Text(
-              '· Recommended',
-              style: TextStyle(fontSize: 12, color: secondaryText),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
         AppButton(
-          label: 'Login with Discord',
+          label: 'Continue with Discord',
           icon: Icons.sports_esports,
-          customBackgroundColor: AppColors.discordBlurple,
-          customForegroundColor: Colors.white,
           isLoading: _isDiscordLoading,
           onPressed: _handleDiscordLogin,
         ),
-        const SizedBox(height: 6),
-        Text(
-          'New here? Discord creates your account. You will come right back — nothing to type.',
-          style: TextStyle(fontSize: 11.5, color: secondaryText, height: 1.35),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(child: Divider(color: border, height: 1)),
-            Flexible(
-              flex: 0,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  'or password',
-                  style: TextStyle(fontSize: 11.5, color: secondaryText),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-            Expanded(child: Divider(color: border, height: 1)),
-          ],
-        ),
-        const SizedBox(height: 12),
-        AppTextField(
-          label: 'Discord Username',
-          hint: 'your_discord_username',
-          controller: _siIdentifierController,
-          prefixIcon: const Icon(Icons.person_outline),
-        ),
-        const SizedBox(height: 10),
-        AppTextField(
-          label: 'Password',
-          hint: 'Your password',
-          controller: _siPasswordController,
-          obscureText: true,
-          prefixIcon: const Icon(Icons.lock_outline),
-        ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         AppButton(
-          label: 'Sign In',
-          icon: Icons.login,
-          isLoading: _isAccountBusy,
-          onPressed: _handleSignInSubmit,
+          label: 'Use password',
+          icon: Icons.lock_outline,
+          variant: AppButtonVariant.secondary,
+          onPressed: _openPasswordSheet,
         ),
-        const SizedBox(height: 4),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: _isAccountBusy
-                ? null
-                : () => setState(() {
-                      _viewMode = _AuthViewMode.forgot;
-                      _localError = null;
-                    }),
-            child: const Text('Forgot password?'),
-          ),
-        ),
-        Divider(color: border, height: 18),
+        const SizedBox(height: 8),
         Wrap(
           alignment: WrapAlignment.center,
-          spacing: 12,
+          spacing: 4,
           runSpacing: 4,
           children: [
-            if (_showDemoLogin)
-              TextButton.icon(
-                onPressed: _isDemoLoading ? null : _handleDemoLogin,
-                icon: const Icon(Icons.flash_on_outlined, size: 15),
-                label: Text(_isDemoLoading ? 'Starting...' : 'Quick Demo'),
-              ),
-            TextButton.icon(
-              onPressed: () => setState(() {
-                _viewMode = _AuthViewMode.pairCode;
-                _localError = null;
-              }),
-              icon: const Icon(Icons.pin_outlined, size: 15),
-              label: const Text('Pair Code'),
-            ),
             TextButton.icon(
               onPressed: () => context.go('/codes'),
               icon: const Icon(Icons.confirmation_number_outlined, size: 15),
               label: Text(
                 widget.nextRoute == '/codes'
                     ? 'Back to Redeem Codes'
-                    : 'Browse Redeem Codes',
+                    : 'Browse codes and wiki',
               ),
             ),
+            TextButton.icon(
+              onPressed: () => context.go('/downloads'),
+              icon: const Icon(Icons.download_outlined, size: 15),
+              label: const Text('Get the app'),
+            ),
+            if (_showDemoLogin)
+              TextButton.icon(
+                onPressed: _isDemoLoading ? null : _handleDemoLogin,
+                icon: const Icon(Icons.flash_on_outlined, size: 15),
+                label: Text(_isDemoLoading ? 'Starting...' : 'Quick Demo'),
+              ),
           ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'New here? Discord sign-in creates your account. We only use your Discord name and avatar, and we never post for you. You can browse codes and wiki as a guest first.',
+          style: TextStyle(fontSize: 11.5, color: secondaryText, height: 1.35),
+          textAlign: TextAlign.center,
         ),
       ],
     );
@@ -731,8 +722,9 @@ class _LoginScreenState extends State<LoginScreen> {
       decoration: BoxDecoration(
         color: AppColors.discordBlurple.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(14),
-        border:
-            Border.all(color: AppColors.discordBlurple.withValues(alpha: 0.5)),
+        border: Border.all(
+          color: AppColors.discordBlurple.withValues(alpha: 0.5),
+        ),
       ),
       child: Column(
         children: [
@@ -743,8 +735,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 height: 18,
                 child: CircularProgressIndicator(
                   strokeWidth: 2.2,
-                  valueColor:
-                      AlwaysStoppedAnimation<Color>(AppColors.discordBlurple),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    AppColors.discordBlurple,
+                  ),
                 ),
               ),
               SizedBox(width: 14),
@@ -769,9 +762,7 @@ class _LoginScreenState extends State<LoginScreen> {
               label: const Text('Copy Browser Link'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.goldLight,
-                side: BorderSide(
-                  color: AppColors.gold.withValues(alpha: 0.5),
-                ),
+                side: BorderSide(color: AppColors.gold.withValues(alpha: 0.5)),
                 padding: AppSpacing.v10,
               ),
             ),
@@ -816,9 +807,9 @@ class _LoginScreenState extends State<LoginScreen> {
           onPressed: _isAccountBusy
               ? null
               : () => setState(() {
-                    _viewMode = _AuthViewMode.main;
-                    _localError = null;
-                  }),
+                  _viewMode = _AuthViewMode.main;
+                  _localError = null;
+                }),
           child: const Text('Back to sign in'),
         ),
       ],
@@ -828,8 +819,9 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _buildOtpPanel(bool isDark, Color secondaryText) {
     final bool isReset = _otpKind == _OtpFlowKind.reset;
     final Color boxFill = isDark ? AppColors.darkCanvas : AppColors.lightCanvas;
-    final Color boxBorder =
-        isDark ? AppColors.darkBorderLight : AppColors.lightBorderLight;
+    final Color boxBorder = isDark
+        ? AppColors.darkBorderLight
+        : AppColors.lightBorderLight;
 
     return KeyedSubtree(
       key: const ValueKey<String>('otp_panel'),
@@ -857,7 +849,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isReset ? 'Reset Your Password' : 'Check Your Discord DMs',
+                      isReset
+                          ? 'Reset Your Password'
+                          : 'Check Your Discord DMs',
                       style: AppTypography.heading15Bold,
                     ),
                     Text(
@@ -930,7 +924,9 @@ class _LoginScreenState extends State<LoginScreen> {
             children: List<Widget>.generate(6, (int index) {
               return Expanded(
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: index == 0 || index == 5 ? 2 : 3),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: index == 0 || index == 5 ? 2 : 3,
+                  ),
                   child: Focus(
                     onKeyEvent: (FocusNode node, KeyEvent event) {
                       if (event is KeyDownEvent &&
@@ -958,8 +954,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         counterText: '',
                         filled: true,
                         fillColor: boxFill,
-                        contentPadding:
-                            const EdgeInsets.symmetric(vertical: 12),
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                        ),
                         enabledBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
                           borderSide: BorderSide(color: boxBorder),
@@ -1047,77 +1044,6 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildCodeTab() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text(
-          '12-Digit Pairing Code',
-          style: AppTypography.heading15Bold,
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Enter the code from the browser page.',
-          style: AppTypography.caption12Secondary,
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 16),
-        AppTextField(
-          label: 'Pairing Code',
-          hint: '123456789012',
-          controller: _codeController,
-          prefixIcon: const Icon(Icons.lock_outline),
-          keyboardType: TextInputType.number,
-          autofillHints: const [AutofillHints.oneTimeCode],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _handlePasteAndLogin,
-                icon: const Icon(Icons.content_paste, size: 14),
-                label: const Text('Paste Code', style: AppTypography.caption12),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 11),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: ElevatedButton(
-                onPressed: _auth.isLoading ? null : _handleDeviceLogin,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.gold,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 11),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: const Text(
-                  'Submit',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        TextButton(
-          onPressed: () => setState(() {
-            _viewMode = _AuthViewMode.main;
-            _localError = null;
-          }),
-          child: const Text('Back to sign in'),
-        ),
-      ],
     );
   }
 }

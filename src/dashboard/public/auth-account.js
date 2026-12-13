@@ -13,6 +13,19 @@
     signup: document.getElementById('auth-panel-signup')
   };
   var otpPanel = document.getElementById('auth-panel-otp');
+  var passwordSheet = document.getElementById('password-sheet');
+  var passwordToggle = document.getElementById('auth-toggle-password');
+  var passwordHide = document.getElementById('auth-hide-password');
+
+  function setPasswordSheetOpen(open, focusFirst) {
+    if (!passwordSheet) return;
+    passwordSheet.hidden = !open;
+    if (passwordToggle) passwordToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && focusFirst) {
+      var first = document.getElementById('si-identifier');
+      if (first) { try { first.focus(); } catch (e) {} }
+    }
+  }
   var signinForm = document.getElementById('auth-panel-signin-form');
   var resetForm = document.getElementById('auth-panel-reset');
   var alertBanner = document.getElementById('login-alert-banner');
@@ -85,6 +98,7 @@
   }
 
   function showPanel(name) {
+    if (name === 'signin' || name === 'signup') setPasswordSheetOpen(true);
     if (discordPanel) {
       var showDiscord = name === 'discord' || name === 'signin';
       discordPanel.hidden = !showDiscord;
@@ -225,6 +239,7 @@
   }
 
   function openOtp(options) {
+    setPasswordSheetOpen(true);
     var opts = options || {};
     state.kind = opts.kind || 'signup';
     state.pending = opts.pending || state.pending;
@@ -466,6 +481,21 @@
   var otpButton = document.getElementById('otp-submit');
   if (otpButton) otpButton.addEventListener('click', submitOtp);
   if (resendButton) resendButton.addEventListener('click', resendOtp);
+
+  if (passwordToggle) passwordToggle.addEventListener('click', function () {
+    var open = passwordSheet ? passwordSheet.hidden : true;
+    setPasswordSheetOpen(open, open);
+  });
+  if (passwordHide) passwordHide.addEventListener('click', function () {
+    setPasswordSheetOpen(false);
+    if (passwordToggle) { try { passwordToggle.focus(); } catch (e) {} }
+  });
+  if (passwordSheet) passwordSheet.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && otpPanel && otpPanel.hidden) {
+      setPasswordSheetOpen(false);
+      if (passwordToggle) { try { passwordToggle.focus(); } catch (e) {} }
+    }
+  });
 
   var forgotButton = document.getElementById('si-forgot');
   if (forgotButton) forgotButton.addEventListener('click', function () { showReset(true); });

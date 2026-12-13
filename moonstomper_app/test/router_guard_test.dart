@@ -92,6 +92,10 @@ void main() {
       expect(AppRouter.redirectFor(auth, '/login'), isNull);
       expect(AppRouter.redirectFor(auth, '/codes'), isNull);
       expect(AppRouter.redirectFor(auth, '/home/codes'), isNull);
+      // H1: guests can browse the wiki and Get the app.
+      expect(AppRouter.redirectFor(auth, '/wiki'), isNull);
+      expect(AppRouter.redirectFor(auth, '/downloads'), isNull);
+      expect(AppRouter.redirectFor(auth, '/me/downloads'), isNull);
     });
 
     test('signed-in users on /login go to /home unless ?next is valid', () {

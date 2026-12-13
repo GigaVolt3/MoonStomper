@@ -36,59 +36,6 @@
 <div id="login-screen" class="login-screen hidden" role="region" aria-label="Login">
   <div class="login-container">
 
-    <div class="login-hero">
-      <div class="login-hero-brand">
-        <div class="hero-emblem">
-          <i data-lucide="moon" class="hero-moon-icon"></i>
-        </div>
-        <div class="hero-title-wrap">
-          <h1 class="hero-title">MoonStomper</h1>
-          <p class="hero-subtitle">Where Winds Meet Community Portal</p>
-        </div>
-      </div>
-
-      <p class="hero-tagline">
-        The ultimate martial esports companion. Manage tournaments, live interactive brackets, wuxia wiki guides, and real-time Discord channel synchronization.
-      </p>
-
-      <div class="hero-features">
-        <div class="hero-feature-item">
-          <div class="feature-icon-box"><i data-lucide="swords"></i></div>
-          <div class="feature-text">
-            <strong>Esports & Brackets</strong>
-            <span>Live elimination brackets, seeds, matchmaking and podium tracking</span>
-          </div>
-        </div>
-        <div class="hero-feature-item">
-          <div class="feature-icon-box"><i data-lucide="book-open"></i></div>
-          <div class="feature-text">
-            <strong>Jianghu Game Wiki</strong>
-            <span>Martial arts, inner ways, build loadouts, and boss mechanics</span>
-          </div>
-        </div>
-        <div class="hero-feature-item">
-          <div class="feature-icon-box"><i data-lucide="message-square"></i></div>
-          <div class="feature-text">
-            <strong>Discord Mirror & Voice</strong>
-            <span>Unified chat rooms, role-gated channels, and audio bridge</span>
-          </div>
-        </div>
-        <div class="hero-feature-item">
-          <div class="feature-icon-box"><i data-lucide="shield-check"></i></div>
-          <div class="feature-text">
-            <strong>Guild & Roster Manager</strong>
-            <span>Membership joining policy, raid signups, and leave tracking</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="hero-status-pill">
-        <span class="status-indicator-dot"></span>
-        <span>Systems Operational · <span id="hero-version">v1.0.24</span> · All Services Ready</span>
-      </div>
-    </div>
-
-
     <div class="login-card google-anno-skip">
       <div id="login-return-wrap" class="login-return-wrap hidden">
         <button type="button" class="auth-link-btn login-return-btn" id="login-return-btn">
@@ -100,8 +47,8 @@
         <div class="card-logo-badge">
           <i data-lucide="moon" class="card-logo-icon"></i>
         </div>
-        <h2 class="card-title">Sign In to MoonStomper</h2>
-        <p class="card-subtitle">Connect with Discord to access your servers, wiki, and tournaments</p>
+        <h2 class="card-title">Welcome to MoonStomper</h2>
+        <p class="card-subtitle">Codes, events, wiki and chat for Jade Lotus and friends.</p>
       </div>
 
 
@@ -126,10 +73,17 @@
         <p class="auth-panel-note auth-note-center">Sign up or sign in with Discord. You can add a password in Settings afterwards.</p>
       </div>
 
-      <div class="auth-divider">
-        <span>or sign in with password</span>
+      <div class="login-primary-actions">
+        <button type="button" class="login-btn auth-secondary-btn" id="auth-toggle-password" aria-expanded="false" aria-controls="password-sheet">Use password</button>
       </div>
+      <div class="login-ghost-links">
+        <button type="button" class="auth-link-btn" id="browse-codes-btn">Browse codes and wiki</button>
+        <a class="auth-link-btn" href="/downloads" id="login-get-app-link">Get the app</a>
+      </div>
+      <p class="auth-panel-note auth-note-center">New here? Discord sign-in creates your account. We only use your Discord name and avatar, and we never post for you. You can browse codes and wiki as a guest first.</p>
 
+      <div id="password-sheet" class="password-sheet" hidden role="group" aria-labelledby="password-sheet-title">
+        <h3 id="password-sheet-title" class="sr-only">Use password</h3>
       <div id="auth-panel-signin" class="auth-panel is-active">
         <div id="auth-panel-signin-form">
           <label class="auth-field">
@@ -196,34 +150,38 @@
         </div>
       </div>
 
-      <div class="auth-divider">
-        <span>or explore without account</span>
+        <button type="button" class="auth-link-btn" id="auth-hide-password">Back</button>
       </div>
 
+      <details class="login-dev-details" id="developer-demo-details">
+        <summary>Developer demo</summary>
+        <div class="demo-section" id="demo-section">
+          <button type="button" class="login-btn demo-btn" id="try-demo-btn">
+            <i data-lucide="sparkles" class="demo-icon"></i>
+            <span>Try the demo</span>
+          </button>
+          <p class="login-note">Guest session for 10 minutes.</p>
+        </div>
+        <div id="dev-login-section" class="dev-login-section">
+          <div class="dev-login-header">
+            <i data-lucide="code" class="dev-icon"></i>
+            <span>Development Role Bypass</span>
+          </div>
+          <div class="dev-login-buttons">
+            <button type="button" class="dev-login-btn dev-login-member" data-role="member">
+              <span>Member</span>
+            </button>
+            <button type="button" class="dev-login-btn dev-login-admin" data-role="server_admin">
+              <span>Server admin</span>
+            </button>
+            <button type="button" class="dev-login-btn dev-login-owner" data-role="owner">
+              <span>Owner</span>
+            </button>
+          </div>
+        </div>
+      </details>
 
-      <div class="demo-section" id="demo-section">
-        <button type="button" class="login-btn demo-btn" id="try-demo-btn">
-          <i data-lucide="sparkles" class="demo-icon"></i>
-          <span>Try the demo</span>
-        </button>
-        <p class="login-note">Guest session for 10 minutes.</p>
-      </div>
-
-      <div class="browse-codes-section" id="browse-codes-section">
-        <button type="button" class="login-btn auth-secondary-btn" id="browse-codes-btn">
-          <i data-lucide="ticket" class="demo-icon"></i>
-          <span>Browse Redeem Codes</span>
-        </button>
-        <p class="login-note">No account required. Sign in anytime to sync across PC &amp; Android.</p>
-      </div>
-
-
-      <div class="auth-divider">
-        <span>Get the apps</span>
-      </div>
-
-
-      <div class="app-download-grid">
+      <div class="app-download-grid" id="login-downloads">
         <a href="https://moonstepdownload.voltz-01.workers.dev/pc" class="download-app-card" download>
           <div class="download-app-icon"><i data-lucide="monitor"></i></div>
           <div class="download-app-info">
@@ -240,25 +198,6 @@
           </div>
           <i data-lucide="download" class="download-app-arrow"></i>
         </a>
-      </div>
-
-
-      <div id="dev-login-section" class="dev-login-section">
-        <div class="dev-login-header">
-          <i data-lucide="code" class="dev-icon"></i>
-          <span>Development Role Bypass</span>
-        </div>
-        <div class="dev-login-buttons">
-          <button type="button" class="dev-login-btn dev-login-member" data-role="member">
-            <span>Member</span>
-          </button>
-          <button type="button" class="dev-login-btn dev-login-admin" data-role="server_admin">
-            <span>Server admin</span>
-          </button>
-          <button type="button" class="dev-login-btn dev-login-owner" data-role="owner">
-            <span>Owner</span>
-          </button>
-        </div>
       </div>
 
       <div class="login-footer-meta">
@@ -319,12 +258,12 @@
         <div class="dl-wrap" id="dl-wrap">
           <button class="btn btn-secondary btn-sm" id="download-btn" title="Download apps" aria-label="Download MoonStomper apps" aria-haspopup="true" aria-expanded="false">
             <i data-lucide="download" style="width:16px;height:16px;"></i>
-            <span>Download Apps</span>
+            <span>Get the app</span>
           </button>
           <div class="dl-drop" id="dl-drop" hidden>
             <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/pc" download><span>PC <small>Windows setup</small></span><span class="dl-size" data-size="pc"></span></a>
             <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/mobile" download><span>Mobile <small>Android APK</small></span><span class="dl-size" data-size="mobile"></span></a>
-            <a class="dl-opt" href="/messages" target="_blank"><span>Web App <small>Chat & Voice</small></span><span class="dl-size">Open</span></a>
+            <a class="dl-opt" href="/"><span>Web App <small>Open in browser</small></span><span class="dl-size">Open</span></a>
           </div>
         </div>
         <button id="hard-reload-btn" title="Force Hard Reload (Clears Cache)" aria-label="Hard reload (clears cache)">

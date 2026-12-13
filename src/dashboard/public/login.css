@@ -18,7 +18,7 @@
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1060px;
+  max-width: 500px;
   margin: auto;
   padding: 2rem 1.5rem;
   display: flex;
@@ -318,18 +318,18 @@
 }
 
 .login-btn-discord {
-  background: var(--color-discord-500);
-  color: var(--color-white);
+  background: var(--accent);
+  color: var(--ds-on-accent);
   padding: 0.85rem 1.5rem;
   min-height: 48px;
-  box-shadow: 0 4px 16px rgba(var(--rgb-discord-500), 0.35);
+  box-shadow: 0 4px 16px var(--accent-glow);
 }
 @media (hover: hover) {
   .login-btn-discord:hover {
-    background: var(--color-discord-600);
+    background: var(--accent-hover);
     transform: translateY(-1.5px);
-    box-shadow: 0 6px 22px rgba(var(--rgb-discord-500), 0.5);
-    color: var(--color-white);
+    box-shadow: 0 6px 22px var(--accent-glow);
+    color: var(--ds-on-accent);
   }
 }
 .login-btn-discord:active {
@@ -789,4 +789,49 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
 .mobile-nav-signin {
   color: var(--accent-text);
   font-weight: 600;
+}
+
+/* L1: password sheet, ghost links, collapsed developer demo. */
+.login-primary-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.login-ghost-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.password-sheet {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+
+.password-sheet[hidden] {
+  display: none;
+}
+
+.login-dev-details {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.login-dev-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--fs-85);
+}
+
+@media (min-width: 600px) {
+  .login-card {
+    padding: 2rem;
+  }
 }
