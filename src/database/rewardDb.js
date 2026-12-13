@@ -681,6 +681,7 @@ export function addRewardItem(campaignId, guildId, item, actorId = null, actorRo
   return getRewardItem(id, guildId);
 }
 
+const SELF_WITHDRAWN = 'self_withdrawn';
 const SLOT_CONSUMING_STATUSES = ['reserved', 'pending_confirmation', 'distributed', 'received'];
 const ACTIVE_CLAIM_STATUSES = [...SLOT_CONSUMING_STATUSES, 'waitlisted', 'applied'];
 
@@ -824,7 +825,12 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
     if (campaign.opens_at && now < campaign.opens_at) throw fail('CAMPAIGN_NOT_OPEN', 'campaign has not opened yet');
     if (campaign.closes_at && now > campaign.closes_at) throw fail('CAMPAIGN_CLOSED', 'campaign has closed');
 
-    const existing = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE reward_item_id = ? AND user_id = ?').get(itemId, userId));
+    let existing = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE reward_item_id = ? AND user_id = ?').get(itemId, userId));
+    if (existing && existing.status === 'released' && existing.release_reason === SELF_WITHDRAWN) {
+      // The player opted out earlier and now wants it again: start fresh.
+      db.prepare('DELETE FROM reward_claims WHERE id = ?').run(existing.id);
+      existing = null;
+    }
     if (existing) {
       result = { claim: existing, existing: true };
       return;
@@ -1045,7 +1051,7 @@ export function releaseClaim(claimId, guildId, actorId = null, actorRole = 'admi
     const now = Date.now();
     const claim = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ? AND guild_id = ?').get(claimId, guildId));
     if (!claim) throw fail('NOT_FOUND', 'claim not found');
-    const releasable = ['reserved', 'pending_confirmation', 'waitlisted', 'applied'];
+    const releasable = ['reserved', 'pending_confirmation', 'waitlisted', 'applied', 'not_eligible'];
     if (!releasable.includes(claim.status)) {
       throw fail('INVALID_STATE', `cannot release claim in status ${claim.status}`);
     }
@@ -1078,6 +1084,16 @@ export function releaseClaim(claimId, guildId, actorId = null, actorRole = 'admi
   })();
   dirty('reward_claims', 'reward_audit_log');
   return result;
+}
+
+/**
+ * A player opts out of a reward they ticked earlier, even when they qualify.
+ * Only their own claim, and only before it is handed out.
+ */
+export function withdrawClaim(claimId, guildId, userId) {
+  const current = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ? AND guild_id = ? AND user_id = ?').get(claimId, guildId, userId));
+  if (!current) throw fail('NOT_FOUND', 'claim not found for this user');
+  return releaseClaim(claimId, guildId, userId, 'player', { reason: SELF_WITHDRAWN });
 }
 
 export function markDistributed(claimId, guildId, actorId = null, actorRole = 'admin') {

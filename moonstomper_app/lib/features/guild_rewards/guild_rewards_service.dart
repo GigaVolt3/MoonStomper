@@ -418,4 +418,13 @@ class GuildRewardsService {
     );
     return Map<String, dynamic>.from(res as Map);
   }
+
+  /// Opt out of a reward that was ticked earlier, even when the player qualifies.
+  Future<Map<String, dynamic>> withdrawClaim(String guildId, String claimId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/claims/$claimId/withdraw',
+      body: <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
 }

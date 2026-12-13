@@ -6,11 +6,12 @@ import '../../core/api/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
-import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../guild_rewards/guild_rewards_screen.dart' show criteriaText;
+import '../guild_rewards/guild_rewards_service.dart';
 import '../guilds/server_discovery_dialog.dart';
 
 /// M2: Me > My guild and rewards. Current guild, weekly points, roster and
@@ -29,7 +30,18 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
   List<Map<String, dynamic>> _guilds = <Map<String, dynamic>>[];
   String _resolvedMainGuildId = '';
   Map<String, dynamic>? _weekly;
-  String? _requestingGuildId;
+  List<Map<String, dynamic>> _campaigns = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _claims = <Map<String, dynamic>>[];
+  bool _rewardsFailed = false;
+  bool _saving = false;
+  // itemId -> ticked in the UI (starts from the server claims).
+  final Map<String, bool> _picks = <String, bool>{};
+  final Set<String> _initialTicked = <String>{};
+
+  static const List<String> _withdrawable = <String>[
+    'applied', 'not_eligible', 'waitlisted', 'reserved', 'pending_confirmation',
+  ];
+  static const List<String> _gone = <String>['released', 'expired', 'disqualified'];
 
   @override
   void initState() {
@@ -65,6 +77,9 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
           ? (profileRes['profile'] as Map<String, dynamic>? ?? <String, dynamic>{})
           : <String, dynamic>{};
       Map<String, dynamic>? weekly;
+      final List<Map<String, dynamic>> claims = <Map<String, dynamic>>[];
+      final List<Map<String, dynamic>> campaigns = <Map<String, dynamic>>[];
+      bool rewardsFailed = false;
       final String mainId = _mainGuildId(guilds, guildRes['resolvedMainGuildId']?.toString() ?? '');
       if (mainId.isNotEmpty) {
         final dynamic statusRes = await ApiClient.instance
@@ -73,6 +88,36 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
         if (statusRes is Map && statusRes['weekly'] is Map) {
           weekly = Map<String, dynamic>.from(statusRes['weekly'] as Map);
         }
+        if (statusRes is Map && statusRes['claims'] is List) {
+          claims.addAll((statusRes['claims'] as List<dynamic>)
+              .whereType<Map>()
+              .map((Map e) => Map<String, dynamic>.from(e)));
+        }
+        try {
+          final GuildRewardsService svc = GuildRewardsService();
+          final List<Map<String, dynamic>> open = <Map<String, dynamic>>[];
+          for (final String status in <String>['open', 'distributing']) {
+            final Map<String, dynamic> res = await svc.listCampaigns(mainId, status: status);
+            open.addAll((res['campaigns'] as List<dynamic>? ?? const <dynamic>[])
+                .whereType<Map>()
+                .map((Map e) => Map<String, dynamic>.from(e)));
+          }
+          final int now = DateTime.now().millisecondsSinceEpoch;
+          for (final Map<String, dynamic> c in open) {
+            final num? closes = c['closes_at'] as num?;
+            if (closes != null && closes < now) continue;
+            final Map<String, dynamic> detail = await svc.getCampaign(mainId, c['id'].toString());
+            campaigns.add(<String, dynamic>{
+              'campaign': c,
+              'items': (detail['items'] as List<dynamic>? ?? const <dynamic>[])
+                  .whereType<Map>()
+                  .map((Map e) => Map<String, dynamic>.from(e))
+                  .toList(),
+            });
+          }
+        } catch (_) {
+          rewardsFailed = true;
+        }
       }
       if (!mounted) return;
       setState(() {
@@ -80,6 +125,18 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
         _resolvedMainGuildId = guildRes['resolvedMainGuildId']?.toString() ?? '';
         _ign = profile['game_username']?.toString() ?? '';
         _weekly = weekly;
+        _claims = claims;
+        _campaigns = campaigns;
+        _rewardsFailed = rewardsFailed;
+        _picks.clear();
+        _initialTicked.clear();
+        for (final Map<String, dynamic> c in claims) {
+          if (_gone.contains(c['status']?.toString())) continue;
+          final String itemId = c['reward_item_id']?.toString() ?? '';
+          if (itemId.isEmpty) continue;
+          _picks[itemId] = true;
+          _initialTicked.add(itemId);
+        }
         _loading = false;
       });
     } catch (_) {
@@ -112,7 +169,6 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
   Future<void> _requestMembership(Map<String, dynamic> guild) async {
     final String id = guild['id']?.toString() ?? '';
     if (id.isEmpty) return;
-    setState(() => _requestingGuildId = id);
     try {
       final dynamic res = await ApiClient.instance
           .post('/api/guilds/$id/activity/membership/request', body: <String, dynamic>{});
@@ -129,8 +185,6 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Could not send the guild request.')));
       }
-    } finally {
-      if (mounted) setState(() => _requestingGuildId = null);
     }
   }
 
@@ -144,15 +198,250 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
     }
   }
 
-  Widget _statusBadge(String status) {
-    switch (status) {
-      case 'member':
-      case 'approved':
-        return const AppBadge(label: 'Member', variant: AppBadgeVariant.success);
-      case 'pending':
-        return const AppBadge(label: 'Pending', variant: AppBadgeVariant.warning);
+  Map<String, dynamic>? _claimFor(String itemId) {
+    for (final Map<String, dynamic> c in _claims) {
+      if (c['reward_item_id']?.toString() == itemId && !_gone.contains(c['status']?.toString())) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  bool _isLocked(String itemId) {
+    final Map<String, dynamic>? c = _claimFor(itemId);
+    return c != null && !_withdrawable.contains(c['status']?.toString());
+  }
+
+  String _claimNote(Map<String, dynamic> claim) {
+    switch (claim['status']?.toString()) {
+      case 'applied':
+        return 'On your list. Checked when the week closes.';
+      case 'not_eligible':
+        return 'On your list. Not qualified yet, a newer screenshot can change that.';
+      case 'waitlisted':
+        return 'Waitlist #${claim['waitlist_position'] ?? ''}. We tell you if a slot opens.';
+      case 'reserved':
+        return 'Reserved.';
+      case 'pending_confirmation':
+        return 'Slot offered. Confirm it on the rewards page.';
+      case 'distributed':
+        return 'Handed out. Confirm you received it on the rewards page.';
+      case 'received':
+        return 'Received.';
       default:
-        return const AppBadge(label: 'Open', variant: AppBadgeVariant.info);
+        return claim['status']?.toString() ?? '';
+    }
+  }
+
+  bool get _rewardsDirty {
+    final Set<String> now = _picks.entries
+        .where((MapEntry<String, bool> e) => e.value)
+        .map((MapEntry<String, bool> e) => e.key)
+        .toSet();
+    return now.length != _initialTicked.length || !now.containsAll(_initialTicked);
+  }
+
+  Future<void> _saveRewards(String guildId) async {
+    setState(() => _saving = true);
+    final GuildRewardsService svc = GuildRewardsService();
+    String? error;
+    try {
+      // Withdraw first so a one-reward campaign can swap to another reward.
+      for (final String itemId in _initialTicked) {
+        if (_picks[itemId] == true) continue;
+        final Map<String, dynamic>? claim = _claimFor(itemId);
+        if (claim != null && _withdrawable.contains(claim['status']?.toString())) {
+          await svc.withdrawClaim(guildId, claim['id'].toString());
+        }
+      }
+      for (final Map<String, dynamic> entry in _campaigns) {
+        final String campaignId = (entry['campaign'] as Map)['id'].toString();
+        for (final Map<String, dynamic> row in entry['items'] as List<Map<String, dynamic>>) {
+          final String itemId = (row['item'] as Map)['id'].toString();
+          if (_picks[itemId] == true && !_initialTicked.contains(itemId)) {
+            await svc.claimReward(guildId: guildId, campaignId: campaignId, itemId: itemId);
+          }
+        }
+      }
+    } catch (_) {
+      error = 'Could not save every choice. Try again.';
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(error ?? 'Your reward choices are saved.')));
+    setState(() => _saving = false);
+    await _load();
+  }
+
+  Widget _rewardsCard(Map<String, dynamic> main) {
+    final String guildId = main['id']?.toString() ?? '';
+    if (_rewardsFailed) {
+      return const AppCard(
+        child: Text('Could not load the rewards. Pull down to try again.',
+            style: AppTypography.body13Secondary),
+      );
+    }
+    if (_campaigns.isEmpty) {
+      return const AppCard(
+        child: Text('No rewards are open right now. Check back after the week locks.',
+            style: AppTypography.body13Secondary),
+      );
+    }
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Text('Rewards this week', style: AppTypography.heading16Bold),
+          const SizedBox(height: 4),
+          const Text(
+            'Tick the rewards you want. Leave a reward unticked and you will not get it, even if you qualify. You can change your mind until it is handed out.',
+            style: AppTypography.body13SecondaryHeight,
+          ),
+          for (final Map<String, dynamic> entry in _campaigns) ...<Widget>[
+            const SizedBox(height: 12),
+            Text((entry['campaign'] as Map)['title']?.toString() ?? 'Rewards',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            for (final Map<String, dynamic> row in entry['items'] as List<Map<String, dynamic>>)
+              _rewardRow(entry, row),
+          ],
+          const SizedBox(height: 12),
+          AppButton(
+            label: _saving ? 'Saving...' : 'Save my choices',
+            variant: AppButtonVariant.primary,
+            onPressed: _saving || !_rewardsDirty ? null : () => _saveRewards(guildId),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rewardRow(Map<String, dynamic> entry, Map<String, dynamic> row) {
+    final Map campaign = entry['campaign'] as Map;
+    final Map item = row['item'] as Map;
+    final Map counts = (row['counts'] as Map?) ?? const <String, dynamic>{};
+    final String itemId = item['id'].toString();
+    final Map<String, dynamic>? claim = _claimFor(itemId);
+    final bool locked = _isLocked(itemId);
+    final int filled = <String>['reserved', 'pending_confirmation', 'distributed', 'received']
+        .fold<int>(0, (int sum, String k) => sum + ((counts[k] as num?)?.toInt() ?? 0));
+    final int left = ((item['quantity'] as num?)?.toInt() ?? 0) - filled;
+    final String crit = criteriaText(
+        item['criteria'] is Map ? Map<String, dynamic>.from(item['criteria'] as Map) : null);
+    final String note = claim != null
+        ? _claimNote(claim)
+        : left > 0
+            ? '$left of ${item['quantity']} left'
+            : 'All taken, you can still join the waitlist';
+    final bool multi = campaign['allow_multiple_rewards'] == true;
+    return CheckboxListTile(
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      value: _picks[itemId] ?? false,
+      onChanged: locked || _saving
+          ? null
+          : (bool? v) => setState(() {
+                if (v == true && !multi) {
+                  for (final Map<String, dynamic> r in entry['items'] as List<Map<String, dynamic>>) {
+                    final String other = (r['item'] as Map)['id'].toString();
+                    if (other != itemId && !_isLocked(other)) _picks[other] = false;
+                  }
+                }
+                _picks[itemId] = v ?? false;
+              }),
+      title: Text(item['name']?.toString() ?? 'Reward',
+          style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(crit.isEmpty ? note : '$crit - $note', style: AppTypography.caption12Muted),
+    );
+  }
+
+  Future<void> _changeGuild() async {
+    final String mainId = _mainGuildId(_guilds, _resolvedMainGuildId);
+    final List<Map<String, dynamic>> others = _guilds
+        .where((Map<String, dynamic> g) => g['approved'] == true && g['id']?.toString() != mainId)
+        .toList();
+    final List<Map<String, dynamic>> requestable = _guilds
+        .where((Map<String, dynamic> g) => g['joined'] == true && g['approved'] != true)
+        .toList();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (BuildContext ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: AppSpacing.all16,
+          children: <Widget>[
+            const Text('Change guild', style: AppTypography.heading18Bold),
+            const SizedBox(height: 4),
+            const Text('Pick the guild you play in. Rewards and your roster follow it.',
+                style: AppTypography.body13Secondary),
+            if (others.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              const Text('Your guilds', style: TextStyle(fontWeight: FontWeight.w700)),
+              for (final Map<String, dynamic> g in others)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(g['name']?.toString() ?? g['id'].toString()),
+                  subtitle: const Text('You are accepted here'),
+                  trailing: AppButton(
+                    label: 'Use this guild',
+                    variant: AppButtonVariant.primary,
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _setMainGuild(g['id'].toString());
+                    },
+                  ),
+                ),
+            ],
+            if (requestable.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              const Text('Request to join', style: TextStyle(fontWeight: FontWeight.w700)),
+              for (final Map<String, dynamic> g in requestable)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(g['name']?.toString() ?? g['id'].toString()),
+                  subtitle: Text(g['membershipStatus'] == 'pending'
+                      ? 'Waiting for a server admin to review your request.'
+                      : 'Not accepted yet. Ask the admin to accept you.'),
+                  trailing: AppButton(
+                    label: g['membershipStatus'] == 'pending' ? 'Waiting' : 'Request to join',
+                    variant: AppButtonVariant.secondary,
+                    onPressed: g['membershipStatus'] == 'pending'
+                        ? null
+                        : () {
+                            Navigator.of(ctx).pop();
+                            _requestMembership(g);
+                          },
+                  ),
+                ),
+            ],
+            const SizedBox(height: 12),
+            AppButton(
+              label: 'Find another server',
+              icon: Icons.travel_explore,
+              variant: AppButtonVariant.outline,
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                ServerDiscoveryDialog.show(context);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setMainGuild(String guildId) async {
+    try {
+      await ApiClient.instance
+          .post('/api/guild-rewards/main-guild', body: <String, dynamic>{'guildId': guildId});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Guild changed.')));
+      await _load();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Could not change guild.')));
+      }
     }
   }
 
@@ -184,10 +473,6 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
     }
 
     final Map<String, dynamic>? main = _mainGuild;
-    final List<Map<String, dynamic>> joinable = _guilds
-        .where((Map<String, dynamic> g) =>
-            g['joined'] == true && g['approved'] != true)
-        .toList();
     final num? points = _weekly?['weekly_activity_table'] as num? ??
         _weekly?['last_week_activity'] as num?;
     final String rank = _weekly?['activity_rank']?.toString() ?? '';
@@ -227,10 +512,10 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
                   ),
                   const SizedBox(height: 12),
                   AppButton(
-                    label: 'Find a server',
+                    label: 'Choose a guild',
                     icon: Icons.search,
                     variant: AppButtonVariant.primary,
-                    onPressed: () => ServerDiscoveryDialog.show(context),
+                    onPressed: _changeGuild,
                   ),
                 ],
               ),
@@ -268,7 +553,12 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
                           ],
                         ),
                       ),
-                      _statusBadge(main['approved'] == true ? 'member' : 'pending'),
+                      AppButton(
+                        label: 'Edit guild',
+                        icon: Icons.edit_outlined,
+                        variant: AppButtonVariant.secondary,
+                        onPressed: _changeGuild,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -284,8 +574,8 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
                     runSpacing: 8,
                     children: <Widget>[
                       AppButton(
-                        label: 'View my rewards',
-                        icon: Icons.card_giftcard,
+                        label: 'Upload screenshot',
+                        icon: Icons.upload_outlined,
                         variant: AppButtonVariant.secondary,
                         onPressed: () => context.go('/me/guild-rewards'),
                       ),
@@ -306,57 +596,9 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
                 ],
               ),
             ),
-          if (joinable.isNotEmpty) ...<Widget>[
+          if (main != null) ...<Widget>[
             const SizedBox(height: 16),
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Text('Your guild requests',
-                      style: AppTypography.heading16Bold),
-                  const SizedBox(height: 8),
-                  ...joinable.map((Map<String, dynamic> guild) {
-                    final String status = guild['membershipStatus']?.toString() ?? 'none';
-                    final bool pending = status == 'pending';
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(guild['name']?.toString() ?? guild['id']?.toString() ?? 'Guild',
-                                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                                Text(
-                                  pending
-                                      ? 'Waiting for a server admin to review your request.'
-                                      : status == 'rejected'
-                                          ? 'Your last request was declined. You can ask again.'
-                                          : 'Ask the server admin to accept you for guild rewards.',
-                                  style: AppTypography.caption12Muted,
-                                ),
-                              ],
-                            ),
-                          ),
-                          AppButton(
-                            label: pending
-                                ? 'Waiting'
-                                : _requestingGuildId == guild['id']?.toString()
-                                    ? 'Sending...'
-                                    : 'Request to join',
-                            variant: AppButtonVariant.secondary,
-                            onPressed: pending || _requestingGuildId != null
-                                ? null
-                                : () => _requestMembership(guild),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            ),
+            _rewardsCard(main),
           ],
           const SizedBox(height: 16),
           AppCard(

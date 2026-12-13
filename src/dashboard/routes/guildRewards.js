@@ -40,7 +40,7 @@ import {
   listWeeklyRows, listCampaigns, listRewardItems,
   createCampaign, openCampaign, addRewardItem, updateRewardItem,
   claimReward, listClaims, markDistributed, releaseClaim, deleteRewardItem, clearGuildRewardData,
-  confirmReceived, confirmPromotion, getCampaignCounters, exportClaimsCsv,
+  confirmReceived, confirmPromotion, withdrawClaim, getCampaignCounters, exportClaimsCsv,
   createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
   listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule,
   getMainGuildId, setMainGuildId,
@@ -1572,7 +1572,9 @@ export function registerGuildRewardRoutes(app, ctx) {
       }
       const claims = [];
       for (const campaign of listCampaigns(guildId)) {
-        claims.push(...listClaims(campaign.id, guildId, { userId }));
+        // Rewards the player opted out of are simply "not ticked" again.
+        claims.push(...listClaims(campaign.id, guildId, { userId })
+          .filter((c) => !(c.status === 'released' && c.release_reason === 'self_withdrawn')));
       }
       return res.json({ reports, weekly, claims, nameplate: getNameplate(userId), membership: effectiveMembership(req, guildId) });
     } catch (err) {
@@ -1642,6 +1644,16 @@ export function registerGuildRewardRoutes(app, ctx) {
     try {
       const claim = confirmReceived(req.params.claimId, req.params.guildId, String(req.user.userId));
       return res.json({ claim });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Player opts out of a reward they ticked, even when they qualify.
+  app.post('/api/guilds/:guildId/rewards/claims/:claimId/withdraw', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
+    try {
+      const result = withdrawClaim(req.params.claimId, req.params.guildId, String(req.user.userId));
+      return res.json(result);
     } catch (err) {
       return sendError(res, err);
     }

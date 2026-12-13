@@ -61,19 +61,20 @@ class AppColors {
   static const Color textSecondaryLight = Color(0xFF475569);
   static const Color textMutedLight = Color(0xFF5B6B7F);
 
-  static const Color discordRail = Color(0xFF1E1F22);
-  static const Color discordSidebar = Color(0xFF2B2D31);
-  static const Color discordChat = Color(0xFF313338);
-  static const Color discordChannelHover = Color(0xFF35373C);
-  static const Color discordChannelSelected = Color(0xFF35373C);
-  static const Color discordBlurple = Color(0xFF5865F2);
+  // Chat tokens keep their legacy names but follow the app palette (same as the web chat).
+  static const Color discordRail = Color(0xFF0B0E14);
+  static const Color discordSidebar = Color(0xFF151922);
+  static const Color discordChat = Color(0xFF0F131A);
+  static const Color discordChannelHover = Color(0xFF1E2330);
+  static const Color discordChannelSelected = Color(0xFF272E3F);
+  static const Color discordBlurple = Color(0xFFD97706);
   static const Color discordGreen = Color(0xFF23A55A);
   static const Color discordRed = Color(0xFFF23F43);
-  static const Color discordTextMuted = Color(0xFF949BA4);
+  static const Color discordTextMuted = Color(0xFF9BA3B4);
   static const Color discordTextNormal = Color(0xFFDBDEE1);
   static const Color discordTextActive = Color(0xFFF2F3F5);
-  static const Color discordInput = Color(0xFF383A40);
-  static const Color discordUserTray = Color(0xFF232428);
+  static const Color discordInput = Color(0xFF1E2330);
+  static const Color discordUserTray = Color(0xFF111620);
 
   static const Color coral = Color(0xFFFF6B6B);
   static const Color alizarin = Color(0xFFE74C3C);
@@ -104,8 +105,8 @@ class AppColors {
   static const Color eventNeutralDeep = Color(0xFF1B2330);
 
   static const Color panelInk = Color(0xFF161A22);
-  static const Color chatSurface = Color(0xFF1F2023);
-  static const Color chatBadge = Color(0xFF3F4147);
+  static const Color chatSurface = Color(0xFF2A3245);
+  static const Color chatBadge = Color(0xFF384259);
   static const Color mediaInk = Color(0xFF141820);
   static const Color slotInk = Color(0xFF10141D);
 

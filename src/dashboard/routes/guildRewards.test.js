@@ -98,6 +98,16 @@ db.prepare('INSERT INTO profiles (user_id, username, profile_data, updated_at) V
 );
 r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u2'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
 assert(r.status === 201 && r.data.claim.status === 'waitlisted', 6, JSON.stringify(r.data));
+// Opt-out: only the owner can withdraw, and the player can tick it again later.
+{
+  const u2ClaimId = r.data.claim.id;
+  const other = await j('/rewards/claims/' + u2ClaimId + '/withdraw', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: '{}' });
+  assert(other.status === 404, 305, JSON.stringify(other.data));
+  const out = await j('/rewards/claims/' + u2ClaimId + '/withdraw', { method: 'POST', headers: { ...asPlayer('u2'), 'Content-Type': 'application/json' }, body: '{}' });
+  assert(out.status === 200 && out.data.claim.status === 'released' && out.data.claim.release_reason === 'self_withdrawn', 306, JSON.stringify(out.data));
+  const again = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u2'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
+  assert(again.status === 201 && again.data.claim.status === 'waitlisted', 307, JSON.stringify(again.data));
+}
 db.prepare('DELETE FROM profiles WHERE user_id = ?').run('u2');
 
 // Schedule create + generate (admin).

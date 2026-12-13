@@ -62,7 +62,7 @@ function nextCycleDeadline(cand, repeat, interval) {
   return nxt;
 }
 
-function evaluateLocalCriteria(criteria, row) {
+export function evaluateLocalCriteria(criteria, row) {
   if (!criteria?.conditions?.length || !row) return false;
   const val = (field) => {
     if (row[field] !== undefined && row[field] !== null) return row[field];
@@ -88,7 +88,7 @@ function evaluateLocalCriteria(criteria, row) {
   return criteria.logic === 'OR' ? criteria.conditions.some(passOne) : criteria.conditions.every(passOne);
 }
 
-function criteriaText(c) {
+export function criteriaText(c) {
   if (!c || !c.conditions) return '';
   const NAMES = { last_week_activity: 'points', weekly_activity_table: 'points', hero_realm_clears: 'hero clears', level: 'level', activity_rank: 'rank' };
   return c.conditions.map((x) => {
@@ -1137,7 +1137,10 @@ export async function renderGuildRewards() {
                 : `${needMoreText(item, evalRow)}. You can still tick it; upload a newer screenshot later.`;
             actionHtml = `<label class="gr-pick"><input type="checkbox" data-pick="${escapeHtml(item.id)}"><span>I want this reward${full ? (c.allow_waitlist ? ' (all taken, join the waitlist)' : ' (all taken, join standby)') : ''}</span></label>${note ? `<div class="gr-muted">${escapeHtml(note)}</div>` : ''}`;
           }
-          function actionHtmlSafe(text) { return `<p style="margin:8px 0;">${escapeHtml(text)}</p>`; }
+          // Opt out: any reward you ticked can be un-ticked until it is handed out.
+          if (claim && !c._past && ['applied', 'not_eligible', 'waitlisted', 'reserved', 'pending_confirmation'].includes(claim.status)) {
+            actionHtml += `<button class="btn btn-secondary" type="button" data-withdraw="${escapeHtml(claim.id)}" style="margin-top:6px;">I do not want this reward</button>`;
+          }
           let chip;
           if (claim && ['reserved', 'pending_confirmation', 'distributed', 'received', 'applied'].includes(claim.status)) chip = '<span class="gr-chip ok">✓ Claimed</span>';
           else if (claim && claim.status === 'waitlisted') chip = claim.queue_kind === 'standby'
@@ -1164,6 +1167,10 @@ export async function renderGuildRewards() {
           div.querySelector('[data-promote]')?.addEventListener('click', async (ev) => {
             const res = await api(`${base()}/rewards/claims/${encodeURIComponent(ev.currentTarget.getAttribute('data-promote'))}/confirm-promotion`, { method: 'POST', body: JSON.stringify({}) });
             if (res) { toast('Slot confirmed.', 'success'); loadMyStatus(); }
+          });
+          div.querySelector('[data-withdraw]')?.addEventListener('click', async (ev) => {
+            const res = await api(`${base()}/rewards/claims/${encodeURIComponent(ev.currentTarget.getAttribute('data-withdraw'))}/withdraw`, { method: 'POST', body: JSON.stringify({}) });
+            if (res) { toast('Removed from your rewards list.', 'success'); loadMyStatus(); loadCampaigns(); }
           });
           div.querySelector('[data-received]')?.addEventListener('click', async (ev) => {
             const res = await api(`${base()}/rewards/claims/${encodeURIComponent(ev.currentTarget.getAttribute('data-received'))}/confirm-received`, { method: 'POST', body: JSON.stringify({}) });
