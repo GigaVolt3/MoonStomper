@@ -7,6 +7,7 @@ import {
   computeOccurrences,
   getSubmissionDeadline,
   getSubmissionWindow,
+  submissionWeekAt,
   isSubmissionOpenAt,
   buildCampaignFromSchedule,
 } from './rewardEngine.js';
@@ -158,10 +159,16 @@ describe('submission deadline (default Sunday 18:00 UTC, customizable)', () => {
     const deadline = getSubmissionDeadline('2026-W50');
     expect(deadline.toISOString()).toBe('2026-12-13T18:00:00.000Z');
     const win = getSubmissionWindow('2026-W50');
-    expect(win.opens_at.toISOString()).toBe('2026-12-06T18:00:00.000Z');
+    expect(win.opens_at.toISOString()).toBe('2026-12-06T19:00:00.000Z');
     expect(isSubmissionOpenAt('2026-12-13T17:59:59Z', '2026-W50')).toBe(true);
     expect(isSubmissionOpenAt('2026-12-13T18:00:00Z', '2026-W50')).toBe(false);
-    expect(isSubmissionOpenAt('2026-12-06T18:00:00Z', '2026-W50')).toBe(true);
+    expect(isSubmissionOpenAt('2026-12-06T18:59:59Z', '2026-W50')).toBe(false);
+    expect(isSubmissionOpenAt('2026-12-06T19:00:00Z', '2026-W50')).toBe(true);
+    // One-hour gap, then next week opens even before the calendar week rolls over.
+    expect(isSubmissionOpenAt('2026-12-13T18:30:00Z', '2026-W51')).toBe(false);
+    expect(submissionWeekAt('2026-12-13T18:59:59Z')).toBe('2026-W50');
+    expect(submissionWeekAt('2026-12-13T19:00:00Z')).toBe('2026-W51');
+    expect(submissionWeekAt('2026-12-14T00:30:00Z')).toBe('2026-W51');
   });
 
   it('custom weekday/time/timezone', () => {

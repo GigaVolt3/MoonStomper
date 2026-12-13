@@ -47,7 +47,7 @@ import {
   getGuildMembership, requestGuildMembership, reviewGuildMembership, listGuildMemberships,
 } from '../../database/rewardDb.js';
 import {
-  isoWeekKeyFromYmd, shiftWeekKey, isSubmissionOpenAt, parseWeekKey, getSubmissionDeadline,
+  isoWeekKeyFromYmd, shiftWeekKey, isSubmissionOpenAt, submissionWeekAt, parseWeekKey, getSubmissionDeadline,
   countEligible, validateCriteria,
 } from '../../services/rewardEngine.js';
 import {
@@ -102,6 +102,11 @@ function sendError(res, err) {
   const status = codeMap[err.code] || 500;
   if (status === 500) return denyInternal(res, 500, 'Guild rewards operation failed', err);
   return res.status(status).json({ error: err.message, code: err.code || null, evaluation: err.evaluation || undefined });
+}
+
+// Week that proof submissions count towards right now (see submissionWeekAt).
+function currentSubmissionWeek(date = new Date()) {
+  return submissionWeekAt(date);
 }
 
 function currentIsoWeek(date = new Date()) {
@@ -615,9 +620,9 @@ export function registerGuildRewardRoutes(app, ctx) {
       const uid = identity.uid;
       if (!ign) return res.status(400).json({ error: 'Set your nameplate game name first (Profile page), then submissions need no IGN entry.' });
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
-      const submissionWeek = currentIsoWeek();
+      const submissionWeek = currentSubmissionWeek();
       if (!isSubmissionOpenAt(new Date(), submissionWeek)) {
-        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild).' });
+        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild); next week opens 1 hour later.' });
       }
       const imageSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
       const duplicate = findReportByHash(guildId, imageSha256);
@@ -716,7 +721,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!Number.isInteger(width) || !Number.isInteger(height) || width < 300 || height < 200 || width > 8000 || height > 8000) {
         return res.status(400).json({ error: 'Invalid image size.' });
       }
-      if (!isSubmissionOpenAt(new Date(), currentIsoWeek())) {
+      if (!isSubmissionOpenAt(new Date(), currentSubmissionWeek())) {
         return res.status(409).json({ error: 'Proof submissions for this week are closed.' });
       }
       const identity = resolveIdentity(req, null, null);
@@ -747,9 +752,9 @@ export function registerGuildRewardRoutes(app, ctx) {
       const identity = resolveIdentity(req, null, null);
       if (!identity.ign) return res.status(400).json({ error: 'Add your game name and UID on your player card first.' });
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
-      const submissionWeek = currentIsoWeek();
+      const submissionWeek = currentSubmissionWeek();
       if (!isSubmissionOpenAt(new Date(), submissionWeek)) {
-        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild).' });
+        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild); next week opens 1 hour later.' });
       }
       const buffer = req.file.buffer;
       const imageSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
@@ -829,7 +834,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (extraction.page?.activity_kind === 'last_week' || (extraction.rows || []).some((r) => r.activity_kind === 'last_week')) {
         return res.status(422).json({ error: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab and take a new screenshot." });
       }
-      const clientWeek = extraction.week_key || currentIsoWeek();
+      const clientWeek = extraction.week_key || currentSubmissionWeek();
       if (findReportByContent(guildId, clientWeek, contentFingerprint(extraction.rows), null)) {
         return res.status(409).json({ error: 'This screenshot was already submitted this week.' });
       }
@@ -839,7 +844,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       try { imageStorageRef = await saveGuildActivityImage(req.file.buffer, guildId, imageSha256); } catch {}
       const saved = saveClientReport({
         guildId,
-        weekKey: extraction.week_key || currentIsoWeek(),
+        weekKey: extraction.week_key || currentSubmissionWeek(),
         submittedBy: req.user.userId,
         source: String(req.body?.source || 'app'),
         extraction,

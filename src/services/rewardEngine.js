@@ -245,13 +245,29 @@ export function getSubmissionDeadline(weekKey, config = {}) {
   return zonedWallToInstant(date.year, date.month, date.day, hh, mm, cfg.timezone);
 }
 
+// A week's submissions open one hour after the previous week's deadline, so
+// the week that just concluded is never mixed with the next one (default:
+// Sunday 18:00 UTC closes, 19:00 UTC opens).
+export const SUBMISSION_OPEN_GAP_MS = 60 * 60 * 1000;
+
 export function getSubmissionWindow(weekKey, config = {}) {
   const previous = shiftWeekKey(weekKey, -1);
   return {
     week_key: weekKey,
-    opens_at: getSubmissionDeadline(previous, config),
+    opens_at: new Date(getSubmissionDeadline(previous, config).getTime() + SUBMISSION_OPEN_GAP_MS),
     closes_at: getSubmissionDeadline(weekKey, config),
   };
+}
+
+// The week whose submission window is the newest one that has opened at
+// `instant`. After a deadline plus the gap this is already next week, even
+// when the calendar (ISO) week has not rolled over yet.
+export function submissionWeekAt(instant, config = {}) {
+  const d = instant instanceof Date ? instant : new Date(instant);
+  const calendar = isoWeekKeyFromYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  const next = shiftWeekKey(calendar, 1);
+  if (next && d.getTime() >= getSubmissionWindow(next, config).opens_at.getTime()) return next;
+  return calendar;
 }
 
 export function isSubmissionOpenAt(instant, weekKey, config = {}) {
