@@ -39,7 +39,7 @@ function resolveIdentity(req, bodyIgn, bodyUid) {
 import {
   listWeeklyRows, listCampaigns, listRewardItems,
   createCampaign, openCampaign, addRewardItem, updateRewardItem,
-  claimReward, listClaims, markDistributed, releaseClaim, deleteRewardItem, clearGuildRewardData,
+  claimReward, listClaims, markDistributed, releaseClaim, deleteRewardItem, deleteSchedule, clearGuildRewardData,
   confirmReceived, confirmPromotion, withdrawClaim, getCampaignCounters, exportClaimsCsv,
   createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
   listScheduleItems, replaceScheduleItems, generateCampaignsForSchedule,
@@ -1811,6 +1811,14 @@ export function registerGuildRewardRoutes(app, ctx) {
     try {
       const schedule = updateSchedule(req.params.scheduleId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
       return res.json({ schedule });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  app.delete('/api/guilds/:guildId/rewards/schedules/:scheduleId', requireGuildAccess, async (req, res) => {
+    try {
+      return res.json(deleteSchedule(req.params.scheduleId, req.params.guildId, req.user.userId, 'admin'));
     } catch (err) {
       return sendError(res, err);
     }

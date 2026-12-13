@@ -550,6 +550,19 @@ export function setScheduleEnabled(scheduleId, guildId, enabled, actorId = null,
   return getSchedule(scheduleId, guildId);
 }
 
+/** Stop a repeating reward: removes the schedule and its templates. Campaigns already made stay. */
+export function deleteSchedule(scheduleId, guildId, actorId = null, actorRole = 'admin') {
+  const schedule = getSchedule(scheduleId, guildId);
+  if (!schedule) throw fail('NOT_FOUND', 'schedule not found');
+  db.transaction(() => {
+    db.prepare('DELETE FROM reward_schedule_items WHERE schedule_id = ?').run(scheduleId);
+    db.prepare('DELETE FROM reward_schedules WHERE id = ? AND guild_id = ?').run(scheduleId, guildId);
+    audit({ guildId, actorId, actorRole, action: 'schedule_deleted', metadata: { schedule_id: scheduleId, name: schedule.name } });
+  })();
+  dirty('reward_schedules', 'reward_schedule_items', 'reward_audit_log');
+  return { deleted: true, scheduleId };
+}
+
 // ---------------------------------------------------------------------------
 // Campaigns + reward items
 // ---------------------------------------------------------------------------
@@ -739,18 +752,21 @@ export function updateRewardItem(itemId, guildId, patch, actorId = null, actorRo
 export function deleteRewardItem(itemId, guildId, actorId = null, actorRole = 'admin') {
   const item = getRewardItem(itemId, guildId);
   if (!item) throw fail('NOT_FOUND', 'reward item not found');
-  const claimCount = db.prepare('SELECT COUNT(*) AS c FROM reward_claims WHERE reward_item_id = ?').get(itemId)?.c || 0;
-  if (claimCount > 0) {
-    throw fail('ITEM_HAS_CLAIMS', `Cannot delete reward with ${claimCount} claim(s). Release claims first.`);
+  // Rewards already handed out stay as history. Everything else players
+  // ticked is dropped together with the reward.
+  const handedOut = db.prepare("SELECT COUNT(*) AS c FROM reward_claims WHERE reward_item_id = ? AND status IN ('distributed', 'received')").get(itemId)?.c || 0;
+  if (handedOut > 0) {
+    throw fail('ITEM_HAS_CLAIMS', `This reward was already handed out to ${handedOut} player(s), so it stays in the history.`);
   }
   db.transaction(() => {
+    db.prepare('DELETE FROM reward_claims WHERE reward_item_id = ? AND guild_id = ?').run(itemId, guildId);
     db.prepare('DELETE FROM reward_items WHERE id = ? AND guild_id = ?').run(itemId, guildId);
     audit({
       guildId, campaignId: item.campaign_id, rewardItemId: itemId, actorId, actorRole,
       action: 'reward_item_deleted', metadata: { name: item.name, quantity: item.quantity },
     });
   })();
-  dirty('reward_items', 'reward_audit_log');
+  dirty('reward_claims', 'reward_items', 'reward_audit_log');
   return { deleted: true, itemId };
 }
 

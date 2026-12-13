@@ -35,7 +35,7 @@ function scheduleLabel(s) {
 export async function openManage(ctx) {
   const { container, guildId, base, api, toast, escapeHtml, guildName, createReward, onBack } = ctx;
   let state = { entries: [], claims: [], requests: [] };
-  let tab = ['rewards', 'players', 'handout', 'schedules'].includes(ctx.tab) ? ctx.tab : 'rewards';
+  let tab = ['rewards', 'players', 'handout', 'schedules', 'history'].includes(ctx.tab) ? ctx.tab : 'rewards';
   let pl = { week: null, weeks: [], players: [], search: '', filter: 'all', details: {} };
   let schedules = [];
 
@@ -58,6 +58,7 @@ export async function openManage(ctx) {
     if (tab === 'players') renderPlayers();
     else if (tab === 'handout') renderHandOut();
     else if (tab === 'schedules') renderSchedules();
+    else if (tab === 'history') renderHistory();
     else renderList();
   }
 
@@ -71,7 +72,7 @@ export async function openManage(ctx) {
 
   function tabsHtml() {
     const t = (id, label) => `<button class="gr-tab${tab === id ? ' on' : ''}" type="button" role="tab" aria-selected="${tab === id}" data-gr-tab="${id}">${label}</button>`;
-    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('rewards', 'Rewards')}${t('players', 'Players')}${t('handout', 'Hand out')}${t('schedules', 'Schedules')}</div>`;
+    return `<div class="gr-tabs" role="tablist" aria-label="Rewards sections">${t('rewards', 'Rewards')}${t('players', 'Players')}${t('handout', 'Hand out')}${t('schedules', 'Schedules')}${t('history', 'History')}</div>`;
   }
 
   function wireTabs() {
@@ -82,6 +83,7 @@ export async function openManage(ctx) {
       if (tab === 'players') renderPlayers();
       else if (tab === 'handout') renderHandOut();
       else if (tab === 'schedules') renderSchedules();
+      else if (tab === 'history') renderHistory();
       else renderList();
     }));
   }
@@ -365,6 +367,7 @@ export async function openManage(ctx) {
         <div class="gr-btnrow">
           <button class="btn btn-secondary" type="button" data-gr-sched-toggle="${escapeHtml(s.id)}" data-enabled="${s.enabled ? '1' : '0'}">${s.enabled ? 'Pause' : 'Resume'}</button>
           <button class="btn btn-secondary" type="button" data-gr-sched-generate="${escapeHtml(s.id)}">Generate now</button>
+          <button class="btn btn-ghost" type="button" data-gr-sched-delete="${escapeHtml(s.id)}" data-name="${escapeHtml(s.name || 'Schedule')}">Delete</button>
         </div>
       </div>`).join('');
     container.innerHTML = `<div class="gr-manage">
@@ -386,12 +389,59 @@ export async function openManage(ctx) {
       if (out) { toast(enabled ? 'Schedule resumed.' : 'Schedule paused.', 'success'); renderSchedules(); }
       else { b.disabled = false; toast(out?.error || 'Could not update the schedule', 'error'); }
     }));
+    container.querySelectorAll('[data-gr-sched-delete]').forEach((b) => b.addEventListener('click', async () => {
+      if (!(await showDestructiveConfirm({
+        title: 'Delete this schedule?',
+        bodyText: `"${b.dataset.name}" stops repeating. Rewards it already created stay until you delete them.`,
+        confirmLabel: 'Delete schedule',
+      }))) return;
+      b.disabled = true;
+      const out = await api(`${base()}/rewards/schedules/${encodeURIComponent(b.dataset.grSchedDelete)}`, { method: 'DELETE' });
+      if (out) { toast('Schedule deleted.', 'success'); renderSchedules(); }
+      else { b.disabled = false; toast('Could not delete the schedule', 'error'); }
+    }));
     container.querySelectorAll('[data-gr-sched-generate]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       const out = await api(`${base()}/rewards/schedules/${encodeURIComponent(b.dataset.grSchedGenerate)}/generate`, { method: 'POST', body: JSON.stringify({}) });
       if (out) { toast(`${(out.generated || []).length} campaign(s) generated.`, 'success'); renderSchedules(); }
       else { b.disabled = false; toast(out?.error || 'Could not generate campaigns', 'error'); }
     }));
+  }
+
+  // ---- History tab: one card per past week ----
+  async function renderHistory() {
+    container.innerHTML = `<div class="gr-manage">${header('History')}${tabsHtml()}
+      <div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading history…</p></div></div>`;
+    wireTabs();
+    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
+    const res = await api(`${base()}/rewards/campaigns`);
+    const now = Date.now();
+    const past = (res?.campaigns || [])
+      .filter((c) => c.status !== 'draft' && (['closed', 'completed', 'cancelled'].includes(c.status) || (c.closes_at && Number(c.closes_at) < now)))
+      .sort((a, b) => String(b.week_key).localeCompare(String(a.week_key)));
+    const details = await Promise.all(past.map((c) => api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`)));
+    const cards = past.map((c, i) => {
+      const d = details[i];
+      const claims = d?.claims || [];
+      const items = (d?.items || []).map(({ item, counts }) => {
+        const got = claims.filter((cl) => cl.reward_item_id === item.id && ['distributed', 'received'].includes(cl.status));
+        const names = got.map((cl) => escapeHtml(cl.ign_registered || cl.user_id)).join(', ');
+        const taken = (counts?.reserved || 0) + (counts?.pending_confirmation || 0) + (counts?.distributed || 0) + (counts?.received || 0);
+        return `<div class="gr-pclaim"><span>${escapeHtml(item.name)}</span><b>${taken} of ${escapeHtml(item.quantity)} taken · ${(counts?.distributed || 0) + (counts?.received || 0)} handed out</b></div>
+          ${names ? `<div class="gr-muted">Handed out to: ${names}</div>` : ''}`;
+      }).join('') || '<p class="gr-muted">No rewards in this week.</p>';
+      return `<div class="card gr-reward">
+        <div class="gr-reward-name">${escapeHtml(c.week_key || '')} <span class="gr-chip wait">${escapeHtml(c.status)}</span></div>
+        <div class="gr-muted">${escapeHtml(c.title || 'Guild Rewards')}${c.closes_at ? ` · closed ${escapeHtml(new Date(Number(c.closes_at)).toLocaleString())}` : ''}</div>
+        <div class="gr-pclaims">${items}</div>
+        <div class="gr-btnrow"><button class="btn btn-secondary" type="button" data-gr-hist-csv="${escapeHtml(c.id)}">Download CSV</button></div>
+      </div>`;
+    }).join('');
+    container.innerHTML = `<div class="gr-manage">${header('History')}${tabsHtml()}
+      ${cards || '<div class="card"><p class="gr-muted" style="margin:0;">No finished weeks yet. Each week appears here once its rewards close.</p></div>'}</div>`;
+    wireTabs();
+    container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
+    container.querySelectorAll('[data-gr-hist-csv]').forEach((b) => b.addEventListener('click', () => downloadCampaignCsv(b.dataset.grHistCsv)));
   }
 
   async function openScheduleSheet() {
