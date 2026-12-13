@@ -9,6 +9,7 @@ import '../state/auth_controller.dart';
 import '../state/theme_controller.dart';
 import 'app_badge.dart';
 import 'responsive_scaffold.dart' show GlobalUpdateBanner;
+import '../features/chat/voice_dock.dart';
 
 /// Five member destinations (plan D6): Home, Events, Wiki, Chat, Me.
 /// Branch indices must match the StatefulShellRoute branch order in
@@ -154,6 +155,7 @@ class AppShellScaffold extends StatelessWidget {
         _topBar(context, theme, isDark, showCacheClear: showCacheClear),
         GlobalUpdateBanner(currentRoute: currentPath),
         Expanded(child: navigationShell),
+        const VoiceDock(),
       ],
     );
   }
@@ -180,21 +182,27 @@ class AppShellScaffold extends StatelessWidget {
                 ),
               ],
             ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: selectedIndex,
-        backgroundColor:
-            isDark ? AppColors.darkSurface : AppColors.lightSurface,
-        indicatorColor: AppColors.gold.withValues(alpha: 0.25),
-        destinations: dests
-            .map(
-              (d) => NavigationDestination(
-                icon: Icon(d.icon),
-                selectedIcon: Icon(d.selectedIcon, color: AppColors.gold),
-                label: d.label,
-              ),
-            )
-            .toList(),
-        onDestinationSelected: (index) => _select(context, dests[index]),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const VoiceDock(),
+          NavigationBar(
+            selectedIndex: selectedIndex,
+            backgroundColor:
+                isDark ? AppColors.darkSurface : AppColors.lightSurface,
+            indicatorColor: AppColors.gold.withValues(alpha: 0.25),
+            destinations: dests
+                .map(
+                  (d) => NavigationDestination(
+                    icon: Icon(d.icon),
+                    selectedIcon: Icon(d.selectedIcon, color: AppColors.gold),
+                    label: d.label,
+                  ),
+                )
+                .toList(),
+            onDestinationSelected: (index) => _select(context, dests[index]),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Column(

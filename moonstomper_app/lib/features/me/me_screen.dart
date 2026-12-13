@@ -25,6 +25,7 @@ class _MeScreenState extends State<MeScreen> {
   String _uid = '';
   String _guildName = '';
   int _unread = 0;
+  int _inviteCount = 0;
 
   @override
   void initState() {
@@ -40,10 +41,14 @@ class _MeScreenState extends State<MeScreen> {
         ApiClient.instance.get('/api/user/profile', useCache: false),
         ApiClient.instance.get('/api/guild-rewards/my-guilds', useCache: false),
         ApiClient.instance.get('/api/notifications/unread', useCache: false),
+        ApiClient.instance
+            .get('/api/invitations', useCache: false)
+            .catchError((_) => null),
       ]);
       final dynamic profileRes = results[0];
       final dynamic guildRes = results[1];
       final dynamic unreadRes = results[2];
+      final dynamic inviteRes = results[3];
       final Map<String, dynamic> profile = profileRes is Map<String, dynamic>
           ? (profileRes['profile'] as Map<String, dynamic>? ??
               <String, dynamic>{})
@@ -73,12 +78,21 @@ class _MeScreenState extends State<MeScreen> {
       final int unread = unreadRaw is Map
           ? (int.tryParse(unreadRaw['total']?.toString() ?? '') ?? 0)
           : (int.tryParse(unreadRaw?.toString() ?? '') ?? 0);
+      final int inviteCount = inviteRes is Map
+          ? (int.tryParse((inviteRes['counts'] is Map
+                          ? (inviteRes['counts'] as Map)['total']
+                          : null)
+                      ?.toString() ??
+                  '') ??
+              0)
+          : 0;
       if (!mounted) return;
       setState(() {
         _ign = profile['game_username']?.toString() ?? '';
         _uid = profile['game_uid']?.toString() ?? '';
         _guildName = guildName;
         _unread = unread;
+        _inviteCount = inviteCount;
         _loading = false;
       });
     } catch (_) {
@@ -255,6 +269,13 @@ class _MeScreenState extends State<MeScreen> {
             subtitle: 'Mentions, voice invites and system updates',
             badge: _unread > 0 ? '$_unread' : null,
             onTap: () => context.go('/me/notifications'),
+          ),
+          _row(
+            icon: Icons.card_giftcard_outlined,
+            title: 'Invitations',
+            subtitle: 'Partner, disciple and guild invites',
+            badge: _inviteCount > 0 ? '$_inviteCount' : null,
+            onTap: () => context.go('/me/invitations'),
           ),
           _row(
             icon: Icons.settings_outlined,

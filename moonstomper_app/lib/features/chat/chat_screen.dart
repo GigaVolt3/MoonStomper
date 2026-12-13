@@ -27,6 +27,7 @@ import 'chat_message_widgets.dart';
 import 'chat_parsers.dart';
 import 'chat_sidebar_widgets.dart';
 import 'chat_voice_widgets.dart';
+import 'voice_dock.dart';
 import '../../core/theme/app_typography.dart';
 
 /// C5: Chat is one destination with Servers | Messages | Assistant
@@ -257,12 +258,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _dmCtrl.removeListener(_onDmStateChanged);
     VoiceCallService.instance.revision.removeListener(_onVoiceStateChanged);
 
-
-
-
-    if (_activeVoiceChannel != null || VoiceCallService.instance.isConnected) {
-      unawaited(VoiceCallService.instance.leave());
-    }
+    // C6: the call now survives navigation. The persistent VoiceDock owns
+    // leaving; disposing Chat must not hang up on the user.
     _msgController.dispose();
     _editController.dispose();
     _scrollController.dispose();
@@ -1052,9 +1049,27 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _onVoiceStateChanged() {
     if (!mounted) return;
+    final VoiceCallService voice = VoiceCallService.instance;
+    final String? connectedChannelId = voice.channelId;
+    ChannelModel? restored = _activeVoiceChannel;
+    if (voice.isConnected &&
+        connectedChannelId != null &&
+        connectedChannelId.isNotEmpty) {
+      final List<ChannelModel> channels =
+          _guildCtrl.currentGuild?.channels ?? const <ChannelModel>[];
+      for (final ChannelModel channel in channels) {
+        if (channel.id == connectedChannelId) {
+          restored = channel;
+          break;
+        }
+      }
+      if (restored != null) {
+        VoiceDockController.instance.setRoomLabel(restored.name);
+      }
+    }
     setState(() {
-      final VoiceCallService voice = VoiceCallService.instance;
       final VoiceSnapshot snap = voice.snapshot;
+      _activeVoiceChannel = voice.isConnected ? restored : null;
       _mockVoicePeers
         ..clear()
         ..addAll(<String>[_auth.user?.username ?? 'You', ...voice.peerNames]);
@@ -1122,6 +1137,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _isVoiceConnecting = false;
         _voiceJoinStarted = false;
       });
+      VoiceDockController.instance.setRoomLabel(ch.name);
       _onVoiceStateChanged();
     } catch (e) {
       if (!mounted) return;

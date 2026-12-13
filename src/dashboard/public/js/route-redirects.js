@@ -52,6 +52,7 @@ export const ROUTE_DESTINATION = {
   me: 'me',
   'user-notifications': 'me',
   'notification-settings': 'me',
+  invitations: 'me',
   'me-guild': 'me',
   'me-advanced': 'me',
   settings: 'me',

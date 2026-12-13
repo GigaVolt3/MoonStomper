@@ -11,6 +11,7 @@ import '../state/auth_controller.dart';
 import '../state/theme_controller.dart';
 import 'app_badge.dart';
 import '../core/theme/app_typography.dart';
+import '../features/chat/voice_dock.dart';
 
 class NavDestinationItem {
   final String route;
@@ -482,6 +483,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                 ),
                 _buildGlobalUpdateBanner(context),
                 Expanded(child: widget.child),
+                const VoiceDock(),
               ],
             ),
           ),
@@ -586,9 +588,14 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
           ],
         ),
       ),
-      bottomNavigationBar: !auth.isAuthenticated
-          ? _buildGuestMobileBottomBar(context, isDark, currentPath)
-          : NavigationBar(
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const VoiceDock(),
+          if (!auth.isAuthenticated)
+            _buildGuestMobileBottomBar(context, isDark, currentPath)
+          else
+            NavigationBar(
                   selectedIndex: selectedBottomIdx,
                   backgroundColor:
                       isDark ? AppColors.darkSurface : AppColors.lightSurface,
@@ -644,6 +651,8 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                     }
                   },
                 ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [

@@ -328,6 +328,7 @@ function getAllowedNavItems() {
     { id: 'notification-settings', icon: 'bell', label: 'Notification Settings', hidden: true },
     { id: 'settings', icon: 'settings', label: 'Settings', hidden: true },
     { id: 'me-advanced', icon: 'refresh-cw', label: 'Advanced', hidden: true },
+    { id: 'invitations', icon: 'gift', label: 'Invitations', hidden: true },
   ];
 }
 
@@ -760,6 +761,7 @@ export async function navigate(pageId, pushState = true) {
     'notification-settings': 'Notification Settings',
     settings: 'Settings',
     'me-advanced': 'Advanced',
+    invitations: 'Invitations',
   };
   const label = allItems[0]?.label || mePageLabels[baseRoute] || 'Dashboard';
 
@@ -817,6 +819,7 @@ export async function navigate(pageId, pushState = true) {
     'me':             () => import('./modules/me.js').then(m => m.renderMe()),
     'me-guild':       () => import('./modules/meGuild.js').then(m => m.renderMeGuild()),
     'me-advanced':    () => import('./modules/meAdvanced.js').then(m => m.renderMeAdvanced()),
+    'invitations':    () => import('./modules/invitations.js').then(m => m.renderInvitations()),
     'settings':       () => import('./modules/settings.js').then(m => m.renderSettings()),
     'notification-settings': () => import('./modules/userNotifications.js').then(m => m.renderNotificationSettings()),
     'downloads':      () => import('./modules/downloads.js').then(m => m.renderDownloads()),

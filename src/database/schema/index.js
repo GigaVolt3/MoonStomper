@@ -5,6 +5,7 @@ import {
   PERSONALITY_SCHEMA_SQL,
   NOTIFICATION_SCHEMA_STATEMENTS,
   NOTIFICATION_COLUMN_MIGRATIONS,
+  INVITATIONS_SCHEMA_STATEMENTS,
   GROQ_CATALOG_SCHEMA_SQL,
   PRESENCE_SCHEMA_SQL,
   APP_LINK_CODES_SCHEMA_SQL,
@@ -107,6 +108,13 @@ export const SCHEMA_MIGRATIONS = [
     name: 'redeem_codes',
     up(handle) {
       execSchemaSql(handle, REDEEM_CODES_SCHEMA_SQL, 'redeem-codes');
+    }
+  },
+  {
+    version: 8,
+    name: 'invitations',
+    up(handle) {
+      execSchemaSql(handle, INVITATIONS_SCHEMA_STATEMENTS.join(';\n'), 'invitations');
     }
   }
 ];

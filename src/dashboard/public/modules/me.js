@@ -22,11 +22,12 @@ function vacationChip(profile) {
   return '';
 }
 
-function rowsForRole(user, unread) {
+function rowsForRole(user, unread, inviteCount = 0) {
   const rows = [
     { id: 'user-profile', icon: 'user', label: 'Profile', detail: 'Name, UID, weapons, Inner Ways and nameplate' },
     { id: 'me-guild', icon: 'users', label: 'My guild and rewards', detail: 'Current guild, points and join requests' },
     { id: 'user-notifications', icon: 'bell', label: 'Notifications', detail: 'Mentions, voice invites and system updates', badge: unread > 0 ? String(unread) : '' },
+    { id: 'invitations', icon: 'gift', label: 'Invitations', detail: 'Partner, disciple and guild invites', badge: inviteCount > 0 ? String(inviteCount) : '' },
     { id: 'settings', icon: 'settings', label: 'Settings', detail: 'Appearance, offline data, updates and devices' },
     { id: 'me-advanced', icon: 'refresh-cw', label: 'Advanced', detail: 'AI memories, command activity and API keys' },
     { id: 'downloads', icon: 'download', label: 'Get the app', detail: 'PC, Android and web app for this account' },
@@ -61,16 +62,18 @@ export async function renderMe() {
   const user = State.user || {};
   pc.innerHTML = '<div class="me-page" aria-busy="true"><div class="skeleton-page" aria-hidden="true"><div class="skeleton-block" style="height:96px;width:100%;margin-bottom:12px"></div><div class="skeleton-block" style="height:48px;width:100%;margin-bottom:8px"></div><div class="skeleton-block" style="height:48px;width:100%;margin-bottom:8px"></div><div class="skeleton-block" style="height:48px;width:70%"></div></div></div>';
 
-  const [profileRes, guildRes, unreadRes] = await Promise.allSettled([
+  const [profileRes, guildRes, unreadRes, inviteRes] = await Promise.allSettled([
     api('/api/user/profile'),
     api('/api/guild-rewards/my-guilds'),
     api('/api/notifications/unread'),
+    api('/api/invitations'),
   ]);
 
   const profilePayload = profileRes.status === 'fulfilled' ? profileRes.value : null;
   const profile = profilePayload?.profile || null;
   const guilds = guildRes.status === 'fulfilled' ? (guildRes.value?.guilds || []) : [];
   const unread = unreadRes.status === 'fulfilled' ? Number(unreadRes.value?.unread?.total ?? unreadRes.value?.unread ?? 0) : 0;
+  const inviteCount = inviteRes.status === 'fulfilled' ? Number(inviteRes.value?.counts?.total || 0) : 0;
 
   if (!profilePayload) {
     renderError();
@@ -82,7 +85,7 @@ export async function renderMe() {
   const ign = profile?.game_username || '';
   const uid = profile?.game_uid || '';
   const roleName = user.isTestUser ? 'Demo' : ({ owner: 'Owner', server_admin: 'Server Admin', user: 'Member' }[user.role] || user.role || '');
-  const rows = rowsForRole(user, unread);
+  const rows = rowsForRole(user, unread, inviteCount);
 
   pc.innerHTML = `
     <div class="me-page">

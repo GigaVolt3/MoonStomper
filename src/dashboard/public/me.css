@@ -135,3 +135,26 @@ a.me-row { text-decoration: none; }
   .me-card { padding: 12px; }
   .me-hero { align-items: flex-start; }
 }
+
+/* M3/A11 invitations inbox */
+.me-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.me-invite-row { flex-wrap: wrap; cursor: default; }
+.me-invite-row:hover { background: var(--ds-surface-raised); }
+.me-invite-avatar { width: 36px; height: 36px; font-size: var(--fs-95); }
+.me-invite-avatar-muted { background: var(--ds-surface-raised); color: var(--ds-text); }
+.me-invite-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.me-empty {
+  display: grid; justify-items: center; gap: 6px; padding: 20px 8px;
+  text-align: center; border: 1px dashed var(--ds-border-control);
+  border-radius: var(--ds-r-control);
+}
+.me-empty h2 { margin: 0; font-size: var(--fs-105); }
+.me-empty-icon {
+  width: 44px; height: 44px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--ds-surface-raised); color: var(--ds-text-muted);
+}
+.me-empty .btn { margin-top: 4px; }
+@media (max-width: 599px) {
+  .me-invite-actions { width: 100%; margin-left: 0; }
+}

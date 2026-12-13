@@ -28,6 +28,7 @@ import { registerBetaRoutes } from './routes/beta.js';
 import { registerBetaVoiceRoutes, closeVoiceSignaling, authorizeVoiceBridge } from './routes/betaVoice.js';
 import { rejectUpgrade } from './routes/voiceUpgrade.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
+import { registerInvitationRoutes } from './routes/invitations.js';
 import { registerOwnerStorageRoutes } from './routes/ownerStorage.js';
 import { registerUpdateRoutes } from './routes/updates.js';
 import { registerAccountRoutes } from './routes/account.js';
@@ -3278,6 +3279,17 @@ a:hover{background:#2ea043}
     memoryAll,
     memoryRun,
     engine: notificationEngine,
+    getClientInstance: () => getClientInstance() || clientInstance,
+    markTableDirty: (t) => { try { markTableDirty(t); } catch {} }
+  });
+
+  // M3/A11: partner/disciple invitation inbox. Guild join approvals stay on
+  // the existing notifications routes; the inbox only reads them.
+  registerInvitationRoutes(app, {
+    requireAuth,
+    memoryGet,
+    memoryAll,
+    memoryRun,
     getClientInstance: () => getClientInstance() || clientInstance,
     markTableDirty: (t) => { try { markTableDirty(t); } catch {} }
   });
