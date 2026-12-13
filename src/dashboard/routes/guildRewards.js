@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { readFile as readFileAsync } from 'node:fs/promises';
 import multer from 'multer';
 import { deny, denyInternal } from './routeHelpers.js';
-import { extractGuildScreenshot, verifySubmitterIdentity, matchRegisteredName, sanitizeOcrTranscript, getImageSize, compactImageAvif } from '../../services/guildActivityExtractor.js';
+import { extractGuildScreenshot, verifySubmitterIdentity, matchRegisteredName, sanitizeOcrTranscript, getImageSize } from '../../services/guildActivityExtractor.js';
 import {
   createPendingReport, saveExtractorReport, saveClientReport,
   getReportWithRows, getReport, listReports, acceptReport, withdrawReport,
@@ -786,7 +786,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (result.status === 'failed_retry') return res.status(422).json({ error: 'Could not read this screenshot. Try a full, uncropped one.' });
       const dbStatus = classifyExtraction(result, guildId, rereadId);
       let imageStorageRef = null;
-      try { imageStorageRef = await saveGuildActivityImage(await compactImageAvif(buffer), guildId, result.report.image_sha256); } catch {}
+      // The browser already sends a small masked WebP; re-encoding it here is slow on a small server.
+      try { imageStorageRef = await saveGuildActivityImage(buffer, guildId, result.report.image_sha256); } catch {}
       const saved = saveExtractorReport(result.report, { guildId, submittedBy: req.user.userId, source: 'website', status: dbStatus, imageStorageRef, existingId: rereadId });
       return res.status(rereadId ? 200 : 201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), reread: Boolean(rereadId), status: dbStatus, ...(debugSink ? { debug: debugSink } : {}) });
     } catch (err) {
