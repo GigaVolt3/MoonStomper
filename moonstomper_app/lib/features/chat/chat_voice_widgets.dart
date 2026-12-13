@@ -104,7 +104,13 @@ class ChatVoiceStage extends StatelessWidget {
                 ),
               ),
             ),
-            child: Row(
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                // SH6: navigation always stays visible, so the chat pane is
+                // narrower than the window on desktop. Decide the compact
+                // header from the space this row actually has.
+                final bool rowWide = constraints.maxWidth >= 760;
+                return Row(
               children: [
                 const Icon(Icons.volume_up, size: 20, color: AppColors.jade),
                 const SizedBox(width: 8),
@@ -115,7 +121,7 @@ class ChatVoiceStage extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (wide) ...[
+                if (rowWide) ...[
                   const SizedBox(width: 12),
                   Container(height: 14, width: 1, color: AppColors.darkBorder),
                   const SizedBox(width: 12),
@@ -211,7 +217,7 @@ class ChatVoiceStage extends StatelessWidget {
                       padding: AppSpacing.h14v8,
                     ),
                     icon: const Icon(Icons.call_end, size: 16),
-                    label: wide
+                    label: rowWide
                         ? const Text('Disconnect VC',
                             style: TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.bold))
@@ -251,6 +257,8 @@ class ChatVoiceStage extends StatelessWidget {
                   ),
                 ],
               ],
+                );
+              },
             ),
           ),
 
