@@ -651,7 +651,7 @@ export function getNavigationSignal() {
 
 export async function navigate(pageId, pushState = true) {
   if (pageId === 'messages' || pageId.startsWith('messages?')) {
-    window.location.assign('/beta/shell.html?dm=1');
+    window.location.assign('/messages');
     return;
   }
   const baseRoute = pageId.split('?')[0].toLowerCase();

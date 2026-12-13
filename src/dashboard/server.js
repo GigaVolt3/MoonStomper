@@ -1503,7 +1503,7 @@ a:hover{background:#2ea043}
       if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
         return res.status(401).json({ error: 'Code invalid or expired', status: 401 });
       }
-      return res.redirect('/beta/shell.html?login=expired');
+      return res.redirect('/?login=expired');
     };
     if (deviceRateLimited(req)) return fail('rate-limited');
     const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
@@ -1540,7 +1540,7 @@ a:hover{background:#2ea043}
       sameSite: 'lax',
       maxAge: 7 * 24 * 60 * 60 * 1000
     });
-    const next = typeof req.query.next === 'string' ? req.query.next : '/beta/shell.html';
+    const next = typeof req.query.next === 'string' ? req.query.next : '/';
     console.log('[applink] redeem ok for user', String(row.username || ''));
     if (req.headers.accept?.includes('application/json') || req.query.format === 'json') {
       return res.json({
@@ -1556,7 +1556,7 @@ a:hover{background:#2ea043}
         }
       });
     }
-    res.redirect(isSafeRedirectTarget(next) ? next : '/beta/shell.html');
+    res.redirect(isSafeRedirectTarget(next) ? next : '/');
   });
 
 
@@ -3698,6 +3698,8 @@ a:hover{background:#2ea043}
 
 
 
+  // SH1: the beta shell now lives on the website; old PC/APK wrappers land here.
+  app.get('/beta/shell.html', (req, res) => res.redirect(302, req.query.dm ? '/messages' : '/'));
   const BETA_DIR = path.resolve(__dirname, '../../beta/shared');
   if (fs.existsSync(BETA_DIR)) {
     app.use('/beta', express.static(BETA_DIR, {

@@ -82,7 +82,7 @@ export async function renderDownloads() {
         <p class="text-secondary mb-2 text-sm" style="line-height: 1.4;">
           Runs in your browser. No installation.
         </p>
-        <a class="btn btn-secondary w-full" href="/beta/shell.html" target="_blank" style="text-align:center;display:block;">Open Web App</a>
+        <a class="btn btn-secondary w-full" href="/messages" target="_blank" style="text-align:center;display:block;">Open Web App</a>
         <ol class="step-list" style="margin-top:.75rem">
           <li>Log in with Discord or your MoonStomper account.</li>
         </ol>
