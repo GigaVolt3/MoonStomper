@@ -1,9 +1,26 @@
 'use strict';
 
-import { $, escHtml, toast, setLoading } from '../core.js';
+import { $, escHtml, toast, setLoading, openOverlay } from '../core.js';
 import { getNavigationSignal, openLoginScreen } from '../app.js';
 
 const STORAGE_KEY = 'moonstomper_codes_local';
+const SNAPSHOT_LIMIT = 600;
+const SOON_DAYS = 7;
+
+// One vocabulary for report reasons, matching the API and the Flutter sheet.
+const REPORT_REASONS = [
+  { id: 'used', label: 'Already used', help: 'Someone else has redeemed this code' },
+  { id: 'notwork', label: 'Code does not work', help: 'The game says the code is invalid' },
+  { id: 'wrong', label: 'Wrong reward', help: 'The code gives something different from the post' },
+  { id: 'expired', label: 'Expired but listed', help: 'This code is past its expiry date' },
+  { id: 'spam', label: 'Spam or unsafe', help: 'This post looks fake or unsafe' }
+];
+
+const SORTS = [
+  { id: 'newest', label: 'Newest' },
+  { id: 'expiring', label: 'Expiring' },
+  { id: 'az', label: 'A-Z' }
+];
 
 const state = {
   authenticated: false,
@@ -12,10 +29,16 @@ const state = {
   updatedAt: null,
   aggregateUsersUsed: 0,
   activeTab: 'all',
+  sort: 'newest',
   query: '',
   previousVisit: 0,
+  lastVisit: 0,
   localUsed: new Set(),
+  pendingReports: new Map(),
   pendingCodes: new Set(),
+  cachedSnapshot: null,
+  savedAt: null,
+  offline: false,
   unavailable: false,
   error: null,
   carouselCode: null,
@@ -25,23 +48,42 @@ const state = {
 function readLocalState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { used: [], lastVisit: 0 };
+    if (!raw) return { used: [], lastVisit: 0, pendingReports: [], snapshot: null };
     const parsed = JSON.parse(raw);
     const used = Array.isArray(parsed?.used)
       ? parsed.used.map((c) => String(c || '').trim()).filter(Boolean)
       : [];
+    const pendingReports = Array.isArray(parsed?.pendingReports)
+      ? parsed.pendingReports
+        .map((r) => ({
+          code: String(r?.code || '').trim(),
+          reason: REPORT_REASONS.some((x) => x.id === r?.reason) ? r.reason : 'expired',
+          reportedAt: Number(r?.reportedAt) || 0
+        }))
+        .filter((r) => r.code)
+      : [];
+    const snapshot = parsed?.snapshot && Array.isArray(parsed.snapshot.codes)
+      ? {
+        codes: parsed.snapshot.codes,
+        updatedAt: parsed.snapshot.updatedAt || null,
+        savedAt: Number(parsed.snapshot.savedAt) || null,
+        authenticated: Boolean(parsed.snapshot.authenticated)
+      }
+      : null;
     const lastVisit = Number(parsed?.lastVisit) || 0;
-    return { used, lastVisit };
+    return { used, lastVisit, pendingReports, snapshot };
   } catch {
-    return { used: [], lastVisit: 0 };
+    return { used: [], lastVisit: 0, pendingReports: [], snapshot: null };
   }
 }
 
-function writeLocalState(usedSet, lastVisit) {
+function persistLocalState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      used: Array.from(usedSet),
-      lastVisit: Number(lastVisit) || Date.now()
+      used: Array.from(state.localUsed),
+      lastVisit: Number(state.lastVisit) || Date.now(),
+      pendingReports: Array.from(state.pendingReports.values()),
+      snapshot: state.cachedSnapshot
     }));
   } catch {}
 }
@@ -103,6 +145,20 @@ function effectiveUsageState(item) {
   return state.localUsed.has(item.code) ? 'used' : null;
 }
 
+function effectiveReport(item) {
+  if (!state.authenticated) return null;
+  const pending = state.pendingReports.get(item.code);
+  if (pending) return pending;
+  if (item.reportReason) {
+    return { code: item.code, reason: item.reportReason, reportedAt: item.reportedAt };
+  }
+  return null;
+}
+
+function isQueuedMark(item) {
+  return !state.authenticated && state.localUsed.has(item.code);
+}
+
 function isNewCode(item) {
   if (item.status !== 'active') return false;
   if (!state.previousVisit) return false;
@@ -112,6 +168,79 @@ function isNewCode(item) {
 function matchesSearch(item) {
   if (!state.query) return true;
   return item.code.toLowerCase().includes(state.query.toLowerCase());
+}
+
+function expiryChip(item) {
+  if (item.status === 'expired') return { label: 'Expired', variant: 'danger' };
+  if (!item.expiresAt) return null;
+  const ms = new Date(item.expiresAt).getTime();
+  if (Number.isNaN(ms)) return null;
+  const days = Math.ceil((ms - Date.now()) / 86400000);
+  if (days <= 0) return { label: 'Expired', variant: 'danger' };
+  if (days <= SOON_DAYS) {
+    return {
+      label: `Expires in ${days} day${days === 1 ? '' : 's'}`,
+      variant: 'warning'
+    };
+  }
+  return null;
+}
+
+function statusOf(item) {
+  if (effectiveReport(item)) return 'reported';
+  if (effectiveUsageState(item) === 'used') return 'used';
+  if (isNewCode(item)) return 'new';
+  return 'unused';
+}
+
+function matchesTab(item) {
+  const status = statusOf(item);
+  switch (state.activeTab) {
+    case 'new': return status === 'new';
+    case 'unused': return status === 'unused';
+    case 'used': return status === 'used';
+    case 'reported': return status === 'reported';
+    default: return true;
+  }
+}
+
+function sortCodes(list) {
+  const arr = [...list];
+  if (state.sort === 'az') {
+    return arr.sort((a, b) => a.code.localeCompare(b.code));
+  }
+  if (state.sort === 'expiring') {
+    return arr.sort((a, b) => {
+      const aMs = a.expiresAt ? new Date(a.expiresAt).getTime() : Number.POSITIVE_INFINITY;
+      const bMs = b.expiresAt ? new Date(b.expiresAt).getTime() : Number.POSITIVE_INFINITY;
+      if (aMs !== bMs) return aMs - bMs;
+      return Number(b.firstSeenAt) - Number(a.firstSeenAt);
+    });
+  }
+  return arr.sort((a, b) => Number(b.firstSeenAt) - Number(a.firstSeenAt) || a.code.localeCompare(b.code));
+}
+
+function statusBadge(item) {
+  const status = statusOf(item);
+  if (status === 'reported') return '<span class="chip chip-danger">Reported</span>';
+  if (status === 'used') return '<span class="chip chip-success">Used</span>';
+  if (status === 'new') return '<span class="chip chip-brand">New</span>';
+  return '<span class="chip chip-info">Not used</span>';
+}
+
+function reportNote(item) {
+  const report = effectiveReport(item);
+  if (report) {
+    const reasonLabel = REPORT_REASONS.find((r) => r.id === report.reason)?.label || 'Reported';
+    return `Reported on ${formatShortDate(report.reportedAt)} - ${reasonLabel}. We are checking this code; your copy stays usable.`;
+  }
+  if (isQueuedMark(item)) {
+    return 'Queued - this mark sends when you sign in. You keep your copy either way.';
+  }
+  if (!state.authenticated && item.status === 'active') {
+    return 'Copying works as a guest. Marking used saves in this browser and syncs when you sign in.';
+  }
+  return '';
 }
 
 async function fetchJson(url, options = {}) {
@@ -152,29 +281,33 @@ async function mergeLocalUsedOnLogin(signal) {
   }
 
   state.localUsed.clear();
-  writeLocalState(state.localUsed, Date.now());
+  state.lastVisit = Date.now();
+  persistLocalState();
 }
 
 function renderActiveCard(item) {
-  const usage = effectiveUsageState(item);
-  const isUsed = usage === 'used';
-  const isReported = usage === 'reported_expired';
-  const isNew = isNewCode(item);
+  const status = statusOf(item);
+  const usageUsed = effectiveUsageState(item) === 'used';
+  const isReported = status === 'reported';
+  const exp = expiryChip(item);
   const busy = state.pendingCodes.has(item.code);
 
-  const badges = [];
-  if (isNew) badges.push('<span class="badge badge-cyan">New</span>');
-  if (isUsed) badges.push('<span class="badge badge-green">Used</span>');
-  else if (isReported) badges.push('<span class="badge badge-yellow">Pending check</span>');
-  else badges.push('<span class="badge badge-purple">Active</span>');
+  const badges = [statusBadge(item)];
+  if (exp) badges.push(`<span class="chip chip-${exp.variant}">${escHtml(exp.label)}</span>`);
+  if (isQueuedMark(item)) badges.push('<span class="chip chip-warning">Queued</span>');
 
   const metaParts = [];
   if (item.addedAt) metaParts.push(`Added ${formatShortDate(item.addedAt)}`);
   if (item.expiresAt) metaParts.push(`Expires ${formatShortDate(item.expiresAt)}`);
   else metaParts.push('No expiry listed');
 
+  const note = reportNote(item);
+  const guestHelp = !state.authenticated && !usageUsed && !isReported && !isQueuedMark(item)
+    ? '<p class="code-note">Sign in to sync this mark across Web, PC and Android. Copying works as a guest.</p>'
+    : '';
+
   return `
-    <article class="code-card${isUsed ? ' is-used' : ''}" data-code="${escHtml(item.code)}">
+    <article class="code-card${usageUsed ? ' is-used' : ''}${isReported ? ' is-reported' : ''}" data-code="${escHtml(item.code)}">
       <div class="code-card-top">
         <code class="code-value">${escHtml(item.code)}</code>
         <div class="code-badges">${badges.join('')}</div>
@@ -182,15 +315,16 @@ function renderActiveCard(item) {
       <div class="code-meta">
         <span>${escHtml(metaParts.join(' · '))}</span>
       </div>
+      ${note ? `<p class="code-note">${escHtml(note)}</p>` : guestHelp}
       <div class="code-actions">
-        <button type="button" class="btn btn-primary btn-copy" data-action="copy" data-code="${escHtml(item.code)}">
+        <button type="button" class="btn btn-secondary btn-copy" data-action="copy" data-code="${escHtml(item.code)}">
           Copy
         </button>
-        <button type="button" class="btn ${isUsed ? 'btn-success' : 'btn-secondary'} btn-used-toggle" data-action="toggle-used" data-code="${escHtml(item.code)}" aria-pressed="${isUsed ? 'true' : 'false'}" ${busy ? 'disabled' : ''}>
-          ${isUsed ? 'Used' : 'Mark used'}
+        <button type="button" class="btn ${usageUsed ? 'btn-success' : 'btn-secondary'} btn-used-toggle" data-action="toggle-used" data-code="${escHtml(item.code)}" aria-pressed="${usageUsed ? 'true' : 'false'}" ${busy ? 'disabled' : ''}>
+          ${usageUsed ? 'Undo' : 'Mark used'}
         </button>
-        <button type="button" class="btn btn-warning" data-action="report" data-code="${escHtml(item.code)}" ${(busy || isReported) ? 'disabled' : ''} title="Report this code as expired">
-          ${isReported ? 'Reported' : 'Report expired'}
+        <button type="button" class="btn btn-ghost btn-report" data-action="report" data-code="${escHtml(item.code)}" ${busy ? 'disabled' : ''}>
+          ${isReported ? 'View report' : 'Report'}
         </button>
       </div>
     </article>
@@ -206,12 +340,25 @@ function renderExpiredCard(item) {
     <article class="code-card code-card-expired" data-code="${escHtml(item.code)}">
       <div class="code-card-top">
         <code class="code-value">${escHtml(item.code)}</code>
-        <div class="code-badges"><span class="badge badge-gray">Expired</span></div>
+        <div class="code-badges"><span class="chip chip-muted">Expired</span></div>
       </div>
       <div class="code-meta">
         <span>${escHtml(metaParts.join(' · ') || 'Expired')}</span>
       </div>
     </article>
+  `;
+}
+
+function renderSortMarkup() {
+  return `
+    <div class="codes-sortrow">
+      <span class="codes-sort-label" id="codes-sort-label">Sort</span>
+      <div class="segmented" role="group" aria-labelledby="codes-sort-label">
+        ${SORTS.map((s) => `
+          <button type="button" data-sort="${s.id}" aria-pressed="${state.sort === s.id}">${escHtml(s.label)}</button>
+        `).join('')}
+      </div>
+    </div>
   `;
 }
 
@@ -221,8 +368,8 @@ function renderShellMarkup() {
       <section class="card codes-hero-card" aria-labelledby="codes-page-heading">
         <div class="codes-hero-head">
           <div>
-            <h2 id="codes-page-heading" class="page-header-title">Where Winds Meet Codes</h2>
-            <p class="page-header-sub">Copy active gift codes and keep your claimed list synced across Web, Windows, and Android.</p>
+            <h2 id="codes-page-heading" class="page-header-title">Redeem codes</h2>
+            <p class="page-header-sub">Copy a code, paste it in the game, then mark it used.</p>
           </div>
           <div class="codes-header-actions">
             <div class="codes-counter-box" aria-live="polite">
@@ -252,6 +399,13 @@ function renderShellMarkup() {
         <div id="stale-banner" class="codes-banner codes-banner-warning" role="status" hidden>
           <span id="stale-banner-text">Source last updated —</span>
         </div>
+
+        <div id="codes-offline-banner" class="codes-banner codes-banner-info" role="status" hidden>
+          <div class="codes-banner-btn-row">
+            <span><strong>Last known list - offline.</strong> <span id="codes-offline-text">Saved —</span> Copying still works.</span>
+            <span id="codes-offline-queue" class="chip chip-warning" hidden></span>
+          </div>
+        </div>
       </section>
 
       <section class="card codes-carousel" id="codes-carousel" aria-label="Quick copy next uncopied code">
@@ -280,19 +434,22 @@ function renderShellMarkup() {
         </div>
       </section>
 
-      <section class="codes-controls" aria-label="Filter and search codes">
+      <section class="codes-controls" aria-label="Filter, sort and search codes">
         <div class="codes-tabs" role="tablist" aria-label="Code status filter">
           <button type="button" class="codes-tab is-active" role="tab" aria-selected="true" data-tab="all" id="tab-all">
             All <span class="codes-tab-count" id="count-all">0</span>
           </button>
+          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="new" id="tab-new">
+            New <span class="codes-tab-count" id="count-new">0</span>
+          </button>
           <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="unused" id="tab-unused">
-            Unused <span class="codes-tab-count" id="count-unused">0</span>
+            Not used <span class="codes-tab-count" id="count-unused">0</span>
           </button>
           <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="used" id="tab-used">
             Used <span class="codes-tab-count" id="count-used">0</span>
           </button>
-          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="expired" id="tab-expired">
-            Expired <span class="codes-tab-count" id="count-expired">0</span>
+          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="reported" id="tab-reported">
+            Reported <span class="codes-tab-count" id="count-reported">0</span>
           </button>
         </div>
 
@@ -308,6 +465,8 @@ function renderShellMarkup() {
           />
           <button type="button" id="codes-search-clear" class="btn btn-secondary btn-sm" hidden>Clear</button>
         </div>
+
+        ${renderSortMarkup()}
       </section>
 
       <section id="codes-state-panel" class="card codes-state-card" hidden>
@@ -315,6 +474,7 @@ function renderShellMarkup() {
         <p id="codes-state-msg" class="card-sub"></p>
         <div id="codes-state-actions" class="codes-state-actions" hidden>
           <button type="button" id="codes-retry-btn" class="btn btn-primary btn-sm">Try again</button>
+          <a id="codes-wiki-link" class="btn btn-secondary btn-sm" href="/wiki">Browse the wiki</a>
         </div>
       </section>
 
@@ -339,84 +499,107 @@ function renderShellMarkup() {
   `;
 }
 
+function showStatePanel({ title, message, withActions = true, retryLabel = 'Try again' }) {
+  const statePanel = $('codes-state-panel');
+  const activeSection = $('active-codes-section');
+  const expiredSection = $('expired-codes-section');
+  const carousel = $('codes-carousel');
+  if (!statePanel) return;
+  if (activeSection) {
+    activeSection.hidden = true;
+    const list = $('active-codes-list');
+    if (list) list.innerHTML = '';
+  }
+  if (expiredSection) expiredSection.hidden = true;
+  if (carousel) carousel.hidden = true;
+  statePanel.hidden = false;
+  $('codes-state-title').textContent = title;
+  $('codes-state-msg').textContent = message;
+  const actions = $('codes-state-actions');
+  if (actions) actions.hidden = !withActions;
+  const retryBtn = $('codes-retry-btn');
+  if (retryBtn) retryBtn.textContent = retryLabel;
+}
+
 function renderView() {
   const root = $('codes-module-root');
   if (!root) return;
 
-  const statePanel = $('codes-state-panel');
-  const stateTitle = $('codes-state-title');
-  const stateMsg = $('codes-state-msg');
-  const stateActions = $('codes-state-actions');
-  const activeSection = $('active-codes-section');
-  const activeList = $('active-codes-list');
-  const expiredSection = $('expired-codes-section');
-  const expiredDetails = $('expired-details');
-  const expiredSummary = $('expired-summary');
-  const expiredList = $('expired-codes-list');
-  const anonNotice = $('anon-notice');
-  const staleBanner = $('stale-banner');
-  const staleText = $('stale-banner-text');
-
   if (state.unavailable) {
-    activeSection.hidden = true;
-    expiredSection.hidden = true;
-    anonNotice.hidden = true;
-    staleBanner.hidden = true;
-    const carousel = $('codes-carousel');
-    if (carousel) carousel.hidden = true;
-    statePanel.hidden = false;
-    stateTitle.textContent = 'Redeem codes are currently unavailable';
-    stateMsg.textContent = 'The redeem codes service is temporarily turned off. Check back later.';
-    stateActions.hidden = true;
+    showStatePanel({
+      title: 'Redeem codes are currently unavailable',
+      message: 'The redeem codes service is temporarily turned off. Check back later.',
+      withActions: false
+    });
     $('codes-counter').textContent = 'Unavailable';
     $('codes-meta').textContent = '';
     return;
   }
 
   if (state.error) {
-    activeSection.hidden = true;
-    expiredSection.hidden = true;
-    const carousel = $('codes-carousel');
-    if (carousel) carousel.hidden = true;
-    statePanel.hidden = false;
-    stateTitle.textContent = 'Could not load redeem codes';
-    stateMsg.textContent = state.error;
-    stateActions.hidden = false;
+    showStatePanel({
+      title: 'Couldn\'t load codes',
+      message: `${state.error} Codes you already copied are not affected, and nothing was marked used.`,
+      withActions: true
+    });
+    $('codes-counter').textContent = 'Unavailable';
+    $('codes-meta').textContent = 'Last attempt failed';
     return;
   }
 
   const allActive = state.codes.filter((c) => c.status === 'active');
   const allExpired = state.codes.filter((c) => c.status === 'expired');
 
-  const usedActiveCount = allActive.filter((c) => effectiveUsageState(c) === 'used').length;
-  const unusedActiveCount = allActive.length - usedActiveCount;
+  const usedActiveCount = allActive.filter((c) => statusOf(c) === 'used').length;
+  const unusedActiveCount = allActive.filter((c) => statusOf(c) === 'unused').length;
+  const newActiveCount = allActive.filter((c) => statusOf(c) === 'new').length;
+  const reportedActiveCount = allActive.filter((c) => statusOf(c) === 'reported').length;
 
   $('codes-counter').textContent = `You used ${usedActiveCount} of ${allActive.length}`;
-  $('codes-meta').textContent = state.updatedAt
-    ? `Source updated ${formatDateTime(state.updatedAt)}`
-    : 'Awaiting first sync';
+  $('codes-meta').textContent = state.offline
+    ? 'Offline - showing the last known list'
+    : (state.updatedAt ? `Source updated ${formatDateTime(state.updatedAt)}` : 'Awaiting first sync');
 
   const pct = allActive.length > 0 ? Math.round((usedActiveCount / allActive.length) * 100) : 0;
   const fill = $('codes-progress-fill');
   if (fill) fill.style.width = `${pct}%`;
   const rem = $('codes-remaining-label');
-  if (rem) rem.textContent = `${unusedActiveCount} left`;
-
-  syncCarouselSelection(allActive);
-  renderCarousel(allActive);
+  if (rem) rem.textContent = `${allActive.length - usedActiveCount} left`;
 
   $('count-all').textContent = String(allActive.length);
+  $('count-new').textContent = String(newActiveCount);
   $('count-unused').textContent = String(unusedActiveCount);
   $('count-used').textContent = String(usedActiveCount);
-  $('count-expired').textContent = String(allExpired.length);
+  $('count-reported').textContent = String(reportedActiveCount);
 
-  anonNotice.hidden = state.authenticated;
+  $('anon-notice').hidden = state.authenticated;
+
+  const offlineBanner = $('codes-offline-banner');
+  if (offlineBanner) {
+    offlineBanner.hidden = !state.offline;
+    if (state.offline) {
+      const savedText = $('codes-offline-text');
+      if (savedText) {
+        savedText.textContent = state.savedAt
+          ? `Saved ${formatDateTime(state.savedAt)}.`
+          : 'Showing saved codes.';
+      }
+      const queued = $('codes-offline-queue');
+      if (queued) {
+        const queuedCount = state.pendingReports.size + (state.authenticated ? 0 : state.localUsed.size);
+        queued.hidden = queuedCount === 0;
+        queued.textContent = queuedCount > 0
+          ? `${queuedCount} queued action${queuedCount === 1 ? '' : 's'} will sync`
+          : '';
+      }
+    }
+  }
 
   if (state.stale) {
-    staleBanner.hidden = false;
-    staleText.textContent = `Source last updated ${formatDateTime(state.updatedAt)} — showing last known codes.`;
+    $('stale-banner').hidden = false;
+    $('stale-banner-text').textContent = `Source last updated ${formatDateTime(state.updatedAt)} - showing last known codes.`;
   } else {
-    staleBanner.hidden = true;
+    $('stale-banner').hidden = true;
   }
 
   const aggEl = $('codes-aggregate-note');
@@ -426,67 +609,68 @@ function renderView() {
       : '';
   }
 
+  $('codes-carousel')?.removeAttribute('hidden');
+  syncCarouselSelection(allActive);
+  renderCarousel(allActive);
+
   root.querySelectorAll('.codes-tab').forEach((btn) => {
     const selected = btn.dataset.tab === state.activeTab;
     btn.classList.toggle('is-active', selected);
     btn.setAttribute('aria-selected', selected ? 'true' : 'false');
   });
-
-  const filteredActive = allActive.filter((c) => {
-    if (!matchesSearch(c)) return false;
-    const usage = effectiveUsageState(c);
-    if (state.activeTab === 'unused') return usage !== 'used';
-    if (state.activeTab === 'used') return usage === 'used';
-    if (state.activeTab === 'expired') return false;
-    return true;
+  root.querySelectorAll('[data-sort]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', btn.dataset.sort === state.sort ? 'true' : 'false');
   });
 
-  const filteredExpired = allExpired.filter(matchesSearch);
+  const activeList = $('active-codes-list');
+  const activeSection = $('active-codes-section');
+  const expiredSection = $('expired-codes-section');
+  const expiredDetails = $('expired-details');
+  const expiredSummary = $('expired-summary');
+  const expiredList = $('expired-codes-list');
 
-  if (state.activeTab === 'expired') {
-    activeSection.hidden = true;
-    activeList.innerHTML = '';
-    if (filteredExpired.length === 0) {
-      expiredSection.hidden = true;
-      statePanel.hidden = false;
-      stateTitle.textContent = 'No matching expired codes';
-      stateMsg.textContent = state.query ? 'Try a different search term.' : 'No expired codes are archived yet.';
-      stateActions.hidden = true;
-    } else {
-      statePanel.hidden = true;
-      expiredSection.hidden = false;
-      expiredDetails.open = true;
-      expiredSummary.textContent = `Expired codes (${filteredExpired.length})`;
-      expiredList.innerHTML = filteredExpired.map(renderExpiredCard).join('');
+  const filteredActive = sortCodes(allActive.filter((c) => matchesSearch(c) && matchesTab(c)));
+  const filteredExpired = allExpired
+    .filter(matchesSearch)
+    .sort((a, b) => Number(b.firstSeenAt) - Number(a.firstSeenAt));
+
+  $('codes-state-panel').hidden = true;
+  expiredSection.hidden = true;
+  expiredList.innerHTML = '';
+
+  if (filteredActive.length === 0) {
+    const noCodesAtAll = allActive.length === 0 && allExpired.length === 0 && !state.query;
+    if (noCodesAtAll) {
+      showStatePanel({
+        title: 'No codes yet',
+        message: 'New codes appear here when events and rewards are posted. You can read the wiki in the meantime, or check back after the next event.',
+        withActions: true,
+        retryLabel: 'Refresh codes'
+      });
+      return;
     }
-    return;
+    const noMatchInTab = state.query || state.activeTab !== 'all';
+    if (noMatchInTab || filteredExpired.length === 0) {
+      const title = state.query ? 'No codes match this search' : 'No codes in this filter';
+      const message = state.query
+        ? 'Try clearing your search, or switch to All to see every code.'
+        : (state.activeTab === 'reported'
+          ? 'Codes you report appear here so you can check their status. Nothing reported yet.'
+          : 'You have no codes here yet. Try All, or check back after the next event post.');
+      showStatePanel({ title, message, withActions: false });
+      return;
+    }
   }
 
-  if (filteredActive.length === 0 && (state.activeTab !== 'all' || filteredExpired.length === 0)) {
-    activeSection.hidden = true;
-    activeList.innerHTML = '';
-    expiredSection.hidden = true;
-    statePanel.hidden = false;
-    stateTitle.textContent = 'No codes match this filter';
-    stateMsg.textContent = state.query
-      ? 'Try clearing your search or switching tabs.'
-      : 'Nothing to show in this tab right now.';
-    stateActions.hidden = true;
-    return;
-  }
-
-  statePanel.hidden = true;
+  $('codes-state-panel').hidden = true;
   activeSection.hidden = filteredActive.length === 0;
   activeList.innerHTML = filteredActive.map(renderActiveCard).join('');
 
-  if (state.activeTab === 'all' && filteredExpired.length > 0) {
+  if (filteredExpired.length > 0) {
     expiredSection.hidden = false;
     expiredDetails.open = Boolean(state.query);
     expiredSummary.textContent = `Expired codes (${filteredExpired.length})`;
     expiredList.innerHTML = filteredExpired.map(renderExpiredCard).join('');
-  } else {
-    expiredSection.hidden = true;
-    expiredList.innerHTML = '';
   }
 }
 
@@ -495,7 +679,7 @@ function getCarouselActiveList() {
 }
 
 function getUnusedActiveList(allActive) {
-  return allActive.filter((c) => effectiveUsageState(c) !== 'used');
+  return allActive.filter((c) => effectiveUsageState(c) !== 'used' && !effectiveReport(c));
 }
 
 function findNextUnusedAfter(allActive, fromCode) {
@@ -503,7 +687,7 @@ function findNextUnusedAfter(allActive, fromCode) {
   const startIdx = fromCode ? allActive.findIndex((c) => c.code === fromCode) : -1;
   for (let offset = 1; offset <= allActive.length; offset++) {
     const candidate = allActive[(startIdx + offset) % allActive.length];
-    if (candidate.code !== fromCode && effectiveUsageState(candidate) !== 'used') {
+    if (candidate.code !== fromCode && effectiveUsageState(candidate) !== 'used' && !effectiveReport(candidate)) {
       return candidate.code;
     }
   }
@@ -514,7 +698,7 @@ function syncCarouselSelection(allActive) {
   const unused = getUnusedActiveList(allActive);
   if (state.carouselCode) {
     const existing = allActive.find((c) => c.code === state.carouselCode);
-    if (existing) return;
+    if (existing && effectiveUsageState(existing) !== 'used' && !effectiveReport(existing)) return;
   }
   state.carouselCode = unused.length > 0 ? unused[0].code : null;
 }
@@ -534,7 +718,7 @@ function moveCarousel(direction, { preferUnused = true } = {}) {
   for (let offset = 1; offset <= allActive.length; offset++) {
     const idx = ((currentIdx + direction * offset) % allActive.length + allActive.length) % allActive.length;
     const candidate = allActive[idx];
-    const isUnused = effectiveUsageState(candidate) !== 'used';
+    const isUnused = effectiveUsageState(candidate) !== 'used' && !effectiveReport(candidate);
     if (!preferUnused || isUnused) {
       state.carouselCode = candidate.code;
       renderCarousel(allActive);
@@ -580,11 +764,11 @@ function renderCarousel(allActive) {
     codeEl.textContent = allActive.length === 0 ? 'No active codes' : 'All Done ✓';
     hintEl.textContent = allActive.length === 0
       ? 'Check back later for newly synced codes.'
-      : 'All active codes have been marked used. Unmark one below to copy again.';
+      : 'All active codes have been marked used or reported. Unmark one below to copy again.';
   } else {
     const usage = effectiveUsageState(currentItem);
     const isUsed = usage === 'used';
-    const isReported = usage === 'reported_expired';
+    const isReported = Boolean(effectiveReport(currentItem));
     const unusedIdx = unused.findIndex((c) => c.code === currentItem.code);
     posEl.textContent = unusedIdx >= 0
       ? `Uncopied ${unusedIdx + 1} of ${unused.length}`
@@ -595,14 +779,14 @@ function renderCarousel(allActive) {
       statusEl.className = 'badge badge-green';
       statusEl.textContent = 'Used';
     } else if (isReported) {
-      statusEl.className = 'badge badge-yellow';
-      statusEl.textContent = 'Pending check';
+      statusEl.className = 'badge badge-red';
+      statusEl.textContent = 'Reported';
     } else if (isNewCode(currentItem)) {
       statusEl.className = 'badge badge-cyan';
       statusEl.textContent = 'New';
     } else {
       statusEl.className = 'badge badge-purple';
-      statusEl.textContent = 'Uncopied';
+      statusEl.textContent = 'Not used';
     }
 
     copyBtn.disabled = false;
@@ -619,12 +803,12 @@ function renderCarousel(allActive) {
     if (!lastItem) {
       reportBtn.disabled = true;
       reportBtn.textContent = 'Copy a code first';
-    } else if (effectiveUsageState(lastItem) === 'reported_expired') {
+    } else if (state.pendingCodes.has(lastItem.code)) {
       reportBtn.disabled = true;
-      reportBtn.textContent = `Reported ${lastItem.code}`;
+      reportBtn.textContent = 'Saving…';
     } else {
       reportBtn.disabled = false;
-      reportBtn.textContent = `Report ${lastItem.code} expired`;
+      reportBtn.textContent = effectiveReport(lastItem) ? 'View report' : `Report ${lastItem.code}`;
     }
   }
 }
@@ -645,18 +829,19 @@ async function copyCarouselCode(signal) {
 
   state.lastCopiedCode = code;
   const wasUsed = effectiveUsageState(currentItem) === 'used';
+  const wasReported = Boolean(effectiveReport(currentItem));
 
   const currentIdx = allActive.findIndex((c) => c.code === code);
   let nextUnused = null;
   for (let offset = 1; offset <= allActive.length; offset++) {
     const candidate = allActive[(currentIdx + offset) % allActive.length];
-    if (candidate.code !== code && effectiveUsageState(candidate) !== 'used') {
+    if (candidate.code !== code && effectiveUsageState(candidate) !== 'used' && !effectiveReport(candidate)) {
       nextUnused = candidate.code;
       break;
     }
   }
 
-  if (!wasUsed) {
+  if (!wasUsed && !wasReported) {
     state.carouselCode = nextUnused;
     await setCodeUsedState(code, true, signal);
     announce(`Copied ${code}, marked used, moved to ${nextUnused || 'completed list'}`);
@@ -682,7 +867,8 @@ async function setCodeUsedState(code, markAsUsed, signal) {
   if (!state.authenticated) {
     if (markAsUsed) state.localUsed.add(code);
     else state.localUsed.delete(code);
-    writeLocalState(state.localUsed, Date.now());
+    state.lastVisit = Date.now();
+    persistLocalState();
     const allActive = getCarouselActiveList();
     if (markAsUsed && state.carouselCode === code) {
       state.carouselCode = findNextUnusedAfter(allActive, code);
@@ -690,7 +876,8 @@ async function setCodeUsedState(code, markAsUsed, signal) {
       state.carouselCode = code;
     }
     renderView();
-    announce(markAsUsed ? `Marked ${code} as used` : `Unmarked ${code}`);
+    announce(markAsUsed ? `Marked ${code} as used (queued until sign-in)` : `Unmarked ${code}`);
+    if (markAsUsed) toast('Marked used - queued until you sign in.', 'info');
     return;
   }
 
@@ -735,47 +922,155 @@ async function handleToggleUsed(code, signal) {
   await setCodeUsedState(code, !currentlyUsed, signal);
 }
 
-async function handleReportExpired(code, signal) {
-  if (!state.authenticated) {
-    toast('Sign in to report expired codes.', 'info');
-    openLoginScreen({
-      returnPath: '/codes',
-      reason: 'Sign in with Discord or your account to report expired codes.',
-      canReturnToCodes: true
-    });
-    return;
-  }
+function buildReportSheetHtml(code, selectedReason) {
+  const radios = REPORT_REASONS.map((r) => `
+    <label class="codes-radio">
+      <input type="radio" name="codes-report-reason" value="${escHtml(r.id)}" ${r.id === selectedReason ? 'checked' : ''}>
+      <span class="codes-radio-copy"><b>${escHtml(r.label)}</b><span>${escHtml(r.help)}</span></span>
+    </label>
+  `).join('');
+  return `
+    <p class="codes-report-code">${escHtml(code)}</p>
+    <p class="codes-report-intro">Reporting hides this code for review by the team. Your own copy stays usable and nothing is deleted for you.</p>
+    <div class="codes-radio-group" role="radiogroup" aria-label="Reason for reporting">${radios}</div>
+  `;
+}
 
+async function submitReport(code, reason, signal) {
   const item = state.codes.find((c) => c.code === code);
-  if (!item) return;
+  if (!item) return true;
 
-  const prevState = item.usageState;
+  const reportedAt = Date.now();
+  const prevPending = state.pendingReports.get(code) || null;
+  const prevUsage = item.usageState;
+  const prevReport = { reason: item.reportReason, reportedAt: item.reportedAt };
+
+  state.pendingReports.set(code, { code, reason, reportedAt });
   state.pendingCodes.add(code);
-  item.usageState = 'reported_expired';
   renderView();
 
   try {
     const res = await fetchJson(`/api/codes/${encodeURIComponent(code)}/report`, {
       method: 'POST',
       signal,
-      body: JSON.stringify({ source: 'web' })
+      body: JSON.stringify({ source: 'web', reason })
     });
-    if (signal?.aborted) return;
+    if (signal?.aborted) return false;
     if (!res.ok) {
-      item.usageState = prevState;
+      if (prevPending) state.pendingReports.set(code, prevPending);
+      else state.pendingReports.delete(code);
+      item.usageState = prevUsage;
+      item.reportReason = prevReport.reason;
+      item.reportedAt = prevReport.reportedAt;
       toast(res.data?.error || 'Could not report code.', 'error');
-    } else {
-      toast(`Reported ${code} as expired.`, 'success');
-      announce(`Reported ${code} as expired`);
+      return false;
     }
+    state.pendingReports.delete(code);
+    item.reportReason = res.data?.reason || reason;
+    item.reportedAt = Number(res.data?.reportedAt) || reportedAt;
+    item.usageState = res.data?.state === 'used' ? 'used' : 'reported_expired';
+    state.lastVisit = Date.now();
+    persistLocalState();
+    toast('Report sent. Thanks for helping keep codes clean.', 'success');
+    announce(`Reported ${code}`);
+    return true;
   } catch (err) {
-    if (err?.name === 'AbortError' || signal?.aborted) return;
-    item.usageState = prevState;
-    toast('Network error while reporting.', 'error');
+    if (err?.name === 'AbortError' || signal?.aborted) return false;
+    // Network failure: keep the report queued locally and close the sheet.
+    state.offline = true;
+    state.lastVisit = Date.now();
+    persistLocalState();
+    toast('Report queued - it will send when you are back online.', 'info');
+    announce(`Report for ${code} queued`);
+    return true;
   } finally {
     state.pendingCodes.delete(code);
     if (!signal?.aborted) renderView();
   }
+}
+
+function openReportSheet(code, signal) {
+  const item = state.codes.find((c) => c.code === code);
+  if (!item) return;
+
+  if (!state.authenticated) {
+    toast('Sign in to report a code.', 'info');
+    openLoginScreen({
+      returnPath: '/codes',
+      reason: 'Sign in with Discord or your account to report a code. You will come back here.',
+      canReturnToCodes: true
+    });
+    return;
+  }
+
+  const existing = effectiveReport(item);
+  const handle = openOverlay({
+    title: 'Report this code',
+    bodyHtml: buildReportSheetHtml(code, existing?.reason || 'used'),
+    variant: 'sheet',
+    confirmLabel: 'Send report',
+    cancelLabel: 'Cancel',
+    initialFocus: 'input[name="codes-report-reason"]',
+    onConfirm: () => {
+      const picked = handle?.element?.querySelector('input[name="codes-report-reason"]:checked');
+      const reason = picked?.value || 'expired';
+      return submitReport(code, reason, signal);
+    }
+  });
+}
+
+async function flushPendingReports(signal) {
+  if (!state.authenticated || state.pendingReports.size === 0) return;
+  const entries = Array.from(state.pendingReports.values());
+  for (const entry of entries) {
+    try {
+      const res = await fetchJson(`/api/codes/${encodeURIComponent(entry.code)}/report`, {
+        method: 'POST',
+        signal,
+        body: JSON.stringify({ source: 'web', reason: entry.reason })
+      });
+      if (signal?.aborted) return;
+      if (res.ok) {
+        const item = state.codes.find((c) => c.code === entry.code);
+        if (item) {
+          item.reportReason = res.data?.reason || entry.reason;
+          item.reportedAt = Number(res.data?.reportedAt) || entry.reportedAt;
+          item.usageState = res.data?.state === 'used' ? 'used' : 'reported_expired';
+        }
+        state.offline = false;
+      }
+      // Drop rejected (unknown code/rate-limited) reports instead of wedging
+      // the queue; network errors break out and keep the queue for next time.
+      state.pendingReports.delete(entry.code);
+    } catch (err) {
+      if (err?.name === 'AbortError' || signal?.aborted) return;
+      break;
+    }
+  }
+  state.lastVisit = Date.now();
+  persistLocalState();
+}
+
+function cacheSnapshot() {
+  state.savedAt = Date.now();
+  state.cachedSnapshot = {
+    codes: state.codes.slice(0, SNAPSHOT_LIMIT),
+    updatedAt: state.updatedAt,
+    savedAt: state.savedAt,
+    authenticated: state.authenticated
+  };
+  persistLocalState();
+}
+
+function stripPrivateUsage(codes) {
+  return codes.map((c) => ({
+    ...c,
+    usageState: null,
+    usageMarkedAt: null,
+    usageSource: null,
+    reportReason: null,
+    reportedAt: null
+  }));
 }
 
 async function loadData(signal) {
@@ -793,24 +1088,27 @@ async function loadData(signal) {
 
     if (codesRes.status === 503 || codesRes.data?.code === 'CODES_DISABLED') {
       state.unavailable = true;
+      state.offline = false;
       renderView();
       return;
     }
 
     if (!codesRes.ok || !codesRes.data) {
-      state.error = codesRes.data?.error || 'Could not load redeem codes.';
-      renderView();
-      return;
+      throw new Error(codesRes.data?.error || 'Could not load redeem codes.');
     }
 
     state.authenticated = Boolean(codesRes.data.authenticated);
     state.codes = Array.isArray(codesRes.data.codes) ? codesRes.data.codes : [];
     state.stale = Boolean(codesRes.data.stale);
     state.updatedAt = codesRes.data.updatedAt || null;
+    state.offline = false;
 
     if (statsRes.ok && statsRes.data) {
       state.aggregateUsersUsed = Number(statsRes.data.aggregateUsersUsed) || 0;
     }
+
+    await flushPendingReports(signal);
+    if (signal?.aborted) return;
 
     if (state.authenticated && state.localUsed.size > 0) {
       await mergeLocalUsedOnLogin(signal);
@@ -828,11 +1126,25 @@ async function loadData(signal) {
       }
     }
 
+    cacheSnapshot();
     renderView();
   } catch (err) {
     if (err?.name === 'AbortError' || signal?.aborted) return;
-    state.error = err?.message || 'Could not load redeem codes.';
-    renderView();
+    const cached = state.cachedSnapshot;
+    if (cached && Array.isArray(cached.codes) && cached.codes.length > 0) {
+      state.codes = state.authenticated
+        ? cached.codes
+        : stripPrivateUsage(cached.codes);
+      state.updatedAt = cached.updatedAt || state.updatedAt;
+      state.savedAt = cached.savedAt || state.savedAt;
+      state.offline = true;
+      state.error = null;
+      renderView();
+    } else {
+      state.offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      state.error = err?.message || 'Could not load redeem codes.';
+      renderView();
+    }
   } finally {
     if (refreshBtn) refreshBtn.disabled = false;
   }
@@ -854,6 +1166,13 @@ function bindModuleEvents(root, signal) {
         state.activeTab = next.dataset.tab || 'all';
         renderView();
       }
+    });
+  });
+
+  root.querySelectorAll('[data-sort]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.sort = btn.dataset.sort || 'newest';
+      renderView();
     });
   });
 
@@ -917,9 +1236,19 @@ function bindModuleEvents(root, signal) {
 
   $('codes-carousel-report')?.addEventListener('click', () => {
     if (state.lastCopiedCode) {
-      handleReportExpired(state.lastCopiedCode, signal);
+      openReportSheet(state.lastCopiedCode, signal);
     }
   });
+
+  const onOffline = () => {
+    state.offline = true;
+    renderView();
+  };
+  const onOnline = () => {
+    loadData(signal);
+  };
+  window.addEventListener('offline', onOffline, signal ? { signal } : undefined);
+  window.addEventListener('online', onOnline, signal ? { signal } : undefined);
 
   root.addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-action][data-code]');
@@ -935,7 +1264,7 @@ function bindModuleEvents(root, signal) {
         btn.classList.add('is-success');
         btn.textContent = 'Copied!';
         announce(`Copied ${code} to clipboard`);
-        toast(`Copied ${code}`, 'success');
+        toast(`Copied ${code} - paste it in the game.`, 'success');
         setTimeout(() => {
           btn.classList.remove('is-success');
           btn.textContent = orig;
@@ -952,7 +1281,7 @@ function bindModuleEvents(root, signal) {
     }
 
     if (action === 'report') {
-      await handleReportExpired(code, signal);
+      openReportSheet(code, signal);
     }
   });
 }
@@ -961,8 +1290,12 @@ export async function renderCodes() {
   const signal = getNavigationSignal();
   const local = readLocalState();
   state.localUsed = new Set(local.used);
+  state.pendingReports = new Map(local.pendingReports.map((r) => [r.code, r]));
   state.previousVisit = local.lastVisit;
-  writeLocalState(state.localUsed, Date.now());
+  state.cachedSnapshot = local.snapshot;
+  state.savedAt = local.snapshot?.savedAt || null;
+  state.lastVisit = Date.now();
+  persistLocalState();
 
   if (!$('page-content')) return;
   setLoading(renderShellMarkup());

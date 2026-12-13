@@ -7,7 +7,25 @@ import '../../core/api/api_client.dart';
 import '../../state/auth_controller.dart';
 import 'code_repository.dart';
 
-enum CodeFilterTab { all, unused, used, expired }
+enum CodeFilterTab { all, newlyAdded, unused, used, reported, expired }
+
+enum CodeSort { newest, expiring, az }
+
+class CodeReportReason {
+  final String id;
+  final String label;
+  final String help;
+
+  const CodeReportReason(this.id, this.label, this.help);
+}
+
+const List<CodeReportReason> codeReportReasons = <CodeReportReason>[
+  CodeReportReason('used', 'Already used', 'Someone else has redeemed this code'),
+  CodeReportReason('notwork', 'Code does not work', 'The game says the code is invalid'),
+  CodeReportReason('wrong', 'Wrong reward', 'The code gives something different from the post'),
+  CodeReportReason('expired', 'Expired but listed', 'This code is past its expiry date'),
+  CodeReportReason('spam', 'Spam or unsafe', 'This post looks fake or unsafe'),
+];
 
 class CarouselCopyResult {
   final String? copiedCode;
@@ -49,9 +67,11 @@ class RedeemCodesController extends ChangeNotifier {
   String? _carouselCode;
   String? _lastCopiedCode;
   CodeFilterTab _activeTab = CodeFilterTab.all;
+  CodeSort _sort = CodeSort.newest;
   String _searchQuery = '';
   bool _expiredExpanded = false;
   int _previousVisitMs = 0;
+  int? _savedAt;
   bool _visitCaptured = false;
   final Set<String> _inFlightCodes = <String>{};
 
@@ -72,15 +92,25 @@ class RedeemCodesController extends ChangeNotifier {
   String? get carouselCode => _carouselCode;
   String? get lastCopiedCode => _lastCopiedCode;
   CodeFilterTab get activeTab => _activeTab;
+  CodeSort get sort => _sort;
   String get searchQuery => _searchQuery;
   bool get expiredExpanded => _expiredExpanded;
   int get previousVisitMs => _previousVisitMs;
+  int? get savedAt => _savedAt;
   bool isCodeBusy(String code) => _inFlightCodes.contains(code);
+
+  /// Reported codes are hidden from the daily list and shown as Reported.
+  String statusOf(RedeemCodeEntry item) {
+    if (item.isReported || item.isReportedExpired) return 'reported';
+    if (item.isUsed) return 'used';
+    if (isNewCode(item)) return 'new';
+    return 'unused';
+  }
 
   List<RedeemCodeEntry> get allActiveCodes =>
       _codes.where((RedeemCodeEntry c) => c.isActive).toList();
   List<RedeemCodeEntry> get unusedActiveCodes =>
-      allActiveCodes.where((RedeemCodeEntry c) => !c.isUsed).toList();
+      allActiveCodes.where((RedeemCodeEntry c) => statusOf(c) == 'unused').toList();
   List<RedeemCodeEntry> get allExpiredCodes =>
       _codes.where((RedeemCodeEntry c) => c.isExpired).toList();
 
@@ -124,25 +154,69 @@ class RedeemCodesController extends ChangeNotifier {
 
   int get activeTotalCount => allActiveCodes.length;
   int get usedActiveCount =>
-      allActiveCodes.where((RedeemCodeEntry c) => c.isUsed).length;
-  int get unusedActiveCount => activeTotalCount - usedActiveCount;
+      allActiveCodes.where((RedeemCodeEntry c) => statusOf(c) == 'used').length;
+  int get newActiveCount =>
+      allActiveCodes.where((RedeemCodeEntry c) => statusOf(c) == 'new').length;
+  int get reportedActiveCount => allActiveCodes
+      .where((RedeemCodeEntry c) => statusOf(c) == 'reported')
+      .length;
+  int get unusedActiveCount => allActiveCodes
+      .where((RedeemCodeEntry c) => statusOf(c) == 'unused')
+      .length;
   int get expiredCount => allExpiredCodes.length;
+
+  bool _matchesTab(RedeemCodeEntry item) {
+    final String status = statusOf(item);
+    switch (_activeTab) {
+      case CodeFilterTab.all:
+        return true;
+      case CodeFilterTab.newlyAdded:
+        return status == 'new';
+      case CodeFilterTab.unused:
+        return status == 'unused';
+      case CodeFilterTab.used:
+        return status == 'used';
+      case CodeFilterTab.reported:
+        return status == 'reported';
+      case CodeFilterTab.expired:
+        return false;
+    }
+  }
+
+  List<RedeemCodeEntry> _sorted(List<RedeemCodeEntry> list) {
+    final List<RedeemCodeEntry> sorted = List<RedeemCodeEntry>.from(list);
+    switch (_sort) {
+      case CodeSort.az:
+        sorted.sort((RedeemCodeEntry a, RedeemCodeEntry b) => a.code.compareTo(b.code));
+        break;
+      case CodeSort.expiring:
+        sorted.sort((RedeemCodeEntry a, RedeemCodeEntry b) {
+          final int aMs = DateTime.tryParse(a.expiresAt ?? '')?.millisecondsSinceEpoch ??
+              (1 << 62);
+          final int bMs = DateTime.tryParse(b.expiresAt ?? '')?.millisecondsSinceEpoch ??
+              (1 << 62);
+          if (aMs != bMs) return aMs.compareTo(bMs);
+          return b.firstSeenAt.compareTo(a.firstSeenAt);
+        });
+        break;
+      case CodeSort.newest:
+        sorted.sort((RedeemCodeEntry a, RedeemCodeEntry b) {
+          final int bySeen = b.firstSeenAt.compareTo(a.firstSeenAt);
+          return bySeen != 0 ? bySeen : a.code.compareTo(b.code);
+        });
+        break;
+    }
+    return sorted;
+  }
 
   List<RedeemCodeEntry> get filteredActiveCodes {
     final String q = _searchQuery.trim().toLowerCase();
-    return allActiveCodes.where((RedeemCodeEntry c) {
+    final List<RedeemCodeEntry> filtered =
+        allActiveCodes.where((RedeemCodeEntry c) {
       if (q.isNotEmpty && !c.code.toLowerCase().contains(q)) return false;
-      switch (_activeTab) {
-        case CodeFilterTab.all:
-          return true;
-        case CodeFilterTab.unused:
-          return !c.isUsed;
-        case CodeFilterTab.used:
-          return c.isUsed;
-        case CodeFilterTab.expired:
-          return false;
-      }
+      return _matchesTab(c);
     }).toList();
+    return _sorted(filtered);
   }
 
   List<RedeemCodeEntry> get filteredExpiredCodes {
@@ -173,6 +247,12 @@ class RedeemCodesController extends ChangeNotifier {
     if (query.trim().isNotEmpty && _activeTab == CodeFilterTab.all) {
       _expiredExpanded = true;
     }
+    notifyListeners();
+  }
+
+  void setSort(CodeSort sort) {
+    if (_sort == sort) return;
+    _sort = sort;
     notifyListeners();
   }
 
@@ -279,6 +359,7 @@ class RedeemCodesController extends ChangeNotifier {
         );
       }
 
+      _savedAt = _nowFn();
       await _repo.cache.writeSnapshot(_currentSnapshot());
     } catch (err) {
       if (isUnavailableError(err)) {
@@ -287,6 +368,7 @@ class RedeemCodesController extends ChangeNotifier {
         _error = null;
       } else if (isNetworkError(err) && _codes.isNotEmpty) {
         _isOffline = true;
+        _savedAt ??= _nowFn();
         _error = null;
       } else if (isNetworkError(err) && cached != null) {
         _applySnapshot(cached);
@@ -309,6 +391,7 @@ class RedeemCodesController extends ChangeNotifier {
     _codes = snap.codes;
     _isStale = snap.stale;
     _updatedAt = snap.updatedAt;
+    if (snap.savedAt != null) _savedAt = snap.savedAt;
     if (_selectedCode == null || !_codes.any((RedeemCodeEntry c) => c.code == _selectedCode)) {
       final List<RedeemCodeEntry> active = allActiveCodes;
       _selectedCode = active.isNotEmpty ? active.first.code : null;
@@ -325,7 +408,7 @@ class RedeemCodesController extends ChangeNotifier {
     for (int offset = 1; offset <= active.length; offset++) {
       final RedeemCodeEntry candidate =
           active[(startIdx + offset) % active.length];
-      if (candidate.code != fromCode && !candidate.isUsed) {
+      if (candidate.code != fromCode && !candidate.isUsed && !candidate.isReported) {
         return candidate.code;
       }
     }
@@ -338,9 +421,10 @@ class RedeemCodesController extends ChangeNotifier {
       _carouselCode = null;
       return;
     }
-    if (_carouselCode != null &&
-        active.any((RedeemCodeEntry c) => c.code == _carouselCode)) {
-      return;
+    if (_carouselCode != null) {
+      final int idx =
+          active.indexWhere((RedeemCodeEntry c) => c.code == _carouselCode);
+      if (idx >= 0 && !active[idx].isUsed && !active[idx].isReported) return;
     }
     final List<RedeemCodeEntry> unused = unusedActiveCodes;
     _carouselCode = unused.isNotEmpty ? unused.first.code : null;
@@ -362,7 +446,7 @@ class RedeemCodesController extends ChangeNotifier {
           ((currentIdx + direction * offset) % active.length + active.length) %
               active.length;
       final RedeemCodeEntry candidate = active[idx];
-      if (!preferUnused || !candidate.isUsed) {
+      if (!preferUnused || (!candidate.isUsed && !candidate.isReported)) {
         _carouselCode = candidate.code;
         notifyListeners();
         return;
@@ -387,7 +471,7 @@ class RedeemCodesController extends ChangeNotifier {
     _lastCopiedCode = code;
     final String? nextUnused = _findNextUnusedAfter(code);
 
-    if (current.isUsed) {
+    if (current.isUsed || current.isReported) {
       if (nextUnused != null) _carouselCode = nextUnused;
       notifyListeners();
       return CarouselCopyResult(copiedCode: code, nextCode: nextUnused);
@@ -410,6 +494,7 @@ class RedeemCodesController extends ChangeNotifier {
       codes: _codes,
       stale: _isStale,
       updatedAt: _updatedAt,
+      savedAt: _nowFn(),
     );
   }
 
@@ -448,7 +533,13 @@ class RedeemCodesController extends ChangeNotifier {
         return item.copyWith(clearUsageState: true);
       }
       if (act.action == 'report_expired') {
-        return item.copyWith(usageState: 'reported_expired', usageMarkedAt: act.queuedAt, usageSource: 'app');
+        return item.copyWith(
+          usageState: 'reported_expired',
+          usageMarkedAt: act.queuedAt,
+          usageSource: 'app',
+          reportReason: act.reason ?? 'expired',
+          reportedAt: act.queuedAt,
+        );
       }
       return item;
     }).toList();
@@ -466,10 +557,10 @@ class RedeemCodesController extends ChangeNotifier {
     );
   }
 
-  Future<void> _enqueueAction(String code, String action) async {
+  Future<void> _enqueueAction(String code, String action, {String? reason}) async {
     _pendingActions = <PendingCodeAction>[
       ..._pendingActions.where((PendingCodeAction a) => a.code != code),
-      PendingCodeAction(code: code, action: action, queuedAt: _nowFn()),
+      PendingCodeAction(code: code, action: action, queuedAt: _nowFn(), reason: reason),
     ];
     await _repo.cache.writePendingActions(_pendingActions);
   }
@@ -493,7 +584,7 @@ class RedeemCodesController extends ChangeNotifier {
         } else if (next.action == 'unmark_used') {
           await _repo.unmarkUsed(next.code);
         } else if (next.action == 'report_expired') {
-          await _repo.reportExpired(next.code);
+          await _repo.reportExpired(next.code, reason: next.reason ?? 'expired');
         }
         remaining.removeAt(0);
         replayed++;
@@ -594,11 +685,14 @@ class RedeemCodesController extends ChangeNotifier {
     }
   }
 
-  /// Optimistically reports an active code as expired. Rolls back on server rejection.
-  Future<String?> reportExpired(String code) async {
+  /// Optimistically reports a code for the given reason. Rolls back on server rejection.
+  Future<String?> reportExpired(String code, {String reason = 'expired'}) async {
     if (!isAuthenticated) {
-      return 'Sign in to report expired codes.';
+      return 'Sign in to report codes.';
     }
+    final String normalizedReason = codeReportReasons.any((CodeReportReason r) => r.id == reason)
+        ? reason
+        : 'expired';
     final int idx = _codes.indexWhere((RedeemCodeEntry c) => c.code == code);
     if (idx < 0 || _inFlightCodes.contains(code)) return null;
 
@@ -609,18 +703,20 @@ class RedeemCodesController extends ChangeNotifier {
       usageState: 'reported_expired',
       usageMarkedAt: _nowFn(),
       usageSource: 'app',
+      reportReason: normalizedReason,
+      reportedAt: _nowFn(),
     );
     notifyListeners();
 
     try {
-      await _repo.reportExpired(code);
+      await _repo.reportExpired(code, reason: normalizedReason);
       await _repo.cache.writeSnapshot(_currentSnapshot());
       _isOffline = false;
       return null;
     } catch (err) {
       if (isNetworkError(err)) {
         _isOffline = true;
-        await _enqueueAction(code, 'report_expired');
+        await _enqueueAction(code, 'report_expired', reason: normalizedReason);
         await _repo.cache.writeSnapshot(_currentSnapshot());
         return null;
       }

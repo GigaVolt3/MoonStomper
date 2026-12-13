@@ -93,7 +93,7 @@ beforeAll(async () => {
 beforeEach(() => {
   enabledFlag = true;
   fakeNow += 120_000;
-  db.exec('DELETE FROM code_usage; DELETE FROM redeem_codes; DELETE FROM code_sync_state;');
+  db.exec('DELETE FROM code_usage; DELETE FROM code_reports; DELETE FROM redeem_codes; DELETE FROM code_sync_state;');
   db.prepare(`
     INSERT INTO redeem_codes (code, status, added_at, verified_at, expires_at, expired_at, source, first_seen_at, last_synced_at)
     VALUES
@@ -226,6 +226,94 @@ describe('codes REST routes', () => {
     fakeNow += 61_000;
     const r3 = await reqJson('acct-r1', '/api/codes/ACTIVE2/report', { method: 'POST' });
     expect(r3.status).toBe(200);
+  });
+
+  it('stores the report reason and exposes it on the codes list', async () => {
+    const report = await reqJson('acct-rsn', '/api/codes/ACTIVE1/report', {
+      method: 'POST',
+      body: { source: 'web', reason: 'wrong' }
+    });
+    expect(report.status).toBe(200);
+    expect(report.data).toMatchObject({ ok: true, code: 'ACTIVE1', state: 'reported_expired', reason: 'wrong' });
+    expect(typeof report.data.reportedAt).toBe('number');
+
+    const stored = db.prepare('SELECT reason, source FROM code_reports WHERE account_id = ? AND code = ?')
+      .get('acct-rsn', 'ACTIVE1');
+    expect(stored).toMatchObject({ reason: 'wrong', source: 'web' });
+
+    const list = await reqJson('acct-rsn', '/api/codes');
+    const row = list.data.codes.find((c) => c.code === 'ACTIVE1');
+    expect(row.reportReason).toBe('wrong');
+    expect(typeof row.reportedAt).toBe('number');
+    expect(row.usageState).toBe('reported_expired');
+
+    // Reason is per-account: another user sees no report on the same code.
+    const other = await reqJson('acct-other', '/api/codes');
+    expect(other.data.codes.find((c) => c.code === 'ACTIVE1').reportReason).toBeNull();
+  });
+
+  it('defaults old and unknown report reasons to expired', async () => {
+    const legacy = await reqJson('acct-legacy', '/api/codes/ACTIVE1/report', {
+      method: 'POST',
+      body: { source: 'app' }
+    });
+    expect(legacy.status).toBe(200);
+    expect(legacy.data.reason).toBe('expired');
+
+    const unknown = await reqJson('acct-unknown', '/api/codes/ACTIVE1/report', {
+      method: 'POST',
+      body: { source: 'web', reason: 'something-else' }
+    });
+    expect(unknown.status).toBe(200);
+    expect(unknown.data.reason).toBe('expired');
+    expect(unknown.data.state).toBe('reported_expired');
+  });
+
+  it('keeps a used usage row when the same account reports the code', async () => {
+    const mark = await reqJson('acct-preserve', '/api/codes/ACTIVE1/used', {
+      method: 'POST',
+      body: { source: 'web' }
+    });
+    expect(mark.status).toBe(200);
+
+    const report = await reqJson('acct-preserve', '/api/codes/ACTIVE1/report', {
+      method: 'POST',
+      body: { source: 'web', reason: 'notwork' }
+    });
+    expect(report.status).toBe(200);
+    expect(report.data.state).toBe('used');
+
+    const usage = db.prepare('SELECT state FROM code_usage WHERE account_id = ? AND code = ?')
+      .get('acct-preserve', 'ACTIVE1');
+    expect(usage.state).toBe('used');
+
+    const reportRow = db.prepare('SELECT reason FROM code_reports WHERE account_id = ? AND code = ?')
+      .get('acct-preserve', 'ACTIVE1');
+    expect(reportRow.reason).toBe('notwork');
+
+    const list = await reqJson('acct-preserve', '/api/codes');
+    const row = list.data.codes.find((c) => c.code === 'ACTIVE1');
+    expect(row.usageState).toBe('used');
+    expect(row.reportReason).toBe('notwork');
+  });
+
+  it('does not record a report when the per-minute limit rejects it', async () => {
+    const first = await reqJson('acct-limited', '/api/codes/ACTIVE1/report', {
+      method: 'POST',
+      body: { source: 'web', reason: 'used' }
+    });
+    expect(first.status).toBe(200);
+
+    const second = await reqJson('acct-limited', '/api/codes/ACTIVE2/report', {
+      method: 'POST',
+      body: { source: 'web', reason: 'spam' }
+    });
+    expect(second.status).toBe(429);
+    expect(second.data.code).toBe('RATE_LIMITED');
+
+    const leaked = db.prepare('SELECT COUNT(*) AS cnt FROM code_reports WHERE account_id = ? AND code = ?')
+      .get('acct-limited', 'ACTIVE2');
+    expect(Number(leaked.cnt)).toBe(0);
   });
 
   it('supports search query and status filter, and owner-only manual sync', async () => {

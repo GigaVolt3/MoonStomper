@@ -6,6 +6,8 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../state/auth_controller.dart';
+import '../../widgets/app_button.dart';
+import '../../widgets/app_overlay.dart';
 import 'code_repository.dart';
 import 'redeem_codes_logic.dart';
 import 'redeem_codes_widgets.dart';
@@ -137,23 +139,46 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
     );
   }
 
-  Future<void> _reportExpired(String code) async {
-    final bool wasGuest = _controller.isGuest;
-    final String? err = await _controller.reportExpired(code);
+  Future<void> _reportCode(String code) async {
+    if (_controller.isGuest) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Sign in to report a code.'),
+          backgroundColor: AppColors.darkSurface,
+          action: SnackBarAction(
+            label: 'Sign in',
+            textColor: AppColors.gold,
+            onPressed: _openSignIn,
+          ),
+        ),
+      );
+      return;
+    }
+
+    RedeemCodeEntry? entry;
+    for (final RedeemCodeEntry c in _controller.codes) {
+      if (c.code == code) {
+        entry = c;
+        break;
+      }
+    }
+    final String? reason = await showAppOverlay<String>(
+      context,
+      title: 'Report this code',
+      child: _ReportCodeSheet(
+        code: code,
+        initialReason: entry?.reportReason ?? 'used',
+      ),
+    );
+    if (!mounted || reason == null) return;
+
+    final String? err = await _controller.reportExpired(code, reason: reason);
     if (!mounted) return;
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(err),
-          backgroundColor:
-              wasGuest ? AppColors.darkSurface : AppColors.crimson,
-          action: wasGuest
-              ? SnackBarAction(
-                  label: 'Sign in',
-                  textColor: AppColors.gold,
-                  onPressed: _openSignIn,
-                )
-              : null,
+          backgroundColor: AppColors.crimson,
         ),
       );
       return;
@@ -162,8 +187,8 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
       SnackBar(
         content: Text(
           _controller.isOffline
-              ? 'Report queued — will sync when online.'
-              : 'Reported $code as expired.',
+              ? 'Report queued - will sync when online.'
+              : 'Report sent. Thanks for helping keep codes clean.',
         ),
       ),
     );
@@ -239,6 +264,10 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
 
     final List<RedeemCodeEntry> activeList = _controller.filteredActiveCodes;
     final List<RedeemCodeEntry> expiredList = _controller.filteredExpiredCodes;
+    final bool nothingAtAll = _controller.activeTotalCount == 0 &&
+        _controller.expiredCount == 0 &&
+        _controller.searchQuery.isEmpty &&
+        _controller.activeTab == CodeFilterTab.all;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,6 +281,7 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
           isStale: _controller.isStale,
           pendingQueueCount: _controller.pendingActions.length,
           updatedAt: _controller.updatedAt,
+          savedAt: _controller.savedAt,
           refreshing: _controller.refreshing,
           onRefresh: () => _controller.load(forceRefresh: true),
           onSignIn: _openSignIn,
@@ -275,18 +305,21 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
           onNext: () => _controller.moveCarousel(1, preferUnused: true),
           onReportLast: _controller.lastCopiedCode == null
               ? null
-              : () => _reportExpired(_controller.lastCopiedCode!),
+              : () => _reportCode(_controller.lastCopiedCode!),
         ),
         const SizedBox(height: AppSpacing.md),
         CodesFilterBar(
           activeTab: _controller.activeTab,
           allCount: _controller.activeTotalCount,
+          newCount: _controller.newActiveCount,
           unusedCount: _controller.unusedActiveCount,
           usedCount: _controller.usedActiveCount,
-          expiredCount: _controller.expiredCount,
+          reportedCount: _controller.reportedActiveCount,
+          activeSort: _controller.sort,
           searchController: _searchController,
           searchQuery: _controller.searchQuery,
           onTabChanged: _controller.setTab,
+          onSortChanged: _controller.setSort,
           onSearchChanged: _controller.setSearchQuery,
         ),
         const SizedBox(height: AppSpacing.md),
@@ -294,10 +327,25 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
           if (activeList.isEmpty &&
               (_controller.activeTab != CodeFilterTab.all ||
                   expiredList.isEmpty))
-            const CodesStatePanel(
-              icon: Icons.confirmation_number_outlined,
-              title: 'No matching codes',
-              message: 'Try clearing your search or switching tabs.',
+            CodesStatePanel(
+              icon: nothingAtAll
+                  ? Icons.confirmation_number_outlined
+                  : (_controller.searchQuery.isNotEmpty
+                      ? Icons.search_off
+                      : Icons.filter_list_off),
+              title: nothingAtAll
+                  ? 'No codes yet'
+                  : (_controller.searchQuery.isNotEmpty
+                      ? 'No codes match this search'
+                      : 'No codes in this filter'),
+              message: nothingAtAll
+                  ? 'New codes appear here when events and rewards are posted. You can read the wiki in the meantime, or check back after the next event.'
+                  : (_controller.searchQuery.isNotEmpty
+                      ? 'Try clearing your search, or switch to All to see every code.'
+                      : 'You have no codes here yet. Try All, or refresh to check for new event codes.'),
+              onRetry: nothingAtAll
+                  ? () => _controller.load(forceRefresh: true)
+                  : null,
             )
           else if (activeList.isNotEmpty)
             _buildCardGrid(
@@ -363,15 +411,19 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
   }
 
   Widget _buildItemCard(RedeemCodeEntry item, bool isExpiredSection) {
+    final bool queued = _controller.pendingActions
+        .any((PendingCodeAction a) => a.code == item.code);
     return RedeemCodeCard(
       item: item,
       isNew: _controller.isNewCode(item),
       isSelected: _controller.selectedCode == item.code,
       isBusy: _controller.isCodeBusy(item.code),
+      isGuest: _controller.isGuest,
+      isQueued: queued,
       onSelect: () => _controller.selectCode(item.code),
       onCopy: () => _copyCode(item.code),
       onToggleUsed: isExpiredSection ? null : () => _toggleUsed(item.code),
-      onReportExpired: isExpiredSection ? null : () => _reportExpired(item.code),
+      onReportExpired: isExpiredSection ? null : () => _reportCode(item.code),
     );
   }
 
@@ -387,6 +439,100 @@ class _RedeemCodesScreenState extends State<RedeemCodesScreen> {
       children: <Widget>[
         _buildCardGrid(expiredList, isExpiredSection: true),
       ],
+    );
+  }
+}
+
+/// One report sheet: plain reasons in a radiogroup, then a gold Send report.
+/// Pops the chosen reason id (or null when cancelled).
+class _ReportCodeSheet extends StatefulWidget {
+  final String code;
+  final String initialReason;
+
+  const _ReportCodeSheet({
+    required this.code,
+    required this.initialReason,
+  });
+
+  @override
+  State<_ReportCodeSheet> createState() => _ReportCodeSheetState();
+}
+
+class _ReportCodeSheetState extends State<_ReportCodeSheet> {
+  late String _reason;
+
+  @override
+  void initState() {
+    super.initState();
+    _reason = codeReportReasons
+            .any((CodeReportReason r) => r.id == widget.initialReason)
+        ? widget.initialReason
+        : 'expired';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color mutedColor =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SelectableText(
+              widget.code,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.8,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Reporting hides this code for review by the team. Your own copy stays usable and nothing is deleted for you.',
+              style: AppTypography.secondaryText.copyWith(color: mutedColor),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Semantics(
+              label: 'Reason for reporting',
+              child: RadioGroup<String>(
+                groupValue: _reason,
+                onChanged: (String? value) {
+                  if (value != null) setState(() => _reason = value);
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: codeReportReasons.map((CodeReportReason reason) {
+                    return RadioListTile<String>(
+                      value: reason.id,
+                      title: Text(reason.label),
+                      subtitle: Text(reason.help),
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              label: 'Send report',
+              icon: Icons.send,
+              onPressed: () => Navigator.of(context).pop(_reason),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            AppButton(
+              label: 'Cancel',
+              variant: AppButtonVariant.ghost,
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

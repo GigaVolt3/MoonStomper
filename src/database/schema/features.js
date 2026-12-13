@@ -407,3 +407,19 @@ export const REDEEM_CODES_SCHEMA_SQL = `
     PRIMARY KEY (guild_id, code)
   );
 `;
+
+// Reasons a player can give when reporting a code. Unknown reasons degrade to
+// 'expired' in the route. Versioned separately because REDEEM_CODES_SCHEMA_SQL
+// (migration 7) already shipped: existing databases only get this table
+// through migration 8.
+export const CODE_REPORTS_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS code_reports (
+    account_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN ('used','notwork','wrong','expired','spam')),
+    source TEXT NOT NULL DEFAULT 'web',
+    reported_at INTEGER NOT NULL,
+    PRIMARY KEY (account_id, code)
+  );
+  CREATE INDEX IF NOT EXISTS idx_code_reports_code ON code_reports(code);
+`;

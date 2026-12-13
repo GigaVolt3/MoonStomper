@@ -229,6 +229,22 @@
   flex-wrap: wrap;
 }
 
+.codes-sortrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.codes-sort-label {
+  font-size: var(--fs-80);
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.codes-sortrow .segmented {
+  min-height: 36px;
+}
+
 .codes-tabs {
   display: flex;
   align-items: center;
@@ -330,6 +346,16 @@
   background: var(--bg-surface);
 }
 
+.code-card.is-reported {
+  border-color: var(--danger-border);
+}
+
+.code-note {
+  margin: 0;
+  font-size: var(--fs-80);
+  color: var(--text-muted);
+}
+
 .code-card-top {
   display: flex;
   align-items: center;
@@ -429,6 +455,8 @@
   margin-top: var(--space-md);
   display: flex;
   justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
 }
 
 .codes-footer {
@@ -445,6 +473,65 @@
 
 .codes-footer a {
   color: var(--accent-text);
+}
+
+/* Report sheet (C3): one sheet, plain reasons, gold send button. */
+.codes-report-code {
+  margin: 0 0 var(--space-xs);
+  font-family: var(--font-mono);
+  font-size: var(--fs-100);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.codes-report-intro {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--fs-85);
+  color: var(--text-muted);
+}
+
+.codes-radio-group {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.codes-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-solid);
+  cursor: pointer;
+}
+
+.codes-radio:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+.codes-radio:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-glow);
+}
+
+.codes-radio input {
+  margin-top: 0.2rem;
+  accent-color: var(--accent);
+}
+
+.codes-radio-copy {
+  display: grid;
+  gap: 0.1rem;
+  font-size: var(--fs-90);
+}
+
+.codes-radio-copy span {
+  font-size: var(--fs-80);
+  color: var(--text-muted);
 }
 
 @media (max-width: 520px) {

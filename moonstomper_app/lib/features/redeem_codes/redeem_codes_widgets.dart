@@ -44,6 +44,7 @@ class CodesHeaderCard extends StatelessWidget {
   final bool isStale;
   final int pendingQueueCount;
   final String? updatedAt;
+  final int? savedAt;
   final bool refreshing;
   final VoidCallback onRefresh;
   final VoidCallback? onSignIn;
@@ -58,6 +59,7 @@ class CodesHeaderCard extends StatelessWidget {
     required this.isStale,
     required this.pendingQueueCount,
     required this.updatedAt,
+    this.savedAt,
     required this.refreshing,
     required this.onRefresh,
     this.onSignIn,
@@ -162,18 +164,44 @@ class CodesHeaderCard extends StatelessWidget {
               ),
             ),
           ],
-          if (isOffline || pendingQueueCount > 0 || aggregateUsersUsed > 0) ...<Widget>[
+          if (isOffline) ...<Widget>[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              width: double.infinity,
+              padding: AppSpacing.all12,
+              decoration: BoxDecoration(
+                color: AppColors.azure.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: AppColors.azure.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Icon(Icons.cloud_off, size: 18, color: AppColors.azure),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      savedAt != null
+                          ? 'Last known list - offline. Saved ${formatSyncTimestamp(DateTime.fromMillisecondsSinceEpoch(savedAt!).toIso8601String())}. Copying still works; queued actions will sync.'
+                          : 'Last known list - offline. Copying still works; queued actions will sync.',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (!isOffline && (pendingQueueCount > 0 || aggregateUsersUsed > 0)) ...<Widget>[
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.sm,
               runSpacing: AppSpacing.xs,
               children: <Widget>[
-                if (isOffline)
-                  const AppBadge(
-                    label: 'offline',
-                    variant: AppBadgeVariant.gold,
-                    icon: Icons.cloud_off,
-                  ),
                 if (pendingQueueCount > 0)
                   AppBadge(
                     label: '$pendingQueueCount pending sync',
@@ -263,15 +291,14 @@ class CodesQuickCopyCarousel extends StatelessWidget {
 
     final RedeemCodeEntry? current = entry;
     final bool currentUsed = current?.isUsed ?? false;
-    final bool currentReported = current?.isReportedExpired ?? false;
+    final bool currentReported =
+        current != null && (current.isReported || current.isReportedExpired);
     final String reportLabel = lastCopiedEntry == null
         ? 'Copy a code first'
-        : (lastCopiedEntry!.isReportedExpired
-            ? 'Reported ${lastCopiedEntry!.code}'
-            : 'Report ${lastCopiedEntry!.code} expired');
-    final bool canReportLast = lastCopiedEntry != null &&
-        !lastCopiedEntry!.isReportedExpired &&
-        onReportLast != null;
+        : ((lastCopiedEntry!.isReported || lastCopiedEntry!.isReportedExpired)
+            ? 'View report'
+            : 'Report ${lastCopiedEntry!.code}');
+    final bool canReportLast = lastCopiedEntry != null && onReportLast != null;
 
     return AppCard(
       child: Column(
@@ -299,8 +326,8 @@ class CodesQuickCopyCarousel extends StatelessWidget {
                 )
               else if (currentReported)
                 const AppBadge(
-                  label: 'Pending',
-                  variant: AppBadgeVariant.gold,
+                  label: 'Reported',
+                  variant: AppBadgeVariant.danger,
                 )
               else if (isNew)
                 const AppBadge(
@@ -358,7 +385,9 @@ class CodesQuickCopyCarousel extends StatelessWidget {
                               : 'Check back later for newly synced codes.')
                           : (currentUsed
                               ? 'Tap to copy this code again'
-                              : 'Tap to copy, mark used, and move to the next uncopied code'),
+                              : (currentReported
+                                  ? 'Reported - your copy stays usable. Tap to copy it again.'
+                                  : 'Tap to copy, mark used, and move to the next uncopied code')),
                       textAlign: TextAlign.center,
                       style: AppTypography.secondaryText.copyWith(
                         color: mutedColor,
@@ -403,24 +432,30 @@ class CodesQuickCopyCarousel extends StatelessWidget {
 class CodesFilterBar extends StatelessWidget {
   final CodeFilterTab activeTab;
   final int allCount;
+  final int newCount;
   final int unusedCount;
   final int usedCount;
-  final int expiredCount;
+  final int reportedCount;
+  final CodeSort activeSort;
   final TextEditingController searchController;
   final String searchQuery;
   final ValueChanged<CodeFilterTab> onTabChanged;
+  final ValueChanged<CodeSort> onSortChanged;
   final ValueChanged<String> onSearchChanged;
 
   const CodesFilterBar({
     super.key,
     required this.activeTab,
     required this.allCount,
+    required this.newCount,
     required this.unusedCount,
     required this.usedCount,
-    required this.expiredCount,
+    required this.reportedCount,
+    required this.activeSort,
     required this.searchController,
     required this.searchQuery,
     required this.onTabChanged,
+    required this.onSortChanged,
     required this.onSearchChanged,
   });
 
@@ -434,9 +469,10 @@ class CodesFilterBar extends StatelessWidget {
           runSpacing: AppSpacing.xs,
           children: <Widget>[
             _tabChip('All ($allCount)', CodeFilterTab.all),
-            _tabChip('Unused ($unusedCount)', CodeFilterTab.unused),
+            _tabChip('New ($newCount)', CodeFilterTab.newlyAdded),
+            _tabChip('Not used ($unusedCount)', CodeFilterTab.unused),
             _tabChip('Used ($usedCount)', CodeFilterTab.used),
-            _tabChip('Expired ($expiredCount)', CodeFilterTab.expired),
+            _tabChip('Reported ($reportedCount)', CodeFilterTab.reported),
           ],
         );
         final Widget searchField = TextField(
@@ -461,13 +497,38 @@ class CodesFilterBar extends StatelessWidget {
             ),
           ),
         );
+        final Widget sortRow = Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Text(
+              'Sort',
+              style: AppTypography.label13SemiBold.copyWith(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.textSecondaryDark
+                    : AppColors.textSecondaryLight,
+              ),
+            ),
+            _sortChip('Newest', CodeSort.newest),
+            _sortChip('Expiring', CodeSort.expiring),
+            _sortChip('A-Z', CodeSort.az),
+          ],
+        );
 
         if (wide) {
-          return Row(
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Expanded(child: tabs),
-              const SizedBox(width: AppSpacing.md),
-              SizedBox(width: 260, child: searchField),
+              Row(
+                children: <Widget>[
+                  Expanded(child: tabs),
+                  const SizedBox(width: AppSpacing.md),
+                  SizedBox(width: 260, child: searchField),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              sortRow,
             ],
           );
         }
@@ -477,6 +538,8 @@ class CodesFilterBar extends StatelessWidget {
             tabs,
             const SizedBox(height: AppSpacing.sm),
             searchField,
+            const SizedBox(height: AppSpacing.sm),
+            sortRow,
           ],
         );
       },
@@ -491,6 +554,14 @@ class CodesFilterBar extends StatelessWidget {
       onSelected: (_) => onTabChanged(tab),
     );
   }
+
+  Widget _sortChip(String label, CodeSort sort) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: activeSort == sort,
+      onSelected: (_) => onSortChanged(sort),
+    );
+  }
 }
 
 class RedeemCodeCard extends StatelessWidget {
@@ -498,6 +569,8 @@ class RedeemCodeCard extends StatelessWidget {
   final bool isNew;
   final bool isSelected;
   final bool isBusy;
+  final bool isGuest;
+  final bool isQueued;
   final VoidCallback onSelect;
   final VoidCallback onCopy;
   final VoidCallback? onToggleUsed;
@@ -509,6 +582,8 @@ class RedeemCodeCard extends StatelessWidget {
     required this.isNew,
     required this.isSelected,
     required this.isBusy,
+    this.isGuest = false,
+    this.isQueued = false,
     required this.onSelect,
     required this.onCopy,
     this.onToggleUsed,
@@ -518,13 +593,21 @@ class RedeemCodeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isUsed = item.isUsed;
-    final bool isReported = item.isReportedExpired;
+    final bool isReported = item.isReported || item.isReportedExpired;
     final bool isExpired = item.isExpired;
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final Color mutedColor =
         isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
 
     final String metaLine = _buildMetaLine();
+    final _ExpiryChip? expiry = _expiryChip(item);
+    final String note = isReported
+        ? 'Reported ${formatCodeDate(item.reportedAt != null ? DateTime.fromMillisecondsSinceEpoch(item.reportedAt!).toIso8601String() : null)}. We are checking this code; your copy stays usable.'
+        : (isQueued
+            ? 'Queued - this mark sends when you reconnect. You keep your copy either way.'
+            : (isGuest && !isUsed && !isExpired
+                ? 'Copying works as a guest. Marking used saves on this device and syncs when you sign in.'
+                : ''));
 
     return Opacity(
       opacity: isUsed || isExpired ? 0.76 : 1.0,
@@ -556,30 +639,41 @@ class RedeemCodeCard extends StatelessWidget {
                   spacing: AppSpacing.xs,
                   runSpacing: AppSpacing.xs,
                   children: <Widget>[
-                    if (isNew)
-                      const AppBadge(
-                        label: 'New',
-                        variant: AppBadgeVariant.cyan,
-                      ),
                     if (isExpired)
                       const AppBadge(
                         label: 'Expired',
                         variant: AppBadgeVariant.muted,
+                      )
+                    else if (isReported)
+                      const AppBadge(
+                        label: 'Reported',
+                        variant: AppBadgeVariant.danger,
                       )
                     else if (isUsed)
                       const AppBadge(
                         label: 'Used',
                         variant: AppBadgeVariant.jade,
                       )
-                    else if (isReported)
+                    else if (isNew)
                       const AppBadge(
-                        label: 'Pending',
-                        variant: AppBadgeVariant.gold,
+                        label: 'New',
+                        variant: AppBadgeVariant.cyan,
                       )
                     else
                       const AppBadge(
-                        label: 'Active',
-                        variant: AppBadgeVariant.violet,
+                        label: 'Not used',
+                        variant: AppBadgeVariant.info,
+                      ),
+                    if (expiry != null)
+                      AppBadge(
+                        label: expiry.label,
+                        variant: expiry.variant,
+                      ),
+                    if (isQueued)
+                      const AppBadge(
+                        label: 'Queued',
+                        variant: AppBadgeVariant.warning,
+                        icon: Icons.schedule,
                       ),
                   ],
                 ),
@@ -593,6 +687,16 @@ class RedeemCodeCard extends StatelessWidget {
                 fontSize: 12,
               ),
             ),
+            if (note.isNotEmpty) ...<Widget>[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                note,
+                style: AppTypography.secondaryText.copyWith(
+                  color: mutedColor,
+                  fontSize: 12,
+                ),
+              ),
+            ],
             if (!isExpired) ...<Widget>[
               const SizedBox(height: AppSpacing.sm),
               Wrap(
@@ -602,20 +706,20 @@ class RedeemCodeCard extends StatelessWidget {
                   AppButton(
                     label: 'Copy',
                     icon: Icons.copy,
-                    variant: AppButtonVariant.primary,
+                    variant: AppButtonVariant.secondary,
                     onPressed: onCopy,
                   ),
                   AppButton(
-                    label: isUsed ? 'Used' : 'Mark used',
+                    label: isUsed ? 'Undo' : (isQueued ? 'Queued' : 'Mark used'),
                     icon: isUsed ? Icons.check_circle : Icons.check_circle_outline,
                     variant: AppButtonVariant.secondary,
                     onPressed: isBusy ? null : onToggleUsed,
                   ),
                   AppButton(
-                    label: isReported ? 'Reported' : 'Report expired',
+                    label: isReported ? 'View report' : 'Report',
                     icon: Icons.flag_outlined,
-                    variant: AppButtonVariant.outline,
-                    onPressed: (isBusy || isReported) ? null : onReportExpired,
+                    variant: AppButtonVariant.ghost,
+                    onPressed: isBusy ? null : onReportExpired,
                   ),
                 ],
               ),
@@ -624,6 +728,26 @@ class RedeemCodeCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  static _ExpiryChip? _expiryChip(RedeemCodeEntry item) {
+    if (item.isExpired) {
+      return const _ExpiryChip('Expired', AppBadgeVariant.muted);
+    }
+    final DateTime? parsed = DateTime.tryParse(item.expiresAt ?? '');
+    if (parsed == null) return null;
+    final Duration left = parsed.difference(DateTime.now());
+    if (left.inDays < 0) {
+      return const _ExpiryChip('Expired', AppBadgeVariant.danger);
+    }
+    if (left.inDays <= 7) {
+      final int days = left.inHours <= 0 ? 0 : (left.inHours / 24).ceil();
+      return _ExpiryChip(
+        days <= 0 ? 'Expires today' : 'Expires in $days day${days == 1 ? '' : 's'}',
+        AppBadgeVariant.warning,
+      );
+    }
+    return null;
   }
 
   String _buildMetaLine() {
@@ -639,6 +763,13 @@ class RedeemCodeCard extends StatelessWidget {
     }
     return parts.join(' · ');
   }
+}
+
+class _ExpiryChip {
+  final String label;
+  final AppBadgeVariant variant;
+
+  const _ExpiryChip(this.label, this.variant);
 }
 
 class CodesStatePanel extends StatelessWidget {

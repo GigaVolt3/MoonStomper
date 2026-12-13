@@ -67,7 +67,7 @@ describe('versioned schema migrations', () => {
       'profiles', 'events', 'media_chunks', 'app_link_codes', 'user_presence',
       'user_notifications', 'user_personality', 'groq_model_catalog',
       'media_assets', 'wiki_knowledge_entities', 'event_role_audit_logs',
-      'redeem_codes', 'code_usage', 'code_sync_state', 'guild_code_channels', 'posted_codes',
+      'redeem_codes', 'code_usage', 'code_reports', 'code_sync_state', 'guild_code_channels', 'posted_codes',
       'schema_migrations'
     ]) {
       expect(names, `missing table ${table}`).toContain(table);
