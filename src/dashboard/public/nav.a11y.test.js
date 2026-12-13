@@ -154,8 +154,8 @@ describe('SH6 role decides what shows: no Server/Portal mode switch', () => {
   it('shows Manage and Admin from the signed-in role only', () => {
     expect(app).toContain("if (role === 'server_admin' || role === 'owner')");
     expect(app).toContain("if (role === 'owner')");
-    expect(app).toContain("entry: 'manage', id: 'guild-select'");
-    expect(app).toContain("entry: 'admin', id: 'owner-overview'");
+    expect(app).toContain("entry: 'manage', id: 'manage'");
+    expect(app).toContain("entry: 'admin', id: 'admin'");
   });
 });
 

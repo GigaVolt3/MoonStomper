@@ -56,12 +56,11 @@ describe('H1 guest entries and Get the app rehome (web)', () => {
     expect(appJs).toContain("item.destination !== 'wiki'");
   });
 
-  it('renders Get the app with PC primary, APK secondary, web and updates cards', () => {
+  it('renders Get the app with PC primary, APK secondary and install steps', () => {
     expect(downloadsJs).toContain('<h1>Get the app</h1>');
-    expect(downloadsJs).toContain('>Download Windows Installer (.exe)</a>');
-    expect(downloadsJs).toContain('btn btn-secondary w-full" href="${mobileHref}"');
-    expect(downloadsJs).toContain('href="/"');
-    expect(downloadsJs).toContain('>Check for updates</button>');
+    expect(downloadsJs).toContain('>Download for Windows</a>');
+    expect(downloadsJs).toContain('btn btn-secondary" href="${mobileHref}"');
+    expect(downloadsJs).toContain('See install steps');
     expect(downloadsJs).not.toContain('/beta/shell.html');
     expect(downloadsJs).not.toContain('href="/messages"');
   });
