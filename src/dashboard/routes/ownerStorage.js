@@ -56,7 +56,7 @@ export function registerOwnerStorageRoutes(app, deps) {
       const sortOrder = req.query.sortOrder === 'asc' ? 'ASC' : 'DESC';
 
       const config = getMediaConfig();
-      let sql = 'SELECT * FROM media_assets WHERE status = "active"';
+      let sql = "SELECT * FROM media_assets WHERE status = 'active'";
       const params = [];
 
       if (search) {
@@ -71,13 +71,13 @@ export function registerOwnerStorageRoutes(app, deps) {
 
       if (type) {
         if (type === 'image') {
-          sql += ' AND mime_type LIKE "image/%"';
+          sql += " AND mime_type LIKE 'image/%'";
         } else if (type === 'video') {
-          sql += ' AND mime_type LIKE "video/%"';
+          sql += " AND mime_type LIKE 'video/%'";
         } else if (type === 'audio') {
-          sql += ' AND mime_type LIKE "audio/%"';
+          sql += " AND mime_type LIKE 'audio/%'";
         } else if (type === 'document') {
-          sql += ' AND (mime_type LIKE "%pdf%" OR mime_type LIKE "%document%" OR mime_type LIKE "%text%")';
+          sql += " AND (mime_type LIKE '%pdf%' OR mime_type LIKE '%document%' OR mime_type LIKE '%text%')";
         }
       }
 
