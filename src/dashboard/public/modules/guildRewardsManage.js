@@ -623,8 +623,8 @@ export async function openManage(ctx) {
       const button = ev.currentTarget;
       if (!(await showDestructiveConfirm({
         title: 'Withdraw this report?',
-        bodyText: 'The report and its rows are removed from this week. The player can upload a new screenshot.',
-        losses: ['The report rows read from the screenshot', 'Any points this report contributed'],
+        bodyText: 'This screenshot report is marked withdrawn and no longer counts as the player\'s upload. The player can upload a new screenshot.',
+        losses: ['The rows read from this screenshot', 'The screenshot as this player\'s evidence for the week'],
         confirmLabel: 'Withdraw report',
         variant: 'sheet',
       }))) return;
