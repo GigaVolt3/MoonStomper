@@ -49,6 +49,13 @@ registerBlockSchema('checklist', {
   }
 });
 
+registerBlockSchema('list', {
+  required: [],
+  fields: {
+    items: { type: 'array', default: ['First point', 'Second point'] }
+  }
+});
+
 registerBlockSchema('divider', {
   required: [],
   fields: {

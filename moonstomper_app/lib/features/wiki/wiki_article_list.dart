@@ -23,6 +23,7 @@ class WikiArticleList extends StatelessWidget {
     required this.onAddCategory,
     required this.onOpenPage,
     required this.onAuthor,
+    this.isOffline = false,
   });
 
   final List<WikiPageModel> pages;
@@ -37,6 +38,7 @@ class WikiArticleList extends StatelessWidget {
   final VoidCallback onAddCategory;
   final ValueChanged<WikiPageModel> onOpenPage;
   final VoidCallback onAuthor;
+  final bool isOffline;
 
   @override
   Widget build(BuildContext context) {
@@ -71,8 +73,11 @@ class WikiArticleList extends StatelessWidget {
                 label: const Text('Media',
                     style:
                         TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                onPressed: () => showDialog(
-                    context: context, builder: (_) => const WikiMediaDialog()),
+                onPressed: isOffline
+                    ? null
+                    : () => showDialog(
+                        context: context,
+                        builder: (_) => const WikiMediaDialog()),
               ),
               const SizedBox(width: 8),
               FilledButton.icon(
@@ -88,7 +93,7 @@ class WikiArticleList extends StatelessWidget {
                 label: const Text('Author',
                     style:
                         TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold)),
-                onPressed: onAuthor,
+                onPressed: isOffline ? null : onAuthor,
               ),
             ],
           ),

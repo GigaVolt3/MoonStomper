@@ -4,6 +4,7 @@ import { wikiExitEditMode } from './editor.js';
 import { clearDraft } from './editor/auto-save.js';
 import { delegate } from '../js/delegated.js';
 import { wikiEscape } from './helpers.js';
+import { isWikiOffline } from './offline-cache.js';
 
 delegate('click', {
   'wiki.save.close-overlay': function (el) {
@@ -81,6 +82,10 @@ function showWikiConflictBanner(currentVersion, baseVersion) {
 window.wikiShowConflictBanner = showWikiConflictBanner;
 
 window.wikiSaveBlocks = async function () {
+  if (isWikiOffline()) {
+    toast('Editing is paused while offline. Your draft is kept on this device.', 'warning');
+    return;
+  }
   var role = await resolveWikiRole();
   var trusted = isTrustedRole(role);
   var title = trusted ? 'Publish changes' : 'Submit edit';
@@ -101,6 +106,10 @@ window.wikiSaveBlocks = async function () {
 };
 
 window.wikiExecuteSaveBlocks = async function () {
+  if (isWikiOffline()) {
+    toast('Could not save while offline. Your draft is still on this device.', 'error');
+    return;
+  }
   const reasonInput = document.getElementById('wiki-save-reason');
   if (!reasonInput) return;
   var reason = reasonInput.value;

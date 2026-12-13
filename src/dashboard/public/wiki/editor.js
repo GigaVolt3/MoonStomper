@@ -5,7 +5,8 @@ import { $, toast, showConfirmDialog } from './context.js';
 import { createRenderContext, wikiRenderBlockWithContext, wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
 import { pushHistory, undo, redo, clearHistory } from './editor/core.js';
 import { showSlashMenu, hideSlashMenu } from './editor/slash-commands.js';
-import { scheduleAutoSave, loadDraft, clearDraft, hasDraft } from './editor/auto-save.js';
+import { scheduleAutoSave, loadDraft, clearDraft, hasDraft, showDraftSavedIndicator } from './editor/auto-save.js';
+import { isWikiOffline } from './offline-cache.js';
 import { initKeyboardShortcuts } from './editor/keyboard.js';
 import { wikiInitDragDropUpload, wikiPasteImageHandler } from './media-library.js';
 import { initInlineEditor, isInlineType, getActiveInlineIndex, wikiEditBlockInline, wikiSaveBlockInline, wikiCancelBlockInline } from './editor/inline-editor.js';
@@ -216,6 +217,10 @@ window.wikiClearDraftBtn = async function() {
 };
 
 export function wikiEnterEditMode() {
+  if (isWikiOffline()) {
+    toast('Editing is paused while offline. Your draft is kept on this device.', 'warning');
+    return;
+  }
   setWikiEditMode(true);
   clearHistory();
   pushHistory(getActiveWikiBlocks());
@@ -272,6 +277,12 @@ export function wikiEnterEditMode() {
   lastClickedIndex = -1;
 
   wikiRenderEditBlocks();
+
+  var editPage = getActiveWikiPage();
+  if (editPage && editPage.id) {
+    var savedDraft = loadDraft(editPage.id);
+    if (savedDraft) showDraftSavedIndicator(savedDraft.savedAt);
+  }
 
   if (!editorInitialized) {
     initKeyboardShortcuts();
@@ -436,6 +447,8 @@ function initDropdownHoverPreviews() {
 
 export function wikiExitEditMode() {
   setWikiEditMode(false);
+  var draftIndicator = document.getElementById('wiki-autosave-indicator');
+  if (draftIndicator) draftIndicator.style.display = 'none';
   document.removeEventListener('wiki-blocks-changed', onBlocksChanged);
   hideSlashMenu();
   hideFormattingToolbar();

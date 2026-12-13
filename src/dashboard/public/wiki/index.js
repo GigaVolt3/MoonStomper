@@ -8,6 +8,7 @@ import { wikiCategoryIcon } from './hub.js';
 import { toggleTheme, getTheme } from './theme.js';
 import { getCachedCategories, setCachedCategories } from './state.js';
 import { delegate } from '../js/delegated.js';
+import { wikiFetchJson, wikiOfflineBannerHtml, wikiOfflineErrorHtml } from './offline-cache.js';
 
 import './blocks/heading.js';
 import './blocks/text.js';
@@ -32,6 +33,7 @@ import './blocks/columns.js';
 import './blocks/callout.js';
 import './blocks/code-block.js';
 import './blocks/checklist.js';
+import './blocks/list.js';
 import './blocks/container.js';
 import './blocks/card.js';
 import './blocks/spacer.js';
@@ -94,16 +96,24 @@ export async function renderWiki() {
     });
   }
 
+  var pagesResult = await wikiFetchJson('/api/wiki/pages');
+  var pages = pagesResult.data;
+  var contentScroll = $('wiki-content');
+  if (!pages) {
+    contentScroll.innerHTML = wikiOfflineErrorHtml();
+    var wikiRetryBtn = $('wiki-load-retry');
+    if (wikiRetryBtn) wikiRetryBtn.addEventListener('click', function () { renderWiki(); });
+    return;
+  }
+
   var cachedCategories = getCachedCategories();
-  const [pages, categories] = await Promise.all([
-    api('/api/wiki/pages'),
-    cachedCategories ? Promise.resolve(cachedCategories) : api('/api/wiki/categories')
-  ]);
-  if (!pages) return;
+  var categories = cachedCategories || await api('/api/wiki/categories');
   if (categories) setCachedCategories(categories);
 
-  var contentScroll = $('wiki-content');
-  contentScroll.innerHTML = wikiRenderHub(pages, categories || []);
+  contentScroll.dataset.offline = pagesResult.offline ? '1' : '0';
+  contentScroll.innerHTML = (pagesResult.offline ? wikiOfflineBannerHtml(pagesResult.cachedAt) : '') + wikiRenderHub(pages, categories || []);
+  var wikiHomeReconnect = contentScroll.querySelector('#wiki-offline-reconnect');
+  if (wikiHomeReconnect) wikiHomeReconnect.addEventListener('click', function () { renderWiki(); });
 
   var progressBar = document.createElement('div');
   progressBar.id = 'wiki-reading-progress-bar';

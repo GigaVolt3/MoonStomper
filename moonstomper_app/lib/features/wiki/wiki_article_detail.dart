@@ -51,6 +51,7 @@ class WikiArticleDetail extends StatelessWidget {
     required this.onPostComment,
     required this.onDeleteComment,
     required this.onRefreshWiki,
+    this.isOffline = false,
   });
 
   final WikiPageModel page;
@@ -74,6 +75,7 @@ class WikiArticleDetail extends StatelessWidget {
   final VoidCallback onPostComment;
   final ValueChanged<String> onDeleteComment;
   final Future<void> Function() onRefreshWiki;
+  final bool isOffline;
 
   @override
   Widget build(BuildContext context) {
@@ -162,14 +164,14 @@ class WikiArticleDetail extends StatelessWidget {
                               color: AppColors.goldLight,
                               fontSize: 12.5,
                               fontWeight: FontWeight.bold)),
-                      onPressed: () => onEdit(page),
+                      onPressed: isOffline ? null : () => onEdit(page),
                     ),
                   TextButton.icon(
                     icon: const Icon(Icons.favorite,
                         size: 16, color: AppColors.crimson),
                     label: Text('${page.likes} Likes',
                         style: AppTypography.caption12Crimson),
-                    onPressed: () => onToggleLike(page),
+                    onPressed: isOffline ? null : () => onToggleLike(page),
                   ),
                   IconButton(
                     icon: Icon(
@@ -190,7 +192,7 @@ class WikiArticleDetail extends StatelessWidget {
                           size: 16, color: AppColors.azure),
                       label: const Text('Suggest Edit',
                           style: TextStyle(color: AppColors.azure, fontSize: 12)),
-                      onPressed: () => onSuggestEdit(page),
+                      onPressed: isOffline ? null : () => onSuggestEdit(page),
                     ),
                 ],
               ),
@@ -216,21 +218,21 @@ class WikiArticleDetail extends StatelessWidget {
                             label: 'Verify Guide',
                             icon: Icons.verified,
                             variant: AppButtonVariant.primary,
-                            onPressed: () => onVerify(page),
+                            onPressed: isOffline ? null : () => onVerify(page),
                           ),
                         if (isAdmin)
                           AppButton(
                             label: page.isPinned ? 'Unpin' : 'Pin Guide',
                             icon: Icons.push_pin,
                             variant: AppButtonVariant.secondary,
-                            onPressed: () => onTogglePin(page),
+                            onPressed: isOffline ? null : () => onTogglePin(page),
                           ),
                         if (isAdmin)
                           AppButton(
                             label: page.locked ? 'Unlock' : 'Lock Guide',
                             icon: Icons.lock,
                             variant: AppButtonVariant.secondary,
-                            onPressed: () => onToggleLock(page),
+                            onPressed: isOffline ? null : () => onToggleLock(page),
                           ),
                         AppButton(
                           label: page.status == 'published'
@@ -240,13 +242,13 @@ class WikiArticleDetail extends StatelessWidget {
                               ? Icons.unpublished_outlined
                               : Icons.public,
                           variant: AppButtonVariant.secondary,
-                          onPressed: () => onTogglePublish(page),
+                          onPressed: isOffline ? null : () => onTogglePublish(page),
                         ),
                         AppButton(
                           label: 'Delete Guide',
                           icon: Icons.delete_outline,
                           variant: AppButtonVariant.danger,
-                          onPressed: () => onDeleteGuide(page),
+                          onPressed: isOffline ? null : () => onDeleteGuide(page),
                         ),
                       ],
                     ),
@@ -404,7 +406,7 @@ class WikiArticleDetail extends StatelessWidget {
                       child: AppButton(
                         label: 'Post Note',
                         icon: Icons.send,
-                        onPressed: onPostComment,
+                        onPressed: isOffline ? null : onPostComment,
                       ),
                     ),
                   ],
@@ -460,7 +462,8 @@ class WikiArticleDetail extends StatelessWidget {
                                   IconButton(
                                     icon: const Icon(Icons.delete_outline,
                                         size: 16, color: AppColors.crimson),
-                                    onPressed: () => onDeleteComment(c.id),
+                                    onPressed:
+                                        isOffline ? null : () => onDeleteComment(c.id),
                                   ),
                                 ],
                               ],

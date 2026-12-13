@@ -1,4 +1,5 @@
-import { getActiveWikiPage, getActiveWikiBlocks } from '../state.js';
+import { getActiveWikiPage, getActiveWikiBlocks, getWikiUserRole } from '../state.js';
+import { formatSavedTime } from '../offline-cache.js';
 
 var saveTimer = null;
 var SAVE_DELAY = 2000;
@@ -21,7 +22,7 @@ function doAutoSave() {
       pageSlug: page.slug
     };
     localStorage.setItem(STORAGE_KEY + page.id, JSON.stringify(data));
-    showAutoSaveIndicator('saved');
+    showDraftSavedIndicator(data.savedAt);
   } catch (e) {
     console.warn('[Wiki] Auto-save failed:', e);
     showAutoSaveIndicator('error');
@@ -64,26 +65,44 @@ export function getDraftAge(pageId) {
   }
 }
 
-function showAutoSaveIndicator(status) {
+var TRUSTED_DRAFT_ROLES = ['trusted_editor', 'moderator', 'admin'];
+
+function ensureIndicator() {
   var indicator = document.getElementById('wiki-autosave-indicator');
   if (!indicator) {
     indicator = document.createElement('div');
     indicator.id = 'wiki-autosave-indicator';
     indicator.className = 'wiki-autosave-indicator';
+    indicator.setAttribute('role', 'status');
+    indicator.setAttribute('aria-live', 'polite');
     document.body.appendChild(indicator);
   }
-  if (status === 'saved') {
-    var t = new Date();
-    var hh = String(t.getHours()).padStart(2, '0');
-    var mm = String(t.getMinutes()).padStart(2, '0');
-    indicator.textContent = 'Draft saved ' + hh + ':' + mm;
-    indicator.className = 'wiki-autosave-indicator wiki-autosave-saved';
-  } else if (status === 'error') {
+  return indicator;
+}
+
+// W7: the draft indicator is a plain, persistent "Draft saved HH:MM" from the
+// stored savedAt. Member drafts live on this device only, so they say so.
+export function showDraftSavedIndicator(savedAt) {
+  var indicator = ensureIndicator();
+  var time = formatSavedTime(savedAt);
+  var trusted = TRUSTED_DRAFT_ROLES.indexOf(getWikiUserRole()) >= 0;
+  indicator.textContent = 'Draft saved' + (trusted ? '' : ' on this device') + (time ? ' ' + time : '');
+  indicator.className = 'wiki-autosave-indicator wiki-autosave-saved';
+  indicator.style.display = 'block';
+  clearTimeout(indicator._hideTimer);
+}
+
+function showAutoSaveIndicator(status) {
+  var indicator = ensureIndicator();
+  if (status === 'error') {
     indicator.textContent = 'Save failed';
     indicator.className = 'wiki-autosave-indicator wiki-autosave-error';
   } else if (status === 'saving') {
     indicator.textContent = 'Saving...';
     indicator.className = 'wiki-autosave-indicator wiki-autosave-saving';
+  } else {
+    showDraftSavedIndicator(Date.now());
+    return;
   }
   indicator.style.display = 'block';
   clearTimeout(indicator._hideTimer);

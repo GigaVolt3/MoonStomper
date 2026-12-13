@@ -17,6 +17,7 @@ const List<WikiEditorBlockType> kWikiEditorBlockTypes = <WikiEditorBlockType>[
   WikiEditorBlockType('callout', 'Pro tip callout', Icons.lightbulb_outline),
   WikiEditorBlockType('warning', 'Warning box', Icons.warning_amber),
   WikiEditorBlockType('quote', 'Quote', Icons.format_quote),
+  WikiEditorBlockType('list', 'Bullet list', Icons.format_list_bulleted),
   WikiEditorBlockType('checklist', 'Checklist', Icons.check_box_outlined),
   WikiEditorBlockType('table', 'Table', Icons.table_chart_outlined),
   WikiEditorBlockType('tabs', 'Tabs', Icons.layers_outlined),
@@ -29,6 +30,7 @@ const List<WikiEditorBlockType> kWikiEditorBlockTypes = <WikiEditorBlockType>[
   WikiEditorBlockType('gear_card', 'Gear card', Icons.shield_outlined),
   WikiEditorBlockType('build_card', 'Build card', Icons.construction_outlined),
   WikiEditorBlockType('patch_note', 'Patch note', Icons.newspaper_outlined),
+  WikiEditorBlockType('timeline', 'Timeline', Icons.timeline),
   WikiEditorBlockType('button', 'Button', Icons.smart_button_outlined),
   WikiEditorBlockType('video', 'Video embed', Icons.videocam_outlined),
   WikiEditorBlockType('image', 'Image', Icons.image_outlined),
@@ -61,6 +63,13 @@ WikiBlockModel wikiCreateEditorBlock(String type) {
           'checked': false
         },
       ]);
+    case 'list':
+      return WikiBlockModel(
+        type: 'list',
+        data: <String, dynamic>{
+          'items': <String>['First point', 'Second point'],
+        },
+      );
     case 'table':
       return WikiBlockModel.table(
         <String>['Stat', 'Scaling', 'Effect'],
@@ -118,6 +127,15 @@ WikiBlockModel wikiCreateEditorBlock(String type) {
         date: '',
         changes: <String>['Balance change one', 'Bug fix two'],
       );
+    case 'timeline':
+      return WikiBlockModel(
+        type: 'timeline',
+        data: <String, dynamic>{
+          'version': '2.4',
+          'title': 'Timeline of changes',
+          'changes': <String>['Balance change one', 'Bug fix two'],
+        },
+      );
     case 'button':
       return WikiBlockModel.button('Open this build in the planner');
     case 'video':
@@ -155,6 +173,10 @@ String blockPreviewText(WikiBlockModel block) {
     case 'checklist':
       final List? items = d['items'] as List?;
       return '${items?.length ?? 0} checklist items';
+    case 'list':
+    case 'bullet_list':
+      final List? listItems = d['items'] as List?;
+      return '${listItems?.length ?? 0} list items';
     case 'table':
       final List? headers = d['headers'] as List?;
       return 'Table (${headers?.join(', ') ?? ''})';
@@ -174,6 +196,8 @@ String blockPreviewText(WikiBlockModel block) {
       return 'Spoiler: ${d['label'] ?? ''}';
     case 'patch_note':
       return 'Patch ${d['version'] ?? ''}: ${d['title'] ?? ''}'.trim();
+    case 'timeline':
+      return 'Timeline: ${d['version'] ?? ''} ${d['title'] ?? ''}'.trim();
     case 'button':
       return 'Button: ${d['text'] ?? ''}';
     case 'tabs':
