@@ -196,26 +196,55 @@ async function renderGuildOverview() {
   const rfoot = rosterRes?.footer || {};
   const rosterMembers = rosterRes?.members || [];
 
-  // Short roster summary. The full in-game table (positions, tokens, floors,
-  // per-player cards) lives in the game, not on the website; the site only
-  // tracks who is registered, approved and who sent a screenshot.
   const guildMgmtHtml = rst ? `
     <div class="card mb-4">
       <div class="manage-section-head">
-        <h3>Roster at a glance</h3>
+        <h3>In-game roster and overall stats</h3>
         <span class="chip chip-muted">${escHtml(rosterRes.week_key || 'No week')}</span>
       </div>
-      <div class="grid-4 mb-3">
-        <div class="stat-card"><div class="stat-label">Approved members</div><div class="stat-value">${fmt(rst.approved_members)}</div></div>
-        <div class="stat-card"><div class="stat-label">Registered</div><div class="stat-value">${fmt(rst.registered)}</div></div>
-        <div class="stat-card"><div class="stat-label">Seen in screenshots</div><div class="stat-value">${fmt(rst.total_seen)}${rfoot.members_current != null ? ` <span class="text-secondary" style="font-size:.8rem">of ${fmt(rfoot.members_current)} in game</span>` : ''}</div></div>
-        <div class="stat-card"><div class="stat-label">Total activity</div><div class="stat-value">${fmt(rst.total_activity)}</div></div>
-      </div>
       <p class="text-secondary mb-3" style="font-size: 0.85rem;">
-        Only players whose name was read from an uploaded screenshot are counted as seen, so this is not the whole guild until everyone has uploaded.
-        ${rosterMembers.length ? `${fmt(rosterMembers.length)} player${rosterMembers.length === 1 ? '' : 's'} detected so far.` : 'No players detected yet. Accept a member screenshot in Rewards to start the roster.'}
+        ${escHtml(rosterRes.guild_name || g.name)} · latest screenshot week ${escHtml(rosterRes.week_key || '-')} ·
+        ${escHtml(rst.card_profiles)} member profile(s) from screenshots · ${escHtml(rosterRes.counts?.screenshots ?? 0)} screenshot(s) read
       </p>
-      <button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-members">Open full roster</button>
+      <p class="text-secondary mb-3" style="font-size: 0.8rem;">Only players detected in uploaded screenshots are listed, so this is not the whole guild until everyone has uploaded.</p>
+      <div class="grid-4 mb-3">
+        <div class="stat-card"><div class="stat-label">Guild Members</div><div class="stat-value">${rfoot.members_current != null ? `${fmt(rfoot.members_current)} / ${fmt(rfoot.members_total ?? '-')}` : fmt(rst.total_seen)}</div></div>
+        <div class="stat-card"><div class="stat-label">Apprentice</div><div class="stat-value">${rfoot.apprentice_current != null ? `${fmt(rfoot.apprentice_current)} / ${fmt(rfoot.apprentice_total ?? '-')}` : '—'}</div></div>
+        <div class="stat-card"><div class="stat-label">Registered</div><div class="stat-value">${fmt(rst.registered)} <span class="text-secondary" style="font-size:.8rem">/ ${fmt(rst.total_seen)} seen</span></div></div>
+        <div class="stat-card"><div class="stat-label">Approved Members</div><div class="stat-value">${fmt(rst.approved_members)}</div></div>
+        <div class="stat-card"><div class="stat-label">Card Profiles</div><div class="stat-value">${fmt(rst.card_profiles)}</div></div>
+        <div class="stat-card"><div class="stat-label">Avg Level</div><div class="stat-value">${rst.avg_level != null ? escHtml(rst.avg_level) : '—'} <span class="text-secondary" style="font-size:.8rem">${fmt(rst.level100_count)} at Lv100</span></div></div>
+        <div class="stat-card"><div class="stat-label">Total Activity</div><div class="stat-value">${fmt(rst.total_activity)}</div></div>
+        <div class="stat-card"><div class="stat-label">Total Clears</div><div class="stat-value">${fmt(rst.total_clears)}</div></div>
+      </div>
+      <p class="text-secondary mb-2" style="font-size: 0.85rem;">
+        Positions: ${(rst.positions || []).map((p) => `${escHtml(p.name)} ×${fmt(p.count)}`).join(' · ') || '—'}<br />
+        Treasure tokens (${fmt(rst.card_profiles)} profiles): ${fmt(rst.weekly_tokens_total)} weekly · ${fmt(rst.total_tokens_total)} total ·
+        Highest floor: ${rst.max_highest_floor != null ? fmt(rst.max_highest_floor) : '—'}
+        ${(rst.regions || []).length ? `<br />Regions: ${rst.regions.map((r) => `${escHtml(r.name)} ×${fmt(r.count)}`).join(' · ')}` : ''}
+      </p>
+      ${rosterMembers.length ? `
+      <div class="flex flex-col gap-2">
+        ${rosterMembers.map((m) => {
+          const pts = m.last_week_activity ?? m.weekly_activity_table;
+          const c = m.card || {};
+          const detail = [c.region, c.days_joined_days != null ? `${c.days_joined_days}d joined` : '',
+            c.weekly_treasure_tokens != null ? `${fmt(c.weekly_treasure_tokens)} weekly tokens` : '',
+            c.total_treasure_tokens != null ? `${fmt(c.total_treasure_tokens)} total tokens` : '',
+            c.highest_floor != null ? `floor ${c.highest_floor}` : '',
+            c.skyward_bond ? `Skyward Bond: ${c.skyward_bond}` : ''].filter(Boolean).join(' · ');
+          return `<div class="card manage-list-row">
+            <div style="min-width:0">
+              <div style="font-weight:600;">${escHtml(m.ign || m.user_id || '-')}</div>
+              <div class="text-secondary" style="font-size:0.8rem">${escHtml(m.position || '-')} · Lv ${escHtml(m.level ?? '-')} · clears ${escHtml(m.hero_realm_clears ?? '-')}${detail ? ` · ${escHtml(detail)}` : ''}</div>
+            </div>
+            <div style="text-align:right;white-space:nowrap">
+              <div style="font-weight:700;">${pts != null ? fmt(pts) : '-'}</div>
+              <div>${m.registered ? (m.membership_status === 'approved' ? badge('Member', 'green') : badge(m.membership_status || 'none', 'yellow')) : badge('Not registered', 'red')}</div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>` : `<div class="text-secondary" style="font-size:0.85rem;">No members seen yet. Accept a member screenshot in Guild Rewards to build the roster.</div>`}
     </div>
   ` : '';
 
