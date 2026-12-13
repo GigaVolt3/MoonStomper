@@ -7,6 +7,8 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/event_model.dart';
+import '../../models/user_model.dart';
+import '../../state/auth_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_overlay.dart';
@@ -109,6 +111,8 @@ class _EventSheetState extends State<_EventSheet> {
   late String _selectedRole;
   late String _selectedStatus;
   bool _isSubmitting = false;
+  bool _isDrawing = false;
+  List<String>? _drawnWinners;
   bool _showRoster = false;
   final Map<String, TextEditingController> _fieldControllers =
       <String, TextEditingController>{};
@@ -148,6 +152,130 @@ class _EventSheetState extends State<_EventSheet> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  bool get _canDrawGiveaway {
+    if (!ev.isGiveaway) return false;
+    final UserModel? user = AuthController.instance.user;
+    if (user == null) return false;
+    if (user.userId == ev.leaderId || user.isOwner) return true;
+    return user.isAdmin &&
+        (user.managedGuilds.isEmpty || user.managedGuilds.contains(ev.guildId));
+  }
+
+  Future<void> _drawGiveaway() async {
+    if (_isDrawing) return;
+    final int winnerCount = ev.winnerCount > 0 ? ev.winnerCount : 1;
+    final bool? approved = await showAppDialog<bool>(
+      context,
+      title: 'Draw giveaway winners?',
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Picks $winnerCount winner(s) from ${ev.participantCount} entries. '
+              'The giveaway closes, any previous winners are replaced, and the '
+              'event card updates for everyone.',
+            ),
+            const SizedBox(height: 16),
+            AppButton(
+              label: 'Draw winners',
+              onPressed: () => Navigator.of(context).pop(true),
+            ),
+            const SizedBox(height: 8),
+            AppButton(
+              label: 'Cancel',
+              variant: AppButtonVariant.ghost,
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (approved != true || !mounted) return;
+
+    setState(() => _isDrawing = true);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      final dynamic res = await ApiClient.instance
+          .post(ApiEndpoints.eventGiveawayDraw(ev.id));
+      final List<String> winners = <String>[];
+      if (res is Map<String, dynamic> && res['winners'] is List) {
+        for (final dynamic w in res['winners'] as List<dynamic>) {
+          if (w is Map) {
+            final String label =
+                (w['username'] ?? w['user_id'] ?? 'Winner').toString();
+            winners.add(label);
+          } else if (w != null) {
+            winners.add(w.toString());
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _isDrawing = false;
+        _drawnWinners = winners;
+      });
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(winners.isEmpty
+              ? 'Winners drawn.'
+              : 'Winners: ${winners.join(', ')}'),
+        ),
+      );
+      await widget.onRegistered();
+    } catch (e) {
+      debugPrint(e.toString());
+      if (mounted) setState(() => _isDrawing = false);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Failed to draw winners. Try again.')),
+      );
+    }
+  }
+
+  Widget _buildGiveawayOrganizerCard() {
+    final List<String> winners = _drawnWinners ?? ev.winners;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.darkBorder),
+        borderRadius: BorderRadius.circular(12),
+        color: AppColors.panelInk,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Text(
+            'Organizer tools',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Draw ${ev.winnerCount > 0 ? ev.winnerCount : 1} winner(s) from '
+            '${ev.participantCount} entries. Drawing closes the giveaway and '
+            'posts the winners.',
+            style: const TextStyle(fontSize: 12, height: 18 / 12),
+          ),
+          if (winners.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              'Drawn winners: ${winners.join(', ')}',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ],
+          const SizedBox(height: 10),
+          AppButton(
+            label: winners.isEmpty ? 'Draw winners' : 'Draw again',
+            variant: AppButtonVariant.secondary,
+            isLoading: _isDrawing,
+            onPressed: _isDrawing ? null : _drawGiveaway,
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -297,6 +425,10 @@ class _EventSheetState extends State<_EventSheet> {
         if (ev.description.isNotEmpty) ...[
           const SizedBox(height: 12),
           MarkdownViewer(markdown: ev.description),
+        ],
+        if (_canDrawGiveaway) ...[
+          const SizedBox(height: 12),
+          _buildGiveawayOrganizerCard(),
         ],
         if (ev.isFull && !hasRegistration) ...[
           const SizedBox(height: 12),

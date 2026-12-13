@@ -1,4 +1,4 @@
-import { $, el, api, State, toast, initIcons, formatBrowserLocalTime, openOverlay, showUndoToast } from '../core.js';
+import { $, el, api, State, toast, initIcons, formatBrowserLocalTime, openOverlay, showOverlayConfirm, showUndoToast } from '../core.js';
 import { escHtml, navigate } from '../app.js';
 import { delegate } from '../js/delegated.js';
 import { resolveListResponse, listErrorHtml, EVENTS_LOAD_ERROR } from '../js/list-state.js';
@@ -669,6 +669,20 @@ export async function openEventSheet(ev, initialTab = 'details') {
   const serverIconHtml = ev.guild_icon
     ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:20px; height:20px; border-radius:50%; object-fit:cover;" />`
     : '';
+  const drawnWinners = Array.isArray(ev.winners) ? [...ev.winners] : [];
+  if (drawnWinners.length === 0 && typeof ev.winners_json === 'string' && ev.winners_json.trim()) {
+    try {
+      const parsedWinners = JSON.parse(ev.winners_json);
+      if (Array.isArray(parsedWinners)) drawnWinners.push(...parsedWinners);
+    } catch {}
+  }
+  const winnerLabel = (w) => (w && typeof w === 'object') ? (w.username || w.user_id || 'Winner') : String(w ?? 'Winner');
+  const canDrawGiveaway = ev.event_type === 'giveaway' && Boolean(State.user) && (
+    String(State.user.userId) === String(ev.leader_id) ||
+    State.user.role === 'owner' ||
+    State.user.role === 'server_admin' ||
+    (Array.isArray(State.user.managedGuilds) && State.user.managedGuilds.map(String).includes(String(ev.guild_id)))
+  );
 
   const defaultRole = myReg?.role_selected || roles.find(r => !r.is_full)?.name || roles[0]?.name || null;
   const rolesHtml = roles.map((r) => {
@@ -741,6 +755,14 @@ export async function openEventSheet(ev, initialTab = 'details') {
       <p><strong>When:</strong> ${escHtml(startTimeStr)}<br>
       <strong>Capacity:</strong> ${escHtml(capacityStr)}${ev.is_full ? ' <span class="event-full">(FULL)</span>' : ''}</p>
       ${ev.description ? `<p>${escHtml(ev.description)}</p>` : ''}
+      ${canDrawGiveaway ? `
+        <div class="event-organizer-tools" style="border:1px solid var(--border); border-radius:12px; padding:12px; margin:12px 0; background:var(--bg-surface);">
+          <h3 style="margin:0 0 6px; font-size:0.95rem;">Organizer tools</h3>
+          <p class="text-muted" style="margin:0 0 8px;">This giveaway draws ${Math.max(1, parseInt(ev.winner_count, 10) || 1)} winner(s) from ${ev.participant_count || 0} entries. Drawing closes the giveaway and posts the winners.</p>
+          ${drawnWinners.length > 0 ? `<p style="margin:0 0 8px;"><strong>Drawn winners:</strong> ${drawnWinners.map(w => escHtml(winnerLabel(w))).join(', ')}</p>` : ''}
+          <button type="button" class="btn btn-secondary" id="btn-giveaway-draw">${drawnWinners.length > 0 ? 'Draw again' : 'Draw winners'}</button>
+        </div>
+      ` : ''}
       ${ev.is_full ? '<p class="text-muted">This event is full — signing up joins the waitlist.</p>' : ''}
       <form id="event-reg-form">
         <div class="form-group">
@@ -820,6 +842,33 @@ export async function openEventSheet(ev, initialTab = 'details') {
     }).catch(() => {
       toast(`Shareable roster link: ${shareUrl}`, 'info');
     });
+  });
+
+  panel.querySelector('#btn-giveaway-draw')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (btn.disabled) return;
+    const winnerCount = Math.max(1, parseInt(ev.winner_count, 10) || 1);
+    const approved = await showOverlayConfirm({
+      title: 'Draw giveaway winners?',
+      bodyText: `Picks ${winnerCount} winner(s) from ${ev.participant_count || 0} entries. The giveaway closes, the list replaces any previous winners, and the card updates for everyone.`,
+      confirmLabel: 'Draw winners',
+      cancelLabel: 'Cancel',
+    });
+    if (!approved) return;
+    btn.disabled = true;
+    const original = btn.textContent;
+    btn.textContent = 'Drawing…';
+    const res = await api(`/api/events/${ev.id}/giveaway/draw`, { method: 'POST' });
+    if (res && res.success) {
+      const names = (res.winners || []).map(winnerLabel).join(', ');
+      toast(names ? `Winners: ${names}` : 'Winners drawn.');
+      handle.close(true);
+      renderUserEvents();
+      return;
+    }
+    toast(res?.error || 'Failed to draw winners.', 'error');
+    btn.disabled = false;
+    btn.textContent = original;
   });
 
   panel.querySelector('#reg-cancel-signup')?.addEventListener('click', async (e) => {

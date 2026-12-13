@@ -13,9 +13,7 @@ class TournamentSwitcherBar extends StatelessWidget {
     required this.canAdmin,
     required this.onBackToList,
     required this.onSwitch,
-    required this.onGenerateMatches,
-    required this.onRestartRound,
-    required this.onAdminTool,
+    required this.onOpenOrganizerTools,
     required this.onRefresh,
   });
 
@@ -24,9 +22,7 @@ class TournamentSwitcherBar extends StatelessWidget {
   final bool canAdmin;
   final VoidCallback onBackToList;
   final ValueChanged<String> onSwitch;
-  final VoidCallback onGenerateMatches;
-  final VoidCallback onRestartRound;
-  final ValueChanged<String> onAdminTool;
+  final VoidCallback onOpenOrganizerTools;
   final VoidCallback onRefresh;
 
   @override
@@ -118,55 +114,19 @@ class TournamentSwitcherBar extends StatelessWidget {
           Wrap(
             spacing: 8,
             children: [
-              if (canAdmin) ...[
+              if (canAdmin)
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.play_arrow,
+                  icon: const Icon(Icons.shield_outlined,
                       size: 15, color: AppColors.gold),
-                  label: const Text('Generate Matches',
+                  label: const Text('Organizer tools',
                       style: TextStyle(fontSize: 12, color: AppColors.gold)),
                   style: OutlinedButton.styleFrom(
                     side: const BorderSide(color: AppColors.gold),
-                    padding:
-                        AppSpacing.h10v6,
+                    padding: AppSpacing.h10v6,
+                    minimumSize: const Size(0, 44),
                   ),
-                  onPressed: onGenerateMatches,
+                  onPressed: onOpenOrganizerTools,
                 ),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.restart_alt,
-                      size: 15, color: AppColors.azure),
-                  label: const Text('Restart Round',
-                      style: TextStyle(fontSize: 12, color: AppColors.azure)),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: AppColors.azure),
-                    padding:
-                        AppSpacing.h10v6,
-                  ),
-                  onPressed: onRestartRound,
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'More admin tools',
-                  icon: const Icon(Icons.more_horiz,
-                      size: 18, color: AppColors.gold),
-                  onSelected: onAdminTool,
-                  itemBuilder: (BuildContext context) =>
-                      const <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(
-                        value: 'confirmRoles', child: Text('Confirm 3v3 roles')),
-                    PopupMenuItem<String>(
-                        value: 'generateTeams', child: Text('Generate 3v3 teams')),
-                    PopupMenuItem<String>(
-                        value: 'skipCooldown', child: Text('Skip match cooldown')),
-                    PopupMenuItem<String>(
-                        value: 'cancelMatch', child: Text('Cancel match')),
-                    PopupMenuItem<String>(
-                        value: 'reopenMatch', child: Text('Change winner')),
-                    PopupMenuItem<String>(
-                        value: 'endTournament', child: Text('End tournament')),
-                    PopupMenuItem<String>(
-                        value: 'manageJudges', child: Text('Manage judges')),
-                  ],
-                ),
-              ],
               IconButton(
                 icon: const Icon(Icons.refresh,
                     size: 20, color: AppColors.textSecondaryDark),

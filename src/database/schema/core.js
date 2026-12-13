@@ -768,6 +768,16 @@ export const CORE_AUDIT_SCHEMA_SQL = `
     changed_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_role_audit_event ON event_role_audit_logs(event_id);
+  CREATE TABLE IF NOT EXISTS event_audit_logs (
+    id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    actor_id TEXT,
+    actor_name TEXT,
+    action TEXT NOT NULL,
+    detail TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_event_audit_event ON event_audit_logs(event_id);
 `;
 
 export const CORE_COLUMN_MIGRATIONS = [

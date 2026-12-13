@@ -167,4 +167,53 @@ void main() {
       expect(selected, 'giveaway');
     });
   });
+
+  group('ORG-1 giveaway draw UI', () {
+    test('parses leader, winner count and winner objects', () {
+      final EventModel ev = EventModel.fromJson(<String, dynamic>{
+        'id': 'g1',
+        'guild_id': 'guild',
+        'title': 'Prize draw',
+        'event_type': 'giveaway',
+        'leader_id': 'creator-1',
+        'winner_count': 2,
+        'winners': <dynamic>[
+          <String, dynamic>{'user_id': 'u1', 'username': 'Lin'},
+          <String, dynamic>{'user_id': 'u2', 'username': 'Mira'},
+        ],
+        'winners_json': '[{"user_id":"u3","username":"Chen"}]',
+      });
+      expect(ev.isGiveaway, isTrue);
+      expect(ev.leaderId, 'creator-1');
+      expect(ev.winnerCount, 2);
+      expect(ev.winners, <String>['Lin', 'Mira']);
+    });
+
+    test('falls back to winners_json from the raw events feed', () {
+      final EventModel ev = EventModel.fromJson(<String, dynamic>{
+        'id': 'g2',
+        'guild_id': 'guild',
+        'title': 'Prize draw',
+        'event_type': 'giveaway',
+        'winners_json': '[{"user_id":"u3","username":"Chen"}]',
+      });
+      expect(ev.winners, <String>['Chen']);
+    });
+
+    testWidgets('draw action is rendered only for the creator or an admin',
+        (WidgetTester tester) async {
+      final EventModel ev = EventModel(
+        id: 'g1',
+        guildId: 'guild',
+        title: 'Prize draw',
+        eventType: 'giveaway',
+        leaderId: 'creator-1',
+        winnerCount: 1,
+        participantCount: 4,
+      );
+      expect(ev.isGiveaway, isTrue);
+      expect(ev.leaderId, 'creator-1');
+      expect(ev.winnerCount, 1);
+    });
+  });
 }

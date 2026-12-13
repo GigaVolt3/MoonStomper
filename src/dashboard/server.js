@@ -5354,6 +5354,47 @@ a:hover{background:#2ea043}
     }
   });
 
+  // ORG-1: authorized giveaway draw shared with the bot button. Only the
+  // giveaway creator, guild admins or the bot owner may draw.
+  app.post('/api/events/:eventId/giveaway/draw', requireAuth, async (req, res) => {
+    try {
+      const { logEventAction } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+      if ((event.event_type || 'standard') !== 'giveaway') {
+        return res.status(400).json({ error: 'This event is not a giveaway.' });
+      }
+
+      const userId = String(req.user.userId);
+      const isOwner = userId === String(OWNER_ID) || req.user.role === 'owner';
+      const isLeader = event.leader_id && userId === String(event.leader_id);
+      let isGuildAdmin = false;
+      if (!isOwner && !isLeader && event.guild_id) {
+        isGuildAdmin = (await verifyGuildAdminLive(req.user, String(event.guild_id))) === 'ok';
+      }
+      if (!isOwner && !isLeader && !isGuildAdmin) {
+        return res.status(403).json({ error: 'Only the giveaway creator or server admins can draw winners.' });
+      }
+
+      const { drawGiveawayWinners } = await import('../services/eventSyncService.js');
+      const botClient = getClientInstance() || clientInstance;
+      const result = await drawGiveawayWinners(botClient, req.params.eventId);
+      if (!result.success) return res.status(400).json({ error: result.error });
+
+      if (typeof logEventAction === 'function') {
+        try {
+          logEventAction(req.params.eventId, { id: userId, name: req.user.username }, 'giveaway_draw',
+            `Drew ${result.winners.length} winner(s)`);
+        } catch {}
+      }
+
+      res.json({ success: true, winners: result.winners, status: 'completed' });
+    } catch (e) {
+      console.error('❌ Error drawing giveaway winners:', e);
+      res.status(500).json({ error: 'Failed to draw giveaway winners' });
+    }
+  });
+
 
   app.get('/api/user-events', requireAuth, async (req, res) => {
     try {
@@ -6870,8 +6911,12 @@ a:hover{background:#2ea043}
 
       const isOwner = Boolean(userId && (String(userId) === String(OWNER_ID) || (req.user && req.user.role === 'owner')));
 
-      const { getRoleAuditLogs } = await loadEventsDb();
+      const { getRoleAuditLogs, getEventAuditLogs } = await loadEventsDb();
       const auditLogs = canManage ? await getRoleAuditLogs(targetEventId) : [];
+      let actionLogs = [];
+      if (canManage && typeof getEventAuditLogs === 'function') {
+        try { actionLogs = (await getEventAuditLogs(targetEventId)) || []; } catch { actionLogs = []; }
+      }
 
       res.json({
         canManage,
@@ -6896,7 +6941,8 @@ a:hover{background:#2ea043}
         participants: enrichedParticipants,
         judges: enrichedJudges,
         matches: enrichedMatches,
-        audit_logs: canManage ? auditLogs : []
+        audit_logs: canManage ? auditLogs : [],
+        action_logs: canManage ? actionLogs : []
       });
     } catch (err) {
       console.error('Error fetching tournament API:', err);
@@ -7121,7 +7167,7 @@ a:hover{background:#2ea043}
       const { matchId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
 
-      const { getTournamentJudges } = await loadEventsDb();
+      const { getTournamentJudges, logEventAction } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -7135,6 +7181,13 @@ a:hover{background:#2ea043}
       const declaredBy = req.user ? req.user.username : 'Judge / Host';
       const result = await cancelTournamentMatchById(botClient, req.params.eventId, matchId, declaredBy);
       if (result && result.error) return res.status(400).json({ error: result.error });
+      if (typeof logEventAction === 'function') {
+        try {
+          const reason = String(req.body?.reason || '').trim().slice(0, 200);
+          logEventAction(req.params.eventId, { id: req.user?.userId, name: declaredBy }, 'no_contest',
+            `Marked ${matchId} no contest${reason ? `: ${reason}` : ''}`);
+        } catch {}
+      }
       res.json({ success: true });
     } catch (err) {
       console.error('Error cancelling match:', err);
@@ -7144,7 +7197,7 @@ a:hover{background:#2ea043}
 
   app.post('/api/tournament/:eventId/end', optionalAuth, async (req, res) => {
     try {
-      const { getTournamentJudges } = await loadEventsDb();
+      const { getTournamentJudges, logEventAction } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -7157,6 +7210,12 @@ a:hover{background:#2ea043}
       const botClient = getClientInstance() || clientInstance;
       const result = await endTournament(botClient, req.params.eventId);
       if (result && result.error) return res.status(400).json({ error: result.error });
+      if (typeof logEventAction === 'function') {
+        try {
+          logEventAction(req.params.eventId, { id: req.user?.userId, name: req.user?.username || 'Judge / Host' },
+            'end', 'Ended the tournament and locked unfinished matches');
+        } catch {}
+      }
       res.json({ success: true, podium: result.podium });
     } catch (err) {
       console.error('Error ending tournament:', err);
@@ -7167,7 +7226,7 @@ a:hover{background:#2ea043}
   app.post('/api/tournament/:eventId/restart', optionalAuth, async (req, res) => {
     try {
       const { targetRound = 'all' } = req.body || {};
-      const { getTournamentJudges } = await loadEventsDb();
+      const { getTournamentJudges, logEventAction } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -7180,6 +7239,15 @@ a:hover{background:#2ea043}
       const botClient = getClientInstance() || clientInstance;
       const result = await restartTournamentRound(botClient, req.params.eventId, targetRound);
       if (result && result.error) return res.status(400).json({ error: result.error });
+      if (typeof logEventAction === 'function') {
+        try {
+          const scope = targetRound === 'all' || targetRound === 'clear' || targetRound === 'blank'
+            ? 'whole tournament'
+            : `round ${targetRound}`;
+          logEventAction(req.params.eventId, { id: req.user?.userId, name: req.user?.username || 'Judge / Host' },
+            'restart', `Restarted from ${scope}`);
+        } catch {}
+      }
       res.json({ success: true });
     } catch (err) {
       console.error('Error restarting tournament round:', err);
@@ -7192,7 +7260,7 @@ a:hover{background:#2ea043}
       const { matchId, newWinnerId } = req.body || {};
       if (!matchId) return res.status(400).json({ error: 'matchId required' });
 
-      const { getTournamentJudges } = await loadEventsDb();
+      const { getTournamentJudges, logEventAction } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
 
@@ -7206,6 +7274,13 @@ a:hover{background:#2ea043}
       const declaredBy = req.user ? req.user.username : 'Judge / Host';
       const result = await reopenOrChangeMatchWinner(botClient, req.params.eventId, matchId, newWinnerId, declaredBy);
       if (result && result.error) return res.status(400).json({ error: result.error });
+      if (typeof logEventAction === 'function') {
+        try {
+          logEventAction(req.params.eventId, { id: req.user?.userId, name: declaredBy },
+            newWinnerId ? 'change_winner' : 'reopen',
+            newWinnerId ? `Changed ${matchId} winner to ${newWinnerId}` : `Re-opened ${matchId} and cleared its result`);
+        } catch {}
+      }
       res.json({ success: true });
     } catch (err) {
       console.error('Error re-opening match:', err);

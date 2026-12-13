@@ -137,6 +137,8 @@ class TournamentParticipantModel {
   final int wins;
   final int losses;
   final int checkInTime;
+  final bool isHealer;
+  final bool checkedIn;
 
   const TournamentParticipantModel({
     required this.userId,
@@ -149,6 +151,8 @@ class TournamentParticipantModel {
     this.wins = 0,
     this.losses = 0,
     this.checkInTime = 0,
+    this.isHealer = false,
+    this.checkedIn = true,
   });
 
   factory TournamentParticipantModel.fromJson(Map<String, dynamic> json) {
@@ -185,6 +189,8 @@ class TournamentParticipantModel {
       wins: (json['wins'] as num?)?.toInt() ?? 0,
       losses: (json['losses'] as num?)?.toInt() ?? 0,
       checkInTime: (json['check_in_time'] as num?)?.toInt() ?? 0,
+      isHealer: json['is_healer'] == 1 || json['isHealer'] == true,
+      checkedIn: !(json['checked_in'] == 0 || json['checkedIn'] == false),
     );
   }
 }
@@ -210,6 +216,7 @@ class TournamentModel {
   final bool canManage;
   final int participantCount;
   final int matchCount;
+  final List<Map<String, dynamic>> actionLogs;
 
   const TournamentModel({
     required this.eventId,
@@ -232,6 +239,7 @@ class TournamentModel {
     this.canManage = false,
     this.participantCount = 0,
     this.matchCount = 0,
+    this.actionLogs = const <Map<String, dynamic>>[],
   });
 
   bool get isRealTournament => eventType.toLowerCase() == 'tournament';
@@ -314,6 +322,10 @@ class TournamentModel {
       canManage: json['canManage'] == true,
       participantCount: pCount,
       matchCount: mCount,
+      actionLogs: (json['action_logs'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .toList() ??
+          const <Map<String, dynamic>>[],
     );
   }
 }

@@ -5,6 +5,7 @@ import {
   findMissedSessions,
   deleteTempChannel,
   createSingleFlight,
+  pickGiveawayWinners,
 } from './eventSyncService.js';
 
 const DAY = 86400000;
@@ -161,6 +162,32 @@ describe('deleteTempChannel', () => {
 
   it('does nothing without a channel id', async () => {
     await expect(deleteTempChannel({}, null, 'ended')).resolves.toBe(false);
+  });
+});
+
+describe('pickGiveawayWinners', () => {
+  const entry = (id, status = 'accepted') => ({ user_id: id, username: `user-${id}`, status });
+
+  it('draws only accepted entries and clamps to the entry count', () => {
+    const winners = pickGiveawayWinners(
+      [entry('1'), entry('2'), entry('3'), entry('4', 'tentative'), entry('5', 'declined')],
+      10
+    );
+    expect(winners).toHaveLength(3);
+    expect(winners.map((w) => w.user_id).sort()).toEqual(['1', '2', '3']);
+  });
+
+  it('honours winner_count and returns stable objects', () => {
+    const winners = pickGiveawayWinners([entry('a'), entry('b'), entry('c')], 2, () => 0);
+    expect(winners).toHaveLength(2);
+    for (const winner of winners) {
+      expect(Object.keys(winner).sort()).toEqual(['user_id', 'username']);
+    }
+  });
+
+  it('returns an empty list when nobody entered', () => {
+    expect(pickGiveawayWinners([], 1)).toEqual([]);
+    expect(pickGiveawayWinners([entry('x', 'waitlist')], 1)).toEqual([]);
   });
 });
 

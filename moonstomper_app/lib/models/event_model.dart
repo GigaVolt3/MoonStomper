@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../core/api/api_client.dart';
 
 class EventRoleModel {
@@ -138,6 +140,8 @@ class EventModel {
   final String? recurrenceType;
   final List<String> recurrenceDays;
   final int recurrenceWeeks;
+  final String leaderId;
+  final int winnerCount;
   final List<String> winners;
   final List<EventRoleModel> eventRoles;
   final List<EventParticipantModel> participants;
@@ -170,12 +174,15 @@ class EventModel {
     this.recurrenceType,
     this.recurrenceDays = const <String>[],
     this.recurrenceWeeks = 0,
+    this.leaderId = '',
+    this.winnerCount = 1,
     this.winners = const <String>[],
     this.eventRoles = const <EventRoleModel>[],
     this.participants = const <EventParticipantModel>[],
   });
 
   bool get isTournament => eventType.toLowerCase() == 'tournament';
+  bool get isGiveaway => eventType.toLowerCase() == 'giveaway';
 
   bool get isRegistered => myStatus != null && myStatus != 'cancelled' && myStatus != 'declined';
   bool get isAccepted => myStatus == 'accepted';
@@ -244,6 +251,28 @@ class EventModel {
       days = rawDays.map((d) => d.toString()).toList();
     }
 
+    List<String> winners = (json['winners'] as List<dynamic>?)
+            ?.map((w) => w is Map
+                ? (w['username'] ?? w['user_id'] ?? '').toString()
+                : w.toString())
+            .where((w) => w.trim().isNotEmpty)
+            .toList() ??
+        <String>[];
+    final dynamic rawWinnersJson = json['winners_json'];
+    if (winners.isEmpty && rawWinnersJson is String && rawWinnersJson.trim().isNotEmpty) {
+      try {
+        final dynamic decoded = jsonDecode(rawWinnersJson);
+        if (decoded is List) {
+          winners = decoded
+              .map((w) => w is Map
+                  ? (w['username'] ?? w['user_id'] ?? '').toString()
+                  : (w ?? '').toString())
+              .where((w) => w.trim().isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
+    }
+
     return EventModel(
       id: json['id']?.toString() ?? '',
       guildId: json['guild_id']?.toString() ?? json['guildId']?.toString() ?? '',
@@ -278,7 +307,9 @@ class EventModel {
       recurrenceType: json['recurrence_type']?.toString() ?? json['recurrenceType']?.toString(),
       recurrenceDays: days,
       recurrenceWeeks: (json['recurrence_weeks'] as num?)?.toInt() ?? (json['recurrenceWeeks'] as num?)?.toInt() ?? 0,
-      winners: (json['winners'] as List<dynamic>?)?.map((w) => w.toString()).toList() ?? const <String>[],
+      leaderId: json['leader_id']?.toString() ?? json['leaderId']?.toString() ?? '',
+      winnerCount: (json['winner_count'] as num?)?.toInt() ?? 1,
+      winners: winners,
       eventRoles: rawRoles != null
           ? rawRoles
               .whereType<Map<String, dynamic>>()
