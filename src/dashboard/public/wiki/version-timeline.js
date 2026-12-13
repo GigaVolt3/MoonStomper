@@ -58,7 +58,7 @@ export function renderVersionTimeline(versions, opts) {
       (v.reason ? '<div class="vt-reason">' + escapeHtml(v.reason) + '</div>' : '') +
       '<div class="vt-actions">' +
       '<button class="btn btn-sm btn-secondary" data-vt-action="view" data-vt-id="' + escapeHtml(v.id) + '">View</button>' +
-      '<button class="btn btn-sm btn-secondary" data-vt-action="changes" data-vt-index="' + i + '">Changes</button>' +
+      '<button class="btn btn-sm btn-secondary" data-vt-action="changes" data-vt-index="' + i + '" data-vt-id="' + escapeHtml(v.id) + '" data-vt-prev-id="' + escapeHtml(versions[i + 1] ? versions[i + 1].id : '') + '">Changes</button>' +
       (canRestore && !isFirst ? '<button class="btn btn-sm btn-warning" data-vt-action="restore" data-vt-page="' + pageId + '" data-vt-version="' + v.version + '">Restore</button>' : '') +
       '</div>' +
       '<div class="vt-diff" data-vt-diff="' + i + '"></div>' +
@@ -78,6 +78,12 @@ export function renderVersionTimeline(versions, opts) {
         var vid = btn.dataset.vtId;
         if (window.wikiViewVersion) window.wikiViewVersion(vid);
       } else if (action === 'changes') {
+        var prevId = btn.dataset.vtPrevId;
+        var versionId = btn.dataset.vtId;
+        if (prevId && versionId && window.wikiCompareVersions) {
+          window.wikiCompareVersions(prevId, versionId);
+          return;
+        }
         var idx = parseInt(btn.dataset.vtIndex);
         var diffEl = root.querySelector('[data-vt-diff="' + idx + '"]');
         if (!diffEl) return;

@@ -93,6 +93,7 @@ class ApiEndpoints {
 
 
   static const String wikiPages = '/api/wiki/pages';
+  static const String wikiUserRole = '/api/wiki/users/role';
   static const String wikiCategories = '/api/wiki/categories';
   static const String wikiSearch = '/api/wiki/search';
   static const String wikiCreateCategory = '/api/wiki/categories';

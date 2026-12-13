@@ -53,7 +53,6 @@ const ELIGIBLE_HTML_FILES = new Set(['index.html', 'tournament.html', 'roster.ht
 const EXCLUDED_EXACT_PATHS = new Set([
   '/messages',
   '/messages.html',
-  '/wiki-mobile',
   '/wiki-admin',
   '/user-chat'
 ]);
@@ -63,8 +62,7 @@ const EXCLUDED_PREFIXES = [
   '/auth',
   '/api',
   '/owner-',
-  '/guild-',
-  '/wiki/mobile'
+  '/guild-'
 ];
 
 export function isAppEmbedQuery(query) {

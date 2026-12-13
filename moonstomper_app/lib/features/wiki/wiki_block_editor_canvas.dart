@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/wiki_block_model.dart';
-import '../../widgets/app_badge.dart';
 import 'wiki_block_editor_helpers.dart';
 import 'wiki_block_renderer.dart';
-import '../../core/theme/app_typography.dart';
 
 class WikiEditorActiveTabBody extends StatelessWidget {
   const WikiEditorActiveTabBody({
@@ -33,7 +31,6 @@ class WikiEditorActiveTabBody extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (activeTab) {
       case 1:
-
         return Container(
           padding: AppSpacing.all16,
           decoration: BoxDecoration(
@@ -47,7 +44,6 @@ class WikiEditorActiveTabBody extends StatelessWidget {
         );
 
       case 2:
-
         return Container(
           padding: AppSpacing.all12,
           decoration: BoxDecoration(
@@ -73,17 +69,14 @@ class WikiEditorActiveTabBody extends StatelessWidget {
 
       case 0:
       default:
-
-
         return LayoutBuilder(
           builder: (context, canvasConstraints) {
             final bool narrowCanvas = canvasConstraints.maxWidth < 600;
             return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-
                 Container(
-                  width: narrowCanvas ? 132 : 180,
+                  width: narrowCanvas ? 132 : 176,
                   padding: AppSpacing.all10,
                   decoration: BoxDecoration(
                     color: AppColors.darkSurface,
@@ -101,121 +94,17 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                                 color: AppColors.goldLight,
                                 letterSpacing: 0.5)),
                         const SizedBox(height: 8),
-                        _buildPaletteBtn(
-                            Icons.title,
-                            'Heading H2',
-                            () => onAddBlock(WikiBlockModel.heading(
-                                'New Section Heading',
-                                level: 2))),
-                        _buildPaletteBtn(
-                            Icons.format_size,
-                            'Heading H3',
-                            () => onAddBlock(WikiBlockModel.heading(
-                                'Sub-section Title',
-                                level: 3))),
-                        _buildPaletteBtn(
-                            Icons.notes,
-                            'Text Paragraph',
-                            () => onAddBlock(WikiBlockModel.text(
-                                'Enter explanation or mechanical breakdown...'))),
-                        _buildPaletteBtn(
-                            Icons.lightbulb_outline,
-                            'Pro Tip Callout',
-                            () => onAddBlock(WikiBlockModel.callout(
-                                'Pro tip or tactical mechanic hint',
-                                title: 'Tactical Tip',
-                                variant: 'tip'))),
-                        _buildPaletteBtn(
-                            Icons.warning_amber,
-                            'Warning Box',
-                            () => onAddBlock(WikiBlockModel.warning(
-                                'Caution: Boss triggers instant fatal sweep at 20% HP',
-                                title: 'Fatal Warning'))),
-                        _buildPaletteBtn(
-                            Icons.format_quote,
-                            'Quote',
-                            () => onAddBlock(WikiBlockModel.quote(
-                                'The blade moves where the spirit guides.',
-                                attribution: 'Master Su'))),
-                        _buildPaletteBtn(
-                            Icons.check_box_outlined,
-                            'Checklist',
-                            () => onAddBlock(WikiBlockModel
-                                    .checklist(<Map<String, dynamic>>[
-                                  <String, dynamic>{
-                                    'text': 'Execute precision parry',
-                                    'checked': false
-                                  },
-                                  <String, dynamic>{
-                                    'text':
-                                        'Cancel animation with Qinggong dodge',
-                                    'checked': false
-                                  },
-                                ]))),
-                        _buildPaletteBtn(
-                            Icons.table_chart_outlined,
-                            'Table',
-                            () => onAddBlock(WikiBlockModel.table(
-                                  <String>['Stat', 'Scaling', 'Effect'],
-                                  <List<String>>[
-                                    <String>[
-                                      'Agility',
-                                      'A+',
-                                      'Increases fatality trigger rate'
-                                    ],
-                                    <String>[
-                                      'Vitality',
-                                      'B',
-                                      'Extends maximum posture pool'
-                                    ],
-                                  ],
-                                ))),
-                        _buildPaletteBtn(
-                            Icons.flash_on,
-                            'Stat Hero Card',
-                            () => onAddBlock(WikiBlockModel.statCard(
-                                'Threat Level', 'Lethal',
-                                color: '#EF4444'))),
-                        _buildPaletteBtn(
-                            Icons.sports_martial_arts,
-                            'Martial Skill Card',
-                            () => onAddBlock(WikiBlockModel.skillCard(
-                                'Nine Winds Palm',
-                                description:
-                                    'Strikes foe 3 times breaking posture.'))),
-                        _buildPaletteBtn(
-                            Icons.shield_outlined,
-                            'Build Profile',
-                            () => onAddBlock(WikiBlockModel.buildCard(
-                                'Swiftblade Duelist',
-                                explanation:
-                                    'High-agility evasion and fatality burst.'))),
-                        _buildPaletteBtn(
-                            Icons.image_outlined,
-                            'Image / Asset',
-                            () => onAddBlock(WikiBlockModel.image('',
-                                caption: 'Encounter Map Diagram'))),
-                        _buildPaletteBtn(
-                            Icons.code,
-                            'Code Snippet',
-                            () => onAddBlock(WikiBlockModel.codeBlock(
-                                '// Console / Bind Macro\nbind mouse4 "use_qinggong"',
-                                language: 'c'))),
-                        _buildPaletteBtn(
-                            Icons.expand_more,
-                            'Expandable',
-                            () => onAddBlock(WikiBlockModel.accordion(
-                                'Secret Hidden Chest Locations',
-                                'Found beneath the waterfall cavern.'))),
-                        _buildPaletteBtn(Icons.horizontal_rule, 'Divider',
-                            () => onAddBlock(WikiBlockModel.divider())),
+                        ...kWikiEditorBlockTypes.map((entry) =>
+                            _buildPaletteBtn(
+                                entry.icon,
+                                entry.label,
+                                () => onAddBlock(
+                                    wikiCreateEditorBlock(entry.type)))),
                       ],
                     ),
                   ),
                 ),
                 SizedBox(width: narrowCanvas ? 8 : 12),
-
-
                 Expanded(
                   child: Container(
                     padding: AppSpacing.all8,
@@ -236,106 +125,17 @@ class WikiEditorActiveTabBody extends StatelessWidget {
                         : ListView.separated(
                             itemCount: blocks.length,
                             separatorBuilder: (_, __) =>
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 10),
                             itemBuilder: (context, index) {
-                              final WikiBlockModel block = blocks[index];
-                              final String previewText =
-                                  blockPreviewText(block);
-
-                              return Container(
-                                padding: AppSpacing.h10v8,
-                                decoration: BoxDecoration(
-                                  color: AppColors.darkSurface,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border:
-                                      Border.all(color: AppColors.darkBorder),
-                                ),
-                                child: Row(
-                                  children: [
-
-                                    Container(
-                                      width: 24,
-                                      height: 24,
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(
-                                        color: AppColors.darkCardHover,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text('${index + 1}',
-                                          style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold,
-                                              color:
-                                                  AppColors.textSecondaryDark)),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    AppBadge(
-                                        label: block.type
-                                            .replaceAll('_', ' ')
-                                            .toUpperCase(),
-                                        variant: AppBadgeVariant.gold),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        previewText,
-                                        style: AppTypography.body125,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-
-                                    IconButton(
-                                      icon: const Icon(Icons.arrow_upward,
-                                          size: 15),
-                                      tooltip: 'Move Up',
-                                      constraints: const BoxConstraints(
-                                          minWidth: 26, minHeight: 26),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: index > 0
-                                          ? () => onMoveBlock(index, -1)
-                                          : null,
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.arrow_downward,
-                                          size: 15),
-                                      tooltip: 'Move Down',
-                                      constraints: const BoxConstraints(
-                                          minWidth: 26, minHeight: 26),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: index < blocks.length - 1
-                                          ? () => onMoveBlock(index, 1)
-                                          : null,
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.edit,
-                                          size: 15, color: AppColors.goldLight),
-                                      tooltip: 'Edit Block Fields',
-                                      constraints: const BoxConstraints(
-                                          minWidth: 26, minHeight: 26),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: () => onEditBlock(index),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.copy,
-                                          size: 15, color: AppColors.azure),
-                                      tooltip: 'Duplicate Block',
-                                      constraints: const BoxConstraints(
-                                          minWidth: 26, minHeight: 26),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: () => onDuplicateBlock(index),
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline,
-                                          size: 15, color: AppColors.crimson),
-                                      tooltip: 'Delete Block',
-                                      constraints: const BoxConstraints(
-                                          minWidth: 26, minHeight: 26),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: () => onRemoveBlock(index),
-                                    ),
-                                  ],
-                                ),
+                              return _EditorBlockCard(
+                                block: blocks[index],
+                                index: index,
+                                canMoveUp: index > 0,
+                                canMoveDown: index < blocks.length - 1,
+                                onMove: (delta) => onMoveBlock(index, delta),
+                                onEdit: () => onEditBlock(index),
+                                onDuplicate: () => onDuplicateBlock(index),
+                                onRemove: () => onRemoveBlock(index),
                               );
                             },
                           ),
@@ -379,6 +179,121 @@ class WikiEditorActiveTabBody extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+// W4: the canvas paints through WikiBlockRenderer. The only editor-only
+// chrome is the slim toolbar stacked above the rendered block, so view and
+// edit cannot drift apart.
+class _EditorBlockCard extends StatelessWidget {
+  const _EditorBlockCard({
+    required this.block,
+    required this.index,
+    required this.canMoveUp,
+    required this.canMoveDown,
+    required this.onMove,
+    required this.onEdit,
+    required this.onDuplicate,
+    required this.onRemove,
+  });
+
+  final WikiBlockModel block;
+  final int index;
+  final bool canMoveUp;
+  final bool canMoveDown;
+  final ValueChanged<int> onMove;
+  final VoidCallback onEdit;
+  final VoidCallback onDuplicate;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.darkSurface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 30),
+            child: Padding(
+              padding: AppSpacing.all8,
+              child: WikiBlockRenderer(blocks: <WikiBlockModel>[block]),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              height: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              decoration: BoxDecoration(
+                color: AppColors.darkCardHover,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(7)),
+                border: const Border(
+                    bottom: BorderSide(color: AppColors.darkBorder)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 20,
+                    height: 20,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.darkCard,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text('${index + 1}',
+                        style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.textSecondaryDark)),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      block.type.replaceAll('_', ' ').toUpperCase(),
+                      style: const TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 0.4,
+                          color: AppColors.goldLight),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  _toolButton(Icons.arrow_upward, 'Move block up',
+                      canMoveUp ? () => onMove(-1) : null),
+                  _toolButton(Icons.arrow_downward, 'Move block down',
+                      canMoveDown ? () => onMove(1) : null),
+                  _toolButton(Icons.edit, 'Edit block fields', onEdit,
+                      AppColors.goldLight),
+                  _toolButton(Icons.copy, 'Duplicate block', onDuplicate,
+                      AppColors.azure),
+                  _toolButton(Icons.delete_outline, 'Delete block', onRemove,
+                      AppColors.crimson),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _toolButton(IconData icon, String tooltip, VoidCallback? onPressed,
+      [Color? color]) {
+    return IconButton(
+      icon: Icon(icon, size: 15, color: color),
+      tooltip: tooltip,
+      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+      padding: EdgeInsets.zero,
+      onPressed: onPressed,
     );
   }
 }

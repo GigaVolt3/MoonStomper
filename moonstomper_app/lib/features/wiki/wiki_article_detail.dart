@@ -14,6 +14,19 @@ import 'wiki_discovery.dart';
 import 'wiki_history_dialog.dart';
 import '../../core/theme/app_typography.dart';
 
+String _historyExcerpt(WikiPageModel page) {
+  for (final dynamic block in page.contentBlocks) {
+    final Map<String, dynamic> data =
+        (block.data as Map).cast<String, dynamic>();
+    for (final String key in <String>['text', 'name', 'title', 'label', 'content']) {
+      final String value =
+          (data[key] ?? '').toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (value.isNotEmpty) return value;
+    }
+  }
+  return page.content.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
 class WikiArticleDetail extends StatelessWidget {
   const WikiArticleDetail({
     super.key,
@@ -133,6 +146,7 @@ class WikiArticleDetail extends StatelessWidget {
                           pageId: page.id.isNotEmpty ? page.id : page.slug,
                           pageTitle: page.title,
                           currentVersion: page.version,
+                          currentExcerpt: _historyExcerpt(page),
                           onRollback: onRefreshWiki,
                         ),
                       );

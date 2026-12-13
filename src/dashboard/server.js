@@ -601,8 +601,7 @@ export function startDashboardServer(clientInstanceParam) {
     const allowAdCsp = _adsEnabled &&
       !isAppEmbedQuery(req.query) &&
       !req.path.startsWith('/beta') &&
-      !req.path.startsWith('/messages') &&
-      !req.path.startsWith('/wiki-mobile');
+      !req.path.startsWith('/messages');
     const adCsp = allowAdCsp ? AD_CSP_EXTRAS : null;
 
     res.setHeader('Content-Security-Policy', [

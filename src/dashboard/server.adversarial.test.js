@@ -1048,15 +1048,12 @@ describe('Voice bridge AudioWorklet CSP & static asset', () => {
 
 describe('PRJ-45 third-party script integrity & CSP', () => {
   const html = fs.readFileSync(new URL('./public/index.html', import.meta.url), 'utf8');
-  const mobile = fs.readFileSync(new URL('./public/wiki/mobile.html', import.meta.url), 'utf8');
 
   it('every remote dashboard script carries sha384 SRI + crossorigin', () => {
-    for (const doc of [html, mobile]) {
-      const tags = [...doc.matchAll(/<script\b[^>]*\bsrc="https?:\/\/[^"]+"[^>]*>/gi)].map(m => m[0]);
-      for (const tag of tags) {
-        expect(tag).toMatch(/\bintegrity="sha384-[A-Za-z0-9+/=]+"/);
-        expect(tag).toMatch(/\bcrossorigin="anonymous"/);
-      }
+    const tags = [...html.matchAll(/<script\b[^>]*\bsrc="https?:\/\/[^"]+"[^>]*>/gi)].map(m => m[0]);
+    for (const tag of tags) {
+      expect(tag).toMatch(/\bintegrity="sha384-[A-Za-z0-9+/=]+"/);
+      expect(tag).toMatch(/\bcrossorigin="anonymous"/);
     }
 
 
@@ -1071,8 +1068,6 @@ describe('PRJ-45 third-party script integrity & CSP', () => {
     expect(remote).toHaveLength(1);
     expect(html).not.toMatch(/cdn\.jsdelivr\.net|marked@|diff@/);
     expect(html).not.toContain('src="/vendor/ace/ace.js"');
-    expect(mobile).toContain('src="/vendor/ace/ace.js"');
-    expect(mobile).not.toMatch(/unpkg\.com|cdn\.jsdelivr\.net/);
     for (const file of ['ace.js', 'mode-json.js', 'theme-tomorrow_night_eighties.js', 'worker-json.js', 'LICENSE']) {
       expect(fs.existsSync(new URL(`./public/vendor/ace/${file}`, import.meta.url))).toBe(true);
     }

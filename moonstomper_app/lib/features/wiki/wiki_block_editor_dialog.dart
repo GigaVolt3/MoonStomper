@@ -44,11 +44,22 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
   int _activeTab = 0;
   bool _isSaving = false;
   String? _dialogError;
+  String _wikiRole = 'contributor';
+  bool _roleLoaded = false;
+
+  bool get _canPublish => <String>[
+        'trusted_editor',
+        'moderator',
+        'admin',
+      ].contains(_wikiRole);
+
+  bool get _canModerate => <String>['moderator', 'admin'].contains(_wikiRole);
 
   @override
   void initState() {
     super.initState();
     final WikiPageModel? p = widget.editPage;
+    _loadRole();
 
     _titleCtrl = TextEditingController(text: p?.title ?? '');
     _summaryCtrl = TextEditingController(text: p?.summary ?? '');
@@ -102,6 +113,61 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
     const JsonEncoder encoder = JsonEncoder.withIndent('  ');
     _rawJsonCtrl.text =
         encoder.convert(_blocks.map((b) => b.toJson()).toList());
+  }
+
+  List<String> _splitLines(String value) {
+    return value
+        .split('\n')
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty)
+        .toList();
+  }
+
+  String _joinLines(dynamic value) {
+    if (value is List) {
+      return value.map((item) => item.toString()).join('\n');
+    }
+    return value?.toString() ?? '';
+  }
+
+  Map<String, String> _parseStats(String value) {
+    final Map<String, String> stats = <String, String>{};
+    for (final String line in value.split('\n')) {
+      final String trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      final int separator = trimmed.indexOf(RegExp(r'[:=]'));
+      if (separator <= 0) continue;
+      final String name = trimmed.substring(0, separator).trim();
+      final String statValue = trimmed.substring(separator + 1).trim();
+      if (name.isNotEmpty) stats[name] = statValue;
+    }
+    return stats;
+  }
+
+  String _statsToLines(dynamic value) {
+    if (value is Map) {
+      return value.entries
+          .map((entry) => '${entry.key}: ${entry.value}')
+          .join('\n');
+    }
+    return value?.toString() ?? '';
+  }
+
+  // W4/W2: publishing is reserved for trusted roles on the server; everyone
+  // else submits an edit request with base_version. Mirror the same role
+  // check here so the UI never offers a PUT the server will 403.
+  Future<void> _loadRole() async {
+    try {
+      final dynamic res = await ApiClient.instance.get(ApiEndpoints.wikiUserRole);
+      if (res is Map && res['role'] != null && mounted) {
+        setState(() {
+          _wikiRole = res['role'].toString();
+          _roleLoaded = true;
+        });
+        return;
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _roleLoaded = true);
   }
 
   void _loadTemplate(String templateName) {
@@ -602,6 +668,406 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
                 );
                 break;
 
+              case 'pros_cons':
+                final TextEditingController prosCtrl = TextEditingController(
+                    text: _joinLines(data['pros']));
+                final TextEditingController consCtrl = TextEditingController(
+                    text: _joinLines(data['cons']));
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppTextField(
+                      controller: prosCtrl,
+                      label: 'Pros (one per line)',
+                      maxLines: 4,
+                      onChanged: (v) => data['pros'] = _splitLines(v),
+                    ),
+                    const SizedBox(height: 10),
+                    AppTextField(
+                      controller: consCtrl,
+                      label: 'Cons (one per line)',
+                      maxLines: 4,
+                      onChanged: (v) => data['cons'] = _splitLines(v),
+                    ),
+                  ],
+                );
+                break;
+
+              case 'gear_card':
+                final TextEditingController nameCtrl =
+                    TextEditingController(text: data['name']?.toString() ?? '');
+                final TextEditingController rarityCtrl = TextEditingController(
+                    text: data['rarity']?.toString() ?? '');
+                final TextEditingController setCtrl = TextEditingController(
+                    text: data['set_bonus']?.toString() ?? '');
+                final TextEditingController statsCtrl =
+                    TextEditingController(text: _statsToLines(data['stats']));
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppTextField(
+                        controller: nameCtrl,
+                        label: 'Gear Name',
+                        onChanged: (v) => data['name'] = v),
+                    const SizedBox(height: 8),
+                    AppTextField(
+                        controller: rarityCtrl,
+                        label: 'Rarity / set label',
+                        onChanged: (v) => data['rarity'] = v),
+                    const SizedBox(height: 8),
+                    AppTextField(
+                      controller: statsCtrl,
+                      label: 'Stats (Name: Value, one per line)',
+                      maxLines: 4,
+                      onChanged: (v) => data['stats'] = _parseStats(v),
+                    ),
+                    const SizedBox(height: 8),
+                    AppTextField(
+                        controller: setCtrl,
+                        label: 'Set bonus',
+                        maxLines: 2,
+                        onChanged: (v) => data['set_bonus'] = v),
+                  ],
+                );
+                break;
+
+              case 'spoiler':
+                final TextEditingController labelCtrl = TextEditingController(
+                    text: data['label']?.toString() ?? 'Spoiler');
+                final TextEditingController contentCtrl = TextEditingController(
+                    text: data['content']?.toString() ?? '');
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppTextField(
+                        controller: labelCtrl,
+                        label: 'Spoiler label',
+                        onChanged: (v) => data['label'] = v),
+                    const SizedBox(height: 10),
+                    AppTextField(
+                        controller: contentCtrl,
+                        label: 'Hidden content',
+                        maxLines: 5,
+                        onChanged: (v) => data['content'] = v),
+                  ],
+                );
+                break;
+
+              case 'patch_note':
+                final TextEditingController titleCtrl = TextEditingController(
+                    text: data['title']?.toString() ?? 'Patch Notes');
+                final TextEditingController verCtrl = TextEditingController(
+                    text: data['version']?.toString() ?? '');
+                final TextEditingController dateCtrl = TextEditingController(
+                    text: data['date']?.toString() ?? '');
+                final TextEditingController changesCtrl = TextEditingController(
+                    text: _joinLines(data['changes']));
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppTextField(
+                        controller: titleCtrl,
+                        label: 'Title',
+                        onChanged: (v) => data['title'] = v),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                            child: AppTextField(
+                                controller: verCtrl,
+                                label: 'Version',
+                                onChanged: (v) => data['version'] = v)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: AppTextField(
+                                controller: dateCtrl,
+                                label: 'Date',
+                                onChanged: (v) => data['date'] = v)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    AppTextField(
+                      controller: changesCtrl,
+                      label: 'Changes (one per line)',
+                      maxLines: 5,
+                      onChanged: (v) => data['changes'] = _splitLines(v),
+                    ),
+                  ],
+                );
+                break;
+
+              case 'button':
+                final TextEditingController textCtrl = TextEditingController(
+                    text: data['text']?.toString() ?? '');
+                final TextEditingController urlCtrl = TextEditingController(
+                    text: data['url']?.toString() ?? '');
+                String variant = data['variant']?.toString() ?? 'primary';
+                bool newTab = data['newTab'] == true;
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppTextField(
+                        controller: textCtrl,
+                        label: 'Button text',
+                        onChanged: (v) => data['text'] = v),
+                    const SizedBox(height: 8),
+                    AppTextField(
+                      controller: urlCtrl,
+                      label: 'Link URL',
+                      hint: 'https://...',
+                      onChanged: (v) => data['url'] = v,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Text('Variant: ', style: AppTypography.bold),
+                        ...<String>['primary', 'secondary', 'ghost'].map((v) {
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(v.toUpperCase(),
+                                  style: AppTypography.caption11),
+                              selected: variant == v,
+                              onSelected: (_) {
+                                setSubState(() {
+                                  variant = v;
+                                  data['variant'] = v;
+                                });
+                              },
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                    CheckboxListTile(
+                      value: newTab,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Open in a new tab',
+                          style: AppTypography.body13),
+                      onChanged: (val) {
+                        setSubState(() {
+                          newTab = val ?? false;
+                          data['newTab'] = newTab;
+                        });
+                      },
+                    ),
+                  ],
+                );
+                break;
+
+              case 'accordion':
+                final dynamic sectionsRaw = data['sections'];
+                final List<Map<String, dynamic>> sections =
+                    <Map<String, dynamic>>[];
+                if (sectionsRaw is List) {
+                  for (final dynamic s in sectionsRaw) {
+                    if (s is Map) sections.add(Map<String, dynamic>.from(s));
+                  }
+                }
+                if (sections.isEmpty) {
+                  sections.add(<String, dynamic>{
+                    'title': 'Section',
+                    'content': '',
+                    'open': false,
+                  });
+                }
+                data['sections'] = sections;
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ...sections.asMap().entries.map((entry) {
+                      final int i = entry.key;
+                      final Map<String, dynamic> section = entry.value;
+                      final TextEditingController itemTitle =
+                          TextEditingController(
+                              text: section['title']?.toString() ?? '');
+                      final TextEditingController itemContent =
+                          TextEditingController(
+                              text: section['content']?.toString() ?? '');
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: AppSpacing.all10,
+                        decoration: BoxDecoration(
+                          color: AppColors.darkCard,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.darkBorder),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Text('Section ${i + 1}',
+                                    style: AppTypography.bold),
+                                const Spacer(),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline,
+                                      size: 16, color: AppColors.crimson),
+                                  onPressed: () {
+                                    setSubState(() => sections.removeAt(i));
+                                    data['sections'] = sections;
+                                  },
+                                ),
+                              ],
+                            ),
+                            AppTextField(
+                                controller: itemTitle,
+                                label: 'Title',
+                                onChanged: (v) => section['title'] = v),
+                            const SizedBox(height: 6),
+                            AppTextField(
+                                controller: itemContent,
+                                label: 'Content',
+                                maxLines: 3,
+                                onChanged: (v) => section['content'] = v),
+                            CheckboxListTile(
+                              value: section['open'] == true,
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text('Open by default',
+                                  style: AppTypography.body13),
+                              onChanged: (val) {
+                                setSubState(() => section['open'] = val ?? false);
+                                data['sections'] = sections;
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    TextButton.icon(
+                      icon: const Icon(Icons.add_circle,
+                          color: AppColors.gold, size: 16),
+                      label: const Text('Add section'),
+                      onPressed: () {
+                        setSubState(() => sections.add(<String, dynamic>{
+                              'title': 'Section ${sections.length + 1}',
+                              'content': '',
+                              'open': false,
+                            }));
+                        data['sections'] = sections;
+                      },
+                    ),
+                  ],
+                );
+                break;
+
+              case 'tabs':
+                final dynamic tabsRaw = data['tabs'];
+                final List<Map<String, dynamic>> tabs = <Map<String, dynamic>>[];
+                if (tabsRaw is List) {
+                  for (final dynamic t in tabsRaw) {
+                    if (t is Map) tabs.add(Map<String, dynamic>.from(t));
+                  }
+                }
+                if (tabs.isEmpty) {
+                  tabs.add(<String, dynamic>{
+                    'label': 'Tab 1',
+                    'blocks': <Map<String, dynamic>>[],
+                  });
+                }
+                data['tabs'] = tabs;
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ...tabs.asMap().entries.map((entry) {
+                      final int i = entry.key;
+                      final Map<String, dynamic> tab = entry.value;
+                      final TextEditingController labelCtrl =
+                          TextEditingController(
+                              text: tab['label']?.toString() ?? '');
+                      final TextEditingController contentCtrl =
+                          TextEditingController(
+                              text: tab['content']?.toString() ?? '');
+                      final bool hasNested =
+                          tab['blocks'] is List && (tab['blocks'] as List).isNotEmpty;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: AppSpacing.all10,
+                        decoration: BoxDecoration(
+                          color: AppColors.darkCard,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.darkBorder),
+                        ),
+                        child: Column(
+                          children: [
+                            Row(
+                              children: [
+                                Text('Tab ${i + 1}',
+                                    style: AppTypography.bold),
+                                const Spacer(),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline,
+                                      size: 16, color: AppColors.crimson),
+                                  onPressed: () {
+                                    setSubState(() => tabs.removeAt(i));
+                                    data['tabs'] = tabs;
+                                  },
+                                ),
+                              ],
+                            ),
+                            AppTextField(
+                                controller: labelCtrl,
+                                label: 'Label',
+                                onChanged: (v) => tab['label'] = v),
+                            if (!hasNested) ...[
+                              const SizedBox(height: 6),
+                              AppTextField(
+                                  controller: contentCtrl,
+                                  label: 'Content',
+                                  maxLines: 3,
+                                  onChanged: (v) => tab['content'] = v),
+                            ] else
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'This tab keeps its nested blocks. Edit them from the JSON tab.',
+                                  style: AppTypography.caption12Secondary,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    }),
+                    TextButton.icon(
+                      icon: const Icon(Icons.add_circle,
+                          color: AppColors.gold, size: 16),
+                      label: const Text('Add tab'),
+                      onPressed: () {
+                        setSubState(() => tabs.add(<String, dynamic>{
+                              'label': 'Tab ${tabs.length + 1}',
+                              'blocks': <Map<String, dynamic>>[],
+                            }));
+                        data['tabs'] = tabs;
+                      },
+                    ),
+                  ],
+                );
+                break;
+
+              case 'video':
+                final TextEditingController urlCtrl = TextEditingController(
+                    text: data['url']?.toString() ?? '');
+                final TextEditingController captionCtrl = TextEditingController(
+                    text: data['caption']?.toString() ?? '');
+                editFields = Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppTextField(
+                      controller: urlCtrl,
+                      label: 'Embed or file URL',
+                      hint: 'https://www.youtube.com/embed/... or /uploads/...',
+                      onChanged: (v) => data['url'] = v,
+                    ),
+                    const SizedBox(height: 8),
+                    AppTextField(
+                        controller: captionCtrl,
+                        label: 'Caption',
+                        onChanged: (v) => data['caption'] = v),
+                  ],
+                );
+                break;
+
               default:
                 final TextEditingController genericCtrl =
                     TextEditingController(text: jsonEncode(data));
@@ -744,37 +1210,74 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
             ? widget.editPage!.id
             : widget.editPage!.slug;
 
-        final dynamic editResult = await ApiClient.instance.put(
-          '${ApiEndpoints.wikiPages}/$targetId',
-          body: <String, dynamic>{
-            'title': title,
-            'category': _selectedCategory,
-            'summary': _summaryCtrl.text.trim(),
-            'tags': parsedTags,
-            'page_type': _selectedPageType,
-            'game_version': _gameVerCtrl.text.trim(),
-            'patch_version': _gameVerCtrl.text.trim(),
-            'reason': _reasonCtrl.text.trim(),
-            'content_blocks': blocksJson,
-            'content': synthesizedMarkdown,
-            'expected_version': widget.editPage!.version,
-          },
-        );
-
-
-        if (editResult is Map && editResult['error'] != null) {
-          setState(() {
-            _dialogError = editResult['error'].toString();
-            _isSaving = false;
-          });
-          return;
+        if (!_roleLoaded) {
+          await _loadRole();
         }
 
-        if (widget.editPage!.status != _selectedStatus) {
-          await ApiClient.instance.post(
-            ApiEndpoints.wikiPageStatus(targetId),
-            body: <String, dynamic>{'status': _selectedStatus},
+        if (_canPublish) {
+          final dynamic editResult = await ApiClient.instance.put(
+            '${ApiEndpoints.wikiPages}/$targetId',
+            body: <String, dynamic>{
+              'title': title,
+              'category': _selectedCategory,
+              'summary': _summaryCtrl.text.trim(),
+              'tags': parsedTags,
+              'page_type': _selectedPageType,
+              'game_version': _gameVerCtrl.text.trim(),
+              'patch_version': _gameVerCtrl.text.trim(),
+              'reason': _reasonCtrl.text.trim(),
+              'content_blocks': blocksJson,
+              'content': synthesizedMarkdown,
+              'expected_version': widget.editPage!.version,
+            },
           );
+
+          if (editResult is Map && editResult['error'] != null) {
+            setState(() {
+              _dialogError = editResult['error'].toString();
+              _isSaving = false;
+            });
+            return;
+          }
+
+          if (_canModerate && widget.editPage!.status != _selectedStatus) {
+            await ApiClient.instance.post(
+              ApiEndpoints.wikiPageStatus(targetId),
+              body: <String, dynamic>{'status': _selectedStatus},
+            );
+          }
+        } else {
+          // Members submit with base_version; the server owns the 409 check
+          // and leaves the change PENDING until a moderator re-checks it.
+          final String reason = _reasonCtrl.text.trim();
+          if (reason.isEmpty) {
+            setState(() {
+              _dialogError = 'Add a short reason so a moderator can review the change.';
+              _isSaving = false;
+            });
+            return;
+          }
+          final dynamic submitResult = await ApiClient.instance.post(
+            ApiEndpoints.wikiEditPage(targetId),
+            body: <String, dynamic>{
+              'new_title': title,
+              'new_category': _selectedCategory,
+              'new_summary': _summaryCtrl.text.trim(),
+              'new_tags': parsedTags,
+              'new_game_version': _gameVerCtrl.text.trim(),
+              'reason': reason,
+              'new_content_blocks': blocksJson,
+              'new_content': synthesizedMarkdown,
+              'base_version': widget.editPage!.version,
+            },
+          );
+          if (submitResult is Map && submitResult['error'] != null) {
+            setState(() {
+              _dialogError = submitResult['error'].toString();
+              _isSaving = false;
+            });
+            return;
+          }
         }
       }
 
@@ -783,12 +1286,27 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
           SnackBar(
             content: Text(widget.editPage == null
                 ? 'Guide published.'
-                : 'Changes saved.'),
+                : _canPublish
+                    ? 'Published. The live page is updated.'
+                    : 'Submitted for review.'),
             backgroundColor: AppColors.jade,
           ),
         );
         widget.onSaved();
         Navigator.pop(context);
+      }
+    } on ApiException catch (e) {
+      if (mounted) {
+        final dynamic payload = e.data;
+        final String message = payload is Map && payload['error'] != null
+            ? payload['error'].toString()
+            : e.statusCode == 409
+                ? 'This page changed since you started editing. Your draft is still here - review the latest version, then submit again.'
+                : 'Save failed: ${e.message}';
+        setState(() {
+          _dialogError = message;
+          _isSaving = false;
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -908,6 +1426,9 @@ class _WikiBlockEditorDialogState extends State<WikiBlockEditorDialog> {
               WikiEditorFooter(
                 isSaving: _isSaving,
                 isNew: widget.editPage == null,
+                saveLabel: widget.editPage == null
+                    ? null
+                    : (_canPublish ? 'Publish' : 'Submit for review'),
                 onCancel: () => Navigator.pop(context),
                 onSave: _handleSave,
               ),
