@@ -42,6 +42,31 @@ const List<_ShellDest> _branchDests = <_ShellDest>[
 const _ShellDest _signInDest =
     _ShellDest('Sign in', Icons.login, Icons.login);
 
+/// SH6: role decides what shows. Manage appears for server admins and
+/// owners, Admin for owners only (plan 2.2). These are entries, not a
+/// sixth primary destination, and they are never swapped in by a mode.
+class _RoleEntry {
+  final String label;
+  final IconData icon;
+  final String path;
+
+  const _RoleEntry(this.label, this.icon, this.path);
+}
+
+List<_RoleEntry> _roleEntries(AuthController auth) {
+  if (!auth.isAuthenticated) return const <_RoleEntry>[];
+  final List<_RoleEntry> entries = <_RoleEntry>[];
+  if (auth.user?.isAdmin ?? false) {
+    entries.add(const _RoleEntry(
+        'Manage', Icons.admin_panel_settings_outlined, '/me/guild-admin'));
+  }
+  if (auth.user?.isOwner ?? false) {
+    entries.add(const _RoleEntry(
+        'Admin', Icons.dashboard_customize_outlined, '/me/owner'));
+  }
+  return entries;
+}
+
 /// Shell for the five-destination StatefulShellRoute: bottom bar under 600,
 /// rail 600-1023, sidebar from 1024 (shared breakpoints, plan section 2.3).
 /// Guests see Home, Wiki and Sign in only.
@@ -124,6 +149,11 @@ class AppShellScaffold extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          IconButton(
+            icon: const Icon(Icons.search, size: 20),
+            tooltip: 'Search guides and players',
+            onPressed: () => context.go('/home/search'),
+          ),
           if (showCacheClear)
             IconButton(
               icon: const Icon(Icons.refresh, size: 20),
@@ -159,10 +189,12 @@ class AppShellScaffold extends StatelessWidget {
   }
 
   Widget _buildCompact(BuildContext context, List<_ShellDest> dests,
-      int selectedIndex, bool isDark, ThemeController theme) {
+      int selectedIndex, bool isDark, ThemeController theme,
+      AuthController auth) {
     // The chat branch owns its compact header; a second AppBar would
     // duplicate it. Navigation stays visible (no hidden-nav mode).
     final bool isChat = navigationShell.currentIndex == 3;
+    final List<_RoleEntry> roles = _roleEntries(auth);
     return Scaffold(
       appBar: isChat
           ? null
@@ -172,6 +204,24 @@ class AppShellScaffold extends StatelessWidget {
                 style: AppTypography.heading15Bold,
               ),
               actions: [
+                if (roles.isNotEmpty)
+                  PopupMenuButton<String>(
+                    tooltip: 'Manage and admin',
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: (String path) => context.go(path),
+                    itemBuilder: (BuildContext menuContext) => <PopupMenuEntry<String>>[
+                      for (final _RoleEntry entry in roles)
+                        PopupMenuItem<String>(
+                          value: entry.path,
+                          child: Text(entry.label),
+                        ),
+                    ],
+                  ),
+                IconButton(
+                  icon: const Icon(Icons.search, size: 20),
+                  tooltip: 'Search guides and players',
+                  onPressed: () => context.go('/home/search'),
+                ),
                 IconButton(
                   icon:
                       Icon(theme.isDark ? Icons.light_mode : Icons.dark_mode),
@@ -208,7 +258,9 @@ class AppShellScaffold extends StatelessWidget {
   }
 
   Widget _buildRail(BuildContext context, List<_ShellDest> dests,
-      int selectedIndex, bool isDark, ThemeController theme) {
+      int selectedIndex, bool isDark, ThemeController theme,
+      AuthController auth) {
+    final List<_RoleEntry> roles = _roleEntries(auth);
     return Scaffold(
       body: Row(
         children: [
@@ -229,6 +281,21 @@ class AppShellScaffold extends StatelessWidget {
                   ),
                 )
                 .toList(),
+            trailing: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Divider(),
+                for (final _RoleEntry entry in roles)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: IconButton(
+                      tooltip: entry.label,
+                      icon: Icon(entry.icon, size: 20),
+                      onPressed: () => context.go(entry.path),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const VerticalDivider(width: 1),
           Expanded(
@@ -399,6 +466,18 @@ class AppShellScaffold extends StatelessWidget {
                                   navigationShell.currentIndex,
                             ),
                           ),
+                        if (_roleEntries(auth).isNotEmpty) ...[
+                          const Divider(height: 16),
+                          for (final _RoleEntry entry in _roleEntries(auth))
+                            _sidebarActionTile(
+                              entry.label,
+                              entry.icon,
+                              isDark
+                                  ? AppColors.textSecondaryDark
+                                  : AppColors.textSecondaryLight,
+                              () => context.go(entry.path),
+                            ),
+                        ],
                       ],
                     ),
                   ),
@@ -487,10 +566,10 @@ class AppShellScaffold extends StatelessWidget {
     final Widget body;
     switch (Responsive.getDeviceType(context)) {
       case DeviceType.compact:
-        body = _buildCompact(context, dests, selectedIndex, isDark, theme);
+        body = _buildCompact(context, dests, selectedIndex, isDark, theme, auth);
         break;
       case DeviceType.medium:
-        body = _buildRail(context, dests, selectedIndex, isDark, theme);
+        body = _buildRail(context, dests, selectedIndex, isDark, theme, auth);
         break;
       case DeviceType.expanded:
         body = _buildSidebar(context, dests, isDark, theme, auth);

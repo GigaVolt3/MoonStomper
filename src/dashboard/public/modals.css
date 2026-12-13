@@ -288,6 +288,8 @@
   transition: all 0.1s;
 }
 .cmd-palette-item:hover, .cmd-palette-item:focus { background: var(--bg-raised); color: var(--text-primary); }
+.cmd-palette-group { padding: 0.5rem 1rem 0.15rem; font-size: var(--fs-68); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.cmd-palette-sub { display: block; font-size: var(--fs-78); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmd-palette-empty { padding: 1.5rem; text-align: center; color: var(--text-muted); font-size: var(--fs-90); }
 
 

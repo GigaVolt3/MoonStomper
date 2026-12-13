@@ -135,6 +135,27 @@ describe('chat transcript live region', () => {
   });
 });
 
+describe('SH6 role decides what shows: no Server/Portal mode switch', () => {
+  const app = read('app.js');
+  const core = read('core.js');
+  const html = read('index.html');
+
+  it('has no mode switch or mode-toggle copy in the web shell', () => {
+    for (const source of [app, core, html]) {
+      expect(source).not.toMatch(/portal[-_ ]?mode/i);
+      expect(source).not.toMatch(/server[-_ ]?mode/i);
+      expect(source).not.toMatch(/mode[-_]?switch/i);
+    }
+  });
+
+  it('shows Manage and Admin from the signed-in role only', () => {
+    expect(app).toContain("if (role === 'server_admin' || role === 'owner')");
+    expect(app).toContain("if (role === 'owner')");
+    expect(app).toContain("entry: 'manage', id: 'guild-select'");
+    expect(app).toContain("entry: 'admin', id: 'owner-overview'");
+  });
+});
+
 describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
   const app = read('app.js');
   const layout = read('layout.css');

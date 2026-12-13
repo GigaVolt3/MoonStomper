@@ -129,6 +129,13 @@ function setupSidebarCollapse() {
 }
 
 function bindShellAuthControls() {
+  // SH5: top-bar global search entry (hidden under 600px with the topbar;
+  // phones reach the same palette from the Menu sheet in openMobileNav).
+  const searchBtn = document.getElementById('global-search-btn');
+  if (searchBtn && !searchBtn.dataset.bound) {
+    searchBtn.dataset.bound = '1';
+    searchBtn.addEventListener('click', () => showCommandPalette());
+  }
   const signinBtn = document.getElementById('sidebar-signin-btn');
   if (signinBtn && !signinBtn.dataset.bound) {
     signinBtn.dataset.bound = '1';
@@ -439,6 +446,10 @@ function openMobileNav() {
       <div class="mobile-nav-sheet-body">
         <div class="mobile-nav-group mobile-nav-account">
           <h3 class="mobile-nav-group-title">Account</h3>
+          <button type="button" class="mobile-nav-sheet-item" id="mobile-nav-search">
+            <i data-lucide="search" aria-hidden="true"></i>
+            <span>Search guides and players</span>
+          </button>
           <button type="button" class="mobile-nav-sheet-item" id="mobile-nav-theme">
             <i data-lucide="${theme === 'light' ? 'sun' : 'moon'}" aria-hidden="true"></i>
             <span>${theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}</span>
@@ -458,6 +469,14 @@ function openMobileNav() {
     if (event.target === backdrop) closeMobileNav();
   });
   backdrop.querySelector('#mobile-nav-close').addEventListener('click', () => closeMobileNav());
+
+  const mobileSearchBtn = backdrop.querySelector('#mobile-nav-search');
+  if (mobileSearchBtn) {
+    mobileSearchBtn.addEventListener('click', () => {
+      closeMobileNav({ restoreFocus: false });
+      showCommandPalette();
+    });
+  }
 
   const themeBtn = backdrop.querySelector('#mobile-nav-theme');
   themeBtn.addEventListener('click', () => {

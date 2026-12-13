@@ -20,7 +20,7 @@ import '../../features/personal/personal_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/redeem_codes/redeem_codes_screen.dart';
-import '../../features/search/player_search_screen.dart';
+import '../../features/search/global_search_screen.dart';
 import '../../features/tournaments/tournament_screen.dart';
 import '../../features/wiki/wiki_admin_screen.dart';
 import '../../features/wiki/wiki_screen.dart';
@@ -190,10 +190,12 @@ class AppRouter {
                       builder: (context, state) =>
                           const RedeemCodesScreen(),
                     ),
+                    // SH5: /home/search is the global search (wiki +
+                    // players); legacy /search redirects here.
                     GoRoute(
                       path: 'search',
                       builder: (context, state) =>
-                          const PlayerSearchScreen(),
+                          const GlobalSearchScreen(),
                     ),
                   ],
                 ),
@@ -226,7 +228,9 @@ class AppRouter {
               routes: [
                 GoRoute(
                   path: '/wiki',
-                  builder: (context, state) => const WikiScreen(),
+                  builder: (context, state) => WikiScreen(
+                    initialSlug: state.uri.queryParameters['page'],
+                  ),
                   routes: [
                     GoRoute(
                       path: 'admin',

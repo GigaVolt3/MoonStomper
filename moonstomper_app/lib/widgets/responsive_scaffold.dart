@@ -233,6 +233,17 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     }
   }
 
+  // SH5: global search entry in the top bar. Guests go to sign-in with
+  // the search as the return target; /home/search is also the legacy
+  // /search destination.
+  void _openGlobalSearch(BuildContext context, AuthController auth) {
+    if (auth.isAuthenticated) {
+      _go(context, '/home/search');
+    } else {
+      _go(context, '/login?next=${Uri.encodeComponent('/home/search')}');
+    }
+  }
+
   void _activateDestination(
     BuildContext context,
     NavDestinationItem item,
@@ -245,149 +256,6 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     _go(context, item.route);
   }
 
-  Widget _buildModeSwitcher(
-      BuildContext context, bool isServerMode, bool isDark,
-      {bool isCompact = false, bool isAuthenticated = true}) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : AppColors.lightCard,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-          width: 1,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Tooltip(
-            message: '1:1 Discord Server Mirror (Chat & Voice Channels)',
-            child: InkWell(
-              onTap: () {
-                if (!isAuthenticated) {
-                  _go(context, '/login?next=${Uri.encodeComponent('/community-chat')}');
-                  return;
-                }
-                if (!isServerMode) {
-                  _go(context, '/community-chat');
-                }
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: EdgeInsets.symmetric(
-                    horizontal: isCompact ? 8 : 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: isServerMode ? AppColors.gold : Colors.transparent,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: isServerMode
-                      ? [
-                          BoxShadow(
-                            color: AppColors.gold.withValues(alpha: 0.35),
-                            blurRadius: 6,
-                            spreadRadius: 1,
-                          )
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.forum,
-                      size: 14,
-                      color: isServerMode
-                          ? Colors.black
-                          : (isDark
-                              ? AppColors.textSecondaryDark
-                              : AppColors.textSecondaryLight),
-                    ),
-                    if (!isCompact) ...[
-                      const SizedBox(width: 5),
-                      Text(
-                        'Server Mode',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: isServerMode
-                              ? Colors.black
-                              : (isDark
-                                  ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondaryLight),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 2),
-          Tooltip(
-            message:
-                'Portal Mode (Profile, Events, Wiki, Directory, AI, Admin)',
-            child: InkWell(
-              onTap: () {
-                if (isServerMode) {
-                  _go(context, isAuthenticated ? '/profile' : '/codes');
-                }
-              },
-              borderRadius: BorderRadius.circular(16),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: EdgeInsets.symmetric(
-                    horizontal: isCompact ? 8 : 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: !isServerMode ? AppColors.gold : Colors.transparent,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: !isServerMode
-                      ? [
-                          BoxShadow(
-                            color: AppColors.gold.withValues(alpha: 0.35),
-                            blurRadius: 6,
-                            spreadRadius: 1,
-                          )
-                        ]
-                      : null,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.hub,
-                      size: 14,
-                      color: !isServerMode
-                          ? Colors.black
-                          : (isDark
-                              ? AppColors.textSecondaryDark
-                              : AppColors.textSecondaryLight),
-                    ),
-                    if (!isCompact) ...[
-                      const SizedBox(width: 5),
-                      Text(
-                        'Portal Mode',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: !isServerMode
-                              ? Colors.black
-                              : (isDark
-                                  ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondaryLight),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildDesktopScaffold(
     BuildContext context,
     List<NavDestinationItem> items,
@@ -395,18 +263,15 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     ThemeController theme,
   ) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final bool isServerMode = widget.currentRoute == '/community-chat';
     final double screenWidth = MediaQuery.of(context).size.width;
     final bool autoCollapse = screenWidth < 960;
     final bool isEffectivelyCollapsed = _sidebarCollapsed || autoCollapse;
-    final double sidebarWidth =
-        isServerMode ? 0.0 : (isEffectivelyCollapsed ? 68.0 : 250.0);
+    final double sidebarWidth = isEffectivelyCollapsed ? 68.0 : 250.0;
 
     return Scaffold(
       body: Row(
         children: [
-          if (!isServerMode) ...[
-            AnimatedContainer(
+          AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               curve: Curves.easeInOut,
               width: sidebarWidth,
@@ -573,7 +438,6 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                 ],
               ),
             ),
-          ],
           Expanded(
             child: Column(
               children: [
@@ -581,63 +445,34 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                   height: 48,
                   padding: AppSpacing.h16,
                   decoration: BoxDecoration(
-                    color: isServerMode
-                        ? AppColors.discordRail
-                        : (isDark
-                            ? AppColors.darkSurface
-                            : AppColors.lightSurface),
+                    color: isDark
+                        ? AppColors.darkSurface
+                        : AppColors.lightSurface,
                     border: Border(
                       bottom: BorderSide(
-                        color: isServerMode
-                            ? AppColors.chatSurface
-                            : (isDark
-                                ? AppColors.darkBorder
-                                : AppColors.lightBorder),
+                        color: isDark
+                            ? AppColors.darkBorder
+                            : AppColors.lightBorder,
                         width: 1,
                       ),
                     ),
                   ),
                   child: Row(
                     children: [
-                      if (isServerMode) ...[
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: AppSpacing.all6,
-                                decoration: BoxDecoration(
-                                  color: AppColors.goldGlow,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: const Icon(Icons.nightlight_round,
-                                    color: AppColors.gold, size: 18),
-                              ),
-                              const SizedBox(width: 8),
-                              const Flexible(
-                                child: Text(
-                                  'MoonStomper · Discord Mirror',
-                                  style: AppTypography.heading15Bold,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
+                      Expanded(
+                        child: Text(
+                          _getRouteTitle(widget.currentRoute),
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w600),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ] else ...[
-                        Expanded(
-                          child: Text(
-                            _getRouteTitle(widget.currentRoute),
-                            style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w600),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+                      ),
                       const SizedBox(width: 8),
-                      _buildModeSwitcher(context, isServerMode, isDark,
-                          isCompact: screenWidth < 820,
-                          isAuthenticated: auth.isAuthenticated),
-                      const SizedBox(width: 10),
+                      IconButton(
+                        icon: const Icon(Icons.search, size: 20),
+                        tooltip: 'Search guides and players',
+                        onPressed: () => _openGlobalSearch(context, auth),
+                      ),
                       IconButton(
                         icon: const Icon(Icons.refresh, size: 20),
                         tooltip: 'Clear client cache',
@@ -677,7 +512,10 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
   ) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
     final String currentPath = _routePath(widget.currentRoute);
-    final bool isServerMode = currentPath == '/community-chat';
+    // Chat owns its one pinned Discord-style header inside ChatCompactChrome;
+    // a second AppBar here squeezed the message list. Navigation (bottom bar
+    // and pages) stays visible: Chat is a tab, not a mode.
+    final bool isChat = currentPath == '/community-chat';
 
     const List<String> primaryMobileRoutes = [
       '/events',
@@ -692,10 +530,7 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     final int selectedBottomIdx = hasBottomTab ? rawBottomIdx : 0;
 
     return Scaffold(
-      // Server (chat) mode owns its single Discord-style header inside
-      // ChatCompactChrome; a second AppBar here squeezed the message list.
-      // Portal access stays one tap away via the drawer that header opens.
-      appBar: isServerMode
+      appBar: isChat
           ? null
           : AppBar(
               title: Text(
@@ -703,14 +538,11 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                 style: AppTypography.heading15Bold,
               ),
               actions: [
-                _buildModeSwitcher(
-                  context,
-                  isServerMode,
-                  isDark,
-                  isCompact: MediaQuery.sizeOf(context).width < 400,
-                  isAuthenticated: auth.isAuthenticated,
+                IconButton(
+                  icon: const Icon(Icons.search),
+                  tooltip: 'Search guides and players',
+                  onPressed: () => _openGlobalSearch(context, auth),
                 ),
-                const SizedBox(width: 2),
                 IconButton(
                   icon: Icon(theme.isDark ? Icons.light_mode : Icons.dark_mode),
                   tooltip: 'Toggle theme',
@@ -770,66 +602,64 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
           ],
         ),
       ),
-      bottomNavigationBar: isServerMode
-          ? null
-          : (!auth.isAuthenticated
-              ? _buildGuestMobileBottomBar(context, isDark, currentPath)
-              : NavigationBar(
-                  selectedIndex: selectedBottomIdx,
-                  backgroundColor:
-                      isDark ? AppColors.darkSurface : AppColors.lightSurface,
-                  indicatorColor: hasBottomTab
-                      ? AppColors.gold.withValues(alpha: 0.25)
-                      : Colors.transparent,
-                  destinations: [
-                    NavigationDestination(
-                      icon: const Icon(Icons.calendar_month_outlined),
-                      selectedIcon: Icon(
-                        Icons.calendar_month,
-                        color: hasBottomTab ? AppColors.gold : null,
-                      ),
-                      label: 'Events',
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.confirmation_number_outlined),
-                      selectedIcon: Icon(
-                        Icons.confirmation_number,
-                        color: hasBottomTab ? AppColors.gold : null,
-                      ),
-                      label: 'Codes',
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.emoji_events_outlined),
-                      selectedIcon: Icon(
-                        Icons.emoji_events,
-                        color: hasBottomTab ? AppColors.gold : null,
-                      ),
-                      label: 'Brackets',
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.menu_book_outlined),
-                      selectedIcon: Icon(
-                        Icons.menu_book,
-                        color: hasBottomTab ? AppColors.gold : null,
-                      ),
-                      label: 'Wiki',
-                    ),
-                    NavigationDestination(
-                      icon: const Icon(Icons.account_circle_outlined),
-                      selectedIcon: Icon(
-                        Icons.account_circle,
-                        color: hasBottomTab ? AppColors.gold : null,
-                      ),
-                      label: 'Profile',
-                    ),
-                  ],
-                  onDestinationSelected: (index) {
-                    final String target = primaryMobileRoutes[index];
-                    if (currentPath != target) {
-                      _go(context, target);
-                    }
-                  },
-                )),
+      bottomNavigationBar: !auth.isAuthenticated
+          ? _buildGuestMobileBottomBar(context, isDark, currentPath)
+          : NavigationBar(
+              selectedIndex: selectedBottomIdx,
+              backgroundColor:
+                  isDark ? AppColors.darkSurface : AppColors.lightSurface,
+              indicatorColor: hasBottomTab
+                  ? AppColors.gold.withValues(alpha: 0.25)
+                  : Colors.transparent,
+              destinations: [
+                NavigationDestination(
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  selectedIcon: Icon(
+                    Icons.calendar_month,
+                    color: hasBottomTab ? AppColors.gold : null,
+                  ),
+                  label: 'Events',
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.confirmation_number_outlined),
+                  selectedIcon: Icon(
+                    Icons.confirmation_number,
+                    color: hasBottomTab ? AppColors.gold : null,
+                  ),
+                  label: 'Codes',
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.emoji_events_outlined),
+                  selectedIcon: Icon(
+                    Icons.emoji_events,
+                    color: hasBottomTab ? AppColors.gold : null,
+                  ),
+                  label: 'Brackets',
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.menu_book_outlined),
+                  selectedIcon: Icon(
+                    Icons.menu_book,
+                    color: hasBottomTab ? AppColors.gold : null,
+                  ),
+                  label: 'Wiki',
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.account_circle_outlined),
+                  selectedIcon: Icon(
+                    Icons.account_circle,
+                    color: hasBottomTab ? AppColors.gold : null,
+                  ),
+                  label: 'Profile',
+                ),
+              ],
+              onDestinationSelected: (index) {
+                final String target = primaryMobileRoutes[index];
+                if (currentPath != target) {
+                  _go(context, target);
+                }
+              },
+            ),
       body: SafeArea(
         child: Column(
           children: [

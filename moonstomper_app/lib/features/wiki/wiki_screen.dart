@@ -21,7 +21,11 @@ import 'wiki_screen_logic.dart';
 import '../../core/theme/app_typography.dart';
 
 class WikiScreen extends StatefulWidget {
-  const WikiScreen({super.key});
+  /// SH5: a global-search hit opens `/wiki?page=<slug>`; the shell passes the
+  /// slug here so the article opens instead of the first page in the list.
+  final String? initialSlug;
+
+  const WikiScreen({super.key, this.initialSlug});
 
   @override
   State<WikiScreen> createState() => _WikiScreenState();
@@ -53,6 +57,27 @@ class _WikiScreenState extends State<WikiScreen> {
     super.initState();
     _loadBookmarks();
     _fetchWikiData();
+  }
+
+  @override
+  void didUpdateWidget(covariant WikiScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final String? slug = widget.initialSlug;
+    if (slug == null || slug.isEmpty || slug == oldWidget.initialSlug) return;
+    _selectPageBySlug(slug);
+  }
+
+  // Opens [slug] when the router hands one in (global search hit). Falls
+  // back to a stub page so the slug endpoint still loads it before the
+  // page list has arrived.
+  void _selectPageBySlug(String slug) {
+    for (final WikiPageModel page in _pages) {
+      if (page.slug == slug) {
+        _openPage(page);
+        return;
+      }
+    }
+    _openPage(WikiPageModel(slug: slug, title: slug, category: ''));
   }
 
   @override
@@ -253,7 +278,16 @@ class _WikiScreenState extends State<WikiScreen> {
           }
 
           if (_pages.isNotEmpty && _selectedPage == null) {
-            _selectedPage = _pages.first;
+            final String? requested = widget.initialSlug;
+            if (requested != null && requested.isNotEmpty) {
+              for (final WikiPageModel page in _pages) {
+                if (page.slug == requested) {
+                  _selectedPage = page;
+                  break;
+                }
+              }
+            }
+            _selectedPage ??= _pages.first;
           }
           _isLoading = false;
         });

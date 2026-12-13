@@ -1,15 +1,45 @@
-import { $, el, fmt, badge, api } from '../core.js';
+import { $, el, fmt, badge, api, openOverlay } from '../core.js';
 import { delegate } from '../js/delegated.js';
+import { escapeHtml } from '../js/render-safe.js';
 
+const esc = escapeHtml;
 const AVATAR_FALLBACK = 'https://cdn.discordapp.com/embed/avatars/0.png';
 
 delegate('error', {
   'player.search.avatar-fallback': (element) => { element.src = AVATAR_FALLBACK; },
 });
 
-import { escapeHtml } from '../js/render-safe.js';
+// SH5/A13: the player card is reachable from global search results.
+// A hit lands here pre-filtered (?q=); tapping a card opens the card.
+let _lastResults = [];
 
-const esc = escapeHtml;
+function openPlayerCard(r) {
+  if (!r) return;
+  const name = r.game_username || r.username || 'Player';
+  const status = r.onVacation ? 'On vacation' : r.onLeave ? 'On leave' : 'Active';
+  const rows = [
+    ['Discord', '@' + (r.username || '—')],
+    ['Sect', r.sect || '—'],
+    ['UID', r.game_uid || '—'],
+    ['Status', status],
+  ].map(([k, v]) => `<div class="ps-card-row"><span class="ps-card-row-k">${esc(k)}</span><span>${esc(v)}</span></div>`).join('');
+  openOverlay({
+    title: name,
+    bodyHtml: `<div class="ps-player-card">
+      <img class="ps-avatar ps-player-card-avatar" src="${esc(r.avatar || AVATAR_FALLBACK)}" alt="" data-error="player.search.avatar-fallback" />
+      <div class="ps-ign">${esc(name)}</div>
+      <div class="ps-discord">@${esc(r.username || '')}</div>
+      ${rows}
+    </div>`,
+  });
+}
+
+delegate('click', {
+  'player.search.open-card': (element) => {
+    const idx = Number(element.dataset.playerIndex);
+    if (Number.isInteger(idx)) openPlayerCard(_lastResults[idx]);
+  },
+});
 
 let _searchTimer = null;
 let _lastQuery = null;
@@ -32,6 +62,7 @@ async function fetchAndRender(query) {
   }
 
   const { results = [], total = 0, shown = 0 } = data;
+  _lastResults = results;
   if (countEl) {
     countEl.textContent = q
       ? `${total} match${total === 1 ? '' : 'es'}${shown < total ? ` · showing top ${shown}` : ''}`
@@ -48,14 +79,14 @@ async function fetchAndRender(query) {
     return;
   }
 
-  grid.innerHTML = results.map(r => {
+  grid.innerHTML = results.map((r, idx) => {
     const avatar = r.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png';
     const statusBadges = [
       r.onVacation ? badge('Vacation', 'cyan') : '',
       r.onLeave ? badge('Leave', 'purple') : ''
     ].filter(Boolean).join(' ');
     return `
-      <div class="ps-card">
+      <button type="button" class="ps-card ps-card-btn" data-click="player.search.open-card" data-player-index="${idx}" aria-label="View player card for ${esc(r.game_username || r.username || 'player')}">
         <div class="ps-card-top">
           <img class="ps-avatar" src="${esc(avatar)}" alt="" loading="lazy"
                data-error="player.search.avatar-fallback" />
@@ -70,7 +101,7 @@ async function fetchAndRender(query) {
           ${statusBadges}
         </div>
         <div class="ps-uid mono" title="Member">${esc(r.game_username ? `${r.game_username} (@${r.username})` : `@${r.username}`)}</div>
-      </div>`;
+      </button>`;
   }).join('');
 }
 
@@ -82,6 +113,12 @@ function ensurePsStyles() {
       .ps-searchbar { display:flex; gap:.6rem; align-items:center; }
       .ps-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap:.9rem; }
       .ps-card { background:var(--bg-surface); border:1px solid var(--border); border-radius:var(--radius-lg); padding:1rem; transition: border-color .15s, box-shadow .15s; }
+      .ps-card-btn { width:100%; text-align:left; font:inherit; color:inherit; cursor:pointer; }
+      .ps-card-btn:focus-visible { box-shadow: var(--focus-ring); outline:none; }
+      .ps-player-card { display:flex; flex-direction:column; align-items:center; gap:.35rem; text-align:center; }
+      .ps-player-card-avatar { width:72px; height:72px; margin-bottom:.4rem; }
+      .ps-card-row { display:flex; justify-content:space-between; gap:1rem; width:100%; padding:.45rem 0; border-top:1px solid var(--border); font-size:.85rem; }
+      .ps-card-row-k { color:var(--text-muted); font-weight:600; }
       .ps-card:hover { border-color:var(--border-light); box-shadow:0 8px 24px rgba(var(--rgb-black), .35); }
       .ps-card-top { display:flex; align-items:center; gap:.75rem; margin-bottom:.7rem; }
       .ps-avatar { width:48px; height:48px; border-radius:50%; object-fit:cover; border:2px solid var(--border-light); background:var(--bg-raised); flex-shrink:0; }
@@ -100,7 +137,7 @@ async function renderPlayerSearch() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <p class="page-header-sub">Find any member by In-Game Name or Discord username — case doesn't matter and small typos are forgiven.</p>
+        <p class="page-header-sub">Find any member by In-Game Name or Discord username — case doesn't matter and small typos are forgiven. Tap a card to view the player card.</p>
       </div>
     </div>
 
@@ -125,8 +162,12 @@ async function renderPlayerSearch() {
   });
 
 
+  // SH5: global search lands here pre-filtered via ?q=.
+  const initialQ = new URLSearchParams(window.location.search).get('q') || '';
+  if (initialQ) input.value = initialQ;
+
   _lastQuery = null;
-  await fetchAndRender('');
+  await fetchAndRender(initialQ);
 
   try { input.focus(); } catch {}
 }

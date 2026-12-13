@@ -793,6 +793,11 @@ function ErrorState(title, detail) {
 }
 
 
+// SH5: global search. One field over pages, wiki guides and players.
+// Nav matches render instantly; wiki/player hits arrive debounced (250 ms)
+// from the existing search APIs, capped at 5 each. A player hit opens
+// Player Search pre-filtered to that player, where the card opens the
+// player card (modules/playerSearch.js).
 function showCommandPalette() {
   if (document.getElementById('cmd-palette-overlay')) return;
   var rawItems = State.user
@@ -803,16 +808,20 @@ function showCommandPalette() {
   var overlay = document.createElement('div');
   overlay.id = 'cmd-palette-overlay';
   overlay.className = 'cmd-palette-overlay';
-  overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Command palette">' +
+  overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Search guides and players">' +
     '<div class="cmd-palette-header"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
-    '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Type to search..." aria-label="Search commands" aria-controls="cmd-palette-results" autofocus></div>' +
-    '<div class="cmd-palette-results" id="cmd-palette-results" role="listbox" aria-label="Commands"></div></div>';
+    '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Search guides and players" aria-label="Search guides and players" aria-controls="cmd-palette-results" autofocus></div>' +
+    '<div class="cmd-palette-results" id="cmd-palette-results" role="listbox" aria-label="Search results"></div></div>';
 
   document.body.appendChild(overlay);
   overlay.addEventListener('click', function(e) { if (e.target === overlay) closeCommandPalette(); });
   var input = document.getElementById('cmd-palette-input');
   var results = document.getElementById('cmd-palette-results');
   var activeIndex = 0;
+  var searchToken = 0;
+  var debounceTimer = null;
+  var wikiHits = [];
+  var playerHits = [];
 
   function paletteItems() {
     return Array.prototype.slice.call(results.querySelectorAll('.cmd-palette-item'));
@@ -828,30 +837,92 @@ function showCommandPalette() {
     if (focusIt) items[activeIndex].focus();
   }
 
+  function esc(s) { return escapeHtml(String(s == null ? '' : s)); }
+
   function renderResults(query) {
-    var q = query.toLowerCase();
+    var q = query.trim().toLowerCase();
     var filtered = q ? allItems.filter(function(i) { return i.label.toLowerCase().includes(q); }) : allItems;
     activeIndex = 0;
-    if (!filtered.length) { results.innerHTML = '<div class="cmd-palette-empty">No results</div>'; return; }
-    results.innerHTML = filtered.map(function(i, idx) {
-      return '<button type="button" class="cmd-palette-item" id="cmd-palette-item-' + idx + '" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" data-page="' + i.id + '"><span>' + i.label + '</span></button>';
-    }).join('');
+    var html = '';
+    var idx = 0;
+    function section(title, itemsHtml) {
+      if (!itemsHtml) return;
+      html += '<div class="cmd-palette-group" role="presentation">' + esc(title) + '</div>' + itemsHtml;
+    }
+    function item(btn) {
+      var out = '<button type="button" class="cmd-palette-item" id="cmd-palette-item-' + idx + '" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" ' + btn.attrs + '><span>' + btn.label + '</span>' + (btn.sub ? '<span class="cmd-palette-sub">' + btn.sub + '</span>' : '') + '</button>';
+      idx++;
+      return out;
+    }
+    section('Pages', filtered.map(function(i) {
+      return item({ attrs: 'data-page="' + i.id + '"', label: esc(i.label) });
+    }).join(''));
+    section('Wiki guides', wikiHits.map(function(r) {
+      return item({
+        attrs: 'data-wiki-slug="' + esc(r.slug) + '"',
+        label: esc(r.title || r.slug),
+        sub: esc([r.category, r.summary].filter(Boolean).join(' · '))
+      });
+    }).join(''));
+    section('Players', playerHits.map(function(r) {
+      var name = r.game_username || r.username || '';
+      return item({
+        attrs: 'data-player-q="' + esc(name) + '"',
+        label: esc(name),
+        sub: esc('@' + (r.username || '') + (r.sect ? ' · ' + r.sect : ''))
+      });
+    }).join(''));
+    if (!html) {
+      results.innerHTML = '<div class="cmd-palette-empty">' + (q ? 'No results for "' + esc(query.trim()) + '". Try a guide title or a player name.' : 'No results') + '</div>';
+      return;
+    }
+    results.innerHTML = html;
     results.querySelectorAll('.cmd-palette-item').forEach(function(btn) {
       btn.addEventListener('focus', function() {
         var items = paletteItems();
-        var idx = items.indexOf(btn);
-        if (idx >= 0) setActiveIndex(idx, false);
+        var at = items.indexOf(btn);
+        if (at >= 0) setActiveIndex(at, false);
       });
       btn.addEventListener('click', function() {
         closeCommandPalette();
-        var pageId = btn.getAttribute('data-page');
-        if (window.navigate) window.navigate(pageId);
+        if (!window.navigate) return;
+        var slug = btn.getAttribute('data-wiki-slug');
+        var playerQ = btn.getAttribute('data-player-q');
+        if (slug) { window.navigate('wiki?page=' + encodeURIComponent(slug)); return; }
+        if (playerQ) { window.navigate('player-search?q=' + encodeURIComponent(playerQ)); return; }
+        window.navigate(btn.getAttribute('data-page'));
       });
     });
   }
 
+  function runRemoteSearch(query) {
+    var token = ++searchToken;
+    var term = query.trim();
+    if (term.length < 2) { wikiHits = []; playerHits = []; renderResults(query); return; }
+    var jobs = [api('/api/wiki/search?q=' + encodeURIComponent(term)).then(function(rows) {
+      wikiHits = Array.isArray(rows) ? rows.slice(0, 5) : [];
+    }).catch(function() { wikiHits = []; })];
+    if (State.user) {
+      jobs.push(api('/api/player-search?q=' + encodeURIComponent(term) + '&limit=8').then(function(data) {
+        var rows = data && Array.isArray(data.results) ? data.results : [];
+        playerHits = rows.slice(0, 5);
+      }).catch(function() { playerHits = []; }));
+    } else {
+      playerHits = [];
+    }
+    Promise.all(jobs).then(function() {
+      if (token !== searchToken || !document.getElementById('cmd-palette-overlay')) return;
+      renderResults(input.value);
+    });
+  }
+
   renderResults('');
-  input.addEventListener('input', function() { renderResults(input.value); });
+  input.addEventListener('input', function() {
+    wikiHits = []; playerHits = [];
+    renderResults(input.value);
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(function() { runRemoteSearch(input.value); }, 250);
+  });
   overlay.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') { closeCommandPalette(); return; }
     if (e.key === 'Tab') {
