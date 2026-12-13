@@ -80,7 +80,8 @@ void main(List<String> args) async {
       userId: stubId,
       username: 'StubUser',
       avatar: '',
-      role: 'user',
+      // Debug-only UI check hook: VOICE_HARNESS_ROLE=server_admin|owner.
+      role: Platform.environment['VOICE_HARNESS_ROLE'] ?? 'user',
       isTestUser: true,
     ));
     ApiClient.instance.setAuthToken(stubId);

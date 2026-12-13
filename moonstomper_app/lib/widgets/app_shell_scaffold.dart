@@ -68,6 +68,24 @@ List<_RoleEntry> _roleEntries(AuthController auth) {
   return entries;
 }
 
+/// Which role entry (Manage/Admin) the current route belongs to, if any.
+/// Manage and Admin pages are routed under /me, so without this the top bar
+/// and sidebar would keep saying "Me" while the user is inside Manage.
+String? _activeRoleEntryPath(BuildContext context) {
+  String location;
+  try {
+    location = GoRouterState.of(context).uri.path;
+  } catch (_) {
+    return null;
+  }
+  if (location.startsWith('/me/guild-admin') ||
+      location.startsWith('/me/guild-rewards/manage')) {
+    return '/me/guild-admin';
+  }
+  if (location.startsWith('/me/owner')) return '/me/owner';
+  return null;
+}
+
 /// Shell for the five-destination StatefulShellRoute: bottom bar under 600,
 /// rail 600-1023, sidebar from 1024 (shared breakpoints, plan section 2.3).
 /// Guests see Home, Wiki and Sign in only.
@@ -128,7 +146,13 @@ class AppShellScaffold extends StatelessWidget {
     bool isDark, {
     required bool showCacheClear,
   }) {
-    final String title = _branchDests[navigationShell.currentIndex].label;
+    final String? activeEntry = _activeRoleEntryPath(context);
+    final String title = activeEntry == null
+        ? _branchDests[navigationShell.currentIndex].label
+        : _roleEntries(AuthController.instance)
+            .firstWhere((e) => e.path == activeEntry,
+                orElse: () => const _RoleEntry('Me', Icons.person, '/me'))
+            .label;
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -471,7 +495,8 @@ class AppShellScaffold extends StatelessWidget {
                               dest,
                               isDark,
                               dest.branchIndex ==
-                                  navigationShell.currentIndex,
+                                      navigationShell.currentIndex &&
+                                  _activeRoleEntryPath(context) == null,
                             ),
                           ),
                         if (_roleEntries(auth).isNotEmpty) ...[
@@ -480,9 +505,11 @@ class AppShellScaffold extends StatelessWidget {
                             _sidebarActionTile(
                               entry.label,
                               entry.icon,
-                              isDark
-                                  ? AppColors.textSecondaryDark
-                                  : AppColors.textSecondaryLight,
+                              _activeRoleEntryPath(context) == entry.path
+                                  ? AppColors.gold
+                                  : (isDark
+                                      ? AppColors.textSecondaryDark
+                                      : AppColors.textSecondaryLight),
                               () => context.go(entry.path),
                             ),
                         ],
