@@ -358,6 +358,24 @@ r = await j('/activity/my-status', { headers: asPlayer('u1') });
 assert(r.status === 200 && r.data.claims.length >= 1, 11, JSON.stringify(r.data));
 assert('current' in r.data, 12, 'my-status must return the live current-week row (or null)');
 
+// Pre-lock claim: ign snapshot comes from the profile at insert time, and
+// legacy NULL rows are enriched on read — never a raw Discord ID.
+{
+  r = await j('/rewards/campaigns', { method: 'POST', headers: { ...asAdmin(), 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Unlocked Week Pack', weekKey: '2026-W02', items: [{ name: 'Pack B', quantity: 1, criteria: { conditions: [{ field: 'level', op: '>=', value: 1 }] } }] }) });
+  assert(r.status === 201, 320, JSON.stringify(r.data));
+  const c2 = r.data.campaign.id;
+  const i2 = r.data.items[0].id;
+  await j('/rewards/campaigns/' + c2 + '/open', { method: 'POST', headers: asAdmin() });
+  r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId: c2, itemId: i2 }) });
+  assert(r.status === 201 && r.data.claim.status === 'applied', 321, JSON.stringify(r.data));
+  assert(r.data.claim.ign_registered === 'Volt-Z', 322, JSON.stringify(r.data.claim));
+  // Simulate a legacy row written before the fix: read path enriches it.
+  db.prepare('UPDATE reward_claims SET ign_registered = NULL WHERE id = ?').run(r.data.claim.id);
+  const detail = await j('/rewards/campaigns/' + c2, { headers: asAdmin() });
+  const enriched = (detail.data.claims || []).find((x) => x.id === r.data.claim.id);
+  assert(enriched && enriched.ign_registered === 'Volt-Z', 323, JSON.stringify(detail.data.claims));
+}
+
 server.close();
 process.exit(0);
 `;

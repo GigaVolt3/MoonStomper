@@ -106,7 +106,7 @@ export async function openManage(ctx) {
       const canGive = editable && GIVABLE.includes(c.status);
       const canUndo = editable && GIVEN.includes(c.status);
       return `<div class="gr-reg">
-        <div class="gr-reg-main"><b>${escapeHtml(c.ign_registered || c.user_id)}</b>${meta ? `<span class="gr-muted">${meta}</span>` : ''}</div>
+        <div class="gr-reg-main"><b>${escapeHtml(c.ign_registered || row?.ign_registered || c.user_id)}</b>${meta ? `<span class="gr-muted">${meta}</span>` : ''}</div>
         ${claimChip(c)}
         ${canGive ? `<span class="gr-btnrow"><button class="btn btn-primary btn-sm" type="button" data-gr-give="${escapeHtml(c.id)}">Mark as given</button>
           <button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button></span>` : ''}

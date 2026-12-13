@@ -1403,7 +1403,7 @@ export async function renderGuildRewards() {
   if (isAdmin) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const openLeaderTools = async (tab) => {
-      const mod = await import('./guildRewardsManage.js?v=20261214-38');
+      const mod = await import('./guildRewardsManage.js?v=20261214-39');
       mod.openManage({
         container, guildId, base, api, toast, escapeHtml,
         guildName: currentGuildName,

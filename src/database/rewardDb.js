@@ -118,6 +118,33 @@ export function getGuildMembership(guildId, userId) {
   return db.prepare('SELECT * FROM guild_memberships WHERE guild_id = ? AND user_id = ?').get(String(guildId), String(userId)) || null;
 }
 
+// Display name for claims whose ign_registered snapshot was never filled:
+// pre-lock applications and not-yet-qualified claims insert NULL until the
+// weekly snapshot locks. Resolve from the weekly row, the player profile,
+// then the membership snapshot so admin lists never show raw Discord IDs.
+function resolveClaimIgn(guildId, userId) {
+  try {
+    if (guildId) {
+      const w = db.prepare('SELECT ign_registered FROM guild_activity_weekly WHERE guild_id = ? AND user_id = ? AND ign_registered IS NOT NULL ORDER BY week_key DESC LIMIT 1')
+        .get(String(guildId), String(userId));
+      if (w?.ign_registered) return w.ign_registered;
+    }
+    const p = db.prepare('SELECT profile_data FROM profiles WHERE user_id = ?').get(String(userId));
+    const ign = p ? parseJson(p.profile_data, {})?.game_username : null;
+    if (ign) return ign;
+    const m = guildId ? getGuildMembership(guildId, userId) : null;
+    return m?.ign_snapshot || null;
+  } catch {
+    return null;
+  }
+}
+
+function enrichClaimIgn(claim) {
+  if (!claim || claim.ign_registered) return claim;
+  const ign = resolveClaimIgn(claim.guild_id, claim.user_id);
+  return ign ? { ...claim, ign_registered: ign } : claim;
+}
+
 export function isApprovedGuildMember(guildId, userId) {
   const row = getGuildMembership(guildId, userId);
   return Boolean(row && row.status === 'approved');
@@ -888,9 +915,9 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
           id, campaign_id, reward_item_id, guild_id, user_id, ign_registered,
           eligibility_snapshot_json, status, queue_kind, slot_number, source,
           claimed_at, reserved_expires_at
-        ) VALUES (?, ?, ?, ?, ?, NULL, ?, 'applied', 'applied', NULL, ?, ?, NULL)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'applied', 'applied', NULL, ?, ?, NULL)
       `).run(
-        appliedClaimId, campaignId, itemId, guildId, userId,
+        appliedClaimId, campaignId, itemId, guildId, userId, resolveClaimIgn(guildId, userId),
         JSON.stringify({ pending_evaluation: true, week_key: campaign.week_key, criteria: item.criteria }),
         bypassMembership ? 'admin_claim' : 'self', now,
       );
@@ -929,7 +956,7 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
           claimed_at, reserved_expires_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'not_eligible', 'applied', NULL, ?, ?, NULL)
       `).run(
-        waitId, campaignId, itemId, guildId, userId, weekly?.ign_registered || null,
+        waitId, campaignId, itemId, guildId, userId, weekly?.ign_registered || resolveClaimIgn(guildId, userId),
         JSON.stringify({ week_key: campaign.week_key, wants_reward: true, reason, evaluation }),
         bypassMembership ? 'admin_claim' : 'self', now,
       );
@@ -1026,7 +1053,7 @@ export function listClaims(campaignId, guildId, { itemId = null, status = null, 
   // Waitlist positions must be computed over all waitlisted for the item.
   const allWait = (db.prepare('SELECT * FROM reward_claims WHERE campaign_id = ? AND guild_id = ? AND status = \'waitlisted\' ORDER BY claimed_at ASC').all(campaignId, guildId) || []).map(parseClaimRow);
   const withPos = attachWaitlistPositions([...rows, ...allWait.filter((w) => !rows.some((r) => r.id === w.id))]);
-  return withPos.filter((c) => rows.some((r) => r.id === c.id));
+  return withPos.filter((c) => rows.some((r) => r.id === c.id)).map(enrichClaimIgn);
 }
 
 export function getClaim(claimId, guildId) {
