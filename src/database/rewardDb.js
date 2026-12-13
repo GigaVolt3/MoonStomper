@@ -340,12 +340,12 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
             queueKind = 'slot';
             slotNumber = ++slotsUsed;
             expiresAt = now + (campaign.reserve_expiry_hours || 24) * HOUR_MS;
-          } else if (campaign.allow_waitlist) {
-            status = 'waitlisted';
-            queueKind = 'waitlist';
           } else {
-            status = 'not_eligible';
-            reason = 'item_full_no_waitlist';
+            // Every slot is marked/taken: keep the application as standby.
+            // FCFS order applies across waitlist/standby; the first in line is
+            // promoted if a slot frees up before the campaign closes.
+            status = 'waitlisted';
+            queueKind = campaign.allow_waitlist ? 'waitlist' : 'standby';
           }
         }
         db.prepare(`
@@ -358,9 +358,11 @@ function evaluateAppliedClaimsTx(guildId, weekKey, version, actorId = 'system', 
         audit({
           guildId, campaignId: campaign.id, rewardItemId: item.id, claimId: claim.id,
           actorId, actorRole: 'system',
-          action: status === 'reserved' ? 'claim_reserved' : status === 'waitlisted' ? 'claim_waitlisted' : 'claim_not_eligible',
+          action: status === 'reserved' ? 'claim_reserved'
+            : status === 'waitlisted' ? (queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted')
+              : 'claim_not_eligible',
           targetUserId: claim.user_id, beforeStatus: claim.status, afterStatus: status, reason,
-          metadata: { slot_number: slotNumber, snapshot_version: version },
+          metadata: { slot_number: slotNumber, queue_kind: queueKind, snapshot_version: version },
         });
         evaluated++;
       }
@@ -953,11 +955,12 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
       queueKind = 'slot';
       slotNumber = slotCount + 1;
       expiresAt = now + (campaign.reserve_expiry_hours || 24) * HOUR_MS;
-    } else if (campaign.allow_waitlist) {
-      status = 'waitlisted';
-      queueKind = 'waitlist';
     } else {
-      throw fail('ITEM_FULL', 'reward item is full and waitlist is disabled');
+      // All slots are already taken or marked as awarded. The player can still
+      // apply; they join the standby queue and get next priority if a slot is
+      // released, expires, or a holder is disqualified before close.
+      status = 'waitlisted';
+      queueKind = campaign.allow_waitlist ? 'waitlist' : 'standby';
     }
     db.prepare(`
       INSERT INTO reward_claims (
@@ -972,8 +975,9 @@ export function claimReward({ campaignId, itemId, guildId, userId, actorId = nul
     );
     audit({
       guildId, campaignId, rewardItemId: itemId, claimId,
-      actorId: actorId || userId, actorRole: 'player', action: status === 'reserved' ? 'claim_reserved' : 'claim_waitlisted',
-      targetUserId: userId, afterStatus: status, metadata: { slot_number: slotNumber },
+      actorId: actorId || userId, actorRole: 'player',
+      action: status === 'reserved' ? 'claim_reserved' : queueKind === 'standby' ? 'claim_standby' : 'claim_waitlisted',
+      targetUserId: userId, afterStatus: status, metadata: { slot_number: slotNumber, queue_kind: queueKind },
     });
     const claim = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ?').get(claimId));
     result = { claim, existing: false };
@@ -1003,7 +1007,9 @@ export function getClaim(claimId, guildId) {
 }
 
 function promoteNextInTx(itemId, guildId, campaign, now, actorId) {
-  if (!campaign.allow_waitlist) return null;
+  // Standby is always available, even when the campaign-level waitlist is
+  // disabled: if every slot was marked/taken, the queue still moves up when a
+  // slot frees before close.
   const next = parseClaimRow(db.prepare(`
     SELECT * FROM reward_claims
     WHERE reward_item_id = ? AND guild_id = ? AND status = 'waitlisted'

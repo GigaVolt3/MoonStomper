@@ -65,6 +65,25 @@ export async function openManage(ctx) {
     }));
   }
 
+  // Every readable detail from the in-game card, when a screenshot captured it.
+  function ocrProfileHtml(p) {
+    const c = p?.card || {};
+    const rows = [
+      ['Guild (in-game)', c.guild_name], ['Avatar level', c.avatar_level],
+      ['Region', c.region], ['Language', c.language],
+      ['Days joined', c.days_joined_days != null ? `${c.days_joined_days}d` : c.days_joined_raw],
+      ['Weekly activity (card)', c.weekly_activity_current],
+      ['Weekly treasure tokens', c.weekly_treasure_tokens],
+      ['Total treasure tokens', c.total_treasure_tokens],
+      ['Weekly clears (card)', c.weekly_clears], ['Last week clears', c.last_week_clears],
+      ['Skyward Bond', c.skyward_bond], ['Highest floor', c.highest_floor],
+    ].filter(([, v]) => v !== null && v !== undefined && v !== '');
+    if (!rows.length) return '';
+    return `<h4 class="gr-section">Profile (from screenshots)</h4><div class="gr-pclaims">`
+      + rows.map(([k, v]) => `<div class="gr-pclaim"><span>${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')
+      + '</div>';
+  }
+
   function stepLine(step) {
     const mk = (n, label) => `<span class="gr-step${step === n ? ' on' : step > n ? ' done' : ''}">${step > n ? '✓ ' : step === n ? `${n} ` : ''}${label}</span>`;
     return `<div class="gr-steps">${mk(1, 'Add rewards')}${mk(2, 'Close week')}${mk(3, 'Hand out')}</div>`;
@@ -169,7 +188,7 @@ export async function openManage(ctx) {
       if (res) { toast('Marked as given.', 'success'); load(); } else b.disabled = false;
     }));
     container.querySelectorAll('[data-gr-release]').forEach((b) => b.addEventListener('click', async () => {
-      if (!window.confirm('Release this reward? The next player on the waitlist gets it.')) return;
+      if (!window.confirm('Release this reward? The next player in line (waitlist or standby) gets it.')) return;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grRelease)}/release`, { method: 'POST', body: JSON.stringify({}) });
       if (res) { toast('Released.', 'success'); load(); }
     }));
@@ -296,13 +315,14 @@ export async function openManage(ctx) {
       const chip = ['distributed', 'received'].includes(st) ? '<span class="gr-chip ok">✓ Awarded</span>'
         : st === 'reserved' || st === 'pending_confirmation' ? '<span class="gr-chip wait">Not yet</span>'
           : st === 'not_eligible' ? '<span class="gr-chip warn">Not qualified yet</span>'
-            : st === 'waitlisted' ? '<span class="gr-chip warn">Waitlist</span>'
+            : st === 'waitlisted' ? `<span class="gr-chip warn">${c.queue_kind === 'standby' ? 'Standby' : 'Waitlist'}</span>`
               : `<span class="gr-chip wait">${escapeHtml(st)}</span>`;
       const give = st === 'reserved' ? `<button class="btn btn-primary" type="button" data-gr-pgive="${escapeHtml(c.id)}">Mark awarded</button>` : '';
       return `<div class="gr-pclaim"><span><b>${escapeHtml(itemName(c.reward_item_id))}</b> ${chip}</span>${give}</div>`;
     };
     det.innerHTML = `
-      <div class="gr-pstats gr-muted">Rank ${escapeHtml(p.activity_rank ?? '-')} · Hero clears ${escapeHtml(p.hero_realm_clears ?? '-')} · ${escapeHtml(p.online_status || '-')}${(p.consensus_flags || []).length ? ` · ⚠ ${escapeHtml(p.consensus_flags.join(', '))}` : ''}</div>
+      <div class="gr-pstats gr-muted">Rank ${escapeHtml(p.activity_rank ?? '-')} · Hero clears ${escapeHtml(p.hero_realm_clears ?? '-')}${(p.consensus_flags || []).length ? ` · ⚠ ${escapeHtml(p.consensus_flags.join(', '))}` : ''}</div>
+      ${ocrProfileHtml(p)}
       ${historyHtml}
       <h4 class="gr-section" style="margin:12px 0 6px;">Rewards they chose</h4>
       ${mine.length ? mine.map(claimRow).join('') : '<p class="gr-muted" style="margin:0;">None yet.</p>'}

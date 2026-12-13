@@ -19,6 +19,7 @@ class CacheDatabase {
     'metadata': <String, dynamic>{},
     'outbox': <String, dynamic>{},
     'preferences': <String, dynamic>{},
+    'redeem_codes': <String, dynamic>{},
   };
 
   Future<void> init() async {
@@ -211,6 +212,40 @@ class CacheDatabase {
 
   Future<void> setLastSyncTime(String key, int timestamp) async {
     _store['metadata']['sync_$key'] = timestamp;
+    await _persist();
+  }
+
+  Map<String, dynamic>? getCachedCodesPayload(String scope) {
+    final dynamic raw = _store['redeem_codes']['payload_$scope'];
+    if (raw is Map) return Map<String, dynamic>.from(raw);
+    return null;
+  }
+
+  Future<void> saveCachedCodesPayload(String scope, Map<String, dynamic> payload) async {
+    _store['redeem_codes']['payload_$scope'] = payload;
+    await _persist();
+  }
+
+  int getCodesLastVisit(String scope) {
+    final dynamic val = _store['redeem_codes']['last_visit_$scope'];
+    return val is num ? val.toInt() : 0;
+  }
+
+  Future<void> setCodesLastVisit(String scope, int timestamp) async {
+    _store['redeem_codes']['last_visit_$scope'] = timestamp;
+    await _persist();
+  }
+
+  List<Map<String, dynamic>> getPendingCodeActions(String scope) {
+    final dynamic raw = _store['redeem_codes']['queue_$scope'];
+    if (raw is List) {
+      return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    return <Map<String, dynamic>>[];
+  }
+
+  Future<void> savePendingCodeActions(String scope, List<Map<String, dynamic>> actions) async {
+    _store['redeem_codes']['queue_$scope'] = actions;
     await _persist();
   }
 

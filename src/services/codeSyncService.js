@@ -1,0 +1,477 @@
+import crypto from 'crypto';
+import { db as memoryDb } from '../database/memoryDb.js';
+import { markTableDirty } from '../database/githubDbSync.js';
+import { eventBus, Events } from './eventBus.js';
+
+export const CODES_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+export const CODES_FETCH_TIMEOUT_MS = 10 * 1000;
+export const DEFAULT_RETRY_DELAYS_MS = [1000, 2000, 4000];
+export const DEFAULT_CODES_API_URL = 'https://codes.yar.gg/api/codes';
+
+export function isCodesEnabled() {
+  const raw = String(process.env.CODES_ENABLED || '').trim().toLowerCase();
+  return raw === 'true' || raw === '1';
+}
+
+export function getCodesApiUrl() {
+  return String(process.env.CODES_API_URL || DEFAULT_CODES_API_URL).trim();
+}
+
+export function getCodesUserAgent() {
+  const contact = String(
+    process.env.CODES_OWNER_CONTACT || process.env.BOT_OWNER_CONTACT || 'moonstomper-owner'
+  ).trim();
+  return `MoonStomperBot/1.0 (+https://moonstomper.onrender.com/codes; discord bot codes mirror; contact ${contact})`;
+}
+
+function defaultSleep(ms) {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+  });
+}
+
+function safeMarkDirty(markDirtyFn, table) {
+  try {
+    markDirtyFn?.(table);
+  } catch {}
+}
+
+function normalizeCodeString(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64 || /[\r\n\t]/.test(trimmed)) return '';
+  return trimmed;
+}
+
+function optionalIsoText(val) {
+  if (val === null || val === undefined || val === '') return null;
+  return typeof val === 'string' ? val.trim() || null : null;
+}
+
+function parseCodeEntry(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const code = normalizeCodeString(raw.code);
+  if (!code) return null;
+  return {
+    code,
+    addedAt: optionalIsoText(raw.addedAt ?? raw.added_at),
+    verifiedAt: optionalIsoText(raw.verifiedAt ?? raw.verified_at),
+    expiresAt: optionalIsoText(raw.expiresAt ?? raw.expires_at),
+    expiredAt: optionalIsoText(raw.expiredAt ?? raw.expired_at),
+  };
+}
+
+/**
+ * Validates and normalizes the yar.gg API payload.
+ * Rejects malformed shapes while explicitly recognizing maintenance mode.
+ */
+export function validateCodesPayload(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { valid: false, reason: 'Payload is not a JSON object' };
+  }
+
+  const maintenanceActive = payload.maintenance === true
+    || (payload.maintenance && typeof payload.maintenance === 'object' && payload.maintenance.active === true);
+
+  if (maintenanceActive) {
+    const notice = payload.maintenance && typeof payload.maintenance === 'object'
+      ? optionalIsoText(payload.maintenance.notice)
+      : null;
+    return {
+      valid: true,
+      maintenance: true,
+      notice,
+      updatedAt: optionalIsoText(payload.updatedAt)
+    };
+  }
+
+  if (!Array.isArray(payload.active) || !Array.isArray(payload.expired)) {
+    return { valid: false, reason: 'Payload missing active[] or expired[] arrays' };
+  }
+
+  const active = [];
+  const activeSeen = new Set();
+  for (const item of payload.active) {
+    const parsed = parseCodeEntry(item);
+    if (!parsed) {
+      return { valid: false, reason: 'Malformed entry in active[]' };
+    }
+    if (!activeSeen.has(parsed.code)) {
+      activeSeen.add(parsed.code);
+      active.push(parsed);
+    }
+  }
+
+  const expired = [];
+  const expiredSeen = new Set();
+  for (const item of payload.expired) {
+    const parsed = parseCodeEntry(item);
+    if (!parsed) {
+      return { valid: false, reason: 'Malformed entry in expired[]' };
+    }
+    if (!activeSeen.has(parsed.code) && !expiredSeen.has(parsed.code)) {
+      expiredSeen.add(parsed.code);
+      expired.push(parsed);
+    }
+  }
+
+  return {
+    valid: true,
+    maintenance: false,
+    updatedAt: optionalIsoText(payload.updatedAt),
+    active,
+    expired,
+    activeSet: activeSeen,
+    expiredSet: expiredSeen
+  };
+}
+
+function readSyncState(db) {
+  return db.prepare(
+    'SELECT id, etag, payload_hash, last_ok_at, last_attempt_at, stale, last_error FROM code_sync_state WHERE id = 1'
+  ).get() || null;
+}
+
+function recordSyncSuccessState(db, { etag, payloadHash, now, lastError = null }) {
+  db.prepare(`
+    INSERT INTO code_sync_state (id, etag, payload_hash, last_ok_at, last_attempt_at, stale, last_error)
+    VALUES (1, ?, ?, ?, ?, 0, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      etag = COALESCE(excluded.etag, code_sync_state.etag),
+      payload_hash = COALESCE(excluded.payload_hash, code_sync_state.payload_hash),
+      last_ok_at = excluded.last_ok_at,
+      last_attempt_at = excluded.last_attempt_at,
+      stale = 0,
+      last_error = excluded.last_error
+  `).run(etag ?? null, payloadHash ?? null, now, now, lastError);
+}
+
+function recordSyncFailureState(db, { now, error }) {
+  db.prepare(`
+    INSERT INTO code_sync_state (id, last_attempt_at, stale, last_error)
+    VALUES (1, ?, 1, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      last_attempt_at = excluded.last_attempt_at,
+      stale = 1,
+      last_error = excluded.last_error
+  `).run(now, String(error || 'Sync failed').slice(0, 500));
+}
+
+async function fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs }) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new Error(`Timeout after ${timeoutMs}ms`));
+  }, timeoutMs);
+  timer.unref?.();
+  try {
+    return await fetchImpl(url, {
+      method: 'GET',
+      headers,
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let _inFlightSync = null;
+
+async function executeSync(options = {}) {
+  const db = options.db || memoryDb;
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const bus = options.bus || eventBus;
+  const markDirty = options.markDirty === undefined ? markTableDirty : options.markDirty;
+  const nowFn = options.nowFn || Date.now;
+  const sleepFn = options.sleepFn || defaultSleep;
+  const retryDelaysMs = Array.isArray(options.retryDelaysMs) ? options.retryDelaysMs : DEFAULT_RETRY_DELAYS_MS;
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : CODES_FETCH_TIMEOUT_MS;
+  const url = options.apiUrl || getCodesApiUrl();
+  const userAgent = options.userAgent || getCodesUserAgent();
+  const skipEtag = Boolean(options.skipEtag);
+
+  if (typeof fetchImpl !== 'function') {
+    throw new Error('fetch implementation is not available');
+  }
+
+  const prevState = readSyncState(db);
+  const headers = {
+    'User-Agent': userAgent,
+    'Accept': 'application/json'
+  };
+  if (prevState?.etag && !skipEtag) {
+    headers['If-None-Match'] = prevState.etag;
+  }
+
+  let lastError = null;
+  const maxAttempts = retryDelaysMs.length + 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const attemptAt = nowFn();
+    try {
+      const response = await fetchCodesWithTimeout({ fetchImpl, url, headers, timeoutMs });
+
+      if (response.status === 304) {
+        recordSyncSuccessState(db, { etag: null, payloadHash: null, now: attemptAt, lastError: null });
+        safeMarkDirty(markDirty, 'code_sync_state');
+        return {
+          ok: true,
+          notModified: true,
+          maintenance: false,
+          stale: false,
+          added: 0,
+          expired: 0,
+          removed: 0,
+          updatedAt: prevState?.last_ok_at ? new Date(prevState.last_ok_at).toISOString() : new Date(attemptAt).toISOString()
+        };
+      }
+
+      if (response.status !== 200) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const rawText = await response.text();
+      let payload;
+      try {
+        payload = JSON.parse(rawText);
+      } catch {
+        throw new Error('Malformed JSON response');
+      }
+
+      const parsed = validateCodesPayload(payload);
+      if (!parsed.valid) {
+        throw new Error(parsed.reason || 'Invalid payload shape');
+      }
+
+      if (parsed.maintenance) {
+        recordSyncSuccessState(db, {
+          etag: null,
+          payloadHash: null,
+          now: attemptAt,
+          lastError: parsed.notice ? `maintenance: ${parsed.notice}` : 'maintenance'
+        });
+        safeMarkDirty(markDirty, 'code_sync_state');
+        return {
+          ok: true,
+          notModified: false,
+          maintenance: true,
+          notice: parsed.notice,
+          stale: false,
+          added: 0,
+          expired: 0,
+          removed: 0,
+          updatedAt: parsed.updatedAt || new Date(attemptAt).toISOString()
+        };
+      }
+
+      const responseEtag = response.headers?.get?.('etag') || null;
+      const payloadHash = crypto.createHash('sha256').update(rawText).digest('hex');
+
+      const diffResult = db.transaction(() => {
+        const existingRows = db.prepare(
+          'SELECT code, status, first_seen_at, expired_at FROM redeem_codes'
+        ).all();
+        const existingMap = new Map(existingRows.map((r) => [r.code, r]));
+
+        const upsertStmt = db.prepare(`
+          INSERT INTO redeem_codes
+            (code, status, added_at, verified_at, expires_at, expired_at, source, first_seen_at, last_synced_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'yar.gg', ?, ?)
+          ON CONFLICT(code) DO UPDATE SET
+            status = excluded.status,
+            added_at = COALESCE(excluded.added_at, redeem_codes.added_at),
+            verified_at = COALESCE(excluded.verified_at, redeem_codes.verified_at),
+            expires_at = excluded.expires_at,
+            expired_at = excluded.expired_at,
+            last_synced_at = excluded.last_synced_at
+        `);
+        const markRemovedStmt = db.prepare(
+          "UPDATE redeem_codes SET status = 'removed', last_synced_at = ? WHERE code = ?"
+        );
+
+        const newCodes = [];
+        let added = 0;
+        let expiredCount = 0;
+        let removedCount = 0;
+
+        for (const item of parsed.active) {
+          const prev = existingMap.get(item.code);
+          const firstSeenAt = prev ? Number(prev.first_seen_at) : attemptAt;
+          upsertStmt.run(
+            item.code,
+            'active',
+            item.addedAt,
+            item.verifiedAt,
+            item.expiresAt,
+            null,
+            firstSeenAt,
+            attemptAt
+          );
+          if (!prev) {
+            added++;
+            newCodes.push({
+              code: item.code,
+              addedAt: item.addedAt,
+              verifiedAt: item.verifiedAt,
+              expiresAt: item.expiresAt,
+              firstSeenAt
+            });
+          }
+        }
+
+        for (const item of parsed.expired) {
+          const prev = existingMap.get(item.code);
+          const firstSeenAt = prev ? Number(prev.first_seen_at) : attemptAt;
+          const expiredAt = item.expiredAt || prev?.expired_at || null;
+          upsertStmt.run(
+            item.code,
+            'expired',
+            item.addedAt,
+            item.verifiedAt,
+            item.expiresAt,
+            expiredAt,
+            firstSeenAt,
+            attemptAt
+          );
+          if (prev && prev.status === 'active') {
+            expiredCount++;
+          }
+        }
+
+        for (const prev of existingRows) {
+          if (!parsed.activeSet.has(prev.code) && !parsed.expiredSet.has(prev.code)) {
+            if (prev.status !== 'removed') {
+              markRemovedStmt.run(attemptAt, prev.code);
+              removedCount++;
+            }
+          }
+        }
+
+        recordSyncSuccessState(db, {
+          etag: responseEtag,
+          payloadHash,
+          now: attemptAt,
+          lastError: null
+        });
+
+        return { newCodes, added, expiredCount, removedCount };
+      })();
+
+      safeMarkDirty(markDirty, 'redeem_codes');
+      safeMarkDirty(markDirty, 'code_sync_state');
+
+      const updatedAt = parsed.updatedAt || new Date(attemptAt).toISOString();
+      if (diffResult.newCodes.length > 0 && bus && typeof bus.emit === 'function') {
+        bus.emit(Events.CODES_NEW, {
+          codes: diffResult.newCodes,
+          updatedAt
+        });
+      }
+
+      return {
+        ok: true,
+        notModified: false,
+        maintenance: false,
+        stale: false,
+        added: diffResult.added,
+        expired: diffResult.expiredCount,
+        removed: diffResult.removedCount,
+        activeCount: parsed.active.length,
+        expiredCount: parsed.expired.length,
+        updatedAt
+      };
+    } catch (err) {
+      lastError = err;
+      if (attempt < retryDelaysMs.length) {
+        await sleepFn(retryDelaysMs[attempt]);
+      }
+    }
+  }
+
+  const failedAt = nowFn();
+  const errorMsg = String(lastError?.message || lastError || 'Unknown sync error');
+  recordSyncFailureState(db, { now: failedAt, error: errorMsg });
+  safeMarkDirty(markDirty, 'code_sync_state');
+
+  return {
+    ok: false,
+    notModified: false,
+    maintenance: false,
+    stale: true,
+    error: errorMsg,
+    added: 0,
+    expired: 0,
+    removed: 0
+  };
+}
+
+/**
+ * Runs a single sync against the codes source. Coalesces concurrent calls on the default DB.
+ */
+export async function syncCodes(options = {}) {
+  if (options.db) {
+    return executeSync(options);
+  }
+  if (_inFlightSync) {
+    return _inFlightSync;
+  }
+  _inFlightSync = executeSync(options).finally(() => {
+    _inFlightSync = null;
+  });
+  return _inFlightSync;
+}
+
+let _syncInterval = null;
+let _initialSyncTimer = null;
+
+/**
+ * Starts the 5-minute background code sync scheduler behind CODES_ENABLED.
+ */
+export function startCodeSyncScheduler(options = {}) {
+  if (!isCodesEnabled()) {
+    return false;
+  }
+  if (_syncInterval) {
+    return true;
+  }
+  const intervalMs = Number.isFinite(options.intervalMs) ? options.intervalMs : CODES_SYNC_INTERVAL_MS;
+  const initialDelayMs = Number.isFinite(options.initialDelayMs) ? options.initialDelayMs : 5000;
+
+  const runTick = async () => {
+    if (!isCodesEnabled()) {
+      stopCodeSyncScheduler();
+      return;
+    }
+    try {
+      const res = await syncCodes(options);
+      if (!res.ok) {
+        console.warn(`[CodeSync] Sync failed (stale=1): ${res.error}`);
+      }
+    } catch (err) {
+      console.warn('[CodeSync] Unexpected sync error:', err?.message || err);
+    }
+  };
+
+  _initialSyncTimer = setTimeout(() => {
+    _initialSyncTimer = null;
+    runTick();
+  }, initialDelayMs);
+  _initialSyncTimer.unref?.();
+
+  _syncInterval = setInterval(runTick, intervalMs);
+  _syncInterval.unref?.();
+
+  console.log(`[CodeSync] Scheduler started (interval=${Math.round(intervalMs / 1000)}s).`);
+  return true;
+}
+
+export function stopCodeSyncScheduler() {
+  if (_initialSyncTimer) {
+    clearTimeout(_initialSyncTimer);
+    _initialSyncTimer = null;
+  }
+  if (_syncInterval) {
+    clearInterval(_syncInterval);
+    _syncInterval = null;
+  }
+}

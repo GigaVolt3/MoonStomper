@@ -11,5 +11,6 @@ export const Events = {
   AI_CONFIG_UPDATED: 'ai.config.updated',
   VACATION_STARTED: 'vacation.started',
   VACATION_ENDED: 'vacation.ended',
-  MAINTENANCE_TOGGLED: 'maintenance.toggled'
+  MAINTENANCE_TOGGLED: 'maintenance.toggled',
+  CODES_NEW: 'codes:new'
 };

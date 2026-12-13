@@ -44,6 +44,22 @@
     }
   }
 
+  function getPostLoginTarget() {
+    var next = null;
+    try {
+      next = new URLSearchParams(window.location.search).get('next') ||
+        window.sessionStorage.getItem('moonstomper_login_next');
+      window.sessionStorage.removeItem('moonstomper_login_next');
+    } catch (e) {}
+    if (typeof next === 'string') {
+      var trimmed = next.trim();
+      if (trimmed.indexOf('/') === 0 && trimmed.indexOf('//') !== 0) {
+        return trimmed;
+      }
+    }
+    return '/';
+  }
+
   function setAlert(message, variant) {
     if (!alertBanner || !alertMsg) return;
     alertBanner.className = 'login-alert ' + (variant || 'alert-error');
@@ -310,7 +326,7 @@
         method: 'POST',
         body: JSON.stringify({ identifier: identifier.trim(), password: password })
       });
-      window.location.assign('/');
+      window.location.assign(getPostLoginTarget());
     } catch (error) {
       setAlert(error.message);
     } finally {
@@ -382,7 +398,7 @@
           body: JSON.stringify({ discordUserId: state.pending.discordUserId, otp: code })
         });
       }
-      window.location.assign('/');
+      window.location.assign(getPostLoginTarget());
     } catch (error) {
       setAlert(error.message);
       clearOtp();

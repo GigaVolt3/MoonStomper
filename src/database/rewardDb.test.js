@@ -123,6 +123,21 @@ const evaluatedClaim = R.listClaims(preCamp.id, G, { userId: 'u3' })[0];
 assert(evaluatedClaim && evaluatedClaim.status === 'reserved' && evaluatedClaim.slot_number === 1, 45);
 assert(R.getCampaign(preCamp.id, G).snapshot_version === 1, 46);
 
+// Standby: when every slot is taken, players can still apply even with the
+// campaign waitlist disabled. They get next priority when a slot frees.
+const sbCamp = R.createCampaign(G, {
+  title: 'Standby Pack', weekKey: '2026-W01', status: 'open', allowWaitlist: false,
+  items: [{ name: 'Standby Chest', quantity: 1, criteria: { conditions: [{ field: 'last_week_activity', op: '>=', value: 1000 }] } }],
+}, 'admin1', 'admin');
+const sbItem = R.listRewardItems(sbCamp.id, G)[0];
+const sb1 = R.claimReward({ campaignId: sbCamp.id, itemId: sbItem.id, guildId: G, userId: 'u1' });
+assert(sb1.claim.status === 'reserved' && sb1.claim.slot_number === 1, 47);
+const sb2 = R.claimReward({ campaignId: sbCamp.id, itemId: sbItem.id, guildId: G, userId: 'u2' });
+assert(sb2.claim.status === 'waitlisted' && sb2.claim.queue_kind === 'standby', 48);
+const sbRel = R.releaseClaim(sb1.claim.id, G, 'admin1', 'admin', { reason: 'standby test' });
+assert(sbRel.promoted && sbRel.promoted.user_id === 'u2' && sbRel.promoted.status === 'pending_confirmation', 49);
+assert(R.confirmPromotion(sbRel.promoted.id, G, 'u2').status === 'reserved', 50);
+
 // Pausing schedule stops further generation.
 R.setScheduleEnabled(schedule.id, G, false, 'owner1', 'owner');
 assert(R.generateCampaignsForSchedule(schedule.id, G, { now: new Date('2026-01-19T11:00:00Z') }).length === 0, 27);

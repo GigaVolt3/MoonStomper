@@ -22,7 +22,9 @@ enum _OtpFlowKind { reset }
 enum _AuthViewMode { main, forgot, pairCode }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final String? nextRoute;
+
+  const LoginScreen({super.key, this.nextRoute});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -81,7 +83,29 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _routeAfterAuth() {
     if (!mounted) return;
-    context.go('/community-chat');
+    context.go(widget.nextRoute ?? '/community-chat');
+  }
+
+  String _nextRouteLabel(String route) {
+    final String path = Uri.tryParse(route)?.path ?? route;
+    switch (path) {
+      case '/codes':
+        return 'Redeem Codes';
+      case '/events':
+        return 'Events & Raids';
+      case '/tournaments':
+        return 'Tournaments & Brackets';
+      case '/wiki':
+        return 'Game Wiki';
+      case '/search':
+        return 'Player Search';
+      case '/downloads':
+        return 'Get Apps';
+      case '/profile':
+        return 'My Profile';
+      default:
+        return 'MoonStomper';
+    }
   }
 
   Future<void> _handleDiscordLogin() async {
@@ -444,6 +468,40 @@ class _LoginScreenState extends State<LoginScreen> {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 22),
+                    if (widget.nextRoute != null) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: AppSpacing.h16v12,
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: AppColors.gold.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.gold.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.info_outline,
+                              size: 18,
+                              color: AppColors.gold,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Sign in to continue to ${_nextRouteLabel(widget.nextRoute!)}.',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.gold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     if (bannerError != null && bannerError.isNotEmpty) ...[
                       Container(
                         padding: AppSpacing.h16v12,
@@ -650,6 +708,15 @@ class _LoginScreenState extends State<LoginScreen> {
               }),
               icon: const Icon(Icons.pin_outlined, size: 15),
               label: const Text('Pair Code'),
+            ),
+            TextButton.icon(
+              onPressed: () => context.go('/codes'),
+              icon: const Icon(Icons.confirmation_number_outlined, size: 15),
+              label: Text(
+                widget.nextRoute == '/codes'
+                    ? 'Back to Redeem Codes'
+                    : 'Browse Redeem Codes',
+              ),
             ),
           ],
         ),

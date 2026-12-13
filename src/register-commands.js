@@ -30,7 +30,7 @@ export async function registerCommands(clientId, token, guildId = null, isGuildO
 
   let commandList = commands;
   if (commandList === null) {
-    const names = ['profile','vacation','admin','lookup','stats','help','invite','key','status','register','server','playercard','wiki','mystats','memories','event','giveaway','tournament','cluster','set','reward'];
+    const names = ['profile','vacation','admin','lookup','stats','help','invite','key','status','register','server','playercard','wiki','mystats','memories','event','giveaway','tournament','cluster','set','reward','exchangecode'];
     commandList = (await Promise.all(names.map((n) => import(`./commands/${n}.js`)))).map((m) => m.data.toJSON());
   }
 

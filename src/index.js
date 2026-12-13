@@ -296,6 +296,8 @@ scheduler.addPhase('DiscordLogin', [
         startDashboardServer(c);
         const { setupDashboardEvents } = await import('./events/dashboardEvents.js');
         setupDashboardEvents(c);
+        const { registerCodeDiscordListener } = await import('./services/codeDiscordPoster.js');
+        registerCodeDiscordListener(c);
       } catch (err) {
         console.error('❌ Failed to start dashboard server:', err.message);
       }
@@ -323,6 +325,8 @@ scheduler.addPhase('DiscordLogin', [
             startBackgroundThinkingScheduler(clientObj);
             startBotDreamsScheduler(clientObj);
             scheduleAFKMaintenance();
+            const { startCodeSyncScheduler } = await import('./services/codeSyncService.js');
+            startCodeSyncScheduler();
           } catch (err) {
             console.error('[Activation] Failed to start schedulers:', err.message);
           }
@@ -466,6 +470,13 @@ if (PROFILE_RANK >= 4) scheduler.addPhase('Background', [
   },
 
   async () => {
+    const { isBotActive } = await import('./utils/syncManager.js');
+    if (!isBotActive()) return;
+    const { startCodeSyncScheduler } = await import('./services/codeSyncService.js');
+    startCodeSyncScheduler();
+  },
+
+  async () => {
     const restartHours = parseFloat(process.env.AUTO_RESTART_HOURS || '24');
     if (restartHours > 0) {
       const restartMs = restartHours * 60 * 60 * 1000;
@@ -542,6 +553,10 @@ async function handleShutdown(signal) {
   try {
     const { stopEventScheduler } = await import('./services/eventSyncService.js');
     stopEventScheduler();
+  } catch {}
+  try {
+    const { stopCodeSyncScheduler } = await import('./services/codeSyncService.js');
+    stopCodeSyncScheduler();
   } catch {}
   try {
     const { stopSyncManager } = await import('./utils/syncManager.js');

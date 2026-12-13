@@ -354,3 +354,56 @@ export const CUSTOM_STICKER_COLUMNS = {
   discord_sticker_id: 'TEXT',
   kind: "TEXT DEFAULT 'sticker'"
 };
+
+export const REDEEM_CODES_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS redeem_codes (
+    code TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('active','expired','removed')),
+    added_at TEXT,
+    verified_at TEXT,
+    expires_at TEXT,
+    expired_at TEXT,
+    source TEXT NOT NULL DEFAULT 'yar.gg',
+    first_seen_at INTEGER NOT NULL,
+    last_synced_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_redeem_codes_status ON redeem_codes(status, first_seen_at DESC);
+
+  CREATE TABLE IF NOT EXISTS code_usage (
+    account_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('used','reported_expired')),
+    marked_at INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (account_id, code)
+  );
+  CREATE INDEX IF NOT EXISTS idx_code_usage_code ON code_usage(code);
+
+  CREATE TABLE IF NOT EXISTS code_sync_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    etag TEXT,
+    payload_hash TEXT,
+    last_ok_at INTEGER,
+    last_attempt_at INTEGER,
+    stale INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS guild_code_channels (
+    guild_id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    enabled_by TEXT,
+    enabled_at INTEGER,
+    last_posted_at INTEGER,
+    disabled_reason TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS posted_codes (
+    guild_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    message_id TEXT,
+    posted_at INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, code)
+  );
+`;

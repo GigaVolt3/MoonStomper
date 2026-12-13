@@ -1,0 +1,157 @@
+import { State, $, fmt, api, setLoading, toast } from '../core.js';
+import { escHtml, navigate } from '../app.js';
+
+const PERIODS = [
+  ['weekly', 'This week'],
+  ['last_week', 'Last week'],
+  ['monthly', 'Monthly'],
+  ['overall', 'Overall'],
+];
+
+function cell(value, fallback = '—') {
+  return value === null || value === undefined || value === '' ? fallback : escHtml(value);
+}
+
+export async function renderGuildAdvancedRoster() {
+  if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
+  const guildId = State.currentGuildId;
+  let period = 'weekly';
+  let week = '';
+  let includeAll = true;
+  let selected = null;
+  let lastData = null;
+  let weeks = [];
+
+  setLoading();
+  const weeksRes = await api(`/api/guilds/${guildId}/activity/weeks`).catch(() => null);
+  weeks = (weeksRes?.weeks || []).map((w) => w.week_key);
+
+  async function load() {
+    const query = new URLSearchParams({ period, include_all: includeAll ? '1' : '0' });
+    if (week && period === 'weekly') query.set('week', week);
+    const data = await api(`/api/guilds/${guildId}/activity/roster/advanced?${query.toString()}`);
+    if (!data) { $('page-content').innerHTML = '<div class="card"><p>Could not load roster.</p></div>'; return; }
+    lastData = data;
+    if (!selected || !data.players.some((p) => p === selected)) selected = data.players[0] || null;
+    paint();
+  }
+
+  function paint() {
+    const data = lastData;
+    if (!data) return;
+    const stats = data.stats || {};
+    const players = data.players || [];
+    $('page-content').innerHTML = `
+      <div class="page-header mb-2">
+        <div>
+          <p class="page-header-sub">Admin roster · all readable names from accepted screenshots · history by period</p>
+        </div>
+      </div>
+      <div class="card mb-3">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          ${PERIODS.map(([id, label]) => `<button class="btn ${period === id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-ar-period="${id}">${label}</button>`).join('')}
+          <label style="display:inline-flex;align-items:center;gap:6px;margin-left:10px;cursor:pointer;font-size:.85rem;color:var(--text-secondary);">
+            <input id="ar-all" type="checkbox" ${includeAll ? 'checked' : ''} />
+            <span>Show all names (admin)</span>
+          </label>
+          ${period === 'weekly' ? `<select id="ar-week" class="input" style="max-width:210px;margin-left:auto;">
+            <option value="">Latest tracked week</option>
+            ${weeks.map((w) => `<option value="${escHtml(w)}"${w === week ? ' selected' : ''}>${escHtml(w)}</option>`).join('')}
+          </select>` : `<span class="text-secondary" style="margin-left:auto;font-size:.85rem;">Base: ${escHtml(data.base_week || '—')} · ${escHtml(data.weeks?.length || 0)} week(s)</span>`}
+        </div>
+      </div>
+      <div class="grid-4 mb-3">
+        <div class="stat-card"><div class="stat-label">Players</div><div class="stat-value">${fmt(stats.players || 0)}</div></div>
+        <div class="stat-card"><div class="stat-label">Registered</div><div class="stat-value text-green">${fmt(stats.registered || 0)}</div></div>
+        <div class="stat-card"><div class="stat-label">Unregistered</div><div class="stat-value" style="color:var(--warning)">${fmt(stats.unregistered || 0)}</div></div>
+        <div class="stat-card"><div class="stat-label">Weeks</div><div class="stat-value">${fmt(stats.weeks || 0)}</div></div>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden;">
+        <div style="overflow:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:.86rem;">
+            <thead><tr style="background:var(--bg-raised);color:var(--text-secondary);text-align:left;">
+              <th style="padding:10px 12px;">Member</th><th style="padding:10px 12px;">Position</th>
+              <th style="padding:10px 12px;">Level</th>
+              <th style="padding:10px 12px;">Latest</th><th style="padding:10px 12px;">Avg</th>
+              <th style="padding:10px 12px;">Peak</th><th style="padding:10px 12px;">Clears</th>
+              <th style="padding:10px 12px;">Weeks</th><th style="padding:10px 12px;">Reg</th><th style="padding:10px 12px;">Verified</th>
+            </tr></thead>
+            <tbody>
+              ${players.length ? players.map((p, i) => `
+                <tr data-ar-player="${i}" style="border-top:1px solid var(--border);cursor:pointer;${p === selected ? 'background:var(--bg-raised);' : ''}">
+                  <td style="padding:9px 12px;font-weight:600;">${escHtml(p.ign || 'Unknown')}</td>
+                  <td style="padding:9px 12px;">${p.position ? `<span class="badge">${escHtml(p.position)}</span>` : '—'}</td>
+                  <td style="padding:9px 12px;">${cell(p.level)}</td>
+                  <td style="padding:9px 12px;">${p.latest_activity != null ? fmt(p.latest_activity) : '—'}</td>
+                  <td style="padding:9px 12px;">${p.activity_avg != null ? fmt(p.activity_avg) : '—'}</td>
+                  <td style="padding:9px 12px;">${p.activity_peak != null ? fmt(p.activity_peak) : '—'}</td>
+                  <td style="padding:9px 12px;">${fmt(p.clears_total || 0)}</td>
+                  <td style="padding:9px 12px;">${fmt(p.weeks_tracked || 0)}</td>
+                  <td style="padding:9px 12px;">${p.registered ? '<span class="badge" style="color:var(--green)">yes</span>' : '<span class="badge" style="color:var(--warning)">no</span>'}</td>
+                  <td style="padding:9px 12px;">${p.verified ? '<span style="color:var(--green);font-weight:800;">✓</span>' : '<span class="text-secondary">—</span>'}</td>
+                </tr>`).join('') : '<tr><td colspan="11" style="padding:24px;text-align:center;color:var(--text-secondary);">No roster data for this period.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      ${selected ? `
+        <div class="card mt-3">
+          <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:1.15rem;font-weight:700;">${escHtml(selected.ign || 'Unknown')}</div>
+              <div class="text-secondary" style="font-size:.85rem;">${selected.registered ? 'Registered MoonStomper player' : 'Not registered / OCR name'} · ${escHtml(selected.membership_status || 'unregistered')}</div>
+            </div>
+            <div class="text-secondary" style="font-size:.85rem;text-align:right;">
+              ${selected.card?.region ? `${escHtml(selected.card.region)} · ` : ''}${selected.card?.language ? `${escHtml(selected.card.language)} · ` : ''}
+              ${selected.card?.highest_floor != null ? `Floor ${escHtml(selected.card.highest_floor)}` : ''}
+            </div>
+          </div>
+          <div style="overflow:auto;margin-top:12px;">
+            <table style="width:100%;border-collapse:collapse;font-size:.84rem;">
+              <thead><tr style="color:var(--text-secondary);text-align:left;">
+                <th style="padding:8px 10px;">Week</th><th style="padding:8px 10px;">Activity</th>
+                <th style="padding:8px 10px;">Clears</th><th style="padding:8px 10px;">Level</th>
+                <th style="padding:8px 10px;">State</th>
+              </tr></thead>
+              <tbody>
+                ${(selected.history || []).map((h) => `<tr style="border-top:1px solid var(--border);">
+                  <td style="padding:7px 10px;">${escHtml(h.week_key)}</td>
+                  <td style="padding:7px 10px;">${h.activity != null ? fmt(h.activity) : '—'}</td>
+                  <td style="padding:7px 10px;">${cell(h.clears)}</td>
+                  <td style="padding:7px 10px;">${cell(h.level)}</td>
+                  <td style="padding:7px 10px;">${h.locked ? 'closed' : 'open'}</td>
+                </tr>`).join('') || '<tr><td colspan="5" style="padding:12px;color:var(--text-secondary);">No weekly history.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ''}
+    `;
+
+    document.querySelectorAll('[data-ar-period]').forEach((button) => {
+      button.addEventListener('click', () => {
+        period = button.getAttribute('data-ar-period');
+        week = '';
+        selected = null;
+        load();
+      });
+    });
+    document.getElementById('ar-week')?.addEventListener('change', (event) => {
+      week = event.target.value;
+      selected = null;
+      load();
+    });
+    document.getElementById('ar-all')?.addEventListener('change', (event) => {
+      includeAll = Boolean(event.target.checked);
+      selected = null;
+      load();
+    });
+    document.querySelectorAll('[data-ar-player]').forEach((row) => {
+      row.addEventListener('click', () => {
+        selected = players[Number(row.getAttribute('data-ar-player'))] || null;
+        paint();
+      });
+    });
+  }
+
+  await load();
+}

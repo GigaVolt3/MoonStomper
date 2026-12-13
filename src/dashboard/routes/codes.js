@@ -1,0 +1,343 @@
+import crypto from 'crypto';
+import express from 'express';
+import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
+import { db as memoryDb } from '../../database/memoryDb.js';
+import { markTableDirty } from '../../database/githubDbSync.js';
+import { getClientIp } from '../../utils/clientIp.js';
+import { isCodesEnabled, syncCodes } from '../../services/codeSyncService.js';
+
+const ALLOWED_SOURCES = new Set(['web', 'app', 'discord']);
+const ALLOWED_STATUS_FILTERS = new Set(['active', 'expired', 'all']);
+const DEFAULT_REPORT_COOLDOWN_MS = 60 * 1000;
+
+function normalizeSource(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  return ALLOWED_SOURCES.has(s) ? s : 'web';
+}
+
+function escapeLike(str) {
+  return String(str).replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+function safeMarkDirty(markDirtyFn, table) {
+  try {
+    markDirtyFn?.(table);
+  } catch {}
+}
+
+function findCodeRow(db, rawCode) {
+  const code = String(rawCode || '').trim();
+  if (!code || code.length > 64) return null;
+  const exact = db.prepare('SELECT code, status FROM redeem_codes WHERE code = ?').get(code);
+  if (exact) return exact;
+  return db.prepare('SELECT code, status FROM redeem_codes WHERE code = ? COLLATE NOCASE LIMIT 1').get(code) || null;
+}
+
+export function registerCodeRoutes(app, ctx = {}) {
+  const {
+    requireAppAccount,
+    optionalAppAccount,
+    requireOwner,
+    db = memoryDb,
+    syncCodesFn = syncCodes,
+    isEnabled = isCodesEnabled,
+    markDirty = markTableDirty,
+    nowFn = Date.now,
+    reportCooldownMs = DEFAULT_REPORT_COOLDOWN_MS,
+    rateLimiter = null
+  } = ctx;
+
+  if (typeof requireAppAccount !== 'function' || typeof optionalAppAccount !== 'function' || typeof requireOwner !== 'function') {
+    throw new Error('registerCodeRoutes requires requireAppAccount, optionalAppAccount, and requireOwner');
+  }
+
+  const writeLimiter = rateLimiter || rateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: (req, res) => (req.appUser?.discord_user_id ? `u:${req.appUser.discord_user_id}` : `ip:${ipKeyGenerator(getClientIp(req), res)}`),
+    message: { error: 'Too many code updates. Please try again in a minute.', code: 'RATE_LIMITED' }
+  });
+
+  const reportLastAt = new Map();
+  const REPORT_MAP_MAX = 10000;
+
+  function pruneReportMap(now) {
+    for (const [k, ts] of reportLastAt) {
+      if ((now - ts) >= reportCooldownMs) reportLastAt.delete(k);
+    }
+    while (reportLastAt.size >= REPORT_MAP_MAX) {
+      const oldest = reportLastAt.keys().next().value;
+      if (oldest === undefined) break;
+      reportLastAt.delete(oldest);
+    }
+  }
+
+  function requireCodesEnabled(_req, res, next) {
+    if (!isEnabled()) {
+      return res.status(503).json({
+        error: 'Redeem codes feature is currently unavailable.',
+        code: 'CODES_DISABLED'
+      });
+    }
+    return next();
+  }
+
+  app.get('/api/codes', requireCodesEnabled, optionalAppAccount, (req, res) => {
+    try {
+      const statusParam = String(req.query?.status || 'all').trim().toLowerCase();
+      if (!ALLOWED_STATUS_FILTERS.has(statusParam)) {
+        return res.status(400).json({ error: 'Invalid status filter.', code: 'VALIDATION_FAILED' });
+      }
+      const queryStr = String(req.query?.q || '').trim().slice(0, 64);
+
+      const syncState = db.prepare(
+        'SELECT last_ok_at, last_attempt_at, stale, last_error, payload_hash FROM code_sync_state WHERE id = 1'
+      ).get() || null;
+
+      const conditions = [];
+      const params = [];
+      if (statusParam === 'active') {
+        conditions.push("status = 'active'");
+      } else if (statusParam === 'expired') {
+        conditions.push("status = 'expired'");
+      } else {
+        conditions.push("status IN ('active', 'expired')");
+      }
+      if (queryStr) {
+        conditions.push("LOWER(code) LIKE ? ESCAPE '\\'");
+        params.push(`%${escapeLike(queryStr.toLowerCase())}%`);
+      }
+
+      const sql = `
+        SELECT code, status, added_at, verified_at, expires_at, expired_at, source, first_seen_at, last_synced_at
+        FROM redeem_codes
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, first_seen_at DESC, code ASC
+      `;
+      const rows = db.prepare(sql).all(...params);
+
+      const accountId = req.appUser ? String(req.appUser.discord_user_id) : null;
+      const usageMap = new Map();
+      if (accountId) {
+        const usageRows = db.prepare(
+          'SELECT code, state, marked_at, source FROM code_usage WHERE account_id = ?'
+        ).all(accountId);
+        for (const u of usageRows) {
+          usageMap.set(u.code, u);
+        }
+      }
+
+      const codes = rows.map((r) => {
+        const u = usageMap.get(r.code);
+        return {
+          code: r.code,
+          status: r.status,
+          addedAt: r.added_at || null,
+          verifiedAt: r.verified_at || null,
+          expiresAt: r.expires_at || null,
+          expiredAt: r.expired_at || null,
+          source: r.source,
+          firstSeenAt: Number(r.first_seen_at),
+          lastSyncedAt: Number(r.last_synced_at),
+          usageState: u ? u.state : null,
+          usageMarkedAt: u ? Number(u.marked_at) : null,
+          usageSource: u ? u.source : null
+        };
+      });
+
+      const body = {
+        authenticated: Boolean(accountId),
+        codes,
+        stale: Boolean(syncState?.stale),
+        updatedAt: syncState?.last_ok_at ? new Date(Number(syncState.last_ok_at)).toISOString() : null,
+        lastAttemptAt: syncState?.last_attempt_at ? new Date(Number(syncState.last_attempt_at)).toISOString() : null,
+        attribution: { name: 'yar.gg', url: 'https://codes.yar.gg' }
+      };
+
+      const etagHash = crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 24);
+      const etag = `W/"${etagHash}"`;
+
+      res.setHeader('ETag', etag);
+      res.setHeader('Vary', 'Authorization, Cookie');
+      res.setHeader('Cache-Control', 'private, no-cache');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+
+      if (req.headers['if-none-match'] === etag) {
+        return res.status(304).end();
+      }
+      return res.json(body);
+    } catch (err) {
+      console.error('[CodesRoute] GET /api/codes failed:', err?.message || err);
+      return res.status(500).json({ error: 'Failed to load redeem codes.', code: 'INTERNAL_ERROR' });
+    }
+  });
+
+  app.get('/api/codes/stats', requireCodesEnabled, optionalAppAccount, (req, res) => {
+    try {
+      const totalRow = db.prepare("SELECT COUNT(*) AS cnt FROM redeem_codes WHERE status = 'active'").get();
+      const expiredRow = db.prepare("SELECT COUNT(*) AS cnt FROM redeem_codes WHERE status = 'expired'").get();
+      const aggRow = db.prepare("SELECT COUNT(DISTINCT account_id) AS cnt FROM code_usage WHERE state = 'used'").get();
+
+      const total = Number(totalRow?.cnt || 0);
+      const expiredTotal = Number(expiredRow?.cnt || 0);
+      const aggregateUsersUsed = Number(aggRow?.cnt || 0);
+
+      let used = 0;
+      const accountId = req.appUser ? String(req.appUser.discord_user_id) : null;
+      if (accountId) {
+        const usedRow = db.prepare(`
+          SELECT COUNT(*) AS cnt
+          FROM code_usage u
+          INNER JOIN redeem_codes c ON c.code = u.code
+          WHERE u.account_id = ? AND u.state = 'used' AND c.status = 'active'
+        `).get(accountId);
+        used = Number(usedRow?.cnt || 0);
+      }
+
+      const left = Math.max(0, total - used);
+
+      res.setHeader('Vary', 'Authorization, Cookie');
+      res.setHeader('Cache-Control', 'private, no-cache');
+      return res.json({
+        authenticated: Boolean(accountId),
+        used,
+        left,
+        total,
+        expiredTotal,
+        aggregateUsersUsed
+      });
+    } catch (err) {
+      console.error('[CodesRoute] GET /api/codes/stats failed:', err?.message || err);
+      return res.status(500).json({ error: 'Failed to load code stats.', code: 'INTERNAL_ERROR' });
+    }
+  });
+
+  app.post('/api/codes/:code/used', requireCodesEnabled, requireAppAccount, writeLimiter, express.json({ limit: '16kb' }), (req, res) => {
+    try {
+      const found = findCodeRow(db, req.params.code);
+      if (!found || found.status === 'removed') {
+        return res.status(404).json({ error: 'Redeem code not found.', code: 'CODE_NOT_FOUND' });
+      }
+      const accountId = String(req.appUser.discord_user_id);
+      const source = normalizeSource(req.body?.source);
+      const markedAt = nowFn();
+
+      db.prepare(`
+        INSERT INTO code_usage (account_id, code, state, marked_at, source)
+        VALUES (?, ?, 'used', ?, ?)
+        ON CONFLICT(account_id, code) DO UPDATE SET
+          state = 'used',
+          marked_at = excluded.marked_at,
+          source = excluded.source
+      `).run(accountId, found.code, markedAt, source);
+
+      safeMarkDirty(markDirty, 'code_usage');
+
+      return res.json({
+        ok: true,
+        code: found.code,
+        state: 'used',
+        markedAt,
+        source
+      });
+    } catch (err) {
+      console.error('[CodesRoute] POST /api/codes/:code/used failed:', err?.message || err);
+      return res.status(500).json({ error: 'Failed to mark code as used.', code: 'INTERNAL_ERROR' });
+    }
+  });
+
+  app.delete('/api/codes/:code/used', requireCodesEnabled, requireAppAccount, writeLimiter, (req, res) => {
+    try {
+      const accountId = String(req.appUser.discord_user_id);
+      const rawCode = String(req.params.code || '').trim();
+      if (!rawCode || rawCode.length > 64) {
+        return res.status(400).json({ error: 'Invalid code.', code: 'VALIDATION_FAILED' });
+      }
+      const found = findCodeRow(db, rawCode);
+      const canonical = found ? found.code : rawCode;
+
+      const info = db.prepare('DELETE FROM code_usage WHERE account_id = ? AND code = ?').run(accountId, canonical);
+      if ((info?.changes || 0) > 0) {
+        safeMarkDirty(markDirty, 'code_usage');
+      }
+
+      return res.json({
+        ok: true,
+        code: canonical,
+        removed: (info?.changes || 0) > 0
+      });
+    } catch (err) {
+      console.error('[CodesRoute] DELETE /api/codes/:code/used failed:', err?.message || err);
+      return res.status(500).json({ error: 'Failed to unmark code.', code: 'INTERNAL_ERROR' });
+    }
+  });
+
+  app.post('/api/codes/:code/report', requireCodesEnabled, requireAppAccount, writeLimiter, express.json({ limit: '16kb' }), (req, res) => {
+    try {
+      const found = findCodeRow(db, req.params.code);
+      if (!found || found.status === 'removed') {
+        return res.status(404).json({ error: 'Redeem code not found.', code: 'CODE_NOT_FOUND' });
+      }
+
+      const accountId = String(req.appUser.discord_user_id);
+      const now = nowFn();
+      const prevAt = reportLastAt.get(accountId);
+      if (typeof prevAt === 'number' && (now - prevAt) < reportCooldownMs) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((reportCooldownMs - (now - prevAt)) / 1000));
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+        return res.status(429).json({
+          error: 'You can only report one expired code per minute.',
+          code: 'RATE_LIMITED',
+          retryAfterSeconds
+        });
+      }
+
+      const source = normalizeSource(req.body?.source);
+      db.prepare(`
+        INSERT INTO code_usage (account_id, code, state, marked_at, source)
+        VALUES (?, ?, 'reported_expired', ?, ?)
+        ON CONFLICT(account_id, code) DO UPDATE SET
+          state = 'reported_expired',
+          marked_at = excluded.marked_at,
+          source = excluded.source
+      `).run(accountId, found.code, now, source);
+
+      pruneReportMap(now);
+      reportLastAt.set(accountId, now);
+      safeMarkDirty(markDirty, 'code_usage');
+
+      return res.json({
+        ok: true,
+        code: found.code,
+        state: 'reported_expired',
+        markedAt: now,
+        source
+      });
+    } catch (err) {
+      console.error('[CodesRoute] POST /api/codes/:code/report failed:', err?.message || err);
+      return res.status(500).json({ error: 'Failed to report expired code.', code: 'INTERNAL_ERROR' });
+    }
+  });
+
+  app.post('/api/owner/codes/sync', requireCodesEnabled, requireOwner, express.json({ limit: '16kb' }), async (req, res) => {
+    try {
+      const result = await syncCodesFn({
+        skipEtag: Boolean(req.body?.force)
+      });
+      if (!result.ok) {
+        return res.status(502).json({
+          error: result.error || 'Codes sync failed.',
+          code: 'SYNC_FAILED',
+          ...result
+        });
+      }
+      return res.json(result);
+    } catch (err) {
+      console.error('[CodesRoute] POST /api/owner/codes/sync failed:', err?.message || err);
+      return res.status(500).json({ error: 'Manual code sync failed.', code: 'INTERNAL_ERROR' });
+    }
+  });
+}

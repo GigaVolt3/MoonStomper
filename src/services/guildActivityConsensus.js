@@ -144,10 +144,14 @@ export function computeWeeklyConsensus(items = []) {
       const region = staticString((b) => b.row.card.region);
       const language = staticString((b) => b.row.card.language);
       const skyward = staticString((b) => b.row.card.skyward_bond);
+      const guildName = staticString((b) => b.row.card.guild_name);
+      const avatarLevel = progressField((b) => b.row.card.avatar_level);
       if (wkAct.flagged) flags.push('card_weekly_activity_decreased');
       if (wkTok.flagged) flags.push('card_weekly_tokens_decreased');
       if (hiFloor.flagged) flags.push('card_floor_decreased');
       card = {
+        guild_name: guildName.value,
+        avatar_level: avatarLevel.value,
         region: region.value,
         language: language.value,
         days_joined_days: days.value,

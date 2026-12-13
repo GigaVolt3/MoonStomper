@@ -11,7 +11,8 @@ import {
   APP_LINK_CODE_COLUMN_MIGRATIONS,
   MEDIA_ASSETS_SCHEMA_STATEMENTS,
   GUIDE_WIKI_SCHEMA_SQL,
-  GUIDE_WIKI_COLUMN_MIGRATIONS
+  GUIDE_WIKI_COLUMN_MIGRATIONS,
+  REDEEM_CODES_SCHEMA_SQL
 } from './features.js';
 import { ensureGuideContributorsPk } from './guideContributors.js';
 import { execSchemaSql, ensureSchemaColumn, runSchemaMigrations, splitSchemaParts } from './runner.js';
@@ -99,6 +100,13 @@ export const SCHEMA_MIGRATIONS = [
       }
       ensureSchemaColumn(handle, { table: 'reward_campaigns', col: 'channel_id', sql: 'ALTER TABLE reward_campaigns ADD COLUMN channel_id TEXT' }, 'guild-rewards');
       ensureSchemaColumn(handle, { table: 'reward_campaigns', col: 'message_id', sql: 'ALTER TABLE reward_campaigns ADD COLUMN message_id TEXT' }, 'guild-rewards');
+    }
+  },
+  {
+    version: 7,
+    name: 'redeem_codes',
+    up(handle) {
+      execSchemaSql(handle, REDEEM_CODES_SCHEMA_SQL, 'redeem-codes');
     }
   }
 ];

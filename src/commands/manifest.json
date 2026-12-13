@@ -522,5 +522,36 @@
       "description": "Get the Guild Rewards website link",
       "type": 1
     }
+  },
+  {
+    "name": "exchangecode",
+    "file": "src/commands/exchangecode.js",
+    "json": {
+      "options": [
+        {
+          "type": 1,
+          "name": "enable",
+          "description": "Bind the current channel to receive new redeem codes",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "disable",
+          "description": "Stop posting redeem codes in this server",
+          "options": []
+        },
+        {
+          "type": 1,
+          "name": "status",
+          "description": "Check the bound redeem code channel and sync status",
+          "options": []
+        }
+      ],
+      "name": "exchangecode",
+      "description": "Configure automatic redeem code alerts for this server",
+      "default_member_permissions": "32",
+      "dm_permission": false,
+      "type": 1
+    }
   }
 ]

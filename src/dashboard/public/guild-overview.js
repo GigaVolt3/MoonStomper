@@ -1,0 +1,166 @@
+const root = document.getElementById('guild-overview-root');
+const esc = (value) => String(value ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
+function guildIdFromPath() {
+  const parts = window.location.pathname.split('/').filter(Boolean);
+  return parts[0] === 'guild' || parts[0] === 'guild-overview' ? parts[1] || '' : '';
+}
+
+function pointsOf(m) {
+  return m?.last_week_activity ?? m?.weekly_activity_table ?? null;
+}
+
+function stateHtml(title, text, spinner = false) {
+  return `<div class="go-state">${spinner ? '<div class="go-spinner"></div>' : ''}<h2>${esc(title)}</h2><p>${esc(text)}</p></div>`;
+}
+
+function field(label, value) {
+  if (value === null || value === undefined || value === '') return '';
+  return `<div class="go-field"><span>${esc(label)}</span><b>${esc(value)}</b></div>`;
+}
+
+function cardHtml(member, guildName) {
+  if (!member) return '<div class="go-card"><div class="go-personal"><div class="go-empty">Select a member.</div></div></div>';
+  const c = member.card || {};
+  const ign = member.ign || 'Unknown';
+  const initial = (ign.trim().charAt(0) || '?').toUpperCase();
+  return `<div class="go-card">
+    <div class="go-card-head">
+      <div class="go-card-name">${esc(ign)}</div>
+      <div class="go-card-sub">
+        ${member.position ? `<span class="go-badge">${esc(member.position)}</span>` : ''}
+        <span>${esc(c.guild_name || guildName || '')}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:12px;">
+        <span class="go-avatar">${esc(initial)}</span>
+        <span class="go-card-level">${esc(c.avatar_level ?? member.level ?? '—')}</span>
+      </div>
+    </div>
+    <div class="go-personal">
+      <div class="go-personal-title">Personal Info</div>
+      ${field('Region', c.region)}
+      ${field('Language', c.language)}
+      ${field('Days Joined', c.days_joined_days != null ? `${c.days_joined_days}d` : c.days_joined_raw)}
+      ${field('Weekly Activity', c.weekly_activity_current ?? pointsOf(member))}
+      ${field('Weekly Treasure Tokens', c.weekly_treasure_tokens)}
+      ${field('Total Treasure Tokens', c.total_treasure_tokens)}
+      ${field('Position', member.position)}
+      ${field('Weekly Clears', c.weekly_clears ?? member.hero_realm_clears)}
+      ${field('Last Week’s Clears', c.last_week_clears)}
+      ${field('Skyward Bond', c.skyward_bond)}
+      ${field('Highest Floor', c.highest_floor)}
+      ${field('Guild (in-game)', c.guild_name)}
+    </div>
+  </div>`;
+}
+
+function render(data) {
+  const members = data.members || [];
+  const footer = data.footer || {};
+  const stats = data.stats || {};
+  const guildName = data.guild_name || 'Guild';
+  if (!members.length) {
+    root.innerHTML = stateHtml('No guild roster yet', 'A leader has to accept a member screenshot before the roster appears.');
+    return;
+  }
+
+  let selected = members.find((m) => m.is_selected) || members[0];
+  let filter = '';
+
+  const statsHtml = `<div class="go-stats">
+    <div class="go-stat"><b>${esc(stats.total_seen ?? members.length)}</b><span>Members seen</span></div>
+    <div class="go-stat"><b>${esc(stats.registered ?? '—')}</b><span>Registered</span></div>
+    <div class="go-stat"><b>${esc(stats.avg_level ?? '—')}</b><span>Avg level</span></div>
+    <div class="go-stat"><b>${esc(stats.total_clears ?? '—')}</b><span>Total clears</span></div>
+  </div>`;
+
+  root.innerHTML = `
+    <div style="margin-bottom:10px;color:var(--text-secondary);font-size:13px;">
+      <b style="color:var(--text-primary);font-size:16px;">${esc(guildName)}</b>
+      · Week ${esc(data.week_key || '—')}
+      · ${esc(data.counts?.screenshots ?? 0)} screenshot(s) read
+    </div>
+    <div class="go-layout">
+      <div class="go-main">
+        ${statsHtml}
+        <div class="go-table-wrap">
+          <div class="go-table-head">
+            <div>Member Name</div><div>Positions</div><div>Level</div>
+            <div>Weekly Activity</div><div>Weekly Hero’s Realm Clears</div>
+          </div>
+          <div class="go-table-body" id="go-body"></div>
+          <div class="go-footer">
+            <span>Members ${esc(footer.members_current ?? '—')}/${esc(footer.members_total ?? '—')}</span>
+            <span>Apprentice ${esc(footer.apprentice_current ?? '—')}/${esc(footer.apprentice_total ?? '—')}</span>
+            <label class="go-search">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+              <input id="go-search" type="search" placeholder="Search member by name" autocomplete="off" />
+            </label>
+          </div>
+        </div>
+      </div>
+      <aside id="go-card">${cardHtml(selected, guildName)}</aside>
+    </div>`;
+
+  const body = document.getElementById('go-body');
+  const card = document.getElementById('go-card');
+
+  const paint = () => {
+    const q = filter.trim().toLowerCase();
+    const list = q ? members.filter((m) => String(m.ign || '').toLowerCase().includes(q)) : members;
+    if (!selected || !list.includes(selected)) selected = list[0] || null;
+    body.innerHTML = list.length ? list.map((m) => {
+      const pts = pointsOf(m);
+      const initial = (String(m.ign || '?').trim().charAt(0) || '?').toUpperCase();
+      return `<div class="go-row${m === selected ? ' sel' : ''}" data-idx="${members.indexOf(m)}">
+        <div class="go-name"><span class="go-avatar">${esc(initial)}</span><span class="go-ign">${esc(m.ign || 'Unknown')}</span></div>
+        <div>${m.position ? `<span class="go-badge">${esc(m.position)}</span>` : ''}</div>
+        <div class="go-num">${esc(m.level ?? '—')}</div>
+        <div class="go-num">${pts != null ? esc(Number(pts).toLocaleString()) : '—'}</div>
+        <div class="go-num">${esc(m.hero_realm_clears ?? '—')}</div>
+      </div>`;
+    }).join('') : '<div class="go-empty"><b>No member matches that name.</b>Try a shorter search.</div>';
+    body.querySelectorAll('.go-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        selected = members[Number(row.dataset.idx)] || null;
+        paint();
+        card.innerHTML = cardHtml(selected, guildName);
+      });
+    });
+  };
+
+  document.getElementById('go-search')?.addEventListener('input', (event) => {
+    filter = event.target.value || '';
+    paint();
+    card.innerHTML = cardHtml(selected, guildName);
+  });
+  paint();
+  card.innerHTML = cardHtml(selected, guildName);
+}
+
+async function load() {
+  const guildId = guildIdFromPath();
+  if (!guildId) {
+    root.innerHTML = stateHtml('Guild not found', 'Open a guild from the MoonStomper dashboard.');
+    return;
+  }
+  root.innerHTML = stateHtml('Loading guild overview…', 'Reading the latest member snapshot.', true);
+  try {
+    const res = await fetch(`/api/public/guilds/${encodeURIComponent(guildId)}/roster`, { headers: { Accept: 'application/json' } });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      root.innerHTML = stateHtml('Guild not available', data?.error || 'This guild is not public.');
+      return;
+    }
+    render(data);
+  } catch {
+    root.innerHTML = stateHtml('Could not load guild', 'Check your connection and try again.');
+  }
+}
+
+load();

@@ -5,6 +5,7 @@ const COMMAND_FILES = [
   'profile', 'vacation', 'admin', 'lookup', 'stats', 'help', 'invite',
   'key', 'status', 'register', 'server', 'playercard', 'wiki', 'mystats',
   'memories', 'event', 'giveaway', 'tournament', 'cluster', 'set', 'reward',
+  'exchangecode',
 ];
 
 const manifest = [];

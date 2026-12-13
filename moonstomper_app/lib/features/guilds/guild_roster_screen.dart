@@ -1,0 +1,418 @@
+import 'package:flutter/material.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/theme/app_colors.dart';
+import '../../core/theme/app_spacing.dart';
+import '../../core/theme/app_typography.dart';
+import '../../state/auth_controller.dart';
+import '../../widgets/app_card.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/skeleton_loader.dart';
+
+String _num(Object? value) {
+  final num? n = value is num ? value : num.tryParse('$value');
+  if (n == null) return '—';
+  final s = n.round().toString();
+  final b = StringBuffer();
+  for (int i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+class GuildRosterScreen extends StatefulWidget {
+  const GuildRosterScreen({super.key});
+
+  @override
+  State<GuildRosterScreen> createState() => _GuildRosterScreenState();
+}
+
+class _GuildRosterScreenState extends State<GuildRosterScreen> {
+  bool _loading = true;
+  bool _advanced = false;
+  bool _showAll = true;
+  String _period = 'weekly';
+  String? _guildId;
+  String _guildName = '';
+  Map<String, dynamic>? _publicData;
+  Map<String, dynamic>? _advancedData;
+
+  bool get _isAdmin => AuthController.instance.user?.isAdmin ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    _advanced = _isAdmin;
+    _load();
+  }
+
+  Future<String?> _resolveGuildId() async {
+    final dynamic res = await ApiClient.instance
+        .get('/api/guild-rewards/my-guilds', useCache: false);
+    if (res is! Map) return null;
+    final guilds = (res['guilds'] as List<dynamic>? ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final resolved = res['resolvedMainGuildId']?.toString();
+    if (resolved != null && resolved.isNotEmpty) return resolved;
+    final approved = guilds.where((g) => g['approved'] == true).toList();
+    if (approved.isNotEmpty) return approved.first['id']?.toString();
+    if (guilds.isNotEmpty) return guilds.first['id']?.toString();
+    return null;
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      _guildId ??= await _resolveGuildId();
+      if (_guildId == null || _guildId!.isEmpty) {
+        if (mounted) setState(() => _loading = false);
+        return;
+      }
+      if (_isAdmin && _advanced) {
+        final dynamic res = await ApiClient.instance.get(
+          '/api/guilds/$_guildId/activity/roster/advanced?period=$_period&include_all=${_showAll ? 1 : 0}',
+          useCache: false,
+        );
+        if (res is Map && mounted) {
+          setState(() {
+            _advancedData = Map<String, dynamic>.from(res);
+            _guildName = res['guild_name']?.toString() ?? _guildName;
+            _loading = false;
+          });
+        }
+      } else {
+        final dynamic res = await ApiClient.instance
+            .get('/api/public/guilds/$_guildId/roster', useCache: false);
+        if (res is Map && mounted) {
+          setState(() {
+            _publicData = Map<String, dynamic>.from(res);
+            _guildName = res['guild_name']?.toString() ?? '';
+            _loading = false;
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('$e');
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  List<Map<String, dynamic>> get _members {
+    final List<dynamic> raw = _isAdmin && _advanced
+        ? (_advancedData?['players'] as List<dynamic>? ?? const [])
+        : (_publicData?['members'] as List<dynamic>? ?? const []);
+    return raw
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return ListView(
+        padding: AppSpacing.all16,
+        children: const [
+          SkeletonLoader(width: 180, height: 16),
+          SizedBox(height: 12),
+          SkeletonLoader(width: 260, height: 32),
+          SizedBox(height: 16),
+          SkeletonLoader(width: double.infinity, height: 90),
+          SizedBox(height: 12),
+          SkeletonLoader(width: double.infinity, height: 220),
+        ],
+      );
+    }
+    if (_guildId == null) {
+      return const EmptyState(
+        icon: Icons.groups_outlined,
+        title: 'No guild selected',
+        message: 'Join a guild or select one in Guild Rewards first.',
+      );
+    }
+    final members = _members;
+    final heading =
+        _isAdmin && _advanced ? 'Advanced Roster' : 'Guild Overview';
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: AppSpacing.all16,
+        children: [
+          Text(_guildName, style: AppTypography.bodyMediumDark),
+          const Text('Guild', style: AppTypography.displayLargeDark),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            _isAdmin
+                ? 'Admin view. Clean verified roster by default; tick “Show all names” to include unverified names.'
+                : 'Verified guild members only. Names and UIDs checked against registered player cards.',
+            style: AppTypography.bodyMediumDark,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          if (_isAdmin)
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.shield_outlined,
+                          size: 18, color: AppColors.gold),
+                      const SizedBox(width: 6),
+                      Text(heading, style: AppTypography.label13SemiBold),
+                      const Spacer(),
+                      const Text('ADMIN',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.gold,
+                              fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final p in const [
+                        ('weekly', 'This week'),
+                        ('last_week', 'Last week'),
+                        ('monthly', 'Monthly'),
+                        ('overall', 'Overall'),
+                      ])
+                        ChoiceChip(
+                          label: Text(p.$2),
+                          selected: _period == p.$1,
+                          selectedColor: AppColors.gold.withValues(alpha: 0.25),
+                          labelStyle: TextStyle(
+                            color: _period == p.$1
+                                ? AppColors.gold
+                                : AppColors.textSecondaryDark,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          onSelected: (_) {
+                            setState(() {
+                              _period = p.$1;
+                            });
+                            _load();
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _showAll,
+                    activeColor: AppColors.gold,
+                    title: const Text('Show all names'),
+                    subtitle: const Text(
+                        'Include unregistered / OCR names. Untick for verified-only.'),
+                    onChanged: (v) {
+                      setState(() {
+                        _showAll = v ?? false;
+                      });
+                      _load();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          if (_isAdmin && _advanced) const SizedBox(height: 12),
+          if (!_isAdmin || !_advanced)
+            Text(
+              '${members.length} verified member${members.length == 1 ? '' : 's'}',
+              style: AppTypography.bodyMediumDark,
+            ),
+          const SizedBox(height: 12),
+          if (members.isEmpty)
+            const EmptyState(
+              icon: Icons.groups_outlined,
+              title: 'No members yet',
+              message:
+                  'A verified member screenshot is needed before the roster appears.',
+            )
+          else
+            ...members.map(_memberTile),
+        ],
+      ),
+    );
+  }
+
+  Widget _memberTile(Map<String, dynamic> m) {
+    final activity = _isAdmin && _advanced
+        ? (m['activity_total'] != null
+            ? '${_num(m['activity_total'])} total · ${_num(m['activity_avg'])} avg'
+            : '—')
+        : _num(m['last_week_activity'] ?? m['weekly_activity_table']);
+    final verified = m['verified'] == true;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: AppCard(
+        child: InkWell(
+          onTap: () => _openDetail(m),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppColors.darkCardHover,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.darkBorder),
+                ),
+                child: Text(
+                  (m['ign']?.toString().trim().isNotEmpty == true
+                          ? m['ign'].toString().trim()[0]
+                          : '?')
+                      .toUpperCase(),
+                  style: const TextStyle(
+                      color: AppColors.gold, fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            m['ign']?.toString() ?? 'Unknown',
+                            style: AppTypography.label13SemiBold,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (verified) ...[
+                          const SizedBox(width: 5),
+                          const Icon(Icons.verified,
+                              size: 15, color: AppColors.jade),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${m['position'] ?? '—'} · Lv ${m['level'] ?? '—'}'
+                      '${m['weeks_tracked'] != null ? ' · ${m['weeks_tracked']} week(s)' : ''}',
+                      style: AppTypography.caption12,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(activity,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13)),
+                  const Text('activity', style: AppTypography.caption12),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openDetail(Map<String, dynamic> m) {
+    final c = m['card'] is Map
+        ? Map<String, dynamic>.from(m['card'] as Map)
+        : const <String, dynamic>{};
+    final fields = <(String, Object?)>[
+      ('Position', m['position']),
+      ('Level', m['level']),
+      ('Guild (in-game)', c['guild_name']),
+      ('Region', c['region']),
+      ('Language', c['language']),
+      (
+        'Days joined',
+        c['days_joined_days'] != null
+            ? '${c['days_joined_days']}d'
+            : c['days_joined_raw']
+      ),
+      ('Weekly activity', c['weekly_activity_current'] ?? m['latest_activity']),
+      ('Weekly treasure tokens', c['weekly_treasure_tokens']),
+      ('Total treasure tokens', c['total_treasure_tokens']),
+      ('Weekly clears', c['weekly_clears']),
+      ('Last week clears', c['last_week_clears']),
+      ('Skyward Bond', c['skyward_bond']),
+      ('Highest floor', c['highest_floor']),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.darkSurface,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: AppSpacing.all16,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(m['ign']?.toString() ?? 'Unknown',
+                        style: AppTypography.heading18Bold),
+                  ),
+                  if (m['verified'] == true)
+                    const Icon(Icons.verified, color: AppColors.jade, size: 18),
+                  IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final f in fields)
+                if (f.$2 != null && '${f.$2}'.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                            child: Text(f.$1,
+                                style: AppTypography.bodyMediumDark)),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text('${f.$2}',
+                              textAlign: TextAlign.right,
+                              style: AppTypography.body13Primary),
+                        ),
+                      ],
+                    ),
+                  ),
+              if (_isAdmin &&
+                  _advanced &&
+                  (m['history'] as List<dynamic>? ?? const []).isNotEmpty) ...[
+                const SizedBox(height: 14),
+                const Text('History', style: AppTypography.label13SemiBold),
+                const SizedBox(height: 6),
+                for (final raw in (m['history'] as List<dynamic>))
+                  if (raw is Map)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                              child: Text('${raw['week_key']}',
+                                  style: AppTypography.caption12)),
+                          Text(
+                            '${_num(raw['activity'])} pts · ${raw['clears'] ?? '—'} clears',
+                            style: AppTypography.caption12,
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

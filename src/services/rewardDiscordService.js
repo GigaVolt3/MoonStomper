@@ -51,7 +51,7 @@ export function buildAnnouncementPayload({ campaign, perItem }) {
       lines.push(names.map((n) => `\`${n.ign}\` (${n.status})`).join(', '));
       if ((entry.reservedNames || []).length > 10) lines.push(`+${entry.reservedNames.length - 10} more`);
     }
-    if (entry.counts?.waitlisted) lines.push(`Waitlist: ${entry.counts.waitlisted}`);
+    if (entry.counts?.waitlisted) lines.push(`Waitlist/standby: ${entry.counts.waitlisted}`);
     embed.addFields({
       name: `${String(item.name).slice(0, 240)} — ${filled}/${item.quantity}`,
       value: lines.join('\n').slice(0, 1024),

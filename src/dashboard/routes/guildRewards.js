@@ -10,7 +10,7 @@ import {
   auditClientReportWithReocr, listAcceptedReports,
 } from '../../database/guildActivityDb.js';
 import { saveGuildActivityImage, readGuildActivityImage } from '../../services/guildActivityImageStore.js';
-import { nameSimilarity, CLIENT_OPEN_WORLD_LANGS } from '../../services/guildActivityExtractor.js';
+import { nameSimilarity, CLIENT_OPEN_WORLD_LANGS, normalizeKey } from '../../services/guildActivityExtractor.js';
 import { getProfile, getGuildApproval, getGuildConfig } from '../../database/db.js';
 import { db } from '../../database/memoryDb.js';
 
@@ -1036,6 +1036,364 @@ export function registerGuildRewardRoutes(app, ctx) {
       }
       if (String(req.query.flaggedOnly || '') === '1') players = players.filter((p) => p.flagged);
       return res.json({ week_key: week, locked, players });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Full guild roster for one week: every member seen in accepted
+  // screenshots (registered or not) merged with weekly consensus detail.
+  // Shared by the leader view and the public Guild Overview page.
+  async function buildRosterData(guildId, weekParam, options = {}) {
+    const { week, rows: weeklyRows, locked } = resolveWeekRows(guildId, weekParam);
+    const memberships = new Map(listGuildMemberships(guildId).map((m) => [String(m.user_id), m.status]));
+
+    const members = new Map();
+    const blank = () => ({
+      user_id: null, ign: null, matched_uid: null, position: null, level: null,
+      online_status: null, online_raw: null, last_week_activity: null,
+      weekly_activity_table: null, hero_realm_clears: null, activity_rank: null,
+      is_selected: false, card: null,
+    });
+    for (const r of weeklyRows || []) {
+      if (!r.user_id) continue;
+      members.set(`user:${r.user_id}`, {
+        ...blank(),
+        user_id: String(r.user_id),
+        ign: r.ign_registered || null,
+        position: r.position || null,
+        level: r.level ?? null,
+        online_status: r.online_status || null,
+        last_week_activity: r.last_week_activity ?? null,
+        weekly_activity_table: r.weekly_activity_table ?? null,
+        hero_realm_clears: r.hero_realm_clears ?? null,
+        activity_rank: r.activity_rank ?? null,
+        card: r.card || null,
+      });
+    }
+
+    let footer = null;
+    let guildName = null;
+    let screenshots = 0;
+    const seenReports = new Set();
+    for (const subWeek of [week, shiftWeekKey(week, 1)]) {
+      for (const { report, rows } of listAcceptedReports(guildId, subWeek)) {
+        if (seenReports.has(report.id)) continue;
+        seenReports.add(report.id);
+        const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
+        const target = kind === 'last_week' ? shiftWeekKey(subWeek, -1) : subWeek;
+        if (target !== week) continue;
+        screenshots++;
+        const page = report.raw_extraction?.page || {};
+        if (page.members_footer || page.footer_raw) {
+          footer = {
+            members_current: page.members_current ?? null,
+            members_total: page.members_total ?? null,
+            apprentice_current: page.apprentice_current ?? null,
+            apprentice_total: page.apprentice_total ?? null,
+            members_footer: page.members_footer || null,
+            apprentice_footer: page.apprentice_footer || null,
+            footer_raw: page.footer_raw || null,
+          };
+        }
+        for (const row of rows || []) {
+          const ign = row.matched_name || row.name_raw || null;
+          if (!ign && !row.matched_user_id) continue;
+          const key = row.matched_user_id
+            ? `user:${row.matched_user_id}`
+            : `name:${normalizeKey(ign || '')}`;
+          if (!members.has(key)) members.set(key, { ...blank(), user_id: row.matched_user_id || null });
+          const m = members.get(key);
+          if (ign) m.ign = ign;
+          if (row.position != null) m.position = row.position;
+          if (row.level != null) m.level = row.level;
+          if (row.online_status != null) m.online_status = row.online_status;
+          if (row.online_raw != null) m.online_raw = row.online_raw;
+          if (kind === 'last_week') {
+            const v = row.last_week_activity ?? row.activity_value;
+            if (v != null) m.last_week_activity = v;
+          } else {
+            const v = row.weekly_activity_table ?? row.activity_value;
+            if (v != null) m.weekly_activity_table = v;
+          }
+          if (row.hero_realm_clears != null) m.hero_realm_clears = row.hero_realm_clears;
+          if (row.matched_uid) m.matched_uid = row.matched_uid;
+          if (row.is_selected) m.is_selected = true;
+          if (row.card) {
+            const cardGuild = String(row.card.guild_name || '').trim();
+            // Ignore OCR junk like "|" or a single glyph; fall back to the
+            // approved Discord server name on the public page.
+            const cleanCardGuild = cardGuild.length >= 2 && /[\p{L}\p{N}]/u.test(cardGuild) ? cardGuild : null;
+            m.card = { ...(m.card || {}), ...row.card, guild_name: cleanCardGuild };
+            if (cleanCardGuild) guildName = cleanCardGuild;
+          }
+        }
+      }
+    }
+
+    // Only keep players whose screenshot name resolves to a registered
+    // MoonStomper IGN. This drops OCR garbage and unregistered spectators.
+    const registry = getGlobalIgnRegistry();
+    const registryIds = new Set(registry.map((r) => String(r.userId)));
+    const byId = new Map(registry.map((r) => [String(r.userId), r]));
+    const byUid = new Map(registry.filter((r) => r.uid).map((r) => [String(r.uid), r]));
+    const matched = [];
+    for (const m of members.values()) {
+      let userId = m.user_id && registryIds.has(String(m.user_id)) ? String(m.user_id) : null;
+      if (!userId && m.matched_uid && byUid.has(String(m.matched_uid))) {
+        const hit = byUid.get(String(m.matched_uid));
+        userId = String(hit.userId);
+        if (!m.ign && hit.name) m.ign = hit.name;
+      }
+      if (!userId && m.ign) {
+        const hit = matchRegisteredName(m.ign, registry);
+        if (hit?.matched && hit.matchedUserId) {
+          userId = String(hit.matchedUserId);
+          if (!m.ign && hit.matchedName) m.ign = hit.matchedName;
+        }
+      }
+      if (!userId) {
+        // Admin advanced roster keeps every readable name; public/normal
+        // roster keeps registered IGNs only.
+        if (options.includeUnregistered) {
+          matched.push({ ...m, user_id: null, ign: m.ign || null, registered: false, verified: false, membership_status: 'unregistered' });
+        }
+        continue;
+      }
+      const reg = byId.get(userId);
+      // Verified = screenshot row carried the game UID and it matches the
+      // registered nameplate UID. That is the "name + UID verified" mark used
+      // by the clean public view; admin can opt into unverified names.
+      const verified = Boolean(reg?.uid && m.matched_uid && String(reg.uid) === String(m.matched_uid));
+      matched.push({
+        ...m,
+        user_id: userId,
+        ign: m.ign || null,
+        registered: true,
+        verified,
+        membership_status: memberships.get(userId) || 'none',
+      });
+    }
+    const out = matched;
+    const pointsOfMember = (m) => m.last_week_activity ?? m.weekly_activity_table ?? 0;
+    out.sort((a, b) => pointsOfMember(b) - pointsOfMember(a) || String(a.ign || '').localeCompare(String(b.ign || '')));
+
+    const breakdown = (get) => {
+      const counts = new Map();
+      for (const m of out) {
+        const k = get(m);
+        if (k) counts.set(k, (counts.get(k) || 0) + 1);
+      }
+      return [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    };
+    const levels = out.map((m) => m.level).filter((v) => v != null);
+    const withCard = out.filter((m) => m.card);
+    const stats = {
+      total_seen: out.length,
+      registered: out.filter((m) => m.registered).length,
+      unregistered: out.filter((m) => !m.registered).length,
+      approved_members: out.filter((m) => m.membership_status === 'approved').length,
+      pending_members: out.filter((m) => m.membership_status === 'pending').length,
+      online_now: out.filter((m) => m.online_status === 'Online').length,
+      offline: out.filter((m) => m.online_status === 'Offline').length,
+      avg_level: levels.length ? Math.round((levels.reduce((s, v) => s + v, 0) / levels.length) * 10) / 10 : null,
+      max_level: levels.length ? Math.max(...levels) : null,
+      level100_count: levels.filter((v) => v >= 100).length,
+      total_activity: out.reduce((s, m) => s + (pointsOfMember(m) || 0), 0),
+      total_clears: out.reduce((s, m) => s + (m.hero_realm_clears || 0), 0),
+      card_profiles: withCard.length,
+      weekly_tokens_total: withCard.reduce((s, m) => s + (m.card.weekly_treasure_tokens || 0), 0),
+      total_tokens_total: withCard.reduce((s, m) => s + (m.card.total_treasure_tokens || 0), 0),
+      max_highest_floor: withCard.reduce((mx, m) => Math.max(mx, m.card.highest_floor || 0), 0) || null,
+      positions: breakdown((m) => m.position || 'Unknown'),
+      regions: breakdown((m) => m.card?.region || null),
+    };
+
+    return {
+      week_key: week,
+      locked,
+      guild_name: guildName,
+      footer,
+      stats,
+      counts: {
+        seen: out.length,
+        registered: stats.registered,
+        unregistered: stats.unregistered,
+        screenshots,
+      },
+      members: out,
+    };
+  }
+
+  app.get('/api/guilds/:guildId/activity/roster', requireGuildAccess, async (req, res) => {
+    try {
+      const weekParam = req.query.week || null;
+      if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
+      return res.json(await buildRosterData(req.params.guildId, weekParam));
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Public Guild Overview: approved servers only, no Discord IDs, no
+  // membership/approval state, short cache so anonymous traffic is cheap.
+  const publicRosterCache = new Map();
+  app.get('/api/public/guilds/:guildId/roster', async (req, res) => {
+    try {
+      const guildId = String(req.params.guildId || '');
+      const approval = getGuildApproval(guildId);
+      if (!approval || approval.status !== 'approved') return res.status(404).json({ error: 'Guild not found.' });
+      const weekParam = req.query.week || null;
+      if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
+      const cacheKey = `${guildId}:${weekParam || 'latest'}`;
+      const cached = publicRosterCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < 30000) return res.json(cached.data);
+      const data = await buildRosterData(guildId, weekParam);
+      // Clean view for everyone: only real registered names whose UID was
+      // verified against the nameplate at least once.
+      const verifiedMembers = data.members.filter((m) => m.verified);
+      const members = verifiedMembers.map((m) => {
+        const { user_id, membership_status, matched_uid, online_status, online_raw, ...rest } = m;
+        void user_id; void membership_status; void matched_uid; void online_status; void online_raw;
+        return rest;
+      });
+      const payload = {
+        guild_id: guildId,
+        // Public header always uses the approved Discord server name; the
+        // in-game guild name from OCR stays a per-member card detail.
+        guild_name: approval.guild_name,
+        ingame_guild_name: data.guild_name || null,
+        week_key: data.week_key,
+        locked: data.locked,
+        footer: data.footer,
+        counts: {
+          ...data.counts,
+          seen: verifiedMembers.length,
+          registered: verifiedMembers.length,
+          unregistered: 0,
+        },
+        stats: {
+          total_seen: verifiedMembers.length,
+          registered: verifiedMembers.length,
+          avg_level: verifiedMembers.length
+            ? Math.round((verifiedMembers.reduce((s, m) => s + (m.level || 0), 0) / verifiedMembers.length) * 10) / 10
+            : null,
+          total_activity: verifiedMembers.reduce((s, m) => s + (m.last_week_activity ?? m.weekly_activity_table ?? 0), 0),
+          total_clears: verifiedMembers.reduce((s, m) => s + (m.hero_realm_clears || 0), 0),
+          positions: data.stats.positions.filter((p) => verifiedMembers.some((m) => (m.position || 'Unknown') === p.name)),
+          regions: data.stats.regions,
+        },
+        members,
+      };
+      publicRosterCache.set(cacheKey, { at: Date.now(), data: payload });
+      if (publicRosterCache.size > 50) publicRosterCache.delete(publicRosterCache.keys().next().value);
+      return res.json(payload);
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Admin-only advanced roster: all readable names (registered or not) with
+  // weekly / last week / monthly / overall history.
+  const advancedRosterCache = new Map();
+  app.get('/api/guilds/:guildId/activity/roster/advanced', requireGuildAccess, async (req, res) => {
+    try {
+      const guildId = req.params.guildId;
+      const period = ['weekly', 'last_week', 'monthly', 'overall'].includes(String(req.query.period))
+        ? String(req.query.period) : 'weekly';
+      const includeAll = String(req.query.include_all ?? '1') !== '0';
+      const weekParam = req.query.week || null;
+      if (weekParam && !parseWeekKey(weekParam)) return res.status(400).json({ error: 'week must look like 2026-W01' });
+      let baseWeek = null;
+      try { baseWeek = resolveWeekRows(guildId, weekParam).week; } catch {}
+      baseWeek = baseWeek || currentIsoWeek();
+
+      let weeks = [];
+      if (period === 'weekly') weeks = [baseWeek];
+      else if (period === 'last_week') weeks = [shiftWeekKey(baseWeek, -1)];
+      else if (period === 'monthly') weeks = [0, 1, 2, 3].map((i) => shiftWeekKey(baseWeek, -i));
+      else {
+        const rows = db.prepare(`
+          SELECT DISTINCT week_key FROM guild_activity_weekly
+          WHERE guild_id = ? ORDER BY week_key DESC LIMIT 52
+        `).all(guildId) || [];
+        weeks = rows.map((r) => r.week_key);
+        if (!weeks.length) weeks = [baseWeek];
+      }
+      weeks = [...new Set(weeks.filter(Boolean))];
+
+      const cacheKey = `${guildId}:${period}:${baseWeek}:${includeAll ? 'all' : 'verified'}`;
+      const cached = advancedRosterCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < 20000) return res.json(cached.data);
+
+      const built = [];
+      for (const week of weeks) {
+        try { built.push({ week, data: await buildRosterData(guildId, week, { includeUnregistered: true }) }); } catch {}
+      }
+
+      const players = new Map();
+      for (const { week, data } of built) {
+        for (const m of data.members || []) {
+          const key = m.user_id ? `u:${m.user_id}` : `n:${normalizeKey(m.ign || '')}`;
+          if (!m.ign || (m.user_id === null && !normalizeKey(m.ign))) continue;
+          if (!players.has(key)) {
+            players.set(key, {
+              user_id: m.user_id || null, ign: m.ign || null, registered: Boolean(m.registered),
+              verified: Boolean(m.verified),
+              membership_status: m.membership_status || 'unregistered', position: null, level: null,
+              online_status: null, card: null, history: [],
+            });
+          }
+          const p = players.get(key);
+          if (m.registered && !p.registered) { p.registered = true; p.user_id = m.user_id; p.membership_status = m.membership_status; }
+          p.verified = p.verified || Boolean(m.verified);
+          p.ign = p.ign || m.ign;
+          const activity = m.last_week_activity ?? m.weekly_activity_table ?? null;
+          p.history.push({
+            week_key: week, activity, clears: m.hero_realm_clears ?? null,
+            level: m.level ?? null, position: m.position || null,
+            online_status: m.online_status || null, locked: Boolean(data.locked),
+          });
+          if (!p.card && m.card) p.card = { ...m.card };
+          else if (p.card && m.card) for (const [k, v] of Object.entries(m.card)) if (p.card[k] == null && v != null) p.card[k] = v;
+        }
+      }
+
+      const out = [...players.values()].filter((p) => includeAll || p.verified).map((p) => {
+        p.history.sort((a, b) => String(b.week_key).localeCompare(String(a.week_key)));
+        const latest = p.history[0] || {};
+        p.position = latest.position || p.card?.position || null;
+        p.level = latest.level ?? p.card?.avatar_level ?? null;
+        p.online_status = latest.online_status || null;
+        const vals = p.history.map((h) => h.activity).filter((v) => v != null);
+        const clears = p.history.map((h) => h.clears).filter((v) => v != null);
+        p.weeks_tracked = vals.length;
+        p.latest_activity = latest.activity ?? null;
+        p.activity_total = vals.reduce((s, v) => s + v, 0);
+        p.activity_avg = vals.length ? Math.round(p.activity_total / vals.length) : null;
+        p.activity_peak = vals.length ? Math.max(...vals) : null;
+        p.clears_total = clears.reduce((s, v) => s + v, 0);
+        return p;
+      });
+      out.sort((a, b) => (b.activity_total || 0) - (a.activity_total || 0) || String(a.ign || '').localeCompare(String(b.ign || '')));
+
+      const payload = {
+        period,
+        base_week: baseWeek,
+        weeks,
+        include_all: includeAll,
+        stats: {
+          players: out.length,
+          registered: out.filter((p) => p.registered).length,
+          unregistered: out.filter((p) => !p.registered).length,
+          verified: out.filter((p) => p.verified).length,
+          weeks: weeks.length,
+        },
+        players: out,
+      };
+      advancedRosterCache.set(cacheKey, { at: Date.now(), data: payload });
+      if (advancedRosterCache.size > 60) advancedRosterCache.delete(advancedRosterCache.keys().next().value);
+      return res.json(payload);
     } catch (err) {
       return sendError(res, err);
     }

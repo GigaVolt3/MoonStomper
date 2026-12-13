@@ -11,6 +11,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/utils/responsive.dart';
+import '../../state/auth_controller.dart';
 import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
@@ -48,6 +49,8 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
   Map<String, dynamic>? _report;
   List<Map<String, dynamic>> _rows = <Map<String, dynamic>>[];
   final Map<int, TextEditingController> _correctCtrls = <int, TextEditingController>{};
+  String _ownUserId = '';
+  String _ownIgn = '';
   bool _disposed = false;
 
   @override
@@ -68,6 +71,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
   }
 
   Future<void> _resolveGuild() async {
+    await _resolveOwnIdentity();
     final ctrl = GuildController.instance;
     if (ctrl.currentGuild == null && ctrl.guilds.isEmpty) {
       await ctrl.fetchGuilds();
@@ -95,6 +99,36 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
       _guildName = pickId != null ? pickName : (guild?.name ?? '');
       if (_guildId.isEmpty) _guildError = 'No guild selected. Choose a guild first, then come back.';
     });
+  }
+
+  /// The signed-in user's identity (used only to pick their row out of the
+  /// server response; other rows are never shown in this screen).
+  Future<void> _resolveOwnIdentity() async {
+    _ownUserId = AuthController.instance.user?.userId ?? '';
+    try {
+      final res = await _svc.getNameplate();
+      final plate = res['nameplate'] is Map ? Map<String, dynamic>.from(res['nameplate'] as Map) : res;
+      _ownIgn = '${plate['ign'] ?? ''}'.trim();
+    } catch (_) {}
+  }
+
+  bool _isOwnRow(Map<String, dynamic> row) {
+    final uid = _ownUserId.trim();
+    if (uid.isNotEmpty && '${row['matched_user_id'] ?? ''}'.trim() == uid) return true;
+    final ign = _ownIgn.trim().toLowerCase();
+    if (ign.isEmpty) return false;
+    for (final field in const ['name_raw', 'matched_name']) {
+      if ('${row[field] ?? ''}'.trim().toLowerCase() == ign) return true;
+    }
+    return false;
+  }
+
+  List<(Map<String, dynamic>, int)> _ownRows(List<Map<String, dynamic>> rows) {
+    final out = <(Map<String, dynamic>, int)>[];
+    for (var i = 0; i < rows.length; i++) {
+      if (_isOwnRow(rows[i])) out.add((rows[i], i));
+    }
+    return out;
   }
 
   Future<void> _pick() async {
@@ -176,6 +210,13 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
         final rows = rowsRaw is List
             ? rowsRaw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
             : <Map<String, dynamic>>[];
+        // Fallback if the nameplate call was unavailable: the report carries
+        // the identity this screenshot was submitted under.
+        if (_ownIgn.isEmpty && report['verification'] is Map) {
+          final claimed = (report['verification'] as Map)['claimed_ign'];
+          if ('${claimed ?? ''}'.trim().isNotEmpty) _ownIgn = '$claimed'.trim();
+        }
+        if (_ownUserId.isEmpty) _ownUserId = '${report['submitted_by'] ?? ''}'.trim();
         setState(() {
           _report = report;
           _rows = rows;
@@ -217,9 +258,14 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     final out = <(Map<String, dynamic>, int)>[];
     for (var i = 0; i < rows.length; i++) {
       final r = rows[i];
+      if (!_isOwnRow(r)) continue;
       final flags = r['flags'] is List ? (r['flags'] as List).map((e) => '$e').toList() : <String>[];
       if (flags.contains('name_unmatched') || r['matched_user_id'] == null) {
-        out.add((r, i));
+        // Resolve by the stored row index, not the position in this list:
+        // a player's response can contain only their own row.
+        final rawIndex = r['row_index'];
+        final rowIndex = rawIndex is int ? rawIndex : int.tryParse('$rawIndex') ?? i;
+        out.add((r, rowIndex));
       }
     }
     return out;
@@ -244,9 +290,12 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     if (vStatus.isNotEmpty && vStatus != 'verified' && vStatus != 'partial' && lines.isEmpty) {
       lines.add('We could not verify this screenshot against your profile.');
     }
+    final own = _ownRows(rows);
     final unmatched = _unmatched(rows).length;
     if (unmatched > 0) {
-      lines.add('$unmatched name(s) could not be matched to registered players. Wrong numbers? Upload again.');
+      lines.add('Your name could not be matched to a registered player. Correct it below.');
+    } else if (own.isEmpty && lines.isEmpty) {
+      lines.add('We could not find your game name in this screenshot. Upload the full guild members page.');
     }
     return lines;
   }
@@ -325,6 +374,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
     final isAwaiting = const ['awaiting_confirm', 'flagged'].contains(status);
     final isAccepted = status == 'accepted';
     final problems = _report == null ? <String>[] : _problems(_report!, _rows);
+    final ownRows = _ownRows(_rows);
     final unmatched = _unmatched(_rows);
 
     return ListView(
@@ -415,12 +465,12 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                                 ),
                             ],
                             const SizedBox(height: AppSpacing.md),
-                            for (final r in _rows.take(3)) _rowLine(r),
-                            if (_rows.isNotEmpty)
+                            for (final entry in ownRows.take(3)) _rowLine(entry.$1),
+                            if (ownRows.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text(
-                                  'Showing ${_rows.length > 3 ? 3 : _rows.length} of ${_rows.length} rows',
+                                  ownRows.length > 3 ? 'Showing 3 of ${ownRows.length} rows' : 'Your row',
                                   style: AppTypography.bodyMediumDark,
                                 ),
                               ),
@@ -478,9 +528,9 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> {
                                   child: Text(p, style: const TextStyle(color: AppColors.gold, fontSize: 13, height: 1.4)),
                                 ),
                             ],
-                            if (_rows.isNotEmpty) ...[
+                            if (ownRows.isNotEmpty) ...[
                               const SizedBox(height: AppSpacing.md),
-                              for (final r in _rows.take(3)) _rowLine(r),
+                              for (final entry in ownRows.take(3)) _rowLine(entry.$1),
                             ],
                             const SizedBox(height: AppSpacing.lg),
                             SizedBox(

@@ -10,6 +10,7 @@ import 'package:moonstomper_app/features/guild_admin/guild_admin_screen.dart';
 import 'package:moonstomper_app/features/notifications/notifications_screen.dart';
 import 'package:moonstomper_app/features/owner/owner_screen.dart';
 import 'package:moonstomper_app/features/profile/profile_screen.dart';
+import 'package:moonstomper_app/features/redeem_codes/redeem_codes_screen.dart';
 import 'package:moonstomper_app/features/search/player_search_screen.dart';
 import 'package:moonstomper_app/features/settings/settings_screen.dart';
 import 'package:moonstomper_app/features/tournaments/tournament_screen.dart';
@@ -40,6 +41,7 @@ final Map<String, ScreenBuilder> kScreens = <String, ScreenBuilder>{
   'login': () => const LoginScreen(),
   'login_long_error': () => const LoginScreen(),
   'events': () => const EventsScreen(),
+  'codes': () => const RedeemCodesScreen(),
   'tournaments': () => const TournamentScreen(),
   'wiki': () => const WikiScreen(),
   'search': () => const PlayerSearchScreen(),

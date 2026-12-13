@@ -34,7 +34,9 @@ const NAV_CONFIG = {
   user: [
     { section: 'EXPLORE' },
     { id: 'user-events',   icon: 'calendar', label: 'Events' },
+    { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
     { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
+    { id: 'guild-public',  icon: 'building-2', label: 'Guild Overview' },
     { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'player-search', icon: 'search', label: 'Player Search' },
@@ -52,7 +54,9 @@ const NAV_CONFIG = {
     { section: 'EXPLORE' },
     { id: 'user-events',   icon: 'calendar', label: 'Events' },
     { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Management' },
+    { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
     { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
+    { id: 'guild-public',  icon: 'building-2', label: 'Guild Overview' },
     { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'player-search', icon: 'search', label: 'Player Search' },
@@ -69,6 +73,7 @@ const NAV_CONFIG = {
     { section: 'GUILD MANAGEMENT' },
     { id: 'guild-select',  icon: 'server', label: 'My Servers' },
     { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
+    { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
     { id: 'guild-members', icon: 'users', label: 'Away Members' },
     { id: 'guild-logs',    icon: 'clipboard-list', label: 'Command Logs' },
     { id: 'guild-modules', icon: 'wrench', label: 'Modules' },
@@ -78,7 +83,9 @@ const NAV_CONFIG = {
     { section: 'EXPLORE' },
     { id: 'user-events',   icon: 'calendar', label: 'Events' },
     { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Management' },
+    { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
     { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
+    { id: 'guild-public',  icon: 'building-2', label: 'Guild Overview' },
     { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
     { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
     { id: 'player-search', icon: 'search', label: 'Player Search' },
@@ -95,6 +102,7 @@ const NAV_CONFIG = {
     { section: 'GUILD MANAGEMENT' },
     { id: 'guild-select',  icon: 'server', label: 'My Servers' },
     { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
+    { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
     { id: 'guild-members', icon: 'users', label: 'Away Members' },
     { id: 'guild-logs',    icon: 'clipboard-list', label: 'Command Logs' },
     { id: 'guild-modules', icon: 'wrench', label: 'Modules' },
@@ -740,10 +748,10 @@ function ErrorState(title, detail) {
 
 function showCommandPalette() {
   if (document.getElementById('cmd-palette-overlay')) return;
-  var allItems = [];
-  for (var key in NAV_CONFIG) {
-    allItems = allItems.concat(NAV_CONFIG[key]);
-  }
+  var rawItems = State.user
+    ? (NAV_CONFIG[State.user.role] || NAV_CONFIG.user)
+    : [{ id: 'codes', label: 'Redeem Codes' }];
+  var allItems = rawItems.filter(function(i) { return i && i.id && i.label; });
 
   var overlay = document.createElement('div');
   overlay.id = 'cmd-palette-overlay';

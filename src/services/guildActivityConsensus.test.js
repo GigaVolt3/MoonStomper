@@ -37,6 +37,15 @@ describe('computeWeeklyConsensus', () => {
     expect(rows.find((r) => r.user_id === 'u2').activity_rank).toBe(2);
   });
 
+  it('keeps guild_name and avatar_level from the card detail', () => {
+    const rows = computeWeeklyConsensus([
+      item({ reportId: 'r1', by: 's1', at: 1000, card: { guild_name: 'Midnight Blades', avatar_level: 100, region: 'Southeast Asia' } }),
+    ]);
+    expect(rows[0].card.guild_name).toBe('Midnight Blades');
+    expect(rows[0].card.avatar_level).toBe(100);
+    expect(rows[0].card.region).toBe('Southeast Asia');
+  });
+
   it('progress decrease flags review; card fill from selected screenshots only', () => {
     const rows = computeWeeklyConsensus([
       item({ reportId: 'r1', by: 's1', at: 1000, level: 100, card: { weekly_activity_current: 5000 } }),

@@ -743,3 +743,50 @@ body.has-test-banner .mobile-top-nav { top: 48px; }
   background: var(--bg-raised);
   border-color: var(--border-light);
 }
+
+.login-return-wrap {
+  margin-bottom: 0.75rem;
+}
+
+.login-return-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--fs-85);
+  color: var(--accent-text);
+  padding: 0;
+}
+
+.login-return-btn i,
+.login-return-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.browse-codes-section {
+  margin-top: 0.85rem;
+  text-align: center;
+}
+
+.user-badge.guest {
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.guest-signin-btn {
+  color: var(--accent-text);
+}
+
+.nav-lock-icon {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.mobile-nav-signin {
+  color: var(--accent-text);
+  font-weight: 600;
+}

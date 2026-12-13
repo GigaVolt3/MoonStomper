@@ -22,6 +22,7 @@ import * as giveawayCmd from './commands/giveaway.js';
 import * as tournamentCmd from './commands/tournament.js';
 import * as clusterCmd from './commands/cluster.js';
 import * as setCmd from './commands/set.js';
+import * as exchangeCodeCmd from './commands/exchangecode.js';
 
 import { startHourlyLogger } from './utils/hourlyLogger.js';
 import { syncActiveMemberThreads, setStatusChannelOnline, setStatusChannelOffline } from './utils/activeMemberSync.js';
@@ -118,6 +119,7 @@ client.commands.set(giveawayCmd.data.name, giveawayCmd);
 client.commands.set(tournamentCmd.data.name, tournamentCmd);
 client.commands.set(clusterCmd.data.name, clusterCmd);
 client.commands.set(setCmd.data.name, setCmd);
+client.commands.set(exchangeCodeCmd.data.name, exchangeCodeCmd);
 
 
 client.on('messageCreate', async (message) => {

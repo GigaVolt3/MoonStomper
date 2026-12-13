@@ -503,8 +503,21 @@ export async function renderGuildRewards() {
          <p style="font-size:44px;line-height:1.1;margin:4px 0 8px;"><b>${escapeHtml(Number(points).toLocaleString())}</b></p>
          <p style="color:var(--text-muted);margin:0 0 12px;">Confirmed. ${escapeHtml(nameplate.ign || '')}</p>`
       : '';
+    const card = myWeekly?.card || null;
+    const cardRows = card ? [
+      ['Guild (in-game)', card.guild_name], ['Region', card.region], ['Language', card.language],
+      ['Days joined', card.days_joined_days != null ? `${card.days_joined_days}d` : card.days_joined_raw],
+      ['Weekly treasure tokens', card.weekly_treasure_tokens], ['Total treasure tokens', card.total_treasure_tokens],
+      ['Last week clears', card.last_week_clears], ['Skyward Bond', card.skyward_bond],
+      ['Highest floor', card.highest_floor],
+      ['Position', myWeekly.position], ['Level', myWeekly.level],
+    ].filter(([, v]) => v !== null && v !== undefined && v !== '') : [];
+    const cardHtml = cardRows.length
+      ? `<div style="margin:0 0 12px;">${cardRows.map(([k, v]) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:.3rem 0;border-top:1px solid var(--border);font-size:.85rem"><span class="text-muted">${escapeHtml(k)}</span><b>${escapeHtml(String(v))}</b></div>`).join('')}</div>`
+      : '';
     body.innerHTML = `
       ${pointsHtml}
+      ${cardHtml}
       ${scoreErrorMsg ? `<p style="color:var(--danger,var(--danger));">${escapeHtml(scoreErrorMsg)}</p>` : ''}
       <form id="gr-upload-form">
         <label style="display:block;border:2px dashed var(--border);border-radius:10px;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px;min-height:44px;">
@@ -730,7 +743,9 @@ export async function renderGuildRewards() {
             } else if (claim.status === 'applied') {
               actionHtml = '<p style="margin:8px 0;">Applied — waiting for week lock</p>';
             } else if (claim.status === 'waitlisted') {
-              actionHtml = `<p style="margin:8px 0;">Waitlist #${escapeHtml(claim.waitlist_position ?? '')}. We'll tell you if a slot opens.</p>`;
+              actionHtml = claim.queue_kind === 'standby'
+                ? `<p style="margin:8px 0;">Standby #${escapeHtml(claim.waitlist_position ?? '')}. You get next priority if a slot opens.</p>`
+                : `<p style="margin:8px 0;">Waitlist #${escapeHtml(claim.waitlist_position ?? '')}. We'll tell you if a slot opens.</p>`;
             } else {
               actionHtml = `<p style="margin:8px 0;">${escapeHtml(claim.status)}</p>`;
             }
@@ -745,12 +760,14 @@ export async function renderGuildRewards() {
             const note = !evalRow ? 'No screenshot yet. You can still tick it and upload later.'
               : qualifies ? (locked ? '' : 'Confirmed when the week closes.')
                 : `${needMoreText(item, evalRow)}. You can still tick it; upload a newer screenshot later.`;
-            actionHtml = `<label class="gr-pick"><input type="checkbox" data-pick="${escapeHtml(item.id)}"><span>I want this reward${full ? ' (all taken, join the waitlist)' : ''}</span></label>${note ? `<div class="gr-muted">${escapeHtml(note)}</div>` : ''}`;
+            actionHtml = `<label class="gr-pick"><input type="checkbox" data-pick="${escapeHtml(item.id)}"><span>I want this reward${full ? (c.allow_waitlist ? ' (all taken, join the waitlist)' : ' (all taken, join standby)') : ''}</span></label>${note ? `<div class="gr-muted">${escapeHtml(note)}</div>` : ''}`;
           }
           function actionHtmlSafe(text) { return `<p style="margin:8px 0;">${escapeHtml(text)}</p>`; }
           let chip;
           if (claim && ['reserved', 'pending_confirmation', 'distributed', 'received', 'applied'].includes(claim.status)) chip = '<span class="gr-chip ok">✓ Claimed</span>';
-          else if (claim && claim.status === 'waitlisted') chip = '<span class="gr-chip warn">Waitlisted</span>';
+          else if (claim && claim.status === 'waitlisted') chip = claim.queue_kind === 'standby'
+            ? '<span class="gr-chip warn">Standby</span>'
+            : '<span class="gr-chip warn">Waitlisted</span>';
           else if (claim && claim.status === 'not_eligible') chip = '<span class="gr-chip warn">On the list · not qualified yet</span>';
           else if (evalRow && !c._past) {
             chip = evaluateLocalCriteria(item.criteria, evalRow)

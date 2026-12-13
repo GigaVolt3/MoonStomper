@@ -10,6 +10,9 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const script = `
 const { initializeMemorySchemas, db } = await import('./src/database/memoryDb.js');
 initializeMemorySchemas();
+db.prepare('INSERT OR REPLACE INTO guild_approval (guild_id, guild_name, status, approved_by, modules, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+  'guild-1', 'Guild One', 'approved', 'admin1', '{}', Date.now(),
+);
 db.prepare('INSERT INTO profiles (user_id, username, profile_data, updated_at) VALUES (?, ?, ?, ?)').run(
   'u1', 'player1', JSON.stringify({ game_username: 'Volt-Z', game_uid: '0019608928' }), Date.now(),
 );
@@ -17,6 +20,7 @@ const express = (await import('express')).default;
 const { registerGuildRewardRoutes } = await import('./src/dashboard/routes/guildRewards.js');
 const R = await import('./src/database/rewardDb.js');
 const { buildAnnouncementPayload, buildMembershipRequestNotice } = await import('./src/services/rewardDiscordService.js');
+const { saveExtractorReport } = await import('./src/database/guildActivityDb.js');
 const crypto = await import('node:crypto');
 const assert = (cond, code, extra) => { if (!cond) { console.error('assert failed', code, extra || ''); process.exit(code); } };
 
@@ -146,6 +150,60 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   assert(sent.length === 1 && sent[0].content.startsWith('**New guild membership request')
     && sent[0].components?.[0]?.components?.length === 2, 74, JSON.stringify(sent));
   notifServer.close();
+}
+
+// Roster: accepted screenshot rows incl. unregistered members + footer counts.
+{
+  saveExtractorReport({
+    week_key: '2026-W01', source: 'website', image_sha256: 'roster-hash-1',
+    page: { activity_kind: 'weekly_current', members_footer: '79/80', members_current: 79, members_total: 80, apprentice_footer: '20/20', apprentice_current: 20, apprentice_total: 20, footer_raw: 'Members79/80 Apprentice20/20' },
+    rows: [
+      { row_index: 0, name_raw: 'Volt-Z', matched_user_id: 'u1', matched_name: 'Volt-Z', matched_uid: '0019608928', position: 'Army Breaker', level: 100, online_status: 'Online', online_raw: 'Online', activity_kind: 'weekly_current', activity_value: 4155, weekly_activity_table: 4155, hero_realm_clears: 2, is_selected: true, card: { name: 'Volt-Z', guild_name: 'Midnight Blades', position: 'Army Breaker', avatar_level: 100, region: 'Southeast Asia', language: 'English', days_joined_days: 286, weekly_activity_current: 4155, weekly_treasure_tokens: 2590, total_treasure_tokens: 130305, weekly_clears: 2, last_week_clears: 3, skyward_bond: null, highest_floor: 19 }, flags: [] },
+      { row_index: 1, name_raw: 'GhostPlayer', matched_user_id: null, matched_name: null, position: 'Apprentice', level: 89, online_status: 'Online', online_raw: 'Online', activity_kind: 'weekly_current', activity_value: 850, weekly_activity_table: 850, hero_realm_clears: 0, is_selected: false, card: null, flags: [] },
+    ],
+  }, { guildId: G, submittedBy: 'u1', status: 'accepted' });
+  const ro = await j('/activity/roster?week=2026-W01', { headers: asAdmin() });
+  assert(ro.status === 200, 80, JSON.stringify(ro.data));
+  const ghost = ro.data.members.find((m) => m.ign === 'GhostPlayer');
+  assert(!ghost, 81, 'unregistered players must be filtered out: ' + JSON.stringify(ro.data.members));
+  assert(ro.data.members.every((m) => m.registered && m.user_id), 81, JSON.stringify(ro.data.members));
+  const volt = ro.data.members.find((m) => m.user_id === 'u1');
+  assert(volt && volt.card?.guild_name === 'Midnight Blades' && volt.card?.highest_floor === 19 && volt.card?.total_treasure_tokens === 130305, 82, JSON.stringify(volt));
+  assert(ro.data.footer?.members_current === 79 && ro.data.footer?.apprentice_current === 20 && ro.data.footer?.apprentice_total === 20, 83, JSON.stringify(ro.data.footer));
+  assert(ro.data.guild_name === 'Midnight Blades' && ro.data.counts.unregistered === 0, 84, JSON.stringify(ro.data.counts));
+  assert(ro.data.stats && ro.data.stats.total_seen === 1 && ro.data.stats.card_profiles === 1
+    && ro.data.stats.max_highest_floor === 19 && ro.data.stats.weekly_tokens_total === 2590
+    && ro.data.stats.positions.some((p) => p.name === 'Army Breaker'), 86, JSON.stringify(ro.data.stats));
+  const roPlayer = await j('/activity/roster?week=2026-W01', { headers: asPlayer('u1') });
+  assert(roPlayer.status === 403, 85, String(roPlayer.status));
+}
+
+// Admin advanced roster: all readable names + period history.
+{
+  const adv = await j('/activity/roster/advanced?period=weekly&week=2026-W01', { headers: asAdmin() });
+  assert(adv.status === 200 && adv.data.players.some((p) => p.ign === 'GhostPlayer' && !p.registered)
+    && adv.data.players.some((p) => p.ign === 'Volt-Z' && p.registered), 92, JSON.stringify(adv.data.players));
+  const overall = await j('/activity/roster/advanced?period=overall', { headers: asAdmin() });
+  assert(overall.status === 200 && overall.data.period === 'overall'
+    && overall.data.players.every((p) => Array.isArray(p.history)) && overall.data.weeks.includes('2026-W01'), 93, JSON.stringify(overall.data).slice(0, 400));
+  const cleanAdv = await j('/activity/roster/advanced?period=weekly&include_all=0', { headers: asAdmin() });
+  assert(cleanAdv.status === 200 && cleanAdv.data.players.every((p) => p.verified)
+    && !cleanAdv.data.players.some((p) => p.ign === 'GhostPlayer'), 95, JSON.stringify(cleanAdv.data.players));
+  const deniedAdv = await j('/activity/roster/advanced?period=weekly', { headers: asPlayer('u1') });
+  assert(deniedAdv.status === 403, 94, String(deniedAdv.status));
+}
+
+// Public Guild Overview: anonymous, approved guild only, no private IDs.
+{
+  const pubBase = base.replace('/api/guilds/' + G, '/api/public/guilds/' + G);
+  const pub = await fetch(pubBase + '/roster?week=2026-W01');
+  const pubData = await pub.json();
+  assert(pub.status === 200 && pubData.members.length >= 1 && ['Guild One', 'Midnight Blades'].includes(pubData.guild_name), 87, JSON.stringify(pubData).slice(0, 400));
+  assert(pubData.members.every((m) => !('user_id' in m) && !('matched_uid' in m) && !('membership_status' in m)), 88, JSON.stringify(pubData.members[0]));
+  assert(pubData.members.every((m) => m.verified === true), 96, JSON.stringify(pubData.members));
+  assert(pubData.stats && pubData.stats.total_seen >= 1 && !('approved_members' in pubData.stats), 89, JSON.stringify(pubData.stats));
+  const missing = await fetch(base.replace('/api/guilds/' + G, '/api/public/guilds/nope') + '/roster');
+  assert(missing.status === 404, 90, String(missing.status));
 }
 
 // Admin player data view: seeded u1 is approved, appears with evidence.

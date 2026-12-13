@@ -8,6 +8,7 @@ import {
   matchRegisteredName,
   detectRegistryLanguages,
   extractUidFromText,
+  uidsEquivalent,
   findIgnInRows,
   verifySubmitterIdentity,
   stitchCardIntoRows,
@@ -89,6 +90,7 @@ describe('header kind + footer', () => {
   it('parses footer counts', () => {
     expect(parseFooterCounts('Members79/80 Apprentice20/20')).toMatchObject({
       members: '79/80', membersCurrent: 79, membersTotal: 80, apprentice: '20/20',
+      apprenticeCurrent: 20, apprenticeTotal: 20,
     });
   });
 });
@@ -248,6 +250,27 @@ describe('submitter identity verification (IGN input + screenshot UID)', () => {
     expect(findIgnInRows('NobodyHere', rows).found).toBe(false);
   });
 
+  it('treats a dropped leading zero in the UID read as the same player', () => {
+    expect(uidsEquivalent('9019608928', '0019608928')).toBe(false);
+    expect(uidsEquivalent('019608928', '0019608928')).toBe(true);
+    expect(uidsEquivalent('19608928', '0019608928')).toBe(true);
+    expect(uidsEquivalent('0019608929', '0019608928')).toBe(false);
+
+    const v = verifySubmitterIdentity({
+      claimedIgn: 'Volt-Z', claimedUid: '0019608928', rows, extractedUid: '019608928', registry, submittedBy: '111',
+    });
+    expect(v.uid_matches_claimed).toBe(true);
+    expect(v.status).toBe('verified');
+  });
+
+  it('still rejects a genuinely different UID read', () => {
+    const v = verifySubmitterIdentity({
+      claimedIgn: 'Volt-Z', claimedUid: '0019608928', rows, extractedUid: '9019608928', registry, submittedBy: '111',
+    });
+    expect(v.uid_matches_claimed).toBe(false);
+    expect(v.status).toBe('mismatch');
+  });
+
   it('verified: claimed IGN in rows + extracted UID matches registered UID', () => {
     const v = verifySubmitterIdentity({
       claimedIgn: 'Volt-Z', rows, extractedUid: '0019608928', registry, submittedBy: '111',
@@ -382,6 +405,16 @@ describe('layout-adaptive helpers', () => {
     expect(relaxed.matchedUserId).toBe('u0');
     expect(relaxed.lowConfidence).toBe(true);
     expect(matchRegisteredName('員馬織', registry, { relaxed: true }).matched).toBeNull();
+  });
+
+  it('relaxed matching never turns Latin OCR noise into a registered name', async () => {
+    const { matchRegisteredName } = await import('./guildActivityExtractor.js');
+    const registry = [{ userId: 'u1', name: 'Volt-Z' }, { userId: 'u2', name: 'Mei零' }];
+    expect(matchRegisteredName('vote', registry, { relaxed: true }).matched).toBeNull();
+    expect(matchRegisteredName('me', registry, { relaxed: true }).matched).toBeNull();
+    // A one-glyph OCR slip on a real Latin name still resolves.
+    const slip = matchRegisteredName('Veyrithie', [{ userId: 'u3', name: 'Veyrithe' }], { relaxed: true });
+    expect(slip.matchedUserId).toBe('u3');
   });
 });
 

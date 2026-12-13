@@ -1,0 +1,265 @@
+import _discordPkg from 'discord.js';
+const { EmbedBuilder } = _discordPkg;
+import { db as memoryDb } from '../database/memoryDb.js';
+import { markTableDirty } from '../database/githubDbSync.js';
+import { eventBus, Events } from './eventBus.js';
+import { isCodesEnabled } from './codeSyncService.js';
+import { dashboardUrl } from '../utils/dashboardLinks.js';
+import { isBotActive } from '../utils/syncManager.js';
+
+export const MAX_FIELDS_PER_EMBED = 10;
+export const MAX_FOLLOWUP_MESSAGES = 3;
+export const MAX_MESSAGES_PER_BATCH = 1 + MAX_FOLLOWUP_MESSAGES; // 4 messages max (40 codes)
+export const GUILD_POST_THROTTLE_MS = 1000;
+
+function defaultSleep(ms) {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+  });
+}
+
+function safeMarkDirty(markDirtyFn, table) {
+  try {
+    markDirtyFn?.(table);
+  } catch {}
+}
+
+function formatMonthDay(isoOrMs) {
+  const d = isoOrMs ? new Date(isoOrMs) : new Date();
+  if (Number.isNaN(d.getTime())) return 'today';
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+}
+
+function formatShortExpiry(iso) {
+  if (!iso) return 'No expiry listed';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'No expiry listed';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `expires ${months[d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+function defaultCodesPageUrl() {
+  try {
+    return dashboardUrl('codes');
+  } catch {
+    return 'https://moonstomper.onrender.com/codes';
+  }
+}
+
+export function isChannelGoneError(err) {
+  if (!err) return false;
+  const status = Number(err.status ?? err.httpStatus ?? 0);
+  const code = Number(err.code ?? 0);
+  if (status === 403 || status === 404) return true;
+  if (code === 10003 || code === 50001 || code === 50013) return true;
+  return false;
+}
+
+export function buildCodeBatchEmbed(batch, { totalCount, updatedAt, codesPageUrl, chunkIndex = 0, totalChunks = 1, truncatedRemaining = 0 } = {}) {
+  const addedLabel = formatMonthDay(updatedAt);
+  const pageLink = codesPageUrl || defaultCodesPageUrl();
+
+  const descParts = [
+    `New redeem codes (${totalCount}) — added ${addedLabel}`,
+    `Full list: ${pageLink}`,
+    'Source: codes.yar.gg'
+  ];
+  if (totalChunks > 1) {
+    descParts.push(`Part ${chunkIndex + 1}/${totalChunks}`);
+  }
+  if (truncatedRemaining > 0 && chunkIndex === totalChunks - 1) {
+    descParts.push(`+${truncatedRemaining} more code(s) on the website.`);
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle('New redeem codes')
+    .setDescription(descParts.join('\n'))
+    .setColor(0xF59E0B);
+
+  for (const item of batch) {
+    const addedPart = item.addedAt ? `added ${formatMonthDay(item.addedAt)}` : `added ${addedLabel}`;
+    const expiryPart = formatShortExpiry(item.expiresAt);
+    embed.addFields({
+      name: `\`${item.code}\``,
+      value: `${addedPart} · ${expiryPart}`,
+      inline: false
+    });
+  }
+
+  return embed;
+}
+
+async function disableGoneGuildChannel({ db, client, binding, markDirty }) {
+  const wasAlreadyGone = binding.disabled_reason === 'channel_gone';
+  db.prepare(`
+    UPDATE guild_code_channels
+    SET enabled = 0, disabled_reason = 'channel_gone'
+    WHERE guild_id = ?
+  `).run(binding.guild_id);
+  safeMarkDirty(markDirty, 'guild_code_channels');
+
+  if (!wasAlreadyGone && binding.enabled_by && client?.users?.fetch) {
+    try {
+      const user = await client.users.fetch(binding.enabled_by);
+      if (user && typeof user.send === 'function') {
+        await user.send(
+          `Redeem code notifications in <#${binding.channel_id}> were automatically disabled because the channel is missing or the bot no longer has permission to post there. Re-run \`/exchangecode enable\` in an accessible channel to turn them back on.`
+        );
+      }
+    } catch {}
+  }
+}
+
+export async function postNewCodesToGuilds({
+  client,
+  codes,
+  updatedAt,
+  db = memoryDb,
+  markDirty = markTableDirty,
+  nowFn = Date.now,
+  sleepFn = defaultSleep,
+  isEnabled = isCodesEnabled,
+  isActiveFn = isBotActive,
+  throttleMs = GUILD_POST_THROTTLE_MS,
+  codesPageUrl = defaultCodesPageUrl()
+} = {}) {
+  if (!isEnabled() || !isActiveFn()) {
+    return { skipped: true, reason: 'disabled_or_standby', guildsPosted: 0, codesPosted: 0 };
+  }
+  if (!client || client.isDummy) {
+    return { skipped: true, reason: 'no_client', guildsPosted: 0, codesPosted: 0 };
+  }
+  if (!Array.isArray(codes) || codes.length === 0) {
+    return { skipped: true, reason: 'no_codes', guildsPosted: 0, codesPosted: 0 };
+  }
+
+  const syncState = db.prepare('SELECT stale FROM code_sync_state WHERE id = 1').get();
+  if (syncState?.stale) {
+    return { skipped: true, reason: 'source_stale', guildsPosted: 0, codesPosted: 0 };
+  }
+
+  const bindings = db.prepare('SELECT * FROM guild_code_channels WHERE enabled = 1').all();
+  if (!bindings.length) {
+    return { skipped: false, guildsPosted: 0, codesPosted: 0 };
+  }
+
+  const selectPosted = db.prepare('SELECT code FROM posted_codes WHERE guild_id = ?');
+  const insertPosted = db.prepare(`
+    INSERT OR IGNORE INTO posted_codes (guild_id, code, message_id, posted_at)
+    VALUES (?, ?, ?, ?)
+  `);
+  const touchGuild = db.prepare('UPDATE guild_code_channels SET last_posted_at = ? WHERE guild_id = ?');
+
+  let guildsPosted = 0;
+  let codesPosted = 0;
+  let guildsDisabled = 0;
+
+  for (const binding of bindings) {
+    const already = new Set(selectPosted.all(binding.guild_id).map((r) => r.code));
+    const unposted = codes.filter((c) => c && c.code && !already.has(c.code));
+    if (unposted.length === 0) continue;
+
+    let channel = null;
+    try {
+      channel = await client.channels.fetch(binding.channel_id);
+    } catch (err) {
+      if (isChannelGoneError(err)) {
+        await disableGoneGuildChannel({ db, client, binding, markDirty });
+        guildsDisabled++;
+      }
+      continue;
+    }
+
+    if (!channel || typeof channel.send !== 'function') {
+      await disableGoneGuildChannel({ db, client, binding, markDirty });
+      guildsDisabled++;
+      continue;
+    }
+
+    const chunks = [];
+    for (let i = 0; i < unposted.length && chunks.length < MAX_MESSAGES_PER_BATCH; i += MAX_FIELDS_PER_EMBED) {
+      chunks.push(unposted.slice(i, i + MAX_FIELDS_PER_EMBED));
+    }
+    const maxDeliverable = chunks.reduce((sum, ch) => sum + ch.length, 0);
+    const truncatedRemaining = Math.max(0, unposted.length - maxDeliverable);
+
+    let sentForGuild = false;
+    for (let idx = 0; idx < chunks.length; idx++) {
+      if (idx > 0 && throttleMs > 0) {
+        await sleepFn(throttleMs);
+      }
+
+      const chunk = chunks[idx];
+      const embed = buildCodeBatchEmbed(chunk, {
+        totalCount: unposted.length,
+        updatedAt,
+        codesPageUrl,
+        chunkIndex: idx,
+        totalChunks: chunks.length,
+        truncatedRemaining
+      });
+
+      try {
+        const sent = await channel.send({ embeds: [embed] });
+        const now = nowFn();
+        const messageId = sent?.id ? String(sent.id) : null;
+        db.transaction(() => {
+          for (const item of chunk) {
+            insertPosted.run(binding.guild_id, item.code, messageId, now);
+          }
+          touchGuild.run(now, binding.guild_id);
+        })();
+        safeMarkDirty(markDirty, 'posted_codes');
+        safeMarkDirty(markDirty, 'guild_code_channels');
+        sentForGuild = true;
+        codesPosted += chunk.length;
+      } catch (err) {
+        if (isChannelGoneError(err)) {
+          await disableGoneGuildChannel({ db, client, binding, markDirty });
+          guildsDisabled++;
+        } else {
+          console.warn(`[CodePoster] Failed posting to guild ${binding.guild_id}:`, err?.message || err);
+        }
+        break;
+      }
+    }
+
+    if (sentForGuild) {
+      guildsPosted++;
+    }
+  }
+
+  return { skipped: false, guildsPosted, codesPosted, guildsDisabled };
+}
+
+let _boundHandler = null;
+let _boundBus = null;
+
+export function registerCodeDiscordListener(client, opts = {}) {
+  const bus = opts.bus || eventBus;
+  if (_boundHandler && _boundBus) {
+    _boundBus.off?.(Events.CODES_NEW, _boundHandler);
+  }
+  _boundBus = bus;
+  _boundHandler = async (payload) => {
+    try {
+      await postNewCodesToGuilds({
+        client,
+        codes: payload?.codes || [],
+        updatedAt: payload?.updatedAt,
+        ...opts
+      });
+    } catch (err) {
+      console.warn('[CodePoster] Unhandled listener error:', err?.message || err);
+    }
+  };
+  bus.on(Events.CODES_NEW, _boundHandler);
+  return () => {
+    bus.off?.(Events.CODES_NEW, _boundHandler);
+    if (_boundBus === bus) {
+      _boundHandler = null;
+      _boundBus = null;
+    }
+  };
+}

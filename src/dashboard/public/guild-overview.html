@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="notranslate" translate="no">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>Guild Overview — MoonStomper</title>
+  <meta name="description" content="Public guild overview built from member screenshots: roster, levels, activity, clears, and player profiles." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%23FBBF24%22><path d=%22M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z%22/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <script src="/js/boot.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet" media="print" data-media-onload="all" />
+  <link rel="stylesheet" href="/design-tokens.css">
+  <link rel="stylesheet" href="/guild-overview.css">
+</head>
+<body>
+  <div class="go-shell">
+    <div class="go-topbar google-anno-skip">
+      <a class="go-brand" href="/">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <span>MoonStomper</span>
+      </a>
+      <div class="go-tabs" aria-label="Guild sections">
+        <span class="go-tab on">Guild Members</span>
+        <span class="go-tab">Application List</span>
+        <span class="go-tab">Search for Members</span>
+      </div>
+      <span class="go-key">E</span>
+    </div>
+
+    <div id="guild-overview-root">
+      <div class="go-state">
+        <div class="go-spinner"></div>
+        <h2>Loading guild overview…</h2>
+        <p>Reading the latest member snapshot.</p>
+      </div>
+    </div>
+
+    <footer class="go-foot">MoonStomper · public guild overview</footer>
+  </div>
+  <script src="/guild-overview.js" defer></script>
+</body>
+</html>

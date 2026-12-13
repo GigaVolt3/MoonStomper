@@ -27,15 +27,174 @@ function getPageIdFromUrl() {
   return null;
 }
 
+const PUBLIC_GUEST_ROUTES = new Set(['codes']);
+const GUEST_NAV_ITEMS = [
+  { section: 'EXPLORE' },
+  { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
+  { id: 'user-events',   icon: 'calendar', label: 'Events', requiresAuth: true },
+  { id: 'tournaments',   icon: 'trophy', label: 'Tournaments', requiresAuth: true },
+  { id: 'wiki',          icon: 'book-open', label: 'Game Wiki', requiresAuth: true },
+  { id: 'player-search', icon: 'search', label: 'Player Search', requiresAuth: true },
+  { id: 'downloads',     icon: 'download', label: 'Download Apps', requiresAuth: true },
+];
+
+function normalizeReturnPath(raw) {
+  if (typeof raw !== 'string') return '/';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/';
+  return trimmed;
+}
+
+function syncLoginReturnTarget(nextPath) {
+  const clean = normalizeReturnPath(nextPath);
+  try {
+    if (clean && clean !== '/') sessionStorage.setItem('moonstomper_login_next', clean);
+    else sessionStorage.removeItem('moonstomper_login_next');
+  } catch {}
+  const loginBtn = document.getElementById('login-btn');
+  if (loginBtn) {
+    loginBtn.href = clean && clean !== '/'
+      ? `/auth/login?next=${encodeURIComponent(clean)}`
+      : '/auth/login';
+  }
+}
+
+export function openLoginScreen({ returnPath, reason, canReturnToCodes } = {}) {
+  const fallback = State.currentPage ? `/${State.currentPage}` : '/codes';
+  const cleanReturn = normalizeReturnPath(returnPath || fallback);
+  syncLoginReturnTarget(cleanReturn);
+
+  const returnWrap = document.getElementById('login-return-wrap');
+  if (returnWrap) {
+    returnWrap.classList.toggle('hidden', !canReturnToCodes && State.currentPage !== 'codes');
+  }
+
+  const alertBanner = document.getElementById('login-alert-banner');
+  const alertTitle = document.getElementById('login-alert-title');
+  const alertMsg = document.getElementById('login-alert-msg');
+  const alertIcon = document.getElementById('login-alert-icon');
+  if (reason && alertBanner && alertTitle && alertMsg) {
+    alertBanner.className = 'login-alert alert-info';
+    alertTitle.textContent = 'Sign in to continue';
+    alertMsg.textContent = reason;
+    if (alertIcon) alertIcon.setAttribute('data-lucide', 'lock');
+    alertBanner.classList.remove('hidden');
+    if (window.lucide) lucide.createIcons();
+  }
+
+  $('app')?.classList.add('hidden');
+  $('login-screen')?.classList.remove('hidden');
+}
+
+function closeLoginScreenToCodes() {
+  $('login-screen')?.classList.add('hidden');
+  $('app')?.classList.remove('hidden');
+  enterGuestShell('codes', true);
+}
+
+if (typeof window !== 'undefined') window.openLoginScreen = openLoginScreen;
+
+function setupSidebarCollapse() {
+  window._setSidebarCollapsed = function(collapsed) {
+    const s = document.getElementById('sidebar');
+    const m = document.getElementById('main-content');
+    if (!s || !m) return;
+    if (collapsed) {
+      s.classList.add('collapsed');
+      m.classList.add('sidebar-collapsed');
+    } else {
+      s.classList.remove('collapsed');
+      m.classList.remove('sidebar-collapsed');
+    }
+  };
+
+  const savedSidebarState = localStorage.getItem('moonstomper_sidebar_collapsed');
+  window._setSidebarCollapsed(savedSidebarState === 'true');
+
+  window.toggleSidebar = function() {
+    const s = document.getElementById('sidebar');
+    if (!s) return;
+    const next = !s.classList.contains('collapsed');
+    window._setSidebarCollapsed(next);
+    const tbtn = document.getElementById('sidebar-toggle');
+    const ticon = tbtn && (tbtn.querySelector('svg') || tbtn.querySelector('i'));
+    if (ticon) {
+      ticon.classList.remove('spin-collapse', 'spin-expand');
+      void ticon.getBoundingClientRect();
+      ticon.classList.add(next ? 'spin-collapse' : 'spin-expand');
+    }
+    localStorage.setItem('moonstomper_sidebar_collapsed', next);
+  };
+}
+
+function bindShellAuthControls() {
+  const signinBtn = document.getElementById('sidebar-signin-btn');
+  if (signinBtn && !signinBtn.dataset.bound) {
+    signinBtn.dataset.bound = '1';
+    signinBtn.addEventListener('click', () => {
+      openLoginScreen({ returnPath: '/codes', canReturnToCodes: true });
+    });
+  }
+  const browseCodesBtn = document.getElementById('browse-codes-btn');
+  if (browseCodesBtn && !browseCodesBtn.dataset.bound) {
+    browseCodesBtn.dataset.bound = '1';
+    browseCodesBtn.addEventListener('click', closeLoginScreenToCodes);
+  }
+  const returnCodesBtn = document.getElementById('login-return-btn');
+  if (returnCodesBtn && !returnCodesBtn.dataset.bound) {
+    returnCodesBtn.dataset.bound = '1';
+    returnCodesBtn.addEventListener('click', closeLoginScreenToCodes);
+  }
+}
+
+async function enterGuestShell(initialPage = 'codes', pushState = false) {
+  State.user = null;
+  $('login-screen')?.classList.add('hidden');
+  $('app')?.classList.remove('hidden');
+
+  setupSidebarCollapse();
+  buildNav();
+
+  const avatarEl = $('nav-avatar');
+  if (avatarEl) {
+    avatarEl.removeAttribute('src');
+    avatarEl.classList.add('hidden');
+  }
+  if ($('nav-username')) $('nav-username').textContent = 'Guest';
+  const badgeEl = $('nav-role-badge');
+  if (badgeEl) {
+    badgeEl.textContent = 'Not signed in';
+    badgeEl.className = 'user-badge guest';
+  }
+  document.getElementById('logout-btn')?.classList.add('hidden');
+  document.getElementById('sidebar-signin-btn')?.classList.remove('hidden');
+  document.getElementById('hard-reload-btn')?.classList.add('hidden');
+  const connStatus = $('connection-status');
+  if (connStatus) connStatus.style.display = 'none';
+
+  await navigate(initialPage, pushState);
+}
+
 async function init() {
+  bindShellAuthControls();
   $('app').classList.remove('hidden');
 
   const data = await api('/auth/user');
+  const urlPageId = getPageIdFromUrl();
+  const urlBase = urlPageId ? urlPageId.split('?')[0].toLowerCase() : '';
   if (!data || !data.loggedIn) {
+    if (PUBLIC_GUEST_ROUTES.has(urlBase)) {
+      await enterGuestShell(urlPageId, false);
+      return;
+    }
     $('app').classList.add('hidden');
     $('login-screen').classList.remove('hidden');
     return;
   }
+
+  $('login-screen')?.classList.add('hidden');
+  document.getElementById('logout-btn')?.classList.remove('hidden');
+  document.getElementById('sidebar-signin-btn')?.classList.add('hidden');
 
   State.user = data.user;
 
@@ -66,45 +225,7 @@ async function init() {
   }
 
 
-
-
-  window._setSidebarCollapsed = function(collapsed) {
-    const s = document.getElementById('sidebar');
-    const m = document.getElementById('main-content');
-    if (!s || !m) return;
-    if (collapsed) {
-      s.classList.add('collapsed');
-      m.classList.add('sidebar-collapsed');
-    } else {
-      s.classList.remove('collapsed');
-      m.classList.remove('sidebar-collapsed');
-    }
-  };
-
-
-
-  const savedSidebarState = localStorage.getItem('moonstomper_sidebar_collapsed');
-  const startCollapsed = savedSidebarState === 'true';
-  window._setSidebarCollapsed(startCollapsed);
-
-  window.toggleSidebar = function() {
-    const s = document.getElementById('sidebar');
-    if (!s) return;
-    const isCollapsed = s.classList.contains('collapsed');
-    const next = !isCollapsed;
-    window._setSidebarCollapsed(next);
-
-
-
-    const tbtn = document.getElementById('sidebar-toggle');
-    const ticon = tbtn && (tbtn.querySelector('svg') || tbtn.querySelector('i'));
-    if (ticon) {
-      ticon.classList.remove('spin-collapse', 'spin-expand');
-      void ticon.getBoundingClientRect();
-      ticon.classList.add(next ? 'spin-collapse' : 'spin-expand');
-    }
-    localStorage.setItem('moonstomper_sidebar_collapsed', next);
-  };
+  setupSidebarCollapse();
 
 
   const hrBtn = document.getElementById('hard-reload-btn');
@@ -148,11 +269,22 @@ async function init() {
   const items = getAllowedNavItems();
   const allowedPages = items.map(i => i.id).filter(Boolean);
 
-  const urlPageId = getPageIdFromUrl();
+  let pendingNext = null;
+  try {
+    pendingNext = sessionStorage.getItem('moonstomper_login_next');
+    sessionStorage.removeItem('moonstomper_login_next');
+  } catch {}
+
   if (urlPageId) {
     const urlBaseRoute = urlPageId.split('?')[0].toLowerCase();
     if (allowedPages.includes(urlBaseRoute)) {
       savedPage = urlPageId;
+    }
+  } else if (pendingNext && pendingNext.startsWith('/') && !pendingNext.startsWith('//')) {
+    const nextPageId = pendingNext.slice(1);
+    const nextBase = nextPageId.split('?')[0].toLowerCase();
+    if (allowedPages.includes(nextBase)) {
+      savedPage = nextPageId;
     }
   }
 
@@ -162,10 +294,23 @@ async function init() {
     savedPage = allowedPages.find(id => !id.startsWith('section-')) || defaultPage;
   }
 
+  if (pendingNext && savedPage !== urlPageId && urlPageId) {
+    const nextPageId = pendingNext.slice(1);
+    const nextBase = nextPageId.split('?')[0].toLowerCase();
+    if (allowedPages.includes(nextBase)) {
+      savedPage = nextPageId;
+      navigate(savedPage, true);
+      return;
+    }
+  }
+
   navigate(savedPage, false);
 }
 
 function getAllowedNavItems() {
+  if (!State.user) {
+    return GUEST_NAV_ITEMS;
+  }
   const items = NAV_CONFIG[State.user.role] || NAV_CONFIG.user;
   const features = State.user.features || { ai: true };
   return items.filter(item => {
@@ -183,14 +328,15 @@ function getAllowedNavItems() {
 
 const MOBILE_RAIL_PRIMARY_COUNT = 4;
 const MOBILE_PRIMARY_BY_ROLE = {
-  owner: ['owner-overview', 'guild-select', 'user-events', 'wiki', 'tournaments', 'user-chat'],
-  server_admin: ['guild-overview', 'guild-select', 'user-events', 'wiki', 'tournaments', 'user-chat'],
-  user: ['user-events', 'tournaments', 'wiki', 'user-chat', 'user-profile', 'downloads'],
+  owner: ['owner-overview', 'guild-select', 'user-events', 'codes', 'wiki', 'tournaments'],
+  server_admin: ['guild-overview', 'guild-select', 'user-events', 'codes', 'tournaments', 'wiki'],
+  user: ['user-events', 'codes', 'tournaments', 'wiki', 'user-profile', 'downloads'],
+  guest: ['codes', 'user-events', 'tournaments', 'wiki'],
 };
 
 function getMobilePrimaryItems(items) {
   const pages = items.filter(item => !item.section);
-  const preferred = MOBILE_PRIMARY_BY_ROLE[State.user?.role] || MOBILE_PRIMARY_BY_ROLE.user;
+  const preferred = MOBILE_PRIMARY_BY_ROLE[State.user?.role || 'guest'] || MOBILE_PRIMARY_BY_ROLE.user;
   const chosen = [];
   for (const id of preferred) {
     const page = pages.find(p => p.id === id);
@@ -260,14 +406,21 @@ function openMobileNav() {
           <i data-lucide="${escHtml(item.icon)}" aria-hidden="true"></i>
           <span>${escHtml(item.label)}</span>
         </a>` : `
-        <button type="button" class="mobile-nav-sheet-item${State.currentPage === item.id ? ' active' : ''}" data-mobile-page="${escHtml(item.id)}">
+        <button type="button" class="mobile-nav-sheet-item${State.currentPage === item.id ? ' active' : ''}" data-mobile-page="${escHtml(item.id)}"${item.requiresAuth ? ' data-requires-auth="1"' : ''}>
           <i data-lucide="${escHtml(item.icon)}" aria-hidden="true"></i>
-          <span>${escHtml(item.label)}</span>
+          <span>${escHtml(item.label)}</span>${item.requiresAuth ? '<i data-lucide="lock" class="nav-lock-icon" aria-hidden="true"></i>' : ''}
         </button>`).join('')}
     </div>`).join('');
 
   const backdrop = el('div', 'mobile-nav-backdrop');
   backdrop.id = 'mobile-nav-backdrop';
+  const accountActionHtml = State.user
+    ? `<a class="mobile-nav-sheet-item mobile-nav-logout" href="/auth/logout">
+        <i data-lucide="log-out" aria-hidden="true"></i><span>Logout</span>
+      </a>`
+    : `<button type="button" class="mobile-nav-sheet-item mobile-nav-signin" id="mobile-nav-signin">
+        <i data-lucide="log-in" aria-hidden="true"></i><span>Sign in</span>
+      </button>`;
   backdrop.innerHTML = `
     <div class="mobile-nav-sheet" id="mobile-nav-sheet" role="dialog" aria-modal="true" aria-label="All pages and account">
       <div class="mobile-nav-sheet-header">
@@ -281,9 +434,7 @@ function openMobileNav() {
             <i data-lucide="${theme === 'light' ? 'sun' : 'moon'}" aria-hidden="true"></i>
             <span>${theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}</span>
           </button>
-          <a class="mobile-nav-sheet-item mobile-nav-logout" href="/auth/logout">
-            <i data-lucide="log-out" aria-hidden="true"></i><span>Logout</span>
-          </a>
+          ${accountActionHtml}
         </div>
         ${groupsHtml}
       </div>
@@ -310,10 +461,24 @@ function openMobileNav() {
     if (window.lucide) lucide.createIcons();
   });
 
+  const mobileSignInBtn = backdrop.querySelector('#mobile-nav-signin');
+  if (mobileSignInBtn) {
+    mobileSignInBtn.addEventListener('click', () => {
+      closeMobileNav({ restoreFocus: false });
+      openLoginScreen({ returnPath: '/codes', canReturnToCodes: true });
+    });
+  }
+
   backdrop.querySelectorAll('[data-mobile-page]').forEach(btn => {
     btn.addEventListener('click', () => {
+      const targetId = btn.dataset.mobilePage;
       closeMobileNav({ restoreFocus: false });
-      navigate(btn.dataset.mobilePage);
+      if (btn.dataset.requiresAuth === '1' && !State.user) {
+        const labelText = btn.querySelector('span')?.textContent || 'this section';
+        openLoginScreen({ returnPath: '/' + targetId, reason: `Sign in to open ${labelText}.`, canReturnToCodes: true });
+        return;
+      }
+      navigate(targetId);
     });
   });
 
@@ -390,8 +555,16 @@ function buildNav() {
       node.title = item.label;
       if (item.href) node.href = item.href;
       else node.type = 'button';
-      node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>`;
-      if (!item.href) node.addEventListener('click', () => navigate(item.id));
+      node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>${item.requiresAuth && !State.user ? '<i data-lucide="lock" class="nav-lock-icon" aria-hidden="true"></i>' : ''}`;
+      if (!item.href) {
+        node.addEventListener('click', () => {
+          if (item.requiresAuth && !State.user) {
+            openLoginScreen({ returnPath: '/' + item.id, reason: `Sign in to open ${item.label}.`, canReturnToCodes: true });
+            return;
+          }
+          navigate(item.id);
+        });
+      }
       sectionGroup.appendChild(node);
     }
 
@@ -404,7 +577,15 @@ function buildNav() {
       if (item.href) mBtn.href = item.href;
       else mBtn.type = 'button';
       mBtn.innerHTML = `<i data-lucide="${item.icon}"></i><span>${item.label}</span>`;
-      if (!item.href) mBtn.addEventListener('click', () => navigate(item.id));
+      if (!item.href) {
+        mBtn.addEventListener('click', () => {
+          if (item.requiresAuth && !State.user) {
+            openLoginScreen({ returnPath: '/' + item.id, reason: `Sign in to open ${item.label}.`, canReturnToCodes: true });
+            return;
+          }
+          navigate(item.id);
+        });
+      }
       mobileBar.appendChild(mBtn);
     }
   }
@@ -432,7 +613,13 @@ function buildNav() {
 window.addEventListener('popstate', (e) => {
   const urlPageId = getPageIdFromUrl();
   const targetPageId = (e.state && e.state.pageId) ? e.state.pageId : (urlPageId || '');
-  const targetBase = targetPageId.split('?')[0];
+  const targetBase = targetPageId.split('?')[0].toLowerCase();
+
+  if (!State.user && !PUBLIC_GUEST_ROUTES.has(targetBase)) {
+    $('app')?.classList.add('hidden');
+    $('login-screen')?.classList.remove('hidden');
+    return;
+  }
 
   if (targetBase === 'wiki' && State.currentPage === 'wiki') {
     return;
@@ -468,6 +655,10 @@ export async function navigate(pageId, pushState = true) {
     return;
   }
   const baseRoute = pageId.split('?')[0].toLowerCase();
+  if (!State.user && !PUBLIC_GUEST_ROUTES.has(baseRoute)) {
+    openLoginScreen({ returnPath: '/' + (baseRoute || ''), reason: 'Sign in to access this page.', canReturnToCodes: true });
+    return;
+  }
   const navId = ++_navSeq;
   if (_navAbort) _navAbort.abort();
   _navAbort = new AbortController();
@@ -550,6 +741,7 @@ export async function navigate(pageId, pushState = true) {
   const routes = {
 
     'user-events':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents()),
+    'codes':          () => import('./modules/codes.js').then(m => m.renderCodes()),
     'tournaments':    () => import('./modules/tournaments.js').then(m => m.renderTournaments()),
     'user-profile':   () => import('./modules/userProfile.js').then(m => m.renderUserProfile()),
     'user-notifications': () => import('./modules/userNotifications.js').then(m => m.renderUserNotifications()),
@@ -568,6 +760,8 @@ export async function navigate(pageId, pushState = true) {
     'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildAnalytics()),
     'guild-events':   () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
     'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-31').then(m => m.renderGuildRewards()),
+    'guild-public':   () => import('./modules/guildPublic.js').then(m => m.renderGuildPublic()),
+    'guild-advanced-roster': () => import('./modules/guildAdvancedRoster.js').then(m => m.renderGuildAdvancedRoster()),
 
     'owner-overview': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
     'owner-analytics':() => import('./modules/ownerManagement.js').then(m => m.renderOwnerAnalytics()),
@@ -761,6 +955,7 @@ function announceRoute(label) {
 function preloadAllDashboardModules() {
   const preload = () => {
     import('./modules/userEvents.js').catch(() => {});
+    import('./modules/codes.js').catch(() => {});
     import('./modules/userProfile.js').catch(() => {});
     import('./modules/userChat.js').catch(() => {});
     import('./modules/userMemory.js').catch(() => {});

@@ -34,5 +34,38 @@ export function createAppAuthMiddleware({ JWT_SECRET, OWNER_ID } = {}) {
     next();
   }
 
-  return { requireAppAccount };
+  async function optionalAppAccount(req, _res, next) {
+    const token = tokenFromRequest(req);
+    if (!token) {
+      req.appUser = null;
+      return next();
+    }
+
+    let decoded;
+    try {
+      decoded = verifyAuthToken(token, { secret: JWT_SECRET, ownerId: OWNER_ID });
+    } catch {
+      req.appUser = null;
+      return next();
+    }
+    if (!decoded || decoded.isTestUser) {
+      req.appUser = null;
+      return next();
+    }
+
+    try {
+      const user = await ensureAccountForSession(decoded);
+      if (user) {
+        req.appUser = user;
+        req.user = decoded;
+      } else {
+        req.appUser = null;
+      }
+    } catch {
+      req.appUser = null;
+    }
+    return next();
+  }
+
+  return { requireAppAccount, optionalAppAccount };
 }

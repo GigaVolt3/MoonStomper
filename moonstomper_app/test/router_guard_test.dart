@@ -75,15 +75,26 @@ void main() {
       expect(AppRouter.redirectFor(auth, '/events'), isNull);
     });
 
-    test('unauthenticated users go to /login except on /login itself', () {
+    test('unauthenticated users go to /login except on public routes', () {
       expect(AppRouter.redirectFor(auth, '/owner'), '/login');
       expect(AppRouter.redirectFor(auth, '/profile'), '/login');
       expect(AppRouter.redirectFor(auth, '/login'), isNull);
+      expect(AppRouter.redirectFor(auth, '/codes'), isNull);
     });
 
-    test('signed-in users on /login go to /community-chat', () {
+    test('signed-in users on /login go to /community-chat unless ?next is valid',
+        () {
       auth.setUserForTesting(_user('user'));
       expect(AppRouter.redirectFor(auth, '/login'), '/community-chat');
+      expect(AppRouter.redirectFor(auth, '/login?next=%2Fcodes'), '/codes');
+      expect(
+        AppRouter.redirectFor(auth, '/login?next=https://evil.example'),
+        '/community-chat',
+      );
+      expect(
+        AppRouter.redirectFor(auth, '/login?next=//evil.example'),
+        '/community-chat',
+      );
     });
   });
 

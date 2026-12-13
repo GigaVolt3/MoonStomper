@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import '../core/api/api_client.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/updates/update_service.dart';
@@ -30,11 +31,15 @@ class NavDestinationItem {
 }
 
 const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
-
   NavDestinationItem(
       route: '/events',
       label: 'Events & Raids',
       icon: Icons.calendar_month,
+      section: 'EXPLORE'),
+  NavDestinationItem(
+      route: '/codes',
+      label: 'Redeem Codes',
+      icon: Icons.confirmation_number_outlined,
       section: 'EXPLORE'),
   NavDestinationItem(
       route: '/tournaments',
@@ -61,8 +66,11 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       label: 'Guild Rewards',
       icon: Icons.card_giftcard,
       section: 'EXPLORE'),
-
-
+  NavDestinationItem(
+      route: '/guild-roster',
+      label: 'Guild Overview',
+      icon: Icons.table_chart_outlined,
+      section: 'EXPLORE'),
   NavDestinationItem(
       route: '/profile',
       label: 'My Profile',
@@ -93,8 +101,6 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       label: 'Settings',
       icon: Icons.settings,
       section: 'PERSONAL'),
-
-
   NavDestinationItem(
       route: '/event-admin',
       label: 'Event Admin',
@@ -119,8 +125,6 @@ const List<NavDestinationItem> allNavDestinations = <NavDestinationItem>[
       icon: Icons.card_giftcard,
       section: 'GUILD MANAGEMENT',
       requiresAdmin: true),
-
-
   NavDestinationItem(
       route: '/owner',
       label: 'Owner Panel',
@@ -160,24 +164,26 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
 
     final List<NavDestinationItem> allowedItems =
         allNavDestinations.where((item) {
+      if (!auth.isAuthenticated) {
+        return item.section == 'EXPLORE';
+      }
       if (item.requiresOwner && !(auth.user?.isOwner ?? false)) return false;
       if (item.requiresAdmin && !(auth.user?.isAdmin ?? false)) return false;
       return true;
     }).toList();
 
-
-
     final Map<ShortcutActivator, VoidCallback> bindings =
         <ShortcutActivator, VoidCallback>{};
     for (int i = 0; i < allowedItems.length && i < 10; i++) {
-      final String route = allowedItems[i].route;
+      final NavDestinationItem dest = allowedItems[i];
       bindings[LogicalKeySet(
         LogicalKeyboardKey.control,
         _digitKey(i),
-      )] = () => context.go(route);
+      )] = () => _activateDestination(context, dest, auth);
     }
-    bindings[LogicalKeySet(LogicalKeyboardKey.escape)] =
-        () => context.go('/profile');
+    bindings[LogicalKeySet(LogicalKeyboardKey.escape)] = () {
+      if (auth.isAuthenticated) _go(context, '/profile');
+    };
 
     final Widget body = isCompact
         ? _buildMobileScaffold(context, allowedItems, auth, theme)
@@ -213,9 +219,35 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     }
   }
 
+  String _routePath(String route) {
+    return Uri.tryParse(route)?.path ?? route;
+  }
+
+  bool _isLockedForGuest(NavDestinationItem item, AuthController auth) {
+    return !auth.isAuthenticated && item.route != '/codes';
+  }
+
+  void _go(BuildContext context, String location) {
+    if (GoRouter.maybeOf(context) != null) {
+      context.go(location);
+    }
+  }
+
+  void _activateDestination(
+    BuildContext context,
+    NavDestinationItem item,
+    AuthController auth,
+  ) {
+    if (_isLockedForGuest(item, auth)) {
+      _go(context, '/login?next=${Uri.encodeComponent(item.route)}');
+      return;
+    }
+    _go(context, item.route);
+  }
+
   Widget _buildModeSwitcher(
       BuildContext context, bool isServerMode, bool isDark,
-      {bool isCompact = false}) {
+      {bool isCompact = false, bool isAuthenticated = true}) {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -229,13 +261,16 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-
           Tooltip(
             message: '1:1 Discord Server Mirror (Chat & Voice Channels)',
             child: InkWell(
               onTap: () {
+                if (!isAuthenticated) {
+                  _go(context, '/login?next=${Uri.encodeComponent('/community-chat')}');
+                  return;
+                }
                 if (!isServerMode) {
-                  context.go('/community-chat');
+                  _go(context, '/community-chat');
                 }
               },
               borderRadius: BorderRadius.circular(16),
@@ -289,15 +324,13 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
             ),
           ),
           const SizedBox(width: 2),
-
-
           Tooltip(
             message:
                 'Portal Mode (Profile, Events, Wiki, Directory, AI, Admin)',
             child: InkWell(
               onTap: () {
                 if (isServerMode) {
-                  context.go('/profile');
+                  _go(context, isAuthenticated ? '/profile' : '/codes');
                 }
               },
               borderRadius: BorderRadius.circular(16),
@@ -372,7 +405,6 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     return Scaffold(
       body: Row(
         children: [
-
           if (!isServerMode) ...[
             AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -391,7 +423,6 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-
                   Container(
                     height: 64,
                     padding: EdgeInsets.symmetric(
@@ -441,103 +472,111 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                     ),
                   ),
                   const Divider(height: 1),
-
-
-                  if (auth.user != null) ...[
-                    Padding(
-                      padding: AppSpacing.all12,
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 18,
-                            backgroundColor: AppColors.darkCardHover,
-                            backgroundImage: auth.user!.avatar.isNotEmpty
-                                ? NetworkImage(auth.user!.avatar)
-                                : null,
-                            child: auth.user!.avatar.isEmpty
-                                ? const Icon(Icons.person,
-                                    size: 18, color: AppColors.gold)
-                                : null,
-                          ),
-                          if (!isEffectivelyCollapsed) ...[
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    auth.user!.username,
-                                    style: AppTypography.label13SemiBold,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 2),
-                                  AppBadge(
-                                    label: auth.user!.role.toUpperCase(),
-                                    variant: auth.user!.isOwner
-                                        ? AppBadgeVariant.gold
-                                        : (auth.user!.isAdmin
-                                            ? AppBadgeVariant.azure
-                                            : AppBadgeVariant.muted),
-                                  ),
-                                ],
-                              ),
+                  Padding(
+                    padding: AppSpacing.all12,
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor: AppColors.darkCardHover,
+                          backgroundImage: auth.user != null &&
+                                  auth.user!.avatar.isNotEmpty
+                              ? NetworkImage(auth.user!.avatar)
+                              : null,
+                          child: (auth.user == null ||
+                                  auth.user!.avatar.isEmpty)
+                              ? Icon(
+                                  auth.user != null
+                                      ? Icons.person
+                                      : Icons.person_outline,
+                                  size: 18,
+                                  color: AppColors.gold)
+                              : null,
+                        ),
+                        if (!isEffectivelyCollapsed) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  auth.user?.username ?? 'Guest',
+                                  style: AppTypography.label13SemiBold,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 2),
+                                AppBadge(
+                                  label: auth.user != null
+                                      ? auth.user!.role.toUpperCase()
+                                      : 'NOT SIGNED IN',
+                                  variant: auth.user?.isOwner == true
+                                      ? AppBadgeVariant.gold
+                                      : (auth.user?.isAdmin == true
+                                          ? AppBadgeVariant.azure
+                                          : AppBadgeVariant.muted),
+                                ),
+                              ],
                             ),
-                          ],
+                          ),
                         ],
-                      ),
-                    ),
-                    const Divider(height: 1),
-                  ],
-
-
-                  Expanded(
-                    child: ListView.separated(
-                      padding: AppSpacing.v8,
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 2),
-                      itemBuilder: (context, index) {
-                        final NavDestinationItem item = items[index];
-                        final bool isSelected =
-                            widget.currentRoute == item.route;
-
-                        return _SidebarTile(
-                          item: item,
-                          isSelected: isSelected,
-                          collapsed: isEffectivelyCollapsed,
-                          onTap: () => context.go(item.route),
-                        );
-                      },
+                      ],
                     ),
                   ),
-
                   const Divider(height: 1),
-
+                  Expanded(
+                    child: ListView(
+                      padding: AppSpacing.v8,
+                      children: _buildGroupedSidebarWidgets(
+                        context,
+                        items,
+                        auth,
+                        isEffectivelyCollapsed,
+                        isDark,
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1),
                   Padding(
                     padding: EdgeInsets.all(isEffectivelyCollapsed ? 5 : 10),
-                    child: _SidebarTile(
-                      item: const NavDestinationItem(
-                        route: '/logout',
-                        label: 'Logout',
-                        icon: Icons.logout,
-                      ),
-                      isSelected: false,
-                      collapsed: isEffectivelyCollapsed,
-                      onTap: () async {
-                        await auth.logout();
-                        if (context.mounted) context.go('/login');
-                      },
-                    ),
+                    child: auth.isAuthenticated
+                        ? _SidebarTile(
+                            item: const NavDestinationItem(
+                              route: '/logout',
+                              label: 'Logout',
+                              icon: Icons.logout,
+                            ),
+                            isSelected: false,
+                            collapsed: isEffectivelyCollapsed,
+                            onTap: () async {
+                              await auth.logout();
+                              if (context.mounted) _go(context, '/login');
+                            },
+                          )
+                        : _SidebarTile(
+                            item: const NavDestinationItem(
+                              route: '/login',
+                              label: 'Sign in',
+                              icon: Icons.login,
+                            ),
+                            isSelected: false,
+                            collapsed: isEffectivelyCollapsed,
+                            accentHighlight: true,
+                            onTap: () {
+                              final String nextPath = _routePath(widget.currentRoute);
+                              _go(
+                                context,
+                                '/login?next=${Uri.encodeComponent(nextPath)}',
+                              );
+                            },
+                          ),
                   ),
                 ],
               ),
             ),
           ],
-
-
           Expanded(
             child: Column(
               children: [
-
                 Container(
                   height: 48,
                   padding: AppSpacing.h16,
@@ -595,25 +634,21 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                         ),
                       ],
                       const SizedBox(width: 8),
-
-
                       _buildModeSwitcher(context, isServerMode, isDark,
-                          isCompact: screenWidth < 820),
+                          isCompact: screenWidth < 820,
+                          isAuthenticated: auth.isAuthenticated),
                       const SizedBox(width: 10),
-
-
                       IconButton(
                         icon: const Icon(Icons.refresh, size: 20),
-                        tooltip: 'Invalidate cache',
+                        tooltip: 'Clear client cache',
                         onPressed: () {
+                          ApiClient.instance.clearCache();
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                                 content: Text('Client cache cleared.')),
                           );
                         },
                       ),
-
-
                       IconButton(
                         icon: Icon(
                             theme.isDark ? Icons.light_mode : Icons.dark_mode,
@@ -624,8 +659,6 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
                     ],
                   ),
                 ),
-
-
                 _buildGlobalUpdateBanner(context),
                 Expanded(child: widget.child),
               ],
@@ -643,20 +676,20 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     ThemeController theme,
   ) {
     final bool isDark = Theme.of(context).brightness == Brightness.dark;
-    final bool isServerMode = widget.currentRoute == '/community-chat';
+    final String currentPath = _routePath(widget.currentRoute);
+    final bool isServerMode = currentPath == '/community-chat';
 
     const List<String> primaryMobileRoutes = [
       '/events',
+      '/codes',
       '/tournaments',
       '/wiki',
-      '/search',
       '/profile',
     ];
 
-    final int selectedBottomIdx =
-        primaryMobileRoutes.contains(widget.currentRoute)
-            ? primaryMobileRoutes.indexOf(widget.currentRoute)
-            : 0;
+    final int rawBottomIdx = primaryMobileRoutes.indexOf(currentPath);
+    final bool hasBottomTab = rawBottomIdx >= 0;
+    final int selectedBottomIdx = hasBottomTab ? rawBottomIdx : 0;
 
     return Scaffold(
       // Server (chat) mode owns its single Discord-style header inside
@@ -665,115 +698,138 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
       appBar: isServerMode
           ? null
           : AppBar(
-        title: Text(
-          _getRouteTitle(widget.currentRoute),
-          style: AppTypography.heading15Bold,
-        ),
-        actions: [
-
-
-          _buildModeSwitcher(
-            context,
-            isServerMode,
-            isDark,
-            isCompact: MediaQuery.sizeOf(context).width < 400,
-          ),
-          const SizedBox(width: 2),
-          IconButton(
-            icon: Icon(theme.isDark ? Icons.light_mode : Icons.dark_mode),
-            tooltip: 'Toggle theme',
-            onPressed: () => theme.toggleTheme(),
-          ),
-        ],
-      ),
+              title: Text(
+                _getRouteTitle(currentPath),
+                style: AppTypography.heading15Bold,
+              ),
+              actions: [
+                _buildModeSwitcher(
+                  context,
+                  isServerMode,
+                  isDark,
+                  isCompact: MediaQuery.sizeOf(context).width < 400,
+                  isAuthenticated: auth.isAuthenticated,
+                ),
+                const SizedBox(width: 2),
+                IconButton(
+                  icon: Icon(theme.isDark ? Icons.light_mode : Icons.dark_mode),
+                  tooltip: 'Toggle theme',
+                  onPressed: () => theme.toggleTheme(),
+                ),
+              ],
+            ),
       drawer: Drawer(
         child: ListView(
           padding: EdgeInsets.zero,
           children: [
             UserAccountsDrawerHeader(
               decoration: const BoxDecoration(color: AppColors.darkSurface),
-              accountName: Text(auth.user?.username ?? 'Wanderer'),
-              accountEmail: Text(auth.user?.role.toUpperCase() ?? 'MEMBER'),
+              accountName: Text(auth.user?.username ?? 'Guest'),
+              accountEmail: Text(
+                auth.user != null
+                    ? auth.user!.role.toUpperCase()
+                    : 'Sign in to sync across devices',
+              ),
               currentAccountPicture: CircleAvatar(
                 backgroundColor: AppColors.goldGlow,
                 backgroundImage: auth.user?.avatar.isNotEmpty == true
                     ? NetworkImage(auth.user!.avatar)
                     : null,
-                child: auth.user?.avatar.isEmpty == true
+                child: (auth.user == null || auth.user!.avatar.isEmpty)
                     ? const Icon(Icons.person, color: AppColors.gold)
                     : null,
               ),
             ),
-            ...items.map((item) {
-              return ListTile(
-                leading: Icon(item.icon, size: 22),
-                title: Text(item.label),
-                selected: widget.currentRoute == item.route,
-                selectedColor: AppColors.gold,
+            ..._buildGroupedDrawerWidgets(context, items, auth, currentPath, isDark),
+            const Divider(),
+            if (auth.isAuthenticated)
+              ListTile(
+                leading: const Icon(Icons.logout, color: AppColors.crimson),
+                title: const Text('Logout',
+                    style: TextStyle(color: AppColors.crimson)),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await auth.logout();
+                  if (context.mounted) _go(context, '/login');
+                },
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.login, color: AppColors.gold),
+                title: const Text('Sign in',
+                    style: TextStyle(
+                        color: AppColors.gold, fontWeight: FontWeight.w600)),
                 onTap: () {
                   Navigator.pop(context);
-                  context.go(item.route);
+                  _go(
+                    context,
+                    '/login?next=${Uri.encodeComponent(currentPath)}',
+                  );
                 },
-              );
-            }),
-            const Divider(),
-            ListTile(
-              leading: const Icon(Icons.logout, color: AppColors.crimson),
-              title: const Text('Logout',
-                  style: TextStyle(color: AppColors.crimson)),
-              onTap: () async {
-                Navigator.pop(context);
-                await auth.logout();
-                if (context.mounted) context.go('/login');
-              },
-            ),
+              ),
           ],
         ),
       ),
       bottomNavigationBar: isServerMode
           ? null
-          : NavigationBar(
-              selectedIndex: selectedBottomIdx,
-              backgroundColor:
-                  isDark ? AppColors.darkSurface : AppColors.lightSurface,
-              indicatorColor: AppColors.gold.withValues(alpha: 0.25),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.calendar_month_outlined),
-                  selectedIcon:
-                      Icon(Icons.calendar_month, color: AppColors.gold),
-                  label: 'Events',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.emoji_events_outlined),
-                  selectedIcon: Icon(Icons.emoji_events, color: AppColors.gold),
-                  label: 'Brackets',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.menu_book_outlined),
-                  selectedIcon: Icon(Icons.menu_book, color: AppColors.gold),
-                  label: 'Wiki',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_search_outlined),
-                  selectedIcon:
-                      Icon(Icons.person_search, color: AppColors.gold),
-                  label: 'Directory',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.account_circle_outlined),
-                  selectedIcon:
-                      Icon(Icons.account_circle, color: AppColors.gold),
-                  label: 'Profile',
-                ),
-              ],
-              onDestinationSelected: (index) {
-                final String target = primaryMobileRoutes[index];
-                if (widget.currentRoute != target) {
-                  context.go(target);
-                }
-              },
-            ),
+          : (!auth.isAuthenticated
+              ? _buildGuestMobileBottomBar(context, isDark, currentPath)
+              : NavigationBar(
+                  selectedIndex: selectedBottomIdx,
+                  backgroundColor:
+                      isDark ? AppColors.darkSurface : AppColors.lightSurface,
+                  indicatorColor: hasBottomTab
+                      ? AppColors.gold.withValues(alpha: 0.25)
+                      : Colors.transparent,
+                  destinations: [
+                    NavigationDestination(
+                      icon: const Icon(Icons.calendar_month_outlined),
+                      selectedIcon: Icon(
+                        Icons.calendar_month,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Events',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.confirmation_number_outlined),
+                      selectedIcon: Icon(
+                        Icons.confirmation_number,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Codes',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.emoji_events_outlined),
+                      selectedIcon: Icon(
+                        Icons.emoji_events,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Brackets',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.menu_book_outlined),
+                      selectedIcon: Icon(
+                        Icons.menu_book,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Wiki',
+                    ),
+                    NavigationDestination(
+                      icon: const Icon(Icons.account_circle_outlined),
+                      selectedIcon: Icon(
+                        Icons.account_circle,
+                        color: hasBottomTab ? AppColors.gold : null,
+                      ),
+                      label: 'Profile',
+                    ),
+                  ],
+                  onDestinationSelected: (index) {
+                    final String target = primaryMobileRoutes[index];
+                    if (currentPath != target) {
+                      _go(context, target);
+                    }
+                  },
+                )),
       body: SafeArea(
         child: Column(
           children: [
@@ -876,10 +932,162 @@ class _ResponsiveScaffoldState extends State<ResponsiveScaffold> {
     );
   }
 
+  List<Widget> _buildGroupedSidebarWidgets(
+    BuildContext context,
+    List<NavDestinationItem> items,
+    AuthController auth,
+    bool collapsed,
+    bool isDark,
+  ) {
+    final List<Widget> widgets = <Widget>[];
+    String? currentSection;
+    final String currentPath = _routePath(widget.currentRoute);
+    final Color sectionColor =
+        isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
+
+    for (final NavDestinationItem item in items) {
+      if (item.section != currentSection) {
+        currentSection = item.section;
+        if (collapsed) {
+          if (widgets.isNotEmpty) {
+            widgets.add(const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Divider(height: 1),
+            ));
+          }
+        } else {
+          widgets.add(Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              widgets.isEmpty ? 6 : 14,
+              12,
+              4,
+            ),
+            child: Text(
+              currentSection,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.9,
+                color: sectionColor,
+              ),
+            ),
+          ));
+        }
+      }
+      final bool isSelected = currentPath == item.route;
+      final bool locked = _isLockedForGuest(item, auth);
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(bottom: 2),
+        child: _SidebarTile(
+          item: item,
+          isSelected: isSelected,
+          collapsed: collapsed,
+          locked: locked,
+          onTap: () => _activateDestination(context, item, auth),
+        ),
+      ));
+    }
+    return widgets;
+  }
+
+  List<Widget> _buildGroupedDrawerWidgets(
+    BuildContext context,
+    List<NavDestinationItem> items,
+    AuthController auth,
+    String currentPath,
+    bool isDark,
+  ) {
+    final List<Widget> widgets = <Widget>[];
+    String? currentSection;
+    final Color sectionColor =
+        isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
+
+    for (final NavDestinationItem item in items) {
+      if (item.section != currentSection) {
+        currentSection = item.section;
+        widgets.add(Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text(
+            currentSection,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.9,
+              color: sectionColor,
+            ),
+          ),
+        ));
+      }
+      final bool locked = _isLockedForGuest(item, auth);
+      widgets.add(ListTile(
+        leading: Icon(item.icon, size: 22),
+        title: Text(item.label),
+        trailing: locked ? const Icon(Icons.lock_outline, size: 16) : null,
+        selected: currentPath == item.route,
+        selectedColor: AppColors.gold,
+        onTap: () {
+          Navigator.pop(context);
+          _activateDestination(context, item, auth);
+        },
+      ));
+    }
+    return widgets;
+  }
+
+  Widget _buildGuestMobileBottomBar(
+    BuildContext context,
+    bool isDark,
+    String currentPath,
+  ) {
+    final Color surface =
+        isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final Color border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final Color muted =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    return Container(
+      decoration: BoxDecoration(
+        color: surface,
+        border: Border(top: BorderSide(color: border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Guest mode · Saved on this device',
+                  style: TextStyle(fontSize: 12.5, color: muted),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.gold,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () => _go(
+                  context,
+                  '/login?next=${Uri.encodeComponent(currentPath)}',
+                ),
+                icon: const Icon(Icons.login, size: 16),
+                label: const Text('Sign in'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   String _getRouteTitle(String route) {
+    final String path = _routePath(route);
     final NavDestinationItem? item =
         allNavDestinations.cast<NavDestinationItem?>().firstWhere(
-              (i) => i?.route == route,
+              (i) => i?.route == path,
               orElse: () => null,
             );
     return item?.label ?? 'MoonStomper';
@@ -890,12 +1098,16 @@ class _SidebarTile extends StatefulWidget {
   final NavDestinationItem item;
   final bool isSelected;
   final bool collapsed;
+  final bool locked;
+  final bool accentHighlight;
   final VoidCallback onTap;
 
   const _SidebarTile({
     required this.item,
     required this.isSelected,
     required this.collapsed,
+    this.locked = false,
+    this.accentHighlight = false,
     required this.onTap,
   });
 
@@ -917,13 +1129,17 @@ class _SidebarTileState extends State<_SidebarTile> {
       tileColor = isDark ? AppColors.darkCardHover : AppColors.lightCardHover;
     }
 
-    final Color contentColor = widget.isSelected
+    final Color contentColor = widget.accentHighlight
         ? AppColors.gold
-        : (_isHovered
-            ? (isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)
-            : (isDark
-                ? AppColors.textSecondaryDark
-                : AppColors.textSecondaryLight));
+        : widget.isSelected
+            ? AppColors.gold
+            : (_isHovered
+                ? (isDark
+                    ? AppColors.textPrimaryDark
+                    : AppColors.textPrimaryLight)
+                : (isDark
+                    ? AppColors.textSecondaryDark
+                    : AppColors.textSecondaryLight));
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -935,7 +1151,7 @@ class _SidebarTileState extends State<_SidebarTile> {
           borderRadius: BorderRadius.circular(8),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
             decoration: BoxDecoration(
               color: tileColor,
               borderRadius: BorderRadius.circular(8),
@@ -945,17 +1161,18 @@ class _SidebarTileState extends State<_SidebarTile> {
                   : null,
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize:
+                  widget.collapsed ? MainAxisSize.min : MainAxisSize.max,
               children: [
                 Icon(widget.item.icon, size: 18, color: contentColor),
                 if (!widget.collapsed) ...[
                   const SizedBox(width: 10),
-                  Flexible(
+                  Expanded(
                     child: Text(
                       widget.item.label,
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: widget.isSelected
+                        fontWeight: widget.isSelected || widget.accentHighlight
                             ? FontWeight.w600
                             : FontWeight.w400,
                         color: contentColor,
@@ -963,6 +1180,12 @@ class _SidebarTileState extends State<_SidebarTile> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (widget.locked)
+                    Icon(
+                      Icons.lock_outline,
+                      size: 14,
+                      color: contentColor.withValues(alpha: 0.65),
+                    ),
                 ],
               ],
             ),

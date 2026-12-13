@@ -294,4 +294,9 @@ class ApiEndpoints {
   static const String health = '/health';
   static const String version = '/api/version';
   static const String wsConsole = '/api/ws/console';
+
+  static const String codes = '/api/codes';
+  static const String codesStats = '/api/codes/stats';
+  static String codeUsed(String code) => '/api/codes/${Uri.encodeComponent(code)}/used';
+  static String codeReport(String code) => '/api/codes/${Uri.encodeComponent(code)}/report';
 }

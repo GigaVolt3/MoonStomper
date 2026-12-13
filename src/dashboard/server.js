@@ -32,6 +32,7 @@ import { registerUpdateRoutes } from './routes/updates.js';
 import { registerAccountRoutes } from './routes/account.js';
 import { registerMessagingRoutes } from './routes/messaging.js';
 import { registerGuildRewardRoutes } from './routes/guildRewards.js';
+import { registerCodeRoutes } from './routes/codes.js';
 import { createAppAuthMiddleware } from './middleware/appAuth.js';
 import { initMessagingHub, getMessagingHub } from '../services/messagingHub.js';
 import { initGithubMediaStore, uploadMediaAsset, streamMediaAsset, deleteMediaAsset, getMediaConfig } from '../services/githubMediaStore.js';
@@ -489,7 +490,7 @@ export function startDashboardServer(clientInstanceParam) {
     OWNER_ID,
     tursoHelpers: { memoryGet }
   });
-  const { requireAppAccount } = createAppAuthMiddleware({ JWT_SECRET, OWNER_ID });
+  const { requireAppAccount, optionalAppAccount } = createAppAuthMiddleware({ JWT_SECRET, OWNER_ID });
   const app = express();
 
 
@@ -3304,6 +3305,12 @@ a:hover{background:#2ea043}
     requireAuth,
     requireGuildAccess,
     getClientInstance: () => getClientInstance() || clientInstance,
+  });
+
+  registerCodeRoutes(app, {
+    requireAppAccount,
+    optionalAppAccount,
+    requireOwner,
   });
 
 
@@ -6518,6 +6525,24 @@ a:hover{background:#2ea043}
   app.get('/messages', (req, res) => {
     const messagesPath = path.join(__dirname, 'public', 'messages.html');
     let html = fs.readFileSync(messagesPath, 'utf8');
+    html = bustAssetCache(html);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    res.type('html').send(html);
+  });
+
+  app.get('/codes', (req, res) => {
+    sendIndexHtml(res, req);
+  });
+
+  app.get('/codes.html', (req, res) => {
+    res.redirect(301, '/codes');
+  });
+
+  app.get(['/guild/:guildId', '/guild-overview/:guildId'], async (req, res) => {
+    const guildPath = path.join(__dirname, 'public', 'guild-overview.html');
+    let html = fs.readFileSync(guildPath, 'utf8');
     html = bustAssetCache(html);
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');

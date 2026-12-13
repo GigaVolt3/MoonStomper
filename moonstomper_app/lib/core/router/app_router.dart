@@ -12,12 +12,14 @@ import '../../features/guild_admin/guild_admin_screen.dart';
 import '../../features/guild_rewards/guild_rewards_manage_screen.dart';
 import '../../features/guild_rewards/guild_rewards_screen.dart';
 import '../../features/guild_rewards/guild_rewards_upload_screen.dart';
+import '../../features/guilds/guild_roster_screen.dart';
 import '../../features/notifications/notifications_screen.dart';
 import '../../features/owner/owner_screen.dart';
 import '../../features/owner/owner_tools_screen.dart';
 import '../../features/personal/personal_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/profile/profile_screen.dart';
+import '../../features/redeem_codes/redeem_codes_screen.dart';
 import '../../features/search/player_search_screen.dart';
 import '../../features/tournaments/tournament_screen.dart';
 import '../../features/wiki/wiki_admin_screen.dart';
@@ -28,23 +30,35 @@ import '../../widgets/responsive_scaffold.dart';
 class AppRouter {
   AppRouter._();
 
+  static String? sanitizeNextRoute(String? raw) {
+    if (raw == null) return null;
+    final String trimmed = raw.trim();
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return null;
+    final String path = Uri.tryParse(trimmed)?.path ?? '';
+    if (path.isEmpty || path == '/login') return null;
+    return trimmed;
+  }
+
   /// Decides where [location] should redirect, or null to stay.
   ///
   /// While auth is loading the role is not known yet, so nothing
   /// redirects: owners and admins must not be bounced to /login or
   /// /profile on refresh or deep links while the session resolves.
   static String? redirectFor(AuthController auth, String location) {
-    final bool isLoggingIn = location == '/login';
+    final Uri uri = Uri.tryParse(location) ?? Uri();
+    final String path = uri.path.isEmpty ? '/' : uri.path;
+    final bool isLoggingIn = path == '/login';
+    const Set<String> publicRoutes = <String>{'/login', '/codes'};
     if (auth.isLoading) return null;
     if (!auth.isAuthenticated) {
-      return isLoggingIn ? null : '/login';
+      return publicRoutes.contains(path) ? null : '/login';
     }
     if (isLoggingIn) {
-      return '/community-chat';
+      return sanitizeNextRoute(uri.queryParameters['next']) ??
+          '/community-chat';
     }
     const ownerRoutes = <String>{'/owner', '/owner-tools'};
     const adminRoutes = <String>{'/guild-admin', '/wiki-admin', '/event-admin'};
-    final String path = Uri.tryParse(location)?.path ?? location;
     if (ownerRoutes.contains(path) && !(auth.user?.isOwner ?? false)) {
       return '/profile';
     }
@@ -54,25 +68,28 @@ class AppRouter {
     return null;
   }
 
-  static final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
-  static final GlobalKey<NavigatorState> _shellNavigatorKey = GlobalKey<NavigatorState>();
+  static final GlobalKey<NavigatorState> _rootNavigatorKey =
+      GlobalKey<NavigatorState>();
+  static final GlobalKey<NavigatorState> _shellNavigatorKey =
+      GlobalKey<NavigatorState>();
 
   static GoRouter createRouter() {
     final AuthController auth = AuthController.instance;
 
     return GoRouter(
       navigatorKey: _rootNavigatorKey,
-      initialLocation:
-          (const bool.fromEnvironment('VOICE_HARNESS_CHAT') ||
-                  Platform.environment['VOICE_HARNESS_CHAT'] == '1')
-              ? '/community-chat'
-              : '/profile',
+      initialLocation: (const bool.fromEnvironment('VOICE_HARNESS_CHAT') ||
+              Platform.environment['VOICE_HARNESS_CHAT'] == '1')
+          ? '/community-chat'
+          : '/profile',
       refreshListenable: auth,
       redirect: (context, state) => redirectFor(auth, state.uri.toString()),
       routes: [
         GoRoute(
           path: '/login',
-          builder: (context, state) => const LoginScreen(),
+          builder: (context, state) => LoginScreen(
+            nextRoute: sanitizeNextRoute(state.uri.queryParameters['next']),
+          ),
         ),
         ShellRoute(
           navigatorKey: _shellNavigatorKey,
@@ -111,6 +128,10 @@ class AppRouter {
             GoRoute(
               path: '/events',
               builder: (context, state) => const EventsScreen(),
+            ),
+            GoRoute(
+              path: '/codes',
+              builder: (context, state) => const RedeemCodesScreen(),
             ),
             GoRoute(
               path: '/event-admin',
@@ -153,6 +174,10 @@ class AppRouter {
             GoRoute(
               path: '/guild-rewards',
               builder: (context, state) => const GuildRewardsScreen(),
+            ),
+            GoRoute(
+              path: '/guild-roster',
+              builder: (context, state) => const GuildRosterScreen(),
             ),
             GoRoute(
               path: '/guild-rewards/upload',

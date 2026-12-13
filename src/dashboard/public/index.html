@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="/dashboard.css" />
   <link rel="stylesheet" href="/wiki-v2.css" />
   <link rel="stylesheet" href="/chat-widget.css" />
+  <link rel="stylesheet" href="/codes.css" />
 </head>
 <body>
 
@@ -89,6 +90,12 @@
 
 
     <div class="login-card google-anno-skip">
+      <div id="login-return-wrap" class="login-return-wrap hidden">
+        <button type="button" class="auth-link-btn login-return-btn" id="login-return-btn">
+          <i data-lucide="arrow-left" aria-hidden="true"></i>
+          <span>Back to Redeem Codes</span>
+        </button>
+      </div>
       <div class="login-card-header">
         <div class="card-logo-badge">
           <i data-lucide="moon" class="card-logo-icon"></i>
@@ -202,6 +209,14 @@
         <p class="login-note">Guest session for 10 minutes.</p>
       </div>
 
+      <div class="browse-codes-section" id="browse-codes-section">
+        <button type="button" class="login-btn auth-secondary-btn" id="browse-codes-btn">
+          <i data-lucide="ticket" class="demo-icon"></i>
+          <span>Browse Redeem Codes</span>
+        </button>
+        <p class="login-note">No account required. Sign in anytime to sync across PC &amp; Android.</p>
+      </div>
+
 
       <div class="auth-divider">
         <span>Get the apps</span>
@@ -278,11 +293,15 @@
 
     <div class="sidebar-nav" id="sidebar-nav" role="navigation" aria-label="Page sections"></div>
 
-    <div class="sidebar-footer">
-      <a href="/auth/logout" class="logout-btn">
+    <div class="sidebar-footer" id="sidebar-footer">
+      <a href="/auth/logout" class="logout-btn" id="logout-btn">
         <i data-lucide="log-out" class="nav-icon"></i>
         <span>Logout</span>
       </a>
+      <button type="button" class="logout-btn guest-signin-btn hidden" id="sidebar-signin-btn">
+        <i data-lucide="log-in" class="nav-icon"></i>
+        <span>Sign in</span>
+      </button>
     </div>
   </nav>
 

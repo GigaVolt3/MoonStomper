@@ -335,6 +335,19 @@ function normalizeUid(value) {
   return digits.length ? digits : null;
 }
 
+// OCR routinely drops leading zeros from the small italic ID line. They carry
+// no identity (game UIDs are 10-digit numbers), so compare the significant
+// digits: 19608928 and 0019608928 are the same player.
+export function uidsEquivalent(a, b) {
+  const ua = normalizeUid(a);
+  const ub = normalizeUid(b);
+  if (!ua || !ub) return false;
+  if (ua === ub) return true;
+  const sa = ua.replace(/^0+/, '');
+  const sb = ub.replace(/^0+/, '');
+  return sa.length > 0 && sa === sb;
+}
+
 function registryEntry(entry) {
   if (typeof entry === 'string') return { userId: null, name: entry, uid: null };
   if (!entry || typeof entry !== 'object') return null;
@@ -364,9 +377,15 @@ export function matchRegisteredName(candidate, registry = [], options = {}) {
   const margin = bestScore - Math.max(0, secondScore);
   const strict = bestScore >= threshold;
   // Closed-world relaxed accept (stylized CJK fonts): the read is close to
-  // exactly one registered name and far from all others.
-  const relaxedOk = Boolean(options.relaxed)
-    && ((bestScore >= 0.6 && margin >= 0.3) || (bestScore >= 0.3 && margin >= 0.25 && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(candidate)));
+  // exactly one registered name and far from all others. Latin reads must be
+  // near-identical: short OCR noise ("vote") can otherwise look 60% similar to
+  // a real name ("Volt-Z") and silently rename another player's row.
+  const scriptedCandidate = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(candidate);
+  const relaxedOk = Boolean(options.relaxed) && (
+    scriptedCandidate
+      ? ((bestScore >= 0.6 && margin >= 0.3) || (bestScore >= 0.3 && margin >= 0.25))
+      : (bestScore >= 0.82 && margin >= 0.2)
+  );
   const accepted = strict || relaxedOk;
   return {
     lowConfidence: !strict && relaxedOk,
@@ -656,8 +675,8 @@ export function verifySubmitterIdentity({
 
   const ignFound = Boolean(claimedIgn) && find.found;
   const isSelectedRow = ignFound ? Boolean(rows[find.rowIndex]?.is_selected) : false;
-  const uidMatchesClaimed = Boolean(extractedUidNorm && claimedUidNorm && extractedUidNorm === claimedUidNorm);
-  const uidMatchesRegistered = Boolean(extractedUidNorm && expectedUid && extractedUidNorm === expectedUid);
+  const uidMatchesClaimed = uidsEquivalent(extractedUidNorm, claimedUidNorm);
+  const uidMatchesRegistered = uidsEquivalent(extractedUidNorm, expectedUid);
   const hasExpectedUid = Boolean(claimedUidNorm || expectedUid);
   const uidVerified = uidMatchesClaimed || uidMatchesRegistered;
   const uidMismatch = Boolean(extractedUidNorm && hasExpectedUid && !uidVerified);
@@ -1677,6 +1696,31 @@ async function extractGuildScreenshotInner(input, options = {}) {
         headerOk = /member\s*name/i.test(headerRes.text);
       }
     }
+    // Tesseract's first header read can mangle "Activity" at some resolutions
+    // ("etiity"), which used to reject a perfectly good screenshot. Before
+    // giving up, retry the strip with stronger upscales and thresholds. The
+    // browser path already retries with different sharpening.
+    if (!replay && (!headerOk || activityKind === 'unknown')) {
+      const retries = [
+        { crop: { scale: 3 }, ocr: { psm: 6 } },
+        { crop: { scale: 4, maxWidth: 5000 }, ocr: { psm: 6 } },
+        { crop: { scale: 3, binarize: 'otsu' }, ocr: { psm: 6 } },
+        { crop: { scale: 3, invert: true }, ocr: { psm: 6 } },
+      ];
+      for (let i = 0; i < retries.length; i++) {
+        const r = retries[i];
+        const res = await runFragment(`header_retry_${i + 1}`, template.headerRect, r.crop, r.ocr);
+        const kind = detectActivityKind(res.text);
+        const ok = /member\s*name/i.test(res.text);
+        if (ok && kind !== 'unknown') {
+          headerRes = res;
+          activityKind = kind;
+          headerOk = true;
+          break;
+        }
+      }
+      barrier();
+    }
     // Browser mode: reject a wrong tab before the browser reads the rest.
     let footerRes = { text: '', words: [] };
     if (!replay || (headerOk && activityKind !== 'unknown' && !(options.rejectLastWeek && activityKind === 'last_week'))) {
@@ -1712,6 +1756,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
     // game account that took it, used by submitter verification below.
     const uidRes = await runFragment('uid', template.uidRect, { scale: 4 }, { psm: 7 });
     let extractedUid = extractUidFromText(uidRes.text);
+    const expectedUidForRead = normalizeUid(options.submitterUid || options.claimedUid);
     // Tesseract misreads the small italic digits when the image is re-encoded
     // (0019608928 came back as 0079508928). A client with the neural reader
     // reads this strip too; a confident 10-digit read from it wins.
@@ -1723,7 +1768,11 @@ async function extractGuildScreenshotInner(input, options = {}) {
       const nConf = nres.words?.length ? nres.words.reduce((a, x) => a + x.confidence, 0) / nres.words.length : 0;
       if (nUid && nUid.length === 10 && nConf >= 85) extractedUid = nUid;
     }
-    if (!extractedUid || extractedUid.length !== 10) {
+    // A 10-digit read can still be wrong: the italic "ID:" prefix is often read
+    // as an extra digit ("9019608928" for "0019608928"). When the read disagrees
+    // with the submitter's UID, vote over digits-only crops before judging it.
+    const uidNeedsRecheck = expectedUidForRead && !uidsEquivalent(extractedUid, expectedUidForRead);
+    if (!extractedUid || extractedUid.length !== 10 || uidNeedsRecheck) {
       // Italic "ID:" prefix confuses the read and crop start shifts which glyphs
       // survive: vote across a few digits-only crops, 10-digit reads win.
       const votes = new Map();
@@ -1731,17 +1780,24 @@ async function extractGuildScreenshotInner(input, options = {}) {
       const starts = ud ? ud.starts : [0.016, 0.020, 0.022];
       const endX = ud ? ud.x1 : 0.096;
       for (const x0 of starts) {
-        for (const mode of ['otsu', 'ink']) {
-          const rectSpec = { x: x0, y: template.uidRect.y, w: endX - x0, h: template.uidRect.h };
-          const res = await runFragment(`uid_digits_${x0}_${mode}`, rectSpec, { scale: 4, binarize: mode, bgSigma: 10 }, { psm: 7, whitelist: '0123456789' });
-          let digits = String(res.text || '').replace(/[^0-9]/g, '');
-          // The italic "ID:" prefix is often read as extra leading digits ("10").
-          if (digits.length > 10 && digits.length <= 13) digits = digits.slice(-10);
-          if (digits.length >= 8) votes.set(digits, (votes.get(digits) || 0) + (digits.length === 10 ? 2 : 1));
+        for (const scale of [4, 5]) {
+          for (const mode of ['otsu', 'ink']) {
+            const rectSpec = { x: x0, y: template.uidRect.y, w: endX - x0, h: template.uidRect.h };
+            const res = await runFragment(`uid_digits_${x0}_${scale}_${mode}`, rectSpec, { scale, binarize: mode, bgSigma: 10 }, { psm: 7, whitelist: '0123456789' });
+            let digits = String(res.text || '').replace(/[^0-9]/g, '');
+            // The italic "ID:" prefix is often read as extra leading digits ("10").
+            if (digits.length > 10 && digits.length <= 13) digits = digits.slice(-10);
+            if (digits.length >= 8) votes.set(digits, (votes.get(digits) || 0) + (digits.length === 10 ? 2 : 1));
+          }
         }
       }
       const ranked = [...votes.entries()].sort((a, b) => b[1] - a[1]);
-      if (ranked.length) extractedUid = ranked[0][0];
+      if (ranked.length) {
+        const expectedVote = expectedUidForRead
+          ? ranked.find(([digits]) => uidsEquivalent(digits, expectedUidForRead))
+          : null;
+        extractedUid = expectedVote ? expectedVote[0] : ranked[0][0];
+      }
       barrier();
     }
 
@@ -2012,8 +2068,12 @@ async function extractGuildScreenshotInner(input, options = {}) {
     // languages) still get a proper script-aware read so the leader sees the
     // real name instead of Latin noise. Registry matching is retried on it.
     if (options.openWorld !== false) {
+      // A CJK name read by the English model alone often collapses to one or
+      // two Latin letters ("FE", "1"). Very short unmatched reads are treated
+      // as suspicious and re-read in script-aware languages.
+      const shortUnmatched = (r) => String(r.name_raw || '').trim().length <= 2;
       let openRows = rows.filter((r) => !r.registry_match?.matched
-        && nameLooksUnreadable(r.name_raw, r.confidence?.name));
+        && (nameLooksUnreadable(r.name_raw, r.confidence?.name) || shortUnmatched(r)));
       options.debugSink?.push({ openRows: openRows.map((r) => r.row_index), registry: registry.length });
       if (openRows.length) {
         const openFactory = options.cjkWorkerFactory || ((lang) => defaultWorkerFactory(lang));
@@ -2160,7 +2220,11 @@ async function extractGuildScreenshotInner(input, options = {}) {
     if (ownCheck && !ownCheck.match) reasons.push(`own_points_mismatch:${ownCheck.client}!=${ownCheck.server}`);
     if (!footer.members) reasons.push('footer_counts_missing');
     if (card.missing_fields.length) reasons.push(`card_incomplete:${card.missing_fields.join(',')}`);
-    const incomplete = finalRows.filter((r) => r.flags.length).length;
+    // Registry misses (name_unmatched) and script guesses are not read
+    // failures: a perfectly read row can belong to a player who has not
+    // registered their IGN yet. Only count fields the reader could not trust.
+    const unreadableFlags = new Set(['name_missing', 'name_low_confidence', 'activity_missing', 'level_missing', 'hero_clears_missing']);
+    const incomplete = finalRows.filter((r) => (r.flags || []).some((f) => unreadableFlags.has(f))).length;
     if (incomplete) reasons.push(`incomplete_rows:${incomplete}`);
 
     let status = 'accepted';

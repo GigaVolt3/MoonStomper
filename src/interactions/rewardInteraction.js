@@ -94,7 +94,9 @@ export async function handleRewardInteraction(interaction) {
         : claim.status === 'reserved'
         ? `Reserved. You are slot #${claim.slot_number}. Reward is held until ${claim.reserved_expires_at ? new Date(claim.reserved_expires_at).toUTCString() : 'campaign close'}.`
         : claim.status === 'waitlisted'
-          ? 'Reward full. You are on the waitlist - you will be promoted if a slot frees up.'
+          ? (claim.queue_kind === 'standby'
+            ? 'Reward full. You are on standby - if a slot frees up you get next priority.'
+            : 'Reward full. You are on the waitlist - you will be promoted if a slot frees up.')
           : `Claim status: ${claim.status}`;
       await interaction.editReply(text);
       updateAnnouncementMessage(interaction.client, campaignId, guildId).catch(() => {});

@@ -394,7 +394,7 @@ Operators: `>=`, `<=`, `=`, `in` (position only). Logic: `AND` (default) or `OR`
 
 One player's claim on one reward item.
 
-Key fields: `id`, `campaign_id`, `reward_item_id`, `guild_id`, `user_id`, `ign_registered`, `eligibility_snapshot_json` (consensus values and criteria result at claim time), `status`, `queue_kind` (`slot|waitlist`), `slot_number` (nullable), `waitlist_position` (nullable, computed), `claimed_at`, `reserved_expires_at`, `promoted_at`, `distributed_by/at`, `received_confirmed_at`, `released_by/at/reason`, `disqualified_by/at/reason`, `source` (`self|manual_override`).
+Key fields: `id`, `campaign_id`, `reward_item_id`, `guild_id`, `user_id`, `ign_registered`, `eligibility_snapshot_json` (consensus values and criteria result at claim time), `status`, `queue_kind` (`slot|waitlist|standby`), `slot_number` (nullable), `waitlist_position` (nullable, computed), `claimed_at`, `reserved_expires_at`, `promoted_at`, `distributed_by/at`, `received_confirmed_at`, `released_by/at/reason`, `disqualified_by/at/reason`, `source` (`self|manual_override`).
 
 Unique: `(reward_item_id, user_id)`.
 
@@ -424,7 +424,7 @@ Admin builder shows a live dry-run eligible count before publishing an item. Eva
 Each reward item is an independent pool: own quantity, own slot queue, own waitlist.
 
 - Player action (Discord button/select flow, website, app): `Reserve Reward` on an item card where the player is eligible and the item is active.
-- Claim executes in one database transaction: verify campaign/item active, re-verify eligibility snapshot, verify `allow_multiple_rewards` constraint, then assign next slot if `reserved+pending+distributed count < quantity_total`, otherwise assign waitlist position by claim timestamp.
+- Claim executes in one database transaction: verify campaign/item active, re-verify eligibility snapshot, verify `allow_multiple_rewards` constraint, then assign next slot if `reserved+pending+distributed count < quantity_total`, otherwise assign a queue place by claim timestamp. When every slot is already taken/marked, the application is always accepted as **standby** (`status = waitlisted`, `queue_kind = standby`) even if the campaign waitlist is disabled - standby players get next priority when a slot frees before close.
 - Campaigns may open **before** the weekly snapshot locks. Claims then record as `applied` (membership gate still applies); at lock time applications are evaluated in application-time order per item - eligible applicants take slots then waitlist, others become `not_eligible` with the reason stored. If the snapshot is already locked, claims reserve/waitlist immediately as above.
 - One claim per `(reward_item, user)`. Repeat clicks return the existing claim state (button becomes disabled `Reserved - Slot #N` / `Waitlist #N`).
 - If `allow_multiple_rewards = false`, a user with any active claim in the campaign cannot reserve another item; UI explains which item they hold.
@@ -433,7 +433,7 @@ Each reward item is an independent pool: own quantity, own slot queue, own waitl
 ### 11.3 Expiry, promotion, distribution
 
 - Reserved claim gets `reserved_expires_at = claimed_at + reserve_expiry_hours` (campaign setting). Claims reserved via lock-time evaluation of pre-lock applications get their expiry from the evaluation moment.
-- Expiry/release/disqualification frees the slot. The earliest waitlisted claim for the same item moves to `pending_confirmation` with `promoted_confirm_hours` to confirm; confirmation converts it to `reserved` with a fresh expiry. If the window lapses, promotion passes to the next waitlisted player.
+- Expiry/release/disqualification frees the slot. The earliest queued claim for the same item (waitlist or standby) moves to `pending_confirmation` with `promoted_confirm_hours` to confirm; confirmation converts it to `reserved` with a fresh expiry. If the window lapses, promotion passes to the next player in line. Promotion also runs when the campaign waitlist is disabled, so standby still advances.
 - Admin action `Mark Distributed` (in-game reward given outside the system) sets `distributed`. Player then sees `Confirm Received` where that campaign setting is enabled; confirmation sets `received`. Campaign completion counts distributed items regardless of player confirmation if the setting is off (admin decision, Section 14).
 - Admin release/disqualify requires reason for disqualification; release reason optional but logged. Affected waitlist player is notified.
 - Campaign closes at `closes_at`, when owner/admin closes it, or when all items are fully distributed/received. Closing converts remaining `reserved/pending` claims per setting: default expire-and-promote is disabled after close, unconfirmed holds become `expired`, waitlist becomes inactive. Counters remain visible in history.
