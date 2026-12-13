@@ -157,6 +157,8 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - run: dotnet tool install -g vpk
+      # flutter_inappwebview's Windows plugin downloads WebView2 with nuget.exe at build time.
+      - uses: nuget/setup-nuget@v2
       - run: choco install nsis --no-progress -y
 
       # Optional Authenticode signing: only when WINDOWS_PFX_BASE64 is configured.
