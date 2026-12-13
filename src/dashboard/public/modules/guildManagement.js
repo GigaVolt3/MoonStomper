@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, feedbackBtn } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showOverlayPrompt, showDestructiveConfirm, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, feedbackBtn } from '../core.js';
 import { navigate, escHtml } from '../app.js';
 import { guildHeaderHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
@@ -120,7 +120,12 @@ async function openServerDiscoveryModal() {
       const pol = b.dataset.policy;
       let reason = '';
       if (pol === 'request_to_join') {
-        const entered = prompt('Enter your In-Game Name (IGN) or note for the server leaders:');
+        const entered = await showOverlayPrompt({
+          title: 'Join server',
+          label: 'Enter your In-Game Name (IGN) or note for the server leaders:',
+          confirmLabel: 'Send request',
+          variant: 'sheet',
+        });
         if (entered === null) { b.disabled = false; return; }
         reason = entered;
       }
@@ -432,7 +437,16 @@ async function renderGuildOverview() {
   document.querySelectorAll('.btn-reject-join').forEach(b => {
     b.addEventListener('click', async () => {
       const rid = b.dataset.id;
-      const reason = prompt('Optional rejection reason:') || '';
+      const enteredReason = await showOverlayPrompt({
+        title: 'Reject this request',
+        label: 'Reason for rejecting (optional)',
+        helpText: 'The player reads this reason in their notification.',
+        confirmLabel: 'Send rejection',
+        variant: 'sheet',
+        multiline: true,
+      });
+      if (enteredReason === null) return;
+      const reason = enteredReason || '';
       b.disabled = true;
       try {
         const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${rid}/reject`, {
@@ -626,7 +640,13 @@ async function renderGuildModules() {
   const clearKeyBtn = document.getElementById('cfg-groq-api-key-clear');
   if (clearKeyBtn) {
     clearKeyBtn.addEventListener('click', async () => {
-      if (!(await showConfirmDialog('Remove the stored server Groq API key? The bot will fall back to its own key.'))) return;
+      if (!(await showDestructiveConfirm({
+        title: 'Remove the Groq key?',
+        bodyText: 'AI chat stops answering for this server until a new key is set.',
+        losses: ['The stored Groq API key for this server'],
+        confirmLabel: 'Remove key',
+        variant: 'sheet',
+      }))) return;
       const result = await api(`/api/guild/${State.currentGuildId}/settings`, {
         method: 'POST',
         body: JSON.stringify({ config: { groq_api_key_clear: true } })

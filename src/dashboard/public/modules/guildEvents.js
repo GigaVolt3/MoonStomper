@@ -1,4 +1,4 @@
-import { $, el, api, State, toast, showPromptDialog, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
+import { $, el, api, State, toast, showPromptDialog, showOverlayConfirm, showDestructiveConfirm, closeBackdrop, enhanceModal, initIcons, formatBrowserLocalTime } from '../core.js';
 import { navigate } from '../app.js';
 import { escapeHtml, eventRowHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
@@ -411,7 +411,11 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
       if (!ev) return;
       const newStatus = ev.status === 'paused' ? 'published' : 'paused';
       const actionName = newStatus === 'paused' ? 'hold/pause' : 'resume';
-      if (!confirm(`Are you sure you want to ${actionName} "${ev.title}"?`)) return;
+      if (!(await showOverlayConfirm({
+        title: newStatus === 'paused' ? 'Pause this event?' : 'Resume this event?',
+        bodyText: `Are you sure you want to ${actionName} "${ev.title}"?`,
+        confirmLabel: newStatus === 'paused' ? 'Pause event' : 'Resume event',
+      }))) return;
 
       const res = await api(`/api/guild/${guildId}/events/${ev.id}`, {
         method: 'PUT',
@@ -426,7 +430,13 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
 
   tbody.querySelectorAll('.btn-delete-event').forEach(btn => {
     btn.addEventListener('click', async () => {
-      if (confirm("Are you sure you want to delete this event? This action cannot be undone.")) {
+      const ev = allEvents.find(e => e.id === btn.dataset.id);
+      if (await showDestructiveConfirm({
+        title: 'Delete this event?',
+        bodyText: ev ? `"${ev.title}" will be removed for everyone signed up.` : 'This event will be removed for everyone signed up.',
+        losses: ['The event', 'Its sign-ups and roster', 'Pending reminders for signed-up members'],
+        confirmLabel: 'Delete event',
+      })) {
         const res = await api(`/api/guild/${guildId}/events/${btn.dataset.id}`, { method: 'DELETE' });
         if (res && res.success) {
           toast('Event deleted');
@@ -1286,7 +1296,11 @@ function loadTemplates(guildId, preFetched = null) {
 
     tbody.querySelectorAll('.btn-tpl-delete').forEach(btn => {
       btn.addEventListener('click', async () => {
-        if (!confirm(`Delete template "${btn.dataset.name}"? This cannot be undone.`)) return;
+        if (!(await showDestructiveConfirm({
+          title: 'Delete this template?',
+          losses: [`The "${btn.dataset.name}" template and its saved setup`],
+          confirmLabel: 'Delete template',
+        }))) return;
         const res = await api(`/api/guild/${guildId}/event-templates/${btn.dataset.id}`, { method: 'DELETE' });
         if (res && res.success) {
           toast(`Template deleted`);
@@ -1703,7 +1717,11 @@ async function openEmojiAndStickerPicker(currentVal, onSelectCallback) {
           });
           delBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
-            if (!confirm(`Delete ${isEmoji ? 'emoji' : 'sticker'} "${st.name}"? This cannot be undone.`)) return;
+            if (!(await showDestructiveConfirm({
+              title: `Delete this ${isEmoji ? 'emoji' : 'sticker'}?`,
+              losses: [`The ${isEmoji ? 'emoji' : 'sticker'} "${st.name}"`],
+              confirmLabel: `Delete ${isEmoji ? 'emoji' : 'sticker'}`,
+            }))) return;
 
 
             const res = st.untracked

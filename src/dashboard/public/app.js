@@ -7,6 +7,7 @@ import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
 import { resolveRouteAlias, destinationForRoute, entryForRoute } from './js/route-redirects.js';
+import { syncManageChrome } from './modules/manageShell.js';
 
 if (typeof window !== 'undefined') window.escapeHtml = escHtml;
 
@@ -352,7 +353,7 @@ function getShellEntries() {
   const role = State.user?.role;
   const entries = [];
   if (role === 'server_admin' || role === 'owner') {
-    entries.push({ entry: 'manage', id: 'guild-select', icon: 'server', label: 'Manage' });
+    entries.push({ entry: 'manage', id: 'manage', icon: 'server', label: 'Manage' });
   }
   if (role === 'owner') {
     entries.push({ entry: 'admin', id: 'owner-overview', icon: 'shield', label: 'Admin' });
@@ -755,11 +756,11 @@ export async function navigate(pageId, pushState = true) {
 
 
   const breadcrumbMap = {
-    'guild-overview':   { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-members':    { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-logs':       { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-modules':    { parent: 'guild-select',    parentLabel: 'My Servers' },
-    'guild-analytics':  { parent: 'guild-select',    parentLabel: 'My Servers' },
+    'guild-overview':   { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-members':    { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-logs':       { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-modules':    { parent: 'manage',    parentLabel: 'Manage' },
+    'guild-analytics':  { parent: 'manage',    parentLabel: 'Manage' },
   };
   const crumb = breadcrumbMap[baseRoute];
   const titleEl = $('topbar-title');
@@ -811,6 +812,18 @@ export async function navigate(pageId, pushState = true) {
     'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-31').then(m => m.renderGuildRewards()),
     'guild-public':   () => import('./modules/guildPublic.js').then(m => m.renderGuildPublic()),
     'guild-advanced-roster': () => import('./modules/guildAdvancedRoster.js').then(m => m.renderGuildAdvancedRoster()),
+
+    // M3 Manage shell: section URLs alias the existing guild pages above.
+    'manage':           () => import('./modules/manageShell.js').then(m => m.renderManageHome()),
+    'manage-overview':  () => import('./modules/guildManagement.js').then(m => m.renderGuildOverview()),
+    'manage-members':   () => import('./modules/guildManagement.js').then(m => m.renderGuildMembers()),
+    'manage-events':    () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
+    'manage-rewards':   () => import('./modules/guildRewards.js?v=20261213-31').then(m => m.renderGuildRewards()),
+    'manage-codes':     () => import('./modules/codes.js').then(m => m.renderCodes()),
+    'manage-notifications': () => import('./modules/guildManagement.js').then(m => m.renderGuildOverview()),
+    'manage-modules':   () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
+    'manage-settings':  () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
+    'manage-insights':  () => import('./modules/guildManagement.js').then(m => m.renderGuildAnalytics()),
 
     'owner-overview': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
     'owner-analytics':() => import('./modules/ownerManagement.js').then(m => m.renderOwnerAnalytics()),
@@ -890,6 +903,7 @@ async function renderNow(fn, pageId, navId, navSignal) {
 
     const baseRoute = typeof pageId === 'string' ? pageId.split('?')[0].toLowerCase() : '';
     syncRouteAdsState({ baseRoute, adsEnabled: State.adsEnabled, clearPageAds: true });
+    syncManageChrome(baseRoute);
 
     if (!isWiki) {
       document.body.classList.remove('wiki-theme-dark', 'wiki-theme-light');

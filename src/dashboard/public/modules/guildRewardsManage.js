@@ -2,6 +2,8 @@
 // Add rewards -> Close week -> Hand out. All permission checks are
 // enforced by the server; this view is only shown to admins.
 
+import { showOverlayConfirm } from '../core.js';
+
 const ACTIVE_STATUSES = ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'];
 const POINT_FIELDS = ['last_week_activity', 'weekly_activity_table'];
 
@@ -188,7 +190,11 @@ export async function openManage(ctx) {
       if (res) { toast('Marked as given.', 'success'); load(); } else b.disabled = false;
     }));
     container.querySelectorAll('[data-gr-release]').forEach((b) => b.addEventListener('click', async () => {
-      if (!window.confirm('Release this reward? The next player in line (waitlist or standby) gets it.')) return;
+      if (!(await showOverlayConfirm({
+        title: 'Release this reward?',
+        bodyText: 'The next player in line (waitlist or standby) gets it.',
+        confirmLabel: 'Release reward',
+      }))) return;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.dataset.grRelease)}/release`, { method: 'POST', body: JSON.stringify({}) });
       if (res) { toast('Released.', 'success'); load(); }
     }));

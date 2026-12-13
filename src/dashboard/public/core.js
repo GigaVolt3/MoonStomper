@@ -1,7 +1,7 @@
 import { escapeHtml } from './js/render-safe.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
 import { offlineBannerHtml, isOffline, skeletonHtml } from './js/list-state.js';
-import { openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm } from './js/overlay.js';
+import { openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt } from './js/overlay.js';
 
 const State = {
   user: null,
@@ -73,6 +73,7 @@ const NAV_CONFIG = {
     { id: 'user-keys',     icon: 'key', label: 'API Keys' },
 
     { section: 'GUILD MANAGEMENT' },
+    { id: 'manage',        icon: 'server', label: 'Manage' },
     { id: 'guild-select',  icon: 'server', label: 'My Servers' },
     { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
     { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
@@ -102,6 +103,7 @@ const NAV_CONFIG = {
     { id: 'user-keys',     icon: 'key', label: 'API Keys' },
 
     { section: 'GUILD MANAGEMENT' },
+    { id: 'manage',        icon: 'server', label: 'Manage' },
     { id: 'guild-select',  icon: 'server', label: 'My Servers' },
     { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
     { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
@@ -1012,4 +1014,4 @@ setInterval(checkGlobalWebCacheVersion, 45000);
 })();
 
 
-export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

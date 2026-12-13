@@ -1,4 +1,4 @@
-import { $, api, State, toast } from '../core.js';
+import { $, api, State, toast, showDestructiveConfirm } from '../core.js';
 import { escapeHtml } from '../js/render-safe.js';
 
 // Guild Rewards SPA page. Simple player flow first (upload -> confirm ->
@@ -903,7 +903,11 @@ export async function renderGuildRewards() {
       if (res) { toast('Reward updated.', 'success'); close(); loadCampaigns(); }
     });
     card.querySelector('[data-gr-edit-delete]')?.addEventListener('click', async () => {
-      if (!window.confirm(`Delete reward "${item.name}"?`)) return;
+      if (!(await showDestructiveConfirm({
+        title: 'Delete this reward?',
+        losses: [`The "${item.name}" reward`],
+        confirmLabel: 'Delete reward',
+      }))) return;
       const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(campaignId)}/items/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
       if (res) { toast('Reward deleted.', 'success'); close(); loadCampaigns(); }
     });

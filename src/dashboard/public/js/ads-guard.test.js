@@ -15,6 +15,9 @@ describe('ads-guard route exclusion rules', () => {
     expect(isAdsExcludedRoute('owner-controls')).toBe(true);
     expect(isAdsExcludedRoute('owner-overview')).toBe(true);
     expect(isAdsExcludedRoute('guild-overview')).toBe(true);
+    expect(isAdsExcludedRoute('manage')).toBe(true);
+    expect(isAdsExcludedRoute('manage-overview')).toBe(true);
+    expect(isAdsExcludedRoute('manage-events')).toBe(true);
     expect(isAdsExcludedRoute('messages')).toBe(true);
     expect(isAdsExcludedRoute('wiki-mobile')).toBe(true);
 

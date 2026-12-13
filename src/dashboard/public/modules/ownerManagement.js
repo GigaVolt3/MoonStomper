@@ -1,4 +1,4 @@
-import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
+import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, showOverlayConfirm, showTypedConfirm, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
 import { navigate, escHtml, appendLogLine, updateTelemetryDisplay, renderSparkline } from '../app.js';
 import { renderGuildMembers } from './guildManagement.js';
 import { wikiEscape } from '../wiki/helpers.js';
@@ -960,17 +960,33 @@ window.toggleBotSilence = async function() {
 
 
 window.confirmRestart = async function() {
-  if (!(await showConfirmDialog('Are you sure you want to restart the bot process? It will be offline for ~5 seconds.'))) return;
+  if (!(await showOverlayConfirm({
+    title: 'Restart the bot?',
+    bodyText: 'The bot process restarts and is offline for ~5 seconds.',
+    confirmLabel: 'Restart bot',
+    danger: true,
+  }))) return;
   botControl('restart');
 };
 
 window.confirmUpdate = async function() {
-  if (!(await showConfirmDialog('Force sync & update? This discards any local code changes (git reset --hard), pulls the latest main, reinstalls dependencies, and restarts the bot. It will be offline for a minute or more.'))) return;
+  if (!(await showTypedConfirm({
+    title: 'Force sync & update?',
+    bodyText: 'This discards any local code changes (git reset --hard), pulls the latest main, reinstalls dependencies, and restarts the bot. It will be offline for a minute or more.',
+    phrase: 'UPDATE',
+    confirmLabel: 'Sync & update',
+    danger: true,
+  }))) return;
   botControl('update-bot');
 };
 
 window.bumpWebCacheVersion = async function() {
-  if (!(await showConfirmDialog('Are you sure you want to bump the Website Cache Version? All connected user browser tabs across the ENTIRE website will automatically hard-reload fresh code & clear stale browser caches.'))) return;
+  if (!(await showOverlayConfirm({
+    title: 'Bump website cache version?',
+    bodyText: 'All connected user browser tabs across the ENTIRE website will automatically hard-reload fresh code & clear stale browser caches.',
+    confirmLabel: 'Bump cache version',
+    danger: true,
+  }))) return;
   const result = await api('/api/system/bump-cache-version', { method: 'POST' });
   if (result?.success) {
     toast(result.message || 'Web cache version bumped! Re-loading website...', 'success');

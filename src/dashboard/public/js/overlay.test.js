@@ -83,7 +83,7 @@ describe('DS7 overlay source contracts', () => {
   });
 
   it('exports the public overlay API', () => {
-    for (const name of ['openOverlay', 'closeOverlay', 'showOverlayConfirm', 'showDestructiveConfirm', 'showTypedConfirm', 'enhanceOverlay']) {
+    for (const name of ['openOverlay', 'closeOverlay', 'showOverlayConfirm', 'showDestructiveConfirm', 'showTypedConfirm', 'showOverlayPrompt', 'enhanceOverlay']) {
       expect(src).toContain(`export function ${name}`);
     }
   });

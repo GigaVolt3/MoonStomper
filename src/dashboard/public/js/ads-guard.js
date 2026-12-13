@@ -7,7 +7,7 @@ export function isAdsExcludedRoute(baseRoute) {
   if (route === 'user-chat' || route === 'wiki-admin' || route === 'messages' || route === 'wiki-mobile') {
     return true;
   }
-  return route.startsWith('owner-') || route.startsWith('guild-');
+  return route.startsWith('owner-') || route.startsWith('guild-') || route === 'manage' || route.startsWith('manage-');
 }
 
 export function isInAppContext() {
