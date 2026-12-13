@@ -1215,8 +1215,10 @@ export function generateCampaignsForSchedule(scheduleId, guildId, { now = new Da
   if (!schedule) throw fail('NOT_FOUND', 'schedule not found');
   if (!schedule.enabled) return [];
   const normalized = normalizeSchedule(scheduleInputFromRow(schedule));
-  const all = computeOccurrences(normalized, { from: new Date(normalized.start_at), count: 10000 });
-  const due = all.filter((o) => o.opens_at.getTime() <= now.getTime());
+  // Only the occurrences that have already opened matter here. Walking 10,000
+  // future occurrences of an open-ended schedule every scheduler tick (60s)
+  // kept the free Render instance at its CPU cap.
+  const due = computeOccurrences(normalized, { from: new Date(normalized.start_at), until: now, count: 10000 });
   if (!due.length) return [];
   const occurrence = due[due.length - 1];
   const occurrenceKey = `${scheduleId}:${occurrence.occurrence_at.getTime()}`;

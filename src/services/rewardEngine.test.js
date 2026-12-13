@@ -70,6 +70,33 @@ describe('recurrence computation', () => {
     expect(occ[0].closes_at.toISOString()).toBe('2026-01-07T04:30:00.000Z');
   });
 
+  it('until stops the walk at occurrences that have opened, matching a full walk', () => {
+    const schedule = {
+      recurrence_type: 'weekly', timezone: 'Asia/Kolkata',
+      start_at: '2025-01-05T10:00:00+05:30', run_time: '10:00',
+    };
+    const now = new Date('2026-12-13T21:00:00Z');
+    const t0 = Date.now();
+    const bounded = computeOccurrences(schedule, { from: new Date(schedule.start_at), until: now, count: 10000 });
+    const boundedMs = Date.now() - t0;
+    const full = computeOccurrences(schedule, { from: new Date(schedule.start_at), count: 200 })
+      .filter((o) => o.opens_at.getTime() <= now.getTime());
+    expect(bounded.map((o) => o.occurrence_index)).toEqual(full.map((o) => o.occurrence_index));
+    expect(bounded.length).toBeGreaterThan(100);
+    expect(bounded.length).toBeLessThan(110);
+    expect(boundedMs).toBeLessThan(1000);
+  });
+
+  it('an open-ended 10,000-occurrence walk stays fast (formatter cache)', () => {
+    const t0 = Date.now();
+    const occ = computeOccurrences({
+      recurrence_type: 'weekly', timezone: 'Europe/London', start_at: '2026-12-20T18:00:00Z', run_time: '18:00',
+    }, { from: new Date('2026-12-01T00:00:00Z'), count: 10000 });
+    expect(occ.length).toBe(10000);
+    // Uncached this took several seconds locally and ~1 min on 0.15 CPU.
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+
   it('biweekly weekly skips alternate weeks', () => {
     const occ = computeOccurrences({
       recurrence_type: 'weekly', recurrence_interval: 2, timezone: 'UTC',

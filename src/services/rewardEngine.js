@@ -134,13 +134,27 @@ export function countEligible(criteria, rows = []) {
 // clock times in the schedule timezone; occurrences are stored as instants.
 // ---------------------------------------------------------------------------
 
+// Building an Intl.DateTimeFormat is far more expensive than using one, and
+// tzParts runs several times per schedule occurrence. Without this cache the
+// minute-by-minute reward scheduler kept a 0.15 CPU host busy nonstop.
+const _tzFormatters = new Map();
+function tzFormatter(timeZone) {
+  let f = _tzFormatters.get(timeZone);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hourCycle: 'h23',
+    });
+    if (_tzFormatters.size > 200) _tzFormatters.clear();
+    _tzFormatters.set(timeZone, f);
+  }
+  return f;
+}
+
 function tzParts(instant, timeZone) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(instant));
+  const parts = tzFormatter(timeZone).formatToParts(new Date(instant));
   const out = {};
   for (const p of parts) if (p.type !== 'literal') out[p.type] = Number.parseInt(p.value, 10);
   out.hour = out.hour % 24;
@@ -163,7 +177,7 @@ export function zonedWallToInstant(year, month, day, hour, minute, timeZone) {
 
 function isValidTimeZone(tz) {
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    tzFormatter(tz);
     return true;
   } catch {
     return false;
@@ -479,7 +493,10 @@ function* candidateWallDates(schedule, startWall) {
 export function computeOccurrences(scheduleInput, options = {}) {
   const schedule = normalizeSchedule(scheduleInput);
   const fromMs = options.from ? new Date(options.from).getTime() : 0;
-  const count = Math.max(1, Number.parseInt(String(options.count ?? 1), 10) || 1);
+  // Occurrences come out in time order, so callers that only need the ones
+  // that have already opened can stop the walk at `until`.
+  const untilMs = options.until ? new Date(options.until).getTime() : null;
+  const count =Math.max(1, Number.parseInt(String(options.count ?? 1), 10) || 1);
   const [hh, mm] = schedule.run_time.split(':').map((x) => Number.parseInt(x, 10));
   const startWall = tzParts(schedule.start_at, schedule.timezone);
   const out = [];
@@ -493,6 +510,7 @@ export function computeOccurrences(scheduleInput, options = {}) {
     if (schedule.max_occurrences !== null && index > schedule.max_occurrences) break;
     if (schedule.end_at !== null && instant.getTime() > schedule.end_at) break;
     const opensAt = new Date(instant.getTime() + schedule.open_delay_hours * 3600000);
+    if (untilMs !== null && opensAt.getTime() > untilMs) break;
     if (opensAt.getTime() < fromMs) continue;
     const shifted = addDaysYmd(date.year, date.month, date.day, schedule.dataset_week_offset_weeks * 7);
     out.push({
