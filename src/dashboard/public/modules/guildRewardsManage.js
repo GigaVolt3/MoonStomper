@@ -659,16 +659,10 @@ export async function openManage(ctx) {
       <label class="gr-field">${editing && minQty ? `How many (at least ${minQty}, already reserved)` : 'How many'}
         <input id="gr-f-qty" class="input" type="number" min="${Math.max(1, minQty)}" value="${escapeHtml(item?.quantity || 5)}"></label>
       <label class="gr-field">${locked ? 'Minimum points (locked)' : 'Minimum points'}
-        <input id="gr-f-points" class="input" type="number" min="0" value="${editing ? pointsOf(item) : 5000}" ${locked ? 'disabled' : ''}></label>
+        <input id="gr-f-points" class="input" type="number" min="0" value="${editing ? pointsOf(item) : 0}" ${locked ? 'disabled' : ''}></label>
       ${locked
         ? '<p class="gr-muted">Points can\'t change once someone has reserved. Copy the reward to use a new rule.</p>'
         : '<p class="gr-ok" id="gr-f-qualify" aria-live="polite">&nbsp;</p>'}
-      ${editing ? '' : `<button class="btn btn-secondary gr-wide" type="button" data-gr-more>More options</button>
-        <div id="gr-f-more" hidden>
-          <label class="gr-field">Claim deadline
-            <input id="gr-f-deadline" class="input" type="datetime-local" value="${escapeHtml(toLocalInput(new Date(ctx.defaultDeadlineMs || Date.now() + 7 * 86400000)))}"></label>
-          <label class="gr-check"><input id="gr-f-repeat" type="checkbox"> Repeat every week (Sunday 18:00 UTC)</label>
-        </div>`}
       <button class="btn btn-primary gr-wide" type="button" data-gr-save>${editing ? 'Save changes' : 'Save reward'}</button>
       <button class="btn btn-secondary gr-wide" type="button" data-gr-cancel>Cancel</button>
     </div>`;
@@ -676,7 +670,6 @@ export async function openManage(ctx) {
     const $f = (id) => container.querySelector(id);
     container.querySelector('[data-gr-back]')?.addEventListener('click', renderList);
     $f('[data-gr-cancel]')?.addEventListener('click', renderList);
-    $f('[data-gr-more]')?.addEventListener('click', () => { const m = $f('#gr-f-more'); if (m) m.hidden = !m.hidden; });
 
     let timer = null;
     let seq = 0;
@@ -724,12 +717,7 @@ export async function openManage(ctx) {
         ok = Boolean(res);
         if (ok) toast('Reward updated.', 'success');
       } else {
-        const repeat = $f('#gr-f-repeat')?.checked;
-        ok = await createReward({
-          name, points, qty,
-          deadlineMs: new Date($f('#gr-f-deadline')?.value || '').getTime() || ctx.defaultDeadlineMs,
-          repeatOpts: repeat ? { repeat: '1week', weekday: 0, time: '18:00' } : null,
-        });
+        ok = await createReward({ name, points, qty, deadlineMs: ctx.defaultDeadlineMs, repeatOpts: null });
       }
       btn.disabled = false;
       if (ok) load();
