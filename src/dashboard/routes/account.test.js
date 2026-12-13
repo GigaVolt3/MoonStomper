@@ -11,6 +11,8 @@ let server;
 let baseUrl;
 let otpByKey;
 let deliveryResult;
+let approvedGuildIds = ['guild-admin-1'];
+let restPermissions = async () => null;
 let mockClient = null;
 
 function decodeCookieClaims(cookie) {
@@ -105,6 +107,8 @@ beforeAll(async () => {
     JWT_SECRET: 'test-secret',
     OWNER_ID: 'owner-1',
     getClientInstance: () => mockClient,
+    getApprovedGuildIds: async () => approvedGuildIds,
+    getGuildPermissions: (guildId, userId) => restPermissions(guildId, userId),
     getIp: () => '127.0.0.1',
     resolveUser: async () => ({
       ok: true,
@@ -126,7 +130,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   otpByKey = new Map();
   deliveryResult = { ok: true };
-  mockClient = null;
+  approvedGuildIds = ['guild-admin-1'];
+  restPermissions = async () => null;
+  mockClient = makeAdminMockClient();
   await cleanup();
 });
 
@@ -347,6 +353,61 @@ describe('account routes', () => {
 
     const me = await request('/api/account/me', { headers: { Cookie: login.cookie } });
     expect(me.data.user.role).toBe('server_admin');
+  });
+
+  it('rejects app login when the member is not in an approved guild', async () => {
+    await signup('moonwalker', 'Moonlight9');
+    approvedGuildIds = [];
+    const denied = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'Moonlight9' })
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.data.code).toBe('GUILD_APPROVAL_REQUIRED');
+  });
+
+  it('resolves password-login authority through Discord REST when no bot cache exists', async () => {
+    await signup('moonwalker', 'Moonlight9');
+    mockClient = null;
+    restPermissions = async () => ({ owner: false, admin: true, manageGuild: false });
+    const login = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'moonwalker', password: 'Moonlight9' })
+    });
+    expect(login.status).toBe(200);
+    expect(decodeCookieClaims(login.cookie).role).toBe('server_admin');
+    expect(login.data.user.managedGuilds).toContain('guild-admin-1');
+  });
+
+  it('keeps OAuth authority after setting and using a password', async () => {
+    const { signAuthToken } = await import('../authTokens.js');
+    const oauthToken = signAuthToken(
+      { userId: '100000000000000201', username: 'wanderer', role: 'server_admin', managedGuilds: ['guild-admin-1'], sharedGuilds: ['guild-admin-1'] },
+      { expiresIn: '1h', secret: 'test-secret' }
+    );
+    await request('/api/account/me', { headers: { Authorization: 'Bearer ' + oauthToken } });
+    const reqOtp = await request('/api/account/password/request', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + oauthToken },
+      body: JSON.stringify({ password: 'Starlight9' })
+    });
+    expect(reqOtp.status).toBe(200);
+    const otp = otpByKey.get('100000000000000201:password_reset');
+    const verifyPw = await request('/api/account/password/verify', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + oauthToken },
+      body: JSON.stringify({ otp })
+    });
+    expect(verifyPw.status).toBe(200);
+    const login = await request('/api/account/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: 'wanderer', password: 'Starlight9' })
+    });
+    expect(login.status).toBe(200);
+    const claims = decodeCookieClaims(login.cookie);
+    expect(claims.role).toBe('server_admin');
+    expect(claims.managedGuilds).toContain('guild-admin-1');
+    expect(claims.sharedGuilds).toContain('guild-admin-1');
   });
 
   it('waits for the Discord client to become ready before resolving guild role', async () => {

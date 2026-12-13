@@ -1,4 +1,6 @@
 import { signAuthToken, verifyAuthToken } from '../authTokens.js';
+import { computeGuildClaims } from '../guildClaims.js';
+import { getGuildMemberPermissions } from '../discordGuildAccess.js';
 import { getClientIp } from '../../utils/clientIp.js';
 import { tokenFromRequest } from '../middleware/appAuth.js';
 import { resolveDiscordUser, sendOtpDM, getInviteUrl } from '../../services/discordOtp.js';
@@ -73,7 +75,13 @@ export function registerAccountRoutes(app, deps = {}) {
     getClientInstance = () => null,
     resolveUser = resolveDiscordUser,
     sendOtp = sendOtpDM,
-    getIp = getClientIp
+    getIp = getClientIp,
+    getGuildPermissions = getGuildMemberPermissions,
+    getApprovedGuildIds = async () => {
+      const { memoryAll } = await import('../../database/turso.js');
+      const rows = await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'");
+      return (rows || []).map((row) => row.guild_id);
+    }
   } = deps;
 
   const ownerIdStr = String(OWNER_ID || '').trim();
@@ -106,24 +114,50 @@ export function registerAccountRoutes(app, deps = {}) {
     // startup window used to bake role='user' into the 30-day JWT. Wait
     // briefly for the gateway/cache instead of silently downgrading.
     await waitForClientReady(client);
-    const isOwner = Boolean(ownerIdStr && uid === ownerIdStr);
-    const sharedGuilds = [];
-    const managedGuilds = [];
-    if (client && !client.isDummy && client.guilds?.cache) {
-      for (const guild of client.guilds.cache.values()) {
+    const approvedGuildIds = await getApprovedGuildIds();
+    const approved = new Set((approvedGuildIds || []).map(String));
+    const memberships = [];
+    const live = client && !client.isDummy ? client : null;
+
+    for (const guildId of approved) {
+      let membership = null;
+      const guild = live?.guilds?.cache?.get(guildId);
+      if (guild) {
         try {
           const member = guild.members?.cache?.get(uid) || await guild.members?.fetch?.(uid).catch(() => null);
-          if (member) {
-            sharedGuilds.push(guild.id);
-            if (member.permissions?.has?.('ManageGuild') || member.permissions?.has?.('Administrator') || guild.ownerId === uid) {
-              managedGuilds.push(guild.id);
-            }
+          const perms = member?.permissions;
+          if (member && typeof perms?.has === 'function') {
+            membership = {
+              id: guildId,
+              member: true,
+              owner: String(guild.ownerId || '') === uid,
+              admin: perms.has('Administrator'),
+              manageGuild: perms.has('ManageGuild'),
+            };
           }
         } catch {}
       }
+
+      // Web-only nodes run a dummy Discord client, so fall back to the bot
+      // REST API instead of downgrading a valid OAuth-level admin to user.
+      if (!membership) {
+        try {
+          const rest = await getGuildPermissions(guildId, uid);
+          if (rest) membership = { id: guildId, member: true, ...rest };
+        } catch {}
+      }
+
+      if (membership) memberships.push(membership);
     }
-    const role = isOwner ? 'owner' : (managedGuilds.length > 0 ? 'server_admin' : 'user');
-    return { role, sharedGuilds, managedGuilds };
+
+    return computeGuildClaims({ userId: uid, ownerId: ownerIdStr, memberships, approvedGuildIds });
+  }
+
+  function denyUnapprovedGuild(res) {
+    return res.status(403).json({
+      error: 'You must be a member of an approved MoonStomper server to sign in.',
+      code: 'GUILD_APPROVAL_REQUIRED'
+    });
   }
 
   const loginAttempts = new Map();
@@ -256,6 +290,9 @@ export function registerAccountRoutes(app, deps = {}) {
         return res.status(400).json({ error: 'Your sign-up data expired. Please start again.', code: 'SIGNUP_EXPIRED' });
       }
 
+      const guildClaims = await resolveLiveGuildClaims(discordUserId);
+      if (!guildClaims.allowed) return denyUnapprovedGuild(res);
+
       const created = await createAppUser({
         discordUserId,
         username: pending.username,
@@ -269,7 +306,6 @@ export function registerAccountRoutes(app, deps = {}) {
       }
 
       requestPrioritySyncNow().catch(() => null);
-      const guildClaims = await resolveLiveGuildClaims(created.user.discord_user_id);
       issueSession(req, res, created.user, guildClaims);
       return res.json({ ok: true, user: { ...publicUser(created.user), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
@@ -297,6 +333,7 @@ export function registerAccountRoutes(app, deps = {}) {
 
       loginAttempts.delete(String(ip || 'unknown'));
       const guildClaims = await resolveLiveGuildClaims(user.discord_user_id);
+      if (!guildClaims.allowed) return denyUnapprovedGuild(res);
       issueSession(req, res, user, guildClaims);
       return res.json({ ok: true, user: { ...publicUser(user), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
@@ -411,6 +448,7 @@ export function registerAccountRoutes(app, deps = {}) {
 
       const fresh = await getAppUser(discordUserId);
       const guildClaims = await resolveLiveGuildClaims(fresh.discord_user_id);
+      if (!guildClaims.allowed) return denyUnapprovedGuild(res);
       issueSession(req, res, fresh, guildClaims);
       return res.json({ ok: true, user: { ...publicUser(fresh), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
@@ -574,6 +612,7 @@ export function registerAccountRoutes(app, deps = {}) {
       // Recompute live role instead of copying the (possibly stale/downgraded)
       // claims baked into the token this request arrived with.
       const guildClaims = await resolveLiveGuildClaims(fresh.discord_user_id);
+      if (!guildClaims.allowed) return denyUnapprovedGuild(res);
       issueSession(req, res, fresh, guildClaims);
       return res.json({ ok: true, user: { ...publicUser(fresh), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {

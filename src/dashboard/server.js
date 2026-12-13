@@ -3,6 +3,7 @@ import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import cookieParser from 'cookie-parser';
 import { signAuthToken, verifyAuthToken } from './authTokens.js';
+import { computeGuildClaims, permissionBits, PERM_ADMINISTRATOR, PERM_MANAGE_GUILD } from './guildClaims.js';
 import { commandHistoryConditions, getCommandCount, getCommandDailyActivity, getRecentCommands, getCommandTotals, getTopCommands, getTopUsers } from '../utils/commandMetrics.js';
 import { participantsInState, turnoutSummary } from '../utils/turnout.js';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
@@ -339,28 +340,19 @@ setInterval(() => {
 
 
 async function computeUserRole(userId, guildsData) {
-  if (userId === OWNER_ID) {
-    return { role: 'owner', managedGuilds: [] };
-  }
-
   const approvedRows = await memoryAll("SELECT guild_id FROM guild_approval WHERE status = 'approved'");
-  const approvedGuilds = (approvedRows || []).map(r => r.guild_id);
-
-  const managedGuilds = [];
-  for (const guild of guildsData) {
-    if (approvedGuilds.includes(guild.id)) {
-      const isAdmin = (BigInt(guild.permissions) & 0x8n) === 0x8n;
-      if (guild.owner || isAdmin) {
-        managedGuilds.push(guild.id);
-      }
-    }
-  }
-
-  if (managedGuilds.length > 0) {
-    return { role: 'server_admin', managedGuilds };
-  }
-
-  return { role: 'user', managedGuilds: [] };
+  const approvedGuildIds = (approvedRows || []).map(r => r.guild_id);
+  const memberships = (Array.isArray(guildsData) ? guildsData : []).map((guild) => {
+    const permissions = permissionBits(guild.permissions);
+    return {
+      id: guild.id,
+      member: true,
+      owner: Boolean(guild.owner),
+      admin: (permissions & PERM_ADMINISTRATOR) === PERM_ADMINISTRATOR,
+      manageGuild: (permissions & PERM_MANAGE_GUILD) === PERM_MANAGE_GUILD,
+    };
+  });
+  return computeGuildClaims({ userId, ownerId: OWNER_ID, memberships, approvedGuildIds });
 }
 
 let isServerStarted = false;
@@ -1221,15 +1213,9 @@ export function startDashboardServer(clientInstanceParam) {
       });
       const guildsData = await guildsResp.json();
 
-      const { role, managedGuilds } = await computeUserRole(userData.id, guildsData);
+      const { role, managedGuilds, sharedGuilds, allowed } = await computeUserRole(userData.id, guildsData);
 
-      const approvedGuildIds = memoryDb
-        .prepare("SELECT guild_id FROM guild_approval WHERE status = 'approved'")
-        .all().map(r => r.guild_id);
-      const userGuildIds = guildsData.map(g => g.id);
-      const sharedGuilds = userGuildIds.filter(id => approvedGuildIds.includes(id));
-
-      if (role !== 'owner' && sharedGuilds.length === 0) {
+      if (!allowed) {
         return res.status(403).send(`<!DOCTYPE html>
 <html><head><title>Access Denied - MoonStomper</title>
 <style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:flex;align-items:center;justify-content:center;min-height:100vh}
