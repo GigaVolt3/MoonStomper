@@ -30,6 +30,8 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 
 
 add_definitions(-DUNICODE -D_UNICODE)
+# flutter_inappwebview_windows uses /await (<experimental/coroutine>); newer MSVC STL turns that deprecation into a hard error
+add_definitions(-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 
 
 
