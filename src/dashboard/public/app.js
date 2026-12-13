@@ -567,7 +567,7 @@ export async function navigate(pageId, pushState = true) {
     'guild-modules':  () => import('./modules/guildManagement.js').then(m => m.renderGuildModules()),
     'guild-analytics':() => import('./modules/guildManagement.js').then(m => m.renderGuildAnalytics()),
     'guild-events':   () => import('./modules/guildEvents.js').then(m => m.renderGuildEvents()),
-    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-29').then(m => m.renderGuildRewards()),
+    'guild-rewards':  () => import('./modules/guildRewards.js?v=20261213-30').then(m => m.renderGuildRewards()),
 
     'owner-overview': () => import('./modules/ownerManagement.js').then(m => m.renderOwnerOverview()),
     'owner-analytics':() => import('./modules/ownerManagement.js').then(m => m.renderOwnerAnalytics()),

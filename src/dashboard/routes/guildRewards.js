@@ -758,8 +758,13 @@ export function registerGuildRewardRoutes(app, ctx) {
         if (String(duplicate.submitted_by || '') !== String(req.user.userId)) {
           return res.status(409).json({ error: 'This screenshot was already submitted. Upload your own screenshot from the game.' });
         }
-        return res.status(200).json({ reportId: duplicate.id, duplicate: true, status: duplicate.status });
+        // Same person, not reviewed yet: read it again and replace the old rows
+        // (a newer reader may do better). Reviewed reports stay as they are.
+        if (!['awaiting_confirm', 'flagged'].includes(duplicate.status)) {
+          return res.status(200).json({ reportId: duplicate.id, duplicate: true, status: duplicate.status });
+        }
       }
+      const rereadId = duplicate ? duplicate.id : null;
       let meta;
       try { meta = await getImageSize(buffer); if (!meta.width) throw new Error('empty'); } catch { return res.status(400).json({ error: 'This file is not a readable image.' }); }
       let transcript;
@@ -779,11 +784,11 @@ export function registerGuildRewardRoutes(app, ctx) {
         return res.status(409).json({ status: 'need_more', needs: result.needs.slice(0, 400), error: 'The reading is not complete yet.' });
       }
       if (result.status === 'failed_retry') return res.status(422).json({ error: 'Could not read this screenshot. Try a full, uncropped one.' });
-      const dbStatus = classifyExtraction(result, guildId, null);
+      const dbStatus = classifyExtraction(result, guildId, rereadId);
       let imageStorageRef = null;
       try { imageStorageRef = await saveGuildActivityImage(await compactImageAvif(buffer), guildId, result.report.image_sha256); } catch {}
-      const saved = saveExtractorReport(result.report, { guildId, submittedBy: req.user.userId, source: 'website', status: dbStatus, imageStorageRef });
-      return res.status(201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), status: dbStatus, ...(debugSink ? { debug: debugSink } : {}) });
+      const saved = saveExtractorReport(result.report, { guildId, submittedBy: req.user.userId, source: 'website', status: dbStatus, imageStorageRef, existingId: rereadId });
+      return res.status(rereadId ? 200 : 201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), reread: Boolean(rereadId), status: dbStatus, ...(debugSink ? { debug: debugSink } : {}) });
     } catch (err) {
       return sendError(res, err);
     }

@@ -305,35 +305,31 @@ export class Reader {
 
   async readPpocr(srcCanvas, spec, imageSize, opts) {
     const { session, chars } = await this.ppocr(spec.lang);
-    const { canvas, meta } = prepareFragment(srcCanvas, spec, imageSize, opts);
-    // Tight crop around the ink: the model expects text filling a 48px-high strip.
-    const cctx = canvas.getContext('2d', { willReadFrequently: true });
-    const full = cctx.getImageData(0, 0, canvas.width, canvas.height);
-    let x0 = canvas.width, y0 = canvas.height, x1 = -1, y1 = -1;
-    for (let y = 0; y < canvas.height; y++) {
-      for (let x = 0; x < canvas.width; x++) {
-        if (full.data[(y * canvas.width + x) * 4] < 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-      }
-    }
-    if (x1 < 0) return { words: [], text: '' };
-    const padX = 10; const padY = 6;
-    const cw = x1 - x0 + 1 + padX * 2; const ch = y1 - y0 + 1 + padY * 2;
+    // The model reads the plain grey crop far better than a black-and-white one
+    // (thin CJK strokes break when thresholded), so it skips the ink pass.
+    const r0 = spec.rect;
+    const left = clamp(Math.round(r0.left), 0, imageSize.width - 1);
+    const top = clamp(Math.round(r0.top), 0, imageSize.height - 1);
+    const cw = clamp(Math.round(r0.width), 1, imageSize.width - left);
+    const ch = clamp(Math.round(r0.height), 1, imageSize.height - top);
     const H = 48;
     const W = Math.max(16, Math.min(1280, Math.ceil(H * cw / ch)));
     const strip = document.createElement('canvas');
     strip.width = W; strip.height = H;
     const sctx = strip.getContext('2d', { willReadFrequently: true });
-    const white = sctx.createImageData(W, H); white.data.fill(255); sctx.putImageData(white, 0, 0);
+    sctx.imageSmoothingEnabled = true;
     sctx.imageSmoothingQuality = 'high';
-    sctx.drawImage(canvas, x0 - padX, y0 - padY, cw, ch, 0, 0, W, H);
-    const px = sctx.getImageData(0, 0, W, H).data;
+    sctx.drawImage(srcCanvas, left, top, cw, ch, 0, 0, W, H);
+    const g = normalise(grayOf(sctx, { left: 0, top: 0, width: W, height: H }));
+    // The model wants dark text on a light background.
+    let mean = 0; for (let i = 0; i < g.length; i++) mean += g[i];
+    const flip = mean / g.length < 128;
     const arr = new Float32Array(3 * H * W);
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = (y * W + x) * 4;
-        for (let c = 0; c < 3; c++) arr[c * H * W + y * W + x] = (px[i + (2 - c)] / 255 - 0.5) / 0.5;
-      }
+    for (let i = 0; i < g.length; i++) {
+      const v = ((flip ? 255 - g[i] : g[i]) / 255 - 0.5) / 0.5;
+      arr[i] = v; arr[H * W + i] = v; arr[2 * H * W + i] = v;
     }
+    const meta = { rect: { left, top, width: cw, height: ch } };
     const input = new this.ortApi.Tensor('float32', arr, [1, 3, H, W]);
     const out = await session.run({ [session.inputNames[0]]: input });
     const o = out[session.outputNames[0]];
