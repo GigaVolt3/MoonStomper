@@ -61,7 +61,7 @@ function stateFromCache(cache) {
 }
 
 async function fetchArray(url, label) {
-  const res = await api(url);
+  const res = await api(url, { silent: true });
   if (!Array.isArray(res)) throw new Error(`Could not load ${label}.`);
   return res;
 }
@@ -77,7 +77,7 @@ async function loadTournamentCard() {
 }
 
 async function loadCodesCard() {
-  const res = await api('/api/codes?status=all');
+  const res = await api('/api/codes?status=all', { silent: true });
   if (!res || !Array.isArray(res.codes)) throw new Error('Could not load redeem codes.');
   return { entries: latestCodes(res.codes, 3) };
 }
@@ -88,7 +88,7 @@ async function loadWikiCard() {
 }
 
 async function loadRewardsCard() {
-  const mine = await api('/api/guild-rewards/my-guilds');
+  const mine = await api('/api/guild-rewards/my-guilds', { silent: true });
   if (!mine || !Array.isArray(mine.guilds)) throw new Error('Could not load your rewards.');
   const approved = mine.guilds.filter((g) => g && g.approved);
   const guild = approved.find((g) => String(g.id) === String(mine.resolvedMainGuildId)) || approved[0] || null;
@@ -101,7 +101,7 @@ async function loadRewardsCard() {
 
   const guildId = String(guild.id);
   const [plateRes, statusRes] = await Promise.allSettled([
-    api('/api/guild-rewards/nameplate'),
+    api('/api/guild-rewards/nameplate', { silent: true }),
     api(`/api/guilds/${encodeURIComponent(guildId)}/activity/my-status`),
   ]);
   const plate = plateRes.status === 'fulfilled' ? plateRes.value : null;

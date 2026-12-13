@@ -364,7 +364,6 @@ function getShellDestinations() {
     { destination: 'me',     id: 'me',           icon: 'user',          label: 'Me' },
   ];
   return destinations.filter(item => {
-    if (item.id === 'chat' && State.user && !features.ai) return false;
     // H1: guests get Home, Wiki and Sign in only (sign-in lives in the
     // sidebar footer / mobile sheet account row).
     if (!State.user && item.destination !== 'home' && item.destination !== 'wiki') return false;

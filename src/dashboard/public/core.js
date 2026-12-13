@@ -488,6 +488,7 @@ function apiCacheKey(url, opts) {
 }
 
 async function api(url, opts = {}) {
+  const apiToast = (...a) => { if (!opts.silent) toast(...a); };
   const isGet = !opts.method || opts.method === 'GET';
   let targetUrl = url;
   if (isGet) {
@@ -526,7 +527,7 @@ async function api(url, opts = {}) {
       const mergedHeaders = { ...defaultHeaders, ...cacheHeaders, ...(opts.headers || {}) };
       // Strip api()-only options (cache/timeout) so they never reach fetch
       // RequestInit - an invalid `cache` enum value throws in Chrome.
-      const { cache: _apiCacheOpt, timeout: _apiTimeoutOpt, ...fetchOpts } = opts;
+      const { cache: _apiCacheOpt, timeout: _apiTimeoutOpt, silent: _apiSilentOpt, ...fetchOpts } = opts;
       const r = await fetch(targetUrl, { signal: controller.signal, cache: 'no-store', ...fetchOpts, headers: mergedHeaders });
       clearTimeout(timer);
 
@@ -547,15 +548,15 @@ async function api(url, opts = {}) {
       if (r.status === 403) {
         const errData = await r.json().catch(() => ({}));
         if (errData.isTestUser) {
-          toast('This feature is not available in demo mode. Sign in with Discord for full access.', 'warning');
+          apiToast('This feature is not available in demo mode. Sign in with Discord for full access.', 'warning');
         } else {
-          toast('You do not have permission for that action.', 'error');
+          apiToast('You do not have permission for that action.', 'error');
         }
         return null;
       }
       if (!r.ok) {
         const data = await r.json().catch(() => ({}));
-        toast(data.error || `Error ${r.status}`, 'error');
+        apiToast(data.error || `Error ${r.status}`, 'error');
         return null;
       }
 
@@ -565,10 +566,10 @@ async function api(url, opts = {}) {
         result = JSON.parse(text);
       } catch (err) {
         if (r.status >= 500) {
-          toast('Server is restarting or temporarily unavailable. Retrying...', 'warning');
+          apiToast('Server is restarting or temporarily unavailable. Retrying...', 'warning');
         } else {
           console.error(`[API Parse Error for ${url}]:`, err.message);
-          toast(`Server returned an unexpected response (${r.status})`, 'error');
+          apiToast(`Server returned an unexpected response (${r.status})`, 'error');
         }
         return null;
       }
@@ -577,10 +578,10 @@ async function api(url, opts = {}) {
       clearTimeout(timer);
       if (e.name === 'AbortError') {
         console.error('[API Timeout]:', url);
-        toast(`Request timed out: ${url}`, 'error');
+        apiToast(`Request timed out: ${url}`, 'error');
       } else {
         console.error(`[API Fetch Error for ${url}]:`, e);
-        toast(`Network error: ${e.message}`, 'error');
+        apiToast(`Network error: ${e.message}`, 'error');
       }
       return null;
     }

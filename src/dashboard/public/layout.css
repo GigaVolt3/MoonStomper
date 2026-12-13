@@ -595,7 +595,7 @@ body.in-app #dl-wrap { display: none !important; }
     position: fixed;
     left: 0; right: 0; bottom: 0;
     height: calc(68px + env(safe-area-inset-bottom, 0px));
-    background: var(--bg-surface);
+    background: var(--ds-surface);
     border-top: 1px solid var(--border);
     z-index: var(--ds-z-nav);
     align-items: stretch;

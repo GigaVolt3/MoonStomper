@@ -1,4 +1,4 @@
-import { $, setLoading, api, initIcons, openOverlay } from '../core.js';
+import { $, setLoading, api, initIcons, openOverlay, State } from '../core.js';
 import { escHtml } from '../app.js';
 import { delegate } from '../js/delegated.js';
 import { navigate } from '../app.js';
@@ -34,7 +34,7 @@ export async function renderDownloads() {
 
   $('page-content').innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="downloads-back"><i data-lucide="chevron-left"></i> Back to Me</button>
+      ${State.user ? '<button type="button" class="btn btn-ghost btn-sm me-back" id="downloads-back"><i data-lucide="chevron-left"></i> Back to Me</button>' : ''}
       <div class="page-head"><h1>Get the app</h1><p>The same account works on PC, Android and the web app.</p></div>
 
       ${infoFailed ? `
