@@ -6544,6 +6544,15 @@ a:hover{background:#2ea043}
     sendIndexHtml(res, req);
   });
 
+  // TOUR-1: legacy /tournaments?eventId=... deep links (bot, ads, bookmarks)
+  // open that tournament's bracket. The bare /tournaments URL renders the
+  // Events page with its Tournaments segment selected.
+  app.get('/tournaments', (req, res) => {
+    const eventId = typeof req.query.eventId === 'string' ? req.query.eventId.trim() : '';
+    if (eventId) return res.redirect(302, `/tournament/${encodeURIComponent(eventId)}`);
+    sendIndexHtml(res, req);
+  });
+
   app.get('/codes.html', (req, res) => {
     res.redirect(301, '/codes');
   });

@@ -6,7 +6,6 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../models/event_model.dart';
 import '../../state/auth_controller.dart';
-import '../../widgets/app_button.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import 'event_editor_dialog.dart';
@@ -224,71 +223,44 @@ class _EventsScreenState extends State<EventsScreen> {
                         value: 'tournaments', label: Text('Tournaments')),
                   ],
                   selected: <String>{_segment},
-                  onSelectionChanged: (Set<String> selection) =>
-                      setState(() => _segment = selection.first),
+                  onSelectionChanged: (Set<String> selection) {
+                    if (selection.first == 'tournaments') {
+                      GoRouter.maybeOf(context)
+                          ?.push('/events/tournaments');
+                      return;
+                    }
+                    setState(() => _segment = selection.first);
+                  },
                 ),
                 const SizedBox(height: 16),
 
-                if (_segment == 'tournaments') ...[
-                  Container(
-                    padding: AppSpacing.all24,
-                    decoration: BoxDecoration(
-                      color: AppColors.darkCard,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.darkBorder),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Tournaments',
-                            style: TextStyle(
-                                fontSize: 17, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'The tournament directory, bracket and standings live in the tournament area.',
-                          style: TextStyle(
-                              fontSize: 13.5,
-                              color: AppColors.textSecondaryDark),
-                        ),
-                        const SizedBox(height: 16),
-                        AppButton(
-                          label: 'Open tournaments',
-                          variant: AppButtonVariant.secondary,
-                          onPressed: () => GoRouter.maybeOf(context)
-                              ?.push('/events/tournaments'),
-                        ),
-                      ],
-                    ),
+                EventsTypeBar(
+                  allEvents: _allEvents,
+                  selectedEventType: _selectedEventType,
+                  onTypeSelected: (type) =>
+                      setState(() => _selectedEventType = type),
+                ),
+                const SizedBox(height: 16),
+                if (displayEvents.isEmpty)
+                  EventsEmptyState(
+                    currentFilter: _currentFilter,
+                    onSeeTournaments: () =>
+                        GoRouter.maybeOf(context)
+                            ?.push('/events/tournaments'),
+                  )
+                else
+                  EventsGrid(
+                    events: displayEvents,
+                    isHistory: _currentFilter == 'history',
+                    canManageFor: (ev) =>
+                        canManageEvent(AuthController.instance.user, ev),
+                    onOpenDetails: _openEventDetailsModal,
+                    onEdit: (ev) => _openEventEditorModal(editEvent: ev),
+                    onDelete: _confirmDeleteEvent,
+                    onRegister: _openRegistrationModal,
+                    onRoster: _openRosterModal,
+                    onCancelRegistration: _cancelRegistrationWithUndo,
                   ),
-                ] else ...[
-                  EventsTypeBar(
-                    allEvents: _allEvents,
-                    selectedEventType: _selectedEventType,
-                    onTypeSelected: (type) =>
-                        setState(() => _selectedEventType = type),
-                  ),
-                  const SizedBox(height: 16),
-                  if (displayEvents.isEmpty)
-                    EventsEmptyState(
-                      currentFilter: _currentFilter,
-                      onSeeTournaments: () =>
-                          setState(() => _segment = 'tournaments'),
-                    )
-                  else
-                    EventsGrid(
-                      events: displayEvents,
-                      isHistory: _currentFilter == 'history',
-                      canManageFor: (ev) =>
-                          canManageEvent(AuthController.instance.user, ev),
-                      onOpenDetails: _openEventDetailsModal,
-                      onEdit: (ev) =>
-                          _openEventEditorModal(editEvent: ev),
-                      onDelete: _confirmDeleteEvent,
-                      onRegister: _openRegistrationModal,
-                      onRoster: _openRosterModal,
-                      onCancelRegistration: _cancelRegistrationWithUndo,
-                    ),
-                ],
               ],
             ),
           ),

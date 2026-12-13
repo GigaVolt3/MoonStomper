@@ -745,6 +745,118 @@
     }
 
 
+    const TOURNAMENT_TABS = ['bracket-map', 'rounds', 'standings', 'rules'];
+    let _roundsFilter = null;
+
+    function desiredTabFromLocation() {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      return TOURNAMENT_TABS.includes(tab) ? tab : 'bracket-map';
+    }
+
+    function activateTournamentTab(tab, opts = {}) {
+      const target = TOURNAMENT_TABS.includes(tab) ? tab : 'bracket-map';
+      document.querySelectorAll('[data-tab-panel]').forEach(panel => {
+        panel.hidden = panel.dataset.tabPanel !== target;
+      });
+      document.querySelectorAll('.tournament-tabs [data-tab]').forEach(btn => {
+        btn.setAttribute('aria-selected', String(btn.dataset.tab === target));
+      });
+      if (target === 'rounds') renderRounds(_lastMatches);
+      if (target === 'bracket-map' && typeof window.dispatchEvent === 'function') {
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      }
+      if (opts.push !== false) {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', target);
+        try { window.history.replaceState(null, '', url.pathname + url.search + url.hash); } catch (_) {}
+      }
+      if (target === 'rules') {
+        const panel = document.querySelector('[data-tab-panel="rules"]');
+        if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ block: 'start' });
+      }
+    }
+
+    function roundStatusFor(n) {
+      let text = n.isCancelled ? 'No Contest' : (n.isCompleted ? 'Completed' : (n.isBye ? 'Auto-advance' : 'In Progress'));
+      let cls = n.isCancelled ? 'progress' : (n.isCompleted ? 'done' : (n.isBye ? 'bye' : 'progress'));
+      if (n.cooldownUntil && n.cooldownUntil > Date.now() && !n.isCompleted && !n.isCancelled && !n.isBye) {
+        const remMs = n.cooldownUntil - Date.now();
+        const remMin = Math.floor(remMs / 60000);
+        const remSec = Math.floor((remMs % 60000) / 1000);
+        text = `Break ${remMin}:${String(remSec).padStart(2, '0')}`;
+      }
+      return { text, cls };
+    }
+
+    function roundMatchHtml(n) {
+      const status = roundStatusFor(n);
+      const title = n.isPlacement ? `#${getPlacementPosition(n)} Decider` : `Match #${n.matchNumber}`;
+      const players = (n.players || []).map((p, idx) => {
+        const isWinner = n.winnerKey && p.key === n.winnerKey;
+        const isByeSlot = p.isBye;
+        const isLoser = (n.isCompleted || n.isCancelled) && n.winnerKey && !isWinner && !isByeSlot;
+        let slotCls = '';
+        let tag = '';
+        if (n.isCancelled) { slotCls = 'loser-slot'; tag = '<span class="player-tag tag-elim">No Contest</span>'; }
+        else if (isWinner) { slotCls = 'winner-slot'; tag = '<span class="player-tag tag-winner">WIN</span>'; }
+        else if (isByeSlot) { slotCls = 'bye-slot'; tag = '<span class="player-tag tag-bye">BYE</span>'; }
+        else if (isLoser) { slotCls = 'loser-slot'; tag = '<span class="player-tag tag-elim">Out</span>'; }
+        const hearts = isByeSlot ? '' : buildLivesHtml(p, n);
+        return `${idx > 0 && !isByeSlot ? '<div class="vs-divider">— VS —</div>' : ''}
+          <div class="player-slot ${slotCls}">
+            <span class="player-name">${esc(p.label)}</span>
+            ${hearts}
+            ${tag}
+          </div>`;
+      }).join('');
+
+      return `<article class="round-match" aria-label="${esc(title)}, ${esc(status.text)}">
+        <div class="round-match-head"><b>${esc(title)}</b><span class="status-badge ${status.cls}">${esc(status.text)}</span></div>
+        <div class="match-players">${players}</div>
+        ${n.isCancelled ? '<div class="round-match-note">Recorded as No contest. The reason stays on the bracket.</div>' : ''}
+      </article>`;
+    }
+
+    function renderRounds(matches) {
+      const tabsEl = document.getElementById('rounds-tabs');
+      const listEl = document.getElementById('rounds-list');
+      if (!tabsEl || !listEl) return;
+
+      if (!matches || matches.length === 0) {
+        tabsEl.innerHTML = '';
+        listEl.innerHTML = tourEmptyHtml('swords', 'No matches generated yet. The organiser generates the bracket after check-in.');
+        return;
+      }
+
+      const graph = buildProgressionGraph(matches);
+      const nodes = graph.nodes || [];
+      const rounds = [...new Set(nodes.map(n => n.round || 1))].sort((a, b) => a - b);
+      if (!rounds.includes(_roundsFilter)) {
+        const live = nodes.find(n => !n.isCompleted && !n.isCancelled && !n.isBye);
+        _roundsFilter = live ? (live.round || 1) : rounds[rounds.length - 1];
+      }
+      const roundNodes = nodes.filter(n => (n.round || 1) === _roundsFilter);
+
+      tabsEl.innerHTML = rounds.map(r => {
+        const count = nodes.filter(n => (n.round || 1) === r).length;
+        return `<button type="button" role="tab" data-round="${r}" aria-selected="${r === _roundsFilter}">Round ${r} (${count})</button>`;
+      }).join('');
+
+      listEl.innerHTML = roundNodes
+        .slice()
+        .sort((a, b) => (a.matchNumber || 0) - (b.matchNumber || 0) || String(a.id).localeCompare(String(b.id)))
+        .map(n => roundMatchHtml(n))
+        .join('') || tourEmptyHtml('swords', 'No matches in this round yet.');
+
+      tabsEl.querySelectorAll('[data-round]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          _roundsFilter = parseInt(btn.dataset.round, 10) || 1;
+          renderRounds(_lastMatches);
+        });
+      });
+    }
+
     function renderBracket(matches) {
       const container = document.getElementById('matches-bracket');
       const controlsBar = document.getElementById('bracket-controls-bar');
@@ -1754,6 +1866,7 @@
           renderJudges(data.judges);
           renderPlayers(data.participants);
           renderScoreboard(data.matches, data.participants, data.event?.podium || {});
+          renderRounds(data.matches);
           _isFirstLoad = false;
         }
 
@@ -1769,8 +1882,16 @@
         }
       } catch (err) {
         if (_isFirstLoad) {
-          document.getElementById('tourney-header').innerHTML =
-            `<div style="color:var(--tour-red-text); font-weight:bold; padding:24px;">Error: ${esc(err.message)}</div>`;
+          const headerEl = document.getElementById('tourney-header');
+          if (headerEl) {
+            headerEl.innerHTML = `
+              <div role="alert" style="padding:32px 20px; text-align:center;">
+                <div style="font-size:1.1rem; font-weight:700; color:var(--tour-red-text); margin-bottom:6px;">Could not load this tournament</div>
+                <p style="color:var(--text-muted); font-size:0.9rem; margin:0 0 14px;">The server did not answer. Your saved bracket is not affected.</p>
+                <button type="button" class="btn-help-rules" id="btn-retry-tournament">Retry</button>
+              </div>`;
+            document.getElementById('btn-retry-tournament')?.addEventListener('click', () => loadTournamentData());
+          }
         }
         updateLiveIndicator(false);
       }
@@ -2248,11 +2369,11 @@
     }
 
     function openRankingRulesModal() {
-      document.getElementById('ranking-rules-modal').style.display = 'flex';
+      activateTournamentTab('rules');
     }
 
     function closeRankingRulesModal() {
-      document.getElementById('ranking-rules-modal').style.display = 'none';
+      activateTournamentTab('standings');
     }
 
     function openPlayerHistory(rawKey) {
@@ -2485,6 +2606,24 @@
       openRankingRulesModal();
     };
 
+
+    document.querySelectorAll('.tournament-tabs [data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => activateTournamentTab(btn.dataset.tab));
+    });
+
+    (function mountRulesContent() {
+      const modal = document.getElementById('ranking-rules-modal');
+      const host = document.getElementById('ranking-rules-content');
+      if (!modal || !host) return;
+      const body = modal.querySelector('.modal-body');
+      if (body) {
+        body.removeAttribute('style');
+        host.appendChild(body);
+      }
+      modal.remove();
+    })();
+
+    activateTournamentTab(desiredTabFromLocation(), { push: false });
 
     loadTournamentData();
     _pollInterval = setInterval(() => loadTournamentData(true), 10000);

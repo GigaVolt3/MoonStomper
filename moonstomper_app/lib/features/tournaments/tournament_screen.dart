@@ -30,7 +30,6 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   TournamentModel? _currentTournament;
   List<TournamentModel> _availableTournaments = <TournamentModel>[];
-  List<TournamentModel> _historyTournaments = <TournamentModel>[];
   int _selectedRound = 0;
   bool _isLoading = true;
   String? _errorMessage;
@@ -65,10 +64,6 @@ class _TournamentScreenState extends State<TournamentScreen>
               .whereType<Map<String, dynamic>>()
               .map((m) => TournamentModel.fromJson(m))
               .where((t) => t.isRealTournament)
-              .toList();
-          _historyTournaments = _availableTournaments
-              .where((t) => const {'completed', 'ended', 'archived'}
-                  .contains(t.status.toLowerCase()))
               .toList();
         }
       } catch (_) {}
@@ -119,7 +114,7 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   Future<void> _switchTournament(String eventId) async {
     await _fetchTournamentData(specificEventId: eventId);
-    if (mounted && _tabController.index == 3) {
+    if (mounted && _tabController.index != 0) {
       _tabController.animateTo(0);
     }
   }
@@ -241,10 +236,7 @@ class _TournamentScreenState extends State<TournamentScreen>
                       onDeclareWinner: _declareWinner,
                     ),
                     TournamentStandingsView(tourney: tourney),
-                    TournamentArchiveView(
-                      historyTournaments: _historyTournaments,
-                      onSwitch: _switchTournament,
-                    ),
+                    const TournamentRulesView(),
                   ],
                 ),
               ],

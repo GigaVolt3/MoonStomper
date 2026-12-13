@@ -686,6 +686,15 @@ export async function navigate(pageId, pushState = true) {
     return;
   }
   const baseRoute = pageId.split('?')[0].toLowerCase();
+  // TOUR-1: old deep links (/tournaments?eventId=x) open the bracket page
+  // directly. The directory itself lives in Events > Tournaments.
+  if (baseRoute === 'tournaments' && pageId.includes('?')) {
+    const deepId = new URLSearchParams(pageId.slice(pageId.indexOf('?') + 1)).get('eventId');
+    if (deepId) {
+      window.location.assign(`/tournament/${encodeURIComponent(deepId)}`);
+      return;
+    }
+  }
   if (!State.user && !PUBLIC_GUEST_ROUTES.has(baseRoute)) {
     openLoginScreen({ returnPath: '/' + (baseRoute || ''), reason: 'Sign in to access this page.', canReturnToCodes: true });
     return;
@@ -791,7 +800,7 @@ export async function navigate(pageId, pushState = true) {
 
     'user-events':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents()),
     'codes':          () => import('./modules/codes.js').then(m => m.renderCodes()),
-    'tournaments':    () => import('./modules/tournaments.js').then(m => m.renderTournaments()),
+    'tournaments':    () => import('./modules/userEvents.js').then(m => m.renderUserEvents({ segment: 'tournaments' })),
     'user-profile':   () => import('./modules/userProfile.js').then(m => m.renderUserProfile()),
     'user-notifications': () => import('./modules/userNotifications.js').then(m => m.renderUserNotifications()),
     'user-chat':      () => import('./modules/userChat.js').then(m => m.renderUserChat()),

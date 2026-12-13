@@ -12,8 +12,8 @@ describe('EVT-1 events segment + list', () => {
     expect(src).toContain("segmentBar.setAttribute('role', 'tablist')");
     expect(src).toContain('data-evsegment="events"');
     expect(src).toContain('data-evsegment="tournaments"');
-    expect(src).toContain('btn-open-tournaments');
-    expect(src).toContain("navigate('tournaments')");
+    expect(src).toContain('renderTournamentDirectory(panel)');
+    expect(src).toContain("import { renderTournamentDirectory } from './tournaments.js';");
   });
 
   it('offers Upcoming/My signups/History tabs', () => {

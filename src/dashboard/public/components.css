@@ -171,6 +171,7 @@ tbody tr:hover { background: var(--bg-raised); }
 #events-segment > button { flex: 1; }
 .role-option[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .role-option[aria-disabled="true"] input { cursor: not-allowed; }
+.live-dot { display: inline-block; width: 0.45em; height: 0.45em; border-radius: 50%; background: currentColor; margin-right: 0.15em; vertical-align: 0.05em; }
 
 
 .btn {

@@ -2,6 +2,7 @@ import { $, el, api, State, toast, initIcons, formatBrowserLocalTime, openOverla
 import { escHtml, navigate } from '../app.js';
 import { delegate } from '../js/delegated.js';
 import { resolveListResponse, listErrorHtml, EVENTS_LOAD_ERROR } from '../js/list-state.js';
+import { renderTournamentDirectory } from './tournaments.js';
 
 
 
@@ -129,14 +130,28 @@ function isUpcomingEvent(e, now, allEvents = null) {
   return false;
 }
 
-export async function renderUserEvents() {
+export async function renderUserEvents(options = {}) {
   const container = $('page-content');
   if (!container) return;
+
+  if (options.segment === 'tournaments' || options.segment === 'events') {
+    eventsSegment = options.segment;
+  }
+  const segParam = new URLSearchParams(window.location.search).get('segment');
+  if (segParam === 'tournaments' || segParam === 'events') eventsSegment = segParam;
 
   const currentToken = ++renderToken;
   container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading events...</p></div>';
 
-  const response = await api('/api/user-events');
+  let response;
+  try {
+    response = await api('/api/user-events');
+  } catch (err) {
+    // The tournament directory has its own states and does not depend on
+    // the events feed, so a failed events call must not blank it.
+    if (eventsSegment !== 'tournaments') throw err;
+    response = { items: [] };
+  }
   if (currentToken !== renderToken) return;
 
 
@@ -145,10 +160,16 @@ export async function renderUserEvents() {
   eventsLoadFailed = failed;
   cachedUserEvents = items;
 
-  const segParam = new URLSearchParams(window.location.search).get('segment');
-  if (segParam === 'tournaments' || segParam === 'events') eventsSegment = segParam;
-
   renderPageLayout();
+}
+
+function syncSegmentUrl() {
+  if (!window.history || typeof window.history.replaceState !== 'function') return;
+  const url = new URL(window.location.href);
+  url.pathname = '/user-events';
+  if (eventsSegment === 'tournaments') url.searchParams.set('segment', 'tournaments');
+  else url.searchParams.delete('segment');
+  window.history.replaceState({ pageId: 'user-events' }, '', url.pathname + url.search);
 }
 
 function renderPageLayout() {
@@ -188,7 +209,9 @@ function renderPageLayout() {
   titleBlock.innerHTML = `
     <div>
       <h2>Events</h2>
-      <p class="text-muted">Sign up, check your role and see what is next.</p>
+      <p class="text-muted">${eventsSegment === 'tournaments'
+        ? 'Brackets, standings and rules for every tournament.'
+        : 'Sign up, check your role and see what is next.'}</p>
     </div>
   `;
   container.appendChild(titleBlock);
@@ -206,20 +229,16 @@ function renderPageLayout() {
     const btn = e.target.closest('button[data-evsegment]');
     if (!btn) return;
     eventsSegment = btn.dataset.evsegment;
+    syncSegmentUrl();
     renderPageLayout();
   });
 
   if (eventsSegment === 'tournaments') {
-    const panel = el('div', 'empty-state');
-    panel.style.cssText = 'padding:2rem 1.5rem; margin-top:1rem;';
-    panel.innerHTML = `
-      <div class="empty-title">Tournaments</div>
-      <div class="empty-sub">The tournament directory, bracket and standings live in the tournament area.</div>
-      <div style="margin-top:1rem;"><button type="button" class="btn btn-secondary" id="btn-open-tournaments">Open tournaments</button></div>
-    `;
+    const panel = el('div');
+    panel.id = 'tournament-segment';
+    panel.style.marginTop = '1rem';
     container.appendChild(panel);
-    panel.querySelector('#btn-open-tournaments').addEventListener('click', () => navigate('tournaments'));
-    initIcons();
+    void renderTournamentDirectory(panel);
     return;
   }
 

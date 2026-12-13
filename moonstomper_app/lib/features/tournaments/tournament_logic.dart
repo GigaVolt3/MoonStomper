@@ -63,8 +63,9 @@ List<TournamentParticipantModel> sortParticipantsForStandings(
       List.of(tourney.participants);
   sortedParticipants.sort((a, b) {
 
-    if (a.finalPlacement > 0 && b.finalPlacement > 0)
+    if (a.finalPlacement > 0 && b.finalPlacement > 0) {
       return a.finalPlacement.compareTo(b.finalPlacement);
+    }
     if (a.finalPlacement > 0) return -1;
     if (b.finalPlacement > 0) return 1;
 
@@ -92,4 +93,99 @@ List<TournamentParticipantModel> sortParticipantsForStandings(
     return a.losses.compareTo(b.losses);
   });
   return sortedParticipants;
+}
+
+const Set<String> _unavailableStatuses = <String>{
+  'declined',
+  'tentative',
+  'waitlist',
+  'pending',
+  'absent',
+  'cancelled',
+};
+
+bool isParticipantUnavailable(TournamentParticipantModel p) {
+  return _unavailableStatuses.contains(p.status.toLowerCase());
+}
+
+String unavailableReasonFor(String status) {
+  switch (status.toLowerCase()) {
+    case 'declined':
+      return 'Declined the invitation';
+    case 'tentative':
+      return 'Has not confirmed a role yet';
+    case 'waitlist':
+      return 'Waiting for a free spot';
+    case 'pending':
+      return 'Check-in not finished';
+    case 'absent':
+      return 'Checked in after the deadline';
+    case 'cancelled':
+      return 'Withdrew before the first match';
+    default:
+      return 'Not competing right now';
+  }
+}
+
+List<TournamentParticipantModel> rankedParticipantsFor(
+    TournamentModel tourney) {
+  return sortParticipantsForStandings(tourney)
+      .where((p) => !isParticipantUnavailable(p))
+      .toList();
+}
+
+List<TournamentParticipantModel> unavailableParticipantsFor(
+    TournamentModel tourney) {
+  return sortParticipantsForStandings(tourney)
+      .where(isParticipantUnavailable)
+      .toList();
+}
+
+int maxRoundFor(TournamentModel tourney) {
+  if (tourney.matches.isEmpty) return 1;
+  return tourney.matches.map((m) => m.round).reduce((a, b) => a > b ? a : b);
+}
+
+String roundLabelFor(int round, int maxRound) {
+  if (round == maxRound) return 'Grand Final';
+  if (round == maxRound - 1) return 'Semi-final';
+  if (round == maxRound - 2) return 'Quarter-final';
+  return 'Round $round';
+}
+
+int furthestRoundFor(
+    TournamentModel tourney, TournamentParticipantModel participant) {
+  int furthest = 0;
+  for (final TournamentMatchModel match in tourney.matches) {
+    final bool plays = match.players.any(
+        (p) => p.matches(participant.userId) || p.matches(participant.uid));
+    if (plays && match.round > furthest) furthest = match.round;
+  }
+  if (furthest == 0) return participant.finalPlacement > 0 ? maxRoundFor(tourney) : 0;
+  return furthest;
+}
+
+List<TournamentMatchModel> matchesForParticipant(
+    TournamentModel tourney, TournamentParticipantModel participant) {
+  final List<TournamentMatchModel> list = tourney.matches
+      .where((m) => m.players.any((p) =>
+          p.matches(participant.userId) || p.matches(participant.uid)))
+      .toList();
+  list.sort((a, b) => a.round == b.round
+      ? a.id.compareTo(b.id)
+      : a.round.compareTo(b.round));
+  return list;
+}
+
+bool participantWonMatch(
+    TournamentMatchModel match, TournamentParticipantModel participant) {
+  final TournamentPlayerModel? winner = match.winner;
+  if (winner == null) return false;
+  return winner.matches(participant.userId) || winner.matches(participant.uid);
+}
+
+int winPercentFor(TournamentParticipantModel p) {
+  final int total = p.wins + p.losses;
+  if (total == 0) return 0;
+  return ((p.wins / total) * 100).round();
 }
