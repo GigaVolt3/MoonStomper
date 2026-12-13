@@ -766,11 +766,14 @@ export function registerGuildRewardRoutes(app, ctx) {
       try {
         transcript = sanitizeOcrTranscript(JSON.parse(String(req.body?.transcript_json || '{}')), { width: meta.width, height: meta.height });
       } catch (e) { return res.status(400).json({ error: e.code === 'VALIDATION_FAILED' ? e.message : 'transcript_json must be valid JSON.' }); }
+      // Leaders can ask for the name-reading decisions with ?debug=1 (diagnostics only).
+      const debugSink = req.query?.debug === '1' && ['owner', 'server_admin'].includes(req.user.role) ? [] : null;
       const result = await extractGuildScreenshot(buffer, {
         ocrTranscript: transcript, guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
         registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: true,
         nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS, verifyOwnRow: true,
+        debugSink,
       });
       if (result.status === 'need_more_ocr') {
         return res.status(409).json({ status: 'need_more', needs: result.needs.slice(0, 400), error: 'The reading is not complete yet.' });
@@ -780,7 +783,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       let imageStorageRef = null;
       try { imageStorageRef = await saveGuildActivityImage(await compactImageAvif(buffer), guildId, result.report.image_sha256); } catch {}
       const saved = saveExtractorReport(result.report, { guildId, submittedBy: req.user.userId, source: 'website', status: dbStatus, imageStorageRef });
-      return res.status(201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), status: dbStatus });
+      return res.status(201).json({ reportId: saved.reportId, duplicate: Boolean(saved.duplicate), status: dbStatus, ...(debugSink ? { debug: debugSink } : {}) });
     } catch (err) {
       return sendError(res, err);
     }

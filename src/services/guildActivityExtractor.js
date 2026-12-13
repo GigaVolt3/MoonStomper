@@ -1975,6 +1975,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
     if (options.openWorld !== false) {
       let openRows = rows.filter((r) => !r.registry_match?.matched
         && nameLooksUnreadable(r.name_raw, r.confidence?.name));
+      options.debugSink?.push({ openRows: openRows.map((r) => r.row_index), registry: registry.length });
       if (openRows.length) {
         const openFactory = options.cjkWorkerFactory || ((lang) => defaultWorkerFactory(lang));
         const reads = new Map(openRows.map((r) => [r.row_index, []]));
@@ -2006,8 +2007,9 @@ async function extractGuildScreenshotInner(input, options = {}) {
           const got = reads.get(row.row_index);
           if (!got || !got.length) continue;
           row.name_candidates = [...new Set([...(row.name_candidates || []), ...got.map((x) => x.text)])];
-          if (row.registry_match?.matched) continue;
+          if (row.registry_match?.matched) { options.debugSink?.push({ row: row.row_index, skipped: 'registry_matched' }); continue; }
           const pick = pickOpenWorldName(got, row.confidence?.name ?? 0);
+          options.debugSink?.push({ row: row.row_index, before: row.name_raw, engConf: row.confidence?.name ?? 0, reads: got.map((x) => [x.lang, x.text, Math.round(x.conf)]), pick });
           if (!pick) continue;
           row.name_raw_ocr_latin = row.name_raw;
           row.name_raw = pick.text;
