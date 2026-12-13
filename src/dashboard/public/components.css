@@ -1050,3 +1050,298 @@ button[data-htype].btn-primary,
 @media (prefers-reduced-motion: reduce) {
   .btn:hover, .btn-primary:hover, .btn-secondary:hover { transform: none; }
 }
+
+/* ==========================================================================
+   DS8 core component variants (additive; legacy class names kept)
+   Flat gold primary (.btn-primary above) is unchanged. Secondary/ghost/
+   danger, loading, field error, semantic badge/chip + rarity, segmented,
+   tabs, list row, stepper and progress align to the --ds-* tokens
+   (mockups/assets/mock.css component rules). Later rules win over the
+   legacy rules above, so existing call sites pick the alignment up.
+   ========================================================================== */
+
+/* Buttons: control radius, secondary outline, ghost, danger */
+.btn { border-radius: var(--ds-r-control); }
+.btn-secondary {
+  background: transparent;
+  color: var(--ds-text);
+  border: 1px solid var(--ds-border-control);
+  box-shadow: none;
+}
+@media (hover: hover) {
+  .btn-secondary:hover {
+    background: var(--ds-surface-raised);
+    border-color: var(--ds-border-control);
+    box-shadow: none;
+    transform: none;
+  }
+}
+.btn-ghost { background: transparent; color: var(--ds-text-muted); border: 1px solid transparent; }
+@media (hover: hover) {
+  .btn-ghost:hover { background: var(--ds-surface-raised); color: var(--ds-text); }
+}
+.btn-danger { background: var(--ds-danger-soft); color: var(--ds-danger); border: 1px solid var(--ds-danger-soft); }
+@media (hover: hover) {
+  .btn-danger:hover { background: var(--ds-danger); color: var(--color-white); border-color: var(--ds-danger); box-shadow: none; transform: none; }
+}
+
+/* Button loading: keep the label (never swap it out), spinner sits before
+   it. Callers add .is-loading/aria-busy="true" + <span class="btn-spinner">. */
+.btn.is-loading,
+.btn[aria-busy="true"] { pointer-events: none; }
+.btn .btn-spinner,
+.btn .ds-spinner {
+  display: inline-block;
+  width: 16px; height: 16px;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: ds-spin 0.7s linear infinite;
+  flex: none;
+}
+.btn .btn-spinner.hidden { display: none; }
+@keyframes ds-spin { to { transform: rotate(360deg); } }
+
+/* Text fields: focus ring, helper/error text, aria-invalid state */
+.form-control:focus,
+.input:focus {
+  border-color: var(--ds-border-control);
+  box-shadow: var(--focus-ring);
+}
+.form-control[aria-invalid="true"],
+.input[aria-invalid="true"],
+.form-control.is-invalid,
+.input.is-invalid,
+.has-error .form-control,
+.has-error .input { border-color: var(--ds-danger); }
+.field-helper,
+.field-hint { color: var(--ds-text-muted); }
+.field-error,
+.form-error,
+.field-hint.is-error,
+.field-helper.is-error { color: var(--ds-danger); font-weight: 600; }
+
+/* Badge / chip: semantic soft fills (text + colour, never colour alone),
+   brand = gold accent, rarity = violet (tier only). */
+.badge-success, .badge-green,
+.chip-success, .chip-green { background: var(--ds-success-soft); color: var(--ds-success); border-color: transparent; }
+.badge-warning, .badge-yellow,
+.chip-warning, .chip-yellow { background: var(--ds-warning-soft); color: var(--ds-warning); border-color: transparent; }
+.badge-danger, .badge-red,
+.chip-danger, .chip-red { background: var(--ds-danger-soft); color: var(--ds-danger); border-color: transparent; }
+.badge-info, .badge-blue, .badge-cyan,
+.chip-info, .chip-blue { background: var(--ds-info-soft); color: var(--ds-info); border-color: transparent; }
+.badge-gray, .badge-secondary,
+.chip:not([class*="chip-"]) { background: var(--ds-surface-raised); color: var(--ds-text-muted); border-color: transparent; }
+.badge-brand,
+.chip-brand { background: var(--ds-accent-soft); color: var(--ds-accent); border-color: transparent; }
+.badge-rarity,
+.chip-rarity { background: var(--ds-rarity-soft); color: var(--ds-rarity); border-color: transparent; }
+
+/* Segmented control (max 3 options) + tabs (max 5). Selected state via
+   aria-selected/aria-pressed, falling back to .is-selected/.on. */
+.ds-segmented,
+.segmented {
+  display: flex;
+  gap: var(--ds-sp-1);
+  padding: var(--ds-sp-1);
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-r-control);
+  width: max-content;
+  max-width: 100%;
+}
+.ds-segmented > button,
+.segmented > button {
+  flex: 1;
+  min-height: 40px;
+  padding: 0 var(--ds-sp-4);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ds-segmented > button[aria-selected="true"],
+.segmented > button[aria-selected="true"],
+.ds-segmented > button[aria-pressed="true"],
+.segmented > button[aria-pressed="true"],
+.ds-segmented > button.is-selected,
+.segmented > button.is-selected,
+.ds-segmented > button.on,
+.segmented > button.on {
+  background: var(--ds-surface-raised);
+  color: var(--ds-text);
+  box-shadow: inset 0 0 0 1px var(--ds-border-control);
+}
+.ds-segmented > button:disabled,
+.segmented > button:disabled { opacity: 0.45; cursor: not-allowed; }
+.ds-tabs {
+  display: flex;
+  gap: var(--ds-sp-1);
+  border-bottom: 1px solid var(--ds-border);
+  overflow-x: auto;
+}
+.ds-tabs > button,
+.ds-tabs > a {
+  min-height: var(--ds-touch-target);
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-weight: 500;
+  font-family: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.ds-tabs > button[aria-selected="true"],
+.ds-tabs > a[aria-selected="true"],
+.ds-tabs > button.is-selected,
+.ds-tabs > a.is-selected,
+.ds-tabs > button.on,
+.ds-tabs > a.on {
+  color: var(--ds-accent);
+  border-bottom-color: var(--ds-accent);
+  font-weight: 600;
+}
+
+/* List row (phone replacement for tables): leading media, growing main
+   text, trailing action/badge. Interactive rows are real <a>/<button>. */
+.ds-list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-sp-3);
+  min-height: 56px;
+  padding: var(--ds-sp-3);
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-r-control);
+  color: var(--ds-text);
+  text-decoration: none;
+  min-width: 0;
+  max-width: 100%;
+}
+button.ds-list-row,
+a.ds-list-row { width: 100%; font-family: inherit; text-align: left; cursor: pointer; }
+@media (hover: hover) {
+  button.ds-list-row:hover,
+  a.ds-list-row:hover { background: var(--ds-surface-raised); }
+}
+.ds-list-row__main { flex: 1; min-width: 0; }
+.ds-list-row__title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ds-list-row__sub { color: var(--ds-text-muted); font-size: var(--fs-85); }
+.ds-list-row__trailing { flex: none; display: flex; align-items: center; gap: var(--ds-sp-2); }
+
+/* Stepper: done / current / blocked / todo. Use aria-current="step" on the
+   current item; states also read from .done/.cur/.is-current/.is-blocked. */
+.ds-stepper {
+  display: flex;
+  align-items: flex-start;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.ds-stepper > li {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+  font-size: var(--fs-75);
+  line-height: 1.4;
+  color: var(--ds-text-muted);
+  position: relative;
+  min-width: 0;
+}
+.ds-stepper > li::before {
+  content: "";
+  position: absolute;
+  top: 15px;
+  left: -50%;
+  right: 50%;
+  height: 2px;
+  background: var(--ds-border);
+}
+.ds-stepper > li:first-child::before { display: none; }
+.ds-stepper > li.done::before,
+.ds-stepper > li.cur::before,
+.ds-stepper > li.is-done::before,
+.ds-stepper > li.is-current::before { background: var(--ds-accent); }
+.ds-stepper .ds-stepper__num {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: var(--ds-surface);
+  border: 2px solid var(--ds-border-control);
+  position: relative;
+  z-index: 1;
+  color: var(--ds-text-muted);
+}
+.ds-stepper > li.done .ds-stepper__num,
+.ds-stepper > li.is-done .ds-stepper__num {
+  background: var(--ds-accent);
+  border-color: var(--ds-accent);
+  color: var(--ds-on-accent);
+}
+.ds-stepper > li.cur .ds-stepper__num,
+.ds-stepper > li.is-current .ds-stepper__num {
+  border-color: var(--ds-accent);
+  color: var(--ds-accent);
+}
+.ds-stepper > li.is-blocked .ds-stepper__num {
+  border-color: var(--ds-danger);
+  color: var(--ds-danger);
+}
+.ds-stepper > li.done,
+.ds-stepper > li.cur,
+.ds-stepper > li.is-done,
+.ds-stepper > li.is-current { color: var(--ds-text); }
+.ds-stepper > li.cur,
+.ds-stepper > li.is-current { font-weight: 600; }
+
+/* Progress: track + fill sized by inline width %, role="progressbar". */
+.ds-progress {
+  height: 8px;
+  border-radius: var(--ds-r-full);
+  background: var(--ds-bg);
+  border: 1px solid var(--ds-border);
+  overflow: hidden;
+}
+.ds-progress__bar {
+  display: block;
+  height: 100%;
+  border-radius: var(--ds-r-full);
+  background: var(--ds-accent);
+}
+.ds-progress__bar.is-success { background: var(--ds-success); }
+.ds-progress__bar.is-warning { background: var(--ds-warning); }
+.ds-progress__bar.is-danger { background: var(--ds-danger); }
+.ds-progress__bar.is-indeterminate {
+  width: 40% !important;
+  animation: ds-progress-slide 1.2s ease-in-out infinite;
+}
+@keyframes ds-progress-slide {
+  0% { margin-left: -40%; }
+  100% { margin-left: 100%; }
+}
+.progress-bar.green { background: var(--ds-success); }
+.progress-bar.red { background: var(--ds-danger); }
+.progress-bar.yellow { background: var(--ds-warning); }
+@media (prefers-reduced-motion: reduce) {
+  .ds-progress__bar.is-indeterminate { animation: none; margin-left: 0; }
+}
