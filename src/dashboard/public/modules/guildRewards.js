@@ -196,8 +196,8 @@ export async function renderGuildRewards() {
     $('gr-tips-gotit')?.addEventListener('click', () => {
       try { localStorage.setItem(TIPS_SEEN_KEY, '1'); } catch {}
       showTipsNow = false;
+      openFilePicker();
       renderScore();
-      $('gr-file')?.click();
     });
   };
 
@@ -308,7 +308,7 @@ export async function renderGuildRewards() {
         <div id="gr-campaigns"><p style="color:var(--text-muted);">Loading rewards…</p></div>
       </div>
     </div>
-
+    <input id="gr-file-persistent" type="file" accept="image/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;" aria-hidden="true" tabindex="-1">
 `;
 
   const base = () => `/api/guilds/${encodeURIComponent(guildId)}`;
@@ -418,17 +418,35 @@ export async function renderGuildRewards() {
       }
     });
     $('gr-upload-again')?.addEventListener('click', () => {
-      scoreReport = null;
-      scoreRows = [];
-      pickedFile = null;
-      if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
-      renderScore();
-      if (localStorage.getItem(TIPS_SEEN_KEY)) $('gr-file')?.click();
-      else { showTipsNow = true; renderScore(); }
+      openFilePicker();
     });
   }
 
   let hasScoreNow = false;
+  function storePick(f) {
+    if (!f) return;
+    pickedFile = f;
+    scoreReport = null;
+    scoreRows = [];
+    resumeError = '';
+    if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
+    try { pickedPreviewUrl = URL.createObjectURL(f); } catch { pickedPreviewUrl = ''; }
+    // G9: the pick survives a reload until it is sent (or replaced).
+    saveDraft({ guildId, blob: f, filename: f.name || 'screenshot.png', type: f.type || '' }).catch(() => {});
+    renderScore();
+  }
+  function openFilePicker() {
+    const inp = $('gr-file-persistent') || $('gr-file');
+    if (!inp) return;
+    try { inp.value = ''; } catch {}
+    inp.click();
+  }
+  $('gr-file-persistent')?.addEventListener('change', (e) => {
+    const inp = e.currentTarget;
+    const chosen = inp?.files?.[0];
+    try { if (inp) inp.value = ''; } catch {}
+    storePick(chosen);
+  });
 
   async function requestMembership() {
     const res = await api(`${base()}/activity/membership/request`, { method: 'POST', body: JSON.stringify({}) });
@@ -526,8 +544,7 @@ export async function renderGuildRewards() {
       else if (id === 'join') requestMembership();
       else if (id === 'refresh') renderGuildRewards();
       else if (id === 'upload') {
-        if (localStorage.getItem(TIPS_SEEN_KEY)) ($('gr-file') || $('gr-file-alt'))?.click();
-        else { showTipsNow = true; renderScore(); document.getElementById('gr-tips')?.scrollIntoView({ block: 'start' }); }
+        openFilePicker();
       }
     }));
   }
@@ -591,12 +608,8 @@ export async function renderGuildRewards() {
         pollReport(rid);
       });
       $('gr-resume-other')?.addEventListener('click', () => {
-        scoreReport = null;
-        scoreRows = [];
-        resumeError = '';
         clearPendingReport();
-        renderScore();
-        $('gr-file')?.click();
+        openFilePicker();
       });
       return;
     }
@@ -730,33 +743,21 @@ export async function renderGuildRewards() {
         <button class="btn btn-ghost" type="button" id="gr-pick-different" style="width:100%;padding:12px;">Choose a different one</button>
       </div>` : `
       <form id="gr-upload-form">
-        <label style="display:block;border:2px dashed var(--border);border-radius:10px;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px;min-height:44px;">
-          <input id="gr-file" type="file" accept="image/*" required style="display:none;">
+        <label style="position:relative;overflow:hidden;display:block;border:2px dashed var(--border);border-radius:10px;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px;min-height:44px;">
+          <input id="gr-file" type="file" accept="image/*" required style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;">
           <span id="gr-file-label">${hasPoints ? 'Upload new screenshot' : 'Upload screenshot'}</span>
         </label>
       </form>
       <p style="color:var(--text-muted);font-size:12px;margin:0 0 8px;">Nothing is sent until you press <b>Send for checking</b>.</p>
       ${tipsSeen ? `<button class="btn btn-ghost" type="button" id="gr-show-tips" style="padding:8px;">${showTipsNow ? 'Hide tips' : 'Show tips'}</button>` : ''}`}
-      <input id="gr-file-alt" type="file" accept="image/*" style="display:none;">
       <div id="gr-report"></div>`;
     wireTips();
     $('gr-show-tips')?.addEventListener('click', () => { showTipsNow = !showTipsNow; renderScore(); });
-    const storePick = (f) => {
-      if (!f) return;
-      pickedFile = f;
-      resumeError = '';
-      if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
-      try { pickedPreviewUrl = URL.createObjectURL(f); } catch { pickedPreviewUrl = ''; }
-      // G9: the pick survives a reload until it is sent (or replaced).
-      saveDraft({ guildId, blob: f, filename: f.name || 'screenshot.png', type: f.type || '' }).catch(() => {});
-      renderScore();
-    };
-    [$('gr-file'), $('gr-file-alt')].forEach((inputEl) => {
-      inputEl?.addEventListener('change', () => {
-        const chosen = inputEl.files?.[0];
-        inputEl.value = '';
-        storePick(chosen);
-      });
+    $('gr-file')?.addEventListener('change', (e) => {
+      const inp = e.currentTarget;
+      const chosen = inp?.files?.[0];
+      try { if (inp) inp.value = ''; } catch {}
+      storePick(chosen);
     });
     $('gr-send-checking')?.addEventListener('click', () => {
       if (!pickedFile) return;
@@ -764,10 +765,7 @@ export async function renderGuildRewards() {
       uploadScreenshotFile(pickedFile);
     });
     $('gr-pick-different')?.addEventListener('click', () => {
-      pickedFile = null;
-      if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
-      renderScore();
-      ($('gr-file') || $('gr-file-alt'))?.click();
+      openFilePicker();
     });
   }
 
@@ -1387,31 +1385,6 @@ export async function renderGuildRewards() {
     if (res) { toast('Request sent. A guild leader needs to approve you.', 'success'); renderGuildRewards(); }
   });
   // Guild change is handled by openGuildPicker above (chip + Change).
-  $('gr-file')?.addEventListener('change', (e) => {
-    const f = e.target.files?.[0];
-    const label = $('gr-file-label');
-    if (label) label.textContent = f ? f.name : 'Tap to choose screenshot';
-  });
-
-  $('gr-upload-form')?.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    if (!guildId) { toast('Choose your server first.', 'warning'); return; }
-    if (!nameplate.ign || !nameplate.uid) { toast('Complete your profile first: add your game name and UID on your player card.', 'warning'); return; }
-    const file = $('gr-file')?.files?.[0];
-    if (!file) { toast('Choose your screenshot first.', 'warning'); return; }
-    if (isOffline()) { queueFile(file); return; }
-    // No IGN/UID fields: server resolves both from your nameplate profile.
-    const box = $('gr-report');
-    if (box) { box.hidden = false; box.innerHTML = '<p id="gr-read-status" style="color:var(--text-muted);">Checking your screenshot…</p>'; }
-    const out = await submitScreenshot(file);
-    if (out.reportId) {
-      savePendingReport({ guildId, reportId: out.reportId });
-      pollReport(out.reportId);
-    } else if (isOffline()) {
-      queueFile(file);
-    } else if (box) box.innerHTML = out.error ? `<p style="color:var(--danger);">${escapeHtml(out.error)}</p>` : '';
-  });
-
   // G11: retry a queued upload when the connection returns.
   onlineRetry = () => {
     if (token !== renderToken) return;
