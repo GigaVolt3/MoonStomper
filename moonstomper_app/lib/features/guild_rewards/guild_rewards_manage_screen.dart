@@ -216,7 +216,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   String? _weekKey;
   bool _playersLoading = false;
   String _playerSearch = '';
-  String _playerFilter = 'all';
+  String _playerFilter = 'left';
   final Map<String, Map<String, dynamic>> _playerDetails =
       <String, Map<String, dynamic>>{};
   final Map<String, Map<String, dynamic>> _playerHistory =
@@ -1142,21 +1142,29 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   }
 
   Widget _playersView() {
-    final uploadedCount = _players.where(_uploaded).length;
-    final wants =
-        _players.where((p) => _claimsOfUser(p['user_id']).isNotEmpty).length;
-    final todo = _players.where((p) {
+    final left = _players.where((p) {
       final mine = _claimsOfUser(p['user_id']);
       return mine.any((c) => !_givenClaims.contains('${c['status']}'));
     }).length;
-    final filtered = _players.where((p) {
-      if (_playerFilter == 'uploaded' && !_uploaded(p)) return false;
+    final given = _players.where((p) {
       final mine = _claimsOfUser(p['user_id']);
-      if (_playerFilter == 'wants' && mine.isEmpty) return false;
-      if (_playerFilter == 'todo' &&
+      return mine.any((c) => _givenClaims.contains('${c['status']}'));
+    }).length;
+    // Unverified = not own-verified: uploaded but failed the identity check,
+    // or never uploaded their own image yet (data still present from others'
+    // screenshots).
+    final unverified = _players.where((p) => !_verified(p)).length;
+    final filtered = _players.where((p) {
+      final mine = _claimsOfUser(p['user_id']);
+      if (_playerFilter == 'left' &&
           !mine.any((c) => !_givenClaims.contains('${c['status']}'))) {
         return false;
       }
+      if (_playerFilter == 'given' &&
+          !mine.any((c) => _givenClaims.contains('${c['status']}'))) {
+        return false;
+      }
+      if (_playerFilter == 'unverified' && _verified(p)) return false;
       final name = '${p['ign_registered'] ?? p['ign'] ?? p['user_id'] ?? ''}'
           .toLowerCase();
       return _playerSearch.isEmpty || name.contains(_playerSearch);
@@ -1212,9 +1220,9 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       children: <Widget>[
                         for (final f in <(String, String, int)>[
                           ('all', 'All', _players.length),
-                          ('uploaded', 'Uploaded', uploadedCount),
-                          ('wants', 'Want a reward', wants),
-                          ('todo', 'Not rewarded yet', todo),
+                          ('left', 'Left', left),
+                          ('given', 'Given', given),
+                          ('unverified', 'Unverified', unverified),
                         ]) ...<Widget>[
                           ChoiceChip(
                             label: Text('${f.$2} ${f.$3}'),
@@ -1237,7 +1245,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   Text(
-                    '${_players.length} player${_players.length == 1 ? '' : 's'} · $uploadedCount uploaded a screenshot · $wants want a reward · $todo still to reward',
+                    '${_players.length} player${_players.length == 1 ? '' : 's'} · $left left to reward · $given given · $unverified unverified',
                     style: AppTypography.bodyMediumDark,
                   ),
                   const SizedBox(height: AppSpacing.md),

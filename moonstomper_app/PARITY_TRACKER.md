@@ -202,7 +202,7 @@ Legend: `[x] Working` (do not alter unless required) / `[ ] Partial` (exact gap)
 17. **Post-release website rewards UI + Home events carousel** - DONE.
     - Manage rewards tabs now mirror the website: All players, This week, Repeating, History.
     - This week: Show registered popup with points/status, Mark as given, Undo given, Release, Publish hidden draft, Delete with named losses, points/left counts.
-    - All players: week selector, search, All/Uploaded/Want a reward/Not rewarded chips, ranked points, per-reward given/not-given toggles, player detail with 12-week history, chosen rewards and screenshot.
+    - All players: week selector, search, All/Left/Given/Unverified chips (default Left), ranked points, per-reward given/not-given toggles, player detail with 12-week history, chosen rewards and screenshot.
     - Repeating: list/create/pause/resume/generate/delete schedules; a repeated reward is also added to the current week.
     - History: one card per finished week with every registered player and give/undo actions.
     - Service: schedules list/toggle/generate/delete, claim undistribute, player detail/history, report withdraw.

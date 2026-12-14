@@ -53,7 +53,7 @@ export async function openManage(ctx) {
   const { container, guildId, base, api, toast, escapeHtml, guildName, createReward, onBack } = ctx;
   let state = { entries: [], claims: [], requests: [], pts: new Map() };
   let tab = ['rewards', 'schedules', 'history', 'players'].includes(ctx.tab) ? ctx.tab : 'rewards';
-  let pl = { week: null, weeks: [], players: [], search: '', filter: 'all', details: {} };
+  let pl = { week: null, weeks: [], players: [], search: '', filter: 'left', details: {} };
   let schedules = [];
 
   async function load() {
@@ -650,19 +650,22 @@ export async function openManage(ctx) {
     const live = (p) => claimsOf(p.user_id).filter((c) => !GONE.includes(c.status));
     const wantsList = (p) => live(p).filter((c) => !GIVEN.includes(c.status));
     const givenList = (p) => live(p).filter((c) => GIVEN.includes(c.status));
-    const wants = (p) => live(p).length > 0;
     const uploaded = (p) => Boolean(p.evidence?.ownUpload);
+    // Unverified = not own-verified: uploaded but failed the identity check,
+    // or never uploaded their own image yet (data still present from others'
+    // screenshots).
+    const unverified = (p) => !p.evidence?.ownVerified;
     const all = pl.players;
-    const counts = { all: all.length, uploaded: all.filter(uploaded).length, wants: all.filter(wants).length, todo: all.filter((p) => wantsList(p).length > 0).length };
-    container.querySelector('#gr-pl-summary').textContent = `${all.length} player${all.length === 1 ? '' : 's'} · ${counts.uploaded} uploaded a screenshot · ${counts.wants} want a reward · ${counts.todo} still to reward`;
+    const counts = { all: all.length, left: all.filter((p) => wantsList(p).length > 0).length, given: all.filter((p) => givenList(p).length > 0).length, unverified: all.filter(unverified).length };
+    container.querySelector('#gr-pl-summary').textContent = `${all.length} player${all.length === 1 ? '' : 's'} · ${counts.left} left to reward · ${counts.given} given · ${counts.unverified} unverified`;
     const f = container.querySelector('#gr-pl-filters');
     const chip = (id, label, n) => `<button class="gr-fchip${pl.filter === id ? ' on' : ''}" type="button" data-gr-filter="${id}">${label} ${n}</button>`;
-    f.innerHTML = chip('all', 'All', counts.all) + chip('uploaded', 'Uploaded', counts.uploaded) + chip('wants', 'Want a reward', counts.wants) + chip('todo', 'Not rewarded yet', counts.todo);
+    f.innerHTML = chip('all', 'All', counts.all) + chip('left', 'Left', counts.left) + chip('given', 'Given', counts.given) + chip('unverified', 'Unverified', counts.unverified);
     f.querySelectorAll('[data-gr-filter]').forEach((b) => b.addEventListener('click', () => { pl.filter = b.getAttribute('data-gr-filter'); paintPlayers(); }));
     let list = all;
-    if (pl.filter === 'uploaded') list = list.filter(uploaded);
-    if (pl.filter === 'wants') list = list.filter(wants);
-    if (pl.filter === 'todo') list = list.filter((p) => wantsList(p).length > 0);
+    if (pl.filter === 'left') list = list.filter((p) => wantsList(p).length > 0);
+    if (pl.filter === 'given') list = list.filter((p) => givenList(p).length > 0);
+    if (pl.filter === 'unverified') list = list.filter(unverified);
     if (pl.search) list = list.filter((p) => String(p.ign_registered || '').toLowerCase().includes(pl.search));
     list = [...list].sort((a, b) => (Number(ptsOfRow(b)) || 0) - (Number(ptsOfRow(a)) || 0));
     if (!list.length) { box.innerHTML = '<div class="card"><p class="gr-muted" style="margin:0;">No players match.</p></div>'; return; }

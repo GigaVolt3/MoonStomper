@@ -113,6 +113,17 @@ describe('M6 Rewards admin: API-only features get a UI', () => {
     expect(src).toContain('/audit-reocr');
   });
 
+  it('players tab has only All / Left / Given / Unverified chips, defaulting to Left', () => {
+    expect(src).toContain("filter: 'left'");
+    expect(src).toContain("chip('all', 'All', counts.all)");
+    expect(src).toContain("chip('left', 'Left', counts.left)");
+    expect(src).toContain("chip('given', 'Given', counts.given)");
+    expect(src).toContain("chip('unverified', 'Unverified', counts.unverified)");
+    expect(src).not.toContain("chip('uploaded'");
+    expect(src).not.toContain("chip('wants'");
+    expect(src).not.toContain("chip('todo'");
+  });
+
   it('keeps clear-all owner-only and behind the typed CLEAR phrase', () => {
     expect(src).toContain("State.user?.role !== 'owner'");
     expect(src).toContain("phrase: 'CLEAR'");

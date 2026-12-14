@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonstomper_app/features/guild_rewards/guild_rewards_screen.dart' as home;
 import 'package:moonstomper_app/features/guild_rewards/guild_rewards_upload_screen.dart' as upload;
@@ -91,6 +93,22 @@ void main() {
       expect(queue.PendingReport.fromJson(<String, dynamic>{}), isNull);
       expect(queue.PendingReport.fromJson(<String, dynamic>{'guildId': 'g1', 'reportId': ''}), isNull);
       expect(queue.PendingReport.fromJson(<String, dynamic>{'guildId': 'g1', 'reportId': 'r1'}), isNull);
+    });
+  });
+
+  group('manage players filter chips', () {
+    test('only All / Left / Given / Unverified, defaulting to Left', () {
+      final src = File(
+        'lib/features/guild_rewards/guild_rewards_manage_screen.dart',
+      ).readAsStringSync();
+      expect(src, contains("String _playerFilter = 'left'"));
+      expect(src, contains("('all', 'All', _players.length)"));
+      expect(src, contains("('left', 'Left', left)"));
+      expect(src, contains("('given', 'Given', given)"));
+      expect(src, contains("('unverified', 'Unverified', unverified)"));
+      expect(src, isNot(contains("'Uploaded', uploadedCount")));
+      expect(src, isNot(contains("'Want a reward'")));
+      expect(src, isNot(contains("'Not rewarded yet'")));
     });
   });
 }
