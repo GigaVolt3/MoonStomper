@@ -43,7 +43,7 @@ export const GUILD_PAGE_TEMPLATE = {
   aspectMax: 2.0,
   hardAspectMin: 1.15,
   hardAspectMax: 2.9,
-  minWidth: 800,
+  minWidth: 80,
   // Anchor positions in the reference layout (full-image fractions) used to
   // fit an affine map when the screenshot has a different resolution/aspect.
   anchors: { nameX: 0.1189, levelX: 0.2817, onlineX: 0.3354, statusX: 0.3719, headerY: 0.1494, uidY: 0.9775, refAspect: 1917 / 1198, refW: 1917, refH: 1198, card: { x: 0.6826, personalY: 0.3418, highestY: 0.8372 } },
@@ -112,7 +112,7 @@ export function deriveCalibratedTemplate(base, topWords, bottomWords, W, H) {
   const A = base.anchors;
   if (!A) return null;
   const pick = (re) => {
-    const hits = (topWords || []).filter((w) => re.test(String(w.text).replace(/[^A-Za-z]/g, '')) && w.y0 / H < 0.4);
+    const hits = (topWords || []).filter((w) => re.test(String(w.text).replace(/[^A-Za-z]/g, '')) && w.y0 / H < 0.65);
     // Header row is the topmost occurrence (row cells repeat words like "Online" below it).
     hits.sort((a, b) => a.y0 - b.y0);
     return hits.find((h) => h.confidence >= 40) || null;
@@ -135,7 +135,7 @@ export function deriveCalibratedTemplate(base, topWords, bottomWords, W, H) {
   const [lo, hi] = [found[0], found[found.length - 1]];
   if (hi[0].x0 - lo[0].x0 < W * 0.03 || hi[1] <= lo[1]) return null;
   const ax = ((hi[0].x0 - lo[0].x0) / W) / (hi[1] - lo[1]);
-  if (!(ax > 0.25 && ax < 4)) return null;
+  if (!(ax > 0.15 && ax < 8)) return null;
   const name = lo[0];
   const nameX = lo[1];
   const headerYs = found.map(([w]) => w.y0 / H).sort((p, q) => p - q);
@@ -226,9 +226,10 @@ export function getRowBands(width, height, template = GUILD_PAGE_TEMPLATE) {
   const bodyH = Math.floor(template.tableRect.h * height);
   const bands = [];
   for (let i = 0; i < template.rowCount; i++) {
-    const top = bodyTop + Math.floor((i * bodyH) / template.rowCount);
-    const bottom = bodyTop + Math.floor(((i + 1) * bodyH) / template.rowCount);
-    bands.push({ index: i, top, bottom, height: bottom - top });
+    const top = Math.max(0, bodyTop + Math.floor((i * bodyH) / template.rowCount));
+    const bottom = Math.min(height, bodyTop + Math.floor(((i + 1) * bodyH) / template.rowCount));
+    if (top >= height - 4 || bottom <= top + 4) continue;
+    bands.push({ index: bands.length, top, bottom, height: bottom - top });
   }
   return bands;
 }
@@ -273,9 +274,10 @@ export function refineRowBands(words, width, height, template = GUILD_PAGE_TEMPL
     const center = centers[0] + (i - firstIdx) * pitch;
     const top = Math.max(0, Math.round(center - pitch / 2));
     const bottom = Math.min(height, Math.round(center + pitch / 2));
-    bands.push({ index: i, top, bottom, height: Math.max(1, bottom - top), center: Math.round(center) });
+    if (top >= height - 4 || bottom <= top + 4) continue;
+    bands.push({ index: bands.length, top, bottom, height: Math.max(1, bottom - top), center: Math.round(center) });
   }
-  return bands;
+  return bands.length ? bands : base;
 }
 
 /** Cell rectangle inside a row band; trims neighbour-row bleed vertically. */
@@ -764,12 +766,17 @@ export function detectActivityKind(headerText) {
   const near = (target, maxDist, ok = () => true) => words.some((w) =>
     ok(w) && Math.abs(w.length - target.length) <= maxDist && levenshtein(w, target) <= maxDist);
   const hasActivity = near('activity', 3, (w) => w.length >= 6 && (w.startsWith('ac') || /i?ty$/.test(w)));
-  const hasLast = near('last', 1, (w) => w.length >= 3);
+  const hasLast = near('last', 1, (w) => w.length >= 3 && w !== 'list');
   // "Week's" (normalized "weeks") only appears in the last-week header; the
-  // current tab says "Weekly".
-  const hasWeeks = near('weeks', 1, (w) => !w.startsWith('weekl'));
+  // current tab says "Weekly". Exclude 4-letter "week" so a split "Week / ly"
+  // doesn't trigger last-week.
+  const hasWeeks = near('weeks', 1, (w) => w.length >= 5 && !w.startsWith('weekl'));
+  const weeklyCount = words.filter((w) => w.length >= 4 && levenshtein(w, 'weekly') <= 1).length;
   if ((hasActivity && (hasLast || hasWeeks)) || (hasLast && hasWeeks)) return 'last_week';
   if (hasActivity && (near('weekly', 1) || near('clears', 1))) return 'weekly_current';
+  // On the current-week tab both columns start with "Weekly" ("Weekly Activity"
+  // and "Weekly Hero's Realm Clears"), whereas Last Week only uses "Weekly" once.
+  if (!hasLast && !hasWeeks && weeklyCount >= 2) return 'weekly_current';
   return 'unknown';
 }
 
@@ -987,6 +994,157 @@ export function parseTableWords(words, options = {}) {
       debug_tokens: tokens.map((t) => t.text),
     };
   });
+}
+
+// Parse Guild Members rows directly from full-image OCR words without relying on
+// fixed template coordinates, so cropped screenshots of any ratio or region work
+// whenever OCR detects readable member row text.
+export function parseFreeformTableRows(words, { width = 1024, height = 639, knownPositions = KNOWN_POSITIONS } = {}) {
+  const lines = groupWordsIntoLines(words, Math.max(8, Math.round(height * 0.018)));
+  const nonRowRe = /^\s*(?:guild\s*members|members\s*\d+|apprentice\s*\d+|personal\s*info|region|language|days\s*joined|weekly\s*treasure|total\s*treasure|guild\s*hero|skyward\s*bond|highest\s*floor|return|leave\s*guild|search\s*member|id[:\s])/i;
+  const rows = [];
+  const rowBands = [];
+
+  for (const line of lines) {
+    const tokens = [...line.words].sort((a, b) => a.x0 - b.x0);
+    if (tokens.length < 3) continue;
+    const lineText = tokens.map((t) => t.text).join(' ');
+    if (isGuildMembersHeader(lineText) || nonRowRe.test(lineText)) continue;
+
+    const statusIdx = tokens.findIndex((t) => {
+      const k = normalizeKey(t.text);
+      return k === 'online' || k === 'offline';
+    });
+    let statusEnd = statusIdx;
+    let onlineStatus = null;
+    let onlineRaw = null;
+    if (statusIdx >= 0) {
+      const rawTokens = [tokens[statusIdx].text];
+      const isOffline = normalizeKey(tokens[statusIdx].text) === 'offline';
+      const next = tokens[statusIdx + 1];
+      if (isOffline && next && /^\d+(m|h|d)$/i.test(next.text.trim())) {
+        rawTokens.push(next.text);
+        statusEnd = statusIdx + 1;
+      }
+      onlineRaw = rawTokens.join(' ');
+      onlineStatus = isOffline ? 'Offline' : 'Online';
+    }
+
+    let levelIdx = -1;
+    let activityIdx = -1;
+    let clearsIdx = -1;
+    if (statusIdx >= 0) {
+      for (let i = statusIdx - 1; i >= 0; i--) {
+        if (isDigitToken(tokens[i].text)) {
+          const v = parseIntegerToken(tokens[i].text);
+          if (v !== null && v >= 1 && v <= 200) { levelIdx = i; break; }
+        }
+      }
+      for (let i = statusEnd + 1; i < tokens.length; i++) {
+        if (isDigitToken(tokens[i].text)) { activityIdx = i; break; }
+      }
+      if (activityIdx >= 0) {
+        for (let i = activityIdx + 1; i < tokens.length; i++) {
+          if (isDigitToken(tokens[i].text)) { clearsIdx = i; break; }
+        }
+      }
+    } else {
+      const intIndices = [];
+      for (let i = 0; i < tokens.length; i++) {
+        if (isDigitToken(tokens[i].text)) intIndices.push(i);
+      }
+      if (intIndices.length >= 3) {
+        const cCand = parseIntegerToken(tokens[intIndices[intIndices.length - 1]].text);
+        const aCand = parseIntegerToken(tokens[intIndices[intIndices.length - 2]].text);
+        const lCand = parseIntegerToken(tokens[intIndices[intIndices.length - 3]].text);
+        if (lCand !== null && lCand >= 1 && lCand <= 200 && aCand !== null && cCand !== null && cCand <= 50) {
+          levelIdx = intIndices[intIndices.length - 3];
+          activityIdx = intIndices[intIndices.length - 2];
+          clearsIdx = intIndices[intIndices.length - 1];
+        }
+      }
+      if (activityIdx < 0 && intIndices.length >= 2) {
+        const aCand = parseIntegerToken(tokens[intIndices[intIndices.length - 1]].text);
+        const lCand = parseIntegerToken(tokens[intIndices[intIndices.length - 2]].text);
+        if (lCand !== null && lCand >= 1 && lCand <= 200 && aCand !== null) {
+          levelIdx = intIndices[intIndices.length - 2];
+          activityIdx = intIndices[intIndices.length - 1];
+        }
+      }
+    }
+
+    const level = levelIdx >= 0 ? parseIntegerToken(tokens[levelIdx].text) : null;
+    const activityValue = activityIdx >= 0 ? parseIntegerToken(tokens[activityIdx].text) : null;
+    const heroClears = clearsIdx >= 0 ? parseIntegerToken(tokens[clearsIdx].text) : null;
+    if (activityValue === null || (level === null && onlineStatus === null)) continue;
+
+    const limitIdx = levelIdx >= 0 ? levelIdx : (statusIdx >= 0 ? statusIdx : activityIdx);
+    const badge = findKnownBadge(tokens, limitIdx, knownPositions);
+    const position = badge ? badge.position : null;
+    let nameTokens = badge ? tokens.slice(0, badge.start) : tokens.slice(0, limitIdx);
+    while (nameTokens.length > 1) {
+      const first = nameTokens[0].text.trim();
+      const gap = nameTokens[1].x0 - nameTokens[0].x1;
+      const lineH = Math.max(8, nameTokens[1].y1 - nameTokens[1].y0);
+      if (/^[^\p{L}\p{N}]$/u.test(first) || (first.length <= 2 && gap > Math.max(4, lineH * 0.45))) {
+        nameTokens = nameTokens.slice(1);
+      } else {
+        break;
+      }
+    }
+    const nameRaw = nameTokens.map((t) => t.text).join(' ').trim();
+    if (!nameRaw || /^\d+$/.test(nameRaw)) continue;
+
+    const flags = [];
+    if (level === null) flags.push('level_missing');
+    if (heroClears === null) flags.push('hero_clears_missing');
+    if (!position) flags.push('position_missing');
+    if (!onlineStatus) flags.push('status_missing');
+
+    const minY = Math.min(...tokens.map((t) => t.y0));
+    const maxY = Math.max(...tokens.map((t) => t.y1));
+    const padY = Math.max(4, Math.round((maxY - minY) * 0.35));
+    const top = Math.max(0, Math.floor(minY - padY));
+    const bandH = Math.min(height - top, Math.max(12, Math.ceil(maxY - minY + padY * 2)));
+    const rowIdx = rows.length;
+    rowBands.push({ index: rowIdx, top, height: bandH });
+
+    const nameMinX = nameTokens.length ? Math.max(0, Math.floor(Math.min(...nameTokens.map((t) => t.x0)) - 6)) : 0;
+    const nameMaxX = nameTokens.length ? Math.min(width, Math.ceil(Math.max(...nameTokens.map((t) => t.x1)) + 6)) : Math.round(width * 0.25);
+    const actTok = tokens[activityIdx];
+    const tokenAt = (i) => (i >= 0 && tokens[i] ? tokens[i] : null);
+
+    rows.push({
+      row_index: rowIdx,
+      name_raw: nameRaw,
+      position,
+      level,
+      online_status: onlineStatus,
+      online_raw: onlineRaw,
+      activity_value: activityValue,
+      hero_realm_clears: heroClears,
+      is_selected: false,
+      card: null,
+      flags,
+      _nameRect: { left: nameMinX, top, width: Math.max(20, nameMaxX - nameMinX), height: bandH },
+      _activityRect: actTok ? {
+        left: Math.max(0, Math.floor(actTok.x0 - 6)),
+        top,
+        width: Math.min(width - Math.max(0, Math.floor(actTok.x0 - 6)), Math.max(16, Math.ceil(actTok.x1 - actTok.x0 + 12))),
+        height: bandH,
+      } : null,
+      confidence: {
+        name: wordConfidence(nameTokens),
+        position: wordConfidence(badge ? tokens.slice(badge.start, limitIdx) : []),
+        level: wordConfidence([tokenAt(levelIdx)].filter(Boolean)),
+        activity: wordConfidence([tokenAt(activityIdx)].filter(Boolean)),
+        clears: wordConfidence([tokenAt(clearsIdx)].filter(Boolean)),
+      },
+      debug_tokens: tokens.map((t) => t.text),
+    });
+  }
+
+  return { rows, rowBands };
 }
 
 function findLabelInLine(lineWords) {
@@ -1218,9 +1376,16 @@ export function otsuThreshold(data) {
 }
 
 export async function cropFragment(imageBuffer, rect, options = {}) {
-  const meta = { rect: { ...rect }, scale: options.scale ?? 2, invert: Boolean(options.invert), pad: options.pad ?? 20 };
   const { width: imgW, height: imgH } = options.imageSize;
-  let cur = { ...rect };
+  const initLeft = clamp(Math.floor(rect.left || 0), 0, imgW - 1);
+  const initTop = clamp(Math.floor(rect.top || 0), 0, imgH - 1);
+  let cur = {
+    left: initLeft,
+    top: initTop,
+    width: clamp(Math.round(rect.width || 1), 1, imgW - initLeft),
+    height: clamp(Math.round(rect.height || 1), 1, imgH - initTop),
+  };
+  const meta = { rect: { ...cur }, scale: options.scale ?? 2, invert: Boolean(options.invert), pad: options.pad ?? 20 };
   if (options.borderCheck) {
     for (let iter = 0; iter < 3; iter++) {
       const rawCrop = await sharp(imageBuffer).extract(cur).grayscale().png().toBuffer();
@@ -1279,7 +1444,7 @@ export async function cropFragment(imageBuffer, rect, options = {}) {
       if (y < gh - 1) push(x, y + 1);
     }
     prepared = sharp(out, { raw: { width: g.info.width, height: g.info.height, channels: 1 } });
-  } else if (options.binarize !== false) {
+  } else if (options.binarize !== false && options.binarize !== 'none') {
     // Tesseract returns empty/garbled text on mid-gray game UI crops and drops
     // light text on dark bars (selected row, card header, badge pills). Ink is
     // taken as |pixel - local background| so both polarities become black text
@@ -1515,7 +1680,7 @@ export function normalizePassCrop(crop = {}) {
   const b = crop.binarize;
   return {
     scale: crop.scale ?? 2,
-    binarize: b === 'otsu' ? 'otsu' : b === false ? 'none' : 'ink',
+    binarize: b === 'otsu' ? 'otsu' : (b === false || b === 'none') ? 'none' : 'ink',
     bgSigma: crop.bgSigma ?? null,
     borderCheck: Boolean(crop.borderCheck),
     invert: Boolean(crop.invert),
@@ -1639,7 +1804,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
     if (!W || !H) {
       return finish('rejected', { ...baseMeta, rows: [], page: {} }, ['invalid_image']);
     }
-    if (W < template.minWidth) {
+    if (W < template.minWidth || H < 30) {
       return finish('rejected', { ...baseMeta, rows: [], page: {}, image: { width: W, height: H } }, ['image_too_small']);
     }
     // No aspect-ratio rejection: the page is located from its on-screen
@@ -1655,11 +1820,18 @@ async function extractGuildScreenshotInner(input, options = {}) {
     engWorker = replay ? null : await engFactory();
 
     // Single OCR entry point: local Tesseract (crop + recognise) or transcript replay.
-    // Low-resolution screenshots: upscale crops more so text reaches a readable size.
-    const lowResUp = W < 1600 ? Math.min(2, 1600 / W) : 1;
+    // Scale relative to the effective full-UI width (using calibration when cropped)
+    // and cap upscaling so cropped regions aren't shredded by 8x-10x magnification.
     const ocr = async (rect, crop0 = {}, ocrOpts = {}, extra = {}) => {
-      const crop = lowResUp > 1 && !String(extra.name || '').startsWith('calib')
-        ? { ...crop0, scale: (crop0.scale ?? 2) * lowResUp, maxWidth: (crop0.maxWidth ?? 1800) * lowResUp }
+      if (!rect || rect.left >= W - 2 || rect.top >= H - 2 || rect.width < 4 || rect.height < 4) {
+        return { words: [], text: '' };
+      }
+      const effW = template.calibrated?.ax ? (template.calibrated.ax * W) : W;
+      const lowResUp = effW < 1600 ? Math.min(2.4, 1600 / effW) : 1;
+      const baseScale = crop0.scale ?? 2;
+      const scaled = Math.min(Math.max(baseScale, 4.2), baseScale * lowResUp);
+      const crop = lowResUp > 1 && !extra.noLowRes && !String(extra.name || '').startsWith('calib')
+        ? { ...crop0, scale: scaled, maxWidth: Math.max(crop0.maxWidth ?? 1800, 3200) }
         : crop0;
       if (!replay) {
         const frag = await cropFragment(buffer, rect, { imageSize, ...crop });
@@ -1698,7 +1870,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
     let calTop = null;
     let calBottom = null;
     if (options.calibrate !== false && !earlyReject) {
-      calTop = await ocr(toPixelRect({ x: 0, y: 0.04, w: 1, h: 0.32 }, W, H), { scale: 3, maxWidth: 3000 }, { psm: 11 }, { name: 'calib_top' });
+      calTop = await ocr(toPixelRect({ x: 0, y: 0, w: 1, h: 0.55 }, W, H), { scale: 3, maxWidth: 3000 }, { psm: 11 }, { name: 'calib_top' });
       calBottom = await ocr(toPixelRect({ x: 0, y: 0.86, w: 0.5, h: 0.14 }, W, H), { scale: 3, maxWidth: 3000 }, { psm: 11 }, { name: 'calib_bottom' });
     }
     barrier();
@@ -1717,7 +1889,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
         // Smaller UI scale needs a bigger upscale for the two-line header cells.
         const uiScale = (c.ax * W) / (template.anchors?.refW || 1917);
         const hdrScale = Math.min(4, Math.max(3, 2.6 / Math.max(0.3, uiScale)));
-        headerRes = await runFragment('header', template.headerRect, { scale: hdrScale, maxWidth: 4000 }, { psm: 6 });
+        headerRes = await ocr(toPixelRect(template.headerRect, W, H), { scale: hdrScale, maxWidth: 4000 }, { psm: 6 }, { name: 'header', noLowRes: true });
         barrier();
         activityKind = detectActivityKind(headerRes.text);
         headerOk = isGuildMembersHeader(headerRes.text);
@@ -1748,25 +1920,80 @@ async function extractGuildScreenshotInner(input, options = {}) {
       }
       barrier();
     }
+    // Full-image OCR fallback when the fixed header strip didn't match (e.g. tight/cropped screenshot).
+    // Any cropped screenshot with readable guild member rows is accepted regardless of aspect ratio or crop bounds.
+    let usedFullCropFallback = false;
+    let fullCropRes = null;
+    let freeformParsed = null;
+    if (!headerOk || activityKind === 'unknown') {
+      fullCropRes = await ocr(
+        { left: 0, top: 0, width: W, height: H },
+        { scale: W < 1000 ? 3 : 2, binarize: false, maxWidth: 3200 },
+        { psm: 6 },
+        { name: 'full_crop', noLowRes: true },
+      );
+      barrier();
+      let fullKind = detectActivityKind(fullCropRes.text);
+      let fullHeaderOk = isGuildMembersHeader(fullCropRes.text);
+      if (fullKind !== 'unknown') activityKind = fullKind;
+      if (fullHeaderOk) headerOk = true;
+      freeformParsed = parseFreeformTableRows(fullCropRes.words, { width: W, height: H, knownPositions });
+      if (!freeformParsed.rows.length) {
+        const inkCrop = await ocr(
+          { left: 0, top: 0, width: W, height: H },
+          { scale: W < 1000 ? 2.5 : 2, binarize: 'ink', maxWidth: 3200 },
+          { psm: 6 },
+          { name: 'full_crop_ink', noLowRes: true },
+        );
+        barrier();
+        const inkKind = detectActivityKind(inkCrop.text);
+        if (inkKind !== 'unknown' && activityKind === 'unknown') activityKind = inkKind;
+        if (isGuildMembersHeader(inkCrop.text)) headerOk = true;
+        const inkParsed = parseFreeformTableRows(inkCrop.words, { width: W, height: H, knownPositions });
+        if (inkParsed.rows.length) {
+          freeformParsed = inkParsed;
+          fullCropRes = inkCrop;
+        }
+      }
+      if (freeformParsed.rows.length >= 1) {
+        usedFullCropFallback = true;
+        if (activityKind === 'unknown') activityKind = 'weekly_current';
+        headerOk = true;
+      }
+    }
+
+    const visibleAreaRatio = (r) => {
+      if (!r || !(r.w > 0) || !(r.h > 0)) return 0;
+      const ox = Math.max(0, Math.min(1, r.x + r.w) - Math.max(0, r.x));
+      const oy = Math.max(0, Math.min(1, r.y + r.h) - Math.max(0, r.y));
+      return (ox / r.w) * (oy / r.h);
+    };
+    const hasFooterInImage = visibleAreaRatio(template.footerRect) >= 0.35;
+    const hasUidInImage = visibleAreaRatio(template.uidRect) >= 0.35;
+    const hasCardInImage = visibleAreaRatio(template.cardRect) >= 0.5;
+    const hasTableInImage = visibleAreaRatio(template.tableRect) >= 0.1;
+
     // Browser mode: reject a wrong tab before the browser reads the rest.
     let footerRes = { text: '', words: [] };
-    if (!replay || (headerOk && activityKind !== 'unknown' && !(options.rejectLastWeek && activityKind === 'last_week'))) {
+    if (!usedFullCropFallback && (!replay || (headerOk && activityKind !== 'unknown' && !(options.rejectLastWeek && activityKind === 'last_week')))) {
       if (replay) {
         // Fixed template passes, requested together to save round trips.
-        await runFragment('footer', template.footerRect, { scale: 2 }, { psm: 6 });
-        await runFragment('uid', template.uidRect, { scale: 4 }, { psm: 7 });
-        await runFragment('table', template.tableRect, { scale: 2 }, { psm: 6 });
-        await runFragment('card', template.cardRect, { scale: 2 }, { psm: 6 });
-        await ocr(toPixelRect(template.cardName, W, H), { scale: 3, binarize: 'otsu' }, { psm: 7 }, { name: 'card_name' });
+        if (hasFooterInImage) await runFragment('footer', template.footerRect, { scale: 2 }, { psm: 6 });
+        if (hasUidInImage) await runFragment('uid', template.uidRect, { scale: 4 }, { psm: 7 });
+        if (hasTableInImage) await runFragment('table', template.tableRect, { scale: 2 }, { psm: 6 });
+        if (hasCardInImage) {
+          await runFragment('card', template.cardRect, { scale: 2 }, { psm: 6 });
+          await ocr(toPixelRect(template.cardName, W, H), { scale: 3, binarize: 'otsu' }, { psm: 7 }, { name: 'card_name' });
+        }
         barrier();
       }
-      footerRes = await runFragment('footer', template.footerRect, { scale: 2 }, { psm: 6 });
+      if (hasFooterInImage) footerRes = await runFragment('footer', template.footerRect, { scale: 2 }, { psm: 6 });
     }
-    const footer = parseFooterCounts(footerRes.text);
+    const footer = parseFooterCounts(usedFullCropFallback ? fullCropRes.text : footerRes.text);
     if (!headerOk || activityKind === 'unknown') {
       return finish('rejected', {
         ...baseMeta,
-        page: { header_text: headerRes.text, footer_raw: footer.raw, activity_kind: activityKind },
+        page: { header_text: headerRes.text || fullCropRes?.text || '', footer_raw: footer.raw, activity_kind: activityKind },
         rows: [],
       }, ['full_image_validation_failed']);
     }
@@ -1774,206 +2001,242 @@ async function extractGuildScreenshotInner(input, options = {}) {
       // Past-week tab ("Last Week's Activity"): only the current-week tab counts.
       return finish('rejected', {
         ...baseMeta,
-        page: { header_text: headerRes.text, footer_raw: footer.raw, activity_kind: activityKind },
+        page: { header_text: headerRes.text || fullCropRes?.text || '', footer_raw: footer.raw, activity_kind: activityKind },
         rows: [],
       }, ['wrong_week_tab']);
     }
 
-    // Screenshot-owner UID (bottom-left "ID:..."): binds this image to the
-    // game account that took it, used by submitter verification below.
-    const uidRes = await runFragment('uid', template.uidRect, { scale: 4 }, { psm: 7 });
-    let extractedUid = extractUidFromText(uidRes.text);
+    let extractedUid = null;
+    let rowBands;
+    let rows;
+    let darkness = { means: [], selectedIndex: null };
+    let card = {
+      name: null, guild_name: null, position: null, avatar_level: null, region: null, language: null,
+      days_joined_raw: null, days_joined_days: null, weekly_activity_current: null, weekly_treasure_tokens: null,
+      total_treasure_tokens: null, weekly_clears: null, last_week_clears: null, skyward_bond: null, highest_floor: null,
+      missing_fields: [],
+    };
     const expectedUidForRead = normalizeUid(options.submitterUid || options.claimedUid);
-    // Tesseract misreads the small italic digits when the image is re-encoded
-    // (0019608928 came back as 0079508928). A client with the neural reader
-    // reads this strip too; a confident 10-digit read from it wins.
     const uidPpocr = replay ? (options.openWorldLangs || []).find(isPpocr) : null;
-    if (uidPpocr) {
-      passStats.passes++;
-      const nres = await ocr(toPixelRect(template.uidRect, W, H), { scale: 4 }, { psm: 7 }, { name: 'uid_neural', lang: uidPpocr });
-      const nUid = extractUidFromText(nres.text);
-      const nConf = nres.words?.length ? nres.words.reduce((a, x) => a + x.confidence, 0) / nres.words.length : 0;
-      if (nUid && nUid.length === 10 && nConf >= 85) extractedUid = nUid;
-    }
-    // A 10-digit read can still be wrong: the italic "ID:" prefix is often read
-    // as an extra digit ("9019608928" for "0019608928"). When the read disagrees
-    // with the submitter's UID, vote over digits-only crops before judging it.
-    const uidNeedsRecheck = expectedUidForRead && !uidsEquivalent(extractedUid, expectedUidForRead);
-    if (!extractedUid || extractedUid.length !== 10 || uidNeedsRecheck) {
-      // Italic "ID:" prefix confuses the read and crop start shifts which glyphs
-      // survive: vote across a few digits-only crops, 10-digit reads win.
-      const votes = new Map();
-      const ud = template.uidDigits;
-      const starts = ud ? ud.starts : [0.016, 0.020, 0.022];
-      const endX = ud ? ud.x1 : 0.096;
-      for (const x0 of starts) {
-        for (const scale of [4, 5]) {
-          for (const mode of ['otsu', 'ink']) {
-            const rectSpec = { x: x0, y: template.uidRect.y, w: endX - x0, h: template.uidRect.h };
-            const res = await runFragment(`uid_digits_${x0}_${scale}_${mode}`, rectSpec, { scale, binarize: mode, bgSigma: 10 }, { psm: 7, whitelist: '0123456789' });
-            let digits = String(res.text || '').replace(/[^0-9]/g, '');
-            // The italic "ID:" prefix is often read as extra leading digits ("10").
-            if (digits.length > 10 && digits.length <= 13) digits = digits.slice(-10);
-            if (digits.length >= 8) votes.set(digits, (votes.get(digits) || 0) + (digits.length === 10 ? 2 : 1));
+
+    if (usedFullCropFallback) {
+      extractedUid = extractUidFromText(fullCropRes.text);
+      rowBands = freeformParsed.rowBands;
+      rows = freeformParsed.rows;
+    } else {
+      if (hasUidInImage) {
+        // Screenshot-owner UID (bottom-left "ID:..."): binds this image to the
+        // game account that took it, used by submitter verification below.
+        const uidRes = await runFragment('uid', template.uidRect, { scale: 4 }, { psm: 7 });
+        extractedUid = extractUidFromText(uidRes.text);
+        if (uidPpocr) {
+          passStats.passes++;
+          const nres = await ocr(toPixelRect(template.uidRect, W, H), { scale: 4 }, { psm: 7 }, { name: 'uid_neural', lang: uidPpocr });
+          const nUid = extractUidFromText(nres.text);
+          const nConf = nres.words?.length ? nres.words.reduce((a, x) => a + x.confidence, 0) / nres.words.length : 0;
+          if (nUid && nUid.length === 10 && nConf >= 85) extractedUid = nUid;
+        }
+        const uidNeedsRecheck = expectedUidForRead && !uidsEquivalent(extractedUid, expectedUidForRead);
+        if (!extractedUid || extractedUid.length !== 10 || uidNeedsRecheck) {
+          const votes = new Map();
+          const ud = template.uidDigits;
+          const starts = ud ? ud.starts : [0.016, 0.020, 0.022];
+          const endX = ud ? ud.x1 : 0.096;
+          for (const x0 of starts) {
+            for (const scale of [4, 5]) {
+              for (const mode of ['otsu', 'ink']) {
+                const rectSpec = { x: x0, y: template.uidRect.y, w: endX - x0, h: template.uidRect.h };
+                const res = await runFragment(`uid_digits_${x0}_${scale}_${mode}`, rectSpec, { scale, binarize: mode, bgSigma: 10 }, { psm: 7, whitelist: '0123456789' });
+                let digits = String(res.text || '').replace(/[^0-9]/g, '');
+                if (digits.length > 10 && digits.length <= 13) digits = digits.slice(-10);
+                if (digits.length >= 8) votes.set(digits, (votes.get(digits) || 0) + (digits.length === 10 ? 2 : 1));
+              }
+            }
+          }
+          const ranked = [...votes.entries()].sort((a, b) => b[1] - a[1]);
+          if (ranked.length) {
+            const expectedVote = expectedUidForRead
+              ? ranked.find(([digits]) => uidsEquivalent(digits, expectedUidForRead))
+              : null;
+            extractedUid = expectedVote ? expectedVote[0] : ranked[0][0];
+          }
+          barrier();
+        }
+      }
+
+      // Main table pass: one recognition over the body crop, words carry boxes.
+      const tableRes = hasTableInImage ? await runFragment('table', template.tableRect, { scale: 2 }, { psm: 6 }) : { words: [], text: '' };
+      rowBands = refineRowBands(tableRes.words, W, H, template);
+      rows = parseTableWords(tableRes.words, { width: W, height: H, template, knownPositions, rowBands });
+      if (!rows.some((r) => r.name_raw && r.activity_value !== null)) {
+        const rescued = parseFreeformTableRows(tableRes.words, { width: W, height: H, knownPositions });
+        if (rescued.rows.length) {
+          rows = rescued.rows;
+          rowBands = rescued.rowBands;
+        } else {
+          const bodyRes = await ocr(
+            { left: 0, top: 0, width: W, height: H },
+            { scale: W < 1000 ? 3 : 2, binarize: false, maxWidth: 3200 },
+            { psm: 6 },
+            { name: 'full_crop', noLowRes: true },
+          );
+          barrier();
+          const bodyParsed = parseFreeformTableRows(bodyRes.words, { width: W, height: H, knownPositions });
+          if (bodyParsed.rows.length) {
+            rows = bodyParsed.rows;
+            rowBands = bodyParsed.rowBands;
+            usedFullCropFallback = true;
+            if (!extractedUid) extractedUid = extractUidFromText(bodyRes.text);
           }
         }
       }
-      const ranked = [...votes.entries()].sort((a, b) => b[1] - a[1]);
-      if (ranked.length) {
-        const expectedVote = expectedUidForRead
-          ? ranked.find(([digits]) => uidsEquivalent(digits, expectedUidForRead))
-          : null;
-        extractedUid = expectedVote ? expectedVote[0] : ranked[0][0];
-      }
-      barrier();
-    }
 
-    // Main table pass: one recognition over the body crop, words carry boxes.
-    const tableRes = await runFragment('table', template.tableRect, { scale: 2 }, { psm: 6 });
-    const rowBands = refineRowBands(tableRes.words, W, H, template);
-    let rows = parseTableWords(tableRes.words, { width: W, height: H, template, knownPositions, rowBands });
+      if (!usedFullCropFallback) {
+        // Selected row by darkness (cheap pixel probe, no OCR).
+        darkness = buffer
+          ? await analyzeSelectedRowDarkness(buffer, { imageSize, template, rowBands })
+          : { means: [], selectedIndex: null };
 
-    // Selected row by darkness (cheap pixel probe, no OCR).
-    const darkness = buffer
-      ? await analyzeSelectedRowDarkness(buffer, { imageSize, template, rowBands })
-      : { means: [], selectedIndex: null };
-
-    // Targeted fallbacks on the same English worker.
-    const digitField = async (rowIdx, field) => {
-      const rect = rowCellRect(rowBands[rowIdx], template.columns[field], W);
-      const res = await ocr(rect, { scale: 3, borderCheck: true, binarize: 'otsu' }, { psm: 7, whitelist: '0123456789' }, {
-        name: `row${rowIdx + 1}_${field}_digits`,
-        book: (frag) => {
-          fragmentMetas.push({ name: `row${rowIdx + 1}_${field}_digits`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
-          if (fragments) fragments.set(`row${rowIdx + 1}_${field}_digits`, frag.buffer);
-          passStats.fallbacks++;
-        },
-      });
-      const text = res.words.map((w) => w.text).join('') || res.text;
-      return parseIntegerToken(text.replace(/[^0-9OoIl|]/g, ''));
-    };
-
-    for (const row of rows) {
-      if (row.activity_value === null || (row.confidence.activity !== null && row.confidence.activity < 75)) {
-        const v = await digitField(row.row_index, 'activity');
-        if (v !== null) { row.activity_value = v; row.flags = row.flags.filter((f) => f !== 'activity_missing'); }
-      }
-      if (row.hero_realm_clears === null || (row.confidence.clears !== null && row.confidence.clears < 75)) {
-        const v = await digitField(row.row_index, 'clears');
-        if (v !== null) { row.hero_realm_clears = v; row.flags = row.flags.filter((f) => f !== 'hero_clears_missing'); }
-      }
-      if (row.level === null || row.level < 1 || row.level > 200) {
-        const v = await digitField(row.row_index, 'level');
-        if (v !== null && v >= 1 && v <= 200) { row.level = v; row.flags = row.flags.filter((f) => f !== 'level_missing'); }
-      }
-      if (!row.position || row.flags.includes('position_unverified') || !knownPositions.some((p) => normalizeKey(p) === normalizeKey(row.position))) {
-        const bb = row.position_bbox;
-        const rects = [];
-        if (bb) {
-          rects.push({
-            left: Math.max(0, Math.floor(bb.x0 - 6)),
-            top: Math.max(0, Math.floor(bb.y0 - 6)),
-            width: Math.min(W, Math.ceil(bb.x1 - bb.x0 + 12)),
-            height: Math.min(H, Math.ceil(bb.y1 - bb.y0 + 12)),
+        // Targeted fallbacks on the same English worker.
+        const digitField = async (rowIdx, field) => {
+          const rect = rowCellRect(rowBands[rowIdx], template.columns[field], W);
+          if (rect.left >= W - 2 || rect.top >= H - 2) return null;
+          const res = await ocr(rect, { scale: 3, borderCheck: true, binarize: 'otsu' }, { psm: 7, whitelist: '0123456789' }, {
+            name: `row${rowIdx + 1}_${field}_digits`,
+            book: (frag) => {
+              fragmentMetas.push({ name: `row${rowIdx + 1}_${field}_digits`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
+              if (fragments) fragments.set(`row${rowIdx + 1}_${field}_digits`, frag.buffer);
+              passStats.fallbacks++;
+            },
           });
+          const text = res.words.map((w) => w.text).join('') || res.text;
+          return parseIntegerToken(text.replace(/[^0-9OoIl|]/g, ''));
+        };
+
+        for (const row of rows) {
+          if (row.activity_value === null || (row.confidence.activity !== null && row.confidence.activity < 75)) {
+            const v = await digitField(row.row_index, 'activity');
+            if (v !== null) { row.activity_value = v; row.flags = row.flags.filter((f) => f !== 'activity_missing'); }
+          }
+          if (row.hero_realm_clears === null || (row.confidence.clears !== null && row.confidence.clears < 75)) {
+            const v = await digitField(row.row_index, 'clears');
+            if (v !== null) { row.hero_realm_clears = v; row.flags = row.flags.filter((f) => f !== 'hero_clears_missing'); }
+          }
+          if (row.level === null || row.level < 1 || row.level > 200) {
+            const v = await digitField(row.row_index, 'level');
+            if (v !== null && v >= 1 && v <= 200) { row.level = v; row.flags = row.flags.filter((f) => f !== 'level_missing'); }
+          }
+          if (!row.position || row.flags.includes('position_unverified') || !knownPositions.some((p) => normalizeKey(p) === normalizeKey(row.position))) {
+            const bb = row.position_bbox;
+            const rects = [];
+            if (bb) {
+              const bLeft = clamp(Math.floor(bb.x0 - 6), 0, W - 1);
+              const bTop = clamp(Math.floor(bb.y0 - 6), 0, H - 1);
+              rects.push({
+                left: bLeft,
+                top: bTop,
+                width: clamp(Math.ceil(bb.x1 - bb.x0 + 12), 1, W - bLeft),
+                height: clamp(Math.ceil(bb.y1 - bb.y0 + 12), 1, H - bTop),
+              });
+            }
+            const colBadge = rowCellRect(rowBands[row.row_index], template.columns.badge, W, 0.2);
+            if (colBadge.left < W - 2 && colBadge.top < H - 2) rects.push(colBadge);
+            let bestPos = null;
+            let bestScore = 0.6;
+            outer: for (const badgeRect of rects) {
+              for (const mode of ['otsu', 'ink']) {
+                const res = await ocr(badgeRect, { scale: 4, binarize: mode, bgSigma: 12 }, { psm: 7 }, {
+                  name: `row${row.row_index + 1}_badge_${mode}`,
+                  book: (frag) => {
+                    fragmentMetas.push({ name: `row${row.row_index + 1}_badge_${mode}`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
+                    if (fragments && !fragments.has(`row${row.row_index + 1}_badge`)) fragments.set(`row${row.row_index + 1}_badge`, frag.buffer);
+                    passStats.fallbacks++;
+                  },
+                });
+                const txt = res.words.map((w) => w.text).join(' ').trim();
+                for (const known of knownPositions) {
+                  const sc = nameSimilarity(txt, known);
+                  if (sc > bestScore) { bestScore = sc; bestPos = known; }
+                }
+                if (bestScore >= 0.9) break outer;
+              }
+            }
+            if (bestPos) {
+              row.position = bestPos;
+              row.flags = row.flags.filter((f) => f !== 'position_unverified' && f !== 'position_missing');
+            }
+          }
         }
-        rects.push(rowCellRect(rowBands[row.row_index], template.columns.badge, W, 0.2));
-        let bestPos = null;
-        let bestScore = 0.6;
-        outer: for (const badgeRect of rects) {
-          for (const mode of ['otsu', 'ink']) {
-            const res = await ocr(badgeRect, { scale: 4, binarize: mode, bgSigma: 12 }, { psm: 7 }, {
-              name: `row${row.row_index + 1}_badge_${mode}`,
-              book: (frag) => {
-                fragmentMetas.push({ name: `row${row.row_index + 1}_badge_${mode}`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
-                if (fragments && !fragments.has(`row${row.row_index + 1}_badge`)) fragments.set(`row${row.row_index + 1}_badge`, frag.buffer);
+
+        if (hasCardInImage) {
+          // Card pass: one recognition over the right panel crop.
+          const cardRes = await runFragment('card', template.cardRect, { scale: 2 }, { psm: 6 });
+          card = parseCardWords(cardRes.words, { width: W, height: H, cardRect: template.cardRect });
+          const cardNameRect = toPixelRect(template.cardName, W, H);
+          {
+            const res = await ocr(cardNameRect, { scale: 3, binarize: 'otsu' }, { psm: 7 }, {
+              name: 'card_name',
+              book: (nameFrag) => {
+                fragmentMetas.push({ name: 'card_name', rect: nameFrag.meta.rect, scale: nameFrag.meta.scale, invert: false });
+                if (fragments) fragments.set('card_name', nameFrag.buffer);
                 passStats.fallbacks++;
               },
             });
             const txt = res.words.map((w) => w.text).join(' ').trim();
-            // Closed vocabulary: snap to the nearest known guild position.
-            for (const known of knownPositions) {
-              const sc = nameSimilarity(txt, known);
-              if (sc > bestScore) { bestScore = sc; bestPos = known; }
+            if (txt) { card.name = txt; card.missing_fields = card.missing_fields.filter((f) => f !== 'name'); }
+          }
+          for (const line of cardValueLines(cardRes.words, H)) {
+            const cr = template.cardRect;
+            const rowH = 0.0583 * cr.h * H;
+            const cLeft = clamp(Math.floor((cr.x + 0.483 * cr.w) * W), 0, W - 1);
+            const cTop = clamp(Math.round(line.cy - rowH / 2), 0, H - 1);
+            const rect = {
+              left: cLeft,
+              top: cTop,
+              width: clamp(Math.round(0.509 * cr.w * W), 1, W - cLeft),
+              height: clamp(Math.round(rowH), 1, H - cTop),
+            };
+            const res = await ocr(rect, { scale: 3, binarize: 'otsu' }, { psm: 7, whitelist: line.type === 'days' ? '0123456789d' : '0123456789' }, {
+              name: `card_${line.field}`,
+              book: (frag) => {
+                fragmentMetas.push({ name: `card_${line.field}`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
+                if (fragments) fragments.set(`card_${line.field}`, frag.buffer);
+                passStats.fallbacks++;
+              },
+            });
+            const digits = res.words.map((w) => w.text).join('').replace(/\s+/g, '');
+            const v = parseIntegerToken(digits.replace(/[^0-9]/g, ''));
+            if (v === null) continue;
+            if (line.type === 'days') { card.days_joined_days = v; card.days_joined_raw = `${v}d`; card.missing_fields = card.missing_fields.filter((f) => f !== 'days_joined'); }
+            else card[line.field] = v;
+          }
+          if (!card.position || !knownPositions.some((p) => normalizeKey(p) === normalizeKey(card.position))) {
+            let bestScore = 0.6;
+            let bestPos = null;
+            for (const mode of ['otsu', 'ink']) {
+              const res = await ocr(toPixelRect(template.cardBadge, W, H), { scale: 4, binarize: mode, bgSigma: 12 }, { psm: 7 }, {
+                name: `card_badge_${mode}`,
+                book: (frag) => {
+                  fragmentMetas.push({ name: `card_badge_${mode}`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
+                  if (fragments && mode === 'otsu') fragments.set('card_badge', frag.buffer);
+                  passStats.fallbacks++;
+                },
+              });
+              const txt = res.words.map((w) => w.text).join(' ').trim();
+              for (const known of knownPositions) {
+                const sc = nameSimilarity(txt, known);
+                if (sc > bestScore) { bestScore = sc; bestPos = known; }
+              }
+              if (bestScore >= 0.9) break;
             }
-            if (bestScore >= 0.9) break outer;
+            card.position = bestPos;
+            if (bestPos) card.missing_fields = card.missing_fields.filter((f) => f !== 'position');
           }
         }
-        if (bestPos) {
-          row.position = bestPos;
-          row.flags = row.flags.filter((f) => f !== 'position_unverified' && f !== 'position_missing');
-        }
+        // One browser round for all row/card fallbacks above.
+        barrier();
       }
     }
-
-    // Card pass: one recognition over the right panel crop.
-    const cardRes = await runFragment('card', template.cardRect, { scale: 2 }, { psm: 6 });
-    let card = parseCardWords(cardRes.words, { width: W, height: H, cardRect: template.cardRect });
-    const cardNameRect = toPixelRect(template.cardName, W, H);
-    // F9 card header: player name on the dark banner (own fragment, upscaled).
-    {
-      const res = await ocr(cardNameRect, { scale: 3, binarize: 'otsu' }, { psm: 7 }, {
-        name: 'card_name',
-        book: (nameFrag) => {
-          fragmentMetas.push({ name: 'card_name', rect: nameFrag.meta.rect, scale: nameFrag.meta.scale, invert: false });
-          if (fragments) fragments.set('card_name', nameFrag.buffer);
-          passStats.fallbacks++;
-        },
-      });
-      const txt = res.words.map((w) => w.text).join(' ').trim();
-      if (txt) { card.name = txt; card.missing_fields = card.missing_fields.filter((f) => f !== 'name'); }
-    }
-    // F10-F19 value cells: digits-only crops are authoritative over the
-    // whole-card pass (italic digits pick up stray characters there).
-    for (const line of cardValueLines(cardRes.words, H)) {
-      // Value column sits in the right half of the card; sized from the card itself so
-      // other layouts/scales line up (reference card: x .672 w .265 h .755).
-      const cr = template.cardRect;
-      const rowH = 0.0583 * cr.h * H;
-      const rect = {
-        left: Math.floor((cr.x + 0.483 * cr.w) * W),
-        top: Math.max(0, Math.round(line.cy - rowH / 2)),
-        width: Math.round(0.509 * cr.w * W),
-        height: Math.round(rowH),
-      };
-      const res = await ocr(rect, { scale: 3, binarize: 'otsu' }, { psm: 7, whitelist: line.type === 'days' ? '0123456789d' : '0123456789' }, {
-        name: `card_${line.field}`,
-        book: (frag) => {
-          fragmentMetas.push({ name: `card_${line.field}`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
-          if (fragments) fragments.set(`card_${line.field}`, frag.buffer);
-          passStats.fallbacks++;
-        },
-      });
-      const digits = res.words.map((w) => w.text).join('').replace(/\s+/g, '');
-      const v = parseIntegerToken(digits.replace(/[^0-9]/g, ''));
-      if (v === null) continue;
-      if (line.type === 'days') { card.days_joined_days = v; card.days_joined_raw = `${v}d`; card.missing_fields = card.missing_fields.filter((f) => f !== 'days_joined'); }
-      else card[line.field] = v;
-    }
-    if (!card.position || !knownPositions.some((p) => normalizeKey(p) === normalizeKey(card.position))) {
-      let bestScore = 0.6;
-      let bestPos = null;
-      for (const mode of ['otsu', 'ink']) {
-        const res = await ocr(toPixelRect(template.cardBadge, W, H), { scale: 4, binarize: mode, bgSigma: 12 }, { psm: 7 }, {
-          name: `card_badge_${mode}`,
-          book: (frag) => {
-            fragmentMetas.push({ name: `card_badge_${mode}`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
-            if (fragments && mode === 'otsu') fragments.set('card_badge', frag.buffer);
-            passStats.fallbacks++;
-          },
-        });
-        const txt = res.words.map((w) => w.text).join(' ').trim();
-        for (const known of knownPositions) {
-          const sc = nameSimilarity(txt, known);
-          if (sc > bestScore) { bestScore = sc; bestPos = known; }
-        }
-        if (bestScore >= 0.9) break;
-      }
-      card.position = bestPos;
-      if (bestPos) card.missing_fields = card.missing_fields.filter((f) => f !== 'position');
-    }
-    // One browser round for all row/card fallbacks above.
-    barrier();
 
     // Registry matching now; CJK fallbacks lazy-loaded only for unresolved names.
     let needsCjk = [];
@@ -1992,7 +2255,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
     const ppocrLang = replay ? (options.openWorldLangs || []).find(isPpocr) : null;
     if (ppocrLang && needsCjk.length) {
       for (const row of needsCjk) {
-        const nameRect = rowCellRect(rowBands[row.row_index], template.columns.name, W);
+        const nameRect = row._nameRect || rowCellRect(rowBands[row.row_index], template.columns.name, W);
         passStats.fallbacks++;
         const res = await ocr(nameRect, { scale: 3, borderCheck: true }, { psm: 7 }, { worker: null, lang: ppocrLang });
         const text = joinOcrWords(res.words);
@@ -2020,7 +2283,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
           cjkWorker = replay ? null : await cjkFactory(lang);
           const still = [];
           for (const row of needsCjk) {
-            const nameRect = rowCellRect(rowBands[row.row_index], template.columns.name, W);
+            const nameRect = row._nameRect || rowCellRect(rowBands[row.row_index], template.columns.name, W);
             if (!replay) {
               const frag = await cropFragment(buffer, nameRect, { imageSize, scale: 3, borderCheck: true });
               fragmentMetas.push({ name: `row${row.row_index + 1}_name_${lang}`, rect: frag.meta.rect, scale: frag.meta.scale, invert: false });
@@ -2112,7 +2375,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
           try {
             w = replay ? null : await openFactory(lang);
             for (const row of openRows) {
-              const nameRect = rowCellRect(rowBands[row.row_index], template.columns.name, W);
+              const nameRect = row._nameRect || rowCellRect(rowBands[row.row_index], template.columns.name, W);
               passStats.fallbacks++;
               const res = await ocr(nameRect, { scale: 3, borderCheck: true }, { psm: 7 }, { worker: w, lang });
               const text = joinOcrWords(res.words);
@@ -2151,6 +2414,17 @@ async function extractGuildScreenshotInner(input, options = {}) {
     for (const row of rows) {
       if (registry.length && row.name_raw && !row.registry_match?.matched) {
         row.registry_match = matchRegisteredName(row.name_raw, registry);
+        // Strip leading avatar glyph noise or trailing badge words if full string didn't match.
+        if (!row.registry_match?.matched) {
+          const parts = String(row.name_raw).trim().split(/\s+/);
+          if (parts.length >= 2) {
+            for (const sub of [parts.slice(1).join(' '), parts[0], parts[parts.length - 1]]) {
+              if (!sub || sub.length < 2) continue;
+              const m = matchRegisteredName(sub, registry, { threshold: 0.9 });
+              if (m?.matched) { row.registry_match = m; break; }
+            }
+          }
+        }
       }
       if (row.registry_match?.matched) {
         if (row.registry_match.matchedName && row.name_raw !== row.registry_match.matchedName) {
@@ -2164,10 +2438,13 @@ async function extractGuildScreenshotInner(input, options = {}) {
     }
 
     // Stitch card into the selected row (darkness first, name/position validated).
-    const stitch = stitchCardIntoRows(rows, card, darkness.selectedIndex, { registry, activityKind });
-    rows = stitch.rows;
-    const stitchFlags = [...stitch.flags];
-    if (darkness.selectedIndex === null) stitchFlags.push('selected_row_not_detected');
+    let stitchFlags = [];
+    if (!usedFullCropFallback) {
+      const stitch = stitchCardIntoRows(rows, card, darkness.selectedIndex, { registry, activityKind });
+      rows = stitch.rows;
+      stitchFlags = [...stitch.flags];
+      if (darkness.selectedIndex === null) stitchFlags.push('selected_row_not_detected');
+    }
 
     // Browser-read reports: re-read ONLY the submitter's own points cell on the
     // server (one tiny crop). A forged transcript cannot inflate your own points
@@ -2186,7 +2463,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
             mp.beginExclusive('guild-activity-verify');
             exclusive = 'guild-activity-verify';
             w = await defaultWorkerFactory('eng');
-            const rect = rowCellRect(rowBands[own.row_index], template.columns.activity, W);
+            const rect = own._activityRect || rowCellRect(rowBands[own.row_index], template.columns.activity, W);
             const frag = await cropFragment(buffer, rect, { imageSize, scale: 3, borderCheck: true, binarize: 'otsu' });
             const res = await recognizeWords(w, frag, { psm: 7, whitelist: '0123456789', timeoutMs: options.passTimeoutMs });
             const v = parseIntegerToken((res.words.map((x) => x.text).join('') || res.text).replace(/[^0-9OoIl|]/g, ''));
@@ -2255,9 +2532,9 @@ async function extractGuildScreenshotInner(input, options = {}) {
     if (incomplete) reasons.push(`incomplete_rows:${incomplete}`);
 
     let status = 'accepted';
-    if (namedRows < 4) status = 'rejected';
+    if (namedRows < 1) status = 'rejected';
     else if (reasons.length) status = 'flagged';
-    if (namedRows < 4) reasons.push('table_incomplete');
+    if (namedRows < 1) reasons.push('table_incomplete');
 
     const report = {
       ...baseMeta,

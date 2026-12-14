@@ -2,6 +2,9 @@ import js from "@eslint/js";
 import globals from "globals";
 
 export default [
+    {
+        ignores: ["src/dashboard/public/vendor/**"]
+    },
     js.configs.recommended,
     {
         languageOptions: {

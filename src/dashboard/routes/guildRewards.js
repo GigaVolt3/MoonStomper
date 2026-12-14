@@ -370,7 +370,7 @@ export function registerGuildRewardRoutes(app, ctx) {
     const key = `${req.params.guildId}:${req.user?.userId}`;
     const now = Date.now();
     const hits = (ocrStepByUser.get(key) || []).filter((t) => now - t < 60000);
-    if (hits.length >= 40) return res.status(429).json({ error: 'Too many reading steps. Wait a minute and try again.' });
+    if (hits.length >= 80) return res.status(429).json({ error: 'Too many reading steps. Wait a minute and try again.' });
     hits.push(now);
     ocrStepByUser.set(key, hits);
     return next();
@@ -730,7 +730,6 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   // ---- Browser reading (replay): config, step, final ----
   app.get('/api/guilds/:guildId/activity/ocr/config', requireAuth, requireGuildMember, async (req, res) => {
-    const cdn = 'https://cdn.jsdelivr.net/npm';
     return res.json({
       mode: ocrMode(),
       clientEnabled: clientOcrEnabled(),
@@ -738,8 +737,8 @@ export function registerGuildRewardRoutes(app, ctx) {
       maxRounds: 24,
       engine: {
         ppocr: {
-          ortUrl: `${cdn}/onnxruntime-web@1.22.0/dist/ort.wasm.min.mjs`,
-          wasmBase: `${cdn}/onnxruntime-web@1.22.0/dist/`,
+          ortUrl: '/vendor/ocr/ort/ort.wasm.min.mjs',
+          wasmBase: '/vendor/ocr/ort/',
           models: {
             ppocr_cjk: {
               // Self-hosted (PaddlePaddle PP-OCRv5 mobile rec, Apache-2.0): browsers and
@@ -749,9 +748,10 @@ export function registerGuildRewardRoutes(app, ctx) {
             },
           },
         },
-        workerPath: `${cdn}/tesseract.js@7.0.0/dist/worker.min.js`,
-        corePath: `${cdn}/tesseract.js-core@7.0.0/`,
-        langPathFor: `${cdn}/@tesseract.js-data/{lang}@1.0.0/4.0.0_best_int`,
+        tesseractUrl: '/vendor/ocr/tesseract/tesseract.esm.min.js',
+        workerPath: '/vendor/ocr/tesseract/worker.min.js',
+        corePath: '/vendor/ocr/tesseract-core/',
+        langPathFor: '/vendor/ocr/tessdata',
       },
     });
   });
@@ -762,7 +762,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       const guildId = req.params.guildId;
       const width = Number(req.body?.width);
       const height = Number(req.body?.height);
-      if (!Number.isInteger(width) || !Number.isInteger(height) || width < 300 || height < 200 || width > 8000 || height > 8000) {
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width < 80 || height < 30 || width > 8000 || height > 8000) {
         return res.status(400).json({ error: 'Invalid image size.' });
       }
       if (!submissionsOpen(currentSubmissionWeek())) {

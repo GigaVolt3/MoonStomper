@@ -561,3 +561,82 @@ describe('pickOpenWorldName with the neural (ppocr) reader', () => {
     expect(CLIENT_OPEN_WORLD_LANGS).toEqual(['ppocr_cjk']);
   });
 });
+
+describe('cropped screenshots (ratio/dimension agnostic)', () => {
+  it('accepts narrow/short cropped screenshots without pre-OCR aspect or size rejection', async () => {
+    const first = await extractGuildScreenshot(null, {
+      ocrTranscript: {},
+      imageSize: { width: 580, height: 100 },
+      memoryGate: false,
+    });
+    expect(first.status).toBe('need_more_ocr');
+  });
+
+  it('recovers rows on a headerless crop via full_crop freeform fallback', async () => {
+    const { buildPassSpec } = await import('./guildActivityExtractor.js');
+    const W = 580; const H = 100;
+    const tr = {};
+    const step1 = await extractGuildScreenshot(null, {
+      ocrTranscript: tr,
+      imageSize: { width: W, height: H },
+      rejectLastWeek: true,
+      memoryGate: false,
+    });
+    expect(step1.status).toBe('need_more_ocr');
+    for (const n of step1.needs) tr[n.key] = { text: '', words: [] };
+
+    const step2 = await extractGuildScreenshot(null, {
+      ocrTranscript: tr,
+      imageSize: { width: W, height: H },
+      rejectLastWeek: true,
+      memoryGate: false,
+    });
+    expect(step2.status).toBe('need_more_ocr');
+    const fullNeed = step2.needs.find((n) => n.name === 'full_crop');
+    expect(fullNeed).toBeTruthy();
+
+    const line = [
+      { text: 'b', x0: 10, y0: 20, x1: 20, y1: 38, confidence: 70 },
+      { text: 'Volt-Z', x0: 45, y0: 20, x1: 110, y1: 38, confidence: 95 },
+      { text: 'Guild', x0: 140, y0: 20, x1: 185, y1: 38, confidence: 92 },
+      { text: 'Leader', x0: 190, y0: 20, x1: 240, y1: 38, confidence: 92 },
+      { text: '100', x0: 270, y0: 20, x1: 300, y1: 38, confidence: 96 },
+      { text: 'Online', x0: 330, y0: 20, x1: 385, y1: 38, confidence: 95 },
+      { text: '6455', x0: 430, y0: 20, x1: 475, y1: 38, confidence: 96 },
+      { text: '3', x0: 520, y0: 20, x1: 532, y1: 38, confidence: 96 },
+    ];
+    tr[buildPassSpec(fullNeed.rect, fullNeed.crop, fullNeed.ocr, 'eng').key] = {
+      text: line.map((w) => w.text).join(' '),
+      words: line,
+    };
+
+    const done = await extractGuildScreenshot(null, {
+      ocrTranscript: tr,
+      imageSize: { width: W, height: H },
+      submitterIgn: 'Volt-Z',
+      submittedBy: 'u1',
+      registry: [{ userId: 'u1', ign: 'Volt-Z', uid: '0019608928' }],
+      rejectLastWeek: true,
+      openWorldLangs: [],
+      memoryGate: false,
+    });
+    expect(['awaiting_confirm', 'flagged']).toContain(done.status);
+    expect(done.reasons).not.toContain('full_image_validation_failed');
+    expect(done.reasons).not.toContain('table_incomplete');
+    expect(done.report.rows).toHaveLength(1);
+    expect(done.report.rows[0]).toMatchObject({
+      name_raw: 'Volt-Z',
+      matched_user_id: 'u1',
+      level: 100,
+      activity_value: 6455,
+      hero_realm_clears: 3,
+    });
+  });
+
+  it('does not misclassify "Application List" or split "Weekly" as last_week', async () => {
+    expect(detectActivityKind('Application List Member Name Positions Level Online Status Weekly Hero Weekly Activity'))
+      .toBe('weekly_current');
+    expect(detectActivityKind('Member Name Positions Level Online Status Week Weekly Hero Realm Clears Weekly'))
+      .toBe('weekly_current');
+  });
+});

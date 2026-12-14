@@ -39,11 +39,7 @@ const Map<String, (String, String)> rewardReasonFixes = <String, (String, String
   ),
   'claimed_ign_not_in_screenshot': (
     "We couldn't find your name in this screenshot.",
-    'Make sure your name is visible in the list, take a full-screen screenshot of the Weekly activity tab, then upload again. If the spelling differs, fix your name below.',
-  ),
-  'uid_not_readable_in_screenshot': (
-    "We couldn't read the UID at the bottom of this screenshot.",
-    'Take a full-screen, uncropped screenshot so the whole screen including the bottom ID is visible, then upload again.',
+    'Make sure your name is visible in the list and readable, then upload again. If the spelling differs, fix your name below.',
   ),
   'uid_mismatch_screenshot_owner': (
     'The UID at the bottom of this screenshot does not match your profile UID.',

@@ -282,9 +282,22 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   assert(hist.status === 200 && hist.data.summary && Array.isArray(hist.data.weeks) && hist.data.weeks.length >= 1 && typeof hist.data.weeks[0].own_screenshot === 'boolean', 60, JSON.stringify(hist.data).slice(0, 400));
   const histPlayer = await j('/activity/players/u1/history', { headers: asPlayer('u1') });
   assert(histPlayer.status === 401 || histPlayer.status === 403, 61, String(histPlayer.status));
-  // Browser reading: config is public to members, server reading is switched off by default.
+  // Browser reading: config is public to members, server reading is switched off by default,
+  // and all OCR runtime assets are self-hosted on the website (no external CDN dependency).
   const ocrCfg = await j('/activity/ocr/config', { headers: asPlayer('u1') });
-  assert(ocrCfg.status === 200 && ocrCfg.data.clientEnabled === true && ocrCfg.data.serverEnabled === false && ocrCfg.data.engine.workerPath.startsWith('https://cdn.jsdelivr.net/'), 62, JSON.stringify(ocrCfg.data));
+  assert(
+    ocrCfg.status === 200
+      && ocrCfg.data.clientEnabled === true
+      && ocrCfg.data.serverEnabled === false
+      && ocrCfg.data.engine.tesseractUrl === '/vendor/ocr/tesseract/tesseract.esm.min.js'
+      && ocrCfg.data.engine.workerPath === '/vendor/ocr/tesseract/worker.min.js'
+      && ocrCfg.data.engine.corePath === '/vendor/ocr/tesseract-core/'
+      && ocrCfg.data.engine.langPathFor === '/vendor/ocr/tessdata'
+      && ocrCfg.data.engine.ppocr.ortUrl === '/vendor/ocr/ort/ort.wasm.min.mjs'
+      && ocrCfg.data.engine.ppocr.wasmBase === '/vendor/ocr/ort/',
+    62,
+    JSON.stringify(ocrCfg.data),
+  );
   const srvOff = await fetch(base + '/activity/reports', { method: 'POST', headers: asPlayer('u1') });
   const srvOffData = await srvOff.json();
   assert(srvOff.status === 403 && srvOffData.code === 'SERVER_OCR_DISABLED', 63, JSON.stringify(srvOffData));
@@ -413,8 +426,9 @@ describe('guildRewards dashboard routes (fresh schema, stub auth)', () => {
   it('overview, campaign lifecycle, claims, schedule generation, client report hash + verification', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'moonstomper-grewards-'));
     try {
-      const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      const result = spawnSync(process.execPath, ['--input-type=module', '-'], {
         cwd: repoRoot,
+        input: script,
         env: {
           ...process.env,
           NODE_ENV: 'test',

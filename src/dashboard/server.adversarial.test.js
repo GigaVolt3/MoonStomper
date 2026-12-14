@@ -1093,6 +1093,26 @@ describe('PRJ-45 third-party script integrity & CSP', () => {
     }
   });
 
+  it('serves self-hosted client OCR bundles, wasm, and tessdata from the same origin', async () => {
+    const checks = [
+      ['/vendor/ocr/tesseract/tesseract.esm.min.js', 'javascript'],
+      ['/vendor/ocr/tesseract/worker.min.js', 'javascript'],
+      ['/vendor/ocr/tesseract-core/tesseract-core-simd-lstm.wasm.js', 'javascript'],
+      ['/vendor/ocr/ort/ort.wasm.min.mjs', 'javascript'],
+      ['/vendor/ocr/ort/ort-wasm-simd-threaded.mjs', 'javascript'],
+      ['/vendor/ocr/ort/ort-wasm-simd-threaded.wasm', 'application/wasm'],
+      ['/vendor/ocr/tessdata/eng.traineddata.gz', 'application/gzip'],
+      ['/vendor/ocr/tessdata/kor.traineddata.gz', 'application/gzip'],
+    ];
+    for (const [assetPath, expectedType] of checks) {
+      const res = await fetch(`${baseUrl}${assetPath}`);
+      expect(res.status, assetPath).toBe(200);
+      expect(res.headers.get('content-type'), assetPath).toContain(expectedType);
+    }
+    const trav = await fetch(`${baseUrl}/vendor/ocr/tessdata/..%2f..%2fpackage.json`);
+    expect(trav.status).toBe(404);
+  });
+
   it('CSP is explicit: no unsafe-eval, no wildcard hosts, named image hosts', async () => {
     const res = await fetch(`${baseUrl}/health`);
     const csp = res.headers.get('content-security-policy') || '';

@@ -23,11 +23,7 @@ export const REASON_FIXES = {
   },
   claimed_ign_not_in_screenshot: {
     title: "We couldn't find your name in this screenshot.",
-    fix: 'Make sure your name is visible in the list, take a full-screen screenshot of the Weekly activity tab, then upload again. If the spelling differs, fix your name below.',
-  },
-  uid_not_readable_in_screenshot: {
-    title: "We couldn't read the UID at the bottom of this screenshot.",
-    fix: 'Take a full-screen, uncropped screenshot so the whole screen including the bottom ID is visible, then upload again.',
+    fix: 'Make sure your name is visible in the list and readable, then upload again. If the spelling differs, fix your name below.',
   },
   uid_mismatch_screenshot_owner: {
     title: 'The UID at the bottom of this screenshot does not match your profile UID.',

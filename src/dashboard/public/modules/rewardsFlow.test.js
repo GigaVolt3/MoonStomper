@@ -36,6 +36,12 @@ describe('rewardsFlow reason map (R3 parity fixtures)', () => {
   it('ok result has no problems', () => {
     expect(rewardProblems({ verification: { status: 'verified' } }, [mine], 'Lin')).toEqual([]);
   });
+
+  it('allows confirmation when bottom UID is unreadable in a cropped or resized image', () => {
+    const partialCrop = { status: 'flagged', verification: { status: 'partial', reasons: ['uid_not_readable_in_screenshot'] } };
+    expect(rewardProblems(partialCrop, [mine], 'Lin')).toEqual([]);
+    expect(canConfirmReport(partialCrop, [mine], 'Lin')).toBe(true);
+  });
 });
 
 describe('rewardsFlow confirm gate (G6)', () => {

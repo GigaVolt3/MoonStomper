@@ -77,8 +77,8 @@ async function api(url, options) {
 
 const REASON_TEXT = {
   wrong_week_tab: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab (this week) and take a new screenshot. Last Week's Activity is accepted only on Monday before 15:00 UTC.",
-  full_image_validation_failed: 'The screenshot is missing the table header/footer we need. Include the Guild Members table and the bottom member count.',
-  image_too_small: 'The screenshot is too small. Upload the original resolution.',
+  full_image_validation_failed: 'Could not find readable Guild Members rows or headers in this image. Make sure your name, level, activity points, and clears are clearly visible.',
+  image_too_small: 'The image is too small to contain readable text.',
   invalid_image: 'This file is not a readable image.',
 };
 
@@ -86,9 +86,68 @@ export function isClientOcrSupported() {
   try {
     return typeof WebAssembly === 'object'
       && typeof Worker === 'function'
-      && typeof createImageBitmap === 'function'
+      && (typeof createImageBitmap === 'function' || typeof Image === 'function')
       && !!document.createElement('canvas').getContext('2d');
   } catch { return false; }
+}
+
+function resolveAssetUrl(url) {
+  if (!url) return url;
+  try {
+    return globalThis.location?.origin ? new URL(url, globalThis.location.origin).href : url;
+  } catch {
+    return url;
+  }
+}
+
+function isSameOriginUrl(url) {
+  try {
+    if (!globalThis.location?.origin) return String(url || '').startsWith('/');
+    return new URL(url, globalThis.location.origin).origin === globalThis.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+// Decode an uploaded image file to a same-size canvas. Uses createImageBitmap
+// first and falls back to HTMLImageElement for browsers/formats where createImageBitmap fails.
+async function decodeImageToCanvas(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const imageSize = { width: bitmap.width, height: bitmap.height };
+      const src = document.createElement('canvas');
+      src.width = imageSize.width;
+      src.height = imageSize.height;
+      src.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, 0, 0);
+      bitmap.close?.();
+      return { src, imageSize };
+    } catch {
+      // Fall through to HTMLImageElement decoding.
+    }
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode failed'));
+      el.src = objectUrl;
+    });
+    if (typeof img.decode === 'function') {
+      await img.decode().catch(() => {});
+    }
+    const width = img.naturalWidth || img.width || 0;
+    const height = img.naturalHeight || img.height || 0;
+    if (!width || !height) throw new Error('Empty image');
+    const src = document.createElement('canvas');
+    src.width = width;
+    src.height = height;
+    src.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0);
+    return { src, imageSize: { width, height } };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +259,14 @@ function normalise(g) {
 export function prepareFragment(srcCanvas, spec, imageSize, opts = {}) {
   const { crop } = spec;
   const pad = crop.pad ?? 20;
-  let cur = { ...spec.rect };
+  const initLeft = clamp(Math.floor(spec.rect.left || 0), 0, imageSize.width - 1);
+  const initTop = clamp(Math.floor(spec.rect.top || 0), 0, imageSize.height - 1);
+  let cur = {
+    left: initLeft,
+    top: initTop,
+    width: clamp(Math.round(spec.rect.width || 1), 1, imageSize.width - initLeft),
+    height: clamp(Math.round(spec.rect.height || 1), 1, imageSize.height - initTop),
+  };
   const srcCtx = srcCanvas.getContext('2d', { willReadFrequently: true });
   if (crop.borderCheck) {
     for (let iter = 0; iter < 3; iter++) {
@@ -315,23 +381,47 @@ export class Reader {
 
   async worker(lang) {
     if (this.workers.has(lang)) return this.workers.get(lang);
-    if (!this.tesseract) {
-      this.tesseract = await import(/* @vite-ignore */ `https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js`);
-    }
-    const { createWorker } = this.tesseract.default?.createWorker ? this.tesseract.default : this.tesseract;
-    const e = this.cfg.engine;
-    const p = createWorker(lang, 1, {
-      workerPath: e.workerPath,
-      corePath: e.corePath,
-      langPath: e.langPathFor.replace('{lang}', lang),
-      gzip: true,
-    });
+    const e = this.cfg.engine || {};
+    const tesseractUrl = resolveAssetUrl(e.tesseractUrl || '/vendor/ocr/tesseract/tesseract.esm.min.js');
+    const workerPath = resolveAssetUrl(e.workerPath || '/vendor/ocr/tesseract/worker.min.js');
+    const corePath = resolveAssetUrl(e.corePath || '/vendor/ocr/tesseract-core/');
+    const langPath = resolveAssetUrl((e.langPathFor || '/vendor/ocr/tessdata').replace('{lang}', lang));
+    const p = (async () => {
+      try {
+        if (!this.tesseract) {
+          this.tesseract = await withTimeout(
+            import(/* @vite-ignore */ tesseractUrl),
+            30000,
+            'Timed out loading the screenshot reader library.',
+          );
+        }
+        const { createWorker } = this.tesseract.default?.createWorker ? this.tesseract.default : this.tesseract;
+        return await withTimeout(
+          createWorker(lang, 1, {
+            workerPath,
+            corePath,
+            langPath,
+            gzip: true,
+            workerBlobURL: !isSameOriginUrl(workerPath),
+          }),
+          45000,
+          'Timed out starting the screenshot reader.',
+        );
+      } catch (err) {
+        this.workers.delete(lang);
+        if (err instanceof OcrReadError) throw err;
+        throw new OcrReadError(
+          'Could not load the screenshot reader in your browser. Please refresh the page and try again.',
+          'ENGINE_LOAD_FAILED',
+        );
+      }
+    })();
     this.workers.set(lang, p);
     return p;
   }
 
-  // Neural name reader (PP-OCR recognition model via onnxruntime-web). Loaded once
-  // per read from a CDN, cached by the browser; nothing is sent anywhere.
+  // Neural name reader (PP-OCR recognition model via onnxruntime-web). Self-hosted
+  // and cached by the browser; nothing is sent anywhere.
   async ppocr(lang) {
     if (this.ppocrReady?.has(lang)) return this.ppocrReady.get(lang);
     this.ppocrReady = this.ppocrReady || new Map();
@@ -339,18 +429,23 @@ export class Reader {
     const m = cfg?.models?.[lang];
     if (!m) throw new Error(`No neural model for ${lang}`);
     const p = (async () => {
-      if (!this.ort) {
-        this.ort = await import(/* @vite-ignore */ cfg.ortUrl);
-        const ort = this.ort.default?.env ? this.ort.default : this.ort;
-        ort.env.wasm.wasmPaths = cfg.wasmBase;
-        ort.env.wasm.numThreads = 1;
-        ort.env.logLevel = 'error';
-        this.ortApi = ort;
+      try {
+        if (!this.ort) {
+          this.ort = await import(/* @vite-ignore */ resolveAssetUrl(cfg.ortUrl));
+          const ort = this.ort.default?.env ? this.ort.default : this.ort;
+          ort.env.wasm.wasmPaths = resolveAssetUrl(cfg.wasmBase);
+          ort.env.wasm.numThreads = 1;
+          ort.env.logLevel = 'error';
+          this.ortApi = ort;
+        }
+        const bytes = await cachedFetch('ppocr-v1', resolveAssetUrl(m.model));
+        const dict = await (await fetch(resolveAssetUrl(m.dict), { cache: 'force-cache' })).json();
+        const session = await this.ortApi.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3 });
+        return { session, chars: ['', ...dict, ' '] };
+      } catch (err) {
+        this.ppocrReady.delete(lang);
+        throw err;
       }
-      const bytes = await cachedFetch('ppocr-v1', m.model);
-      const dict = await (await fetch(m.dict, { cache: 'force-cache' })).json();
-      const session = await this.ortApi.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3 });
-      return { session, chars: ['', ...dict, ' '] };
     })();
     this.ppocrReady.set(lang, p);
     return p;
@@ -478,13 +573,19 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = () => {} }) {
   if (!isClientOcrSupported()) throw new OcrReadError('This browser cannot read screenshots on your device.', 'UNSUPPORTED');
   onProgress({ phase: 'loading' });
-  let bitmap;
-  try { bitmap = await createImageBitmap(file); } catch { throw new OcrReadError('This file is not a readable image.', 'BAD_IMAGE'); }
-  const imageSize = { width: bitmap.width, height: bitmap.height };
-  const src = document.createElement('canvas');
-  src.width = imageSize.width; src.height = imageSize.height;
-  src.getContext('2d', { willReadFrequently: true }).drawImage(bitmap, 0, 0);
-  bitmap.close?.();
+  let src;
+  let imageSize;
+  try {
+    ({ src, imageSize } = await decodeImageToCanvas(file));
+  } catch {
+    throw new OcrReadError('This file is not a readable image. Try saving or taking the screenshot as PNG or JPEG.', 'BAD_IMAGE');
+  }
+  if (imageSize.width < 80 || imageSize.height < 30) {
+    throw new OcrReadError(REASON_TEXT.image_too_small, 'REJECTED');
+  }
+  if (imageSize.width > 8000 || imageSize.height > 8000) {
+    throw new OcrReadError('This screenshot is too large (max 8000px). Upload a standard full-screen screenshot.', 'REJECTED');
+  }
 
   const reader = new Reader(cfg);
   const transcript = {};
@@ -508,7 +609,7 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
       }
       if (step.status === 'rejected') {
         const reason = (step.reasons || []).find((r) => REASON_TEXT[r]);
-        throw new OcrReadError(REASON_TEXT[reason] || 'This screenshot could not be used. Upload the full, uncropped Guild Members page.', 'REJECTED');
+        throw new OcrReadError(REASON_TEXT[reason] || 'Could not read your Guild Members details from this image. Make sure your name, level, activity points, and clears are visible.', 'REJECTED');
       }
       if (step.status === 'ready') { ready = true; break; }
       const needs = step.needs || [];
@@ -586,8 +687,16 @@ async function webpCopy(canvas, original, rects = []) {
       source = masked;
     }
     const blob = await new Promise((resolve) => source.toBlob(resolve, 'image/webp', 0.9));
-    if (!blob || blob.type !== 'image/webp') return original;
-    if (!rects.length && blob.size >= original.size * 0.9) return original;
-    return new File([blob], String(original.name || 'screenshot').replace(/\.[^.]+$/, '') + '.webp', { type: 'image/webp' });
+    if (blob && blob.type === 'image/webp') {
+      if (!rects.length && blob.size >= original.size * 0.9) return original;
+      return new File([blob], String(original.name || 'screenshot').replace(/\.[^.]+$/, '') + '.webp', { type: 'image/webp' });
+    }
+    if (rects.length || original.size > 8 * 1024 * 1024) {
+      const jpg = await new Promise((resolve) => source.toBlob(resolve, 'image/jpeg', 0.92));
+      if (jpg && jpg.type === 'image/jpeg' && (rects.length || jpg.size < original.size * 0.9)) {
+        return new File([jpg], String(original.name || 'screenshot').replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+      }
+    }
+    return original;
   } catch { return original; }
 }

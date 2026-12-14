@@ -4,7 +4,7 @@ import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
   canConfirmReport, pointsLabelForRow, rewardStepperStates, REWARD_STEPS,
   submissionWeekKeyAt,
-} from './rewardsFlow.js?v=20261214-42';
+} from './rewardsFlow.js?v=20261214-44';
 import {
   savePendingReport, readPendingReport, clearPendingReport,
   saveDraft, readDraft, deleteDraft,
@@ -751,8 +751,13 @@ export async function renderGuildRewards() {
       saveDraft({ guildId, blob: f, filename: f.name || 'screenshot.png', type: f.type || '' }).catch(() => {});
       renderScore();
     };
-    const fileInput = $('gr-file') || $('gr-file-alt');
-    fileInput?.addEventListener('change', () => storePick(fileInput.files?.[0]));
+    [$('gr-file'), $('gr-file-alt')].forEach((inputEl) => {
+      inputEl?.addEventListener('change', () => {
+        const chosen = inputEl.files?.[0];
+        inputEl.value = '';
+        storePick(chosen);
+      });
+    });
     $('gr-send-checking')?.addEventListener('click', () => {
       if (!pickedFile) return;
       if (isOffline()) { queueFile(pickedFile); return; }
@@ -762,7 +767,7 @@ export async function renderGuildRewards() {
       pickedFile = null;
       if (pickedPreviewUrl) { URL.revokeObjectURL(pickedPreviewUrl); pickedPreviewUrl = ''; }
       renderScore();
-      $('gr-file-alt')?.click();
+      ($('gr-file') || $('gr-file-alt'))?.click();
     });
   }
 
@@ -783,8 +788,9 @@ export async function renderGuildRewards() {
     const cfg = await api(`${base()}/activity/ocr/config`, { cache: false });
     if (!cfg) return { error: '' };
     let ocrMod = null;
+    let ocrLoadFailed = false;
     if (cfg.clientEnabled) {
-      try { ocrMod = await import('./guildOcrClient.js?v=14'); } catch { ocrMod = null; }
+      try { ocrMod = await import('./guildOcrClient.js?v=17'); } catch { ocrMod = null; ocrLoadFailed = true; }
     }
     if (ocrMod && ocrMod.isClientOcrSupported()) {
       const setStatus = (t) => { const el = $('gr-read-status'); if (el) el.textContent = t; };
@@ -804,7 +810,11 @@ export async function renderGuildRewards() {
         if (e.code !== 'UNSUPPORTED' || !cfg.serverEnabled) return { error: e.message || 'Reading failed. Try again with the full screenshot.' };
       }
     } else if (!cfg.serverEnabled) {
-      return { error: 'This browser cannot read screenshots on your device. Update your browser, or use the Windows or Android app.' };
+      return {
+        error: ocrLoadFailed
+          ? 'Could not load the screenshot reader in your browser. Refresh the page and try again.'
+          : 'This browser cannot read screenshots on your device. Update your browser, or use the Windows or Android app.',
+      };
     }
     const fd = new FormData();
     fd.append('screenshot', await compressScreenshot(file));

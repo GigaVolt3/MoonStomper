@@ -12,6 +12,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 import multer from 'multer';
 
 
@@ -586,7 +587,7 @@ export function startDashboardServer(clientInstanceParam) {
 
   getAdsEnabled({ force: true }).catch(() => false);
 
-  const DOC_ASSET_EXT_RE = /\.(?:js|css|png|jpe?g|gif|webp|svg|ico|avif|woff2?|ttf|eot|json|map|txt|mp3|mp4|webm)(?:\?|$)/i;
+  const DOC_ASSET_EXT_RE = /\.(?:js|mjs|wasm|onnx|gz|css|png|jpe?g|gif|webp|svg|ico|avif|woff2?|ttf|eot|json|map|txt|mp3|mp4|webm)(?:\?|$)/i;
 
   app.use(async (req, res, next) => {
 
@@ -3739,6 +3740,62 @@ a:hover{background:#2ea043}
   app.get('/', (req, res) => {
     sendIndexHtml(res, req);
   });
+
+  // Self-hosted browser OCR assets (Tesseract.js, core WASM, tessdata, ONNX Runtime).
+  // Mounted before the public rewrite middleware so minified bundles and .wasm/.mjs/.gz
+  // files are never rewritten and get long-lived cache + strict MIME headers.
+  {
+    const nodeRequire = createRequire(import.meta.url);
+    const ocrStaticOpts = {
+      etag: true,
+      lastModified: true,
+      maxAge: '7d',
+      dotfiles: 'ignore',
+      setHeaders(res, filePath) {
+        res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+        res.removeHeader('Pragma');
+        res.removeHeader('Expires');
+        if (filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        } else if (filePath.endsWith('.wasm')) {
+          res.setHeader('Content-Type', 'application/wasm');
+        } else if (filePath.endsWith('.gz')) {
+          res.setHeader('Content-Type', 'application/gzip');
+        } else if (filePath.endsWith('.json')) {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        }
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+      },
+    };
+    try {
+      const tesseractDistDir = path.join(path.dirname(nodeRequire.resolve('tesseract.js/package.json')), 'dist');
+      app.use('/vendor/ocr/tesseract', express.static(tesseractDistDir, ocrStaticOpts));
+    } catch {}
+    try {
+      const tesseractCoreDir = path.dirname(nodeRequire.resolve('tesseract.js-core/package.json'));
+      app.use('/vendor/ocr/tesseract-core', express.static(tesseractCoreDir, ocrStaticOpts));
+    } catch {}
+    app.use('/vendor/ocr/ort', express.static(path.join(__dirname, 'public', 'vendor', 'ocr', 'ort'), ocrStaticOpts));
+    const localTessdataDir = path.join(__dirname, 'public', 'vendor', 'ocr', 'tessdata');
+    app.get('/vendor/ocr/tessdata/:file', (req, res) => {
+      const m = /^([a-z0-9_]+)\.traineddata\.gz$/i.exec(String(req.params.file || ''));
+      if (!m) return res.status(404).json({ error: 'Not found' });
+      const lang = m[1];
+      let target = path.join(localTessdataDir, `${lang}.traineddata.gz`);
+      if (!fs.existsSync(target)) {
+        try {
+          const pkgDir = path.dirname(nodeRequire.resolve(`@tesseract.js-data/${lang}/package.json`));
+          const cand = path.join(pkgDir, '4.0.0_best_int', `${lang}.traineddata.gz`);
+          if (fs.existsSync(cand)) target = cand;
+        } catch {}
+      }
+      if (!fs.existsSync(target)) return res.status(404).json({ error: 'Not found' });
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+      res.setHeader('Content-Type', 'application/gzip');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.sendFile(target);
+    });
+  }
 
 
 
