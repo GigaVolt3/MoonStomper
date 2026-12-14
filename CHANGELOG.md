@@ -2,6 +2,16 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.50] - 2026-12-14
+
+### 🐛 Bug Fixes
+- Guild Members screenshots are no longer rejected as missing the table header or member count when the activity column title is small or wraps over three lines.
+- Cropped Guild Roster screenshots are accepted when names, levels, activity points and realm clears can be read.
+- Discord reward announcements now show live counts, list every reward for the week in one message, and name only standby players.
+
+### 🎨 UI & Experience
+- Upload tips and the wrong-tab message now explain that Last Week's Activity screenshots are accepted only on Monday before 15:00 UTC.
+
 ## [1.0.49] - 2026-12-14
 
 ### ✨ New Features
