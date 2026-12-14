@@ -31,7 +31,7 @@ final NumberFormat _num = NumberFormat('#,##0');
 const Map<String, (String, String)> rewardReasonFixes = <String, (String, String)>{
   'wrong_week_tab': (
     'This looks like the wrong tab.',
-    'Open Guild > Activity > Weekly activity (this week), take a full-screen screenshot, then upload again.',
+    "Open Guild > Activity > Weekly activity (this week), take a full-screen screenshot, then upload again. Last Week's Activity is accepted only on Monday before 15:00 UTC.",
   ),
   'duplicate_content': (
     'This screenshot was already submitted this week.',

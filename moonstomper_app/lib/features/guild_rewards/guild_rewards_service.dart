@@ -40,7 +40,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<({String ign, String? uid})> _resolveIdentity(String? ign, String? uid) async {
+  Future<({String ign, String? uid})> _resolveIdentity(
+      String? ign, String? uid) async {
     if (ign != null && ign.isNotEmpty) return (ign: ign, uid: uid);
     final plate = await getNameplate();
     final plateMap = plate['nameplate'] as Map? ?? const {};
@@ -72,7 +73,8 @@ class GuildRewardsService {
       fieldName: 'screenshot',
       fields: {
         'ign': identity.ign,
-        if (identity.uid != null && identity.uid!.isNotEmpty) 'uid': identity.uid!,
+        if (identity.uid != null && identity.uid!.isNotEmpty)
+          'uid': identity.uid!,
       },
     );
     return Map<String, dynamic>.from(res as Map);
@@ -100,7 +102,8 @@ class GuildRewardsService {
       fieldName: 'screenshot',
       fields: {
         'ign': identity.ign,
-        if (identity.uid != null && identity.uid!.isNotEmpty) 'uid': identity.uid!,
+        if (identity.uid != null && identity.uid!.isNotEmpty)
+          'uid': identity.uid!,
         'source': source,
         'extraction_json': jsonEncode(extraction),
       },
@@ -130,7 +133,8 @@ class GuildRewardsService {
     );
   }
 
-  Future<Map<String, dynamic>> getReport(String guildId, String reportId) async {
+  Future<Map<String, dynamic>> getReport(
+      String guildId, String reportId) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/activity/reports/$reportId',
       useCache: false,
@@ -148,7 +152,8 @@ class GuildRewardsService {
 
   /// R6: re-read a client-extracted screenshot on the server. The report id
   /// is unchanged; the response only compares fresh OCR with stored rows.
-  Future<Map<String, dynamic>> auditReocr(String guildId, String reportId) async {
+  Future<Map<String, dynamic>> auditReocr(
+      String guildId, String reportId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/activity/reports/$reportId/audit-reocr',
       body: const <String, dynamic>{},
@@ -173,7 +178,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> confirmReport(String guildId, String reportId) async {
+  Future<Map<String, dynamic>> confirmReport(
+      String guildId, String reportId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/activity/reports/$reportId/confirm',
       body: <String, dynamic>{},
@@ -181,7 +187,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> getOverview(String guildId, {String? week}) async {
+  Future<Map<String, dynamic>> getOverview(String guildId,
+      {String? week}) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/activity/overview',
       queryParams: week == null ? null : {'week': week},
@@ -191,13 +198,16 @@ class GuildRewardsService {
 
   /// Guilds the user can see, with their membership status per guild.
   Future<Map<String, dynamic>> getMyGuilds() async {
-    final dynamic res = await _api.get('/api/guild-rewards/my-guilds', useCache: false);
+    final dynamic res =
+        await _api.get('/api/guild-rewards/my-guilds', useCache: false);
     return Map<String, dynamic>.from(res as Map);
   }
 
   /// Ask the guild leaders to accept this user.
   Future<Map<String, dynamic>> requestMembership(String guildId) async {
-    final dynamic res = await _api.post('${_base(guildId)}/activity/membership/request', body: <String, dynamic>{});
+    final dynamic res = await _api.post(
+        '${_base(guildId)}/activity/membership/request',
+        body: <String, dynamic>{});
     return Map<String, dynamic>.from(res as Map);
   }
 
@@ -209,7 +219,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> listCampaigns(String guildId, {String? status}) async {
+  Future<Map<String, dynamic>> listCampaigns(String guildId,
+      {String? status}) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/rewards/campaigns',
       queryParams: status == null ? null : {'status': status},
@@ -249,7 +260,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> openCampaign(String guildId, String campaignId) async {
+  Future<Map<String, dynamic>> openCampaign(
+      String guildId, String campaignId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/rewards/campaigns/$campaignId/open',
       body: const <String, dynamic>{},
@@ -293,7 +305,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> distribute(String guildId, String claimId) async {
+  Future<Map<String, dynamic>> distribute(
+      String guildId, String claimId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/rewards/claims/$claimId/distribute',
       body: const <String, dynamic>{},
@@ -320,7 +333,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> listMemberships(String guildId, {String? status}) async {
+  Future<Map<String, dynamic>> listMemberships(String guildId,
+      {String? status}) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/rewards/memberships',
       queryParams: status == null ? null : {'status': status},
@@ -354,7 +368,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> buildLock(String guildId, {String? weekKey}) async {
+  Future<Map<String, dynamic>> buildLock(String guildId,
+      {String? weekKey}) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/activity/weekly/build-lock',
       body: <String, dynamic>{
@@ -395,7 +410,97 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> getCampaign(String guildId, String campaignId) async {
+  Future<Map<String, dynamic>> listSchedules(String guildId) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/rewards/schedules',
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> toggleSchedule(
+    String guildId,
+    String scheduleId, {
+    required bool enabled,
+  }) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/schedules/$scheduleId/toggle',
+      body: <String, dynamic>{'enabled': enabled},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> generateSchedule(
+    String guildId,
+    String scheduleId,
+  ) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/schedules/$scheduleId/generate',
+      body: <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> deleteSchedule(
+    String guildId,
+    String scheduleId,
+  ) async {
+    final dynamic res = await _api.delete(
+      '${_base(guildId)}/rewards/schedules/$scheduleId',
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  /// Marks a claim as handed out, even before the week is judged.
+  Future<Map<String, dynamic>> undistribute(
+      String guildId, String claimId) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/rewards/claims/$claimId/undistribute',
+      body: <String, dynamic>{},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> getPlayerDetail(
+    String guildId,
+    String userId, {
+    required String weekKey,
+  }) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/players/$userId/detail',
+      queryParams: <String, String>{'week': weekKey},
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> getPlayerHistory(
+    String guildId,
+    String userId, {
+    int weeks = 12,
+  }) async {
+    final dynamic res = await _api.get(
+      '${_base(guildId)}/activity/players/$userId/history',
+      queryParams: <String, String>{'weeks': '$weeks'},
+      useCache: false,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> withdrawReport(
+    String guildId,
+    String reportId, {
+    String reason = 'Withdrawn by an admin from Manage > Rewards',
+  }) async {
+    final dynamic res = await _api.post(
+      '${_base(guildId)}/activity/reports/$reportId/withdraw',
+      body: <String, dynamic>{'reason': reason},
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<Map<String, dynamic>> getCampaign(
+      String guildId, String campaignId) async {
     final dynamic res = await _api.get(
       '${_base(guildId)}/rewards/campaigns/$campaignId',
       useCache: false,
@@ -415,7 +520,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> confirmReceived(String guildId, String claimId) async {
+  Future<Map<String, dynamic>> confirmReceived(
+      String guildId, String claimId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/rewards/claims/$claimId/confirm-received',
       body: <String, dynamic>{},
@@ -423,7 +529,8 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
-  Future<Map<String, dynamic>> confirmPromotion(String guildId, String claimId) async {
+  Future<Map<String, dynamic>> confirmPromotion(
+      String guildId, String claimId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/rewards/claims/$claimId/confirm-promotion',
       body: <String, dynamic>{},
@@ -432,7 +539,8 @@ class GuildRewardsService {
   }
 
   /// Opt out of a reward that was ticked earlier, even when the player qualifies.
-  Future<Map<String, dynamic>> withdrawClaim(String guildId, String claimId) async {
+  Future<Map<String, dynamic>> withdrawClaim(
+      String guildId, String claimId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/rewards/claims/$claimId/withdraw',
       body: <String, dynamic>{},

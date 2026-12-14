@@ -147,7 +147,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
           Text(
             _isAdmin
                 ? 'Admin view. Clean verified roster by default; tick “Show all names” to include unverified names.'
-                : 'Verified guild members only. Names and UIDs checked against registered player cards.',
+                : 'Everyone the latest screenshots read. Verified players carry a check mark; no names or UIDs are published.',
             style: AppTypography.bodyMediumDark,
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -222,7 +222,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
           if (_isAdmin && _advanced) const SizedBox(height: 12),
           if (!_isAdmin || !_advanced)
             Text(
-              '${members.length} verified member${members.length == 1 ? '' : 's'}',
+              '${members.length} player${members.length == 1 ? '' : 's'} seen',
               style: AppTypography.bodyMediumDark,
             ),
           const SizedBox(height: 12),
@@ -231,7 +231,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
               icon: Icons.groups_outlined,
               title: 'No members yet',
               message:
-                  'A verified member screenshot is needed before the roster appears.',
+                  'A guild screenshot is needed before the roster appears.',
             )
           else
             ...members.map(_memberTile),

@@ -65,8 +65,8 @@ class _RewardsSummary {
     this.uploaded = false,
     this.claimed = false,
     this.nameDone = false,
-    this.progress = const RewardsProgress(
-        done: 0, total: 4, due: false, complete: false),
+    this.progress =
+        const RewardsProgress(done: 0, total: 4, due: false, complete: false),
   });
 }
 
@@ -77,6 +77,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<EventModel> _events = <EventModel>[];
   String? _eventsError;
   bool _eventsOffline = false;
+  int _eventSlide = 0;
+  Timer? _eventTimer;
 
   bool _rewardsLoading = true;
   _RewardsSummary? _rewards;
@@ -104,6 +106,12 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(_loadAll());
   }
 
+  @override
+  void dispose() {
+    _eventTimer?.cancel();
+    super.dispose();
+  }
+
   bool get _isGuest => !AuthController.instance.isAuthenticated;
 
   Future<void> _loadAll() async {
@@ -126,7 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   bool _isOffline(Object error) =>
-      error is ApiException && (error.statusCode == 0 || error.statusCode == 408);
+      error is ApiException &&
+      (error.statusCode == 0 || error.statusCode == 408);
 
   Future<void> _loadEvents() async {
     setState(() {
@@ -147,7 +156,9 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         _events = parsed;
         _eventsLoading = false;
+        _eventSlide = 0;
       });
+      _startEventRotation();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -156,6 +167,27 @@ class _HomeScreenState extends State<HomeScreen> {
         _eventsLoading = false;
       });
     }
+  }
+
+  void _startEventRotation() {
+    _eventTimer?.cancel();
+    final List<EventModel> list = pickHomeEvents(_events);
+    final bool reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (list.length < 2 || reduceMotion) return;
+    _eventTimer = Timer.periodic(const Duration(seconds: 4), (Timer timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _eventSlide = (_eventSlide + 1) % list.length);
+    });
+  }
+
+  void _showEventSlide(int index, int total) {
+    _eventTimer?.cancel();
+    setState(() => _eventSlide = index % total);
+    _startEventRotation();
   }
 
   Future<void> _loadRewards() async {
@@ -206,10 +238,12 @@ class _HomeScreenState extends State<HomeScreen> {
           status?['weekly'] is Map<dynamic, dynamic>
               ? status!['weekly'] as Map<dynamic, dynamic>
               : const <dynamic, dynamic>{};
-      final List<dynamic> reports =
-          status?['reports'] is List<dynamic> ? status!['reports'] as List : const <dynamic>[];
-      final List<dynamic> claims =
-          status?['claims'] is List<dynamic> ? status!['claims'] as List : const <dynamic>[];
+      final List<dynamic> reports = status?['reports'] is List<dynamic>
+          ? status!['reports'] as List
+          : const <dynamic>[];
+      final List<dynamic> claims = status?['claims'] is List<dynamic>
+          ? status!['claims'] as List
+          : const <dynamic>[];
       final bool uploaded = weekly.isNotEmpty || reports.isNotEmpty;
       final bool claimed = claims.any((dynamic cl) {
         if (cl is! Map<dynamic, dynamic>) return false;
@@ -227,8 +261,8 @@ class _HomeScreenState extends State<HomeScreen> {
           plate?['nameplate'] is Map<dynamic, dynamic>
               ? plate!['nameplate'] as Map<dynamic, dynamic>
               : const <dynamic, dynamic>{};
-      final bool nameDone =
-          plateBody['ign']?.toString().isNotEmpty == true || plate?['hasNameplate'] == true;
+      final bool nameDone = plateBody['ign']?.toString().isNotEmpty == true ||
+          plate?['hasNameplate'] == true;
 
       if (!mounted) return;
       setState(() {
@@ -327,7 +361,9 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final dynamic res = await ApiClient.instance.get(ApiEndpoints.wikiPages);
       final List<_WikiHighlight> pages = res is List<dynamic>
-          ? res.whereType<Map<dynamic, dynamic>>().map((Map<dynamic, dynamic> p) {
+          ? res
+              .whereType<Map<dynamic, dynamic>>()
+              .map((Map<dynamic, dynamic> p) {
               return _WikiHighlight(
                 title: p['title']?.toString() ?? 'Guide',
                 slug: p['slug']?.toString() ?? '',
@@ -356,7 +392,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   bool get _pageLoading =>
-      _eventsLoading || _rewardsLoading || _codesLoading || _tournamentLoading || _wikiLoading;
+      _eventsLoading ||
+      _rewardsLoading ||
+      _codesLoading ||
+      _tournamentLoading ||
+      _wikiLoading;
 
   bool get _allFailed {
     if (_isGuest) return _codesError != null && _wikiError != null;
@@ -370,7 +410,9 @@ class _HomeScreenState extends State<HomeScreen> {
   bool get _newMember {
     final UserModel? user = AuthController.instance.user;
     if (user == null || user.role != 'user') return false;
-    if (_rewardsLoading || _rewardsError != null || _rewards == null) return false;
+    if (_rewardsLoading || _rewardsError != null || _rewards == null) {
+      return false;
+    }
     if (_rewards!.hasGuild) return false;
     return isNewMember(
       role: user.role,
@@ -424,7 +466,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } catch (e) {
       if (mounted) {
-        showAppToast(context, 'Could not restore your registration.', isError: true);
+        showAppToast(context, 'Could not restore your registration.',
+            isError: true);
       }
     }
     await _loadEvents();
@@ -464,17 +507,21 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Text(title, style: AppTypography.displayLargeDark.copyWith(
-                    color: dark
-                        ? AppColors.textPrimaryDark
-                        : AppColors.textPrimaryLight,
-                  )),
+                  Text(title,
+                      style: AppTypography.displayLargeDark.copyWith(
+                        color: dark
+                            ? AppColors.textPrimaryDark
+                            : AppColors.textPrimaryLight,
+                      )),
                   const SizedBox(height: 6),
                   Text(subtitle, style: TextStyle(fontSize: 14, color: muted)),
                   const SizedBox(height: 20),
                   if (_allFailed)
                     _pageError()
-                  else if (_pageLoading && _isGuest == false && _events.isEmpty && _rewards == null)
+                  else if (_pageLoading &&
+                      _isGuest == false &&
+                      _events.isEmpty &&
+                      _rewards == null)
                     _skeletonGrid()
                   else
                     _body(),
@@ -558,17 +605,27 @@ class _HomeScreenState extends State<HomeScreen> {
       left = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          _stepCard(1, 'Join your guild',
+          _stepCard(
+              1,
+              'Join your guild',
               'Search for your guild by name. An admin approves you, usually within a day.',
-              'Find my guild', '/me/guild-rewards', primary: true),
+              'Find my guild',
+              '/me/guild-rewards',
+              primary: true),
           const SizedBox(height: 16),
-          _stepCard(2, 'Sign up for an event',
+          _stepCard(
+              2,
+              'Sign up for an event',
               'Pick a role (Tank, Healer, DPS or Substitute) for the next guild event.',
-              'See events', '/events'),
+              'See events',
+              '/events'),
           const SizedBox(height: 16),
-          _stepCard(3, 'Browse the wiki',
+          _stepCard(
+              3,
+              'Browse the wiki',
               'Builds, bosses and weekly guides, searchable and always up to date.',
-              'Open wiki', '/wiki'),
+              'Open wiki',
+              '/wiki'),
         ],
       );
       right = _codesCard();
@@ -617,16 +674,85 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _eventSlideBody(EventModel ev) {
+    final String status = (ev.myStatus ?? '').toLowerCase();
+    final String role = ev.myRole?.isNotEmpty == true ? ' as ${ev.myRole}' : '';
+    AppBadge badge =
+        const AppBadge(label: 'Signed up', variant: AppBadgeVariant.muted);
+    if (!ev.isRegistered) {
+      badge = const AppBadge(
+          label: 'Not signed up', variant: AppBadgeVariant.warning);
+    } else if (status == 'accepted') {
+      badge = AppBadge(label: "You're in$role", variant: AppBadgeVariant.jade);
+    } else if (status == 'waitlist') {
+      badge = const AppBadge(
+          label: 'On the waitlist', variant: AppBadgeVariant.warning);
+    } else if (status == 'tentative') {
+      badge =
+          const AppBadge(label: 'Tentative', variant: AppBadgeVariant.azure);
+    }
+    final int capacity = ev.maxParticipants;
+    final String count = capacity > 0
+        ? '${ev.participantCount} of $capacity signed up'
+        : '${ev.participantCount} signed up';
+
+    return Column(
+      key: ValueKey<String>(ev.id),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          '${Formatters.formatEventDate(ev.startTime)} · $count',
+          style: _subStyle(),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            badge,
+            if (ev.guildName.isNotEmpty)
+              AppBadge(label: ev.guildName, variant: AppBadgeVariant.muted),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            if (ev.isRegistered) ...<Widget>[
+              AppButton(
+                label: 'View details',
+                variant: AppButtonVariant.secondary,
+                onPressed: () => _showEvent(ev),
+              ),
+              AppButton(
+                label: 'Cancel signup',
+                variant: AppButtonVariant.ghost,
+                onPressed: () => _cancelSignup(ev),
+              ),
+            ] else
+              AppButton(
+                label: 'Sign up',
+                variant: AppButtonVariant.primary,
+                onPressed: () => _showEvent(ev),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _eventsCard() {
     if (_eventsLoading) {
-      return _cardFrame('Next event', 'Loading your next event', _loadingBody());
+      return _cardFrame(
+          'Next event', 'Loading your next event', _loadingBody());
     }
     if (_eventsError != null) {
       return _cardFrame('Next event', 'Your next event',
           _errorBody(_eventsOffline, _eventsError!, _loadEvents));
     }
-    final EventModel? ev = pickNextSignup(_events);
-    if (ev == null) {
+    final List<EventModel> list = pickHomeEvents(_events);
+    if (list.isEmpty) {
       return _cardFrame(
         'Next event',
         'Nothing on your calendar yet',
@@ -647,59 +773,66 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
-
-    final String status = (ev.myStatus ?? '').toLowerCase();
-    final String role = ev.myRole?.isNotEmpty == true ? ' as ${ev.myRole}' : '';
-    AppBadge badge = const AppBadge(label: 'Signed up', variant: AppBadgeVariant.muted);
-    if (status == 'accepted') {
-      badge = AppBadge(label: "You're in$role", variant: AppBadgeVariant.jade);
-    } else if (status == 'waitlist') {
-      badge = const AppBadge(label: 'On the waitlist', variant: AppBadgeVariant.warning);
-    } else if (status == 'tentative') {
-      badge = const AppBadge(label: 'Tentative', variant: AppBadgeVariant.azure);
-    }
-    final int capacity = ev.maxParticipants;
-    final String count = capacity > 0
-        ? '${ev.participantCount} of $capacity signed up'
-        : '${ev.participantCount} signed up';
-
+    final int index = _eventSlide.clamp(0, list.length - 1);
+    final EventModel ev = list[index];
+    final bool multiple = list.length > 1;
+    final String label = multiple
+        ? 'Your events'
+        : (ev.isRegistered ? 'Next event' : 'Upcoming event');
     return _cardFrame(
-      'Next event',
+      label,
       ev.title,
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(
-            '${Formatters.formatEventDate(ev.startTime)} · $count',
-            style: _subStyle(),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            transitionBuilder: (Widget child, Animation<double> animation) =>
+                FadeTransition(opacity: animation, child: child),
+            child: _eventSlideBody(ev),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              badge,
-              if (ev.guildName.isNotEmpty)
-                AppBadge(label: ev.guildName, variant: AppBadgeVariant.muted),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              AppButton(
-                label: 'View details',
-                variant: AppButtonVariant.secondary,
-                onPressed: () => _showEvent(ev),
-              ),
-              AppButton(
-                label: 'Cancel signup',
-                variant: AppButtonVariant.ghost,
-                onPressed: () => _cancelSignup(ev),
-              ),
-            ],
-          ),
+          if (multiple) ...<Widget>[
+            const SizedBox(height: 10),
+            Row(
+              children: <Widget>[
+                IconButton(
+                  tooltip: 'Previous event',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _showEventSlide(index - 1, list.length),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      for (var i = 0; i < list.length; i++)
+                        GestureDetector(
+                          onTap: () => _showEventSlide(i, list.length),
+                          child: Container(
+                            width: i == index ? 18 : 6,
+                            height: 6,
+                            margin: const EdgeInsets.symmetric(horizontal: 3),
+                            decoration: BoxDecoration(
+                              color: i == index
+                                  ? AppColors.gold
+                                  : AppColors.textSecondaryDark
+                                      .withValues(alpha: 0.4),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Next event',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _showEventSlide(index + 1, list.length),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -782,7 +915,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 6),
-          Text('${progress.done} of ${progress.total} steps done', style: _subStyle()),
+          Text('${progress.done} of ${progress.total} steps done',
+              style: _subStyle()),
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
@@ -792,8 +926,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 AppButton(
                   label: 'Upload screenshot',
                   icon: Icons.upload_outlined,
-                  onPressed: () =>
-                      context.go('/me/guild-rewards/upload'),
+                  onPressed: () => context.go('/me/guild-rewards/upload'),
                 ),
               AppButton(
                 label: 'Open rewards',
@@ -1036,7 +1169,8 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 12),
           AppButton(
             label: label,
-            variant: primary ? AppButtonVariant.primary : AppButtonVariant.secondary,
+            variant:
+                primary ? AppButtonVariant.primary : AppButtonVariant.secondary,
             onPressed: () => context.go(route),
           ),
         ],
@@ -1061,11 +1195,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(title, style: AppTypography.titleLargeDark.copyWith(
-            color: Theme.of(context).brightness == Brightness.dark
-                ? AppColors.textPrimaryDark
-                : AppColors.textPrimaryLight,
-          )),
+          Text(title,
+              style: AppTypography.titleLargeDark.copyWith(
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.textPrimaryDark
+                    : AppColors.textPrimaryLight,
+              )),
           const SizedBox(height: 10),
           child,
         ],
@@ -1084,7 +1219,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _errorBody(bool offline, String message, Future<void> Function() retry) {
+  Widget _errorBody(
+      bool offline, String message, Future<void> Function() retry) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[

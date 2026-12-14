@@ -94,6 +94,54 @@ void main() {
     });
   });
 
+  group('HOME-F events carousel', () {
+    test('orders signed-up events first, then upcoming, soonest first', () {
+      final List<EventModel> picked = pickHomeEvents(
+        <EventModel>[
+          _event(
+            id: 'open-late',
+            start: now.add(const Duration(days: 4)),
+          ),
+          _event(
+            id: 'mine-late',
+            start: now.add(const Duration(days: 3)),
+            myStatus: 'accepted',
+          ),
+          _event(
+            id: 'open-soon',
+            start: now.add(const Duration(hours: 3)),
+          ),
+          _event(
+            id: 'mine-soon',
+            start: now.add(const Duration(hours: 2)),
+            myStatus: 'waitlist',
+          ),
+        ],
+        now: now,
+      );
+      expect(
+        picked.map((EventModel ev) => ev.id).toList(),
+        <String>['mine-soon', 'mine-late', 'open-soon', 'open-late'],
+      );
+    });
+
+    test('skips dead events but keeps not-yet-joined ones', () {
+      final List<EventModel> picked = pickHomeEvents(
+        <EventModel>[
+          _event(
+            id: 'done',
+            status: 'completed',
+            start: now.add(const Duration(days: 1)),
+            myStatus: 'accepted',
+          ),
+          _event(id: 'open', start: now.add(const Duration(days: 2))),
+        ],
+        now: now,
+      );
+      expect(picked.map((EventModel ev) => ev.id).toList(), <String>['open']);
+    });
+  });
+
   group('HOME-F tournament card', () {
     test('prefers in-progress over open and ignores completed', () {
       final TournamentModel? picked = pickLiveTournament(<TournamentModel>[

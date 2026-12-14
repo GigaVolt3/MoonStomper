@@ -57,15 +57,23 @@ String criteriaText(Map<String, dynamic>? c) {
     final value = x['value'];
     final valText = value is List ? value.join(', ') : '$value';
     final label = names[x['field']] ?? '${x['field']}'.replaceAll('_', ' ');
-    if (x['op'] == '>=') return '${_fmtNum(num.tryParse(valText) ?? valText)} $label';
-    if (x['op'] == '<=') return 'at most ${_fmtNum(num.tryParse(valText) ?? valText)} $label';
+    if (x['op'] == '>=') {
+      return '${_fmtNum(num.tryParse(valText) ?? valText)} $label';
+    }
+    if (x['op'] == '<=') {
+      return 'at most ${_fmtNum(num.tryParse(valText) ?? valText)} $label';
+    }
     return '$label ${x['op']} $valText';
   }).join(c['logic'] == 'OR' ? ' or ' : ' + ');
 }
 
 /// Mirror of evaluateLocalCriteria() in guildRewards.js.
-bool evaluateLocalCriteria(Map<String, dynamic>? criteria, Map<String, dynamic>? row) {
-  if (criteria == null || criteria['conditions'] is! List || (criteria['conditions'] as List).isEmpty || row == null) {
+bool evaluateLocalCriteria(
+    Map<String, dynamic>? criteria, Map<String, dynamic>? row) {
+  if (criteria == null ||
+      criteria['conditions'] is! List ||
+      (criteria['conditions'] as List).isEmpty ||
+      row == null) {
     return false;
   }
   Object? val(String field) {
@@ -104,13 +112,19 @@ bool evaluateLocalCriteria(Map<String, dynamic>? criteria, Map<String, dynamic>?
   final conditions = (criteria['conditions'] as List)
       .map((e) => Map<String, dynamic>.from(e as Map))
       .toList();
-  return criteria['logic'] == 'OR' ? conditions.any(passOne) : conditions.every(passOne);
+  return criteria['logic'] == 'OR'
+      ? conditions.any(passOne)
+      : conditions.every(passOne);
 }
 
 /// Mirror of needMoreText() in guildRewards.js.
 String needMoreText(Map<String, dynamic> item, Map<String, dynamic>? row) {
-  final criteria = item['criteria'] is Map ? Map<String, dynamic>.from(item['criteria'] as Map) : null;
-  final conditions = criteria?['conditions'] is List ? criteria!['conditions'] as List : const [];
+  final criteria = item['criteria'] is Map
+      ? Map<String, dynamic>.from(item['criteria'] as Map)
+      : null;
+  final conditions = criteria?['conditions'] is List
+      ? criteria!['conditions'] as List
+      : const [];
   for (final raw in conditions) {
     final cond = Map<String, dynamic>.from(raw as Map);
     Object? actual = row?['${cond['field']}'];
@@ -121,8 +135,11 @@ String needMoreText(Map<String, dynamic> item, Map<String, dynamic>? row) {
     if (cond['op'] == '>=' && cond['value'] is num && actual is num) {
       if (actual < (cond['value'] as num)) {
         final diff = (cond['value'] as num) - actual;
-        final isPoints = const ['last_week_activity', 'weekly_activity_table'].contains(cond['field']);
-        return isPoints ? 'Need ${_num.format(diff)} more points' : 'Requirement not met';
+        final isPoints = const ['last_week_activity', 'weekly_activity_table']
+            .contains(cond['field']);
+        return isPoints
+            ? 'Need ${_num.format(diff)} more points'
+            : 'Requirement not met';
       }
     }
   }
@@ -151,6 +168,7 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
   String _guildName = '';
   String? _closesText;
   Map<String, dynamic>? _weekly;
+  Map<String, dynamic>? _current;
   Map<String, dynamic>? _nameplate;
   List<Map<String, dynamic>> _claims = <Map<String, dynamic>>[];
   List<_RewardEntry> _entries = <_RewardEntry>[];
@@ -223,7 +241,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           _syncPendingPoll();
           return;
         }
-        final picked = all.firstWhere((g) => '${g['id']}' == pickId, orElse: () => <String, dynamic>{});
+        final picked = all.firstWhere((g) => '${g['id']}' == pickId,
+            orElse: () => <String, dynamic>{});
         _guildId = pickId;
         _guildName = '${picked['name'] ?? ''}';
         _joinGuilds = null;
@@ -244,7 +263,10 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       }
 
       // Independent calls run together so a slow first request doesn't stack up.
-      final deadlineFuture = _svc.getDeadline(_guildId).then<Map<String, dynamic>?>((v) => v).catchError((_) => null);
+      final deadlineFuture = _svc
+          .getDeadline(_guildId)
+          .then<Map<String, dynamic>?>((v) => v)
+          .catchError((_) => null);
       final status = await _svc.getMyStatus(_guildId);
       final Map<String, dynamic>? deadlineData = await deadlineFuture;
 
@@ -254,7 +276,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           final res = await _svc.listCampaigns(_guildId, status: st);
           final list = res['campaigns'];
           if (list is List) {
-            campaigns.addAll(list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+            campaigns.addAll(
+                list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
           }
         } catch (_) {}
       }
@@ -286,11 +309,21 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       setState(() {
         _error = null;
         _entries = entries;
-        _weekly = status['weekly'] is Map ? Map<String, dynamic>.from(status['weekly'] as Map) : null;
-        _nameplate = status['nameplate'] is Map ? Map<String, dynamic>.from(status['nameplate'] as Map) : null;
+        _weekly = status['weekly'] is Map
+            ? Map<String, dynamic>.from(status['weekly'] as Map)
+            : null;
+        _current = status['current'] is Map
+            ? Map<String, dynamic>.from(status['current'] as Map)
+            : null;
+        _nameplate = status['nameplate'] is Map
+            ? Map<String, dynamic>.from(status['nameplate'] as Map)
+            : null;
         final claims = status['claims'];
         _claims = claims is List
-            ? claims.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+            ? claims
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
             : <Map<String, dynamic>>[];
         _closesText = closesAt == null
             ? null
@@ -317,7 +350,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
     }
   }
 
-  Future<void> _act(String key, Future<void> Function() fn, String okMsg) async {
+  Future<void> _act(
+      String key, Future<void> Function() fn, String okMsg) async {
     setState(() => _busyKey = key);
     try {
       await fn();
@@ -326,7 +360,9 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       await _load();
     } catch (e) {
       if (!mounted) return;
-      showAppSnackBar(context, e is ApiException ? e.message : 'Something went wrong. Try again.', isError: true);
+      showAppSnackBar(context,
+          e is ApiException ? e.message : 'Something went wrong. Try again.',
+          isError: true);
     } finally {
       if (mounted) setState(() => _busyKey = null);
     }
@@ -358,12 +394,22 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           label: label,
           variant: AppButtonVariant.primary,
           isLoading: _busyKey == key,
-          onPressed: _busyKey != null ? null : () => _act(key, fn, label == 'Reserve' || label == 'Join waitlist' || label == 'Join standby' ? 'Reserved.' : 'Done.'),
+          onPressed: _busyKey != null
+              ? null
+              : () => _act(
+                  key,
+                  fn,
+                  label == 'Reserve' ||
+                          label == 'Join waitlist' ||
+                          label == 'Join standby'
+                      ? 'Reserved.'
+                      : 'Done.'),
         ),
       );
     }
 
-    const grey = TextStyle(color: AppColors.textSecondaryDark, fontSize: 13, height: 1.4);
+    const grey = TextStyle(
+        color: AppColors.textSecondaryDark, fontSize: 13, height: 1.4);
 
     if (claim != null) {
       final st = '${claim['status'] ?? ''}';
@@ -381,10 +427,13 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       if (st == 'received') return const Text('Received', style: grey);
       if (st == 'reserved') {
         final until = _parseDate(claim['reserved_expires_at']);
-        final untilText = until == null ? '' : ' Held until ${DateFormat('EEE, h:mm a').format(until)}.';
+        final untilText = until == null
+            ? ''
+            : ' Held until ${DateFormat('EEE, h:mm a').format(until)}.';
         return Text(
           'Reserved, slot #${claim['slot_number'] ?? ''}.$untilText',
-          style: const TextStyle(color: AppColors.jade, fontSize: 13, height: 1.4),
+          style:
+              const TextStyle(color: AppColors.jade, fontSize: 13, height: 1.4),
         );
       }
       if (st == 'waitlisted') {
@@ -396,14 +445,22 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           style: grey,
         );
       }
-      if (st == 'applied') return const Text('Applied. Waiting for week lock.', style: grey);
+      if (st == 'applied') {
+        return const Text('Applied. Waiting for week lock.', style: grey);
+      }
       return Text(st, style: grey);
     }
 
-    final criteria = item['criteria'] is Map ? Map<String, dynamic>.from(item['criteria'] as Map) : null;
+    final criteria = item['criteria'] is Map
+        ? Map<String, dynamic>.from(item['criteria'] as Map)
+        : null;
     final locked = campaign['snapshot_version'] != null;
-    if (!locked) return const Text('Rewards open after the week closes', style: grey);
-    if (_weekly == null) return const Text('Points not locked yet', style: grey);
+    if (!locked) {
+      return const Text('Rewards open after the week closes', style: grey);
+    }
+    if (_weekly == null) {
+      return const Text('Points not locked yet', style: grey);
+    }
     if (!evaluateLocalCriteria(criteria, _weekly)) {
       return Text(needMoreText(item, _weekly), style: grey);
     }
@@ -413,7 +470,14 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       for (final c in _claims) {
         if ('${c['campaign_id']}' == campaignId &&
             '${c['reward_item_id']}' != itemId &&
-            const ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'].contains('${c['status']}')) {
+            const [
+              'applied',
+              'reserved',
+              'pending_confirmation',
+              'waitlisted',
+              'distributed',
+              'received'
+            ].contains('${c['status']}')) {
           held = c;
           break;
         }
@@ -421,7 +485,9 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
       if (held != null) {
         String heldName = 'another reward';
         for (final e in _entries) {
-          if ('${e.item['id']}' == '${held['reward_item_id']}') heldName = '${e.item['name'] ?? heldName}';
+          if ('${e.item['id']}' == '${held['reward_item_id']}') {
+            heldName = '${e.item['name'] ?? heldName}';
+          }
         }
         return Text('One reward per player. You hold $heldName.', style: grey);
       }
@@ -429,28 +495,41 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
 
     if (qty > 0 && filled >= qty) {
       final standby = campaign['allow_waitlist'] != true;
-      return fullButton(standby ? 'Join standby' : 'Join waitlist', itemId, () async {
-        await _svc.claimReward(guildId: _guildId, campaignId: campaignId, itemId: itemId);
+      return fullButton(standby ? 'Join standby' : 'Join waitlist', itemId,
+          () async {
+        await _svc.claimReward(
+            guildId: _guildId, campaignId: campaignId, itemId: itemId);
       });
     }
     return fullButton('Reserve', itemId, () async {
-      await _svc.claimReward(guildId: _guildId, campaignId: campaignId, itemId: itemId);
+      await _svc.claimReward(
+          guildId: _guildId, campaignId: campaignId, itemId: itemId);
     });
   }
 
   Widget _scoreCard() {
-    final points = _weekly?['last_week_activity'] ?? _weekly?['weekly_activity_table'];
+    // The live score of the running week beats the frozen snapshot of the
+    // finished week, otherwise a fresh upload never changes the number.
+    final currentPoints =
+        _current?['last_week_activity'] ?? _current?['weekly_activity_table'];
+    final points = currentPoints ??
+        _weekly?['last_week_activity'] ??
+        _weekly?['weekly_activity_table'];
     final hasPoints = points != null;
     final ign = '${_nameplate?['ign'] ?? ''}'.trim();
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Your score ${pointsLabelForRow(_weekly)}', style: AppTypography.label13SemiBold),
+          Text(
+            'Your score ${pointsLabelForRow(_current ?? _weekly)}',
+            style: AppTypography.label13SemiBold,
+          ),
           const SizedBox(height: AppSpacing.sm),
           Text(
             hasPoints ? _fmtNum(points) : '-',
-            style: const TextStyle(fontSize: 44, fontWeight: FontWeight.bold, height: 1.1),
+            style: const TextStyle(
+                fontSize: 44, fontWeight: FontWeight.bold, height: 1.1),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
@@ -485,8 +564,13 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
     final all = _joinGuilds ?? const <Map<String, dynamic>>[];
     final guilds = _joinQuery.trim().isEmpty
         ? all
-        : all.where((g) => '${g['name'] ?? ''}'.toLowerCase().contains(_joinQuery.trim().toLowerCase())).toList();
-    final anyRejected = all.any((g) => '${g['membershipStatus']}' == 'rejected');
+        : all
+            .where((g) => '${g['name'] ?? ''}'
+                .toLowerCase()
+                .contains(_joinQuery.trim().toLowerCase()))
+            .toList();
+    final anyRejected =
+        all.any((g) => '${g['membershipStatus']}' == 'rejected');
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -500,7 +584,10 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
           AppStepper(steps: [
-            AppStep(label: 'Join guild', state: anyRejected ? AppStepState.blocked : AppStepState.current),
+            AppStep(
+                label: 'Join guild',
+                state:
+                    anyRejected ? AppStepState.blocked : AppStepState.current),
             const AppStep(label: 'Prepare'),
             const AppStep(label: 'Upload'),
             const AppStep(label: 'Claim'),
@@ -516,7 +603,9 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
           if (guilds.isEmpty)
-            const Text('No guilds match that name. Check the spelling, or ask your guild leader.', style: AppTypography.bodyMediumDark),
+            const Text(
+                'No guilds match that name. Check the spelling, or ask your guild leader.',
+                style: AppTypography.bodyMediumDark),
           for (final g in guilds)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -528,21 +617,31 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${g['name'] ?? 'Guild'}', style: AppTypography.label13SemiBold),
+                          Text('${g['name'] ?? 'Guild'}',
+                              style: AppTypography.label13SemiBold),
                           if ('${g['membershipStatus']}' == 'pending')
-                            const Text('Waiting for a leader — this screen refreshes by itself.', style: TextStyle(color: AppColors.gold, fontSize: 13)),
+                            const Text(
+                                'Waiting for a leader — this screen refreshes by itself.',
+                                style: TextStyle(
+                                    color: AppColors.gold, fontSize: 13)),
                           if ('${g['membershipStatus']}' == 'rejected')
-                            const Text('Declined. Set your in-game name first, then ask again.', style: AppTypography.bodyMediumDark),
+                            const Text(
+                                'Declined. Set your in-game name first, then ask again.',
+                                style: AppTypography.bodyMediumDark),
                         ],
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     if ('${g['membershipStatus']}' != 'pending')
                       AppButton(
-                        label: '${g['membershipStatus']}' == 'rejected' ? 'Ask again' : 'Request to join',
+                        label: '${g['membershipStatus']}' == 'rejected'
+                            ? 'Ask again'
+                            : 'Request to join',
                         variant: AppButtonVariant.primary,
                         isLoading: _busyKey == 'join_${g['id']}',
-                        onPressed: _busyKey != null ? null : () => _requestJoin('${g['id']}'),
+                        onPressed: _busyKey != null
+                            ? null
+                            : () => _requestJoin('${g['id']}'),
                       ),
                   ],
                 ),
@@ -555,19 +654,52 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
 
   Widget _stepsCard() {
     // R1: shared 4-step stepper, always visible (mirrors web rewardsFlow).
-    final hasScore = (_weekly?['last_week_activity'] ?? _weekly?['weekly_activity_table']) != null;
-    final tipsSeen = LocalStorage.instance.getBool('gr_rewards_tips_seen') ?? false;
-    const activeClaim = <String>{'applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received', 'not_eligible'};
+    final hasScore = (_current?['last_week_activity'] ??
+            _current?['weekly_activity_table'] ??
+            _weekly?['last_week_activity'] ??
+            _weekly?['weekly_activity_table']) !=
+        null;
+    final tipsSeen =
+        LocalStorage.instance.getBool('gr_rewards_tips_seen') ?? false;
+    const activeClaim = <String>{
+      'applied',
+      'reserved',
+      'pending_confirmation',
+      'waitlisted',
+      'distributed',
+      'received',
+      'not_eligible'
+    };
     final hasClaim = _claims.any((c) => activeClaim.contains('${c['status']}'));
     final List<AppStepState> states;
     if (!tipsSeen && !hasScore) {
-      states = const [AppStepState.done, AppStepState.current, AppStepState.upcoming, AppStepState.upcoming];
+      states = const [
+        AppStepState.done,
+        AppStepState.current,
+        AppStepState.upcoming,
+        AppStepState.upcoming
+      ];
     } else if (!hasScore) {
-      states = const [AppStepState.done, AppStepState.done, AppStepState.current, AppStepState.upcoming];
+      states = const [
+        AppStepState.done,
+        AppStepState.done,
+        AppStepState.current,
+        AppStepState.upcoming
+      ];
     } else if (hasClaim) {
-      states = const [AppStepState.done, AppStepState.done, AppStepState.done, AppStepState.done];
+      states = const [
+        AppStepState.done,
+        AppStepState.done,
+        AppStepState.done,
+        AppStepState.done
+      ];
     } else {
-      states = const [AppStepState.done, AppStepState.done, AppStepState.done, AppStepState.current];
+      states = const [
+        AppStepState.done,
+        AppStepState.done,
+        AppStepState.done,
+        AppStepState.current
+      ];
     }
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -614,20 +746,29 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
                     Expanded(
                       child: Text(
                         '${entry.item['name'] ?? ''}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold),
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: (_leftOf(entry) > 0 ? AppColors.jade : AppColors.crimson).withValues(alpha: 0.15),
+                        color: (_leftOf(entry) > 0
+                                ? AppColors.jade
+                                : AppColors.crimson)
+                            .withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(99),
                       ),
                       child: Text(
-                        _leftOf(entry) > 0 ? '${_leftOf(entry)} left' : 'All taken',
+                        _leftOf(entry) > 0
+                            ? '${_leftOf(entry)} left'
+                            : 'All taken',
                         style: TextStyle(
                           fontSize: 12,
-                          color: _leftOf(entry) > 0 ? AppColors.jade : AppColors.crimson,
+                          color: _leftOf(entry) > 0
+                              ? AppColors.jade
+                              : AppColors.crimson,
                         ),
                       ),
                     ),
@@ -689,7 +830,8 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         const Text('Weekly rewards', style: AppTypography.displayLargeDark),
         if (_closesText != null) ...[
           const SizedBox(height: AppSpacing.xs),
-          Text(_closesText!, style: const TextStyle(color: AppColors.gold, fontSize: 13)),
+          Text(_closesText!,
+              style: const TextStyle(color: AppColors.gold, fontSize: 13)),
         ],
       ],
     );
@@ -699,7 +841,9 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 360, child: Column(children: [_stepsCard(), _scoreCard()])),
+              SizedBox(
+                  width: 360,
+                  child: Column(children: [_stepsCard(), _scoreCard()])),
               const SizedBox(width: AppSpacing.lg),
               Expanded(child: _rewardList()),
             ],

@@ -11,7 +11,8 @@ String _read(String path) {
 void main() {
   group('M9 Flutter parity: Manage 9 and Admin 5', () {
     test('Manage is nine sections with the web names', () {
-      final String src = _read('lib/features/guild_admin/guild_admin_screen.dart');
+      final String src =
+          _read('lib/features/guild_admin/guild_admin_screen.dart');
       expect(src, contains('TabController(length: 9'));
       for (final String label in <String>[
         'Overview',
@@ -63,7 +64,8 @@ void main() {
     });
 
     test('P8: settings fields and notification enforcement mode exist', () {
-      final String settings = _read('lib/features/guild_admin/guild_admin_sections.dart');
+      final String settings =
+          _read('lib/features/guild_admin/guild_admin_sections.dart');
       for (final String field in <String>[
         'Command prefix',
         'Language code',
@@ -74,14 +76,16 @@ void main() {
       ]) {
         expect(settings, contains(field), reason: field);
       }
-      final String policy = _read('lib/features/guild_admin/guild_admin_settings_tabs.dart');
+      final String policy =
+          _read('lib/features/guild_admin/guild_admin_settings_tabs.dart');
       expect(policy, contains("value: 'forced'"));
       expect(policy, contains("policy['policyMode']"));
     });
 
     test('P9: rewards Players tab and weekly repeat exist', () {
-      final String src = _read('lib/features/guild_rewards/guild_rewards_manage_screen.dart');
-      expect(src, contains("label: 'Players'"));
+      final String src =
+          _read('lib/features/guild_rewards/guild_rewards_manage_screen.dart');
+      expect(src, contains("('players', 'All players')"));
       expect(src, contains('Repeat every week'));
       expect(src, contains('_playersView()'));
       expect(_read('lib/features/guild_rewards/guild_rewards_service.dart'),

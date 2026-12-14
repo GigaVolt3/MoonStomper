@@ -10,6 +10,12 @@ const Set<String> _deadEventStatuses = <String>{
   'completed',
 };
 
+bool _isUsableEvent(EventModel ev, DateTime floor) {
+  if (_deadEventStatuses.contains(ev.status.toLowerCase())) return false;
+  final DateTime? start = ev.startTime;
+  return start != null && start.isAfter(floor);
+}
+
 /// The next event the member is signed up for. A short grace window keeps
 /// tonight's event visible while check-in is still open.
 EventModel? pickNextSignup(
@@ -19,15 +25,37 @@ EventModel? pickNextSignup(
 }) {
   final DateTime reference = now ?? DateTime.now();
   final DateTime floor = reference.subtract(grace);
-  final List<EventModel> candidates = events.where((EventModel ev) {
-    if (!ev.isRegistered) return false;
-    if (_deadEventStatuses.contains(ev.status.toLowerCase())) return false;
-    final DateTime? start = ev.startTime;
-    if (start == null) return false;
-    return start.isAfter(floor);
-  }).toList()
-    ..sort((EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
+  final List<EventModel> candidates = events
+      .where((EventModel ev) => ev.isRegistered && _isUsableEvent(ev, floor))
+      .toList()
+    ..sort(
+        (EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
   return candidates.isEmpty ? null : candidates.first;
+}
+
+/// Home events carousel order: signed-up events first (soonest first), then
+/// upcoming events the member has not joined yet, so both kinds rotate
+/// through the one small Home card.
+List<EventModel> pickHomeEvents(
+  List<EventModel> events, {
+  DateTime? now,
+  Duration grace = const Duration(hours: 6),
+}) {
+  final DateTime reference = now ?? DateTime.now();
+  final DateTime floor = reference.subtract(grace);
+  final List<EventModel> upcoming =
+      events.where((EventModel ev) => _isUsableEvent(ev, floor)).toList();
+  final List<EventModel> signedUp = upcoming
+      .where((EventModel ev) => ev.isRegistered)
+      .toList()
+    ..sort(
+        (EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
+  final List<EventModel> notJoined = upcoming
+      .where((EventModel ev) => !ev.isRegistered)
+      .toList()
+    ..sort(
+        (EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
+  return <EventModel>[...signedUp, ...notJoined];
 }
 
 int _tournamentRank(String status) {

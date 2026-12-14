@@ -198,3 +198,15 @@ Legend: `[x] Working` (do not alter unless required) / `[ ] Partial` (exact gap)
     - Route/DI: unchanged (`/notifications`).
     - Tests: extended `test/notification_parity_test.dart` endpoint assertions.
     - Verify: `flutter analyze` 35 infos (0 new); `flutter test` 148 passed (147 + 1 new).
+
+17. **Post-release website rewards UI + Home events carousel** - DONE.
+    - Manage rewards tabs now mirror the website: All players, This week, Repeating, History.
+    - This week: Show registered popup with points/status, Mark as given, Undo given, Release, Publish hidden draft, Delete with named losses, points/left counts.
+    - All players: week selector, search, All/Uploaded/Want a reward/Not rewarded chips, ranked points, per-reward given/not-given toggles, player detail with 12-week history, chosen rewards and screenshot.
+    - Repeating: list/create/pause/resume/generate/delete schedules; a repeated reward is also added to the current week.
+    - History: one card per finished week with every registered player and give/undo actions.
+    - Service: schedules list/toggle/generate/delete, claim undistribute, player detail/history, report withdraw.
+    - Home: `pickHomeEvents` orders signed-up events first then upcoming; card rotates every 4s with dots/arrows and Sign up for unjoined events.
+    - Score card prefers the live `current` row over the frozen weekly snapshot.
+    - Public roster copy/count now reflects everyone read from screenshots, with a verified check mark.
+    - Tests: extended `test/home_logic_test.dart`; `flutter test` 347 passed; `flutter analyze` 35 infos (0 new).
