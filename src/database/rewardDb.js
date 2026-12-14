@@ -679,6 +679,37 @@ export function createCampaign(guildId, data, actorId = null, actorRole = 'admin
   return getCampaign(id, guildId);
 }
 
+// Event start/end for a whole reward round. Leaders edit these from the
+// reward form; every reward in the campaign shares the same window.
+export function updateCampaign(campaignId, guildId, patch, actorId = null, actorRole = 'admin') {
+  const campaign = getCampaign(campaignId, guildId);
+  if (!campaign) throw fail('NOT_FOUND', 'campaign not found');
+  if (['closed', 'completed', 'cancelled'].includes(campaign.status)) {
+    throw fail('INVALID_STATE', `campaign is ${campaign.status}`);
+  }
+  const toMs = (value, name) => {
+    if (value === null || value === undefined || value === '') return null;
+    const ms = value instanceof Date ? value.getTime()
+      : typeof value === 'number' ? value : Date.parse(String(value));
+    if (!Number.isFinite(ms)) throw fail('VALIDATION_FAILED', `${name} must be a valid date`);
+    return ms;
+  };
+  const opensAt = patch?.opensAt !== undefined ? toMs(patch.opensAt, 'opensAt') : campaign.opens_at;
+  const closesAt = patch?.closesAt !== undefined ? toMs(patch.closesAt, 'closesAt') : campaign.closes_at;
+  if (opensAt !== null && closesAt !== null && closesAt <= opensAt) {
+    throw fail('VALIDATION_FAILED', 'Event end must be after event start');
+  }
+  const now = Date.now();
+  db.prepare('UPDATE reward_campaigns SET opens_at = ?, closes_at = ?, updated_at = ? WHERE id = ? AND guild_id = ?')
+    .run(opensAt, closesAt, now, campaignId, guildId);
+  audit({
+    guildId, campaignId, actorId, actorRole, action: 'campaign_updated',
+    metadata: { opens_at: opensAt, closes_at: closesAt },
+  });
+  dirty('reward_campaigns', 'reward_audit_log');
+  return getCampaign(campaignId, guildId);
+}
+
 export function openCampaign(campaignId, guildId, actorId = null, actorRole = 'admin') {
   let opened = null;
   db.transaction(() => {

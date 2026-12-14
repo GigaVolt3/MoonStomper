@@ -809,6 +809,15 @@ export async function openManage(ctx) {
     const item = entry?.item;
     const locked = editing && activeOf(entry.counts) > 0;
     const minQty = editing ? reservedOf(entry.counts) : 1;
+    // Dates belong to the whole round. Editing shows that round's window;
+    // adding keeps the running round's window so a second reward does not
+    // silently move it.
+    const round = entry?.campaign
+      || state.entries.find((e) => e.campaign.status === 'open')?.campaign
+      || state.entries.find((e) => e.campaign.status === 'draft')?.campaign
+      || null;
+    const startMs = Number(round?.opens_at) || Date.now();
+    const endMs = Number(round?.closes_at) || Number(ctx.defaultDeadlineMs) || startMs + 7 * 24 * 3600 * 1000;
     container.innerHTML = `<div class="gr-manage">
       ${header(editing ? 'Edit reward' : 'Add reward')}
       <label class="gr-field">Reward name
@@ -820,8 +829,13 @@ export async function openManage(ctx) {
       ${locked
         ? '<p class="gr-muted">Points can\'t change once someone has reserved. Copy the reward to use a new rule.</p>'
         : '<p class="gr-ok" id="gr-f-qualify" aria-live="polite">&nbsp;</p>'}
+      <label class="gr-field">Event start
+        <input id="gr-f-start" class="input" type="datetime-local" value="${toLocalInput(new Date(startMs))}"></label>
+      <label class="gr-field">Event end
+        <input id="gr-f-end" class="input" type="datetime-local" value="${toLocalInput(new Date(endMs))}"></label>
+      <p class="gr-muted">Players can register between these times.${editing ? ' This updates the whole round, for every reward in it.' : ''}</p>
       ${editing ? '' : `<label class="gr-pick"><input type="checkbox" id="gr-f-repeat" checked><span>Repeat every week</span></label>
-      <p class="gr-muted" id="gr-f-repeat-hint">This week's reward is added now, then a new round opens every week with the same reward and rules. Each round closes Sunday 18:00 UTC. Untick for a one-time reward.</p>`}
+      <p class="gr-muted" id="gr-f-repeat-hint">This week's reward is added now, then a new round opens every week at the same start and end time you picked above. Untick for a one-time reward.</p>`}
       <button class="btn btn-primary gr-wide" type="button" data-gr-save>${editing ? 'Save changes' : 'Save reward'}</button>
       <button class="btn btn-secondary gr-wide" type="button" data-gr-cancel>Cancel</button>
     </div>`;
@@ -855,9 +869,13 @@ export async function openManage(ctx) {
       const name = $f('#gr-f-name').value.trim();
       const qty = Number($f('#gr-f-qty').value);
       const points = Number($f('#gr-f-points').value);
+      const startAt = $f('#gr-f-start')?.value ? new Date($f('#gr-f-start').value).getTime() : NaN;
+      const endAt = $f('#gr-f-end')?.value ? new Date($f('#gr-f-end').value).getTime() : NaN;
       if (!name) { toast('Enter a reward name.', 'warning'); return; }
       if (!Number.isInteger(qty) || qty < Math.max(1, minQty)) { toast(`How many must be at least ${Math.max(1, minQty)}.`, 'warning'); return; }
       if (!Number.isFinite(points) || points < 0) { toast('Enter the minimum points.', 'warning'); return; }
+      if (!Number.isFinite(startAt) || !Number.isFinite(endAt)) { toast('Choose the event start and event end date and time.', 'warning'); return; }
+      if (endAt <= startAt) { toast('Event end must be after event start.', 'warning'); return; }
       const btn = ev.currentTarget;
       btn.disabled = true;
       let ok = false;
@@ -874,14 +892,23 @@ export async function openManage(ctx) {
           method: 'PATCH', body: JSON.stringify(patch),
         });
         ok = Boolean(res);
-        if (ok) toast('Reward updated.', 'success');
+        if (ok) {
+          const dates = await api(`${base()}/rewards/campaigns/${encodeURIComponent(entry.campaign.id)}`, {
+            method: 'PATCH', body: JSON.stringify({ opensAt: startAt, closesAt: endAt }),
+          });
+          if (dates) toast('Reward and event dates updated.', 'success');
+          else toast('Reward updated, but the event dates could not be saved.', 'warning');
+        }
       } else {
         const repeats = Boolean($f('#gr-f-repeat')?.checked);
         // The reward shows up for this week right away; the repeat then
-        // creates the same reward for every following week.
-        ok = await createReward({ name, points, qty, deadlineMs: ctx.defaultDeadlineMs, repeatOpts: null });
+        // creates the same reward for every following week at the same times.
+        ok = await createReward({ name, points, qty, deadlineMs: endAt, startsAtMs: startAt, repeatOpts: null });
         if (ok && repeats) {
-          ok = await createReward({ name, points, qty, deadlineMs: ctx.defaultDeadlineMs, repeatOpts: { repeat: '1week', weekday: 0, time: '18:00' } });
+          ok = await createReward({
+            name, points, qty, deadlineMs: endAt, startsAtMs: startAt,
+            repeatOpts: { repeat: '1week', startsAtMs: startAt, endsAtMs: endAt },
+          });
         }
       }
       btn.disabled = false;

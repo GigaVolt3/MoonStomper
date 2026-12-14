@@ -237,6 +237,18 @@ class GuildRewardsService {
     return Map<String, dynamic>.from(res as Map);
   }
 
+  Future<Map<String, dynamic>> updateCampaign(
+    String guildId,
+    String campaignId,
+    Map<String, dynamic> body,
+  ) async {
+    final dynamic res = await _api.patch(
+      '${_base(guildId)}/rewards/campaigns/$campaignId',
+      body: body,
+    );
+    return Map<String, dynamic>.from(res as Map);
+  }
+
   Future<Map<String, dynamic>> openCampaign(String guildId, String campaignId) async {
     final dynamic res = await _api.post(
       '${_base(guildId)}/rewards/campaigns/$campaignId/open',

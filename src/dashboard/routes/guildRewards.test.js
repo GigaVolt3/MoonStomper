@@ -95,6 +95,24 @@ const itemId = r.data.items[0].id;
 r = await j('/rewards/campaigns/' + campaignId + '/open', { method: 'POST', headers: asAdmin() });
 assert(r.status === 200 && r.data.campaign.status === 'open', 4, JSON.stringify(r.data));
 
+// Event start/end are editable for the whole round (guild rewards only).
+{
+  const opensAt = Date.now() - 3600000;
+  const closesAt = Date.now() + 7 * 24 * 3600000;
+  const patchRes = await j('/rewards/campaigns/' + campaignId, {
+    method: 'PATCH',
+    headers: { ...asAdmin(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ opensAt, closesAt }),
+  });
+  assert(patchRes.status === 200 && patchRes.data.campaign.opens_at === opensAt && patchRes.data.campaign.closes_at === closesAt, 308, JSON.stringify(patchRes.data));
+  const badRes = await j('/rewards/campaigns/' + campaignId, {
+    method: 'PATCH',
+    headers: { ...asAdmin(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ opensAt: closesAt, closesAt: opensAt }),
+  });
+  assert(badRes.status === 400, 314, JSON.stringify(badRes.data));
+}
+
 // Claims: u1 reserved, u2 waitlisted.
 r = await j('/rewards/claims', { method: 'POST', headers: { ...asPlayer('u1'), 'Content-Type': 'application/json' }, body: JSON.stringify({ campaignId, itemId }) });
 assert(r.status === 201 && r.data.claim.status === 'reserved', 5, JSON.stringify(r.data));

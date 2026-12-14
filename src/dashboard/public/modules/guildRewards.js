@@ -46,13 +46,6 @@ function cycleDeadlineInstant(weekday, timeStr, repeat, interval) {
   return cand;
 }
 
-function nextCycleDeadline(cand, repeat, interval) {
-  const nxt = new Date(cand.getTime());
-  if (repeat === 'month') nxt.setUTCMonth(nxt.getUTCMonth() + interval);
-  else nxt.setUTCDate(nxt.getUTCDate() + interval * 7);
-  return nxt;
-}
-
 export function evaluateLocalCriteria(criteria, row) {
   if (!criteria?.conditions?.length || !row) return false;
   const val = (field) => {
@@ -1403,7 +1396,7 @@ export async function renderGuildRewards() {
   if (isAdmin) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const openLeaderTools = async (tab) => {
-      const mod = await import('./guildRewardsManage.js?v=20261214-40');
+      const mod = await import('./guildRewardsManage.js?v=20261214-41');
       mod.openManage({
         container, guildId, base, api, toast, escapeHtml,
         guildName: currentGuildName,
@@ -1419,7 +1412,7 @@ export async function renderGuildRewards() {
     const submissionWeekKey = () => submissionWeekKeyAt(new Date());
     const targetWeekKey = () => submissionWeekKeyAt(new Date(), -1);
 
-    async function createReward({ name, points, qty, deadlineMs, repeatOpts }) {
+    async function createReward({ name, points, qty, deadlineMs, startsAtMs, repeatOpts }) {
     const item = {
       name,
       quantity: qty,
@@ -1428,11 +1421,16 @@ export async function renderGuildRewards() {
     if (repeatOpts) {
       const repeat = repeatOpts.repeat;
       const interval = repeat === '2week' ? 2 : 1;
-      const weekday = repeatOpts.weekday;
-      const cycTime = repeatOpts.time || '18:00';
-      const cand = cycleDeadlineInstant(weekday, cycTime, repeat, interval);
-      const opens = new Date(cand.getTime() + 60000);
-      const nextCand = nextCycleDeadline(cand, repeat, interval);
+      // Keep the leader's chosen start/end clock times. The first generated
+      // round starts one week after this one so the campaign above is not
+      // duplicated immediately.
+      const baseStart = Number(repeatOpts.startsAtMs);
+      const chosenStart = Number.isFinite(baseStart) ? baseStart : Date.now();
+      const chosenEnd = Number(repeatOpts.endsAtMs);
+      const first = new Date(chosenStart + 7 * 24 * 3600000);
+      const durationHours = Number.isFinite(chosenEnd) && chosenEnd > chosenStart
+        ? Math.max(0.01, Math.round(((chosenEnd - chosenStart) / 3600000) * 100) / 100)
+        : 24 * 7;
       const res = await api(`${base()}/rewards/schedules`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1440,19 +1438,19 @@ export async function renderGuildRewards() {
           recurrence_type: repeat === 'month' ? 'monthly_day' : 'weekly',
           recurrence_interval: interval,
           timezone: 'UTC',
-          start_at: opens.toISOString(),
-          run_time: `${pad2(opens.getUTCHours())}:${pad2(opens.getUTCMinutes())}`,
-          duration_hours: Math.round(((nextCand - opens) / 3600000) * 100) / 100,
+          start_at: first.toISOString(),
+          run_time: `${pad2(first.getUTCHours())}:${pad2(first.getUTCMinutes())}`,
+          duration_hours: durationHours,
           auto_open: true,
           allow_multiple_rewards: true,
           dataset_week_offset_weeks: -1,
-          submission_deadline_weekday: weekday,
-          submission_deadline_time: cycTime,
+          submission_deadline_weekday: 0,
+          submission_deadline_time: '18:00',
           submission_deadline_timezone: 'UTC',
           items: [item],
         }),
       });
-      if (res) { toast(`Repeating reward created. First runs ${opens.toUTCString()}.`, 'success'); } else return false;
+      if (res) { toast(`Repeating reward created. First runs ${first.toUTCString()}.`, 'success'); } else return false;
     } else {
       if (!Number.isFinite(deadlineMs)) { toast('Choose a claim deadline.', 'warning'); return false; }
       // Lock this week's submitted screenshots first, then reward the week
@@ -1473,10 +1471,18 @@ export async function renderGuildRewards() {
       if (!existing) {
         const res = await api(`${base()}/rewards/campaigns`, {
           method: 'POST',
-          body: JSON.stringify({ title: 'Guild Rewards', weekKey: target, closesAt: deadlineMs, allowMultipleRewards: true, items: [item] }),
+          body: JSON.stringify({ title: 'Guild Rewards', weekKey: target, opensAt: startsAtMs, closesAt: deadlineMs, allowMultipleRewards: true, items: [item] }),
         });
         if (res) campaignId = res.campaign.id;
       } else {
+        // One shared window per round: editing the dates in the form updates
+        // the campaign the new reward joins too.
+        const dates = {};
+        if (Number.isFinite(startsAtMs) && Number(existing.opens_at) !== startsAtMs) dates.opensAt = startsAtMs;
+        if (Number.isFinite(deadlineMs) && Number(existing.closes_at) !== deadlineMs) dates.closesAt = deadlineMs;
+        if (Object.keys(dates).length) {
+          await api(`${base()}/rewards/campaigns/${encodeURIComponent(existing.id)}`, { method: 'PATCH', body: JSON.stringify(dates) });
+        }
         const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(existing.id)}/items`, { method: 'POST', body: JSON.stringify(item) });
         if (res) campaignId = existing.id;
       }

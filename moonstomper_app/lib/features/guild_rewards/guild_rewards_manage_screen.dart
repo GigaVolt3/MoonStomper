@@ -122,6 +122,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   final TextEditingController _pointsCtrl = TextEditingController();
   final TextEditingController _descCtrl = TextEditingController();
   bool _showMore = false;
+  DateTime _startAt = DateTime.now().toUtc();
   DateTime _deadline = _defaultDeadline();
   bool _saving = false;
   String _qualifyText = '';
@@ -460,6 +461,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       _descCtrl.text = '';
       _showMore = false;
       _repeatWeekly = false;
+      _startAt = DateTime.now().toUtc();
       _deadline = _defaultDeadline();
       _qualifyText = '';
     });
@@ -475,6 +477,14 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       _pointsCtrl.text = '${_pointsOf(entry.item)}';
       _descCtrl.text = '${entry.item['description'] ?? ''}';
       _showMore = false;
+      final opensAt = entry.campaign['opens_at'];
+      final closesAt = entry.campaign['closes_at'];
+      _startAt = opensAt is num
+          ? DateTime.fromMillisecondsSinceEpoch(opensAt.toInt(), isUtc: true)
+          : DateTime.now().toUtc();
+      _deadline = closesAt is num
+          ? DateTime.fromMillisecondsSinceEpoch(closesAt.toInt(), isUtc: true)
+          : _defaultDeadline();
       _qualifyText = '';
     });
   }
@@ -666,6 +676,10 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       showAppSnackBar(context, 'Enter the minimum points.', isError: true);
       return;
     }
+    if (!_deadline.isAfter(_startAt)) {
+      showAppSnackBar(context, 'Event end must be after event start.', isError: true);
+      return;
+    }
 
     setState(() => _saving = true);
     try {
@@ -692,8 +706,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           };
         }
         await _svc.updateItem(_guildId, '${editing.campaign['id']}', '${editing.item['id']}', patch);
+        await _svc.updateCampaign(_guildId, '${editing.campaign['id']}', <String, dynamic>{
+          'opensAt': _startAt.millisecondsSinceEpoch,
+          'closesAt': _deadline.millisecondsSinceEpoch,
+        });
         if (!mounted) return;
-        showAppSnackBar(context, 'Reward updated.');
+        showAppSnackBar(context, 'Reward and event dates updated.');
       } else {
         final item = <String, dynamic>{
           'name': name,
@@ -707,21 +725,20 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           if (_descCtrl.text.trim().isNotEmpty) 'description': _descCtrl.text.trim(),
         };
         if (_repeatWeekly) {
-          final now = DateTime.now().toUtc();
-          var sunday = DateTime.utc(now.year, now.month, now.day);
-          sunday = sunday.add(Duration(days: (7 - sunday.weekday) % 7));
-          var opens = sunday.add(const Duration(hours: 18, minutes: 1));
-          if (!opens.isAfter(now)) opens = opens.add(const Duration(days: 7));
+          final first = _startAt.add(const Duration(days: 7));
+          final durationHours = _deadline.isAfter(_startAt)
+              ? (_deadline.difference(_startAt).inMinutes / 60.0)
+              : 168.0;
           final String runTime =
-              '${opens.hour.toString().padLeft(2, '0')}:${opens.minute.toString().padLeft(2, '0')}';
+              '${first.hour.toString().padLeft(2, '0')}:${first.minute.toString().padLeft(2, '0')}';
           await _svc.createSchedule(_guildId, <String, dynamic>{
             'name': 'Repeating rewards',
             'recurrence_type': 'weekly',
             'recurrence_interval': 1,
             'timezone': 'UTC',
-            'start_at': opens.toIso8601String(),
+            'start_at': first.toIso8601String(),
             'run_time': runTime,
-            'duration_hours': 168,
+            'duration_hours': durationHours <= 0 ? 168.0 : durationHours,
             'auto_open': true,
             'allow_multiple_rewards': true,
             'dataset_week_offset_weeks': -1,
@@ -735,7 +752,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             _saving = false;
             _repeatWeekly = false;
           });
-          showAppSnackBar(context, 'Repeating reward created. It opens every Sunday at 18:00 UTC.');
+          showAppSnackBar(context, 'Repeating reward created. It opens every week at the same start and end time.');
           await _load();
           return;
         }
@@ -768,6 +785,7 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           final res = await _svc.createCampaign(_guildId, <String, dynamic>{
             'title': 'Guild Rewards',
             'weekKey': target,
+            'opensAt': _startAt.millisecondsSinceEpoch,
             'closesAt': _deadline.millisecondsSinceEpoch,
             'allowMultipleRewards': true,
             'items': [item],
@@ -775,6 +793,18 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           campaignId = '${(res['campaign'] as Map?)?['id'] ?? ''}';
         } else {
           campaignId = '${existing['id']}';
+          final dates = <String, dynamic>{};
+          final existingOpens = existing['opens_at'];
+          if (existingOpens is! num || existingOpens.toInt() != _startAt.millisecondsSinceEpoch) {
+            dates['opensAt'] = _startAt.millisecondsSinceEpoch;
+          }
+          final existingCloses = existing['closes_at'];
+          if (existingCloses is! num || existingCloses.toInt() != _deadline.millisecondsSinceEpoch) {
+            dates['closesAt'] = _deadline.millisecondsSinceEpoch;
+          }
+          if (dates.isNotEmpty) {
+            await _svc.updateCampaign(_guildId, campaignId, dates);
+          }
           await _svc.addItem(_guildId, campaignId, item);
         }
         var opened = false;
@@ -880,6 +910,21 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                   )
                 else if (_qualifyText.isNotEmpty)
                   Text(_qualifyText, style: const TextStyle(color: AppColors.jade, fontSize: 13)),
+                const SizedBox(height: AppSpacing.md),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Event start'),
+                  subtitle: Text(DateFormat('EEE, MMM d, h:mm a').format(_startAt.toLocal())),
+                  trailing: const Icon(Icons.calendar_month),
+                  onTap: _pickStart,
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Event end'),
+                  subtitle: Text(DateFormat('EEE, MMM d, h:mm a').format(_deadline.toLocal())),
+                  trailing: const Icon(Icons.calendar_month),
+                  onTap: _pickDeadline,
+                ),
                 if (!editing) ...[
                   const SizedBox(height: AppSpacing.md),
                   SizedBox(
@@ -897,17 +942,10 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                       decoration: const InputDecoration(labelText: 'Description'),
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Claim deadline'),
-                      subtitle: Text(DateFormat('EEE, MMM d, h:mm a').format(_deadline.toLocal())),
-                      trailing: const Icon(Icons.calendar_month),
-                      onTap: _pickDeadline,
-                    ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Repeat every week'),
-                      subtitle: const Text('Creates a weekly schedule that auto-opens a campaign every Sunday at 18:00 UTC.'),
+                      subtitle: const Text('Creates a weekly schedule that auto-opens a campaign at the same start and end time you picked above.'),
                       value: _repeatWeekly,
                       activeThumbColor: AppColors.gold,
                       onChanged: (v) => setState(() => _repeatWeekly = v),
@@ -941,22 +979,32 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     );
   }
 
-  Future<void> _pickDeadline() async {
+  Future<DateTime?> _pickDateTime(DateTime current) async {
     final date = await showDatePicker(
       context: context,
-      initialDate: _deadline.toLocal(),
-      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      initialDate: current.toLocal(),
+      firstDate: DateTime.now().subtract(const Duration(days: 365)),
       lastDate: DateTime.now().add(const Duration(days: 366)),
     );
-    if (date == null || !mounted) return;
+    if (date == null || !mounted) return null;
     final time = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(_deadline.toLocal()),
+      initialTime: TimeOfDay.fromDateTime(current.toLocal()),
     );
-    if (time == null || !mounted) return;
-    setState(() {
-      _deadline = DateTime(date.year, date.month, date.day, time.hour, time.minute).toUtc();
-    });
+    if (time == null || !mounted) return null;
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute).toUtc();
+  }
+
+  Future<void> _pickStart() async {
+    final picked = await _pickDateTime(_startAt);
+    if (picked == null || !mounted) return;
+    setState(() => _startAt = picked);
+  }
+
+  Future<void> _pickDeadline() async {
+    final picked = await _pickDateTime(_deadline);
+    if (picked == null || !mounted) return;
+    setState(() => _deadline = picked);
   }
 
   Widget _list() {

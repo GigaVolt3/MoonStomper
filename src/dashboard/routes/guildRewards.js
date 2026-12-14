@@ -38,7 +38,7 @@ function resolveIdentity(req, bodyIgn, bodyUid) {
 }
 import {
   listWeeklyRows, listCampaigns, listRewardItems,
-  createCampaign, openCampaign, addRewardItem, updateRewardItem,
+  createCampaign, updateCampaign, openCampaign, addRewardItem, updateRewardItem,
   claimReward, listClaims, markDistributed, undoDistributed, releaseClaim, deleteRewardItem, deleteSchedule, clearGuildRewardData,
   confirmReceived, confirmPromotion, withdrawClaim, getCampaignCounters, exportClaimsCsv,
   createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
@@ -1723,6 +1723,17 @@ export function registerGuildRewardRoutes(app, ctx) {
       const { week, rows } = resolveWeekRows(req.params.guildId, req.body?.weekKey || null);
       const matched = (rows || []).filter((r) => r.user_id);
       return res.json({ eligible: countEligible(v.normalized, matched), total: matched.length, week });
+    } catch (err) {
+      return sendError(res, err);
+    }
+  });
+
+  // Event start/end of a reward round. Guild rewards only: same campaign
+  // window is shared by every reward in it.
+  app.patch('/api/guilds/:guildId/rewards/campaigns/:campaignId', requireGuildAccess, async (req, res) => {
+    try {
+      const campaign = updateCampaign(req.params.campaignId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      return res.json({ campaign });
     } catch (err) {
       return sendError(res, err);
     }
