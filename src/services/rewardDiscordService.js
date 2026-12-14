@@ -78,11 +78,17 @@ export function buildAnnouncementPayload({ campaign, perItem, registerUrl }) {
       `Left: **${left}** of ${item.quantity}${filled ? ` · ${filled} registered` : ''}`,
       progressBar(filled, item.quantity),
     ];
-    const names = (entry.reservedNames || []).slice(0, 10);    if (names.length) {
-      lines.push(names.map((n) => `\`${n.ign}\` (${n.status})`).join(', '));
-      if ((entry.reservedNames || []).length > 10) lines.push(`+${entry.reservedNames.length - 10} more`);
+    const names = entry.reservedNames || [];
+    // Do not list every registered player in Discord: it gets noisy. The
+    // registered count is already in the "Left" line; standby names are the
+    // useful ones because they are waiting after the slots fill.
+    const standbyNames = names.filter((n) => n.status === 'waitlisted').slice(0, 10);
+    if (standbyNames.length) {
+      const moreStandby = names.filter((n) => n.status === 'waitlisted').length - standbyNames.length;
+      lines.push(`Standby/waitlist: ${standbyNames.map((n) => `\`${n.ign}\``).join(', ')}${moreStandby > 0 ? ` +${moreStandby} more` : ''}`);
+    } else if (entry.counts?.waitlisted) {
+      lines.push(`Standby/waitlist: ${entry.counts.waitlisted}`);
     }
-    if (entry.counts?.waitlisted) lines.push(`Waitlist/standby: ${entry.counts.waitlisted}`);
     const statusSuffix = item.status && item.status !== 'active' ? ` (${item.status})` : '';
     embed.addFields({
       name: `${String(item.name).slice(0, 220)} — ${left} left${statusSuffix}`.slice(0, 256),
@@ -135,7 +141,7 @@ export function buildAnnouncementPayloadForCampaign(campaignId, guildId) {
       const claims = listClaims(c.id, guildId, { itemId: item.id });
       const reservedNames = claims
         .filter((cl) => REGISTERED_STATUSES.includes(cl.status))
-        .map((cl) => ({ ign: cl.ign_registered || cl.user_id, status: cl.status }));
+        .map((cl) => ({ ign: cl.ign_registered || cl.user_id, status: cl.status, queue_kind: cl.queue_kind || null }));
       perItem.push({ item, counts, remaining, registered, reservedNames });
     }
   }

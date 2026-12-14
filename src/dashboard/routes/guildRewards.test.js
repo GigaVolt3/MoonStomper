@@ -52,10 +52,13 @@ assert(payload.embeds[0].data.description.includes('upload your guild screenshot
 const appliedPayload = buildAnnouncementPayload({
   campaign: { id: 'c2', title: 'Weekly', week_key: '2026-W01', status: 'open', description: null, closes_at: 1767225600000 },
   registerUrl: 'https://example.test',
-  perItem: [{ item: { id: 'i2', name: 'Chest', quantity: 5, status: 'active', criteria: { logic: 'AND', conditions: [{ field: 'last_week_activity', op: '>=', value: 5000 }] } }, counts: { applied: 2 }, registered: 2, remaining: 3, reservedNames: [{ ign: 'Mei', status: 'applied' }] }],
+  perItem: [{ item: { id: 'i2', name: 'Chest', quantity: 5, status: 'active', criteria: { logic: 'AND', conditions: [{ field: 'last_week_activity', op: '>=', value: 5000 }] } }, counts: { applied: 2, waitlisted: 2 }, registered: 4, remaining: 1, reservedNames: [{ ign: 'Mei', status: 'applied', queue_kind: 'applied' }, { ign: 'Rin', status: 'waitlisted', queue_kind: 'standby' }] }],
 });
-assert(appliedPayload.embeds[0].data.fields[0].value.includes('Left: **3** of 5 · 2 registered'), 314, appliedPayload.embeds[0].data.fields[0].value);
-assert(appliedPayload.embeds[0].data.fields[0].value.includes('\u25b0\u25b0\u25b1\u25b1\u25b1 2/5'), 315, appliedPayload.embeds[0].data.fields[0].value);
+assert(appliedPayload.embeds[0].data.fields[0].value.includes('Left: **1** of 5 · 4 registered'), 314, appliedPayload.embeds[0].data.fields[0].value);
+assert(appliedPayload.embeds[0].data.fields[0].value.includes('\u25b0\u25b0\u25b0\u25b0\u25b1 4/5'), 315, appliedPayload.embeds[0].data.fields[0].value);
+assert(appliedPayload.embeds[0].data.fields[0].value.includes("Standby/waitlist:"), 316, appliedPayload.embeds[0].data.fields[0].value);
+assert(appliedPayload.embeds[0].data.fields[0].value.includes("Rin"), 317, appliedPayload.embeds[0].data.fields[0].value);
+assert(!appliedPayload.embeds[0].data.fields[0].value.includes("Mei"), 318, appliedPayload.embeds[0].data.fields[0].value);
 const linkBtn = payload.components[0].components[0].data;
 assert(linkBtn.style === 5 && !linkBtn.custom_id && linkBtn.url === 'https://example.test/#guild-rewards', 31, JSON.stringify(linkBtn));
 const notice = buildMembershipRequestNotice({ guildId: 'g-1', userId: 'u-1', guildName: 'Midnight Blades', requesterName: 'Player One', ign: 'Volt-Z' });
