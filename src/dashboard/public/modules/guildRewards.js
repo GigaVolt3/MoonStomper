@@ -201,6 +201,86 @@ export async function renderGuildRewards() {
     });
   };
 
+  // Step 1 first: if the player hasn't saved both their IGN and 10-digit UID yet,
+  // show profile setup first (inline + other options below) instead of letting
+  // them pick a guild or browse rewards only to wonder why upload is locked.
+  if (!manageMode && (!nameplate.ign || !nameplate.uid)) {
+    const missingLabel = !nameplate.ign && !nameplate.uid
+      ? 'in-game name (IGN) and 10-digit UID'
+      : !nameplate.ign ? 'in-game name (IGN)' : '10-digit UID';
+    const curIgn = String(nameplate.ign || State.user?.game_username || '').trim();
+    const curUid = String(nameplate.uid || State.user?.game_uid || '').trim();
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2 style="margin:0;">Weekly rewards</h2>
+          <p style="color:var(--text-muted);margin:4px 0 0;font-size:13px;">Step 1 of 4 — complete your player profile before uploading screenshots</p>
+        </div>
+        ${isAdmin && guildId ? '<button class="btn btn-secondary" id="gr-manage-shortcut" type="button">Open Manage &gt; Rewards</button>' : ''}
+      </div>
+      ${stepperHtml(['cur', 'todo', 'todo', 'todo'])}
+      <div class="card" style="max-width:540px;">
+        <h3 class="card-header-title">Set up your player profile first</h3>
+        <p style="color:var(--text-muted);font-size:14px;margin:0 0 14px;">
+          You need your <b>${escapeHtml(missingLabel)}</b> saved so we can match your weekly screenshot to your account.
+          Once saved, you'll be able to join your guild and upload screenshots right here.
+        </p>
+        <form id="gr-inline-profile-form">
+          <label style="display:block;margin-bottom:12px;">
+            <span style="display:block;font-weight:600;margin-bottom:4px;">In-game name (IGN)</span>
+            <input id="gr-profile-ign" class="input" type="text" maxlength="32" value="${escapeHtml(curIgn)}" placeholder="Exact name shown in Guild Members" autocomplete="nickname" required style="width:100%;">
+            <span style="display:block;color:var(--text-muted);font-size:12px;margin-top:4px;">Must match your name in your weekly screenshot.</span>
+          </label>
+          <label style="display:block;margin-bottom:12px;">
+            <span style="display:block;font-weight:600;margin-bottom:4px;">In-game UID (10 digits)</span>
+            <input id="gr-profile-uid" class="input" type="text" inputmode="numeric" maxlength="10" value="${escapeHtml(curUid)}" placeholder="e.g. 0019608928" required style="width:100%;">
+            <span style="display:block;color:var(--text-muted);font-size:12px;margin-top:4px;">10 digits, numbers only (bottom-left of your game screen or profile card).</span>
+          </label>
+          <p id="gr-profile-err" style="color:var(--danger);font-size:13px;margin:0 0 10px;" hidden></p>
+          <button class="btn btn-primary" id="gr-profile-save" type="submit" style="width:100%;padding:12px;">Save &amp; continue</button>
+        </form>
+        <div style="border-top:1px solid var(--border);margin-top:16px;padding-top:12px;">
+          <p style="color:var(--text-muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin:0 0 8px;">Other options</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-secondary" type="button" id="gr-goto-profile">Open full player card</button>
+            <button class="btn btn-ghost" type="button" id="gr-profile-refresh">Already updated? Refresh</button>
+          </div>
+        </div>
+      </div>`;
+    $('gr-manage-shortcut')?.addEventListener('click', () => window.navigate?.('manage-rewards'));
+    $('gr-goto-profile')?.addEventListener('click', () => window.navigate?.('user-profile'));
+    $('gr-profile-refresh')?.addEventListener('click', () => renderGuildRewards());
+    $('gr-inline-profile-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const ign = String($('gr-profile-ign')?.value || '').trim();
+      const uid = String($('gr-profile-uid')?.value || '').trim();
+      const errEl = $('gr-profile-err');
+      const saveBtn = $('gr-profile-save');
+      const showErr = (msg) => {
+        if (!errEl) return;
+        errEl.textContent = msg;
+        errEl.hidden = false;
+      };
+      if (!ign) { showErr('Enter your in-game name.'); $('gr-profile-ign')?.focus(); return; }
+      if (!/^\d{10}$/.test(uid)) { showErr('UID must be exactly 10 digits (numbers only).'); $('gr-profile-uid')?.focus(); return; }
+      if (errEl) errEl.hidden = true;
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; }
+      const res = await api('/api/user/profile/update', {
+        method: 'POST',
+        body: JSON.stringify({ game_username: ign, game_uid: uid }),
+      });
+      if (!res || res.error) {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Save & continue'; }
+        showErr(res?.error || 'Could not save your profile. Try again.');
+        return;
+      }
+      if (State.user) { State.user.game_username = ign; State.user.game_uid = uid; }
+      toast('Profile saved! Continuing to Guild Rewards…', 'success');
+      renderGuildRewards();
+    });
+    return;
+  }
+
   // No guild selected yet: guild picker is the whole page until one is chosen.
   if (!guildId) {
     const approvedGuilds = userGuilds.filter((g) => g.approved);
@@ -483,7 +563,7 @@ export async function renderGuildRewards() {
   function renderSteps() {
     const host = $('gr-steps');
     if (!host) return;
-    const nameDone = Boolean(nameplate.ign);
+    const nameDone = Boolean(nameplate.ign && nameplate.uid);
     const pending = membership.status === 'pending';
     const hasActiveClaim = myClaims.some((cl) => ['not_eligible', 'applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'].includes(cl.status));
     const openCount = (cachedCampaignData.open || []).length;
@@ -629,8 +709,8 @@ export async function renderGuildRewards() {
     }
     if (!isApproved) {
       if (membership.status === 'pending') {
-        body.innerHTML = `<p><b>Request sent — waiting for approval.</b></p>
-          <p style="color:var(--text-muted);font-size:13px;">We'll tell you here and in a notification as soon as a leader decides. This page checks for you automatically; you can leave and come back.</p>`;
+        body.innerHTML = `<p><b>Request sent — waiting for leader approval.</b></p>
+          <p style="color:var(--text-muted);font-size:13px;">Screenshot upload is locked until a guild leader accepts you. We'll notify you as soon as you're approved; this page updates automatically.</p>`;
         if (!membershipPollTimer) {
           membershipPollTimer = setInterval(async () => {
             if (token !== renderToken) { clearInterval(membershipPollTimer); membershipPollTimer = null; return; }
@@ -647,9 +727,9 @@ export async function renderGuildRewards() {
         const rejectReason = membership.review_reason || membership.reason || '';
         body.innerHTML = `
           ${membership.status === 'rejected'
-            ? `<p style="color:var(--danger);font-size:13px;"><b>${escapeHtml(currentGuildName)} declined your request.</b>${rejectReason ? `<br>Reason from the admin: "${escapeHtml(rejectReason)}"` : '<br>Set your in-game name on your player card, then request to join again.'}</p>`
-            : '<p style="color:var(--text-muted);font-size:13px;">A guild leader needs to accept you as a guild member before you can submit screenshots or reserve rewards.</p>'}
-          <button class="btn btn-primary" id="gr-request-membership" type="button" style="width:100%;padding:12px;">${membership.status === 'rejected' ? 'Request to join again' : 'Request to join this guild'}</button>`;
+            ? `<p style="color:var(--danger);font-size:13px;"><b>${escapeHtml(currentGuildName)} declined your request.</b>${rejectReason ? `<br>Reason from the admin: "${escapeHtml(rejectReason)}"` : '<br>Check your in-game name on your player card, then request to join again.'}</p>`
+            : '<p style="margin:0 0 6px;"><b>Join this guild before uploading screenshots.</b></p><p style="color:var(--text-muted);font-size:13px;">Once a guild leader approves your request, the <b>Upload screenshot</b> button will unlock right here.</p>'}
+          <button class="btn btn-primary" id="gr-request-membership" type="button" style="width:100%;padding:12px;">${membership.status === 'rejected' ? 'Request to join again' : 'Ask to join this guild'}</button>`;
         $('gr-request-membership')?.addEventListener('click', requestMembership);
       }
       return;
