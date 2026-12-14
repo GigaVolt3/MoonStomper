@@ -656,7 +656,9 @@ export async function openManage(ctx) {
     // screenshots).
     const unverified = (p) => !p.evidence?.ownVerified;
     const all = pl.players;
-    const counts = { all: all.length, left: all.filter((p) => wantsList(p).length > 0).length, given: all.filter((p) => givenList(p).length > 0).length, unverified: all.filter(unverified).length };
+    // Given = ALL their rewards given (at least one claim, none left).
+    const allGiven = (p) => givenList(p).length > 0 && wantsList(p).length === 0;
+    const counts = { all: all.length, left: all.filter((p) => wantsList(p).length > 0).length, given: all.filter(allGiven).length, unverified: all.filter(unverified).length };
     container.querySelector('#gr-pl-summary').textContent = `${all.length} player${all.length === 1 ? '' : 's'} · ${counts.left} left to reward · ${counts.given} given · ${counts.unverified} unverified`;
     const f = container.querySelector('#gr-pl-filters');
     const chip = (id, label, n) => `<button class="gr-fchip${pl.filter === id ? ' on' : ''}" type="button" data-gr-filter="${id}">${label} ${n}</button>`;
@@ -664,7 +666,7 @@ export async function openManage(ctx) {
     f.querySelectorAll('[data-gr-filter]').forEach((b) => b.addEventListener('click', () => { pl.filter = b.getAttribute('data-gr-filter'); paintPlayers(); }));
     let list = all;
     if (pl.filter === 'left') list = list.filter((p) => wantsList(p).length > 0);
-    if (pl.filter === 'given') list = list.filter((p) => givenList(p).length > 0);
+    if (pl.filter === 'given') list = list.filter(allGiven);
     if (pl.filter === 'unverified') list = list.filter(unverified);
     if (pl.search) list = list.filter((p) => String(p.ign_registered || '').toLowerCase().includes(pl.search));
     list = [...list].sort((a, b) => (Number(ptsOfRow(b)) || 0) - (Number(ptsOfRow(a)) || 0));

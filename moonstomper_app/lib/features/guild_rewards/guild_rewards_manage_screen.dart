@@ -1146,9 +1146,11 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       final mine = _claimsOfUser(p['user_id']);
       return mine.any((c) => !_givenClaims.contains('${c['status']}'));
     }).length;
+    // Given = ALL their rewards given (at least one claim, none left).
     final given = _players.where((p) {
       final mine = _claimsOfUser(p['user_id']);
-      return mine.any((c) => _givenClaims.contains('${c['status']}'));
+      return mine.isNotEmpty &&
+          mine.every((c) => _givenClaims.contains('${c['status']}'));
     }).length;
     // Unverified = not own-verified: uploaded but failed the identity check,
     // or never uploaded their own image yet (data still present from others'
@@ -1161,7 +1163,8 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         return false;
       }
       if (_playerFilter == 'given' &&
-          !mine.any((c) => _givenClaims.contains('${c['status']}'))) {
+          !(mine.isNotEmpty &&
+              mine.every((c) => _givenClaims.contains('${c['status']}')))) {
         return false;
       }
       if (_playerFilter == 'unverified' && _verified(p)) return false;

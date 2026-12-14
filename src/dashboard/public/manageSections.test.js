@@ -119,6 +119,10 @@ describe('M6 Rewards admin: API-only features get a UI', () => {
     expect(src).toContain("chip('left', 'Left', counts.left)");
     expect(src).toContain("chip('given', 'Given', counts.given)");
     expect(src).toContain("chip('unverified', 'Unverified', counts.unverified)");
+    // Given = ALL rewards given, not just any given.
+    expect(src).toContain('const allGiven = (p) => givenList(p).length > 0 && wantsList(p).length === 0;');
+    expect(src).toContain('given: all.filter(allGiven).length');
+    expect(src).toContain("if (pl.filter === 'given') list = list.filter(allGiven);");
     expect(src).not.toContain("chip('uploaded'");
     expect(src).not.toContain("chip('wants'");
     expect(src).not.toContain("chip('todo'");

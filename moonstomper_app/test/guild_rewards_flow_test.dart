@@ -106,6 +106,11 @@ void main() {
       expect(src, contains("('left', 'Left', left)"));
       expect(src, contains("('given', 'Given', given)"));
       expect(src, contains("('unverified', 'Unverified', unverified)"));
+      // Given = ALL rewards given, not just any given.
+      expect(
+        src,
+        contains(r"mine.every((c) => _givenClaims.contains('${c['status']}'))"),
+      );
       expect(src, isNot(contains("'Uploaded', uploadedCount")));
       expect(src, isNot(contains("'Want a reward'")));
       expect(src, isNot(contains("'Not rewarded yet'")));
