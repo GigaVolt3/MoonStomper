@@ -2,6 +2,14 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.53] - 2026-12-14
+
+### 🐛 Bug Fixes
+- Fixed clicking **Upload screenshot** and re-pick buttons on Guild Rewards so the file chooser opens reliably across desktop, mobile, and in-app browsers.
+- Refreshing Manage sections and hidden pages now keeps you on the same page instead of returning to Home.
+- Guild Rewards now asks for your in-game name and 10-digit UID first inline before guild selection or rewards, and clearly shows when guild approval is needed before uploading.
+- On Monday before the 15:00 UTC weekly cutoff, uploading today's reset Weekly Activity screenshot is rejected with instructions to switch to Last Week's Activity; Tuesday through Sunday continues using Weekly Activity.
+
 ## [1.0.52] - 2026-12-14
 
 ### 🐛 Bug Fixes
