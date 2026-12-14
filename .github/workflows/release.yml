@@ -141,6 +141,22 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
+      # The private-repo runner has ~8 GB RAM. The project's gradle.properties
+      # asks for an 8 GB heap + 4 GB metaspace (fine on a dev PC), which ran the
+      # runner out of memory mid-build ("runner has received a shutdown
+      # signal"). User-home gradle.properties overrides the project's for CI only.
+      - name: Fit Gradle to runner memory
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties <<'PROPS'
+          org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m -XX:ReservedCodeCacheSize=256m -XX:+UseParallelGC
+          kotlin.daemon.jvmargs=-Xmx1536m
+          org.gradle.workers.max=2
+          org.gradle.daemon=false
+          PROPS
+          sudo fallocate -l 6G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2 || true
+          free -h
+
       - name: Build signed release APK
         working-directory: moonstomper_app
         run: |
