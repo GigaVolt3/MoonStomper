@@ -749,31 +749,49 @@ function isDigitToken(text) {
   return parseIntegerToken(t) !== null && /^[0-9OoIl|]+$/.test(t);
 }
 
+export function isClearCurrentWeekHeader(headerText) {
+  const key = normalizeKey(headerText).replace(/\s+/g, '');
+  if (key.includes('weeklyactivity')) return true;
+  const words = normalizeKey(headerText).split(' ').filter(Boolean);
+  const near = (target, maxDist, ok = () => true) => words.some((w) =>
+    ok(w) && Math.abs(w.length - target.length) <= maxDist && levenshtein(w, target) <= maxDist);
+  const hasLast = near('last', 1, (w) => w.length >= 3 && w !== 'list');
+  const hasWeeks = near('weeks', 1, (w) => w.length >= 5 && !w.startsWith('weekl'));
+  const weeklyCount = words.filter((w) => w.length >= 4 && levenshtein(w, 'weekly') <= 1).length;
+  return !hasLast && !hasWeeks && weeklyCount >= 2;
+}
+
+export function isClearLastWeekHeader(headerText) {
+  const key = normalizeKey(headerText).replace(/\s+/g, '');
+  return key.includes('lastweeksactivity') || key.includes('lastweekactivity');
+}
+
 export function detectActivityKind(headerText) {
   const key = normalizeKey(headerText).replace(/\s+/g, '');
   if (key.includes('lastweeksactivity')) return 'last_week';
   if (key.includes('lastweekactivity')) return 'last_week';
   if (key.includes('weeklyactivity')) return 'weekly_current';
+  // Fuzzy word match first so noisy words between "Last" and "Week" (e.g.
+  // "Last io Week! ... Activity") don't fall into the generic "week"+"activity"
+  // branch below before "last" is checked.
+  const words = normalizeKey(headerText).split(' ').filter(Boolean);
+  const near = (target, maxDist, ok = () => true) => words.some((w) =>
+    ok(w) && Math.abs(w.length - target.length) <= maxDist && levenshtein(w, target) <= maxDist);
+  const hasActivity = key.includes('activity') || near('activity', 3, (w) => w.length >= 6 && (w.startsWith('ac') || /i?ty$/.test(w)));
+  const hasLast = near('last', 1, (w) => w.length >= 3 && w !== 'list');
+  // "Week's" (normalized "weeks") only appears in the last-week header; the
+  // current tab says "Weekly". Exclude 4-letter "week" so a split "Week / ly"
+  // doesn't trigger last-week unless "last" was also seen.
+  const hasWeeks = near('weeks', 1, (w) => w.length >= 5 && !w.startsWith('weekl'));
+  const weeklyCount = words.filter((w) => w.length >= 4 && levenshtein(w, 'weekly') <= 1).length;
+  if ((hasActivity && (hasLast || hasWeeks)) || (hasLast && (hasWeeks || words.includes('week')))) return 'last_week';
   // Two-line header cells ("Weekly" / "Activity") are read row-by-row, so the
   // words arrive split by the neighbouring column's text.
   if (key.includes('activity') && /last\s*week/.test(headerText.toLowerCase().replace(/[^a-z\s]/g, ''))) return 'last_week';
   if (key.includes('activity') && key.includes('week')) return 'weekly_current';
-  if (key.includes('activity') && key.includes('clears')) return 'weekly_current';
-  // Fuzzy fallback. The three-line "Last / Week's / Activity" cell is small and
-  // the crop edges clip it, so Tesseract returns words like "ast" and
-  // "Achissity". Match header words by edit distance instead of exact text.
-  const words = normalizeKey(headerText).split(' ').filter(Boolean);
-  const near = (target, maxDist, ok = () => true) => words.some((w) =>
-    ok(w) && Math.abs(w.length - target.length) <= maxDist && levenshtein(w, target) <= maxDist);
-  const hasActivity = near('activity', 3, (w) => w.length >= 6 && (w.startsWith('ac') || /i?ty$/.test(w)));
-  const hasLast = near('last', 1, (w) => w.length >= 3 && w !== 'list');
-  // "Week's" (normalized "weeks") only appears in the last-week header; the
-  // current tab says "Weekly". Exclude 4-letter "week" so a split "Week / ly"
-  // doesn't trigger last-week.
-  const hasWeeks = near('weeks', 1, (w) => w.length >= 5 && !w.startsWith('weekl'));
-  const weeklyCount = words.filter((w) => w.length >= 4 && levenshtein(w, 'weekly') <= 1).length;
-  if ((hasActivity && (hasLast || hasWeeks)) || (hasLast && hasWeeks)) return 'last_week';
-  if (hasActivity && (near('weekly', 1) || near('clears', 1))) return 'weekly_current';
+  // Do not match "clears" alone without "weekly", because the adjacent
+  // "Weekly Hero's Realm Clears" column appears on both tabs.
+  if (hasActivity && near('weekly', 1)) return 'weekly_current';
   // On the current-week tab both columns start with "Weekly" ("Weekly Activity"
   // and "Weekly Hero's Realm Clears"), whereas Last Week only uses "Weekly" once.
   if (!hasLast && !hasWeeks && weeklyCount >= 2) return 'weekly_current';
@@ -1866,7 +1884,10 @@ async function extractGuildScreenshotInner(input, options = {}) {
     // Different resolution/aspect/crop: locate the page from on-screen anchors
     // and re-project the template. A layout that already matches is untouched.
     // Requested in the same round as the header so it costs no extra round trip.
-    const earlyReject = replay && headerOk && ((options.rejectLastWeek && activityKind === 'last_week') || (options.rejectCurrentWeek && activityKind === 'weekly_current'));
+    const earlyReject = replay && headerOk && (
+      (options.rejectLastWeek && activityKind === 'last_week')
+      || (options.rejectCurrentWeek && activityKind === 'weekly_current' && isClearCurrentWeekHeader(headerRes.text))
+    );
     let calTop = null;
     let calBottom = null;
     if (options.calibrate !== false && !earlyReject) {
@@ -1976,6 +1997,39 @@ async function extractGuildScreenshotInner(input, options = {}) {
     const hasUidInImage = visibleAreaRatio(template.uidRect) >= 0.35;
     const hasCardInImage = visibleAreaRatio(template.cardRect) >= 0.5;
     const hasTableInImage = visibleAreaRatio(template.tableRect) >= 0.1;
+
+    // Disambiguate the activity column header cell in isolation when the wide
+    // header read couldn't distinguish "Last Week's Activity" vs "Weekly Activity"
+    // (or returned an ambiguous single "Weekly" from the adjacent clears column).
+    if (!usedFullCropFallback && headerOk && (
+      activityKind === 'unknown'
+      || (options.rejectCurrentWeek && activityKind === 'weekly_current' && !isClearCurrentWeekHeader(headerRes.text))
+      || (options.rejectLastWeek && activityKind === 'last_week' && !isClearLastWeekHeader(headerRes.text))
+    )) {
+      const actHdrX = Math.max(0, template.columns.activity.x - 0.015);
+      const actHdrY = Math.max(0, template.headerRect.y - 0.015);
+      const actHdrSpec = {
+        x: actHdrX,
+        y: actHdrY,
+        w: Math.min(1 - actHdrX, template.columns.activity.w + 0.025),
+        h: Math.min(1 - actHdrY, template.headerRect.h + 0.025),
+      };
+      const actHdrRect = toPixelRect(actHdrSpec, W, H);
+      const actCellInkP = ocr(actHdrRect, { scale: 4, maxWidth: 2400, binarize: 'ink' }, { psm: 6 }, { name: 'activity_header_ink', noLowRes: true });
+      const actCellNoneP = ocr(actHdrRect, { scale: 4, maxWidth: 2400, binarize: false }, { psm: 6 }, { name: 'activity_header_none', noLowRes: true });
+      const [actCellInk, actCellNone] = await Promise.all([actCellInkP, actCellNoneP]);
+      barrier();
+      const cellKinds = [actCellInk, actCellNone].map((r) => detectActivityKind(r?.text || ''));
+      if (cellKinds.includes('last_week') && !cellKinds.includes('weekly_current')) {
+        activityKind = 'last_week';
+      } else if (cellKinds.includes('weekly_current') && !cellKinds.includes('last_week')) {
+        activityKind = 'weekly_current';
+      } else if (cellKinds.includes('last_week')) {
+        activityKind = 'last_week';
+      } else if (cellKinds.includes('weekly_current')) {
+        activityKind = 'weekly_current';
+      }
+    }
 
     // Browser mode: reject a wrong tab before the browser reads the rest.
     let footerRes = { text: '', words: [] };

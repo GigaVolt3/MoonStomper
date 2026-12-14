@@ -382,6 +382,63 @@ describe('real-screenshot regressions (16:10 PC sample)', () => {
     expect(isGuildMembersHeader('Region Language Days Joined')).toBe(false);
   });
 
+  it('detectActivityKind does not treat Activity + Realm Clears without Weekly as weekly_current and prioritizes Last before Week', async () => {
+    const { detectActivityKind, isClearCurrentWeekHeader } = await import('./guildActivityExtractor.js');
+    expect(detectActivityKind('Member Name Positions Level Online Status Activity Realm Clears')).toBe('unknown');
+    expect(detectActivityKind("IE Last io Week! ero's Member Name Positions Level Online Status Activity Realm Clears")).toBe('last_week');
+    expect(isClearCurrentWeekHeader("Member Name Positions Level Online Status Weekly Hero's Activity Realm Clears")).toBe(false);
+    expect(isClearCurrentWeekHeader("Member Name Positions Level Online Status Weekly Activity Weekly Hero's Realm Clears")).toBe(true);
+  });
+
+  it('replay disambiguates ambiguous header via isolated activity_header cell on Monday', async () => {
+    const { extractGuildScreenshot } = await import('./guildActivityExtractor.js');
+    const W = 1024;
+    const H = 640;
+    const transcript = {};
+    let sawIsolatedCell = false;
+    let sawTablePass = false;
+    const headerPayload = {
+      text: "Member Name Positions Level Online Status Weekly Hero's Activity Realm Clears",
+      words: [
+        { text: 'Member', confidence: 95, x0: 10, y0: 5, x1: 60, y1: 20 },
+        { text: 'Online', confidence: 95, x0: 200, y0: 5, x1: 250, y1: 20 },
+        { text: 'Activity', confidence: 95, x0: 320, y0: 5, x1: 370, y1: 20 },
+        { text: 'Realm', confidence: 95, x0: 400, y0: 5, x1: 440, y1: 20 },
+        { text: 'Clears', confidence: 95, x0: 450, y0: 5, x1: 495, y1: 20 },
+      ],
+    };
+    for (let round = 0; round < 5; round++) {
+      const res = await extractGuildScreenshot(null, {
+        imageSize: { width: W, height: H },
+        ocrTranscript: transcript,
+        rejectLastWeek: false,
+        rejectCurrentWeek: true,
+      });
+      if (res.status !== 'need_more_ocr') {
+        throw new Error(`Unexpected terminal status ${res.status}: ${JSON.stringify(res.reasons)}`);
+      }
+      const names = res.needs.map((n) => n.name);
+      if (names.includes('activity_header_ink') && names.includes('activity_header_none')) {
+        sawIsolatedCell = true;
+      }
+      if (names.includes('table')) {
+        sawTablePass = true;
+        break;
+      }
+      for (const need of res.needs) {
+        if (need.name === 'header') {
+          transcript[need.key] = headerPayload;
+        } else if (need.name === 'activity_header_ink') {
+          transcript[need.key] = { text: "Last Week's\nActivity", words: [] };
+        } else {
+          transcript[need.key] = { text: '', words: [] };
+        }
+      }
+    }
+    expect(sawIsolatedCell).toBe(true);
+    expect(sawTablePass).toBe(true);
+  });
+
   it('otsuThreshold separates dark ink from a light background', async () => {
     const { otsuThreshold } = await import('./guildActivityExtractor.js');
     const data = Buffer.alloc(1000, 220);
