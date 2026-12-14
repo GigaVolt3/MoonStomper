@@ -2,6 +2,11 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.54] - 2026-12-14
+
+### ✨ New Features
+- Leaders can now press **Release** directly on a player row (or individual reward in player details) in Guild Rewards on both web and mobile/desktop apps when a player already received their reward automatically in-game, clearing them from monitoring and promoting the next player in line.
+
 ## [1.0.53] - 2026-12-14
 
 ### 🐛 Bug Fixes
