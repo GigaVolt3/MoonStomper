@@ -184,7 +184,8 @@ export async function renderGuildRewards() {
       <p style="color:var(--text-muted);font-size:13px;">Most rejected uploads break one of these. It takes 10 seconds to check.</p>
       <ul style="margin:8px 0;padding-left:18px;font-size:14px;">
         <li><b>Full screen.</b> Don't crop or zoom.</li>
-        <li>Open the <b>Weekly activity</b> tab (this week).</li>
+        <li>Open the in-game <b>Guild Roster</b> page — the list with activity points.</li>
+        <li>Use <b>Weekly Activity</b> (this week). On <b>Monday before 15:00 UTC</b>, <b>Last Week's Activity</b> is also accepted.</li>
         <li>Your <b>name must be visible</b> in the list.</li>
         <li>One screenshot per week is enough.</li>
       </ul>
@@ -724,7 +725,7 @@ export async function renderGuildRewards() {
         <p style="margin:0 0 8px;font-weight:600;">Check your screenshot</p>
         ${pickedPreviewUrl ? `<img src="${escapeHtml(pickedPreviewUrl)}" alt="Your screenshot" style="display:block;width:100%;max-height:320px;object-fit:contain;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;">` : ''}
         <p style="color:var(--text-muted);font-size:13px;margin:0 0 8px;">${escapeHtml(fileSizeLabel)}</p>
-        <p style="color:var(--text-muted);font-size:13px;">Is the whole screen visible, with the Weekly activity tab open?</p>
+        <p style="color:var(--text-muted);font-size:13px;">Is the whole screen visible, with the in-game Guild Roster activity list open?</p>
         <button class="btn btn-primary" type="button" id="gr-send-checking" style="width:100%;padding:12px;">Send for checking</button>
         <button class="btn btn-ghost" type="button" id="gr-pick-different" style="width:100%;padding:12px;">Choose a different one</button>
       </div>` : `

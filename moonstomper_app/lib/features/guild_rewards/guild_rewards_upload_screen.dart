@@ -861,7 +861,9 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                             const SizedBox(height: AppSpacing.md),
                             const Text('•  Full screen. Don\'t crop or zoom.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('•  Open the Weekly activity tab (this week).', style: AppTypography.bodyMediumDark),
+                            const Text('•  Open the in-game Guild Roster page — the list with activity points.', style: AppTypography.bodyMediumDark),
+                            const SizedBox(height: AppSpacing.xs),
+                            const Text('•  Use Weekly Activity (this week). On Monday before 15:00 UTC, Last Week\'s Activity is also accepted.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.xs),
                             const Text('•  Your name must be visible in the list.', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.xs),
@@ -898,7 +900,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                               ],
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('Full screen · Weekly activity tab', style: AppTypography.bodyMediumDark),
+                            const Text('Full screen · Guild Roster activity list', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             AppButton(
                               label: 'Choose from gallery',
@@ -946,7 +948,7 @@ class _GuildRewardsUploadScreenState extends State<GuildRewardsUploadScreen> wit
                               style: AppTypography.bodyMediumDark,
                             ),
                             const SizedBox(height: AppSpacing.xs),
-                            const Text('Is the whole screen visible, with the Weekly activity tab open?', style: AppTypography.bodyMediumDark),
+                            const Text('Is the whole screen visible, with the in-game Guild Roster activity list open?', style: AppTypography.bodyMediumDark),
                             const SizedBox(height: AppSpacing.md),
                             SizedBox(
                               width: double.infinity,
