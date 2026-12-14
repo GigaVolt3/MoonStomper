@@ -279,7 +279,11 @@ async function init() {
   const allowedPages = [
     ...items.map(i => i.id).filter(Boolean),
     ...getShellDestinations().map(d => d.id),
+    'user-chat',
   ];
+  if (['server_admin', 'owner'].includes(State.user?.role)) {
+    allowedPages.push(...MANAGE_SECTIONS.map(s => s.route), 'wiki-admin');
+  }
   if (State.user?.role === 'owner') allowedPages.push(...ADMIN_ROUTES, ...ADMIN_LEGACY_ROUTES);
 
   let pendingNext = null;

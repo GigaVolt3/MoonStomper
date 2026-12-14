@@ -35,4 +35,10 @@ describe('HOME-W route wiring', () => {
     expect(home).toContain('data-home-copy');
     expect(home).not.toMatch(/\son(click|error|load)=/i);
   });
+
+  it('preserves Manage section routes and hidden user routes in allowedPages across refreshes', () => {
+    expect(app).toContain('MANAGE_SECTIONS.map(s => s.route)');
+    expect(app).toContain("'wiki-admin'");
+    expect(app).toContain("'user-chat'");
+  });
 });
