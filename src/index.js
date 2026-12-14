@@ -113,7 +113,8 @@ memCheckpoint('boot:after-initMemoryDb(restore+schema)');
 if (PROFILE_RANK >= 1) {
   try {
     const { markTableDirty } = await import('./database/githubDbSync.js');
-    markTableDirty('reward_schedules', 'reward_campaigns');
+    markTableDirty('reward_schedules');
+    markTableDirty('reward_campaigns');
   } catch {}
   try {
     const { reconcileWeeklyTiming } = await import('./database/guildActivityDb.js');
