@@ -2,6 +2,20 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.49] - 2026-12-14
+
+### ✨ New Features
+- Guild leaders can now see everyone registered for each reward in one pop-up, mark a reward as given, undo that mark, and release it to the next player in line.
+- The rewards manager has four clear tabs: All players, This week, Repeating and History.
+- Repeating rewards can be paused, resumed, generated right away or deleted, and a repeating reward now also appears in the current week.
+- Finished weeks stay in History with every registered player, so leaders can look back and correct a handed-out reward.
+- The Home event card now rotates through all upcoming events, with the ones you joined first and a Sign up button for the rest.
+
+### 🎨 UI & Experience
+- In All players, search and filter by uploaded screenshot, rewards wanted, or rewards still to hand out, then open a player for their weekly history.
+- Your rewards score now updates as soon as your newest screenshot is read.
+- The public guild roster now lists everyone seen in the latest screenshots, with a check mark for verified players.
+
 ## [1.0.48] - 2026-12-14
 
 ### ✨ New Features
