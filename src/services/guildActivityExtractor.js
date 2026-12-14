@@ -20,7 +20,8 @@ tuneSharp(sharp);
 //
 // Template coordinates are fractions of image width/height, calibrated from
 // the PC landscape guild page (1920x1080 sample). Mobile portrait needs its
-// own profile; aspect-ratio validation rejects mismatched profiles early.
+// own profile. Screenshots are not rejected by aspect ratio; calibration
+// locates the page from on-screen anchors and required rows must be readable.
 // ---------------------------------------------------------------------------
 
 export const KNOWN_POSITIONS = [
@@ -1611,13 +1612,12 @@ async function extractGuildScreenshotInner(input, options = {}) {
     if (!W || !H) {
       return finish('rejected', { ...baseMeta, rows: [], page: {} }, ['invalid_image']);
     }
-    const aspect = W / H;
     if (W < template.minWidth) {
       return finish('rejected', { ...baseMeta, rows: [], page: {}, image: { width: W, height: H } }, ['image_too_small']);
     }
-    if (aspect < (template.hardAspectMin ?? template.aspectMin) || aspect > (template.hardAspectMax ?? template.aspectMax)) {
-      return finish('rejected', { ...baseMeta, rows: [], page: {}, image: { width: W, height: H } }, ['template_aspect_mismatch']);
-    }
+    // No aspect-ratio rejection: the page is located from its on-screen
+    // anchors and re-projected below, so a cropped screenshot is accepted as
+    // long as the required row details are readable.
     const imageSize = { width: W, height: H };
     const integrity = buffer
       ? await analyzeImageIntegrity(buffer).catch(() => ({

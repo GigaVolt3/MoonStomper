@@ -58,8 +58,8 @@ const Map<String, (String, String)> rewardReasonFixes = <String, (String, String
     'Set your in-game name on your player card, then upload again.',
   ),
   'cropped_unreadable': (
-    "We couldn't read your numbers clearly.",
-    'Upload a full-screen, uncropped screenshot of the Weekly activity tab.',
+    "We couldn't read the required details.",
+    'Make sure your row shows your name, level, activity points and realm clears, then upload again.',
   ),
   'name_not_found': (
     "We couldn't find your game name in this screenshot.",
@@ -102,7 +102,7 @@ List<(String, String)> rewardProblemsFor(
   if (vStatus.isNotEmpty && vStatus != 'verified' && vStatus != 'partial' && problems.isEmpty) {
     problems.add((
       'We could not verify this screenshot against your profile.',
-      'Upload a full-screen Weekly activity screenshot, or contact a guild admin.',
+      'Make sure your name and activity points are readable in the Guild Roster list, or contact a guild admin.',
     ));
   }
   return problems;

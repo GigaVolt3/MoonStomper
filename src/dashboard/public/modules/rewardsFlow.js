@@ -42,8 +42,8 @@ export const REASON_FIXES = {
     fix: 'Set your in-game name on your player card, then upload again.',
   },
   cropped_unreadable: {
-    title: "We couldn't read your numbers clearly.",
-    fix: 'Upload a full-screen, uncropped screenshot of the Weekly activity tab.',
+    title: "We couldn't read the required details.",
+    fix: 'Make sure your row shows your name, level, activity points and realm clears, then upload again.',
   },
   name_not_found: {
     title: "We couldn't find your game name in this screenshot.",
@@ -103,7 +103,7 @@ export function rewardProblems(report, rows, ign) {
     problems.push({
       code: 'unverified',
       title: 'We could not verify this screenshot against your profile.',
-      fix: 'Upload a full-screen Weekly activity screenshot, or contact a guild admin.',
+      fix: 'Make sure your name and activity points are readable in the Guild Roster list, or contact a guild admin.',
     });
   }
   return problems;
