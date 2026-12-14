@@ -33,6 +33,8 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
   bool _advanced = false;
   bool _showAll = true;
   String _period = 'weekly';
+  // Public view: week being browsed (null = latest).
+  String? _week;
   String? _guildId;
   String _guildName = '';
   Map<String, dynamic>? _publicData;
@@ -85,7 +87,12 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
         }
       } else {
         final dynamic res = await ApiClient.instance
-            .get('/api/public/guilds/$_guildId/roster', useCache: false);
+            .get(
+              _week == null
+                  ? '/api/public/guilds/$_guildId/roster'
+                  : '/api/public/guilds/$_guildId/roster?week=$_week',
+              useCache: false,
+            );
         if (res is Map && mounted) {
           setState(() {
             _publicData = Map<String, dynamic>.from(res);
@@ -98,6 +105,61 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
       debugPrint('$e');
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// "This week", "Last week", otherwise "Week 50, 2026".
+  static String weekLabel(String key, String? current) {
+    final m = RegExp(r'^(\d{4})-W(\d{2})$').firstMatch(key);
+    if (m == null) return key;
+    if (key == current) return 'This week';
+    final c = current == null ? null : RegExp(r'^(\d{4})-W(\d{2})$').firstMatch(current);
+    if (c != null) {
+      final n = int.parse(c.group(2)!);
+      if (n > 1 && key == '${c.group(1)}-W${(n - 1).toString().padLeft(2, '0')}') {
+        return 'Last week';
+      }
+    }
+    return 'Week ${int.parse(m.group(2)!)}, ${m.group(1)}';
+  }
+
+  Widget _weekPicker() {
+    final data = _publicData;
+    if (data == null) return const SizedBox.shrink();
+    final current = data['current_week']?.toString();
+    final shown = data['week_key']?.toString();
+    final weeks = (data['available_weeks'] as List<dynamic>? ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    if (shown != null && !weeks.contains(shown)) weeks.insert(0, shown);
+    if (weeks.length < 2) {
+      return shown == null
+          ? const SizedBox.shrink()
+          : Text(weekLabel(shown, current), style: AppTypography.label13SemiBold);
+    }
+    return Row(
+      children: [
+        const Text('Week', style: AppTypography.label13SemiBold),
+        const SizedBox(width: 10),
+        Expanded(
+          child: DropdownButton<String>(
+            isExpanded: true,
+            value: shown,
+            items: [
+              for (final w in weeks)
+                DropdownMenuItem(
+                  value: w,
+                  child: Text('${weekLabel(w, current)} ($w)'),
+                ),
+            ],
+            onChanged: (w) {
+              if (w == null || w == shown) return;
+              setState(() => _week = w);
+              _load();
+            },
+          ),
+        ),
+      ],
+    );
   }
 
   List<Map<String, dynamic>> get _members {
@@ -220,6 +282,7 @@ class _GuildRosterScreenState extends State<GuildRosterScreen> {
               ),
             ),
           if (_isAdmin && _advanced) const SizedBox(height: 12),
+          if (!_isAdmin || !_advanced) _weekPicker(),
           if (!_isAdmin || !_advanced)
             Text(
               '${members.length} player${members.length == 1 ? '' : 's'} seen',

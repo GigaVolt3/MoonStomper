@@ -53,8 +53,23 @@ describe('computeWeeklyConsensus', () => {
     ]);
     expect(rows[0].level).toBe(90);
     expect(rows[0].consensus_flags).toContain('level_decreased');
-    expect(rows[0].card.weekly_activity_current).toBe(4000);
+    // Weekly counters keep the highest read; the drop is still flagged.
+    expect(rows[0].card.weekly_activity_current).toBe(5000);
     expect(rows[0].consensus_flags).toContain('card_weekly_activity_decreased');
+  });
+
+  it('weekly activity keeps the highest read, not the most common or newest', () => {
+    const weekly = (o) => ({ ...item({ ...o, last: null }), activityKind: 'weekly_current' });
+    // Two Wednesday uploads (3000) must not outvote a Sunday upload (6000),
+    // and a Monday read after the in-game reset (200) must not replace it.
+    const rows = computeWeeklyConsensus([
+      weekly({ reportId: 'w1', by: 's1', at: 1000, weeklyTable: 3000 }),
+      weekly({ reportId: 'w2', by: 's2', at: 1100, weeklyTable: 3000 }),
+      weekly({ reportId: 'w3', by: 's3', at: 5000, weeklyTable: 6000 }),
+      weekly({ reportId: 'w4', by: 's3', at: 6000, weeklyTable: 200 }),
+    ]);
+    expect(rows[0].weekly_activity_table).toBe(6000);
+    expect(rows[0].consensus_flags).toContain('weekly_activity_decreased');
   });
 
   it('numeric tie: latest reported value wins (no synthetic median), still flagged', () => {

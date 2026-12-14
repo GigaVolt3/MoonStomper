@@ -59,13 +59,46 @@ function cardHtml(member, guildName) {
   </div>`;
 }
 
+// "This week", "Last week", otherwise "Week 50, 2026".
+function weekLabel(key, current) {
+  const m = /^(\d{4})-W(\d{2})$/.exec(String(key || ''));
+  if (!m) return String(key || '—');
+  if (key === current) return 'This week';
+  const c = /^(\d{4})-W(\d{2})$/.exec(String(current || ''));
+  if (c && Number(c[2]) > 1 && key === `${c[1]}-W${String(Number(c[2]) - 1).padStart(2, '0')}`) return 'Last week';
+  return `Week ${Number(m[2])}, ${m[1]}`;
+}
+
+function weekPickerHtml(data) {
+  const weeks = Array.isArray(data.available_weeks) ? [...data.available_weeks] : [];
+  if (data.week_key && !weeks.includes(data.week_key)) weeks.unshift(data.week_key);
+  if (weeks.length < 2) return `· ${esc(weekLabel(data.week_key, data.current_week))}`;
+  return `· <label class="go-week">Week
+      <select id="go-week" aria-label="Choose week">
+        ${weeks.map((w) => `<option value="${esc(w)}"${w === data.week_key ? ' selected' : ''}>${esc(weekLabel(w, data.current_week))} (${esc(w)})</option>`).join('')}
+      </select>
+    </label>`;
+}
+
+function bindWeekPicker() {
+  document.getElementById('go-week')?.addEventListener('change', (event) => {
+    const week = event.target.value || '';
+    const url = new URL(window.location.href);
+    if (week) url.searchParams.set('week', week); else url.searchParams.delete('week');
+    window.history.replaceState(null, '', url);
+    load(week);
+  });
+}
+
 function render(data) {
   const members = data.members || [];
   const footer = data.footer || {};
   const stats = data.stats || {};
   const guildName = data.guild_name || 'Guild';
   if (!members.length) {
-    root.innerHTML = stateHtml('No guild roster yet', 'A leader has to accept a member screenshot before the roster appears.');
+    root.innerHTML = `<div style="margin-bottom:10px;color:var(--text-secondary);font-size:13px;">${esc(guildName)} ${weekPickerHtml(data)}</div>`
+      + stateHtml('No guild roster for this week', 'A leader has to accept a member screenshot before the roster appears.');
+    bindWeekPicker();
     return;
   }
 
@@ -82,7 +115,7 @@ function render(data) {
   root.innerHTML = `
     <div style="margin-bottom:10px;color:var(--text-secondary);font-size:13px;">
       <b style="color:var(--text-primary);font-size:16px;">${esc(guildName)}</b>
-      · Week ${esc(data.week_key || '—')}
+      ${weekPickerHtml(data)}
       · ${esc(data.counts?.screenshots ?? 0)} screenshot(s) read
     </div>
     <div class="go-layout">
@@ -139,19 +172,21 @@ function render(data) {
     paint();
     card.innerHTML = cardHtml(selected, guildName);
   });
+  bindWeekPicker();
   paint();
   card.innerHTML = cardHtml(selected, guildName);
 }
 
-async function load() {
+async function load(week = new URLSearchParams(window.location.search).get('week') || '') {
   const guildId = guildIdFromPath();
   if (!guildId) {
     root.innerHTML = stateHtml('Guild not found', 'Open a guild from the MoonStomper dashboard.');
     return;
   }
-  root.innerHTML = stateHtml('Loading guild overview…', 'Reading the latest member snapshot.', true);
+  root.innerHTML = stateHtml('Loading guild overview…', week ? 'Reading that week\'s member snapshot.' : 'Reading the latest member snapshot.', true);
   try {
-    const res = await fetch(`/api/public/guilds/${encodeURIComponent(guildId)}/roster`, { headers: { Accept: 'application/json' } });
+    const query = /^\d{4}-W\d{2}$/.test(week) ? `?week=${encodeURIComponent(week)}` : '';
+    const res = await fetch(`/api/public/guilds/${encodeURIComponent(guildId)}/roster${query}`, { headers: { Accept: 'application/json' } });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       root.innerHTML = stateHtml('Guild not available', data?.error || 'This guild is not public.');

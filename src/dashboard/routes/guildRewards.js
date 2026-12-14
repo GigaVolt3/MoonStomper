@@ -1301,6 +1301,24 @@ export function registerGuildRewardRoutes(app, ctx) {
     }
   });
 
+  // Weeks a roster can be browsed by, newest first: every saved weekly
+  // snapshot plus the running week once it has screenshots.
+  function listRosterWeeks(guildId, limit = 26) {
+    const weeks = [];
+    try {
+      const cur = currentIsoWeek();
+      if (listAcceptedReports(guildId, cur, ROSTER_REPORT_STATUSES).length) weeks.push(cur);
+    } catch {}
+    try {
+      const rows = db.prepare(`
+        SELECT DISTINCT week_key FROM guild_activity_weekly
+        WHERE guild_id = ? ORDER BY week_key DESC LIMIT ?
+      `).all(guildId, limit) || [];
+      for (const r of rows) if (r.week_key && !weeks.includes(r.week_key)) weeks.push(r.week_key);
+    } catch {}
+    return weeks.sort((a, b) => String(b).localeCompare(String(a))).slice(0, limit);
+  }
+
   // Public Guild Overview: approved servers only, no Discord IDs, no
   // membership/approval state, short cache so anonymous traffic is cheap.
   const publicRosterCache = new Map();
@@ -1337,6 +1355,8 @@ export function registerGuildRewardRoutes(app, ctx) {
         guild_name: approval.guild_name,
         ingame_guild_name: data.guild_name || null,
         week_key: data.week_key,
+        current_week: currentIsoWeek(),
+        available_weeks: listRosterWeeks(guildId),
         locked: data.locked,
         footer: data.footer,
         counts: {

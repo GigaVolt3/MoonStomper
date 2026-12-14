@@ -54,6 +54,22 @@ function resolveStaticString(ballots, get) {
   return { value, agree: mode.count, flagged: top.length > 1 };
 }
 
+// Counters that only grow inside a game week and reset at its start (weekly
+// activity, weekly tokens/clears, hero realm clears). The highest value read
+// across all screenshots of the week wins: an older upload, or a Monday
+// screenshot taken after the in-game reset, must not pull the week down.
+// A latest read below the highest still flags review.
+function resolveWeeklyMax(items, get) {
+  const valued = items
+    .map((it) => ({ at: it.submittedAt, value: get(it) }))
+    .filter((x) => x.value !== null && x.value !== undefined && Number.isFinite(Number(x.value)))
+    .sort((a, b) => a.at - b.at);
+  if (!valued.length) return { value: null, agree: 0, flagged: false };
+  const max = Math.max(...valued.map((v) => Number(v.value)));
+  const latest = Number(valued[valued.length - 1].value);
+  return { value: max, agree: valued.filter((v) => Number(v.value) === max).length, flagged: latest < max };
+}
+
 function resolveProgress(items, get) {
   // Latest accepted value wins; decrease vs earlier max flags review.
   const valued = items
@@ -106,9 +122,10 @@ export function computeWeeklyConsensus(items = []) {
     };
 
     const lastWeek = resolveStaticNumeric(staticBallots, (b) => b.row.last_week_activity);
-    const weeklyTable = resolveStaticNumeric(staticBallots, (b) => b.row.weekly_activity_table);
+    const weeklyGet = (b) => b.row.weekly_activity_table;
+    const weeklyTable = resolveWeeklyMax(pickPool(userItems, weeklyGet), weeklyGet);
     if (lastWeek.flagged) flags.push('last_week_activity_disagreement');
-    if (weeklyTable.flagged) flags.push('weekly_activity_disagreement');
+    if (weeklyTable.flagged) flags.push('weekly_activity_decreased');
     const primary = (lastWeek.value !== null ? lastWeek : weeklyTable);
     const agreeing = primary.value !== null ? primary.agree : 0;
 
@@ -116,7 +133,7 @@ export function computeWeeklyConsensus(items = []) {
     const level = resolveProgress(pickPool(userItems, levelGet), levelGet);
     if (level.flagged) flags.push('level_decreased');
     const heroGet = (b) => b.row.hero_realm_clears;
-    const heroClears = resolveProgress(pickPool(userItems, heroGet), heroGet);
+    const heroClears = resolveWeeklyMax(pickPool(userItems, heroGet), heroGet);
     if (heroClears.flagged) flags.push('hero_clears_decreased');
     const position = resolveStaticString(staticBallots, (b) => b.row.position);
     if (position.flagged) flags.push('position_disagreement');
@@ -132,12 +149,13 @@ export function computeWeeklyConsensus(items = []) {
         ? cardBallotsAll.filter((b) => b.trustLevel === 'server_extracted')
         : cardBallotsAll;
       const progressField = (get) => resolveProgress(pickPool(cardItems, get), get);
+      const weeklyField = (get) => resolveWeeklyMax(pickPool(cardItems, get), get);
       const staticString = (get) => resolveStaticString(cardBallots, get);
       const staticNumeric = (get) => resolveStaticNumeric(cardBallots, get);
-      const wkAct = progressField((b) => b.row.card.weekly_activity_current);
-      const wkTok = progressField((b) => b.row.card.weekly_treasure_tokens);
+      const wkAct = weeklyField((b) => b.row.card.weekly_activity_current);
+      const wkTok = weeklyField((b) => b.row.card.weekly_treasure_tokens);
       const totTok = progressField((b) => b.row.card.total_treasure_tokens);
-      const wkClr = progressField((b) => b.row.card.weekly_clears);
+      const wkClr = weeklyField((b) => b.row.card.weekly_clears);
       const hiFloor = progressField((b) => b.row.card.highest_floor);
       const days = progressField((b) => b.row.card.days_joined_days);
       const lastClr = staticNumeric((b) => b.row.card.last_week_clears);
