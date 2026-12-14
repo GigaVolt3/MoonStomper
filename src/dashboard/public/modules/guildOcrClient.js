@@ -76,7 +76,7 @@ async function api(url, options) {
 }
 
 const REASON_TEXT = {
-  wrong_week_tab: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab (this week) and take a new screenshot.",
+  wrong_week_tab: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab (this week) and take a new screenshot. Last Week's Activity is accepted only on Monday before 15:00 UTC.",
   full_image_validation_failed: 'The screenshot is missing the table header/footer we need. Include the Guild Members table and the bottom member count.',
   image_too_small: 'The screenshot is too small. Upload the original resolution.',
   invalid_image: 'This file is not a readable image.',

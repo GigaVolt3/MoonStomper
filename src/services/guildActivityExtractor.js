@@ -48,7 +48,9 @@ export const GUILD_PAGE_TEMPLATE = {
   // fit an affine map when the screenshot has a different resolution/aspect.
   anchors: { nameX: 0.1189, levelX: 0.2817, onlineX: 0.3354, statusX: 0.3719, headerY: 0.1494, uidY: 0.9775, refAspect: 1917 / 1198, refW: 1917, refH: 1198, card: { x: 0.6826, personalY: 0.3418, highestY: 0.8372 } },
   // Table header strip and footer strip (full-image fractions).
-  headerRect: { x: 0.064, y: 0.122, w: 0.569, h: 0.058 },
+  // Tall enough for the three-line "Last / Week's / Activity" cell: a tighter
+  // strip clipped "Last" and "Activity" and rejected valid screenshots.
+  headerRect: { x: 0.064, y: 0.116, w: 0.569, h: 0.072 },
   footerRect: { x: 0.064, y: 0.836, w: 0.22, h: 0.05 },
   // Bottom-left "ID:0019608928" - screenshot owner's in-game UID.
   uidRect: { x: 0.002, y: 0.972, w: 0.09, h: 0.026 },
@@ -755,7 +757,32 @@ export function detectActivityKind(headerText) {
   if (key.includes('activity') && /last\s*week/.test(headerText.toLowerCase().replace(/[^a-z\s]/g, ''))) return 'last_week';
   if (key.includes('activity') && key.includes('week')) return 'weekly_current';
   if (key.includes('activity') && key.includes('clears')) return 'weekly_current';
+  // Fuzzy fallback. The three-line "Last / Week's / Activity" cell is small and
+  // the crop edges clip it, so Tesseract returns words like "ast" and
+  // "Achissity". Match header words by edit distance instead of exact text.
+  const words = normalizeKey(headerText).split(' ').filter(Boolean);
+  const near = (target, maxDist, ok = () => true) => words.some((w) =>
+    ok(w) && Math.abs(w.length - target.length) <= maxDist && levenshtein(w, target) <= maxDist);
+  const hasActivity = near('activity', 3, (w) => w.length >= 6 && (w.startsWith('ac') || /i?ty$/.test(w)));
+  const hasLast = near('last', 1, (w) => w.length >= 3);
+  // "Week's" (normalized "weeks") only appears in the last-week header; the
+  // current tab says "Weekly".
+  const hasWeeks = near('weeks', 1, (w) => !w.startsWith('weekl'));
+  if ((hasActivity && (hasLast || hasWeeks)) || (hasLast && hasWeeks)) return 'last_week';
+  if (hasActivity && (near('weekly', 1) || near('clears', 1))) return 'weekly_current';
   return 'unknown';
+}
+
+// True when a header strip looks like the Guild Members table header. Accepts
+// the exact "Member Name" read or, when OCR mangles it, at least two of the
+// fixed column titles matched by edit distance.
+export function isGuildMembersHeader(headerText) {
+  if (/member\s*name/i.test(String(headerText ?? ''))) return true;
+  const words = normalizeKey(headerText).split(' ').filter(Boolean);
+  const titles = ['member', 'name', 'positions', 'level', 'online', 'status'];
+  const hits = titles.filter((t) => words.some((w) =>
+    Math.abs(w.length - t.length) <= 1 && levenshtein(w, t) <= (t.length >= 6 ? 2 : 1)));
+  return hits.length >= 2;
 }
 
 export function parseFooterCounts(text) {
@@ -1663,7 +1690,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
     // Header/footer validation strips first: cheap early exit on wrong image.
     let headerRes = await runFragment('header', template.headerRect, { scale: 2 }, { psm: 6 });
     let activityKind = detectActivityKind(headerRes.text);
-    let headerOk = /member\s*name/i.test(headerRes.text);
+    let headerOk = isGuildMembersHeader(headerRes.text);
     // Different resolution/aspect/crop: locate the page from on-screen anchors
     // and re-project the template. A layout that already matches is untouched.
     // Requested in the same round as the header so it costs no extra round trip.
@@ -1693,7 +1720,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
         headerRes = await runFragment('header', template.headerRect, { scale: hdrScale, maxWidth: 4000 }, { psm: 6 });
         barrier();
         activityKind = detectActivityKind(headerRes.text);
-        headerOk = /member\s*name/i.test(headerRes.text);
+        headerOk = isGuildMembersHeader(headerRes.text);
       }
     }
     // Tesseract's first header read can mangle "Activity" at some resolutions
@@ -1711,7 +1738,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
         const r = retries[i];
         const res = await runFragment(`header_retry_${i + 1}`, template.headerRect, r.crop, r.ocr);
         const kind = detectActivityKind(res.text);
-        const ok = /member\s*name/i.test(res.text);
+        const ok = isGuildMembersHeader(res.text);
         if (ok && kind !== 'unknown') {
           headerRes = res;
           activityKind = kind;

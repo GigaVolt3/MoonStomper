@@ -369,6 +369,19 @@ describe('real-screenshot regressions (16:10 PC sample)', () => {
     expect(detectActivityKind('Member Name Positions')).toBe('unknown');
   });
 
+  it('tolerates a clipped three-line "Last / Week\'s / Activity" header read', async () => {
+    const { detectActivityKind, isGuildMembersHeader } = await import('./guildActivityExtractor.js');
+    // Real Tesseract read of a valid last-week screenshot that used to be rejected.
+    const clipped = "ast Weekly Hero's\nMember Name Positions Level Online Status = ~~ Week's = =\nAchissity Realm Clears";
+    expect(detectActivityKind(clipped)).toBe('last_week');
+    expect(isGuildMembersHeader(clipped)).toBe(true);
+    // Current-week tab with a mangled "Activity" stays current-week.
+    expect(detectActivityKind("Weekly Hero's\nMember Name Positions Level Online Status Weekly\nActivlty Realm Clears")).toBe('weekly_current');
+    // Mangled "Member Name" still passes when other column titles are readable.
+    expect(isGuildMembersHeader('Membcr Nane Positions Level Onlne Status')).toBe(true);
+    expect(isGuildMembersHeader('Region Language Days Joined')).toBe(false);
+  });
+
   it('otsuThreshold separates dark ink from a light background', async () => {
     const { otsuThreshold } = await import('./guildActivityExtractor.js');
     const data = Buffer.alloc(1000, 220);
