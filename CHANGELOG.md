@@ -2,6 +2,13 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.52] - 2026-12-14
+
+### 🐛 Bug Fixes
+- Guild Rewards screenshot reading on the website now loads all reader files directly from MoonStomper instead of third-party CDNs, so it works out of the box on new devices and strict networks.
+- Cropped, tight, or resized Guild Members screenshots are now accepted whenever your name and activity numbers are readable, without blocking confirmation when the bottom UID is cut off or faint.
+- Fixed "Choose a different one" file selection after picking a Guild Rewards screenshot.
+
 ## [1.0.51] - 2026-12-14
 
 ### 🐛 Bug Fixes
