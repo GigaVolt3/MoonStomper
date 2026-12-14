@@ -21,6 +21,15 @@ on:
 permissions:
   contents: write
 
+# Build outputs move between jobs through a temporary draft release instead of
+# Actions artifacts: release assets do not count toward the artifact storage
+# quota, which a private repo hits after a couple of builds. Drafts are skipped
+# by every release reader (update worker, update route, delta/patch builders)
+# and this tag does not match their vX.Y.Z pattern. The run id stays the same
+# across "Re-run failed jobs", so a re-run finds the same draft.
+env:
+  STAGING_TAG: staging-${{ github.run_id }}
+
 jobs:
   determine-scope:
     name: Determine Release Scope
@@ -48,6 +57,20 @@ jobs:
             echo "build_mobile=true" >> "$GITHUB_OUTPUT"
           else
             echo "build_mobile=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create staging draft (and drop stale ones)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Staging drafts left by earlier failed runs.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and (.tag_name | startswith(\"staging-\")) and .tag_name != \"$STAGING_TAG\") | .id" |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          if ! gh release view "$STAGING_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$STAGING_TAG" --draft --repo "$GITHUB_REPOSITORY" \
+              --title "Build staging $STAGING_TAG" --notes "Temporary build files for run $GITHUB_RUN_ID. Deleted after publish."
           fi
 
   verify:
@@ -133,14 +156,14 @@ jobs:
             --history-window 5 \
             --max-ratio 0.85
 
-      - uses: actions/upload-artifact@v5
-        with:
-          name: release-android-artifacts
-          path: |
-            beta/mobile/patches/
-            moonstomper_app/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          retention-days: 3
+      - name: Stage Android build in draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -cf release-android.tar beta/mobile/patches moonstomper_app/build/app/outputs/flutter-apk/app-release.apk
+          ls -la release-android.tar
+          gh release upload "$STAGING_TAG" release-android.tar --clobber --repo "$GITHUB_REPOSITORY"
 
   build-windows:
     name: Build Windows Velopack + Deltas
@@ -198,15 +221,14 @@ jobs:
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
         run: node scripts/build-pc.mjs --fetch-previous --velopack
 
-      - uses: actions/upload-artifact@v5
-        with:
-          name: release-windows-artifacts
-          path: |
-            beta/pc/MoonStomper-Setup.exe
-            beta/pc/build-manifest.json
-            beta/pc/velopack/
-          if-no-files-found: error
-          retention-days: 3
+      - name: Stage Windows build in draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -cf release-windows.tar beta/pc/MoonStomper-Setup.exe beta/pc/build-manifest.json beta/pc/velopack
+          ls -la release-windows.tar
+          gh release upload "$STAGING_TAG" release-windows.tar --clobber --repo "$GITHUB_REPOSITORY"
 
   publish-release:
     name: Validate & Publish GitHub Release
@@ -221,21 +243,33 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - name: Download Android artifacts
+      - name: Fetch Android build from staging draft
         if: needs.determine-scope.outputs.build_mobile == 'true'
-        uses: actions/download-artifact@v5
-        with:
-          name: release-android-artifacts
-          path: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$STAGING_TAG" --pattern release-android.tar --clobber --repo "$GITHUB_REPOSITORY"
+          tar -xf release-android.tar && rm release-android.tar
 
-      - name: Download Windows artifacts
+      - name: Fetch Windows build from staging draft
         if: needs.determine-scope.outputs.build_pc == 'true'
-        uses: actions/download-artifact@v5
-        with:
-          name: release-windows-artifacts
-          path: beta/pc
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "$STAGING_TAG" --pattern release-windows.tar --clobber --repo "$GITHUB_REPOSITORY"
+          tar -xf release-windows.tar && rm release-windows.tar
 
       - name: Two-phase validate & publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/publish-release.mjs "${{ needs.determine-scope.outputs.scope }}" --allow-dirty
+
+      # Only after a successful publish: a failed run keeps its staging draft so
+      # "Re-run failed jobs" can reuse it; the next run's scope job removes it.
+      - name: Delete staging draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"$STAGING_TAG\") | .id" |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
