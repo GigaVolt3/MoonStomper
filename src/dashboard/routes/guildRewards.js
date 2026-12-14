@@ -379,7 +379,9 @@ export function registerGuildRewardRoutes(app, ctx) {
   // Shared by server and browser reading: wrong tab / duplicate table checks.
   function classifyExtraction(result, guildId, excludeId) {
     let dbStatus = result.status === 'rejected' ? 'rejected' : result.status === 'flagged' ? 'flagged' : 'awaiting_confirm';
-    if (result.reasons?.includes('wrong_week_tab')) {
+    if (result.reasons?.includes('wrong_week_tab_monday')) {
+      result.report.verification = { status: 'rejected', reasons: ['wrong_week_tab_monday'] };
+    } else if (result.reasons?.includes('wrong_week_tab')) {
       result.report.verification = { status: 'rejected', reasons: ['wrong_week_tab'] };
     } else if (dbStatus !== 'rejected') {
       const dupContent = findReportByContent(
@@ -705,6 +707,7 @@ export function registerGuildRewardRoutes(app, ctx) {
             submitterUid: uid,
             registry: getGlobalIgnRegistry(),
             rejectLastWeek: !lastWeekGraceOpen(),
+            rejectCurrentWeek: lastWeekGraceOpen(),
           });
           if (['failed_retry', 'deferred_memory'].includes(result.status)) {
             updateReportStatus(reportId, guildId, 'failed_retry');
@@ -777,7 +780,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         ocrTranscript: transcript, imageSize: { width, height }, imageSha256: null,
         guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), openWorld: true,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), rejectCurrentWeek: lastWeekGraceOpen(), openWorld: true,
         nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS,
       });
       if (result.status === 'need_more_ocr') return res.json({ status: 'need_more', needs: result.needs.slice(0, 400) });
@@ -825,7 +828,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       const result = await extractGuildScreenshot(buffer, {
         ocrTranscript: transcript, guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), openWorld: true,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), rejectCurrentWeek: lastWeekGraceOpen(), openWorld: true,
         nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS, verifyOwnRow: true,
         debugSink,
       });
@@ -878,6 +881,10 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!lastWeekGraceOpen()
         && (extraction.page?.activity_kind === 'last_week' || (extraction.rows || []).some((r) => r.activity_kind === 'last_week'))) {
         return res.status(422).json({ error: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab and take a new screenshot. The only exception is Monday before 15:00 UTC, when the closing week still accepts it." });
+      }
+      if (lastWeekGraceOpen()
+        && (extraction.page?.activity_kind === 'weekly_current' || (extraction.rows || []).some((r) => r.activity_kind === 'weekly_current'))) {
+        return res.status(422).json({ error: "Today is Monday before the weekly cutoff — the in-game 'Weekly Activity' tab has already reset. Open 'Last Week's Activity' and upload that tab instead." });
       }
       const clientWeek = currentSubmissionWeek();
       if (findReportByContent(guildId, clientWeek, contentFingerprint(extraction.rows), null)) {

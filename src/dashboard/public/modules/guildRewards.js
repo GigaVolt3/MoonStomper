@@ -4,7 +4,7 @@ import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
   canConfirmReport, pointsLabelForRow, rewardStepperStates, REWARD_STEPS,
   submissionWeekKeyAt,
-} from './rewardsFlow.js?v=20261214-44';
+} from './rewardsFlow.js?v=20261214-47';
 import {
   savePendingReport, readPendingReport, clearPendingReport,
   saveDraft, readDraft, deleteDraft,
@@ -185,7 +185,7 @@ export async function renderGuildRewards() {
       <ul style="margin:8px 0;padding-left:18px;font-size:14px;">
         <li><b>Full screen.</b> Don't crop or zoom.</li>
         <li>Open the in-game <b>Guild Roster</b> page — the list with activity points.</li>
-        <li>Use <b>Weekly Activity</b> (this week). On <b>Monday before 15:00 UTC</b>, <b>Last Week's Activity</b> is also accepted.</li>
+        <li>On <b>Monday before 15:00 UTC</b>, upload <b>Last Week's Activity</b> (today's Weekly Activity has already reset). Tuesday–Sunday, use <b>Weekly Activity</b>.</li>
         <li>Your <b>name must be visible</b> in the list.</li>
         <li>One screenshot per week is enough.</li>
       </ul>
@@ -868,7 +868,7 @@ export async function renderGuildRewards() {
     let ocrMod = null;
     let ocrLoadFailed = false;
     if (cfg.clientEnabled) {
-      try { ocrMod = await import('./guildOcrClient.js?v=17'); } catch { ocrMod = null; ocrLoadFailed = true; }
+      try { ocrMod = await import('./guildOcrClient.js?v=18'); } catch { ocrMod = null; ocrLoadFailed = true; }
     }
     if (ocrMod && ocrMod.isClientOcrSupported()) {
       const setStatus = (t) => { const el = $('gr-read-status'); if (el) el.textContent = t; };

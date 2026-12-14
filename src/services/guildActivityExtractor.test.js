@@ -639,4 +639,36 @@ describe('cropped screenshots (ratio/dimension agnostic)', () => {
     expect(detectActivityKind('Member Name Positions Level Online Status Week Weekly Hero Realm Clears Weekly'))
       .toBe('weekly_current');
   });
+
+  it('rejects Weekly Activity (current day) with wrong_week_tab_monday when rejectCurrentWeek is true', async () => {
+    const first = await extractGuildScreenshot(null, { ocrTranscript: {}, imageSize: { width: 1917, height: 1198 }, memoryGate: false });
+    const key = first.needs.find((n) => n.name === 'header').key;
+    const weeklyHeader = { text: "Member Name Positions Level Online Status Weekly Activity Weekly Hero's Realm Clears", words: [] };
+    const r = await extractGuildScreenshot(null, {
+      ocrTranscript: { [key]: weeklyHeader },
+      imageSize: { width: 1917, height: 1198 },
+      rejectLastWeek: false,
+      rejectCurrentWeek: true,
+      memoryGate: false,
+    });
+    expect(r.status).toBe('rejected');
+    expect(r.reasons).toContain('wrong_week_tab_monday');
+  });
+
+  it('accepts Last Week Activity when rejectCurrentWeek is true (Monday grace)', async () => {
+    const first = await extractGuildScreenshot(null, { ocrTranscript: {}, imageSize: { width: 1917, height: 1198 }, memoryGate: false });
+    const key = first.needs.find((n) => n.name === 'header').key;
+    const lastWeekHeader = { text: "Member Name Positions Level Online Status Last Week's Activity Weekly Hero's Realm Clears", words: [] };
+    const blank = { text: '', words: [] };
+    const tr = { [key]: lastWeekHeader };
+    for (const n of first.needs) if (n.name !== 'header') tr[n.key] = blank;
+    const r = await extractGuildScreenshot(null, {
+      ocrTranscript: tr,
+      imageSize: { width: 1917, height: 1198 },
+      rejectLastWeek: false,
+      rejectCurrentWeek: true,
+      memoryGate: false,
+    });
+    expect(r.status).toBe('need_more_ocr');
+  });
 });

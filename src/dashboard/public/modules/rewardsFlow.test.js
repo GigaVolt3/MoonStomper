@@ -14,9 +14,10 @@ describe('rewardsFlow reason map (R3 parity fixtures)', () => {
   it('maps wrong tab, duplicate and name-not-found to fixes', () => {
     const codes = (r) => rewardProblems(r, [], 'Lin').map((p) => p.code);
     expect(codes({ verification: { status: 'rejected', reasons: ['wrong_week_tab'] } })).toContain('wrong_week_tab');
+    expect(codes({ verification: { status: 'rejected', reasons: ['wrong_week_tab_monday'] } })).toContain('wrong_week_tab_monday');
     expect(codes({ verification: { status: 'rejected', reasons: ['duplicate_content'] } })).toContain('duplicate_content');
     expect(codes({ verification: { status: 'flagged', reasons: ['claimed_ign_not_in_screenshot'] } })).toContain('claimed_ign_not_in_screenshot');
-    for (const c of ['wrong_week_tab', 'duplicate_content', 'claimed_ign_not_in_screenshot']) {
+    for (const c of ['wrong_week_tab', 'wrong_week_tab_monday', 'duplicate_content', 'claimed_ign_not_in_screenshot']) {
       expect(REASON_FIXES[c].title).toBeTruthy();
       expect(REASON_FIXES[c].fix).toBeTruthy();
     }

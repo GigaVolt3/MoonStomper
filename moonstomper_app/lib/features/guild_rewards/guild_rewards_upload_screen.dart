@@ -33,6 +33,10 @@ const Map<String, (String, String)> rewardReasonFixes = <String, (String, String
     'This looks like the wrong tab.',
     "Open Guild > Activity > Weekly activity (this week), take a full-screen screenshot, then upload again. Last Week's Activity is accepted only on Monday before 15:00 UTC.",
   ),
+  'wrong_week_tab_monday': (
+    "On Monday before the cutoff, upload 'Last Week's Activity'.",
+    "The in-game Weekly Activity tab already reset for the new week, so Monday screenshots with today's points aren't accepted yet. Switch to Last Week's Activity and upload again.",
+  ),
   'duplicate_content': (
     'This screenshot was already submitted this week.',
     'Upload a new screenshot after your numbers change.',

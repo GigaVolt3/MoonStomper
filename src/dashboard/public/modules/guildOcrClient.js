@@ -77,6 +77,7 @@ async function api(url, options) {
 
 const REASON_TEXT = {
   wrong_week_tab: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab (this week) and take a new screenshot. Last Week's Activity is accepted only on Monday before 15:00 UTC.",
+  wrong_week_tab_monday: "On Monday before 15:00 UTC, the in-game 'Weekly Activity' tab has already reset for the new week. Open Guild > Activity > 'Last Week's Activity' and upload that screenshot instead.",
   full_image_validation_failed: 'Could not find readable Guild Members rows or headers in this image. Make sure your name, level, activity points, and clears are clearly visible.',
   image_too_small: 'The image is too small to contain readable text.',
   invalid_image: 'This file is not a readable image.',

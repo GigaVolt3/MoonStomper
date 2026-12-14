@@ -17,6 +17,10 @@ export const REASON_FIXES = {
     title: 'This looks like the wrong tab.',
     fix: "Open Guild > Activity > Weekly activity (this week), take a full-screen screenshot, then upload again. Last Week's Activity is accepted only on Monday before 15:00 UTC.",
   },
+  wrong_week_tab_monday: {
+    title: "On Monday before the cutoff, upload 'Last Week's Activity'.",
+    fix: "The in-game Weekly Activity tab already reset for the new week, so Monday screenshots with today's points aren't accepted yet. Switch to Last Week's Activity and upload again.",
+  },
   duplicate_content: {
     title: 'This screenshot was already submitted this week.',
     fix: 'Upload a new screenshot after your numbers change.',

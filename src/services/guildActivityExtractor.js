@@ -1866,7 +1866,7 @@ async function extractGuildScreenshotInner(input, options = {}) {
     // Different resolution/aspect/crop: locate the page from on-screen anchors
     // and re-project the template. A layout that already matches is untouched.
     // Requested in the same round as the header so it costs no extra round trip.
-    const earlyReject = replay && headerOk && options.rejectLastWeek && activityKind === 'last_week';
+    const earlyReject = replay && headerOk && ((options.rejectLastWeek && activityKind === 'last_week') || (options.rejectCurrentWeek && activityKind === 'weekly_current'));
     let calTop = null;
     let calBottom = null;
     if (options.calibrate !== false && !earlyReject) {
@@ -1955,9 +1955,13 @@ async function extractGuildScreenshotInner(input, options = {}) {
           fullCropRes = inkCrop;
         }
       }
+      let activityKindInferred = false;
       if (freeformParsed.rows.length >= 1) {
         usedFullCropFallback = true;
-        if (activityKind === 'unknown') activityKind = 'weekly_current';
+        if (activityKind === 'unknown') {
+          activityKind = options.rejectCurrentWeek ? 'last_week' : 'weekly_current';
+          activityKindInferred = true;
+        }
         headerOk = true;
       }
     }
@@ -1975,7 +1979,9 @@ async function extractGuildScreenshotInner(input, options = {}) {
 
     // Browser mode: reject a wrong tab before the browser reads the rest.
     let footerRes = { text: '', words: [] };
-    if (!usedFullCropFallback && (!replay || (headerOk && activityKind !== 'unknown' && !(options.rejectLastWeek && activityKind === 'last_week')))) {
+    const wrongWeekTab = (options.rejectLastWeek && activityKind === 'last_week')
+      || (options.rejectCurrentWeek && activityKind === 'weekly_current' && usedFullCropFallback === false);
+    if (!usedFullCropFallback && (!replay || (headerOk && activityKind !== 'unknown' && !wrongWeekTab))) {
       if (replay) {
         // Fixed template passes, requested together to save round trips.
         if (hasFooterInImage) await runFragment('footer', template.footerRect, { scale: 2 }, { psm: 6 });
@@ -1998,12 +2004,21 @@ async function extractGuildScreenshotInner(input, options = {}) {
       }, ['full_image_validation_failed']);
     }
     if (options.rejectLastWeek && activityKind === 'last_week') {
-      // Past-week tab ("Last Week's Activity"): only the current-week tab counts.
+      // Past-week tab ("Last Week's Activity"): only accepted during the Monday grace window.
       return finish('rejected', {
         ...baseMeta,
         page: { header_text: headerRes.text || fullCropRes?.text || '', footer_raw: footer.raw, activity_kind: activityKind },
         rows: [],
       }, ['wrong_week_tab']);
+    }
+    if (options.rejectCurrentWeek && activityKind === 'weekly_current' && !usedFullCropFallback) {
+      // Monday before the closing cutoff: the in-game Weekly Activity tab already
+      // reset for the new week, so players must upload "Last Week's Activity".
+      return finish('rejected', {
+        ...baseMeta,
+        page: { header_text: headerRes.text || fullCropRes?.text || '', footer_raw: footer.raw, activity_kind: activityKind },
+        rows: [],
+      }, ['wrong_week_tab_monday']);
     }
 
     let extractedUid = null;
