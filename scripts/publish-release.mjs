@@ -10,6 +10,7 @@ import {
   splitAssetsAndManifests,
   validateReleaseAssets,
 } from './release-manifest.mjs';
+import { pruneOldReleaseAssets } from './prune-release-assets.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -555,12 +556,17 @@ function main() {
   }
 
   console.log('\n[Release] SUCCESS.');
+  try {
+    pruneOldReleaseAssets({ repo: GITHUB_REPO, keep: 10, apply: true });
+  } catch (err) {
+    console.warn(`[Release] Retention cleanup skipped: ${err.message}`);
+  }
   console.log('[Release] Cloudflare Worker serves updates at:');
   console.log('  - PC Installer / Velopack: https://moonstepdownload.voltz-01.workers.dev/pc');
   console.log('  - Windows Velopack Feed:   https://moonstepdownload.voltz-01.workers.dev/windows/releases.win.json');
   console.log('  - Mobile APK:              https://moonstepdownload.voltz-01.workers.dev/mobile');
   console.log('  - Android Manifest:        https://moonstepdownload.voltz-01.workers.dev/android/manifest.json');
-  console.log('[Release] Prior releases are retained for skipped-version differential updates.');
+  console.log('[Release] Prior releases: newest 10 assets + one shell release are kept for differential updates.');
 }
 
 function releaseExists(tag) {
