@@ -1,8 +1,11 @@
 import { db } from '../database/memoryDb.js';
 import { runRewardScheduler } from '../database/rewardDb.js';
 import { autoBuildAndLockDueWeeks, refileLateReports } from '../database/guildActivityDb.js';
+import { getClientInstance } from '../utils/clientInstance.js';
+import { updateWeekAnnouncements } from './rewardDiscordService.js';
 
 let timer = null;
+let lastAnnouncementRefreshAt = 0;
 
 export function listRewardGuildIds() {
   try {
@@ -41,6 +44,26 @@ export async function tickRewardScheduler({ now = new Date() } = {}) {
       for (const b of built || []) summary.lockedWeeks.push({ guildId, ...b });
     } catch (err) {
       console.error(`[reward-scheduler] weekly build failed for guild ${guildId}:`, err.message);
+    }
+  }
+  // Keep announced embeds fresh (registered count, left, closes time) without
+  // editing on every claim. Five minutes is well inside Discord's edit limits.
+  const nowMs = now.getTime();
+  if (nowMs - lastAnnouncementRefreshAt >= 5 * 60 * 1000) {
+    lastAnnouncementRefreshAt = nowMs;
+    const client = getClientInstance();
+    if (client && !client.isDummy) {
+      try {
+        const rows = db.prepare(`
+          SELECT DISTINCT guild_id, week_key FROM reward_campaigns
+          WHERE status IN ('open', 'distributing') AND message_id IS NOT NULL
+        `).all() || [];
+        for (const row of rows) {
+          await updateWeekAnnouncements(client, String(row.guild_id), row.week_key);
+        }
+      } catch (err) {
+        console.error('[reward-scheduler] announcement refresh failed:', err.message);
+      }
     }
   }
   if (summary.generated || summary.closed || summary.expired || summary.lockedWeeks.length) {

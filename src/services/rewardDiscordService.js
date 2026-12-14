@@ -6,12 +6,15 @@ import {
   listRewardItems,
   getCampaignCounters,
   listClaims,
+  listCampaigns,
 } from '../database/rewardDb.js';
 import { getCachedPrimaryUrl } from '../utils/instanceRegistry.js';
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = _discordPkg;
 
-const SLOT_STATUSES = ['reserved', 'pending_confirmation', 'distributed', 'received'];
+// Registrations on the website count against "left", including applied claims
+// that have not been locked into a slot yet.
+const REGISTERED_STATUSES = ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'];
 
 export function criteriaSummary(criteria) {
   if (!criteria?.conditions?.length) return 'No criteria set';
@@ -23,8 +26,9 @@ export function criteriaSummary(criteria) {
   return parts.join(criteria.logic === 'OR' ? ' OR ' : ' AND ');
 }
 
-function slotCount(counts) {
-  return SLOT_STATUSES.reduce((s, st) => s + (counts?.[st] || 0), 0);
+function registeredOf(entry) {
+  if (entry.registered != null) return Math.max(0, Number(entry.registered) || 0);
+  return REGISTERED_STATUSES.reduce((s, st) => s + (entry.counts?.[st] || 0), 0);
 }
 
 function progressBar(filled, total) {
@@ -43,7 +47,7 @@ export function rewardsRegisterUrl(baseUrl) {
 
 function remainingOf(entry) {
   if (entry.remaining != null) return Math.max(0, Number(entry.remaining) || 0);
-  return Math.max(0, (Number(entry.item.quantity) || 0) - slotCount(entry.counts));
+  return Math.max(0, (Number(entry.item.quantity) || 0) - registeredOf(entry));
 }
 
 export function buildAnnouncementPayload({ campaign, perItem, registerUrl }) {
@@ -64,18 +68,17 @@ export function buildAnnouncementPayload({ campaign, perItem, registerUrl }) {
 
   for (const entry of perItem || []) {
     const item = entry.item;
-    const filled = slotCount(entry.counts);
+    const filled = registeredOf(entry);
     const left = remainingOf(entry);
     const requirement = item.criteria?.conditions?.length
       ? criteriaSummary(item.criteria)
       : 'Open to all registered guild members';
     const lines = [
       `Requirement: ${requirement}`,
-      `Left: **${left}** of ${item.quantity}${filled ? ` · ${filled} taken` : ''}`,
+      `Left: **${left}** of ${item.quantity}${filled ? ` · ${filled} registered` : ''}`,
       progressBar(filled, item.quantity),
     ];
-    const names = (entry.reservedNames || []).slice(0, 10);
-    if (names.length) {
+    const names = (entry.reservedNames || []).slice(0, 10);    if (names.length) {
       lines.push(names.map((n) => `\`${n.ign}\` (${n.status})`).join(', '));
       if ((entry.reservedNames || []).length > 10) lines.push(`+${entry.reservedNames.length - 10} more`);
     }
@@ -103,18 +106,52 @@ export function buildAnnouncementPayload({ campaign, perItem, registerUrl }) {
   return { embeds: [embed], components };
 }
 
+// A reward round can have more than one open campaign for the same week
+// (schedules and manual batches). The announcement shows every active reward
+// for that week, not just the campaign whose message it is.
+function campaignsForWeek(campaign, guildId) {
+  let siblings = [];
+  try { siblings = listCampaigns(guildId, { weekKey: campaign.week_key }); } catch {}
+  const active = siblings.filter((c) => c.id === campaign.id || ['open', 'distributing'].includes(c.status));
+  return active.length ? active : [campaign];
+}
+
 export function buildAnnouncementPayloadForCampaign(campaignId, guildId) {
   const campaign = getCampaign(campaignId, guildId);
   if (!campaign) return null;
-  const counters = getCampaignCounters(campaignId, guildId);
-  const perItem = counters.items.map(({ item, counts, remaining }) => {
-    const claims = listClaims(campaignId, guildId, { itemId: item.id });
-    const reservedNames = claims
-      .filter((c) => SLOT_STATUSES.includes(c.status))
-      .map((c) => ({ ign: c.ign_registered || c.user_id, status: c.status }));
-    return { item, counts, reservedNames, remaining };
+  const campaigns = campaignsForWeek(campaign, guildId);
+  const perItem = [];
+  const seen = new Set();
+  let closesAt = campaign.closes_at;
+  let anyOpen = campaign.status === 'open';
+  for (const c of campaigns) {
+    if (c.status === 'open') anyOpen = true;
+    if (Number(c.closes_at) > Number(closesAt || 0)) closesAt = c.closes_at;
+    let counters;
+    try { counters = getCampaignCounters(c.id, guildId); } catch { continue; }
+    for (const { item, counts, remaining, registered } of counters.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      const claims = listClaims(c.id, guildId, { itemId: item.id });
+      const reservedNames = claims
+        .filter((cl) => REGISTERED_STATUSES.includes(cl.status))
+        .map((cl) => ({ ign: cl.ign_registered || cl.user_id, status: cl.status }));
+      perItem.push({ item, counts, remaining, registered, reservedNames });
+    }
+  }
+  const limit = perItem.length > 25 ? 24 : 25; // leave room for the "+N more" field
+  const payload = buildAnnouncementPayload({
+    campaign: { ...campaign, closes_at: closesAt, status: anyOpen ? 'open' : campaign.status },
+    perItem: perItem.slice(0, limit),
   });
-  return buildAnnouncementPayload({ campaign, perItem });
+  if (perItem.length > limit) {
+    payload.embeds[0].addFields({
+      name: `+${perItem.length - limit} more rewards`,
+      value: 'Open Guild Rewards on the website to see the full list.',
+      inline: false,
+    });
+  }
+  return payload;
 }
 
 // Owner DM for a new guild-rewards membership request. Owner only for now
@@ -172,6 +209,20 @@ export async function updateAnnouncementMessage(client, campaignId, guildId) {
   } catch {
     return false;
   }
+}
+
+// Edit every announced message for a week. Claims can land in a different
+// campaign than the one whose message is pinned, so refreshing one message is
+// not enough once a week has multiple reward batches.
+export async function updateWeekAnnouncements(client, guildId, weekKey) {
+  let campaigns = [];
+  try { campaigns = listCampaigns(guildId, { weekKey }); } catch { return 0; }
+  let updated = 0;
+  for (const campaign of campaigns) {
+    if (!campaign.message_id) continue;
+    if (await updateAnnouncementMessage(client, campaign.id, guildId)) updated++;
+  }
+  return updated;
 }
 
 export { listRewardItems };

@@ -48,6 +48,14 @@ assert(payload.embeds[0].data.fields[0].name === 'Pack — 1 left', 310, JSON.st
 assert(payload.embeds[0].data.fields[0].value.includes('Requirement: last week activity >= 5000'), 311, payload.embeds[0].data.fields[0].value);
 assert(payload.embeds[0].data.fields[0].value.includes('Left: **1** of 2'), 312, payload.embeds[0].data.fields[0].value);
 assert(payload.embeds[0].data.description.includes('upload your guild screenshot'), 313, payload.embeds[0].data.description);
+// Applied/registered website picks count against "left" even before lock.
+const appliedPayload = buildAnnouncementPayload({
+  campaign: { id: 'c2', title: 'Weekly', week_key: '2026-W01', status: 'open', description: null, closes_at: 1767225600000 },
+  registerUrl: 'https://example.test',
+  perItem: [{ item: { id: 'i2', name: 'Chest', quantity: 5, status: 'active', criteria: { logic: 'AND', conditions: [{ field: 'last_week_activity', op: '>=', value: 5000 }] } }, counts: { applied: 2 }, registered: 2, remaining: 3, reservedNames: [{ ign: 'Mei', status: 'applied' }] }],
+});
+assert(appliedPayload.embeds[0].data.fields[0].value.includes('Left: **3** of 5 · 2 registered'), 314, appliedPayload.embeds[0].data.fields[0].value);
+assert(appliedPayload.embeds[0].data.fields[0].value.includes('\u25b0\u25b0\u25b1\u25b1\u25b1 2/5'), 315, appliedPayload.embeds[0].data.fields[0].value);
 const linkBtn = payload.components[0].components[0].data;
 assert(linkBtn.style === 5 && !linkBtn.custom_id && linkBtn.url === 'https://example.test/#guild-rewards', 31, JSON.stringify(linkBtn));
 const notice = buildMembershipRequestNotice({ guildId: 'g-1', userId: 'u-1', guildName: 'Midnight Blades', requesterName: 'Player One', ign: 'Volt-Z' });

@@ -38,7 +38,7 @@ function resolveIdentity(req, bodyIgn, bodyUid) {
 }
 import {
   listWeeklyRows, listCampaigns, listRewardItems,
-  createCampaign, updateCampaign, openCampaign, addRewardItem, updateRewardItem,
+  getCampaign, createCampaign, updateCampaign, openCampaign, addRewardItem, updateRewardItem,
   claimReward, listClaims, markDistributed, undoDistributed, releaseClaim, deleteRewardItem, deleteSchedule, clearGuildRewardData,
   confirmReceived, confirmPromotion, withdrawClaim, getCampaignCounters, exportClaimsCsv,
   createSchedule, listSchedules, updateSchedule, setScheduleEnabled,
@@ -52,6 +52,7 @@ import {
 } from '../../services/rewardEngine.js';
 import {
   buildAnnouncementPayloadForCampaign, recordAnnouncementMessage,
+  updateWeekAnnouncements,
   buildMembershipRequestNotice,
 } from '../../services/rewardDiscordService.js';
 
@@ -149,6 +150,19 @@ export function registerGuildRewardRoutes(app, ctx) {
     if (user.role === 'owner') return true;
     if (user.role !== 'server_admin') return false;
     return (user.managedGuilds || []).map(String).includes(String(guildId));
+  }
+
+  // Refresh every announced reward message for the campaign's week after a
+  // claim/hand-out/item change, so "Left" and the reward list stay live.
+  function refreshRewardAnnouncement(campaignId, guildId) {
+    if (!campaignId) return;
+    const client = getClientInstance ? getClientInstance() : null;
+    if (!client || client.isDummy) return;
+    try {
+      const campaign = getCampaign(campaignId, guildId);
+      if (!campaign?.message_id) return;
+      updateWeekAnnouncements(client, guildId, campaign.week_key).catch(() => {});
+    } catch {}
   }
 
   // DM the server owner when a player asks to join the guild. Testing phase:
@@ -1674,6 +1688,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         actorId: req.user.userId,
         bypassMembership: isGuildAdminUser(req.user, req.params.guildId),
       });
+      refreshRewardAnnouncement(result?.claim?.campaign_id, req.params.guildId);
       return res.status(201).json(result);
     } catch (err) {
       return sendError(res, err);
@@ -1683,6 +1698,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-received', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
     try {
       const claim = confirmReceived(req.params.claimId, req.params.guildId, String(req.user.userId));
+      refreshRewardAnnouncement(claim.campaign_id, req.params.guildId);
       return res.json({ claim });
     } catch (err) {
       return sendError(res, err);
@@ -1693,6 +1709,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/claims/:claimId/withdraw', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
     try {
       const result = withdrawClaim(req.params.claimId, req.params.guildId, String(req.user.userId));
+      refreshRewardAnnouncement(result?.claim?.campaign_id, req.params.guildId);
       return res.json(result);
     } catch (err) {
       return sendError(res, err);
@@ -1702,6 +1719,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/claims/:claimId/confirm-promotion', requireAuth, requireGuildMember, requireApprovedMembership, async (req, res) => {
     try {
       const claim = confirmPromotion(req.params.claimId, req.params.guildId, String(req.user.userId));
+      refreshRewardAnnouncement(claim.campaign_id, req.params.guildId);
       return res.json({ claim });
     } catch (err) {
       return sendError(res, err);
@@ -1736,6 +1754,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.patch('/api/guilds/:guildId/rewards/campaigns/:campaignId', requireGuildAccess, async (req, res) => {
     try {
       const campaign = updateCampaign(req.params.campaignId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      refreshRewardAnnouncement(campaign.id, req.params.guildId);
       return res.json({ campaign });
     } catch (err) {
       return sendError(res, err);
@@ -1745,6 +1764,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/campaigns/:campaignId/open', requireGuildAccess, async (req, res) => {
     try {
       const campaign = openCampaign(req.params.campaignId, req.params.guildId, req.user.userId, 'admin');
+      refreshRewardAnnouncement(campaign.id, req.params.guildId);
       return res.json({ campaign });
     } catch (err) {
       return sendError(res, err);
@@ -1754,6 +1774,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/campaigns/:campaignId/items', requireGuildAccess, async (req, res) => {
     try {
       const item = addRewardItem(req.params.campaignId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      refreshRewardAnnouncement(item.campaign_id, req.params.guildId);
       return res.status(201).json({ item });
     } catch (err) {
       return sendError(res, err);
@@ -1763,6 +1784,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.patch('/api/guilds/:guildId/rewards/campaigns/:campaignId/items/:itemId', requireGuildAccess, async (req, res) => {
     try {
       const item = updateRewardItem(req.params.itemId, req.params.guildId, req.body || {}, req.user.userId, 'admin');
+      refreshRewardAnnouncement(item.campaign_id, req.params.guildId);
       return res.json({ item });
     } catch (err) {
       return sendError(res, err);
@@ -1772,6 +1794,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.delete('/api/guilds/:guildId/rewards/campaigns/:campaignId/items/:itemId', requireGuildAccess, async (req, res) => {
     try {
       const result = deleteRewardItem(req.params.itemId, req.params.guildId, req.user.userId, 'admin');
+      refreshRewardAnnouncement(req.params.campaignId, req.params.guildId);
       return res.json(result);
     } catch (err) {
       return sendError(res, err);
@@ -1810,6 +1833,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/claims/:claimId/distribute', requireGuildAccess, async (req, res) => {
     try {
       const claim = markDistributed(req.params.claimId, req.params.guildId, req.user.userId, 'admin');
+      refreshRewardAnnouncement(claim.campaign_id, req.params.guildId);
       return res.json({ claim });
     } catch (err) {
       return sendError(res, err);
@@ -1819,6 +1843,7 @@ export function registerGuildRewardRoutes(app, ctx) {
   app.post('/api/guilds/:guildId/rewards/claims/:claimId/undistribute', requireGuildAccess, async (req, res) => {
     try {
       const claim = undoDistributed(req.params.claimId, req.params.guildId, req.user.userId, 'admin');
+      refreshRewardAnnouncement(claim.campaign_id, req.params.guildId);
       return res.json({ claim });
     } catch (err) {
       return sendError(res, err);
@@ -1831,6 +1856,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         reason: req.body?.reason || null,
         disqualify: Boolean(req.body?.disqualify),
       });
+      refreshRewardAnnouncement(result?.claim?.campaign_id, req.params.guildId);
       return res.json(result);
     } catch (err) {
       return sendError(res, err);

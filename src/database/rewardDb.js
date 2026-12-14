@@ -754,6 +754,9 @@ export function addRewardItem(campaignId, guildId, item, actorId = null, actorRo
 
 const SELF_WITHDRAWN = 'self_withdrawn';
 const SLOT_CONSUMING_STATUSES = ['reserved', 'pending_confirmation', 'distributed', 'received'];
+// Everyone who is on the item's list. "Left" in announcements follows
+// registrations (applied included), not only slots already reserved.
+const REGISTERED_STATUSES = ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'];
 const ACTIVE_CLAIM_STATUSES = [...SLOT_CONSUMING_STATUSES, 'waitlisted', 'applied'];
 
 function slotConsumingCount(itemId) {
@@ -1414,7 +1417,8 @@ export function getCampaignCounters(campaignId, guildId) {
       eligible: countEligible(item.criteria, weeklyRows),
       quantity: item.quantity,
       counts,
-      remaining: Math.max(0, item.quantity - SLOT_CONSUMING_STATUSES.reduce((s, st) => s + (counts[st] || 0), 0)),
+      registered: REGISTERED_STATUSES.reduce((s, st) => s + (counts[st] || 0), 0),
+      remaining: Math.max(0, item.quantity - REGISTERED_STATUSES.reduce((s, st) => s + (counts[st] || 0), 0)),
     };
   });
   const totals = { eligible_union: 0 };
