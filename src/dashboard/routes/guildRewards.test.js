@@ -283,10 +283,10 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
   assert(wkRes.status === 200 && wkRes.data.weeks.some((w) => w.week_key === '2026-W01' && w.locked === true && w.players === 2), 44, JSON.stringify(wkRes.data).slice(0, 400));
   const dlRes = await fetch(base + '/activity/deadline', { headers: asAdmin() });
   const dl = await dlRes.json();
-  assert(dlRes.status === 200 && dl.source === 'schedule' && dl.closesAt.endsWith('T18:00:00.000Z') && new Date(dl.closesAt).getTime() > Date.now(), 45, JSON.stringify(dl));
+  assert(dlRes.status === 200 && dl.source === 'schedule' && dl.closesAt.endsWith('T15:00:00.000Z') && new Date(dl.closesAt).getTime() > Date.now(), 45, JSON.stringify(dl));
   const dl2Res = await fetch(base.replace('/api/guilds/' + G, '/api/guilds/guild-2') + '/activity/deadline', { headers: asPlayer('u1') });
   const dl2 = await dl2Res.json();
-  assert(dl2Res.status === 200 && dl2.source === 'default' && dl2.closesAt.endsWith('T18:00:00.000Z'), 46, JSON.stringify(dl2));
+  assert(dl2Res.status === 200 && dl2.source === 'default' && dl2.closesAt.endsWith('T15:00:00.000Z'), 46, JSON.stringify(dl2));
   // Two enabled schedules with different deadlines: earliest next close wins.
   const s2 = R.createSchedule(G, {
     name: 'Friday deadline', recurrence_type: 'weekly', timezone: 'Asia/Kolkata',
@@ -301,14 +301,14 @@ assert(r.status === 200 && r.data.generated.length === 1, 8, JSON.stringify(r.da
     return c;
   };
   const friDl = nextUtcWeekday(5, 4, 0);
-  const sunDl = nextUtcWeekday(0, 18, 0);
-  const expectedDl = friDl < sunDl ? { t: friDl, id: s2.id } : { t: sunDl, id: firstScheduleId };
+  const monDl = nextUtcWeekday(1, 15, 0);
+  const expectedDl = friDl < monDl ? { t: friDl, id: s2.id } : { t: monDl, id: firstScheduleId };
   let dlNow = await (await fetch(base + '/activity/deadline', { headers: asAdmin() })).json();
   assert(dlNow.source === 'schedule' && dlNow.scheduleId === expectedDl.id && dlNow.closesAt === expectedDl.t.toISOString(), 47, JSON.stringify(dlNow));
   // Disabled schedule no longer drives the returned close time.
   R.setScheduleEnabled(s2.id, G, false, 'admin1', 'admin');
   dlNow = await (await fetch(base + '/activity/deadline', { headers: asAdmin() })).json();
-  assert(dlNow.scheduleId !== s2.id && dlNow.closesAt.endsWith('T18:00:00.000Z'), 48, JSON.stringify(dlNow));
+  assert(dlNow.scheduleId !== s2.id && dlNow.closesAt.endsWith('T15:00:00.000Z'), 48, JSON.stringify(dlNow));
   // Deadline that just passed (today 00:00 UTC) rolls to next week.
   const todayDow = new Date().getUTCDay();
   const s3 = R.createSchedule(G, {

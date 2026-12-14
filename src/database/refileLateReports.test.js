@@ -17,15 +17,15 @@ function makeDb(reports) {
 }
 
 describe('refileLateReports', () => {
-  it('moves a Sunday-night report from the finished week into the new week only', async () => {
+  it('moves a post-deadline report into the new week only after the Tuesday window opens', async () => {
     vi.resetModules();
     const reports = [
-      // 21:42 UTC Sunday: after the W50 deadline (18:00) and the 1h gap: belongs to W51
-      { id: 'late', guild_id: 'g', week_key: '2026-W50', created_at: Date.parse('2026-12-13T21:42:49Z'), image_sha256: 'a' },
+      // Tuesday 01:00 UTC: W51 has opened (Tuesday 00:00), belongs to W51
+      { id: 'late', guild_id: 'g', week_key: '2026-W50', created_at: Date.parse('2026-12-15T01:00:00Z'), image_sha256: 'a' },
       // 12:00 UTC Sunday: still inside the W50 window
       { id: 'ontime', guild_id: 'g', week_key: '2026-W50', created_at: Date.parse('2026-12-13T12:00:00Z'), image_sha256: 'b' },
-      // 18:30 UTC Sunday: in the gap, neither window is open: stays where it is
-      { id: 'gap', guild_id: 'g', week_key: '2026-W50', created_at: Date.parse('2026-12-13T18:30:00Z'), image_sha256: 'c' },
+      // Monday 21:00 UTC: after the deadline but before the Tuesday window: stays
+      { id: 'gap', guild_id: 'g', week_key: '2026-W50', created_at: Date.parse('2026-12-14T21:00:00Z'), image_sha256: 'c' },
     ];
     const fake = makeDb(reports);
     vi.doMock('./memoryDb.js', () => ({ db: fake }));

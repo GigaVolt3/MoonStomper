@@ -17,6 +17,7 @@ import {
   CODE_REPORTS_SCHEMA_SQL
 } from './features.js';
 import { ensureGuideContributorsPk } from './guideContributors.js';
+import { migrateWeeklyRewardTiming } from './weeklyTiming.js';
 import { execSchemaSql, ensureSchemaColumn, runSchemaMigrations, splitSchemaParts } from './runner.js';
 
 function ensureColumns(handle, migrations, label) {
@@ -125,6 +126,16 @@ export const SCHEMA_MIGRATIONS = [
     name: 'invitations',
     up(handle) {
       execSchemaSql(handle, INVITATIONS_SCHEMA_STATEMENTS.join(';\n'), 'invitations');
+    }
+  },
+  {
+    // Guild rewards moved from Sunday 18:00 UTC to Tuesday 00:00 -> Monday
+    // 15:00 UTC. Rewrites legacy schedules and keeps future rounds open
+    // through the new Monday deadline.
+    version: 10,
+    name: 'weekly_reward_timing',
+    up(handle) {
+      migrateWeeklyRewardTiming(handle);
     }
   }
 ];

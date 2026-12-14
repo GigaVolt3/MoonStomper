@@ -48,7 +48,7 @@ import {
 } from '../../database/rewardDb.js';
 import {
   isoWeekKeyFromYmd, shiftWeekKey, isSubmissionOpenAt, submissionWeekAt, parseWeekKey, getSubmissionDeadline,
-  countEligible, validateCriteria,
+  countEligible, validateCriteria, activityTargetWeek, isLastWeekGraceAt,
 } from '../../services/rewardEngine.js';
 import {
   buildAnnouncementPayloadForCampaign, recordAnnouncementMessage,
@@ -113,11 +113,10 @@ function currentSubmissionWeek(date = new Date()) {
   return submissionWeekAt(date);
 }
 
-// "This week" for scores and rewards. Not the calendar week: once the
-// submission deadline has passed (default Sunday 18:00 UTC, new week opens an
-// hour later) the new week has started, even though the calendar still says
-// Sunday. Using the plain ISO week here filed screenshots uploaded on Sunday
-// night under the finished week, where they were rejected as late.
+// "This week" for scores and rewards. Not the calendar week: the reward cycle
+// runs Tuesday 00:00 UTC -> Monday 15:00 UTC. Monday stays with the closing
+// week all day (uploads close at 15:00 and are rejected until Tuesday), and
+// the new week starts Tuesday 00:00 UTC.
 function currentIsoWeek(date = new Date()) {
   return submissionWeekAt(date);
 }
@@ -303,7 +302,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         if (seenReports.has(report.id)) continue;
         seenReports.add(report.id);
         const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
-        const target = kind === 'last_week' ? shiftWeekKey(subWeek, -1) : subWeek;
+        const target = activityTargetWeek(subWeek, kind, report.created_at);
         if (target !== week) continue;
         const ver = report.verification?.status || null;
         for (const row of rows) {
@@ -345,6 +344,9 @@ export function registerGuildRewardRoutes(app, ctx) {
   };
   const clientOcrEnabled = () => ocrMode() !== 'server';
   const serverOcrEnabled = () => ocrMode() !== 'client';
+  // Monday before 15:00 UTC: the closing week is still being collected, so a
+  // "Last Week's Activity" screenshot is accepted and counts for it.
+  const lastWeekGraceOpen = () => isLastWeekGraceAt(new Date());
   // Browser reads fewer name variants than the server (browser CPU is the cost).
   const CLIENT_NAME_VARIANTS = [
     { scale: 3, binarize: undefined }, { scale: 3, binarize: 'otsu' }, { scale: 4, binarize: false },
@@ -505,7 +507,7 @@ export function registerGuildRewardRoutes(app, ctx) {
 
   // Next proof-submission close for this guild, from saved config:
   // guild_config keys if ever set, else earliest enabled schedule's
-  // deadline config, else the system default (Sunday 18:00 UTC).
+  // deadline config, else the system default (Monday 15:00 UTC).
   app.get('/api/guilds/:guildId/activity/deadline', requireAuth, requireGuildMember, async (req, res) => {
     try {
       const guildId = req.params.guildId;
@@ -541,7 +543,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         }
       }
       if (!cfg) {
-        cfg = { submission_deadline_weekday: 0, submission_deadline_time: '18:00', submission_deadline_timezone: 'UTC' };
+        cfg = { submission_deadline_weekday: 1, submission_deadline_time: '15:00', submission_deadline_timezone: 'UTC' };
       }
       const closesAt = nextDeadlineForConfig(cfg);
       const wallYmd = new Intl.DateTimeFormat('en-CA', {
@@ -650,7 +652,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
       const submissionWeek = currentSubmissionWeek();
       if (!submissionsOpen(submissionWeek)) {
-        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild); next week opens 1 hour later.' });
+        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Monday 15:00 UTC (customizable per guild); the new week opens Tuesday 00:00 UTC.' });
       }
       const imageSha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
       const duplicate = findReportByHash(guildId, imageSha256);
@@ -688,7 +690,7 @@ export function registerGuildRewardRoutes(app, ctx) {
             submitterIgn: ign,
             submitterUid: uid,
             registry: getGlobalIgnRegistry(),
-            rejectLastWeek: true,
+            rejectLastWeek: !lastWeekGraceOpen(),
           });
           if (['failed_retry', 'deferred_memory'].includes(result.status)) {
             updateReportStatus(reportId, guildId, 'failed_retry');
@@ -761,7 +763,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         ocrTranscript: transcript, imageSize: { width, height }, imageSha256: null,
         guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: true,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), openWorld: true,
         nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS,
       });
       if (result.status === 'need_more_ocr') return res.json({ status: 'need_more', needs: result.needs.slice(0, 400) });
@@ -782,7 +784,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       if (!req.file) return res.status(400).json({ error: 'Screenshot file is required (field: screenshot).' });
       const submissionWeek = currentSubmissionWeek();
       if (!submissionsOpen(submissionWeek)) {
-        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Sunday 18:00 UTC (customizable per guild); next week opens 1 hour later.' });
+        return res.status(409).json({ error: 'Proof submissions for this week are closed. Default deadline is Monday 15:00 UTC (customizable per guild); the new week opens Tuesday 00:00 UTC.' });
       }
       const buffer = req.file.buffer;
       const imageSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
@@ -809,7 +811,7 @@ export function registerGuildRewardRoutes(app, ctx) {
       const result = await extractGuildScreenshot(buffer, {
         ocrTranscript: transcript, guildId, submittedBy: req.user.userId, source: 'website',
         submitterIgn: identity.ign, submitterUid: identity.uid,
-        registry: getGlobalIgnRegistry(), rejectLastWeek: true, openWorld: true,
+        registry: getGlobalIgnRegistry(), rejectLastWeek: !lastWeekGraceOpen(), openWorld: true,
         nameVariants: CLIENT_NAME_VARIANTS, memoryGate: false, openWorldLangs: CLIENT_OPEN_WORLD_LANGS, verifyOwnRow: true,
         debugSink,
       });
@@ -859,8 +861,9 @@ export function registerGuildRewardRoutes(app, ctx) {
         registry,
         submittedBy: req.user.userId,
       });
-      if (extraction.page?.activity_kind === 'last_week' || (extraction.rows || []).some((r) => r.activity_kind === 'last_week')) {
-        return res.status(422).json({ error: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab and take a new screenshot." });
+      if (!lastWeekGraceOpen()
+        && (extraction.page?.activity_kind === 'last_week' || (extraction.rows || []).some((r) => r.activity_kind === 'last_week'))) {
+        return res.status(422).json({ error: "This is the 'Last Week's Activity' tab. Open the 'Weekly Activity' tab and take a new screenshot. The only exception is Monday before 15:00 UTC, when the closing week still accepts it." });
       }
       const clientWeek = currentSubmissionWeek();
       if (findReportByContent(guildId, clientWeek, contentFingerprint(extraction.rows), null)) {
@@ -1130,7 +1133,7 @@ export function registerGuildRewardRoutes(app, ctx) {
         if (seenReports.has(report.id)) continue;
         seenReports.add(report.id);
         const kind = report.raw_extraction?.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
-        const target = kind === 'last_week' ? shiftWeekKey(subWeek, -1) : subWeek;
+        const target = activityTargetWeek(subWeek, kind, report.created_at);
         if (target !== week) continue;
         screenshots++;
         const page = report.raw_extraction?.page || {};
@@ -1475,7 +1478,7 @@ export function registerGuildRewardRoutes(app, ctx) {
           if (seen.has(report.id)) continue;
           seen.add(report.id);
           const kind = report.raw_extraction?.page?.activity_kind || rRows[0]?.activity_kind || 'unknown';
-          const target = kind === 'last_week' ? shiftWeekKey(subWeek, -1) : subWeek;
+          const target = activityTargetWeek(subWeek, kind, report.created_at);
           if (target !== week) continue;
           for (const row of rRows) {
             const byId = String(row.matched_user_id || '') === targetUserId;

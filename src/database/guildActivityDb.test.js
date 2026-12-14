@@ -62,10 +62,10 @@ assert(u1row.ign_registered === 'Volt-Z' && u1row.last_week_activity === 6100, 7
 assert(u1row.card && u1row.card.highest_floor === 19, 8);
 assert(Array.isArray(u1row.consensus_flags), 26);
 
-// Late report (after Sunday 18:00 UTC deadline of its submission week) is excluded.
+// Late report (after Monday 15:00 UTC deadline of its submission week) is excluded.
 const late = A.saveExtractorReport(fakeReport('2026-W02', rowSet), { guildId: G, submittedBy: 'u3', source: 'website' });
 A.acceptReport(late.reportId, G, 'u3', 'player');
-db.prepare('UPDATE guild_activity_reports SET created_at = ? WHERE id = ?').run(Date.parse('2026-01-11T19:00:00Z'), late.reportId); // Sunday after 18:00 deadline
+db.prepare('UPDATE guild_activity_reports SET created_at = ? WHERE id = ?').run(Date.parse('2026-01-12T21:00:00Z'), late.reportId); // Monday after 15:00 deadline
 const raw2 = A.buildWeeklySnapshot(G, '2026-W02', { lock: false, actorId: 'admin1' });
 assert(raw2.excluded_late === 1, 9);
 

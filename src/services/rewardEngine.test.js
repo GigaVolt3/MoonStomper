@@ -9,6 +9,8 @@ import {
   getSubmissionWindow,
   submissionWeekAt,
   isSubmissionOpenAt,
+  isLastWeekGraceAt,
+  activityTargetWeek,
   buildCampaignFromSchedule,
 } from './rewardEngine.js';
 
@@ -181,21 +183,33 @@ describe('recurrence computation', () => {
   });
 });
 
-describe('submission deadline (default Sunday 18:00 UTC, customizable)', () => {
+describe('submission deadline (default Monday 15:00 UTC, customizable)', () => {
   it('defaults and window boundaries', () => {
     const deadline = getSubmissionDeadline('2026-W50');
-    expect(deadline.toISOString()).toBe('2026-12-13T18:00:00.000Z');
+    expect(deadline.toISOString()).toBe('2026-12-14T15:00:00.000Z');
     const win = getSubmissionWindow('2026-W50');
-    expect(win.opens_at.toISOString()).toBe('2026-12-06T19:00:00.000Z');
-    expect(isSubmissionOpenAt('2026-12-13T17:59:59Z', '2026-W50')).toBe(true);
-    expect(isSubmissionOpenAt('2026-12-13T18:00:00Z', '2026-W50')).toBe(false);
-    expect(isSubmissionOpenAt('2026-12-06T18:59:59Z', '2026-W50')).toBe(false);
-    expect(isSubmissionOpenAt('2026-12-06T19:00:00Z', '2026-W50')).toBe(true);
-    // One-hour gap, then next week opens even before the calendar week rolls over.
-    expect(isSubmissionOpenAt('2026-12-13T18:30:00Z', '2026-W51')).toBe(false);
+    expect(win.opens_at.toISOString()).toBe('2026-12-08T00:00:00.000Z');
+    expect(isSubmissionOpenAt('2026-12-14T14:59:59Z', '2026-W50')).toBe(true);
+    expect(isSubmissionOpenAt('2026-12-14T15:00:00Z', '2026-W50')).toBe(false);
+    expect(isSubmissionOpenAt('2026-12-07T23:59:59Z', '2026-W50')).toBe(false);
+    expect(isSubmissionOpenAt('2026-12-08T00:00:00Z', '2026-W50')).toBe(true);
+    // Monday before 15:00 still belongs to last week; after the deadline the
+    // closed week stays current until the next week opens on Tuesday.
+    expect(isSubmissionOpenAt('2026-12-14T21:30:00Z', '2026-W51')).toBe(false);
     expect(submissionWeekAt('2026-12-13T18:59:59Z')).toBe('2026-W50');
-    expect(submissionWeekAt('2026-12-13T19:00:00Z')).toBe('2026-W51');
-    expect(submissionWeekAt('2026-12-14T00:30:00Z')).toBe('2026-W51');
+    expect(submissionWeekAt('2026-12-14T14:59:59Z')).toBe('2026-W50');
+    expect(submissionWeekAt('2026-12-14T15:00:00Z')).toBe('2026-W50');
+    expect(submissionWeekAt('2026-12-14T21:00:00Z')).toBe('2026-W50');
+    expect(submissionWeekAt('2026-12-15T00:00:00Z')).toBe('2026-W51');
+    expect(submissionWeekAt('2026-12-15T00:30:00Z')).toBe('2026-W51');
+    // Last Week's Activity screenshots: Monday only, before the deadline.
+    expect(isLastWeekGraceAt('2026-12-14T14:00:00Z')).toBe(true);
+    expect(isLastWeekGraceAt('2026-12-14T15:00:00Z')).toBe(false);
+    expect(isLastWeekGraceAt('2026-12-14T21:00:00Z')).toBe(false);
+    expect(isLastWeekGraceAt('2026-12-13T19:00:00Z')).toBe(false);
+    expect(isLastWeekGraceAt('2026-12-15T10:00:00Z')).toBe(false);
+    expect(activityTargetWeek('2026-W50', 'last_week', '2026-12-14T14:00:00Z')).toBe('2026-W50');
+    expect(activityTargetWeek('2026-W51', 'last_week', '2026-12-15T10:00:00Z')).toBe('2026-W50');
   });
 
   it('custom weekday/time/timezone', () => {
@@ -204,10 +218,10 @@ describe('submission deadline (default Sunday 18:00 UTC, customizable)', () => {
     expect(getSubmissionDeadline('2026-W50', cfg).toISOString()).toBe('2026-12-11T13:00:00.000Z');
   });
 
-  it('normalizeSchedule defaults deadline to Sunday 18:00 UTC', () => {
+  it('normalizeSchedule defaults deadline to Monday 15:00 UTC', () => {
     const s = normalizeSchedule({ name: 'X', start_at: '2026-01-05T10:00:00Z' });
-    expect(s.submission_deadline_weekday).toBe(0);
-    expect(s.submission_deadline_time).toBe('18:00');
+    expect(s.submission_deadline_weekday).toBe(1);
+    expect(s.submission_deadline_time).toBe('15:00');
     expect(s.submission_deadline_timezone).toBe('UTC');
     expect(s.dataset_week_offset_weeks).toBe(-1);
   });

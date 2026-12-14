@@ -35,7 +35,7 @@ const schedule = R.createSchedule(G, {
   ],
 }, 'owner1', 'owner');
 assert(schedule && schedule.id, 3);
-assert(schedule.submission_deadline_weekday === 0 && schedule.submission_deadline_time === '18:00' && schedule.submission_deadline_timezone === 'UTC', 4);
+assert(schedule.submission_deadline_weekday === 1 && schedule.submission_deadline_time === '15:00' && schedule.submission_deadline_timezone === 'UTC', 4);
 assert(R.listScheduleItems(schedule.id, G).length === 2, 5);
 
 // Generate the Jan 5 occurrence (targets W01, snapshot locked + auto_open -> open).

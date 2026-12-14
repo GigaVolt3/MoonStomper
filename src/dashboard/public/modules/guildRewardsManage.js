@@ -32,6 +32,23 @@ function scheduleLabel(s) {
   return s.recurrence_type === 'none' ? `Once ${s.run_time || ''}`.trim() : String(s.recurrence_type || '');
 }
 
+// Reward cycle: Tuesday 00:00 UTC -> next Monday 15:00 UTC. Monday belongs to
+// the closing cycle all day; the next cycle starts Tuesday 00:00 UTC.
+function currentCycleWindow(now = new Date()) {
+  const day = now.getUTCDay(); // 0 Sun, 1 Mon, 2 Tue
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  if (day === 1) {
+    // Monday belongs to the cycle that started last Tuesday, all day.
+    start.setUTCDate(start.getUTCDate() - 6);
+  } else {
+    start.setUTCDate(start.getUTCDate() - ((day + 5) % 7));
+  }
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(start.getTime() + 6 * 86400000);
+  end.setUTCHours(15, 0, 0, 0);
+  return { start, end };
+}
+
 export async function openManage(ctx) {
   const { container, guildId, base, api, toast, escapeHtml, guildName, createReward, onBack } = ctx;
   let state = { entries: [], claims: [], requests: [], pts: new Map() };
@@ -510,18 +527,11 @@ export async function openManage(ctx) {
   }
 
   async function openScheduleSheet() {
-    const weekdayOptions = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-      .map((d, i) => `<option value="${i + 1}">${d}</option>`).join('');
     const handle = openOverlay({
       title: 'Create schedule',
       bodyHtml: `<div class="form-group"><label class="form-label" for="gr-sched-name">Schedule name</label>
           <input class="form-control" id="gr-sched-name" type="text" maxlength="80" placeholder="Weekly rewards"></div>
-        <div class="grid-2">
-          <div class="form-group"><label class="form-label" for="gr-sched-weekday">Day</label>
-            <select class="form-control" id="gr-sched-weekday">${weekdayOptions}</select></div>
-          <div class="form-group"><label class="form-label" for="gr-sched-time">Time (UTC)</label>
-            <input class="form-control" id="gr-sched-time" type="time" value="20:00"></div>
-        </div>
+        <p class="field-hint">Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC.</p>
         <div class="grid-2">
           <div class="form-group"><label class="form-label" for="gr-sched-reward">Reward name</label>
             <input class="form-control" id="gr-sched-reward" type="text" maxlength="80" placeholder="Jade Crate"></div>
@@ -536,25 +546,27 @@ export async function openManage(ctx) {
       size: 'lg',
       onConfirm: async () => {
         const name = (handle.element.querySelector('#gr-sched-name')?.value || '').trim();
-        const day = Number(handle.element.querySelector('#gr-sched-weekday')?.value || 1);
-        const time = handle.element.querySelector('#gr-sched-time')?.value || '20:00';
         const rewardName = (handle.element.querySelector('#gr-sched-reward')?.value || '').trim();
         const qty = Number(handle.element.querySelector('#gr-sched-qty')?.value || 0);
         const points = Number(handle.element.querySelector('#gr-sched-points')?.value || 0);
         if (!name || !rewardName || qty < 1 || points < 0) { toast('Fill the schedule name, reward name, quantity and points.', 'warning'); return false; }
+        const cycle = currentCycleWindow();
+        let first = cycle.start;
+        if (first.getTime() <= Date.now()) first = new Date(first.getTime() + 7 * 86400000);
         const payload = {
           name,
           enabled: true,
           recurrence_type: 'weekly',
           recurrence_interval: 1,
           timezone: 'UTC',
-          start_at: new Date().toISOString(),
-          run_time: time,
+          start_at: first.toISOString(),
+          run_time: '00:00',
+          duration_hours: 159,
           auto_open: true,
           allow_waitlist: true,
           dataset_week_offset_weeks: -1,
-          submission_deadline_weekday: day === 7 ? 0 : day,
-          submission_deadline_time: time,
+          submission_deadline_weekday: 1,
+          submission_deadline_time: '15:00',
           submission_deadline_timezone: 'UTC',
           items: [{
             name: rewardName,
@@ -816,8 +828,9 @@ export async function openManage(ctx) {
       || state.entries.find((e) => e.campaign.status === 'open')?.campaign
       || state.entries.find((e) => e.campaign.status === 'draft')?.campaign
       || null;
-    const startMs = Number(round?.opens_at) || Date.now();
-    const endMs = Number(round?.closes_at) || Number(ctx.defaultDeadlineMs) || startMs + 7 * 24 * 3600 * 1000;
+    const cycle = currentCycleWindow();
+    const startMs = Number(round?.opens_at) || cycle.start.getTime();
+    const endMs = Number(round?.closes_at) || Number(ctx.defaultDeadlineMs) || cycle.end.getTime();
     container.innerHTML = `<div class="gr-manage">
       ${header(editing ? 'Edit reward' : 'Add reward')}
       <label class="gr-field">Reward name

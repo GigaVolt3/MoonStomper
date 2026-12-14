@@ -2,7 +2,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { db } from './memoryDb.js';
 import { markTableDirty } from './githubDbSync.js';
 import { computeWeeklyConsensus } from '../services/guildActivityConsensus.js';
-import { getSubmissionWindow, isSubmissionOpenAt, shiftWeekKey, isoWeekKeyFromYmd } from '../services/rewardEngine.js';
+import { getSubmissionWindow, isSubmissionOpenAt, shiftWeekKey, submissionWeekAt, activityTargetWeek } from '../services/rewardEngine.js';
 import { saveWeeklyConsensusRows, lockWeeklySnapshot, hasLockedSnapshot } from './rewardDb.js';
 import { getBasicMetadataList } from './db.js';
 import { readGuildActivityImage } from '../services/guildActivityImageStore.js';
@@ -421,10 +421,11 @@ export function listAcceptedReports(guildId, submissionWeekKey, statuses = ['acc
 }
 
 // Build weekly consensus snapshot(s) from accepted reports of one submission
-// week. Activity week attribution: last_week reports count toward the
-// previous ISO week, weekly_current reports toward the submission week.
-// Reports submitted outside the submission window (default Sunday 18:00 UTC
-// deadline, customizable) are excluded and counted.
+// week. Activity week attribution: last_week reports count toward the previous
+// ISO week, weekly_current reports toward the submission week. During the
+// Monday-before-deadline grace a last-week screenshot is the closing week's
+// data. Reports submitted outside the submission window (default Monday 15:00
+// UTC deadline, customizable) are excluded and counted.
 export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
   const deadlineConfig = options.deadlineConfig || {};
   const entries = listAcceptedReports(guildId, submissionWeekKey);
@@ -437,9 +438,7 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
     }
     const raw = report.raw_extraction || {};
     const activityKind = raw.page?.activity_kind || rows[0]?.activity_kind || 'unknown';
-    const targetWeek = activityKind === 'last_week'
-      ? shiftWeekKey(submissionWeekKey, -1)
-      : submissionWeekKey;
+    const targetWeek = activityTargetWeek(submissionWeekKey, activityKind, report.created_at, deadlineConfig);
     if (!itemsByTarget.has(targetWeek)) itemsByTarget.set(targetWeek, []);
     for (const row of rows) {
       itemsByTarget.get(targetWeek).push({
@@ -481,8 +480,7 @@ export function buildWeeklySnapshot(guildId, submissionWeekKey, options = {}) {
 
 export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineConfig = {}, actorId = 'system' } = {}) {
   const results = [];
-  const d = new Date(now);
-  const currentWeek = isoWeekKeyFromYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  const currentWeek = submissionWeekAt(now, deadlineConfig);
   const candidates = [currentWeek, shiftWeekKey(currentWeek, -1)];
   for (const submissionWeek of candidates) {
     if (!submissionWeek) continue;
@@ -498,10 +496,10 @@ export function autoBuildAndLockDueWeeks(guildId, { now = new Date(), deadlineCo
 
 // Screenshots uploaded after a week's deadline used to be filed under that
 // (finished) calendar week, where the snapshot builder rejects them as late,
-// so a new upload on Sunday night never reached the new week. Move every
-// report that was created after the next week's window opened into that next
-// week. Idempotent: a report already in the right week is untouched, and a
-// report whose image is already filed in the next week is left alone.
+// so a new upload after the deadline never reached the new week. Move every
+// report created after the next week's window opened into that next week.
+// Idempotent: a report already in the right week is untouched, and a report
+// whose image is already filed in the next week is left alone.
 export function refileLateReports({ deadlineConfig = {} } = {}) {
   let moved = 0;
   const reports = db.prepare(`
@@ -526,4 +524,62 @@ export function refileLateReports({ deadlineConfig = {} } = {}) {
   }
   if (moved) dirty('guild_activity_reports', 'guild_activity_report_rows');
   return moved;
+}
+
+// One-boot correction for the Tuesday->Monday 15:00 cycle. Reports filed
+// under the old Sunday 18:00 rule can sit one week ahead (Monday uploads were
+// stored in the next ISO week). Re-file the active/previous/next weeks by the
+// new boundary, then rebuild those weekly snapshots from accepted reports.
+// Idempotent: once every report sits in its correct week this is a no-op.
+export function reconcileWeeklyTiming({ now = new Date(), deadlineConfig = {}, actorId = 'system' } = {}) {
+  const active = submissionWeekAt(now, deadlineConfig);
+  if (!active) return { moved: 0, rebuilt: [] };
+  const weeks = [shiftWeekKey(active, -1), active, shiftWeekKey(active, 1)].filter(Boolean);
+  const placeholders = weeks.map(() => '?').join(',');
+  const reports = db.prepare(`
+    SELECT id, guild_id, week_key, created_at
+    FROM guild_activity_reports
+    WHERE week_key IN (${placeholders})
+      AND status IN ('accepted', 'awaiting_confirm', 'flagged')
+  `).all(...weeks) || [];
+  const moves = [];
+  for (const report of reports) {
+    if (!report.created_at) continue;
+    const target = submissionWeekAt(new Date(Number(report.created_at)), deadlineConfig);
+    if (!target || target === report.week_key || !weeks.includes(target)) continue;
+    db.transaction(() => {
+      db.prepare('UPDATE guild_activity_reports SET week_key = ? WHERE id = ?').run(target, report.id);
+      db.prepare('UPDATE guild_activity_report_rows SET week_key = ? WHERE report_id = ?').run(target, report.id);
+    })();
+    moves.push({ guildId: String(report.guild_id), from: report.week_key, to: target });
+  }
+  if (!moves.length) return { moved: 0, rebuilt: [] };
+  dirty('guild_activity_reports', 'guild_activity_report_rows');
+
+  const byGuild = new Map();
+  for (const move of moves) {
+    if (!byGuild.has(move.guildId)) byGuild.set(move.guildId, new Set());
+    byGuild.get(move.guildId).add(move.from);
+    byGuild.get(move.guildId).add(move.to);
+  }
+  const rebuilt = [];
+  for (const [guildId, weekSet] of byGuild) {
+    for (const weekKey of weekSet) {
+      db.prepare('DELETE FROM guild_activity_weekly WHERE guild_id = ? AND week_key = ?').run(guildId, weekKey);
+    }
+    for (const weekKey of weekSet) {
+      const accepted = db.prepare(
+        "SELECT COUNT(*) AS c FROM guild_activity_reports WHERE guild_id = ? AND week_key = ? AND status = 'accepted'",
+      ).get(guildId, weekKey)?.c || 0;
+      if (!accepted) continue;
+      try {
+        const built = buildWeeklySnapshot(guildId, weekKey, { deadlineConfig, lock: true, actorId });
+        rebuilt.push({ guildId, weekKey, ...built });
+      } catch (err) {
+        console.error(`[reward-timing] rebuild failed for ${guildId} ${weekKey}:`, err.message);
+      }
+    }
+  }
+  dirty('guild_activity_weekly', 'reward_audit_log');
+  return { moved: moves.length, moves, rebuilt };
 }

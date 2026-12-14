@@ -235,8 +235,8 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function normalizeDeadlineConfig(input = {}) {
   const errors = [];
-  const weekday = input.submission_deadline_weekday ?? 0;
-  const time = input.submission_deadline_time ?? '18:00';
+  const weekday = input.submission_deadline_weekday ?? 1;
+  const time = input.submission_deadline_time ?? '15:00';
   const timezone = input.submission_deadline_timezone ?? 'UTC';
   if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
     errors.push('submission_deadline_weekday must be an integer 0-6 (0=Sunday)');
@@ -247,41 +247,85 @@ function normalizeDeadlineConfig(input = {}) {
   return { weekday, time: String(time), timezone: String(timezone) };
 }
 
+export const DEFAULT_SUBMISSION_DEADLINE = Object.freeze({
+  submission_deadline_weekday: 1,
+  submission_deadline_time: '15:00',
+  submission_deadline_timezone: 'UTC',
+});
+
 // Proof submission deadline for an ISO week: configured weekday/time in the
-// configured timezone. Default: Sunday 18:00 UTC of that ISO week.
+// configured timezone. Default: Monday 15:00 UTC of the FOLLOWING ISO week,
+// so a week runs Tuesday 00:00 UTC -> next Monday 15:00 UTC.
 export function getSubmissionDeadline(weekKey, config = {}) {
   const cfg = normalizeDeadlineConfig(config);
   const monday = weekMondayYmd(weekKey);
   if (!monday) throw validationError([`invalid week_key: ${weekKey}`]);
   const offsetDays = (cfg.weekday + 6) % 7; // JS weekday 0=Sunday -> ISO offset from Monday
-  const date = addDaysYmd(monday.year, monday.month, monday.day, offsetDays);
+  // Monday is the start of the ISO week; as a deadline it means the Monday
+  // AFTER that week (the new cycle then opens on Tuesday).
+  const date = addDaysYmd(monday.year, monday.month, monday.day, offsetDays === 0 ? 7 : offsetDays);
   const [hh, mm] = cfg.time.split(':').map((x) => Number.parseInt(x, 10));
   return zonedWallToInstant(date.year, date.month, date.day, hh, mm, cfg.timezone);
 }
 
-// A week's submissions open one hour after the previous week's deadline, so
-// the week that just concluded is never mixed with the next one (default:
-// Sunday 18:00 UTC closes, 19:00 UTC opens).
-export const SUBMISSION_OPEN_GAP_MS = 60 * 60 * 1000;
+// Midnight after an instant's local calendar day, in the deadline timezone.
+// A new submission week opens the day after the previous deadline (Monday
+// 15:00 UTC closes -> Tuesday 00:00 UTC opens).
+function midnightAfter(instant, timezone) {
+  const wall = tzParts(new Date(instant).getTime(), timezone);
+  const next = addDaysYmd(wall.year, wall.month, wall.day, 1);
+  return zonedWallToInstant(next.year, next.month, next.day, 0, 0, timezone);
+}
 
 export function getSubmissionWindow(weekKey, config = {}) {
+  const cfg = normalizeDeadlineConfig(config);
   const previous = shiftWeekKey(weekKey, -1);
+  if (!previous) throw validationError([`invalid week_key: ${weekKey}`]);
   return {
     week_key: weekKey,
-    opens_at: new Date(getSubmissionDeadline(previous, config).getTime() + SUBMISSION_OPEN_GAP_MS),
-    closes_at: getSubmissionDeadline(weekKey, config),
+    opens_at: midnightAfter(getSubmissionDeadline(previous, cfg), cfg.timezone),
+    closes_at: getSubmissionDeadline(weekKey, cfg),
   };
 }
 
-// The week whose submission window is the newest one that has opened at
-// `instant`. After a deadline plus the gap this is already next week, even
-// when the calendar (ISO) week has not rolled over yet.
+// The week whose submission window is current at `instant`. The new week
+// starts when its Tuesday 00:00 UTC window opens. Until then (including all
+// of Monday after the 15:00 deadline) the previous week stays current, so a
+// late Monday upload is rejected as closed instead of being filed next week.
 export function submissionWeekAt(instant, config = {}) {
   const d = instant instanceof Date ? instant : new Date(instant);
   const calendar = isoWeekKeyFromYmd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-  const next = shiftWeekKey(calendar, 1);
-  if (next && d.getTime() >= getSubmissionWindow(next, config).opens_at.getTime()) return next;
+  const previous = shiftWeekKey(calendar, -1);
+  if (!previous) return calendar;
+  const previousDeadline = getSubmissionDeadline(previous, config);
+  if (d.getTime() < previousDeadline.getTime()) return previous;
+  const calendarWindow = getSubmissionWindow(calendar, config);
+  if (d.getTime() < calendarWindow.opens_at.getTime()) return previous;
   return calendar;
+}
+
+// Monday-before-the-deadline grace: "Last Week's Activity" screenshots are
+// accepted only on Monday while the closing week is still being collected,
+// and they count toward that closing week. No other day accepts them.
+export function isLastWeekGraceAt(instant, config = {}) {
+  const d = instant instanceof Date ? instant : new Date(instant);
+  const cfg = normalizeDeadlineConfig(config);
+  let wall;
+  try { wall = tzParts(d.getTime(), cfg.timezone); } catch { return false; }
+  if (isoWeekdayFromYmd(wall.year, wall.month, wall.day) !== 1) return false;
+  const calendar = isoWeekKeyFromYmd(wall.year, wall.month, wall.day);
+  const active = submissionWeekAt(d, cfg);
+  if (active !== shiftWeekKey(calendar, -1)) return false;
+  try { return isSubmissionOpenAt(d, active, cfg); } catch { return false; }
+}
+
+// Which activity week a screenshot belongs to. During the Monday grace a
+// last-week screenshot is the closing week's data; otherwise last-week
+// screenshots roll back one week as before.
+export function activityTargetWeek(submissionWeekKey, activityKind, createdAt, config = {}) {
+  if (activityKind !== 'last_week') return submissionWeekKey;
+  if (createdAt && isLastWeekGraceAt(createdAt, config)) return submissionWeekKey;
+  return shiftWeekKey(submissionWeekKey, -1) || submissionWeekKey;
 }
 
 export function isSubmissionOpenAt(instant, weekKey, config = {}) {
@@ -398,7 +442,7 @@ export function normalizeSchedule(input = {}) {
     });
   } catch (e) {
     errors.push(...(e.errors || [e.message]));
-    deadlineCfg = { weekday: 0, time: '18:00', timezone: 'UTC' };
+    deadlineCfg = { weekday: 1, time: '15:00', timezone: 'UTC' };
   }
 
   const snapshotWaitMode = input.snapshot_wait_mode || input.snapshotWaitMode || 'wait';

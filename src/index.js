@@ -108,6 +108,24 @@ if (PROFILE_RANK >= 1) {
 }
 memCheckpoint('boot:after-initMemoryDb(restore+schema)');
 
+// One-time correction for the Tuesday -> Monday 15:00 cycle: reports filed
+// under the old Sunday cutoff are re-filed and their weekly snapshots rebuilt.
+if (PROFILE_RANK >= 1) {
+  try {
+    const { markTableDirty } = await import('./database/githubDbSync.js');
+    markTableDirty('reward_schedules', 'reward_campaigns');
+  } catch {}
+  try {
+    const { reconcileWeeklyTiming } = await import('./database/guildActivityDb.js');
+    const fixed = reconcileWeeklyTiming();
+    if (fixed.moved) {
+      console.log(`[reward-timing] re-filed ${fixed.moved} report(s); rebuilt ${fixed.rebuilt.length} week(s)`);
+    }
+  } catch (err) {
+    console.warn('[reward-timing] reconciliation skipped:', err.message);
+  }
+}
+
 
 if (PROFILE_RANK >= 2) {
   try {

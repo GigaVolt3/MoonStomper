@@ -15,7 +15,7 @@ export const CHECKING_STAGES = ['Opened screenshot', 'Reading the list', 'Findin
 export const REASON_FIXES = {
   wrong_week_tab: {
     title: 'This looks like the wrong tab.',
-    fix: "Open Guild > Activity > Weekly activity (this week), take a full-screen screenshot, then upload again.",
+    fix: "Open Guild > Activity > Weekly activity (this week), take a full-screen screenshot, then upload again. Last Week's Activity is accepted only on Monday before 15:00 UTC.",
   },
   duplicate_content: {
     title: 'This screenshot was already submitted this week.',
@@ -152,10 +152,14 @@ export function isoWeekKeyOf(date) {
   return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 }
 
-// Same rule as the server's submissionWeekAt: the new week starts at the
-// Sunday 18:00 UTC deadline plus a 1 hour gap, which is 5 hours before the
-// calendar Monday. offsetWeeks=-1 gives the week rewards are judged on.
-export const WEEK_ROLL_SHIFT_MS = 5 * 3600000;
+// Same rule as the server's submissionWeekAt: the cycle runs Tuesday 00:00 UTC
+// -> Monday 15:00 UTC. Monday (any time) still belongs to last week; the new
+// week starts Tuesday 00:00 UTC.
 export function submissionWeekKeyAt(date = new Date(), offsetWeeks = 0) {
-  return isoWeekKeyOf(new Date(date.getTime() + WEEK_ROLL_SHIFT_MS + offsetWeeks * 7 * 86400000));
+  const ms = date.getTime() + offsetWeeks * 7 * 86400000;
+  const d = new Date(ms);
+  if (d.getUTCDay() === 1) {
+    return isoWeekKeyOf(new Date(ms - 7 * 86400000));
+  }
+  return isoWeekKeyOf(d);
 }

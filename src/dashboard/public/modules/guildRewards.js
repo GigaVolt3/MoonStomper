@@ -3,8 +3,8 @@ import { escapeHtml } from '../js/render-safe.js';
 import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
   canConfirmReport, pointsLabelForRow, rewardStepperStates, REWARD_STEPS,
-  isoWeekKeyOf, submissionWeekKeyAt,
-} from './rewardsFlow.js?v=20261214-35';
+  submissionWeekKeyAt,
+} from './rewardsFlow.js?v=20261214-42';
 import {
   savePendingReport, readPendingReport, clearPendingReport,
   saveDraft, readDraft, deleteDraft,
@@ -34,16 +34,30 @@ function isOffline() {
 // user qualifies for. Server re-checks on claim.
 
 function cycleDeadlineInstant(weekday, timeStr, repeat, interval) {
-  const [hh, mm] = String(timeStr || '18:00').split(':').map((x) => Number.parseInt(x, 10));
+  const [hh, mm] = String(timeStr || '15:00').split(':').map((x) => Number.parseInt(x, 10));
   const now = new Date();
   const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-  let cand = new Date(monday.getTime() + (((weekday + 6) % 7) * 86400000) + ((hh || 18) * 3600000) + ((mm || 0) * 60000));
+  let cand = new Date(monday.getTime() + (((weekday + 6) % 7) * 86400000) + ((hh || 20) * 3600000) + ((mm || 30) * 60000));
   if (cand.getTime() <= now.getTime()) {
     if (repeat === 'month') cand.setUTCMonth(cand.getUTCMonth() + interval);
     else cand = new Date(cand.getTime() + interval * 7 * 86400000);
   }
   return cand;
+}
+
+// First generated repeat opens on the next Tuesday 00:00 UTC (tomorrow when
+// today is Monday, next week when today is Tuesday).
+function nextRepeatCycleStart(now = new Date()) {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = now.getUTCDay(); // 0 Sun, 1 Mon, 2 Tue
+  let delta;
+  if (day === 1) delta = 1;
+  else if (day === 2) delta = 7;
+  else delta = ((9 - day) % 7) || 7;
+  start.setUTCDate(start.getUTCDate() + delta);
+  start.setUTCHours(0, 0, 0, 0);
+  return start;
 }
 
 export function evaluateLocalCriteria(criteria, row) {
@@ -1396,13 +1410,13 @@ export async function renderGuildRewards() {
   if (isAdmin) {
     const pad2 = (n) => String(n).padStart(2, '0');
     const openLeaderTools = async (tab) => {
-      const mod = await import('./guildRewardsManage.js?v=20261214-41');
+      const mod = await import('./guildRewardsManage.js?v=20261214-42');
       mod.openManage({
         container, guildId, base, api, toast, escapeHtml,
         guildName: currentGuildName,
         createReward,
         tab,
-        defaultDeadlineMs: cycleDeadlineInstant(0, '18:00', '1week', 1).getTime(),
+        defaultDeadlineMs: cycleDeadlineInstant(1, '15:00', '1week', 1).getTime(),
         onBack: () => (manageMode ? window.navigate?.('manage') : renderGuildRewards()),
       });
     };
@@ -1421,16 +1435,16 @@ export async function renderGuildRewards() {
     if (repeatOpts) {
       const repeat = repeatOpts.repeat;
       const interval = repeat === '2week' ? 2 : 1;
-      // Keep the leader's chosen start/end clock times. The first generated
-      // round starts one week after this one so the campaign above is not
-      // duplicated immediately.
+      // Repeats keep the leader's chosen start/end clock times. The first
+      // generated round opens on the next Tuesday 00:00 UTC so the round
+      // created above is not duplicated.
       const baseStart = Number(repeatOpts.startsAtMs);
       const chosenStart = Number.isFinite(baseStart) ? baseStart : Date.now();
       const chosenEnd = Number(repeatOpts.endsAtMs);
-      const first = new Date(chosenStart + 7 * 24 * 3600000);
+      const first = nextRepeatCycleStart(new Date());
       const durationHours = Number.isFinite(chosenEnd) && chosenEnd > chosenStart
         ? Math.max(0.01, Math.round(((chosenEnd - chosenStart) / 3600000) * 100) / 100)
-        : 24 * 7;
+        : 159;
       const res = await api(`${base()}/rewards/schedules`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1444,8 +1458,8 @@ export async function renderGuildRewards() {
           auto_open: true,
           allow_multiple_rewards: true,
           dataset_week_offset_weeks: -1,
-          submission_deadline_weekday: 0,
-          submission_deadline_time: '18:00',
+          submission_deadline_weekday: 1,
+          submission_deadline_time: '15:00',
           submission_deadline_timezone: 'UTC',
           items: [item],
         }),
