@@ -144,7 +144,8 @@ export async function openManage(ctx) {
         ${claimChip(c)}
         ${canGive ? `<span class="gr-btnrow"><button class="btn btn-primary btn-sm" type="button" data-gr-give="${escapeHtml(c.id)}">Mark as given</button>
           <button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button></span>` : ''}
-        ${canUndo ? `<span class="gr-btnrow"><button class="btn btn-ghost btn-sm" type="button" data-gr-undo="${escapeHtml(c.id)}">Undo given</button></span>` : ''}
+        ${canUndo ? `<span class="gr-btnrow"><button class="btn btn-ghost btn-sm" type="button" data-gr-undo="${escapeHtml(c.id)}">Undo given</button>
+          <button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button></span>` : ''}
       </div>`;
     }).join('');
     return `<div class="gr-regs"><div class="gr-reg-head">Registered players (${mine.length}) · ${given} given</div>${rows}</div>`;
@@ -599,7 +600,8 @@ export async function openManage(ctx) {
       const name = itemName(c.reward_item_id);
       return `<button class="gr-ptoggle${given ? ' given' : ''}" type="button" data-gr-tgl="${escapeHtml(c.id)}" data-gr-tgl-state="${given ? 'given' : 'open'}" aria-pressed="${given}" aria-label="${escapeHtml(name)}: ${given ? 'given' : 'not given'}" title="${escapeHtml(name)} — ${given ? 'given' : 'not given'}">${escapeHtml(name)}</button>`;
     }).join('');
-    return `<div class="gr-ptoggles" role="group" aria-label="Rewards for this player">${btns}</div>`;
+    const relBtn = `<button class="btn btn-ghost btn-sm" type="button" data-gr-prelease-all="${escapeHtml(p.user_id)}" data-gr-pname="${escapeHtml(p.ign_registered || p.user_id)}" data-gr-pcount="${live.length}" title="Release reward(s) if already given automatically in game">Release</button>`;
+    return `<div class="gr-ptoggles" role="group" aria-label="Rewards for this player">${btns}${relBtn}</div>`;
   };
 
   async function renderPlayers() {
@@ -697,6 +699,26 @@ export async function openManage(ctx) {
       if (res) { toast(given ? 'Marked as not rewarded.' : 'Marked as rewarded.', 'success'); await load(); }
       else { b.disabled = false; toast(res?.error || 'Could not change the reward', 'error'); }
     }));
+    box.querySelectorAll('[data-gr-prelease-all]').forEach((b) => b.addEventListener('click', async () => {
+      const uid = b.getAttribute('data-gr-prelease-all');
+      const pname = b.getAttribute('data-gr-pname') || 'this player';
+      const playerClaims = claimsOf(uid).filter((c) => !GONE.includes(c.status));
+      if (!playerClaims.length) return;
+      if (!(await showOverlayConfirm({
+        title: `Release ${pname}'s ${playerClaims.length === 1 ? 'reward' : `${playerClaims.length} rewards`}?`,
+        bodyText: 'Use this when they already got the reward automatically in-game so you no longer need to monitor them here.',
+        confirmLabel: 'Release',
+        variant: 'sheet',
+      }))) return;
+      b.disabled = true;
+      let failed = false;
+      for (const c of playerClaims) {
+        const res = await api(`${base()}/rewards/claims/${encodeURIComponent(c.id)}/release`, { method: 'POST', body: JSON.stringify({}) });
+        if (!res) failed = true;
+      }
+      if (!failed) { toast('Released.', 'success'); await load(); }
+      else { b.disabled = false; toast('Could not release all rewards.', 'error'); await load(); }
+    }));
   }
 
   async function toggleDetail(btn) {
@@ -737,9 +759,11 @@ export async function openManage(ctx) {
             : st === 'not_eligible' ? '<span class="gr-chip warn">Not qualified yet</span>'
               : st === 'waitlisted' ? `<span class="gr-chip warn">${c.queue_kind === 'standby' ? 'Standby' : 'Waitlist'}</span>`
                 : `<span class="gr-chip wait">${escapeHtml(st)}</span>`;
-      const action = GIVABLE.includes(st)
+      const toggleBtn = GIVABLE.includes(st)
         ? `<button class="btn btn-primary btn-sm" type="button" data-gr-pgive="${escapeHtml(c.id)}">Mark rewarded</button>`
         : GIVEN.includes(st) ? `<button class="btn btn-ghost btn-sm" type="button" data-gr-pundo="${escapeHtml(c.id)}">Not rewarded</button>` : '';
+      const relBtn = !GONE.includes(st) ? `<button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button>` : '';
+      const action = (toggleBtn || relBtn) ? `<span class="gr-btnrow">${toggleBtn}${relBtn}</span>` : '';
       return `<div class="gr-pclaim"><span><b>${escapeHtml(itemName(c.reward_item_id))}</b> ${chip}</span>${action}</div>`;
     };
     det.innerHTML = `
@@ -814,6 +838,7 @@ export async function openManage(ctx) {
       const res = await api(`${base()}/rewards/memberships/${encodeURIComponent(uid)}/review`, { method: 'POST', body: JSON.stringify({ approve: true }) });
       if (res) { toast('Member accepted.', 'success'); await load(); }
     });
+    wireClaimActions(det, load);
   }
 
   function renderForm(entry) {

@@ -1077,15 +1077,24 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                                     await _toggleGivenClaim(c);
                                   },
                                 )
-                              else if (_givenClaims.contains('${c['status']}'))
-                                AppButton(
-                                  label: 'Not rewarded',
-                                  variant: AppButtonVariant.ghost,
-                                  onPressed: () async {
-                                    Navigator.of(ctx).pop();
-                                    await _toggleGivenClaim(c);
-                                  },
-                                ),
+                               else if (_givenClaims.contains('${c['status']}'))
+                                 AppButton(
+                                   label: 'Not rewarded',
+                                   variant: AppButtonVariant.ghost,
+                                   onPressed: () async {
+                                     Navigator.of(ctx).pop();
+                                     await _toggleGivenClaim(c);
+                                   },
+                                 ),
+                               const SizedBox(width: 4),
+                               AppButton(
+                                 label: 'Release',
+                                 variant: AppButtonVariant.ghost,
+                                 onPressed: () async {
+                                   Navigator.of(ctx).pop();
+                                   await _confirmRelease(c);
+                                 },
+                               ),
                             ],
                           ),
                         ),
@@ -1377,15 +1386,29 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
                               ),
                             ],
                             const SizedBox(height: AppSpacing.xs),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: AppButton(
-                                label: 'Details',
-                                variant: AppButtonVariant.ghost,
-                                isLoading: _busyKey ==
-                                    'player-${filtered[i]['user_id']}',
-                                onPressed: () => _openPlayerDetail(filtered[i]),
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: <Widget>[
+                                if (_claimsOfUser(filtered[i]['user_id'])
+                                    .isNotEmpty) ...<Widget>[
+                                  AppButton(
+                                    label: 'Release',
+                                    variant: AppButtonVariant.ghost,
+                                    onPressed: () => _confirmReleaseAll(
+                                      '${filtered[i]['ign_registered'] ?? filtered[i]['user_id'] ?? 'this player'}',
+                                      _claimsOfUser(filtered[i]['user_id']),
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                ],
+                                AppButton(
+                                  label: 'Details',
+                                  variant: AppButtonVariant.ghost,
+                                  isLoading: _busyKey ==
+                                      'player-${filtered[i]['user_id']}',
+                                  onPressed: () => _openPlayerDetail(filtered[i]),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -2300,6 +2323,34 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     if (ok != true || !mounted) return;
     await _busy('release-${claim['id']}', () async {
       await _svc.release(_guildId, '${claim['id']}');
+    }, 'Released.');
+  }
+
+  Future<void> _confirmReleaseAll(
+      String playerName, List<Map<String, dynamic>> claims) async {
+    if (claims.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+            'Release $playerName\'s ${claims.length == 1 ? 'reward' : '${claims.length} rewards'}?'),
+        content: const Text(
+            'Use this when they already got the reward automatically in-game so you no longer need to monitor them here.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel')),
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Release')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _busy('release-all-${claims.first['id']}', () async {
+      for (final c in claims) {
+        await _svc.release(_guildId, '${c['id']}');
+      }
     }, 'Released.');
   }
 

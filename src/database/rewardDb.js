@@ -1128,7 +1128,8 @@ export function releaseClaim(claimId, guildId, actorId = null, actorRole = 'admi
     const now = Date.now();
     const claim = parseClaimRow(db.prepare('SELECT * FROM reward_claims WHERE id = ? AND guild_id = ?').get(claimId, guildId));
     if (!claim) throw fail('NOT_FOUND', 'claim not found');
-    const releasable = ['reserved', 'pending_confirmation', 'waitlisted', 'applied', 'not_eligible'];
+    const preGiven = ['reserved', 'pending_confirmation', 'waitlisted', 'applied', 'not_eligible'];
+    const releasable = (disqualify || expired) ? preGiven : [...preGiven, 'distributed', 'received'];
     if (!releasable.includes(claim.status)) {
       throw fail('INVALID_STATE', `cannot release claim in status ${claim.status}`);
     }

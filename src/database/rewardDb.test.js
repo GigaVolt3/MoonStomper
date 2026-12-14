@@ -152,6 +152,14 @@ assert(R.confirmPromotion(sbRel.promoted.id, G, 'u2').status === 'reserved', 50)
 R.setScheduleEnabled(schedule.id, G, false, 'owner1', 'owner');
 assert(R.generateCampaignsForSchedule(schedule.id, G, { now: new Date('2026-01-19T11:00:00Z') }).length === 0, 27);
 
+// Admin can also release an already-distributed claim (e.g., player got reward automatically in-game).
+{
+  const rc = R.claimReward({ campaignId: campaign.id, itemId: itemB.id, guildId: G, userId: 'u1' });
+  R.markDistributed(rc.claim.id, G, 'admin1', 'admin');
+  const releasedGiven = R.releaseClaim(rc.claim.id, G, 'admin1', 'admin', { reason: 'auto in-game' });
+  assert(releasedGiven.claim.status === 'released', 30);
+}
+
 process.exit(0);
 `;
 
