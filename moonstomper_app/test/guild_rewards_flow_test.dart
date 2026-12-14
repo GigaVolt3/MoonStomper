@@ -41,7 +41,7 @@ void main() {
         [{...mine, 'flags': ['activity_missing']}],
         isOwn,
       );
-      expect(unreadable.map((p) => p.$1).join('|'), contains("couldn't read your numbers"));
+      expect(unreadable.map((p) => p.$1).join('|'), contains("couldn't read the required details"));
       final missing = upload.rewardProblemsFor(
         {'verification': {'status': 'verified'}},
         const [],
