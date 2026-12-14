@@ -69,6 +69,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Free disk space for APK + patches
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift
+          sudo apt-get clean
+          df -h
       - uses: actions/setup-node@v5
         with:
           node-version: '22.12.0'
@@ -134,6 +140,7 @@ jobs:
             beta/mobile/patches/
             moonstomper_app/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+          retention-days: 3
 
   build-windows:
     name: Build Windows Velopack + Deltas
@@ -199,6 +206,7 @@ jobs:
             beta/pc/build-manifest.json
             beta/pc/velopack/
           if-no-files-found: error
+          retention-days: 3
 
   publish-release:
     name: Validate & Publish GitHub Release
