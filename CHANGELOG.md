@@ -2,6 +2,14 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.51] - 2026-12-14
+
+### 🐛 Bug Fixes
+- Weekly activity, weekly tokens, weekly clears and realm clears now keep the highest number read that week, so earlier screenshots or a Monday screenshot after the in-game reset no longer lower a player's week.
+
+### ✨ New Features
+- Guild Overview on the website and in the app has a week picker, so you can look back at earlier weeks. On the website the chosen week stays in the link for sharing.
+
 ## [1.0.50] - 2026-12-14
 
 ### 🐛 Bug Fixes
