@@ -551,7 +551,7 @@ if (PROFILE_RANK >= 3) {
 
 
 
-const SHUTDOWN_BACKUP_BUDGET_MS = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '18000', 10);
+const SHUTDOWN_BACKUP_BUDGET_MS = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '25000', 10);
 const APP_CHAT_SHUTDOWN_BUDGET_MS = 18000;
 let isShuttingDown = false;
 

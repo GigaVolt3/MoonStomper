@@ -125,6 +125,20 @@ export function evaluateExportGuard(tableName, localRowCount, remoteBytes, basel
   return null;
 }
 
+// The beta chat mirror is pruned by retention, so a dirty-table flush may
+// legitimately upload it empty (PRJ-46; allowEmpty). The periodic/boot/shutdown
+// full exports are not triggered by deletions: there an empty local copy means
+// a sidecar recreated after a restart, and must not replace a remote copy that
+// still has rows.
+export function evaluateBetaExportGuard(localRowCount, remoteBytes, { allowEmpty = false } = {}) {
+  if (_restoreFailedTables.has(BETA_TABLE)) {
+    return { code: 'partial_restore', reason: `${BETA_TABLE}: last restore failed to populate it` };
+  }
+  if (!allowEmpty && (Number(localRowCount) || 0) === 0 && Number(remoteBytes) > EXPORT_GUARD.emptyJsonBytes) {
+    return { code: 'emptied', reason: `${BETA_TABLE}: local table is empty but the remote copy has rows` };
+  }
+  return null;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -231,7 +245,16 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
   const maxRecords = opts.maxRecordsPerBatch ?? RESTORE_LIMITS.maxRecordsPerBatch;
   const maxBytes = opts.maxBatchBytes ?? RESTORE_LIMITS.maxBatchBytes;
   const isBeta = tableName === BETA_TABLE;
-  const reconcile = opts.reconcileDeletions ?? false;
+  // preferLocal: merge a remote snapshot into a table with unsynced local
+  // edits. Remote-only rows are added, local rows are never replaced or
+  // deleted. Needs a primary key, or INSERT OR IGNORE would duplicate rows.
+  const preferLocal = Boolean(opts.preferLocal);
+  if (preferLocal) {
+    let hasPk = false;
+    try { hasPk = activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`).all().some(c => c.pk > 0); } catch {}
+    if (isBeta || !hasPk) return { rows: 0, batches: 0, skipped: true };
+  }
+  const reconcile = preferLocal ? false : (opts.reconcileDeletions ?? false);
   let pkCols = [];
   if (reconcile) {
     try {
@@ -266,7 +289,7 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
         if (!stmt || keys.length !== stmtKeys.length || keys.some((k, i) => k !== stmtKeys[i])) {
           stmtKeys = keys;
           const cols = keys.map(k => sqlIdent(k)).join(', ');
-          stmt = activeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${cols}) VALUES (${keys.map(() => '?').join(', ')})`);
+          stmt = activeDb.prepare(`INSERT OR ${preferLocal ? 'IGNORE' : 'REPLACE'} INTO ${sqlIdent(tableName)} (${cols}) VALUES (${keys.map(() => '?').join(', ')})`);
         }
         stmt.run(...stmtKeys.map(k => row[k]));
       }
@@ -1332,7 +1355,9 @@ export async function pushTablesToGithub(tableNames, dbInstance = null) {
 
         let remoteBytes = 0;
         try { remoteBytes = fs.statSync(tableFilePath).size; } catch {}
-        const guard = tableName === BETA_TABLE ? null : evaluateExportGuard(tableName, rowCount, remoteBytes);
+        const guard = tableName === BETA_TABLE
+          ? evaluateBetaExportGuard(rowCount, remoteBytes, { allowEmpty: true })
+          : evaluateExportGuard(tableName, rowCount, remoteBytes);
         if (guard) {
           try { fs.unlinkSync(tableFilePath + '.tmp'); } catch {}
           console.error(`[GithubDbSync] PRIORITY EXPORT SKIPPED (${guard.code}): ${guard.reason}`);
@@ -1679,11 +1704,23 @@ export async function applyIncrementalGitDiff(git, previousSha, remoteHeadSha, a
     try {
       for (const relPath of changedJsonFiles) {
         const tableName = path.basename(relPath, '.json');
+        const fullPath = path.join(storeDir, relPath);
         if (skipTables.includes(tableName)) {
-          console.log(`[GithubDbSync] ⚡ Skipping table ${tableName} (locally modified — local wins).`);
+          // Locally modified: merge remote-only rows instead of skipping the
+          // table, so the next push does not overwrite the other node's
+          // newer rows with this node's stale copy.
+          if (tableName !== BETA_TABLE && fs.existsSync(fullPath)) {
+            try {
+              const merged = streamRestoreTableFile(writeDb, tableName, fullPath, { preferLocal: true });
+              console.log(`[GithubDbSync] ⚡ Merged remote rows into locally modified table ${tableName} (local wins on conflicts${merged.skipped ? '; no primary key, skipped' : ''}).`);
+            } catch (mergeErr) {
+              console.warn(`[GithubDbSync] Merge into locally modified table ${tableName} failed: ${mergeErr.message}`);
+            }
+          } else {
+            console.log(`[GithubDbSync] ⚡ Skipping table ${tableName} (locally modified — local wins).`);
+          }
           continue;
         }
-        const fullPath = path.join(storeDir, relPath);
 
         if (!fs.existsSync(fullPath)) {
 
@@ -2060,7 +2097,15 @@ export async function saveAllGithubTables(dbInstance = null) {
           const betaFilePath = path.join(tablesDir, `${BETA_TABLE}.json`);
           const betaTmpPath = betaFilePath + '.tmp';
           healWorktreeFileIfConflicted(betaDb, betaFilePath, BETA_TABLE);
-          streamTableToJson(betaDb, BETA_TABLE, betaTmpPath);
+          const betaRows = streamTableToJson(betaDb, BETA_TABLE, betaTmpPath);
+          let betaRemoteBytes = 0;
+          try { betaRemoteBytes = fs.statSync(betaFilePath).size; } catch {}
+          const betaGuard = evaluateBetaExportGuard(betaRows, betaRemoteBytes);
+          if (betaGuard) {
+            try { fs.unlinkSync(betaTmpPath); } catch {}
+            guardedTables.push({ table: BETA_TABLE, code: betaGuard.code, reason: betaGuard.reason });
+            throw new Error(`EXPORT SKIPPED (${betaGuard.code}): ${betaGuard.reason}`);
+          }
           writtenPaths.add(`tables/${BETA_TABLE}.json`);
           let betaChanged = true;
           try {
@@ -2245,7 +2290,13 @@ export async function saveAllGithubTables(dbInstance = null) {
           const betaFilePath = path.join(LOCAL_STORE_DIR, 'tables', `${BETA_TABLE}.json`);
           const betaRowsCount = streamTableToJson(betaDb, BETA_TABLE, betaFilePath);
           const betaSha = await gitBlobShaOfFile(betaFilePath);
-          if (existingTree.get(`tables/${BETA_TABLE}.json`) !== betaSha) {
+          const betaRemoteSha = existingTree.get(`tables/${BETA_TABLE}.json`);
+          // REST path cannot see the remote size; an empty local table never
+          // replaces an existing remote file (skipping an empty-to-empty
+          // update loses nothing).
+          if (betaRowsCount === 0 && betaRemoteSha) {
+            console.warn(`[GithubDbSync] EXPORT SKIPPED (emptied): ${BETA_TABLE} local table is empty; keeping remote copy.`);
+          } else if (betaRemoteSha !== betaSha) {
             const sha = await uploadGithubBlobFile(betaFilePath);
             batch.push({ path: `tables/${BETA_TABLE}.json`, sha });
             batchRows += betaRowsCount;
@@ -2443,6 +2494,12 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
       schemaSql = await fetchGithubFile('schema.sql');
 
       const tablesRes = await githubApiRequest(`contents/tables?ref=${config.branch}`, 'GET');
+      // A failed listing used to look like "no tables": the restore reported
+      // success with 0 rows, cleared exportBlocked, and the empty local DB was
+      // then pushed over the remote. Only a 404 means the repo has no tables.
+      if (!tablesRes || (!tablesRes.ok && tablesRes.status !== 404)) {
+        throw new Error(`table listing failed (HTTP ${tablesRes?.status ?? 'no response'})`);
+      }
       if (tablesRes && tablesRes.ok) {
         const tableFiles = await tablesRes.json();
         if (Array.isArray(tableFiles)) {
@@ -2510,7 +2567,10 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
       for (const [tableName, fileMeta] of sortedEntries) {
         let tmpRestPath = null;
         try {
-          if (skipTables.includes(tableName)) {
+          // Locally modified tables are merged (remote-only rows added, local
+          // rows kept) rather than skipped; see streamRestoreTableFile.
+          const preferLocal = skipTables.includes(tableName);
+          if (preferLocal && tableName === BETA_TABLE) {
             console.log(`[GithubDbSync] Skipping table ${tableName} (locally modified — local wins).`);
             continue;
           }
@@ -2522,7 +2582,12 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
             try { inputBytes = fs.statSync(localPath).size; } catch {}
           } else {
             const content = await fetchGithubFile(fileMeta.path);
-            if (!content) continue;
+            if (!content) {
+              // Listed but not downloadable: record it so the export guard
+              // protects this table instead of treating it as restored.
+              failedTables.push(`${tableName}: download failed`);
+              continue;
+            }
             tmpRestPath = `${fileMeta.path.replace(/[^a-zA-Z0-9_-]/g, '_')}.${Date.now()}.restore.tmp`;
             const tmpFull = path.join(LOCAL_STORE_DIR, tmpRestPath);
             try { fs.mkdirSync(LOCAL_STORE_DIR, { recursive: true }); } catch {}
@@ -2545,7 +2610,9 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
 
           let streamed = null;
           try {
-            if (fileHasConflictMarkers(localPath)) {
+            if (preferLocal && fileHasConflictMarkers(localPath)) {
+              streamed = { rows: 0, batches: 0, skipped: true };
+            } else if (fileHasConflictMarkers(localPath)) {
               const raw = fs.readFileSync(localPath, 'utf8');
               const parsed = parseTableJsonWithRecovery(raw, tableName);
               const rowsArr = parsed.rows;
@@ -2591,7 +2658,8 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
               } else { streamed = { rows: 0, batches: 0 }; }
             } else {
               streamed = streamRestoreTableFile(writeDb, tableName, localPath, {
-                reconcileDeletions: shouldReconcileTable(tableName)
+                reconcileDeletions: shouldReconcileTable(tableName),
+                preferLocal,
               });
             }
           } catch (rowErr) {
@@ -2604,6 +2672,10 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
           if (streamed && streamed.rows > 0) {
             restoredTablesCount++;
             totalRestoredRows += streamed.rows;
+          } else if (inputBytes > 16 && !streamed?.skipped && !preferLocal) {
+            // The file had content (an empty table is "[]") but nothing was
+            // restored: truncated or unparsable. Guard it like a failure.
+            failedTables.push(`${tableName}: ${inputBytes} bytes but 0 rows restored`);
           }
           const rssAfter = Math.round(process.memoryUsage().rss / 1048576);
           console.log(`[MEMORY_OPERATION] operation=github.restore.${tableName} input_bytes=${inputBytes} ` +

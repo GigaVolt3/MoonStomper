@@ -833,6 +833,11 @@ export async function handleSyncCommand(message) {
 }
 
 
+// How long shutdown waits for an in-flight periodic sync before flushing.
+// Was 15s, which with a full export left the dirty-table push no time inside
+// the shutdown budget, so edits made just before a deploy were lost.
+const SHUTDOWN_IDLE_WAIT_MS = 6000;
+
 export async function executeShutdownBackup() {
   const memoryPath = path.resolve(__dirname, '../database/memory.db');
   const webMemoryPath = path.resolve(__dirname, '../database/memory.web.db');
@@ -843,16 +848,16 @@ export async function executeShutdownBackup() {
     // Never snapshot over (or into) an in-flight periodic sync: wait for it
     // to finish, then flush dirty tables, then take the final snapshot.
     if (typeof waitForSyncIdle === 'function') {
-      await waitForSyncIdle(15000).catch(() => null);
+      await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
     }
     let flushed = await flushDirtyTables().catch(() => null);
     if (flushed && !Array.isArray(flushed) && flushed.reason === 'already_syncing') {
-      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(15000).catch(() => null);
+      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
       flushed = await flushDirtyTables().catch(() => null);
     }
     let saved = await saveAllGithubTables().catch(() => null);
     if (saved && saved.reason === 'already_syncing') {
-      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(15000).catch(() => null);
+      if (typeof waitForSyncIdle === 'function') await waitForSyncIdle(SHUTDOWN_IDLE_WAIT_MS).catch(() => null);
       saved = await saveAllGithubTables().catch(() => null);
     }
     if (saved && saved.success === false && saved.reason && saved.reason !== 'empty_db') {

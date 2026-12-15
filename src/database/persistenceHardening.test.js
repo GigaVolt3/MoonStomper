@@ -340,10 +340,10 @@ describe('shutdown race hardening', () => {
     expect(body).toMatch(/embedded \? \(\(\) => \{\}\) : armHardExit/);
   });
 
-  it('index.js marks dashboard embedded, budgets 18s, and flushes on uncaughtException', () => {
+  it('index.js marks dashboard embedded, budgets 25s, and flushes on uncaughtException', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../index.js'), 'utf8');
     expect(src).toMatch(/globalThis\.__embeddedDashboard = true;/);
-    expect(src).toMatch(/SHUTDOWN_BACKUP_BUDGET_MS \|\| '18000'/);
+    expect(src).toMatch(/SHUTDOWN_BACKUP_BUDGET_MS \|\| '25000'/);
     expect(src).toMatch(/flushAllBeforeExit\('uncaughtException'/);
     expect(src).toMatch(/flushAllBeforeExit\('oom-guard'/);
   });

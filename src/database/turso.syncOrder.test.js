@@ -11,10 +11,11 @@ vi.mock('./githubDbSync.js', () => ({
 const gh = await import('./githubDbSync.js');
 const { syncDatabases, registerLocalDbs } = await import('./turso.js');
 
-function fakeMemoryDb(tableCount) {
+function fakeMemoryDb(tableCount, hasRows = true) {
   return {
-    prepare: () => ({
-      get: () => ({ c: tableCount })
+    prepare: (sql) => ({
+      get: () => (/LIMIT 1/.test(sql) ? (hasRows ? { 1: 1 } : undefined) : { c: tableCount }),
+      all: () => [{ name: 'events' }, { name: 'rewards' }]
     })
   };
 }
@@ -35,6 +36,15 @@ describe('syncDatabases boot order', () => {
     expect(gh.restoreFromGithubStructured).toHaveBeenCalledTimes(1);
     expect(gh.pullFromGithub).not.toHaveBeenCalled();
     expect(gh.saveAllGithubTables).toHaveBeenCalledTimes(1);
+  });
+
+  it('fully restores a schema-only replica (tables but no rows) instead of a SHA-gated pull', async () => {
+    registerLocalDbs(fakeMemoryDb(70, false), null);
+
+    await syncDatabases();
+
+    expect(gh.restoreFromGithubStructured).toHaveBeenCalledTimes(1);
+    expect(gh.pullFromGithub).not.toHaveBeenCalled();
   });
 
   it('pulls the GitHub snapshot before pushing a populated replica', async () => {

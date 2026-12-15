@@ -17,7 +17,7 @@ import multer from 'multer';
 
 
 import { probeMediaMetadata } from '../utils/mediaMetadata.js';
-import { beginShutdown, armHardExit } from '../utils/shutdown.js';
+import { beginShutdown, armHardExit, flushAllBeforeExit } from '../utils/shutdown.js';
 import { allowedExtension, ALLOWED_MEDIA_EXTS, ALLOWED_STICKER_EXTS, randomFilename, sanitizeName, resolveUploadedFile, UploadValidationError, safeServingType, safeMediaHeaders } from '../utils/uploadUtils.js';
 
 import { createAuthMiddleware } from './middleware/auth.js';
@@ -7628,8 +7628,18 @@ a:hover{background:#2ea043}
     if (!beginShutdown()) return;
     globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
 
-    const cancelHardExit = embedded ? (() => {}) : armHardExit({ delayMs: 21000 });
+    const cancelHardExit = embedded ? (() => {}) : armHardExit({ delayMs: 30000 });
     const finalize = async () => {
+      if (!embedded) {
+        // Standalone dashboard: it writes memory.db too, so flush the main
+        // DB backup as well as app accounts (it used to flush only accounts).
+        try {
+          const { stopAppChatBackupScheduler } = await import('../database/appChatGithubSync.js');
+          stopAppChatBackupScheduler();
+        } catch {}
+        await flushAllBeforeExit(`dashboard-${signal}`).catch(() => null);
+        return;
+      }
       try {
         const { stopAppChatBackupScheduler, flushAppChatOnShutdown } = await import('../database/appChatGithubSync.js');
         stopAppChatBackupScheduler();

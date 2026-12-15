@@ -299,6 +299,25 @@ try {
     throw e;
   }
 }
+/**
+ * True when any non-core table holds at least one row. Counting tables was
+ * not enough: schema init creates ~70 empty tables, so after one failed boot
+ * restore every later boot skipped the restore and served an empty DB.
+ */
+export function memoryDbHasUserRows(handle = rawDb) {
+  try {
+    // schema_migrations is filled by the migration runner on every init, so
+    // it says nothing about whether real data was restored.
+    const tables = handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('system_stats', 'chat_history', 'welcome_dm_sent', 'profiles', 'guild_config', 'user_personality', 'user_memories', 'server_memories', 'schema_migrations')").all();
+    for (const { name } of tables) {
+      try {
+        if (handle.prepare(`SELECT 1 FROM "${String(name).replace(/"/g, '""')}" LIMIT 1`).get()) return true;
+      } catch {}
+    }
+  } catch {}
+  return false;
+}
+
 export async function initMemoryDb() {
 
 
@@ -310,7 +329,11 @@ export async function initMemoryDb() {
     } catch {}
 
 
-    if (userTableCount < 5) {
+    const hasUserRows = userTableCount >= 5 && memoryDbHasUserRows(rawDb);
+    if (userTableCount < 5 || !hasUserRows) {
+      if (userTableCount >= 5) {
+        console.warn(`[Startup] memory.db has ${userTableCount} tables but no rows — restoring from GitHub instead of serving an empty database.`);
+      }
       let restored = false;
 
 

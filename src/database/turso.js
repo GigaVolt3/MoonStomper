@@ -119,7 +119,13 @@ export async function syncDatabases() {
       // Pull the GitHub snapshot before pushing local state. A fresh web/bot
       // node starts with an empty or partial replica; pushing first would
       // overwrite the authoritative remote tables (events, tournaments, wiki).
-      const remote = tableCount < 5
+      // Schema-only replicas (tables but no rows) need a full restore too:
+      // pullFromGithub skips tables whose remote SHA is unchanged.
+      let hasRows = true;
+      if (tableCount >= 5) {
+        try { hasRows = (await import('./memoryDb.js')).memoryDbHasUserRows(localDb); } catch {}
+      }
+      const remote = (tableCount < 5 || !hasRows)
         ? await restoreFromGithubStructured(localDb)
         : await pullFromGithub();
       if (remote && remote.success === false) {

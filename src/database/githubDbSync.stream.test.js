@@ -74,3 +74,34 @@ describe('streamRestoreTableFile bounded restore', () => {
     expect(r.batches).toBeGreaterThan(1);
   });
 });
+
+describe('streamRestoreTableFile preferLocal merge (locally modified tables)', () => {
+  it('adds remote-only rows but keeps local rows and never deletes', () => {
+    const fp = makeTableFile([
+      { id: 'a', v: 'remote-old' },
+      { id: 'b', v: 'remote-only' },
+    ]);
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE m (id TEXT PRIMARY KEY, v TEXT)');
+    db.prepare('INSERT INTO m (id, v) VALUES (?, ?)').run('a', 'local-new');
+    db.prepare('INSERT INTO m (id, v) VALUES (?, ?)').run('c', 'local-only');
+
+    const r = streamRestoreTableFile(db, 'm', fp, { preferLocal: true, reconcileDeletions: true });
+
+    expect(r.skipped).toBeFalsy();
+    const rows = Object.fromEntries(db.prepare('SELECT id, v FROM m').all().map(x => [x.id, x.v]));
+    expect(rows).toEqual({ a: 'local-new', b: 'remote-only', c: 'local-only' });
+  });
+
+  it('skips tables without a primary key instead of duplicating rows', () => {
+    const fp = makeTableFile([{ id: 'a', v: 'x' }]);
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE nopk (id TEXT, v TEXT)');
+    db.prepare('INSERT INTO nopk (id, v) VALUES (?, ?)').run('a', 'x');
+
+    const r = streamRestoreTableFile(db, 'nopk', fp, { preferLocal: true });
+
+    expect(r).toMatchObject({ rows: 0, skipped: true });
+    expect(db.prepare('SELECT COUNT(*) AS c FROM nopk').get().c).toBe(1);
+  });
+});

@@ -14,7 +14,8 @@ let exitFlushPromise = null;
 export function flushAllBeforeExit(reason = 'exit', deps = {}) {
   if (exitFlushPromise) return exitFlushPromise;
   exitFlushPromise = (async () => {
-    const budgetMs = deps.budgetMs ?? 20000;
+    // Render allows maxShutdownDelaySeconds (render.yaml) after SIGTERM.
+    const budgetMs = deps.budgetMs ?? (parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '', 10) || 25000);
     // Main-DB backup and the app-accounts snapshot run in parallel so a slow
     // main backup cannot starve the accounts upload of its time budget.
     const flushMainTask = async () => {

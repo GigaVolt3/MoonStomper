@@ -1,0 +1,22 @@
+import { describe, it, expect } from 'vitest';
+import Database from 'libsql';
+import { memoryDbHasUserRows } from './memoryDb.js';
+
+describe('memoryDbHasUserRows (boot restore gate)', () => {
+  it('treats a schema-only DB as empty even though schema_migrations has rows', () => {
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE schema_migrations (version INTEGER, name TEXT, applied_at INTEGER)');
+    db.exec("INSERT INTO schema_migrations VALUES (1, 'init', 1)");
+    db.exec('CREATE TABLE events (id TEXT PRIMARY KEY)');
+    db.exec('CREATE TABLE system_stats (k TEXT PRIMARY KEY, v TEXT)');
+    db.exec("INSERT INTO system_stats VALUES ('boot', '1')");
+    expect(memoryDbHasUserRows(db)).toBe(false);
+  });
+
+  it('reports data once any non-core table has a row', () => {
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE events (id TEXT PRIMARY KEY)');
+    db.exec("INSERT INTO events VALUES ('e1')");
+    expect(memoryDbHasUserRows(db)).toBe(true);
+  });
+});

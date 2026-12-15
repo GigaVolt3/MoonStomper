@@ -13,6 +13,8 @@ services:
     buildCommand: npm ci --omit=dev
     startCommand: node src/index.js
     healthCheckPath: /health
+    # Time allowed after SIGTERM for the final GitHub DB backup (default 30s).
+    maxShutdownDelaySeconds: 60
     autoDeploy: false
     envVars:
       - key: NODE_VERSION

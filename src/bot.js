@@ -303,7 +303,16 @@ async function handleShutdown(signal) {
   stopWelcomeDmCacheCleanup();
 
 
-  await executeShutdownBackup().catch(err => console.error("❌ Shutdown backup error:", err.message));
+  // Bounded so a hung GitHub push cannot run into the platform's hard kill
+  // before the databases are closed cleanly.
+  const budgetMs = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '', 10) || 25000;
+  await Promise.race([
+    executeShutdownBackup().catch(err => console.error("❌ Shutdown backup error:", err.message)),
+    new Promise((resolve) => setTimeout(() => {
+      console.error(`[Shutdown] Backup exceeded ${budgetMs}ms — closing anyway.`);
+      resolve();
+    }, budgetMs)),
+  ]);
 
 
   try {
