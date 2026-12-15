@@ -78,20 +78,26 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
   Color get _border => _isDark ? AppColors.darkBorder : AppColors.lightBorder;
   Color get _borderLight =>
       _isDark ? AppColors.darkBorderLight : AppColors.lightBorderLight;
-  Color get _codeBg => _isDark ? AppColors.wikiCodeBg : const Color(0xFFF1F5F9);
+  Color get _codeBg =>
+      _isDark ? AppColors.wikiCodeBg : AppColors.wikiLightCodeBg;
   Color get _blockBar =>
-      _isDark ? AppColors.wikiBlockBar : const Color(0xFFE2E8F0);
-  Color get _slotBg => _isDark ? AppColors.slotInk : const Color(0xFFF8FAFC);
-  Color get _calloutInfoBg =>
-      _isDark ? AppColors.wikiCalloutInfoBg : const Color(0xFFEFF6FF);
-  Color get _calloutWarnBg =>
-      _isDark ? AppColors.wikiCalloutWarnBg : const Color(0xFFFEF2F2);
-  Color get _calloutTipBg =>
-      _isDark ? AppColors.wikiCalloutTipBg : const Color(0xFFFFFBEB);
-  Color get _calloutOkBg =>
-      _isDark ? AppColors.wikiCalloutOkBg : const Color(0xFFECFDF5);
+      _isDark ? AppColors.wikiBlockBar : AppColors.wikiLightBlockBar;
+  Color get _slotBg =>
+      _isDark ? AppColors.slotInk : AppColors.wikiLightSlotBg;
+  Color get _calloutInfoBg => _isDark
+      ? AppColors.wikiCalloutInfoBg
+      : AppColors.wikiLightCalloutInfoBg;
+  Color get _calloutWarnBg => _isDark
+      ? AppColors.wikiCalloutWarnBg
+      : AppColors.wikiLightCalloutWarnBg;
+  Color get _calloutTipBg => _isDark
+      ? AppColors.wikiCalloutTipBg
+      : AppColors.wikiLightCalloutTipBg;
+  Color get _calloutOkBg => _isDark
+      ? AppColors.wikiCalloutOkBg
+      : AppColors.wikiLightCalloutOkBg;
   Color get _removedBg =>
-      _isDark ? AppColors.wikiRemovedBg : const Color(0xFFFEF2F2);
+      _isDark ? AppColors.wikiRemovedBg : AppColors.wikiLightRemovedBg;
   Color get _jade => _isDark ? AppColors.jade : AppColors.successOnLight;
   Color get _crimson => _isDark ? AppColors.crimson : AppColors.dangerOnLight;
   Color get _azure => _isDark ? AppColors.azure : AppColors.infoOnLight;

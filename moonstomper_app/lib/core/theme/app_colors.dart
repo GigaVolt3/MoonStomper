@@ -119,6 +119,16 @@ class AppColors {
   static const Color wikiRemovedBg = Color(0xFF2C1414);
   static const Color wikiMediaBackdrop = Color(0xFF0C0F14);
 
+  // Light-theme counterparts for the wiki block renderer.
+  static const Color wikiLightCalloutInfoBg = Color(0xFFEFF6FF);
+  static const Color wikiLightCalloutWarnBg = Color(0xFFFEF2F2);
+  static const Color wikiLightCalloutTipBg = Color(0xFFFFFBEB);
+  static const Color wikiLightCalloutOkBg = Color(0xFFECFDF5);
+  static const Color wikiLightCodeBg = Color(0xFFF1F5F9);
+  static const Color wikiLightBlockBar = Color(0xFFE2E8F0);
+  static const Color wikiLightSlotBg = Color(0xFFF8FAFC);
+  static const Color wikiLightRemovedBg = Color(0xFFFEF2F2);
+
   static const Color wuxiaPlateBg = Color(0xFF131722);
   static const Color wuxiaSealBg = Color(0xFF1B221B);
 }
