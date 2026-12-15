@@ -1,6 +1,7 @@
 import { State, $, escHtml, api, initIcons, toast, setLoading, showDestructiveConfirm, showUndoToast } from '../core.js';
 import { navigate } from '../app.js';
 import { emptyStateHtml, errorStateHtml, offlineBannerHtml, isOffline } from '../js/list-state.js';
+import { browserNotificationPermission, requestBrowserNotificationPermission } from '../js/liveNotifications.js';
 
 // M4: Notifications inbox + notification settings.
 // Inbox: GET/DELETE /api/notifications/history, POST history/read.
@@ -269,6 +270,14 @@ async function saveSettingsNow() {
     body: JSON.stringify(settingsState),
   }).catch(() => null);
   if (!res?.success) toast('Could not save notification settings. Try again.', 'error');
+  else window.dispatchEvent(new CustomEvent('moon-notifications:settings-changed'));
+}
+
+function browserPermLabel(perm) {
+  if (perm === 'granted') return 'Browser notifications enabled';
+  if (perm === 'denied') return 'Blocked in browser settings';
+  if (perm === 'unsupported') return 'Not supported in this browser';
+  return 'Enable browser notifications';
 }
 
 function toggleButton(path, label, desc, checked, { icon = 'bell', danger = false } = {}) {
@@ -367,7 +376,10 @@ function renderSettingsBody() {
             ${toggleButton('soundEnabled', 'Notification sound', 'Play a sound for new alerts', s.soundEnabled !== false)}
           </div>
           ${segControl('Sound volume', 'soundVolume', [[0.3, 'Low'], [0.7, 'Medium'], [1, 'High']], s.soundVolume)}
-          <div class="me-actions"><button type="button" class="btn btn-secondary" id="ns-test-sound">Test sound</button></div>
+          <div class="me-actions">
+            <button type="button" class="btn btn-secondary" id="ns-test-sound">Test sound</button>
+            <button type="button" class="btn btn-secondary" id="ns-browser-perm" ${browserNotificationPermission() === 'default' ? '' : 'disabled'}>${escHtml(browserPermLabel(browserNotificationPermission()))}</button>
+          </div>
           ${toggleButton('historyEnabled', 'Keep notification history', 'Store alerts in your inbox', s.historyEnabled !== false)}
           ${segControl('Banner duration', 'durationSeconds', [[5, '5 seconds'], [10, '10 seconds'], [60, 'Stay until dismissed']], s.durationSeconds)}
           ${segControl('Banner position', 'position', [['top-right', 'Top right'], ['top-left', 'Top left'], ['bottom-right', 'Bottom right'], ['bottom-left', 'Bottom left']], s.position)}
@@ -503,6 +515,22 @@ function renderSettingsBody() {
   $('ns-test-sound')?.addEventListener('click', async () => {
     const res = await api('/api/notifications/test', { method: 'POST', body: JSON.stringify({ category: 'mention' }) }).catch(() => null);
     toast(res?.success ? 'Test notification sent.' : (res?.error || 'Could not send a test notification.'), res?.success ? 'success' : 'error');
+  });
+
+  $('ns-browser-perm')?.addEventListener('click', async () => {
+    const btn = $('ns-browser-perm');
+    const result = await requestBrowserNotificationPermission();
+    if (btn) {
+      btn.textContent = browserPermLabel(result);
+      btn.disabled = result !== 'default';
+    }
+    if (result === 'granted') {
+      toast('Browser notifications enabled.', 'success');
+      const res = await api('/api/notifications/test', { method: 'POST', body: JSON.stringify({ category: 'mention' }) }).catch(() => null);
+      if (res?.success) toast('Test notification sent.', 'success');
+    } else if (result === 'denied') {
+      toast('Blocked in browser settings.', 'warning');
+    }
   });
 }
 

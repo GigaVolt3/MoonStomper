@@ -10,6 +10,7 @@ import '../state/theme_controller.dart';
 import 'app_badge.dart';
 import 'responsive_scaffold.dart' show GlobalUpdateBanner;
 import '../features/chat/voice_dock.dart';
+import '../features/chat/voice_overlay.dart';
 
 /// Five member destinations (plan D6): Home, Events, Wiki, Chat, Me.
 /// Branch indices must match the StatefulShellRoute branch order in
@@ -643,7 +644,15 @@ class AppShellScaffold extends StatelessWidget {
     }
     return CallbackShortcuts(
       bindings: bindings,
-      child: Focus(autofocus: true, child: body),
+      child: Focus(
+        autofocus: true,
+        child: Stack(
+          children: <Widget>[
+            body,
+            const VoiceOverlay(),
+          ],
+        ),
+      ),
     );
   }
 }

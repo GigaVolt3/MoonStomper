@@ -1142,9 +1142,11 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   }
 
   Widget _playersView() {
+    // Left = verified players who still have a reward to hand out.
     final left = _players.where((p) {
       final mine = _claimsOfUser(p['user_id']);
-      return mine.any((c) => !_givenClaims.contains('${c['status']}'));
+      return _verified(p) &&
+          mine.any((c) => !_givenClaims.contains('${c['status']}'));
     }).length;
     // Given = ALL their rewards given (at least one claim, none left).
     final given = _players.where((p) {
@@ -1152,14 +1154,17 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
       return mine.isNotEmpty &&
           mine.every((c) => _givenClaims.contains('${c['status']}'));
     }).length;
-    // Unverified = not own-verified: uploaded but failed the identity check,
-    // or never uploaded their own image yet (data still present from others'
-    // screenshots).
+    // Verified = they sent their own screenshot + OCR data to the server
+    // directly (_verified/ownVerified), not captured indirectly from others'
+    // screenshots. Unverified = everyone else: uploaded but failed the
+    // identity check, or never uploaded their own image yet (data still
+    // present from others' screenshots).
     final unverified = _players.where((p) => !_verified(p)).length;
     final filtered = _players.where((p) {
       final mine = _claimsOfUser(p['user_id']);
       if (_playerFilter == 'left' &&
-          !mine.any((c) => !_givenClaims.contains('${c['status']}'))) {
+          !(_verified(p) &&
+              mine.any((c) => !_givenClaims.contains('${c['status']}')))) {
         return false;
       }
       if (_playerFilter == 'given' &&

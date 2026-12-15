@@ -195,3 +195,34 @@
   .chat-messages-frame { min-height: 280px; height: calc(100vh - 140px); }
   .chat-container-inline { height: calc(100vh - 150px); min-height: 260px; }
 }
+
+/* Server voice channels + restored chat tools */
+.cs-vc-list { max-height: 260px; }
+.cs-voice-channel { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.cs-voice-channel.is-joined { border-left: 2px solid var(--ds-success); }
+.cs-vc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-vc-count { font-size: var(--fs-80); color: var(--ds-text-muted); flex: none; }
+.cs-vc-empty { margin: 0; font-size: var(--fs-80); padding: 4px 8px; }
+.cs-notify-wrap { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.cs-notify-wrap .cs-langlabel { margin-right: 0; }
+.cs-voice-stage { display: grid; gap: 12px; padding: 4px 0 8px; }
+.cs-voice-stage.hidden { display: none !important; }
+#cs-conv-pane.is-voice #cs-text-stage { display: none; }
+.cs-vs-head { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.cs-vs-title { margin: 0 0 4px; font-size: var(--fs-120, 1.2rem); }
+.cs-vs-status { margin: 0; color: var(--ds-text-muted); font-size: var(--fs-85); }
+.cs-vs-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cs-vs-card { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--ds-border); border-radius: var(--radius-lg); background: var(--ds-surface-raised, var(--ds-surface)); }
+.cs-vs-bridge-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cs-vs-error { margin: 0; color: var(--ds-danger); font-size: var(--fs-85); }
+.cs-vc-peer.is-speaking { background: var(--ds-success-soft, var(--ds-accent-soft)); border-radius: var(--radius); }
+.cs-vc-peer.is-speaking b { color: var(--ds-success, var(--ds-accent)); }
+.cs-msg-wrap { position: relative; display: grid; gap: 8px; }
+.cs-search-row { display: flex; }
+.cs-search { min-height: 36px; padding: 6px 10px; font-size: var(--fs-85); }
+.cs-jump { justify-self: center; position: sticky; bottom: 8px; margin-top: -44px; z-index: 2; border: 1px solid var(--ds-border-control); border-radius: var(--radius-full); background: var(--ds-surface-raised); color: var(--ds-text); padding: 8px 14px; min-height: 40px; cursor: pointer; box-shadow: var(--shadow-lg); }
+.cs-jump.hidden { display: none; }
+@media (max-width: 599px) {
+  .cs-sidebar .kicker:nth-of-type(4) { display: block; }
+  .cs-notify-wrap { margin-left: 0; }
+}

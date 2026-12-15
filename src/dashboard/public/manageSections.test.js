@@ -119,6 +119,12 @@ describe('M6 Rewards admin: API-only features get a UI', () => {
     expect(src).toContain("chip('left', 'Left', counts.left)");
     expect(src).toContain("chip('given', 'Given', counts.given)");
     expect(src).toContain("chip('unverified', 'Unverified', counts.unverified)");
+    // Left = verified players only (own screenshot + OCR sent directly,
+    // ownVerified), who still have a reward to hand out.
+    expect(src).toContain('const verified = (p) => Boolean(p.evidence?.ownVerified);');
+    expect(src).toContain('const leftToReward = (p) => verified(p) && wantsList(p).length > 0;');
+    expect(src).toContain('left: all.filter(leftToReward).length');
+    expect(src).toContain("if (pl.filter === 'left') list = list.filter(leftToReward);");
     // Given = ALL rewards given, not just any given.
     expect(src).toContain('const allGiven = (p) => givenList(p).length > 0 && wantsList(p).length === 0;');
     expect(src).toContain('given: all.filter(allGiven).length');

@@ -70,6 +70,32 @@ let langsLoaded = false;
 const translateCache = new Map();
 const shownTranslation = new Set();
 
+let voiceChannels = [];
+let voiceConnectedId = null;
+let activeKind = 'text';
+let selectedVoiceChannelId = '';
+let voiceBridge = { loading: false, error: '', channelId: null, channelName: null, connected: false };
+let searchQuery = '';
+let pendingNew = 0;
+let notifyPref = { level: 'all', scope: 'default' };
+let voiceEventsWired = false;
+
+function draftKey(g, c) { return `ms_server_draft_${g}_${c}`; }
+function readDraft(g, c) { try { return sessionStorage.getItem(draftKey(g, c)) || ''; } catch { return ''; } }
+function writeDraft(g, c, value) {
+  try {
+    if (value) sessionStorage.setItem(draftKey(g, c), value);
+    else sessionStorage.removeItem(draftKey(g, c));
+  } catch {}
+}
+function activeVoiceState() {
+  return window.MoonVoiceDock?.enabled ? window.MoonVoiceDock.state() : null;
+}
+function isInVoiceChannel(channelIdValue) {
+  const dock = activeVoiceState();
+  return Boolean(dock?.active && dock.kind === 'server' && String(dock.channelId) === String(channelIdValue));
+}
+
 export function stopChatServersStream() {
   if (evtSource) { try { evtSource.close(); } catch {} evtSource = null; }
   if (markReadTimer) { clearTimeout(markReadTimer); markReadTimer = null; }
@@ -155,21 +181,42 @@ function scrollToBottom(box) {
   if (box) box.scrollTop = box.scrollHeight;
 }
 
+function updateJumpPill(nearBottom) {
+  const pill = $('cs-jump-latest');
+  if (!pill) return;
+  if (nearBottom) pendingNew = 0;
+  const show = pendingNew > 0 && !nearBottom;
+  pill.classList.toggle('hidden', !show);
+  pill.textContent = pendingNew > 0 ? `${pendingNew} new message${pendingNew === 1 ? '' : 's'} ↓` : 'Jump to latest ↓';
+}
+
 function renderMessages(keepScroll) {
   const box = $('cs-messages');
   if (!box) return;
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 250;
+  const visibleMessages = searchQuery
+    ? messages.filter((m) => String(m.content || '').toLowerCase().includes(searchQuery) || String(m.username || '').toLowerCase().includes(searchQuery))
+    : messages;
   if (!messages.length) {
     box.innerHTML = emptyStateHtml({
       title: 'No messages yet',
       detail: 'Say hello in this channel. Messages mirror Discord both ways.',
     });
+    updateJumpPill(true);
+    return;
+  }
+  if (!visibleMessages.length) {
+    box.innerHTML = emptyStateHtml({
+      title: 'No matching messages',
+      detail: `Nothing in this channel matches "${searchQuery}".`,
+    });
+    updateJumpPill(true);
     return;
   }
   const byMid = new Map(messages.filter((m) => m.message_id).map((m) => [String(m.message_id), m]));
   let dividerDone = false;
   let prev = null;
-  box.innerHTML = messages.map((m) => {
+  box.innerHTML = visibleMessages.map((m) => {
     const mid = String(m.message_id || '');
     const mine = isOwnMessage(m, State.user);
     const ts = Number(m.created_at) || 0;
@@ -222,6 +269,7 @@ function renderMessages(keepScroll) {
     </article>`;
   }).join('');
   if (!keepScroll || nearBottom) scrollToBottom(box);
+  updateJumpPill(nearBottom);
   resolveUnfurls(box);
 }
 
@@ -278,21 +326,272 @@ function renderReplyBar() {
 function renderChannelPane() {
   const list = $('cs-channels');
   const convTitle = $('cs-conv-title');
+  if (list) {
+    if (!channels.length) {
+      list.innerHTML = emptyStateHtml({ title: 'No channels to show', detail: 'This server has no text channels you can open.' });
+    } else {
+      list.innerHTML = channels.map((c) => `
+        <button type="button" class="btn btn-ghost cs-channel${activeKind === 'text' && c.id === channelId ? ' is-active' : ''}" data-cs-channel="${escHtml(c.id)}" aria-current="${activeKind === 'text' && c.id === channelId}" aria-label="Open channel ${escHtml(c.name || '')}"${c.topic ? ` title="${escHtml(String(c.topic).slice(0, 200))}"` : ''}>
+          <span># ${escHtml(c.name || c.id)}</span>
+        </button>`).join('');
+      list.querySelectorAll('[data-cs-channel]').forEach((btn) => {
+        btn.addEventListener('click', () => openTextChannel(btn.dataset.csChannel));
+      });
+    }
+  }
+  renderVoiceChannelPane();
+  if (convTitle && activeKind === 'text') {
+    const cur = channels.find((c) => c.id === channelId);
+    convTitle.textContent = cur ? `# ${cur.name}` : 'Server chat';
+  }
+}
+
+function renderVoiceChannelPane() {
+  const list = $('cs-voice-channels');
   if (!list) return;
-  if (!channels.length) {
-    list.innerHTML = emptyStateHtml({ title: 'No channels to show', detail: 'This server has no text channels you can open.' });
-    if (convTitle) convTitle.textContent = 'Server chat';
+  if (!voiceChannels.length) {
+    list.innerHTML = '<p class="cs-vc-empty muted">No voice channels available.</p>';
     return;
   }
-  list.innerHTML = channels.map((c) => `
-    <button type="button" class="btn btn-ghost cs-channel${c.id === channelId ? ' is-active' : ''}" data-cs-channel="${escHtml(c.id)}" aria-current="${c.id === channelId}" aria-label="Open channel ${escHtml(c.name || '')}"${c.topic ? ` title="${escHtml(String(c.topic).slice(0, 200))}"` : ''}>
-      <span># ${escHtml(c.name || c.id)}</span>
-    </button>`).join('');
-  list.querySelectorAll('[data-cs-channel]').forEach((btn) => {
-    btn.addEventListener('click', () => selectChannel(btn.dataset.csChannel));
+  list.innerHTML = voiceChannels.map((c) => {
+    const active = activeKind === 'voice' && String(c.id) === String(selectedVoiceChannelId);
+    const joinedHere = isInVoiceChannel(c.id);
+    const botHere = String(voiceConnectedId || '') === String(c.id);
+    const count = Number(c.userCount) || 0;
+    return `<button type="button" class="btn btn-ghost cs-channel cs-voice-channel${active ? ' is-active' : ''}${joinedHere ? ' is-joined' : ''}" data-cs-voice="${escHtml(c.id)}" aria-current="${active}" aria-label="Open voice channel ${escHtml(c.name || '')}">
+      <span class="cs-vc-name">&#128266; ${escHtml(c.name || c.id)}${botHere ? ' <span class="chip acc">Bot</span>' : ''}${joinedHere ? ' <span class="chip acc">Joined</span>' : ''}</span>
+      ${count ? `<span class="cs-vc-count">${count}</span>` : ''}
+    </button>`;
+  }).join('');
+  list.querySelectorAll('[data-cs-voice]').forEach((btn) => {
+    btn.addEventListener('click', () => openVoiceChannel(btn.dataset.csVoice));
   });
-  const cur = channels.find((c) => c.id === channelId);
-  if (convTitle) convTitle.textContent = cur ? `# ${cur.name}` : 'Server chat';
+}
+
+function updateStageVisibility() {
+  const voice = activeKind === 'voice';
+  $('cs-conv-pane')?.classList.toggle('is-voice', voice);
+  $('cs-voice-stage')?.classList.toggle('hidden', !voice);
+  $('cs-notify-wrap')?.classList.toggle('hidden', voice);
+}
+
+async function openTextChannel(id) {
+  if (!id) return;
+  if (activeKind === 'voice') {
+    activeKind = 'text';
+    selectedVoiceChannelId = '';
+    updateStageVisibility();
+    renderChannelPane();
+  }
+  if (String(id) !== String(channelId)) {
+    await selectChannel(id);
+  } else {
+    renderNotifyControl();
+    renderMessages(false);
+  }
+}
+
+function openVoiceChannel(id) {
+  if (!id) return;
+  selectedVoiceChannelId = String(id);
+  activeKind = 'voice';
+  stopChatServersStream();
+  updateStageVisibility();
+  renderChannelPane();
+  renderVoiceStage();
+}
+
+async function loadVoiceChannels(gid) {
+  voiceChannels = [];
+  voiceConnectedId = null;
+  try {
+    const data = await fetchJson(`/api/beta/voice/discord/channels?guildId=${encodeURIComponent(gid)}`);
+    voiceChannels = Array.isArray(data.channels) ? data.channels : [];
+    voiceConnectedId = data.connectedChannelId || null;
+    voiceBridge = { loading: false, error: '', channelId: data.connectedChannelId || null, channelName: data.connectedChannelName || null, connected: Boolean(data.connectedChannelId) };
+  } catch (e) {
+    voiceBridge = { loading: false, error: e.message || 'Voice channels unavailable', channelId: null, channelName: null, connected: false };
+  }
+}
+
+function voiceStatusLabel(dock) {
+  if (!dock?.active) return 'Not connected';
+  if (dock.connecting) return 'Connecting...';
+  if (dock.deafened) return `Deafened - ${dock.peers.length} in room`;
+  if (dock.muted) return `Muted - ${dock.peers.length} in room`;
+  return `Connected - ${dock.peers.length} in room`;
+}
+
+function renderVoiceStage() {
+  if (activeKind !== 'voice') return;
+  const host = $('cs-voice-stage');
+  if (!host) return;
+  const channel = voiceChannels.find((c) => String(c.id) === String(selectedVoiceChannelId));
+  const name = channel?.name || 'Voice channel';
+  const dock = activeVoiceState();
+  const joined = isInVoiceChannel(selectedVoiceChannelId);
+  const title = $('cs-conv-title');
+  if (title) title.textContent = `\u{1F50A} ${name}`;
+  const dockEnabled = Boolean(window.MoonVoiceDock?.enabled);
+  const peers = dock?.peers || [];
+  const selfName = State.user?.username || 'You';
+  const roster = joined
+    ? `<li class="cs-vc-peer${dock.selfSpeaking ? ' is-speaking' : ''}"><span class="vd-avatar" aria-hidden="true">${escHtml(initials(selfName))}</span><span class="vd-peer-main"><b>${escHtml(selfName)}</b><span class="vd-muted">${dock.deafened ? 'Deafened' : dock.muted ? 'Muted' : dock.selfSpeaking ? 'Speaking now' : 'Listening'}</span></span><span class="chip chip-brand">You</span></li>` +
+      peers.map((peer) => `<li class="cs-vc-peer${peer.speaking ? ' is-speaking' : ''}"><span class="vd-avatar" aria-hidden="true">${escHtml(initials(peer.username))}</span><span class="vd-peer-main"><b>${escHtml(peer.username || 'User')}</b><span class="vd-muted">${peer.speaking ? 'Speaking now' : 'Listening'}</span></span></li>`).join('')
+    : '<li class="vd-muted">Join this voice channel to see and hear everyone in it.</li>';
+  const bridgeChannels = voiceChannels.map((c) => `<option value="${escHtml(c.id)}"${String(c.id) === String(voiceBridge.channelId || selectedVoiceChannelId) ? ' selected' : ''}>${escHtml(c.name || c.id)}</option>`).join('');
+  host.innerHTML = `
+    <div class="cs-vs-head">
+      <div>
+        <h3 class="cs-vs-title">&#128266; ${escHtml(name)}</h3>
+        <p class="cs-vs-status">${escHtml(voiceStatusLabel(dock))}${dockEnabled ? '' : ' &middot; voice dock disabled in this browser'}</p>
+      </div>
+      <div class="cs-vs-actions">
+        ${joined
+          ? `<button type="button" class="btn btn-secondary" data-vc-action="mute">${dock.muted ? 'Unmute' : 'Mute'}</button>
+             <button type="button" class="btn btn-secondary" data-vc-action="deafen">${dock.deafened ? 'Undeafen' : 'Deafen'}</button>
+             <button type="button" class="btn btn-ghost" data-vc-action="settings">Audio settings</button>
+             <button type="button" class="btn btn-danger" data-vc-action="leave">Leave voice</button>`
+          : `<button type="button" class="btn btn-primary" data-vc-action="join" ${dockEnabled ? '' : 'disabled'}>Join voice</button>`}
+      </div>
+    </div>
+    <div class="cs-vs-card">
+      <p class="vd-kicker">In this voice channel</p>
+      <ul class="vd-peers">${roster}</ul>
+    </div>
+    <div class="cs-vs-card">
+      <p class="vd-kicker">&#129302; Discord Voice Bridge</p>
+      <p class="vd-help">${voiceBridge.connected
+        ? `Bot is connected to <b>#${escHtml(voiceBridge.channelName || voiceBridge.channelId || '')}</b>.`
+        : 'Bot is not in a voice channel for this server.'}</p>
+      ${voiceBridge.error ? `<p class="cs-vs-error" role="alert">${escHtml(voiceBridge.error)}</p>` : ''}
+      <div class="cs-vs-bridge-row">
+        <label class="sr-only" for="vc-bridge-channel">Bridge voice channel</label>
+        <select id="vc-bridge-channel" class="cs-langsel">${bridgeChannels || '<option value="">No voice channels</option>'}</select>
+        <button type="button" class="btn btn-secondary btn-sm" data-vc-action="bridge-connect" ${voiceBridge.loading ? 'disabled' : ''}>Connect Bot</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-vc-action="bridge-disconnect" ${voiceBridge.connected ? '' : 'disabled'}>Disconnect Bot</button>
+      </div>
+      <p class="vd-help">Discord allows one bot bridge per server; P2P mesh voice in this channel works without the bot.</p>
+    </div>`;
+  host.querySelectorAll('[data-vc-action]').forEach((btn) => {
+    btn.addEventListener('click', () => onVoiceAction(btn.dataset.vcAction));
+  });
+}
+
+async function onVoiceAction(action) {
+  const dock = window.MoonVoiceDock;
+  if (action === 'join') {
+    if (!dock?.enabled) { toast('Voice is disabled in this browser.', 'warning'); return; }
+    const channel = voiceChannels.find((c) => String(c.id) === String(selectedVoiceChannelId));
+    await dock.joinServer({ guildId, channelId: selectedVoiceChannelId, label: channel?.name || 'Voice channel' });
+    return;
+  }
+  if (action === 'leave') { await dock?.leave?.(); return; }
+  if (action === 'mute') { await dock?.toggleMute?.(); return; }
+  if (action === 'deafen') { await dock?.toggleDeafen?.(); return; }
+  if (action === 'settings') { dock?.openSheet?.(); return; }
+  if (action === 'bridge-connect') {
+    const channelSel = $('vc-bridge-channel');
+    const channelIdValue = channelSel?.value || selectedVoiceChannelId;
+    if (!guildId || !channelIdValue) return;
+    voiceBridge = { ...voiceBridge, loading: true, error: '' };
+    renderVoiceStage();
+    let actionError = '';
+    try {
+      await fetchJson('/api/beta/voice/discord/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guildId, channelId: channelIdValue }),
+      });
+      toast('Bot connected to voice channel.', 'success');
+    } catch (e) {
+      actionError = e.message || 'Could not connect the bot.';
+      toast(actionError, 'error');
+    }
+    const g = guildId;
+    await loadVoiceChannels(g);
+    if (guildId === g) {
+      if (actionError) voiceBridge = { ...voiceBridge, error: actionError };
+      renderVoiceChannelPane();
+      renderVoiceStage();
+    }
+    return;
+  }
+  if (action === 'bridge-disconnect') {
+    voiceBridge = { ...voiceBridge, loading: true, error: '' };
+    renderVoiceStage();
+    let actionError = '';
+    try {
+      await fetchJson('/api/beta/voice/discord/disconnect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guildId }),
+      });
+      toast('Bot disconnecting from voice (10s grace).', 'success');
+    } catch (e) {
+      actionError = e.message || 'Could not disconnect the bot.';
+      toast(actionError, 'error');
+    }
+    const g = guildId;
+    await loadVoiceChannels(g);
+    if (guildId === g) {
+      if (actionError) voiceBridge = { ...voiceBridge, error: actionError };
+      renderVoiceChannelPane();
+      renderVoiceStage();
+    }
+  }
+}
+
+function renderNotifyControl() {
+  const sel = $('cs-notify-level');
+  if (!sel) return;
+  const scope = notifyPref.scope || 'default';
+  const level = notifyPref.level || 'all';
+  sel.value = scope === 'channel' ? level : 'default';
+  sel.title = `Channel notifications: ${level} (${scope})`;
+}
+
+async function loadNotifyPref() {
+  notifyPref = { level: 'all', scope: 'default' };
+  if (!guildId || !channelId) { renderNotifyControl(); return; }
+  try {
+    const data = await fetchJson(`/api/notifications/levels?guild=${encodeURIComponent(guildId)}&channel=${encodeURIComponent(channelId)}`);
+    if (data?.effective) notifyPref = data.effective;
+  } catch {}
+  renderNotifyControl();
+}
+
+async function onNotifyChange(event) {
+  const value = event.target?.value || 'default';
+  if (!guildId || !channelId) return;
+  try {
+    if (value === 'default') {
+      await fetchJson('/api/notifications/levels', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guild: guildId, channel: channelId }),
+      });
+    } else {
+      await fetchJson('/api/notifications/levels', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guildId, channelId, level: value }),
+      });
+    }
+    toast('Channel notification level saved.', 'success');
+  } catch (e) {
+    toast(e.message || 'Could not save notification level', 'error');
+  }
+  await loadNotifyPref();
+}
+
+if (typeof window !== 'undefined' && !voiceEventsWired) {
+  voiceEventsWired = true;
+  window.addEventListener('moonvoice:change', () => {
+    if (activeKind === 'voice' && $('cs-voice-stage')) renderVoiceStage();
+    const list = $('cs-voice-channels');
+    if (list && (voiceChannels.length || guildId)) renderVoiceChannelPane();
+  });
 }
 
 function renderServerPane() {
@@ -328,6 +627,9 @@ function startStream() {
       return;
     }
     if (msg.message_id && messages.some((m) => String(m.message_id) === String(msg.message_id))) return;
+    const box = $('cs-messages');
+    const near = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 250;
+    if (!near) pendingNew += 1;
     messages = sortMessages([...messages, msg]);
     renderMessages(false);
     scheduleMarkRead();
@@ -345,6 +647,8 @@ async function loadMessages() {
   editId = '';
   replyTo = null;
   renderReplyBar();
+  const draftInput = $('cs-input');
+  if (draftInput) draftInput.value = readDraft(guildId, channelId);
   renderMessages(false);
   scheduleMarkRead();
 }
@@ -388,8 +692,13 @@ async function reloadActiveChannel() {
 async function selectChannel(id) {
   if (!id || id === channelId) return;
   channelId = String(id);
+  searchQuery = '';
+  pendingNew = 0;
+  const searchEl = $('cs-search');
+  if (searchEl) searchEl.value = '';
   try { localStorage.setItem(channelKey(guildId), channelId); } catch {}
   renderChannelPane();
+  loadNotifyPref();
   const startGuild = guildId;
   const startChannel = channelId;
   try {
@@ -414,9 +723,17 @@ async function selectServer(id) {
   const chanBox = $('cs-channels');
   if (chanBox) chanBox.innerHTML = skeletonHtml({ lines: 4 });
   const requestedGuild = guildId;
+  activeKind = 'text';
+  selectedVoiceChannelId = '';
+  searchQuery = '';
+  pendingNew = 0;
+  updateStageVisibility();
+  const vcBox = $('cs-voice-channels');
+  if (vcBox) vcBox.innerHTML = skeletonHtml({ lines: 2 });
   const [chanData, memData] = await Promise.allSettled([
     fetchJson(channelsUrl(guildId)),
     fetchJson(membersUrl(guildId)),
+    loadVoiceChannels(guildId),
   ]);
   if (guildId !== requestedGuild) return; // a newer server was picked meanwhile
   if (chanData.status !== 'fulfilled') {
@@ -437,6 +754,7 @@ async function selectServer(id) {
   const saved = (() => { try { return localStorage.getItem(channelKey(guildId)); } catch { return null; } })();
   channelId = channels.some((c) => c.id === saved) ? saved : (channels[0]?.id || '');
   renderChannelPane();
+  loadNotifyPref();
   if (!channelId) {
     const box = $('cs-messages');
     if (box) box.innerHTML = emptyStateHtml({ title: 'No channels to show', detail: 'Pick another server, or ask an admin to add a text channel.' });
@@ -532,6 +850,7 @@ async function sendMessage() {
       body: JSON.stringify(payload),
     });
     input.value = '';
+    writeDraft(guildId, channelId, '');
     replyTo = null;
     renderReplyBar();
     if (saved && saved.message_id) {
@@ -646,8 +965,29 @@ function wireConversation(root) {
   input?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
-  input?.addEventListener('input', () => renderMentions(input));
+  input?.addEventListener('input', () => {
+    renderMentions(input);
+    if (guildId && channelId) writeDraft(guildId, channelId, input.value);
+  });
   $('cs-loadolder')?.addEventListener('click', loadOlder);
+  $('cs-search')?.addEventListener('input', (e) => {
+    searchQuery = String(e.target.value || '').trim().toLowerCase();
+    pendingNew = 0;
+    renderMessages(false);
+  });
+  $('cs-notify-level')?.addEventListener('change', onNotifyChange);
+  const messagesEl = $('cs-messages');
+  messagesEl?.addEventListener('scroll', () => {
+    const near = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 250;
+    if (near && pendingNew) { pendingNew = 0; }
+    updateJumpPill(near);
+  }, { passive: true });
+  $('cs-jump-latest')?.addEventListener('click', () => {
+    pendingNew = 0;
+    const box = $('cs-messages');
+    if (box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    updateJumpPill(true);
+  });
   loadLangs($('cs-lang'));
 }
 
@@ -668,26 +1008,47 @@ export async function renderChatServers(root) {
         <div id="cs-servers" class="cs-servers" role="group" aria-label="Switch server">${skeletonHtml({ lines: 2 })}</div>
         <div class="kicker">Text channels</div>
         <div id="cs-channels" class="cs-channels">${skeletonHtml({ lines: 4 })}</div>
+        <div class="kicker">Voice channels</div>
+        <div id="cs-voice-channels" class="cs-channels cs-vc-list">${skeletonHtml({ lines: 2 })}</div>
       </section>
-      <section class="card cs-pane" aria-label="Server conversation">
+      <section id="cs-conv-pane" class="card cs-pane" aria-label="Server conversation">
         <div class="cs-conv-head">
           <h2 id="cs-conv-title">Server chat</h2>
           <span class="chip info">Discord mirror</span>
+          <span id="cs-notify-wrap" class="cs-notify-wrap cs-text-only">
+            <label class="cs-langlabel" for="cs-notify-level">Notify</label>
+            <select id="cs-notify-level" class="cs-langsel" aria-label="Channel notification level">
+              <option value="default">Use default</option>
+              <option value="all">All messages</option>
+              <option value="mentions">Mentions only</option>
+              <option value="none">None</option>
+            </select>
+          </span>
         </div>
-        <div class="cs-loadolder-row"><button type="button" class="btn btn-secondary btn-sm" id="cs-loadolder">Load older messages</button></div>
-        <div id="cs-messages" class="cs-messages" role="log" aria-live="polite" aria-label="Messages">${skeletonHtml({ lines: 5 })}</div>
-        <div id="cs-replybar" class="cs-replybar hidden" role="status"></div>
-        <div id="cs-mentionbox" class="cs-mentionbox hidden" aria-label="Mention suggestions"></div>
-        <form class="cs-composer" id="cs-form">
-          <label class="sr-only" for="cs-input">Message channel</label>
-          <textarea id="cs-input" class="cs-input" rows="2" maxlength="2000" placeholder="Message this channel..." autocomplete="off"></textarea>
-          <div class="cs-composer-row">
-            <label class="cs-langlabel" for="cs-lang">Translate to</label>
-            <select id="cs-lang" class="cs-langsel" aria-label="Translation language"><option value="en" selected>English</option></select>
-            <button type="button" class="btn btn-primary" id="cs-send">Send</button>
+        <div id="cs-voice-stage" class="cs-voice-stage hidden"></div>
+        <div id="cs-text-stage">
+          <div class="cs-msg-wrap cs-text-only">
+            <div class="cs-loadolder-row"><button type="button" class="btn btn-secondary btn-sm" id="cs-loadolder">Load older messages</button></div>
+            <div class="cs-search-row">
+              <label class="sr-only" for="cs-search">Search this channel</label>
+              <input type="search" id="cs-search" class="cs-input cs-search" placeholder="Search this channel" autocomplete="off" />
+            </div>
+            <div id="cs-messages" class="cs-messages" role="log" aria-live="polite" aria-label="Messages">${skeletonHtml({ lines: 5 })}</div>
+            <button type="button" class="cs-jump hidden" id="cs-jump-latest">Jump to latest &#8595;</button>
           </div>
-          <p class="help">Enter sends, Shift+Enter adds a line. Messages mirror Discord both ways.</p>
-        </form>
+          <div id="cs-replybar" class="cs-replybar hidden cs-text-only" role="status"></div>
+          <div id="cs-mentionbox" class="cs-mentionbox hidden cs-text-only" aria-label="Mention suggestions"></div>
+          <form class="cs-composer cs-text-only" id="cs-form">
+            <label class="sr-only" for="cs-input">Message channel</label>
+            <textarea id="cs-input" class="cs-input" rows="2" maxlength="2000" placeholder="Message this channel..." autocomplete="off"></textarea>
+            <div class="cs-composer-row">
+              <label class="cs-langlabel" for="cs-lang">Translate to</label>
+              <select id="cs-lang" class="cs-langsel" aria-label="Translation language"><option value="en" selected>English</option></select>
+              <button type="button" class="btn btn-primary" id="cs-send">Send</button>
+            </div>
+            <p class="help">Enter sends, Shift+Enter adds a line. Messages mirror Discord both ways.</p>
+          </form>
+        </div>
       </section>
     </div>`;
   wireConversation(root);

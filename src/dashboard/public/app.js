@@ -9,6 +9,7 @@ import { syncRouteAdsState } from './js/ads-guard.js';
 import { resolveRouteAlias, destinationForRoute, entryForRoute } from './js/route-redirects.js';
 import { syncManageChrome, sectionForRoute, MANAGE_SECTIONS } from './modules/manageShell.js';
 import { syncAdminChrome, ADMIN_LEGACY_ROUTES, ADMIN_ROUTES, adminPageLabel } from './modules/adminShell.js';
+import { initLiveNotifications, stopLiveNotifications } from './js/liveNotifications.js';
 
 if (typeof window !== 'undefined') window.escapeHtml = escHtml;
 
@@ -156,6 +157,7 @@ function bindShellAuthControls() {
 }
 
 async function enterGuestShell(initialPage = 'codes', pushState = false) {
+  stopLiveNotifications();
   State.user = null;
   $('login-screen')?.classList.add('hidden');
   $('app')?.classList.remove('hidden');
@@ -210,6 +212,7 @@ async function init() {
 
   buildNav();
   preloadAllDashboardModules();
+  initLiveNotifications(State.user, { navigate });
 
 
   const avatarEl = $('nav-avatar');

@@ -106,6 +106,15 @@ void main() {
       expect(src, contains("('left', 'Left', left)"));
       expect(src, contains("('given', 'Given', given)"));
       expect(src, contains("('unverified', 'Unverified', unverified)"));
+      // Left = verified players only (own screenshot + OCR sent directly),
+      // who still have a reward to hand out.
+      expect(
+        src,
+        contains(
+          'Left = verified players who still have a reward to hand out.',
+        ),
+      );
+      expect(src, contains('_verified(p) &&'));
       // Given = ALL rewards given, not just any given.
       expect(
         src,

@@ -2,6 +2,17 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.55] - 2026-12-15
+
+### ✨ New Features
+- Server voice channels are back on the website: open **Chat → Servers**, pick a voice channel, and join, leave, mute, or deafen without opening a separate app.
+- The **Discord Voice Bridge** is available from the same voice channel panel, so the bot can be connected to or disconnected from a server voice channel on the web.
+- Voice rooms on the website now include microphone and speaker selection, volume controls, a microphone test meter, a speaker test, live connection details, and a room log.
+- Added a draggable floating **voice overlay** on the website and in the desktop/mobile app that shows who is in the room and highlights who is speaking, with quick mute, deafen, and leave controls.
+- Live notifications are back on the website: in-app banners, an alert sound, browser notifications, and an unread count, with an **Enable browser notifications** button in notification settings.
+- Added in-channel message search, per-channel notification levels, saved message drafts, and a new-message jump button to server chat.
+- Guild Rewards player filters now keep Left, Given, and Unverified counts consistent with verified submissions.
+
 ## [1.0.54] - 2026-12-14
 
 ### ✨ New Features

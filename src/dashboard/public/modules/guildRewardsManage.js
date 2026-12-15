@@ -651,21 +651,26 @@ export async function openManage(ctx) {
     const wantsList = (p) => live(p).filter((c) => !GIVEN.includes(c.status));
     const givenList = (p) => live(p).filter((c) => GIVEN.includes(c.status));
     const uploaded = (p) => Boolean(p.evidence?.ownUpload);
-    // Unverified = not own-verified: uploaded but failed the identity check,
-    // or never uploaded their own image yet (data still present from others'
-    // screenshots).
-    const unverified = (p) => !p.evidence?.ownVerified;
+    // Verified = they sent their own screenshot + OCR data to the server
+    // directly (ownVerified), not captured indirectly from others'
+    // screenshots. Unverified = everyone else: uploaded but failed the
+    // identity check, or never uploaded their own image yet (data still
+    // present from others' screenshots).
+    const verified = (p) => Boolean(p.evidence?.ownVerified);
+    const unverified = (p) => !verified(p);
     const all = pl.players;
+    // Left = verified players who still have a reward to hand out.
+    const leftToReward = (p) => verified(p) && wantsList(p).length > 0;
     // Given = ALL their rewards given (at least one claim, none left).
     const allGiven = (p) => givenList(p).length > 0 && wantsList(p).length === 0;
-    const counts = { all: all.length, left: all.filter((p) => wantsList(p).length > 0).length, given: all.filter(allGiven).length, unverified: all.filter(unverified).length };
+    const counts = { all: all.length, left: all.filter(leftToReward).length, given: all.filter(allGiven).length, unverified: all.filter(unverified).length };
     container.querySelector('#gr-pl-summary').textContent = `${all.length} player${all.length === 1 ? '' : 's'} · ${counts.left} left to reward · ${counts.given} given · ${counts.unverified} unverified`;
     const f = container.querySelector('#gr-pl-filters');
     const chip = (id, label, n) => `<button class="gr-fchip${pl.filter === id ? ' on' : ''}" type="button" data-gr-filter="${id}">${label} ${n}</button>`;
     f.innerHTML = chip('all', 'All', counts.all) + chip('left', 'Left', counts.left) + chip('given', 'Given', counts.given) + chip('unverified', 'Unverified', counts.unverified);
     f.querySelectorAll('[data-gr-filter]').forEach((b) => b.addEventListener('click', () => { pl.filter = b.getAttribute('data-gr-filter'); paintPlayers(); }));
     let list = all;
-    if (pl.filter === 'left') list = list.filter((p) => wantsList(p).length > 0);
+    if (pl.filter === 'left') list = list.filter(leftToReward);
     if (pl.filter === 'given') list = list.filter(allGiven);
     if (pl.filter === 'unverified') list = list.filter(unverified);
     if (pl.search) list = list.filter((p) => String(p.ign_registered || '').toLowerCase().includes(pl.search));

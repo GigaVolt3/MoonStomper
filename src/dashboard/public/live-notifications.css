@@ -1,0 +1,17 @@
+/* Live web notifications: banners over the SPA and unread badge. Tokens only. */
+.mn-banners { position: fixed; z-index: var(--ds-z-toast); display: grid; gap: 8px; width: min(360px, calc(100vw - 24px)); pointer-events: none; }
+.mn-pos-top-right { top: 72px; right: 12px; }
+.mn-pos-top-left { top: 72px; left: 12px; }
+.mn-pos-bottom-right { bottom: 84px; right: 12px; }
+.mn-pos-bottom-left { bottom: 84px; left: 12px; }
+.mn-banner { pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--ds-surface); border: 1px solid var(--ds-border); border-left: 3px solid var(--ds-accent); border-radius: var(--ds-r-card); box-shadow: var(--shadow-lg); color: var(--ds-text); animation: mn-in 160ms ease-out; }
+.mn-banners.is-compact .mn-banner { padding: 8px 10px; }
+.mn-banner-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.mn-banner-title { margin: 0; font-weight: 600; font-size: var(--fs-90, 0.9rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mn-banner-msg { margin: 0; font-size: var(--fs-85); color: var(--ds-text-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.mn-banner-actions { display: flex; gap: 4px; flex: none; }
+.mn-banner-btn { min-height: 32px; min-width: 32px; padding: 4px 8px; border: 1px solid var(--ds-border-control); border-radius: var(--ds-r-control, var(--radius)); background: var(--ds-surface-raised); color: var(--ds-text); font-size: var(--fs-80); cursor: pointer; }
+.mn-banner-btn:hover { border-color: var(--ds-accent); }
+.mn-unread-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: auto; border-radius: var(--radius-full); background: var(--ds-danger); color: var(--ds-on-danger, var(--ds-text)); font-size: var(--fs-70, 0.7rem); font-weight: 700; }
+@keyframes mn-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .mn-banner { animation: none; } }

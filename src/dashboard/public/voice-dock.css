@@ -149,3 +149,40 @@
 @media (prefers-reduced-motion: reduce) {
   .vd-toast { transition: none; }
 }
+
+/* Restored audio controls in the voice room sheet */
+.vd-range { gap: 6px; }
+.vd-range input[type="range"] { width: 100%; accent-color: var(--ds-accent); }
+.vd-range output { color: var(--ds-text-muted); font-variant-numeric: tabular-nums; }
+.vd-test-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vd-meter { flex: 1 1 120px; min-width: 90px; height: 8px; border-radius: var(--radius-full); background: var(--ds-surface-raised); overflow: hidden; border: 1px solid var(--ds-border); }
+.vd-meter span { display: block; height: 100%; width: 0%; background: var(--ds-success, var(--ds-accent)); transition: width 120ms linear; }
+.vd-metrics, .vd-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--fs-80); }
+.vd-metrics li, .vd-log li { display: flex; gap: 6px; flex-wrap: wrap; padding: 4px 0; border-top: 1px solid var(--ds-border); }
+.vd-metrics li:first-child, .vd-log li:first-child { border-top: 0; }
+.vd-log { color: var(--ds-text-muted); max-height: 120px; overflow-y: auto; }
+
+/* Restored floating voice overlay (draggable, list of who is speaking) */
+#moon-voice-overlay { position: fixed; top: 76px; right: 16px; z-index: var(--ds-z-nav); display: none; width: min(260px, calc(100vw - 16px)); }
+#moon-voice-overlay.is-on { display: block; }
+.vo-panel { background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--ds-r-card); box-shadow: var(--shadow-lg); color: var(--ds-text); font-size: var(--fs-85); overflow: hidden; backdrop-filter: blur(6px); }
+.vo-panel.is-min { width: max-content; max-width: 100%; }
+.vo-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; cursor: grab; user-select: none; border-bottom: 1px solid var(--ds-border); touch-action: none; }
+.vo-panel.is-min .vo-head { border-bottom: 0; }
+.vo-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.vo-live { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-success); flex: none; }
+.vo-people { list-style: none; margin: 0; padding: 6px 8px; display: grid; gap: 4px; max-height: 220px; overflow-y: auto; }
+.vo-size-medium .vo-people { max-height: 280px; }
+.vo-size-large .vo-people { max-height: 360px; }
+.vo-person { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius); }
+.vo-person.is-speaking { background: var(--ds-success-soft, var(--ds-accent-soft)); }
+.vo-person.is-speaking .vo-name { color: var(--ds-success, var(--ds-accent)); font-weight: 600; }
+.vo-avatar { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--ds-surface-raised); color: var(--ds-accent); font-weight: 700; font-size: var(--fs-75, 0.75rem); }
+.vo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vo-tag { font-size: var(--fs-70, 0.7rem); color: var(--ds-text-muted); border: 1px solid var(--ds-border); border-radius: var(--radius-full); padding: 0 6px; }
+.vo-speaking { width: 8px; height: 8px; border-radius: 50%; background: var(--ds-success); flex: none; }
+.vo-actions { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--ds-border); flex-wrap: wrap; }
+.vo-btn { min-height: 32px; padding: 4px 8px; border-radius: var(--ds-r-control, var(--radius)); border: 1px solid var(--ds-border-control); background: var(--ds-surface-raised); color: var(--ds-text); font-size: var(--fs-80); cursor: pointer; }
+.vo-btn:hover { border-color: var(--ds-accent); }
+.vo-btn.vo-danger { color: var(--ds-danger); }
+@media (prefers-reduced-motion: reduce) { .vo-panel { backdrop-filter: none; } }
