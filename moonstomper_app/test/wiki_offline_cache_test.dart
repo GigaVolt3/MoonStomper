@@ -8,6 +8,8 @@ import 'package:moonstomper_app/core/api/api_client.dart';
 import 'package:moonstomper_app/core/theme/app_theme.dart';
 import 'package:moonstomper_app/features/wiki/wiki_offline_cache.dart';
 import 'package:moonstomper_app/features/wiki/wiki_screen.dart';
+import 'package:moonstomper_app/models/user_model.dart';
+import 'package:moonstomper_app/state/auth_controller.dart';
 
 http.Response jsonResponse(Object body) {
   return http.Response(jsonEncode(body), 200,
@@ -23,6 +25,7 @@ void main() {
   });
 
   tearDown(() async {
+    AuthController.instance.setUserForTesting(null);
     await WikiOfflineCache.clear();
     ApiClient.instance.clearCacheForTesting();
   });
@@ -116,6 +119,17 @@ void main() {
 
     testWidgets('relaunch offline shows cached pages, blocks editing and syncs',
         (WidgetTester tester) async {
+      // Wide two-pane viewport: the article list pane hosts the Author button.
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      AuthController.instance.setUserForTesting(const UserModel(
+        userId: 'wiki-author',
+        username: 'Wiki Author',
+        avatar: '',
+        role: 'user',
+        managedGuilds: <String>[],
+      ));
       final DateTime savedAt =
           DateTime.now().subtract(const Duration(minutes: 5));
       await WikiOfflineCache.saveSnapshot(

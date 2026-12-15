@@ -6,7 +6,6 @@ import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/storage/local_storage.dart';
-import '../../core/utils/responsive.dart';
 import '../../models/wiki_model.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
@@ -593,10 +592,16 @@ class _WikiScreenState extends State<WikiScreen> {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.darkBackground,
+        backgroundColor: Theme.of(ctx).brightness == Brightness.dark
+            ? AppColors.darkBackground
+            : AppColors.lightSurface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: AppColors.crimson),
+          side: BorderSide(
+            color: Theme.of(ctx).brightness == Brightness.dark
+                ? AppColors.crimson
+                : AppColors.dangerOnLight,
+          ),
         ),
         title: const Row(
           children: [
@@ -658,10 +663,16 @@ class _WikiScreenState extends State<WikiScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setSubState) => AlertDialog(
-          backgroundColor: AppColors.darkBackground,
+          backgroundColor: Theme.of(context).brightness == Brightness.dark
+              ? AppColors.darkBackground
+              : AppColors.lightSurface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: AppColors.darkBorder),
+            side: BorderSide(
+              color: Theme.of(context).brightness == Brightness.dark
+                  ? AppColors.darkBorder
+                  : AppColors.lightBorder,
+            ),
           ),
           title: const Text('Create New Wiki Category',
               style: AppTypography.heading16Bold),
@@ -828,7 +839,12 @@ class _WikiScreenState extends State<WikiScreen> {
       );
     }
 
-    final bool isCompact = Responsive.isCompact(context);
+    // Two-pane (list + detail) needs room for the 360px list plus a comfortable
+    // article column. Below this width, show a single pane even when the shell
+    // is already in its desktop rail layout.
+    final bool isCompact = MediaQuery.sizeOf(context).width < 960;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color accent = isDark ? AppColors.goldLight : AppColors.goldOnLight;
 
     final String query = _searchController.text.toLowerCase();
     final List<WikiPageModel> filteredPages = filterWikiPages(
@@ -884,26 +900,24 @@ class _WikiScreenState extends State<WikiScreen> {
             color: AppColors.gold.withValues(alpha: 0.12),
             child: Row(
               children: [
-                const Icon(Icons.cloud_off,
-                    size: 15, color: AppColors.goldLight),
+                Icon(Icons.cloud_off, size: 15, color: accent),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'You are reading a saved copy. Editing is paused until you reconnect.'
                     '${savedTime.isEmpty ? '' : ' Saved copy from $savedTime.'}',
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.goldLight),
+                    style: TextStyle(fontSize: 12, color: accent),
                   ),
                 ),
                 InkWell(
                   onTap: _fetchWikiData,
-                  child: const Padding(
+                  child: Padding(
                     padding: AppSpacing.h6v2,
                     child: Text(
                       'Sync',
                       style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.gold,
+                          color: accent,
                           fontWeight: FontWeight.bold),
                     ),
                   ),

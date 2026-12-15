@@ -79,6 +79,17 @@ class WikiArticleDetail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color textPrimary =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final Color textSecondary =
+        isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+    final Color textMuted =
+        isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
+    final Color accent = isDark ? AppColors.goldLight : AppColors.goldOnLight;
+    final Color info = isDark ? AppColors.azure : AppColors.infoOnLight;
+    final Color likeColor =
+        isDark ? AppColors.crimson : AppColors.dangerOnLight;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(28),
       child: Center(
@@ -136,11 +147,9 @@ class WikiArticleDetail extends StatelessWidget {
                         variant: AppBadgeVariant.azure),
                   ],
                   TextButton.icon(
-                    icon: const Icon(Icons.history,
-                        size: 16, color: AppColors.azure),
+                    icon: Icon(Icons.history, size: 16, color: info),
                     label: Text('History (v${page.version})',
-                        style: const TextStyle(
-                            color: AppColors.azure, fontSize: 12)),
+                        style: TextStyle(color: info, fontSize: 12)),
                     onPressed: () {
                       showDialog(
                         context: context,
@@ -154,23 +163,23 @@ class WikiArticleDetail extends StatelessWidget {
                       );
                     },
                   ),
-                  if (!page.locked ||
-                      (AuthController.instance.user?.isAdmin ?? false))
+                  if (AuthController.instance.user != null &&
+                      (!page.locked ||
+                          (AuthController.instance.user?.isAdmin ?? false)))
                     TextButton.icon(
-                      icon: const Icon(Icons.edit_note,
-                          size: 18, color: AppColors.goldLight),
-                      label: const Text('Edit Guide',
+                      icon: Icon(Icons.edit_note, size: 18, color: accent),
+                      label: Text('Edit Guide',
                           style: TextStyle(
-                              color: AppColors.goldLight,
+                              color: accent,
                               fontSize: 12.5,
                               fontWeight: FontWeight.bold)),
                       onPressed: isOffline ? null : () => onEdit(page),
                     ),
                   TextButton.icon(
-                    icon: const Icon(Icons.favorite,
-                        size: 16, color: AppColors.crimson),
+                    icon: Icon(Icons.favorite, size: 16, color: likeColor),
                     label: Text('${page.likes} Likes',
-                        style: AppTypography.caption12Crimson),
+                        style: AppTypography.caption12Crimson
+                            .copyWith(color: likeColor)),
                     onPressed: isOffline ? null : () => onToggleLike(page),
                   ),
                   IconButton(
@@ -179,7 +188,7 @@ class WikiArticleDetail extends StatelessWidget {
                           ? Icons.bookmark
                           : Icons.bookmark_border,
                       size: 17,
-                      color: AppColors.goldLight,
+                      color: accent,
                     ),
                     tooltip: bookmarkedSlugs.contains(page.slug)
                         ? 'Remove bookmark'
@@ -188,10 +197,9 @@ class WikiArticleDetail extends StatelessWidget {
                   ),
                   if (AuthController.instance.user != null)
                     TextButton.icon(
-                      icon: const Icon(Icons.rate_review,
-                          size: 16, color: AppColors.azure),
-                      label: const Text('Suggest Edit',
-                          style: TextStyle(color: AppColors.azure, fontSize: 12)),
+                      icon: Icon(Icons.rate_review, size: 16, color: info),
+                      label: Text('Suggest Edit',
+                          style: TextStyle(color: info, fontSize: 12)),
                       onPressed: isOffline ? null : () => onSuggestEdit(page),
                     ),
                 ],
@@ -269,22 +277,24 @@ class WikiArticleDetail extends StatelessWidget {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Icon(Icons.person_outline,
-                      size: 14, color: AppColors.textSecondaryDark),
+                  Icon(Icons.person_outline,
+                      size: 14, color: textSecondary),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 200),
                     child: Text(
                       page.authorName,
-                      style: AppTypography.body13Secondary,
+                      style: AppTypography.body13Secondary
+                          .copyWith(color: textSecondary),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Icon(Icons.calendar_today,
-                      size: 14, color: AppColors.textSecondaryDark),
+                  Icon(Icons.calendar_today,
+                      size: 14, color: textSecondary),
                   Text(
                     'Updated ${Formatters.timeAgo(page.updatedAt)}',
-                    style: AppTypography.body13Secondary,
+                    style: AppTypography.body13Secondary
+                        .copyWith(color: textSecondary),
                   ),
                 ],
               ),
@@ -419,12 +429,13 @@ class WikiArticleDetail extends StatelessWidget {
                         padding: AppSpacing.all16,
                         child: CircularProgressIndicator(strokeWidth: 2)))
               else if (comments.isEmpty)
-                const Padding(
+                Padding(
                   padding: AppSpacing.all24,
                   child: Center(
                     child: Text(
                         'No notes yet. Be the first wanderer to comment on this guide!',
-                        style: AppTypography.body13Secondary),
+                        style: AppTypography.body13Secondary
+                            .copyWith(color: textSecondary)),
                   ),
                 )
               else
@@ -438,7 +449,9 @@ class WikiArticleDetail extends StatelessWidget {
                               children: [
                                 CircleAvatar(
                                   radius: 12,
-                                  backgroundColor: AppColors.darkSurface,
+                                  backgroundColor: isDark
+                                      ? AppColors.darkSurface
+                                      : AppColors.lightCardHover,
                                   child: Text(
                                     c.username.isNotEmpty
                                         ? c.username[0].toUpperCase()
@@ -447,21 +460,32 @@ class WikiArticleDetail extends StatelessWidget {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(c.username,
+                                Expanded(
+                                  child: Text(
+                                    c.username,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        fontSize: 13)),
-                                const Spacer(),
+                                        fontSize: 13),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
                                 Text(Formatters.timeAgo(c.createdAt),
-                                    style: AppTypography.caption11Muted),
+                                    style: AppTypography.caption11Muted
+                                        .copyWith(color: textMuted)),
                                 if (c.userId ==
                                         AuthController.instance.user?.userId ||
                                     (AuthController.instance.user?.isAdmin ??
                                         false)) ...[
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: 2),
                                   IconButton(
-                                    icon: const Icon(Icons.delete_outline,
-                                        size: 16, color: AppColors.crimson),
+                                    icon: Icon(Icons.delete_outline,
+                                        size: 16, color: likeColor),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                        minWidth: 32, minHeight: 32),
+                                    visualDensity: VisualDensity.compact,
                                     onPressed:
                                         isOffline ? null : () => onDeleteComment(c.id),
                                   ),
@@ -471,10 +495,10 @@ class WikiArticleDetail extends StatelessWidget {
                             const SizedBox(height: 8),
                             MarkdownViewer(
                               markdown: c.content,
-                              baseStyle: const TextStyle(
+                              baseStyle: TextStyle(
                                   fontSize: 13,
                                   height: 1.4,
-                                  color: AppColors.textPrimaryDark),
+                                  color: textPrimary),
                             ),
                           ],
                         ),

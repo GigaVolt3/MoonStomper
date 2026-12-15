@@ -60,6 +60,42 @@ class WikiBlockRenderer extends StatefulWidget {
 }
 
 class _WikiBlockRendererState extends State<WikiBlockRenderer> {
+  bool get _isDark => Theme.of(context).brightness == Brightness.dark;
+
+  Color get _textPrimary =>
+      _isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+  Color get _textSecondary =>
+      _isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+  Color get _textMuted =>
+      _isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
+  Color get _accent => _isDark ? AppColors.goldLight : AppColors.goldOnLight;
+  Color get _goldAccent => _isDark ? AppColors.gold : AppColors.goldOnLight;
+  Color get _surface =>
+      _isDark ? AppColors.darkSurface : AppColors.lightSurface;
+  Color get _card => _isDark ? AppColors.darkCard : AppColors.lightCard;
+  Color get _cardHover =>
+      _isDark ? AppColors.darkCardHover : AppColors.lightCardHover;
+  Color get _border => _isDark ? AppColors.darkBorder : AppColors.lightBorder;
+  Color get _borderLight =>
+      _isDark ? AppColors.darkBorderLight : AppColors.lightBorderLight;
+  Color get _codeBg => _isDark ? AppColors.wikiCodeBg : const Color(0xFFF1F5F9);
+  Color get _blockBar =>
+      _isDark ? AppColors.wikiBlockBar : const Color(0xFFE2E8F0);
+  Color get _slotBg => _isDark ? AppColors.slotInk : const Color(0xFFF8FAFC);
+  Color get _calloutInfoBg =>
+      _isDark ? AppColors.wikiCalloutInfoBg : const Color(0xFFEFF6FF);
+  Color get _calloutWarnBg =>
+      _isDark ? AppColors.wikiCalloutWarnBg : const Color(0xFFFEF2F2);
+  Color get _calloutTipBg =>
+      _isDark ? AppColors.wikiCalloutTipBg : const Color(0xFFFFFBEB);
+  Color get _calloutOkBg =>
+      _isDark ? AppColors.wikiCalloutOkBg : const Color(0xFFECFDF5);
+  Color get _removedBg =>
+      _isDark ? AppColors.wikiRemovedBg : const Color(0xFFFEF2F2);
+  Color get _jade => _isDark ? AppColors.jade : AppColors.successOnLight;
+  Color get _crimson => _isDark ? AppColors.crimson : AppColors.dangerOnLight;
+  Color get _azure => _isDark ? AppColors.azure : AppColors.infoOnLight;
+  Color get _cyan => _isDark ? AppColors.cyan : AppColors.focusOnLight;
 
   final Map<String, bool> _accordionExpanded = <String, bool>{};
   final Map<String, Set<int>> _checklistChecked = <String, Set<int>>{};
@@ -134,7 +170,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         if (fallbackText.isNotEmpty) {
           return _buildText(<String, dynamic>{'content': fallbackText});
         }
-        return const SizedBox.shrink();
+        return SizedBox.shrink();
     }
   }
 
@@ -146,23 +182,23 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
 
     double fontSize = 20;
     FontWeight weight = FontWeight.bold;
-    Color textColor = AppColors.textPrimaryDark;
+    Color textColor = _textPrimary;
     Widget? accent;
 
     if (level == 1) {
       fontSize = 26;
-      textColor = AppColors.textPrimaryDark;
-      accent = Container(width: 4, height: 28, color: AppColors.gold, margin: const EdgeInsets.only(right: 10));
+      textColor = _textPrimary;
+      accent = Container(width: 4, height: 28, color: _goldAccent, margin: EdgeInsets.only(right: 10));
     } else if (level == 2) {
       fontSize = 21;
-      textColor = AppColors.goldLight;
-      accent = Container(width: 3.5, height: 22, color: AppColors.goldDark, margin: const EdgeInsets.only(right: 8));
+      textColor = _accent;
+      accent = Container(width: 3.5, height: 22, color: _accent, margin: EdgeInsets.only(right: 8));
     } else if (level == 3) {
       fontSize = 17;
-      textColor = AppColors.textPrimaryDark;
+      textColor = _textPrimary;
     } else {
       fontSize = 15;
-      textColor = AppColors.textSecondaryDark;
+      textColor = _textSecondary;
       weight = FontWeight.w600;
     }
 
@@ -203,7 +239,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         style: TextStyle(
           fontSize: fontSize,
           height: 1.6,
-          color: AppColors.textPrimaryDark,
+          color: _textPrimary,
         ),
       ),
     );
@@ -214,21 +250,21 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String content = data['content']?.toString() ?? data['text']?.toString() ?? '';
     final String variant = data['variant']?.toString() ?? (isWarning ? 'warning' : 'info');
 
-    Color borderColor = AppColors.azure;
-    Color bgColor = AppColors.wikiCalloutInfoBg;
+    Color borderColor = _azure;
+    Color bgColor = _calloutInfoBg;
     IconData icon = Icons.info_outline;
 
     if (variant == 'warning' || isWarning) {
-      borderColor = AppColors.crimson;
-      bgColor = AppColors.wikiCalloutWarnBg;
+      borderColor = _crimson;
+      bgColor = _calloutWarnBg;
       icon = Icons.warning_amber_rounded;
     } else if (variant == 'tip') {
-      borderColor = AppColors.gold;
-      bgColor = AppColors.wikiCalloutTipBg;
+      borderColor = _goldAccent;
+      bgColor = _calloutTipBg;
       icon = Icons.lightbulb_outline;
     } else if (variant == 'success') {
-      borderColor = AppColors.jade;
-      bgColor = AppColors.wikiCalloutOkBg;
+      borderColor = _jade;
+      bgColor = _calloutOkBg;
       icon = Icons.check_circle_outline;
     }
 
@@ -244,7 +280,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(icon, color: borderColor, size: 20),
-          const SizedBox(width: 12),
+          SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,7 +295,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   ),
                 SelectableText(
                   content,
-                  style: const TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textPrimaryDark),
+                  style: TextStyle(fontSize: 13.5, height: 1.5, color: _textPrimary),
                 ),
               ],
             ),
@@ -277,31 +313,31 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v12,
       padding: AppSpacing.h16v12,
       decoration: BoxDecoration(
-        color: AppColors.darkCard.withValues(alpha: 0.6),
-        border: const Border(left: BorderSide(color: AppColors.gold, width: 3.5)),
+        color: _card.withValues(alpha: 0.6),
+        border: Border(left: BorderSide(color: _goldAccent, width: 3.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SelectableText(
             '“$text”',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14.5,
               fontStyle: FontStyle.italic,
               height: 1.5,
-              color: AppColors.textPrimaryDark,
+              color: _textPrimary,
             ),
           ),
           if (attribution.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            SizedBox(height: 6),
             Align(
               alignment: Alignment.centerRight,
               child: Text(
                 '— $attribution',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.goldLight,
+                  color: _accent,
                 ),
               ),
             ),
@@ -319,49 +355,49 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     return Container(
       margin: AppSpacing.v12,
       decoration: BoxDecoration(
-        color: AppColors.wikiCodeBg,
+        color: _codeBg,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
             padding: AppSpacing.h12v8,
-            decoration: const BoxDecoration(
-              color: AppColors.wikiBlockBar,
-              border: Border(bottom: BorderSide(color: AppColors.darkBorder)),
+            decoration: BoxDecoration(
+              color: _blockBar,
+              border: Border(bottom: BorderSide(color: _border)),
             ),
             child: Row(
               children: [
-                const Icon(Icons.code, size: 14, color: AppColors.textSecondaryDark),
-                const SizedBox(width: 6),
+                Icon(Icons.code, size: 14, color: _textSecondary),
+                SizedBox(width: 6),
                 Text(
                   filename.isNotEmpty ? filename : language.toUpperCase(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontFamily: 'Courier',
                     fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondaryDark,
+                    color: _textSecondary,
                   ),
                 ),
-                const Spacer(),
+                Spacer(),
                 InkWell(
                   onTap: () {
                     Clipboard.setData(ClipboardData(text: code));
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Code copied to clipboard'), duration: Duration(seconds: 1)),
+                      SnackBar(content: Text('Code copied to clipboard'), duration: Duration(seconds: 1)),
                     );
                   },
                   borderRadius: BorderRadius.circular(4),
-                  child: const Padding(
+                  child: Padding(
                     padding: AppSpacing.h6v2,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.copy, size: 13, color: AppColors.goldLight),
+                        Icon(Icons.copy, size: 13, color: _accent),
                         SizedBox(width: 4),
-                        Text('Copy', style: TextStyle(fontSize: 11, color: AppColors.goldLight)),
+                        Text('Copy', style: TextStyle(fontSize: 11, color: _accent)),
                       ],
                     ),
                   ),
@@ -375,11 +411,11 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               scrollDirection: Axis.horizontal,
               child: SelectableText(
                 code,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'Courier',
                   fontSize: 13,
                   height: 1.5,
-                  color: AppColors.lightBorder,
+                  color: _textPrimary,
                 ),
               ),
             ),
@@ -391,7 +427,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
 
   Widget _buildBulletList(Map<String, dynamic> data) {
     final dynamic items = data['items'];
-    if (items is! List || items.isEmpty) return const SizedBox.shrink();
+    if (items is! List || items.isEmpty) return SizedBox.shrink();
 
     return Padding(
       padding: AppSpacing.v6,
@@ -400,15 +436,15 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         children: items.map((it) {
           final String text = it is Map ? (it['text']?.toString() ?? it['content']?.toString() ?? '') : it.toString();
           return Padding(
-            padding: const EdgeInsets.symmetric(vertical: 3.0),
+            padding: EdgeInsets.symmetric(vertical: 3.0),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('• ', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold, fontSize: 14)),
+                Text('• ', style: TextStyle(color: _goldAccent, fontWeight: FontWeight.bold, fontSize: 14)),
                 Expanded(
                   child: SelectableText(
                     text,
-                    style: AppTypography.body14PrimaryHeight,
+                    style: AppTypography.body14PrimaryHeight.copyWith(color: _textPrimary),
                   ),
                 ),
               ],
@@ -421,23 +457,23 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
 
   Widget _buildChecklist(String blockId, Map<String, dynamic> data) {
     final dynamic rawItems = data['items'];
-    if (rawItems is! List || rawItems.isEmpty) return const SizedBox.shrink();
+    if (rawItems is! List || rawItems.isEmpty) return SizedBox.shrink();
 
     final Set<int> localChecked = _checklistChecked[blockId] ?? <int>{};
 
     return Container(
       margin: AppSpacing.v8,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.darkSurface.withValues(alpha: 0.5),
+        color: _surface.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder.withValues(alpha: 0.5)),
+        border: Border.all(color: _border.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: List.generate(rawItems.length, (int index) {
           final dynamic it = rawItems[index];
-          if (it is! Map) return const SizedBox.shrink();
+          if (it is! Map) return SizedBox.shrink();
 
           final bool isCheckedByDefault = it['checked'] == true;
           final bool isChecked = localChecked.contains(index) || (isCheckedByDefault && !localChecked.contains(-index - 1));
@@ -460,16 +496,16 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             },
             borderRadius: BorderRadius.circular(6),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 6.0),
+              padding: EdgeInsets.symmetric(vertical: 4.0, horizontal: 6.0),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Icon(
                     isChecked ? Icons.check_box : Icons.check_box_outline_blank,
                     size: 18,
-                    color: isChecked ? AppColors.jade : AppColors.textMutedDark,
+                    color: isChecked ? _jade : _textMuted,
                   ),
-                  const SizedBox(width: 8),
+                  SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       itemText,
@@ -477,7 +513,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                         fontSize: 13.5,
                         height: 1.4,
                         decoration: isChecked ? TextDecoration.lineThrough : null,
-                        color: isChecked ? AppColors.textMutedDark : AppColors.textPrimaryDark,
+                        color: isChecked ? _textMuted : _textPrimary,
                       ),
                     ),
                   ),
@@ -502,28 +538,28 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           final Widget prosBox = Container(
             padding: AppSpacing.all12,
             decoration: BoxDecoration(
-              color: AppColors.wikiCalloutOkBg.withValues(alpha: 0.6),
+              color: _calloutOkBg.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.jade.withValues(alpha: 0.4)),
+              border: Border.all(color: _jade.withValues(alpha: 0.4)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.thumb_up_alt_outlined, size: 16, color: AppColors.jade),
+                    Icon(Icons.thumb_up_alt_outlined, size: 16, color: _jade),
                     SizedBox(width: 6),
-                    Text('Strengths & Advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.jade)),
+                    Text('Strengths & Advantages', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _jade)),
                   ],
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: 8),
                 ...pros.map((p) => Padding(
                   padding: AppSpacing.bottom4,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('✓ ', style: TextStyle(color: AppColors.jade, fontWeight: FontWeight.bold)),
-                      Expanded(child: Text(p.toString(), style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimaryDark))),
+                      Text('✓ ', style: TextStyle(color: _jade, fontWeight: FontWeight.bold)),
+                      Expanded(child: Text(p.toString(), style: TextStyle(fontSize: 12.5, color: _textPrimary))),
                     ],
                   ),
                 )),
@@ -534,28 +570,28 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           final Widget consBox = Container(
             padding: AppSpacing.all12,
             decoration: BoxDecoration(
-              color: AppColors.wikiRemovedBg.withValues(alpha: 0.6),
+              color: _removedBg.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.crimson.withValues(alpha: 0.4)),
+              border: Border.all(color: _crimson.withValues(alpha: 0.4)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   children: [
-                    Icon(Icons.thumb_down_alt_outlined, size: 16, color: AppColors.crimson),
+                    Icon(Icons.thumb_down_alt_outlined, size: 16, color: _crimson),
                     SizedBox(width: 6),
-                    Text('Weaknesses & Counters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.crimson)),
+                    Text('Weaknesses & Counters', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: _crimson)),
                   ],
                 ),
-                const SizedBox(height: 8),
+                SizedBox(height: 8),
                 ...cons.map((c) => Padding(
                   padding: AppSpacing.bottom4,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('✗ ', style: TextStyle(color: AppColors.crimson, fontWeight: FontWeight.bold)),
-                      Expanded(child: Text(c.toString(), style: const TextStyle(fontSize: 12.5, color: AppColors.textPrimaryDark))),
+                      Text('✗ ', style: TextStyle(color: _crimson, fontWeight: FontWeight.bold)),
+                      Expanded(child: Text(c.toString(), style: TextStyle(fontSize: 12.5, color: _textPrimary))),
                     ],
                   ),
                 )),
@@ -565,7 +601,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
 
           if (isNarrow) {
             return Column(
-              children: [prosBox, const SizedBox(height: 10), consBox],
+              children: [prosBox, SizedBox(height: 10), consBox],
             );
           }
 
@@ -573,7 +609,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: prosBox),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Expanded(child: consBox),
             ],
           );
@@ -586,36 +622,36 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final List<dynamic> headers = (data['headers'] as List?) ?? <dynamic>[];
     final List<dynamic> rows = (data['rows'] as List?) ?? <dynamic>[];
 
-    if (headers.isEmpty && rows.isEmpty) return const SizedBox.shrink();
+    if (headers.isEmpty && rows.isEmpty) return SizedBox.shrink();
 
     return Container(
       margin: AppSpacing.v12,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: _surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: _border),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DataTable(
-            headingRowColor: WidgetStateProperty.all(AppColors.darkCard),
+            headingRowColor: WidgetStateProperty.all(_card),
             dataRowColor: WidgetStateProperty.resolveWith((states) {
               return states.contains(WidgetState.hovered)
-                  ? AppColors.darkCardHover
-                  : AppColors.darkSurface;
+                  ? _cardHover
+                  : _surface;
             }),
             columnSpacing: 24,
             horizontalMargin: 16,
-            headingTextStyle: const TextStyle(
+            headingTextStyle: TextStyle(
               fontWeight: FontWeight.bold,
               fontSize: 13,
-              color: AppColors.goldLight,
+              color: _accent,
             ),
-            dataTextStyle: const TextStyle(
+            dataTextStyle: TextStyle(
               fontSize: 12.5,
-              color: AppColors.textPrimaryDark,
+              color: _textPrimary,
             ),
             columns: headers.map((h) => DataColumn(label: Text(h.toString()))).toList(),
             rows: rows.map((r) {
@@ -637,7 +673,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     final String label = data['label']?.toString() ?? 'Stat';
     final String value = data['value']?.toString() ?? '0';
     final String colorHex = data['color']?.toString() ?? '#FFD700';
-    Color statColor = AppColors.gold;
+    Color statColor = _goldAccent;
 
     try {
       if (colorHex.startsWith('#')) {
@@ -649,7 +685,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v8,
       padding: AppSpacing.h16v12,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: _card,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: statColor.withValues(alpha: 0.4)),
       ),
@@ -664,20 +700,20 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             ),
             child: Icon(Icons.flash_on, color: statColor, size: 20),
           ),
-          const SizedBox(width: 14),
+          SizedBox(width: 14),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 label.toUpperCase(),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.5,
-                  color: AppColors.textSecondaryDark,
+                  color: _textSecondary,
                 ),
               ),
-              const SizedBox(height: 2),
+              SizedBox(height: 2),
               Text(
                 value,
                 style: TextStyle(
@@ -705,9 +741,9 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v10,
       padding: AppSpacing.all16,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: _card,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -717,44 +753,44 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               Container(
                 padding: AppSpacing.all8,
                 decoration: BoxDecoration(
-                  color: AppColors.gold.withValues(alpha: 0.15),
+                  color: _goldAccent.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(Icons.sports_martial_arts, color: AppColors.gold, size: 20),
+                child: Icon(Icons.sports_martial_arts, color: _goldAccent, size: 20),
               ),
-              const SizedBox(width: 12),
+              SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       name,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.textPrimaryDark),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _textPrimary),
                     ),
-                    const SizedBox(height: 2),
-                    Text(skillType, style: AppTypography.caption12Secondary),
+                    SizedBox(height: 2),
+                    Text(skillType, style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
                   ],
                 ),
               ),
-              const AppBadge(label: 'SKILL', variant: AppBadgeVariant.gold),
+              AppBadge(label: 'SKILL', variant: AppBadgeVariant.gold),
             ],
           ),
-          const SizedBox(height: 12),
+          SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 6,
             children: [
               if (cooldown.isNotEmpty)
-                _buildSmallPill(Icons.timer_outlined, 'CD: $cooldown', AppColors.cyan),
+                _buildSmallPill(Icons.timer_outlined, 'CD: $cooldown', _cyan),
               if (cost.isNotEmpty)
-                _buildSmallPill(Icons.bolt, 'Cost: $cost', AppColors.goldLight),
+                _buildSmallPill(Icons.bolt, 'Cost: $cost', _accent),
               if (scaling.isNotEmpty)
-                _buildSmallPill(Icons.fitness_center, 'Scaling: $scaling', AppColors.jade),
+                _buildSmallPill(Icons.fitness_center, 'Scaling: $scaling', _jade),
             ],
           ),
           if (description.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(description, style: AppTypography.body13PrimaryHeight),
+            SizedBox(height: 12),
+            Text(description, style: AppTypography.body13PrimaryHeight.copyWith(color: _textPrimary)),
           ],
         ],
       ),
@@ -773,68 +809,68 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v12,
       padding: AppSpacing.all16,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: _card,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.gold.withValues(alpha: 0.5)),
+        border: Border.all(color: _goldAccent.withValues(alpha: 0.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.shield_outlined, color: AppColors.gold, size: 20),
-              const SizedBox(width: 8),
+              Icon(Icons.shield_outlined, color: _goldAccent, size: 20),
+              SizedBox(width: 8),
               Expanded(
                 child: Text(
                   name,
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: AppColors.goldLight),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: _accent),
                 ),
               ),
               AppBadge(label: role.toUpperCase(), variant: AppBadgeVariant.gold),
             ],
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: 8),
           Row(
             children: [
               if (weapon.isNotEmpty) ...[
-                const Icon(Icons.hardware, size: 14, color: AppColors.textSecondaryDark),
-                const SizedBox(width: 4),
-                Text('Weapons: $weapon', style: AppTypography.caption12Secondary),
-                const SizedBox(width: 14),
+                Icon(Icons.hardware, size: 14, color: _textSecondary),
+                SizedBox(width: 4),
+                Text('Weapons: $weapon', style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
+                SizedBox(width: 14),
               ],
               if (difficulty.isNotEmpty) ...[
-                const Icon(Icons.speed, size: 14, color: AppColors.textSecondaryDark),
-                const SizedBox(width: 4),
-                Text('Difficulty: $difficulty', style: AppTypography.caption12Secondary),
+                Icon(Icons.speed, size: 14, color: _textSecondary),
+                SizedBox(width: 4),
+                Text('Difficulty: $difficulty', style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
               ],
             ],
           ),
           if (rotation.isNotEmpty) ...[
-            const SizedBox(height: 14),
+            SizedBox(height: 14),
             Container(
               width: double.infinity,
               padding: AppSpacing.all10,
               decoration: BoxDecoration(
-                color: AppColors.slotInk,
+                color: _slotBg,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: AppColors.darkBorder),
+                border: Border.all(color: _border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('COMBO ROTATION SEQUENCE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.goldLight)),
-                  const SizedBox(height: 4),
+                  Text('COMBO ROTATION SEQUENCE', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: _accent)),
+                  SizedBox(height: 4),
                   Text(
                     rotation,
-                    style: const TextStyle(fontSize: 12.5, fontFamily: 'Courier', height: 1.4, color: AppColors.textPrimaryDark),
+                    style: TextStyle(fontSize: 12.5, fontFamily: 'Courier', height: 1.4, color: _textPrimary),
                   ),
                 ],
               ),
             ),
           ],
           if (explanation.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(explanation, style: AppTypography.body13PrimaryHeight),
+            SizedBox(height: 12),
+            Text(explanation, style: AppTypography.body13PrimaryHeight.copyWith(color: _textPrimary)),
           ],
         ],
       ),
@@ -859,32 +895,32 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v8,
       padding: AppSpacing.all12,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: _surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.shield, color: AppColors.azure, size: 20),
-              const SizedBox(width: 10),
+              Icon(Icons.shield, color: _azure, size: 20),
+              SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(name,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontWeight: FontWeight.bold, fontSize: 14)),
-                    const SizedBox(height: 2),
+                    SizedBox(height: 2),
                     Text(
                       <String>[
                         if (slot.isNotEmpty) slot,
                         if (rarity.isNotEmpty) rarity,
                         if (stats.isNotEmpty) '${stats.length} stats',
                       ].join(' \u2022 '),
-                      style: AppTypography.caption12Secondary,
+                      style: AppTypography.caption12Secondary.copyWith(color: _textSecondary),
                     ),
                   ],
                 ),
@@ -892,26 +928,26 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             ],
           ),
           if (stats.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             ...stats.entries.map((entry) => Padding(
                   padding: AppSpacing.bottom4,
                   child: Row(
                     children: [
                       Expanded(
                         child: Text(entry.key,
-                            style: AppTypography.caption12Secondary),
+                            style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
                       ),
                       Text(entry.value,
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 12.5)),
                     ],
                   ),
                 )),
           ],
           if (setBonus.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             Text('Set bonus: $setBonus',
-                style: AppTypography.caption12Secondary),
+                style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
           ],
         ],
       ),
@@ -922,7 +958,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     String url = data['src']?.toString() ?? data['url']?.toString() ?? '';
     final String caption = data['caption']?.toString() ?? data['alt']?.toString() ?? '';
 
-    if (url.isEmpty) return const SizedBox.shrink();
+    if (url.isEmpty) return SizedBox.shrink();
 
 
     if (url.startsWith('/')) {
@@ -930,7 +966,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     }
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 14),
+      margin: EdgeInsets.symmetric(vertical: 14),
       alignment: Alignment.center,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -945,16 +981,16 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                   height: 120,
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: AppColors.darkCard,
+                    color: _card,
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: AppColors.darkBorder),
+                    border: Border.all(color: _border),
                   ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(Icons.broken_image, size: 32, color: AppColors.textMutedDark),
-                      const SizedBox(height: 6),
-                      Text('Image not accessible: $url', style: AppTypography.caption11Muted),
+                      Icon(Icons.broken_image, size: 32, color: _textMuted),
+                      SizedBox(height: 6),
+                      Text('Image not accessible: $url', style: AppTypography.caption11Muted.copyWith(color: _textMuted)),
                     ],
                   ),
                 );
@@ -962,10 +998,10 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             ),
           ),
           if (caption.isNotEmpty) ...[
-            const SizedBox(height: 6),
+            SizedBox(height: 6),
             Text(
               caption,
-              style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.textSecondaryDark),
+              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: _textSecondary),
               textAlign: TextAlign.center,
             ),
           ],
@@ -975,9 +1011,9 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
   }
 
   Widget _buildDivider(Map<String, dynamic> data) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.symmetric(vertical: 16),
-      child: Divider(color: AppColors.darkBorder, thickness: 1),
+      child: Divider(color: _border, thickness: 1),
     );
   }
 
@@ -1006,9 +1042,9 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         return Container(
           margin: AppSpacing.v6,
           decoration: BoxDecoration(
-            color: AppColors.darkSurface,
+            color: _surface,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.darkBorder),
+            border: Border.all(color: _border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1021,15 +1057,15 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 },
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: [
-                      Icon(isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right, size: 20, color: AppColors.goldLight),
-                      const SizedBox(width: 8),
+                      Icon(isExpanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right, size: 20, color: _accent),
+                      SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           title,
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimaryDark),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _textPrimary),
                         ),
                       ),
                     ],
@@ -1037,7 +1073,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 ),
               ),
               if (isExpanded) ...[
-                const Divider(height: 1, color: AppColors.darkBorder),
+                Divider(height: 1, color: _border),
                 Padding(
                   padding: AppSpacing.all14,
                   child: (s['blocks'] is List && (s['blocks'] as List).isNotEmpty)
@@ -1049,7 +1085,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                               .toList())
                       : SelectableText(
                           body,
-                          style: const TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.textSecondaryDark),
+                          style: TextStyle(fontSize: 13.5, height: 1.5, color: _textSecondary),
                         ),
                 ),
               ],
@@ -1071,9 +1107,9 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v8,
       padding: AppSpacing.all14,
       decoration: BoxDecoration(
-        color: AppColors.darkCard,
+        color: _card,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorderLight),
+        border: Border.all(color: _borderLight),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1081,33 +1117,33 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           Row(
             children: [
               AppBadge(label: version, variant: AppBadgeVariant.gold),
-              const SizedBox(width: 10),
+              SizedBox(width: 10),
               if (date.isNotEmpty)
-                Text(date, style: AppTypography.caption12Muted),
+                Text(date, style: AppTypography.caption12Muted.copyWith(color: _textMuted)),
             ],
           ),
           if (title.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     fontSize: 14, fontWeight: FontWeight.bold)),
           ],
           if (summary.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(summary, style: AppTypography.body13PrimaryHeight),
+            SizedBox(height: 8),
+            Text(summary, style: AppTypography.body13PrimaryHeight.copyWith(color: _textPrimary)),
           ],
           if (changes.isNotEmpty) ...[
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             ...changes.map((change) => Padding(
                   padding: AppSpacing.bottom4,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('\u2022 ',
-                          style: TextStyle(color: AppColors.goldLight)),
+                      Text('\u2022 ',
+                          style: TextStyle(color: _accent)),
                       Expanded(
                         child: Text(change.toString(),
-                            style: AppTypography.body13PrimaryHeight),
+                            style: AppTypography.body13PrimaryHeight.copyWith(color: _textPrimary)),
                       ),
                     ],
                   ),
@@ -1126,18 +1162,18 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v10,
       alignment: Alignment.centerLeft,
       child: ElevatedButton.icon(
-        icon: const Icon(Icons.arrow_forward, size: 14),
+        icon: Icon(Icons.arrow_forward, size: 14),
         label: Text(label),
         style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.gold,
-          foregroundColor: Colors.black,
-          textStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          backgroundColor: _goldAccent,
+          foregroundColor: _isDark ? Colors.black : Colors.white,
+          textStyle: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         ),
         onPressed: () async {
           if (url.isEmpty) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
+              SnackBar(
                   content: Text('This button has no link set.'),
                   duration: Duration(seconds: 2)),
             );
@@ -1146,7 +1182,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           final Uri? uri = Uri.tryParse(url);
           if (uri == null) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
+              SnackBar(
                   content: Text('This button link is not valid.'),
                   duration: Duration(seconds: 2)),
             );
@@ -1161,7 +1197,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                     content: Text('Could not open $url'),
-                    duration: const Duration(seconds: 3)),
+                    duration: Duration(seconds: 3)),
               );
             }
           }
@@ -1178,9 +1214,9 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     return Container(
       margin: AppSpacing.v6,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: _surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder, style: BorderStyle.solid),
+        border: Border.all(color: _border, style: BorderStyle.solid),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1188,29 +1224,29 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
           InkWell(
             onTap: () => setState(() => _accordionExpanded[blockId] = !expanded),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
                   Icon(expanded ? Icons.visibility_off : Icons.visibility,
-                      size: 18, color: AppColors.goldLight),
-                  const SizedBox(width: 8),
+                      size: 18, color: _accent),
+                  SizedBox(width: 8),
                   Expanded(
                     child: Text(label,
-                        style: const TextStyle(
+                        style: TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w600)),
                   ),
                   Text(expanded ? 'Hide' : 'Show',
-                      style: AppTypography.caption12Secondary),
+                      style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
                 ],
               ),
             ),
           ),
           if (expanded && content.isNotEmpty) ...[
-            const Divider(height: 1, color: AppColors.darkBorder),
+            Divider(height: 1, color: _border),
             Padding(
               padding: AppSpacing.all14,
               child: SelectableText(content,
-                  style: AppTypography.body13PrimaryHeight),
+                  style: AppTypography.body13PrimaryHeight.copyWith(color: _textPrimary)),
             ),
           ],
         ],
@@ -1229,7 +1265,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
     if (tabs.isEmpty) {
       return Padding(
         padding: AppSpacing.all8,
-        child: Text('No tabs configured.', style: AppTypography.caption12Secondary),
+        child: Text('No tabs configured.', style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
       );
     }
     final int selected =
@@ -1247,9 +1283,9 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v8,
       padding: AppSpacing.all10,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: _surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1265,10 +1301,10 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                 child: Container(
                   padding: AppSpacing.h10v6,
                   decoration: BoxDecoration(
-                    color: isSelected ? AppColors.darkCardHover : Colors.transparent,
+                    color: isSelected ? _cardHover : Colors.transparent,
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(
-                        color: isSelected ? AppColors.gold : AppColors.darkBorder),
+                        color: isSelected ? _goldAccent : _border),
                   ),
                   child: Text(
                     entry.value['label']?.toString() ?? 'Tab ${entry.key + 1}',
@@ -1277,20 +1313,20 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
                         fontWeight:
                             isSelected ? FontWeight.bold : FontWeight.normal,
                         color: isSelected
-                            ? AppColors.goldLight
-                            : AppColors.textSecondaryDark),
+                            ? _accent
+                            : _textSecondary),
                   ),
                 ),
               );
             }).toList(),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: 10),
           if (nestedBlocks.isNotEmpty)
             WikiBlockRenderer(blocks: nestedBlocks)
           else if (content.isNotEmpty)
-            Text(content, style: AppTypography.body13PrimaryHeight)
+            Text(content, style: AppTypography.body13PrimaryHeight.copyWith(color: _textPrimary))
           else
-            Text('Empty tab', style: AppTypography.caption12Secondary),
+            Text('Empty tab', style: AppTypography.caption12Secondary.copyWith(color: _textSecondary)),
         ],
       ),
     );
@@ -1304,30 +1340,30 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
       margin: AppSpacing.v8,
       padding: AppSpacing.all12,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: _surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: _border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.play_circle_outline,
-                  color: AppColors.goldLight, size: 24),
-              const SizedBox(width: 10),
+              Icon(Icons.play_circle_outline,
+                  color: _accent, size: 24),
+              SizedBox(width: 10),
               Expanded(
                 child: Text(
                   url.isEmpty ? 'No video URL set.' : url,
-                  style: AppTypography.caption12Secondary,
+                  style: AppTypography.caption12Secondary.copyWith(color: _textSecondary),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (url.isNotEmpty)
                 TextButton.icon(
-                  icon: const Icon(Icons.open_in_new, size: 14),
-                  label: const Text('Play'),
+                  icon: Icon(Icons.open_in_new, size: 14),
+                  label: Text('Play'),
                   onPressed: () async {
                     final Uri? uri = Uri.tryParse(url);
                     if (uri == null) return;
@@ -1340,8 +1376,8 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
             ],
           ),
           if (caption.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(caption, style: AppTypography.caption12Muted),
+            SizedBox(height: 6),
+            Text(caption, style: AppTypography.caption12Muted.copyWith(color: _textMuted)),
           ],
         ],
       ),
@@ -1360,7 +1396,7 @@ class _WikiBlockRendererState extends State<WikiBlockRenderer> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
+          SizedBox(width: 4),
           Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
         ],
       ),

@@ -88,12 +88,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.moonstomper" "\0"
-            VALUE "FileDescription", "moonstomper_app" "\0"
+            VALUE "FileDescription", "MoonStomper" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "moonstomper_app" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.moonstomper. All rights reserved." "\0"
             VALUE "OriginalFilename", "moonstomper_app.exe" "\0"
-            VALUE "ProductName", "moonstomper_app" "\0"
+            VALUE "ProductName", "MoonStomper" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

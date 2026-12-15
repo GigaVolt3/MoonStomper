@@ -4,6 +4,57 @@ import '../core/theme/app_spacing.dart';
 import 'media_view.dart';
 import '../core/theme/app_typography.dart';
 
+class _MdPalette {
+  const _MdPalette({
+    required this.textPrimary,
+    required this.textMuted,
+    required this.textSecondary,
+    required this.accent,
+    required this.goldAccent,
+    required this.surface,
+    required this.border,
+    required this.link,
+    required this.strong,
+  });
+
+  final Color textPrimary;
+  final Color textMuted;
+  final Color textSecondary;
+  final Color accent;
+  final Color goldAccent;
+  final Color surface;
+  final Color border;
+  final Color link;
+  final Color strong;
+
+  factory _MdPalette.of(BuildContext context) {
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    return dark
+        ? const _MdPalette(
+            textPrimary: AppColors.textPrimaryDark,
+            textMuted: AppColors.textMutedDark,
+            textSecondary: AppColors.textSecondaryDark,
+            accent: AppColors.goldLight,
+            goldAccent: AppColors.gold,
+            surface: AppColors.darkSurface,
+            border: AppColors.darkBorder,
+            link: AppColors.cyan,
+            strong: Colors.white,
+          )
+        : const _MdPalette(
+            textPrimary: AppColors.textPrimaryLight,
+            textMuted: AppColors.textMutedLight,
+            textSecondary: AppColors.textSecondaryLight,
+            accent: AppColors.goldOnLight,
+            goldAccent: AppColors.goldOnLight,
+            surface: AppColors.lightCardHover,
+            border: AppColors.lightBorder,
+            link: AppColors.focusOnLight,
+            strong: AppColors.textPrimaryLight,
+          );
+  }
+}
+
 class MarkdownViewer extends StatelessWidget {
   final String markdown;
   final TextStyle? baseStyle;
@@ -16,10 +67,11 @@ class MarkdownViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final _MdPalette p = _MdPalette.of(context);
     if (markdown.trim().isEmpty) {
-      return const Text(
+      return Text(
         'No content available for this guide.',
-        style: TextStyle(color: AppColors.textMutedDark, fontStyle: FontStyle.italic),
+        style: TextStyle(color: p.textMuted, fontStyle: FontStyle.italic),
       );
     }
 
@@ -37,7 +89,7 @@ class MarkdownViewer extends StatelessWidget {
       if (trimmed.startsWith('```')) {
         if (inCodeBlock) {
 
-          widgets.add(_buildCodeBlock(codeLines.join('\n')));
+          widgets.add(_buildCodeBlock(codeLines.join('\n'), p));
           codeLines.clear();
           inCodeBlock = false;
         } else {
@@ -88,10 +140,10 @@ class MarkdownViewer extends StatelessWidget {
             padding: const EdgeInsets.only(top: 14, bottom: 6),
             child: Text(
               trimmed.substring(2).trim(),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
-                color: AppColors.goldLight,
+                color: p.accent,
                 letterSpacing: -0.3,
               ),
             ),
@@ -107,10 +159,10 @@ class MarkdownViewer extends StatelessWidget {
             padding: const EdgeInsets.only(top: 12, bottom: 6),
             child: Text(
               trimmed.substring(3).trim(),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
-                color: Colors.white,
+                color: p.textPrimary,
               ),
             ),
           ),
@@ -125,10 +177,10 @@ class MarkdownViewer extends StatelessWidget {
             padding: const EdgeInsets.only(top: 10, bottom: 4),
             child: Text(
               trimmed.substring(4).trim(),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: AppColors.gold,
+                color: p.accent,
               ),
             ),
           ),
@@ -144,20 +196,21 @@ class MarkdownViewer extends StatelessWidget {
             margin: AppSpacing.v6,
             padding: AppSpacing.h14v8,
             decoration: BoxDecoration(
-              color: AppColors.gold.withValues(alpha: 0.08),
+              color: p.goldAccent.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(6),
-              border: const Border(
-                left: BorderSide(color: AppColors.gold, width: 3.5),
+              border: Border(
+                left: BorderSide(color: p.goldAccent, width: 3.5),
               ),
             ),
             child: Text.rich(
               _parseInlineMarkdown(
                 quoteText,
-                defaultStyle: const TextStyle(
+                palette: p,
+                defaultStyle: TextStyle(
                   fontSize: 13.5,
                   height: 1.5,
                   fontStyle: FontStyle.italic,
-                  color: AppColors.goldLight,
+                  color: p.accent,
                 ),
               ),
             ),
@@ -175,15 +228,17 @@ class MarkdownViewer extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Padding(
-                  padding: EdgeInsets.only(top: 5, right: 8),
-                  child: Icon(Icons.circle, size: 6, color: AppColors.gold),
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, right: 8),
+                  child: Icon(Icons.circle, size: 6, color: p.goldAccent),
                 ),
                 Expanded(
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
-                      defaultStyle: AppTypography.body14PrimaryHeight,
+                      palette: p,
+                      defaultStyle: AppTypography.body14PrimaryHeight
+                          .copyWith(color: p.textPrimary),
                     ),
                   ),
                 ),
@@ -208,17 +263,19 @@ class MarkdownViewer extends StatelessWidget {
               children: [
                 Text(
                   '$numStr. ',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.gold,
+                    color: p.goldAccent,
                   ),
                 ),
                 Expanded(
                   child: Text.rich(
                     _parseInlineMarkdown(
                       itemText,
-                      defaultStyle: AppTypography.body14PrimaryHeight,
+                      palette: p,
+                      defaultStyle: AppTypography.body14PrimaryHeight
+                          .copyWith(color: p.textPrimary),
                     ),
                   ),
                 ),
@@ -236,11 +293,12 @@ class MarkdownViewer extends StatelessWidget {
           child: Text.rich(
             _parseInlineMarkdown(
               trimmed,
+              palette: p,
               defaultStyle: baseStyle ??
-                  const TextStyle(
+                  TextStyle(
                     fontSize: 14.5,
                     height: 1.6,
-                    color: AppColors.textPrimaryDark,
+                    color: p.textPrimary,
                   ),
             ),
           ),
@@ -249,7 +307,7 @@ class MarkdownViewer extends StatelessWidget {
     }
 
     if (inCodeBlock && codeLines.isNotEmpty) {
-      widgets.add(_buildCodeBlock(codeLines.join('\n')));
+      widgets.add(_buildCodeBlock(codeLines.join('\n'), p));
     }
 
     return SelectionArea(
@@ -260,30 +318,35 @@ class MarkdownViewer extends StatelessWidget {
     );
   }
 
-  Widget _buildCodeBlock(String code) {
+  Widget _buildCodeBlock(String code, _MdPalette p) {
     return Container(
       width: double.infinity,
       margin: AppSpacing.v8,
       padding: AppSpacing.all12,
       decoration: BoxDecoration(
-        color: AppColors.darkSurface,
+        color: p.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.darkBorder),
+        border: Border.all(color: p.border),
       ),
       child: Text(
         code,
-        style: const TextStyle(
+        style: TextStyle(
           fontFamily: 'Courier',
           fontSize: 12.5,
           height: 1.4,
-          color: AppColors.azure,
+          color: p.link,
         ),
       ),
     );
   }
 
 
-  static TextSpan _parseInlineMarkdown(String text, {required TextStyle defaultStyle}) {
+  static TextSpan _parseInlineMarkdown(
+    String text, {
+    required TextStyle defaultStyle,
+    required _MdPalette palette,
+  }) {
+    final _MdPalette p = palette;
     final List<InlineSpan> spans = <InlineSpan>[];
     final RegExp exp = RegExp(
       r'(!\[[^\]]*\]\([^\s\)]+\)|\[[^\]]+\]\([^\s\)]+\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|<a?:[a-zA-Z0-9_]+:\d+>|https?:\/\/[^\s]+)',
@@ -341,7 +404,7 @@ class MarkdownViewer extends StatelessWidget {
             TextSpan(
               text: '$linkText ↗',
               style: defaultStyle.copyWith(
-                color: AppColors.cyan,
+                color: p.link,
                 fontWeight: FontWeight.w600,
                 decoration: TextDecoration.underline,
               ),
@@ -354,7 +417,7 @@ class MarkdownViewer extends StatelessWidget {
         spans.add(
           TextSpan(
             text: matchedText.substring(2, matchedText.length - 2),
-            style: defaultStyle.copyWith(fontWeight: FontWeight.bold, color: Colors.white),
+            style: defaultStyle.copyWith(fontWeight: FontWeight.bold, color: p.strong),
           ),
         );
       }
@@ -376,16 +439,16 @@ class MarkdownViewer extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
               margin: AppSpacing.h2,
               decoration: BoxDecoration(
-                color: AppColors.darkSurface,
+                color: p.surface,
                 borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: AppColors.darkBorder, width: 0.5),
+                border: Border.all(color: p.border, width: 0.5),
               ),
               child: Text(
                 matchedText.substring(1, matchedText.length - 1),
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'Courier',
                   fontSize: 12,
-                  color: AppColors.goldLight,
+                  color: p.accent,
                 ),
               ),
             ),
@@ -440,7 +503,7 @@ class MarkdownViewer extends StatelessWidget {
             TextSpan(
               text: '$matchedText ↗',
               style: defaultStyle.copyWith(
-                color: AppColors.cyan,
+                color: p.link,
                 fontWeight: FontWeight.w500,
                 decoration: TextDecoration.underline,
               ),
