@@ -31,6 +31,10 @@ class CancellationToken {
       _listeners.add(fn);
     }
   }
+
+  void removeListener(void Function() fn) {
+    _listeners.remove(fn);
+  }
 }
 
 class ResumableDownloadException implements Exception {
@@ -74,7 +78,7 @@ class ResumableDownloader {
     Duration Function(int attempt, Duration? retryAfter)? backoffDelay,
     this.maxRetries = 3,
     this.maxDownloadBytes = 512 * 1024 * 1024,
-    this.requestTimeout = const Duration(seconds: 30),
+    this.requestTimeout = const Duration(seconds: 20),
   })  : _clientFactory = clientFactory ?? http.Client.new,
         _backoffDelay = backoffDelay ?? _defaultBackoff;
 
@@ -120,9 +124,34 @@ class ResumableDownloader {
     final File partFile = File('${destination.path}.part');
     final File metaFile = File('${destination.path}.part.meta');
 
-    // Reset partial file if metadata does not match this target URL/digest.
+    // Reuse an already-downloaded file when a cryptographic SHA-256 is given and matches.
+    final String? normalizedExpectedSha =
+        expectedSha256 != null && expectedSha256.trim().isNotEmpty
+            ? expectedSha256.trim().toLowerCase()
+            : null;
+    if (normalizedExpectedSha != null && await destination.exists()) {
+      final int existingDestSize = await destination.length();
+      if (existingDestSize > 0 &&
+          (expectedSize == null || expectedSize <= 0 || existingDestSize == expectedSize)) {
+        final String existingSha = await computeFileSha256(destination);
+        if (existingSha == normalizedExpectedSha) {
+          onProgress?.call(existingDestSize, existingDestSize);
+          await _safeDelete(partFile);
+          await _safeDelete(metaFile);
+          return ResumableDownloadResult(
+            file: destination,
+            bytes: existingDestSize,
+            sha256: existingSha,
+            resumed: false,
+          );
+        }
+      }
+    }
+
+    // Reset partial file if metadata does not match this target URL/size/digest.
     if (await partFile.exists()) {
-      final bool matchesMeta = await _metaMatches(metaFile, url, expectedSha256);
+      final bool matchesMeta =
+          await _metaMatches(metaFile, url, expectedSha256, expectedSize);
       if (!matchesMeta) {
         await _safeDelete(partFile);
         await _safeDelete(metaFile);
@@ -139,11 +168,12 @@ class ResumableDownloader {
 
       attempt++;
       final http.Client client = _clientFactory();
-      cancelToken?.addListener(() {
+      void closeClientOnCancel() {
         try {
           client.close();
         } catch (_) {}
-      });
+      }
+      cancelToken?.addListener(closeClientOnCancel);
 
       try {
         int existingBytes = await partFile.exists() ? await partFile.length() : 0;
@@ -153,6 +183,7 @@ class ResumableDownloader {
         }
         if (existingBytes > 0 && expectedSize != null && existingBytes == expectedSize) {
           // Partial file already matches expected byte count — verify hash below.
+          onProgress?.call(existingBytes, existingBytes);
           break;
         }
 
@@ -262,9 +293,11 @@ class ResumableDownloader {
           await sink.close();
         }
 
-        if (expectedSize != null && expectedSize > 0 && receivedBytes < expectedSize) {
+        final int expectedCheckSize =
+            (expectedSize != null && expectedSize > 0) ? expectedSize : totalBytes;
+        if (expectedCheckSize > 0 && receivedBytes < expectedCheckSize) {
           throw ResumableDownloadException(
-            'Download ended prematurely ($receivedBytes / $expectedSize bytes)',
+            'Download ended prematurely ($receivedBytes / $expectedCheckSize bytes)',
             isRetryable: true,
           );
         }
@@ -299,6 +332,7 @@ class ResumableDownloader {
         }
         await Future<void>.delayed(_backoffDelay(attempt, null));
       } finally {
+        cancelToken?.removeListener(closeClientOnCancel);
         client.close();
       }
     }
@@ -373,7 +407,12 @@ class ResumableDownloader {
     return null;
   }
 
-  static Future<bool> _metaMatches(File metaFile, String url, String? sha256) async {
+  static Future<bool> _metaMatches(
+    File metaFile,
+    String url,
+    String? sha256,
+    int? expectedSize,
+  ) async {
     try {
       if (!await metaFile.exists()) return false;
       final dynamic raw = jsonDecode(await metaFile.readAsString());
@@ -381,7 +420,14 @@ class ResumableDownloader {
       if (raw['url']?.toString() != url) return false;
       final String metaSha = raw['sha256']?.toString().toLowerCase() ?? '';
       final String wantSha = sha256?.trim().toLowerCase() ?? '';
-      if (wantSha.isNotEmpty && metaSha.isNotEmpty && metaSha != wantSha) {
+      if (wantSha.isNotEmpty && metaSha != wantSha) {
+        return false;
+      }
+      final int metaTotal = (raw['totalBytes'] as num?)?.toInt() ?? 0;
+      if (expectedSize != null &&
+          expectedSize > 0 &&
+          metaTotal > 0 &&
+          metaTotal != expectedSize) {
         return false;
       }
       return true;

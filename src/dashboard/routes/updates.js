@@ -132,9 +132,13 @@ export function registerUpdateRoutes(app) {
       } else {
 
         try {
-          const workerData = await getJson(
-            `${workerBase}/version?platform=${releasePlatform}`,
-          );
+          const manifestEndpoint = releasePlatform === 'mobile'
+            ? `${workerBase}/android/manifest.json`
+            : `${workerBase}/windows/releases.win.json`;
+          const [workerData, workerManifest] = await Promise.all([
+            getJson(`${workerBase}/version?platform=${releasePlatform}`),
+            getJson(manifestEndpoint).catch(() => null),
+          ]);
 
           const workerTag = parseReleaseTag(workerData && (workerData.tag || workerData.version));
           const workerApplies = workerData
@@ -160,10 +164,6 @@ export function registerUpdateRoutes(app) {
             // so build the same summary from them here.
             try {
               if (asset) {
-                const manifestEndpoint = releasePlatform === 'mobile'
-                  ? `${workerBase}/android/manifest.json`
-                  : `${workerBase}/windows/releases.win.json`;
-                const workerManifest = await getJson(manifestEndpoint);
                 const synthPicked = {
                   version: workerTag.version,
                   platform: releasePlatform,
@@ -535,23 +535,38 @@ export function compareVersions(v1, v2) {
 }
 
 
-function getJson(target) {
+function getJson(target, timeoutMs = 8000) {
   return new Promise((resolve) => {
+    let settled = false;
+    let request;
+    let timer;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(val);
+    };
+    timer = setTimeout(() => {
+      try { request?.destroy?.(); } catch {}
+      finish(null);
+    }, timeoutMs);
     try {
-      const request = https.get(target, (resp) => {
+      request = https.get(target, (resp) => {
         let data = '';
         resp.on('data', (chunk) => { data += chunk; });
         resp.on('end', () => {
           try {
-            resolve(JSON.parse(data));
+            finish(JSON.parse(data));
           } catch {
-            resolve(null);
+            finish(null);
           }
         });
       });
-      request.on('error', () => resolve(null));
+      if (typeof request?.on === 'function') {
+        request.on('error', () => finish(null));
+      }
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }

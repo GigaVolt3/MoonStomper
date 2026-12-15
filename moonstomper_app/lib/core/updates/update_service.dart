@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../api/api_client.dart';
@@ -29,6 +31,8 @@ class UpdateService extends ChangeNotifier {
 
   UpdateService._({
     ManifestFetcher? manifestFetcher,
+    Future<Map<String, dynamic>?> Function(String platform, String currentVersion)?
+        workerManifestFetcher,
     ResumableDownloader? downloader,
     AndroidUpdateEngine? androidEngine,
     WindowsVelopackUpdater? windowsUpdater,
@@ -38,6 +42,8 @@ class UpdateService extends ChangeNotifier {
     bool? isAndroidOverride,
   })  : _manifestFetcher = manifestFetcher ??
             ((String p) => ApiClient.instance.get(p, useCache: false)),
+        _hasCustomManifestFetcher = manifestFetcher != null,
+        _workerManifestFetcher = workerManifestFetcher,
         _downloader = downloader ?? ResumableDownloader(),
         _criticalOperationChecker = criticalOperationChecker,
         _workDirProvider = workDirProvider,
@@ -50,6 +56,8 @@ class UpdateService extends ChangeNotifier {
   @visibleForTesting
   factory UpdateService.forTesting({
     ManifestFetcher? manifestFetcher,
+    Future<Map<String, dynamic>?> Function(String platform, String currentVersion)?
+        workerManifestFetcher,
     ResumableDownloader? downloader,
     AndroidUpdateEngine? androidEngine,
     WindowsVelopackUpdater? windowsUpdater,
@@ -60,6 +68,7 @@ class UpdateService extends ChangeNotifier {
   }) =>
       UpdateService._(
         manifestFetcher: manifestFetcher,
+        workerManifestFetcher: workerManifestFetcher,
         downloader: downloader,
         androidEngine: androidEngine,
         windowsUpdater: windowsUpdater,
@@ -71,8 +80,12 @@ class UpdateService extends ChangeNotifier {
 
   static const int maxUpdateBytes = 512 * 1024 * 1024;
   static const Duration _backgroundCheckCooldown = Duration(minutes: 15);
+  static const Duration _progressNotifyInterval = Duration(milliseconds: 80);
 
   final ManifestFetcher _manifestFetcher;
+  final bool _hasCustomManifestFetcher;
+  final Future<Map<String, dynamic>?> Function(
+      String platform, String currentVersion)? _workerManifestFetcher;
   final ResumableDownloader _downloader;
   late final AndroidUpdateEngine _androidEngine;
   late final WindowsVelopackUpdater _windowsUpdater;
@@ -110,6 +123,9 @@ class UpdateService extends ChangeNotifier {
 
   bool get _isWindows => _isWindowsOverride ?? Platform.isWindows;
   bool get _isAndroid => _isAndroidOverride ?? Platform.isAndroid;
+
+  bool get isWindowsPlatform => _isWindows;
+  bool get isAndroidPlatform => _isAndroid;
 
   UpdateStatus get status => _status;
   UpdateManifest? get manifest => _manifest;
@@ -214,35 +230,68 @@ class UpdateService extends ChangeNotifier {
   }
 
   Future<void> _runCheckForUpdates({required bool isManual}) async {
-    // Do not disrupt active download/reconstruction/ready state with background checks.
-    if (!isManual &&
-        (_status == UpdateStatus.downloading ||
-            _status == UpdateStatus.reconstructing ||
-            _status == UpdateStatus.verifying ||
-            _status == UpdateStatus.readyToInstall)) {
+    // Do not disrupt active downloads, reconstructions, verifications, or installs.
+    if (_inFlightDownload != null ||
+        _status == UpdateStatus.downloading ||
+        _status == UpdateStatus.reconstructing ||
+        _status == UpdateStatus.verifying ||
+        _status == UpdateStatus.installing) {
+      return;
+    }
+    if (!isManual && _status == UpdateStatus.readyToInstall) {
       return;
     }
 
+    final UpdateStatus previousStatus = _status;
+    final String? previousReadyPath = _downloadedFilePath;
+    final String? previousReadyVersion = _manifest?.latestVersion;
+
     _status = UpdateStatus.checking;
     _errorMessage = null;
-    if (!isManual) {
-      _lastBackgroundCheckAt = DateTime.now();
-    }
     notifyListeners();
 
     try {
       final String platform = _isWindows ? 'windows' : (_isAndroid ? 'android' : 'web');
       final String currentVer = AppVersion.version;
-      final dynamic res = await _manifestFetcher(
-        '${ApiEndpoints.updateManifest}?platform=$platform&currentVersion=$currentVer'
-        '&protocol=2${isManual ? '&force=1' : ''}',
-      );
+      dynamic res;
+      Object? primaryError;
+      try {
+        res = await _manifestFetcher(
+          '${ApiEndpoints.updateManifest}?platform=$platform&currentVersion=$currentVer'
+          '&protocol=2${isManual ? '&force=1' : ''}',
+        );
+      } catch (e) {
+        primaryError = e;
+      }
+
+      if (res is! Map<String, dynamic> &&
+          (!_hasCustomManifestFetcher || _workerManifestFetcher != null)) {
+        final Map<String, dynamic>? workerFallback =
+            await _fetchWorkerManifestFallback(platform, currentVer);
+        if (workerFallback != null) {
+          res = workerFallback;
+        }
+      }
 
       if (res is Map<String, dynamic>) {
+        if (!isManual) {
+          _lastBackgroundCheckAt = DateTime.now();
+        }
         _manifest = UpdateManifest.fromJson(res);
         final bool isNewer = compareVersions(_manifest!.latestVersion, AppVersion.version) > 0;
 
         if (isNewer || _manifest!.updateAvailable) {
+          final bool sameReadyBuild = previousStatus == UpdateStatus.readyToInstall &&
+              previousReadyVersion != null &&
+              compareVersions(_manifest!.latestVersion, previousReadyVersion) <= 0 &&
+              previousReadyPath != null &&
+              File(previousReadyPath).existsSync();
+          if (sameReadyBuild) {
+            _status = UpdateStatus.readyToInstall;
+            notifyListeners();
+            return;
+          }
+
           _bannerDismissed = false;
           await _computePlan(_manifest!);
           _status = UpdateStatus.updateAvailable;
@@ -257,6 +306,8 @@ class UpdateService extends ChangeNotifier {
           _deliveryMode = UpdateDeliveryMode.none;
           _status = UpdateStatus.upToDate;
         }
+      } else if (primaryError != null) {
+        throw primaryError;
       } else {
         _status = isManual ? UpdateStatus.failed : UpdateStatus.idle;
         _errorMessage = 'Invalid response from update server';
@@ -267,6 +318,99 @@ class UpdateService extends ChangeNotifier {
     }
 
     notifyListeners();
+  }
+
+  Future<Map<String, dynamic>?> _fetchWorkerManifestFallback(
+    String platform,
+    String currentVersion,
+  ) async {
+    if (_workerManifestFetcher != null) {
+      try {
+        return await _workerManifestFetcher!(platform, currentVersion);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (platform != 'android' && platform != 'windows') return null;
+
+    const String workerBase = 'https://moonstepdownload.voltz-01.workers.dev';
+    final Uri uri = Uri.parse(
+      platform == 'android'
+          ? '$workerBase/android/manifest.json'
+          : '$workerBase/windows/releases.win.json',
+    );
+    final http.Client client = http.Client();
+    try {
+      final http.Response response =
+          await client.get(uri).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return null;
+      final dynamic decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      if (platform == 'android') {
+        final Map<String, dynamic>? fullMap = decoded['full'] is Map<String, dynamic>
+            ? decoded['full'] as Map<String, dynamic>
+            : null;
+        return <String, dynamic>{
+          'installedVersion': currentVersion,
+          'latestVersion': decoded['latestVersion']?.toString() ?? currentVersion,
+          'minSupportedVersion':
+              decoded['minSupportedVersion']?.toString() ?? '0.1.0',
+          'platform': 'android',
+          'releaseNotes': decoded['releaseNotes']?.toString() ?? '',
+          'releaseDate': decoded['publishedAt']?.toString() ?? '',
+          'downloadUrl': fullMap?['url']?.toString() ?? '$workerBase/mobile',
+          'fileSize': (fullMap?['size'] as num?)?.toInt() ?? 0,
+          'sha256': fullMap?['sha256']?.toString(),
+          'isMandatory': decoded['isMandatory'] == true,
+          'differential': <String, dynamic>{
+            'engine': 'bsdiff4',
+            'manifestUrl': '$workerBase/android/manifest.json',
+            'packageId': decoded['packageId']?.toString() ?? 'com.moonstomper.chat',
+            'signingCertSha256': decoded['signingCertSha256']?.toString(),
+            'targetVersionCode': (decoded['versionCode'] as num?)?.toInt(),
+            if (fullMap != null) 'full': fullMap,
+            'patches': decoded['patches'] ?? const <dynamic>[],
+          },
+        };
+      }
+
+      final Map<String, dynamic>? setupMap = decoded['setup'] is Map<String, dynamic>
+          ? decoded['setup'] as Map<String, dynamic>
+          : null;
+      final Map<String, dynamic>? portableMap =
+          decoded['portable'] is Map<String, dynamic>
+              ? decoded['portable'] as Map<String, dynamic>
+              : null;
+      final List<dynamic> assets = decoded['Assets'] as List<dynamic>? ??
+          decoded['assets'] as List<dynamic>? ??
+          const <dynamic>[];
+      return <String, dynamic>{
+        'installedVersion': currentVersion,
+        'latestVersion': decoded['latestVersion']?.toString() ?? currentVersion,
+        'minSupportedVersion': '0.1.0',
+        'platform': 'windows',
+        'releaseNotes': '',
+        'releaseDate': '',
+        'downloadUrl': setupMap?['url']?.toString() ?? '$workerBase/pc',
+        'fileSize': (setupMap?['size'] as num?)?.toInt() ?? 0,
+        'sha256': setupMap?['sha256']?.toString(),
+        'isMandatory': false,
+        'differential': <String, dynamic>{
+          'engine': 'velopack',
+          'velopackFeedUrl': '$workerBase/windows/releases.win.json',
+          'setupUrl': setupMap?['url']?.toString(),
+          'setupSize': (setupMap?['size'] as num?)?.toInt() ?? 0,
+          'setupSha256': setupMap?['sha256']?.toString(),
+          'portableUrl': portableMap?['url']?.toString(),
+          'velopackAssets': assets,
+        },
+      };
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
   }
 
   Future<void> _computePlan(UpdateManifest manifest) async {
@@ -352,6 +496,8 @@ class UpdateService extends ChangeNotifier {
 
     try {
       final Set<String> allowedHosts = _allowedHosts();
+      final void Function(UpdateStatus, double, int, int) progressHandler =
+          _createProgressHandler();
 
       if (_isAndroid) {
         final Directory workDir = await _resolveWorkDir();
@@ -360,22 +506,7 @@ class UpdateService extends ChangeNotifier {
           workDir: workDir,
           allowedHosts: allowedHosts,
           cancelToken: token,
-          onProgress: (UpdateStatus phase, double progress, int processed, int total) {
-            _status = phase;
-            if (phase == UpdateStatus.downloading) {
-              _downloadProgress = progress;
-              _downloadedBytes = processed;
-              _totalBytes = total;
-            } else if (phase == UpdateStatus.reconstructing) {
-              _downloadProgress = 1.0;
-              _reconstructionProgress = progress;
-              _reconstructedBytes = processed;
-              _reconstructionTotalBytes = total;
-            } else if (phase == UpdateStatus.verifying) {
-              _reconstructionProgress = 1.0;
-            }
-            notifyListeners();
-          },
+          onProgress: progressHandler,
         );
         _deliveryMode = prepared.mode;
         _fallbackReason = prepared.fallbackReason;
@@ -391,22 +522,7 @@ class UpdateService extends ChangeNotifier {
           installedVersion: AppVersion.version,
           allowedHosts: allowedHosts,
           cancelToken: token,
-          onProgress: (UpdateStatus phase, double progress, int processed, int total) {
-            _status = phase;
-            if (phase == UpdateStatus.downloading) {
-              _downloadProgress = progress;
-              _downloadedBytes = processed;
-              _totalBytes = total;
-            } else if (phase == UpdateStatus.reconstructing) {
-              _downloadProgress = 1.0;
-              _reconstructionProgress = progress;
-              _reconstructedBytes = processed;
-              _reconstructionTotalBytes = total;
-            } else if (phase == UpdateStatus.verifying) {
-              _reconstructionProgress = 1.0;
-            }
-            notifyListeners();
-          },
+          onProgress: progressHandler,
         );
         _preparedWindows = prepared;
         _deliveryMode = prepared.mode;
@@ -428,10 +544,8 @@ class UpdateService extends ChangeNotifier {
         expectedSha256: manifest.sha256,
         cancelToken: token,
         onProgress: (int received, int total) {
-          _downloadedBytes = received;
-          _totalBytes = total;
-          _downloadProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
-          notifyListeners();
+          final double frac = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+          progressHandler(UpdateStatus.downloading, frac, received, total);
         },
       );
       _downloadedFilePath = dl.file.path;
@@ -460,6 +574,42 @@ class UpdateService extends ChangeNotifier {
         _activeCancelToken = null;
       }
     }
+  }
+
+  void Function(UpdateStatus phase, double progress, int processed, int total)
+      _createProgressHandler() {
+    DateTime lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
+    return (UpdateStatus phase, double progress, int processed, int total) {
+      final bool phaseChanged = _status != phase;
+      _status = phase;
+      if (phase == UpdateStatus.downloading) {
+        _downloadProgress = progress;
+        _downloadedBytes = processed;
+        _totalBytes = total;
+        // Clear any earlier failed differential attempt's reconstruction bar.
+        if (phaseChanged) {
+          _reconstructionProgress = 0.0;
+          _reconstructedBytes = 0;
+          _reconstructionTotalBytes = 0;
+        }
+      } else if (phase == UpdateStatus.reconstructing) {
+        _downloadProgress = 1.0;
+        _reconstructionProgress = progress;
+        _reconstructedBytes = processed;
+        _reconstructionTotalBytes = total;
+      } else if (phase == UpdateStatus.verifying) {
+        _reconstructionProgress = 1.0;
+      }
+
+      final DateTime now = DateTime.now();
+      if (phaseChanged ||
+          progress <= 0.0 ||
+          progress >= 1.0 ||
+          now.difference(lastNotify) >= _progressNotifyInterval) {
+        lastNotify = now;
+        notifyListeners();
+      }
+    };
   }
 
   void cancelUpdate() {

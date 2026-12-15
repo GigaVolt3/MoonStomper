@@ -198,8 +198,31 @@ async function getCachedReleases(repo, ghToken, ctx) {
   return releases;
 }
 
-async function fetchReleaseAssetJson(asset, ghToken) {
+function shouldSendGitHubAuth(targetUrl) {
+  try {
+    const host = new URL(targetUrl).hostname.toLowerCase();
+    return host === 'api.github.com' || host === 'github.com';
+  } catch {
+    return false;
+  }
+}
+
+async function fetchReleaseAssetJson(asset, ghToken, ctx) {
   if (!asset || !asset.url) return null;
+
+  const versionTag = encodeURIComponent(String(asset.updated_at || asset.size || ''));
+  const cacheKey = new Request(
+    `https://moonstomper-internal.cache/asset-json/${encodeURIComponent(asset.url)}?v=${versionTag}`,
+  );
+  let cache = null;
+  try {
+    cache = caches.default;
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      return await cached.json();
+    }
+  } catch {}
+
   const headers = {
     'User-Agent': 'MoonStomper-Worker-Installer',
     Accept: 'application/octet-stream',
@@ -211,15 +234,32 @@ async function fetchReleaseAssetJson(asset, ghToken) {
     headers,
     redirect: 'manual',
   });
-  const cdnUrl = redirectRes.headers.get('location') || asset.url;
+  const location = redirectRes.headers.get('location');
+  try { await redirectRes.body?.cancel?.(); } catch {}
+  if (!location && !redirectRes.ok) {
+    return null;
+  }
+  const cdnUrl = location || asset.url;
   const dataHeaders = new Headers({ 'User-Agent': 'MoonStomper-Worker-Installer' });
-  if (!cdnUrl.includes('amazonaws') && !cdnUrl.includes('blob.core.windows.net') && ghToken) {
+  if (ghToken && shouldSendGitHubAuth(cdnUrl)) {
     dataHeaders.set('Authorization', `token ${ghToken}`);
   }
   const res = await fetch(cdnUrl, { method: 'GET', headers: dataHeaders, redirect: 'follow' });
   if (!res.ok) return null;
   try {
-    return await res.json();
+    const parsed = await res.json();
+    if (cache && parsed && typeof parsed === 'object') {
+      const cacheResponse = new Response(JSON.stringify(parsed), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=86400, s-maxage=86400',
+        },
+      });
+      if (ctx && ctx.waitUntil) {
+        ctx.waitUntil(cache.put(cacheKey, cacheResponse));
+      }
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -238,7 +278,18 @@ async function streamGitHubAsset(request, targetAsset, ghToken, extraHeaders = {
     redirect: 'manual',
   });
 
-  const cdnUrl = redirectRes.headers.get('location') || targetAsset.url;
+  const location = redirectRes.headers.get('location');
+  try { await redirectRes.body?.cancel?.(); } catch {}
+  if (!location && !redirectRes.ok) {
+    return new Response(
+      JSON.stringify({ error: `Upstream asset lookup failed (HTTP ${redirectRes.status})` }),
+      {
+        status: redirectRes.status === 404 ? 404 : 502,
+        headers: { 'Content-Type': 'application/json' },
+      },
+    );
+  }
+  const cdnUrl = location || targetAsset.url;
 
   const streamReqHeaders = new Headers();
   streamReqHeaders.set('User-Agent', 'MoonStomper-Worker-Installer');
@@ -246,7 +297,7 @@ async function streamGitHubAsset(request, targetAsset, ghToken, extraHeaders = {
     streamReqHeaders.set('Range', request.headers.get('range'));
   }
 
-  if (!cdnUrl.includes('amazonaws') && !cdnUrl.includes('blob.core.windows.net') && ghToken) {
+  if (ghToken && shouldSendGitHubAuth(cdnUrl)) {
     streamReqHeaders.set('Authorization', `token ${ghToken}`);
   }
 
@@ -392,13 +443,22 @@ async function handleAndroidManifest(request, env, ctx, url, requestedVersion) {
     }
 
     const origin = url.origin;
+    const cacheKey = new Request(
+      `https://moonstomper-internal.cache/android-manifest/${repo}?origin=${encodeURIComponent(origin)}&v=${encodeURIComponent(requestedVersion || '')}&pin=${encodeURIComponent(pin.mobile || '')}&tag=${encodeURIComponent(resolved.release.tag_name)}`,
+    );
+    let cache = null;
+    try {
+      cache = caches.default;
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    } catch {}
+
     const manifestAsset = (resolved.release.assets || []).find(
       (a) => a && a.name === 'update-manifest.android.json',
     );
-    const parsedAssetJson = manifestAsset ? await fetchReleaseAssetJson(manifestAsset, ghToken) : null;
 
     // Collect patches from recent mobile releases as well so multi-hop skipped updates stay reachable.
-    const extraManifests = [];
+    const extraCandidates = [];
     for (const rel of releases) {
       if (!rel || rel.draft || rel.prerelease) continue;
       if (rel.tag_name === resolved.release.tag_name) continue;
@@ -406,9 +466,25 @@ async function handleAndroidManifest(request, env, ctx, url, requestedVersion) {
       if (!isTagApplicable(parsed, 'mobile')) continue;
       if (compareVersions(parsed.version, resolved.version) >= 0) continue;
       const mAsset = (rel.assets || []).find((a) => a && a.name === 'update-manifest.android.json');
-      if (mAsset && extraManifests.length < 4) {
-        const j = await fetchReleaseAssetJson(mAsset, ghToken);
-        if (j) extraManifests.push({ version: parsed.version, json: j, release: rel });
+      if (mAsset) {
+        extraCandidates.push({ version: parsed.version, asset: mAsset, release: rel });
+        if (extraCandidates.length >= 4) break;
+      }
+    }
+
+    const [parsedAssetJson, ...extraJsons] = await Promise.all([
+      manifestAsset ? fetchReleaseAssetJson(manifestAsset, ghToken, ctx) : Promise.resolve(null),
+      ...extraCandidates.map((item) => fetchReleaseAssetJson(item.asset, ghToken, ctx)),
+    ]);
+
+    const extraManifests = [];
+    for (let i = 0; i < extraCandidates.length; i++) {
+      if (extraJsons[i]) {
+        extraManifests.push({
+          version: extraCandidates[i].version,
+          json: extraJsons[i],
+          release: extraCandidates[i].release,
+        });
       }
     }
 
@@ -420,7 +496,7 @@ async function handleAndroidManifest(request, env, ctx, url, requestedVersion) {
       releases,
     });
 
-    return new Response(JSON.stringify(body), {
+    const response = new Response(JSON.stringify(body), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
@@ -428,6 +504,12 @@ async function handleAndroidManifest(request, env, ctx, url, requestedVersion) {
         'X-MoonStomper-Version': resolved.version,
       },
     });
+    try {
+      if (cache && ctx && ctx.waitUntil) {
+        ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      }
+    } catch {}
+    return response;
   } catch (err) {
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
@@ -546,7 +628,17 @@ async function handleWindowsFeed(request, env, ctx, url, requestedVersion) {
     }
 
     const origin = url.origin;
-    const feedAssets = [];
+    const cacheKey = new Request(
+      `https://moonstomper-internal.cache/windows-feed/${repo}?origin=${encodeURIComponent(origin)}&v=${encodeURIComponent(requestedVersion || '')}&pin=${encodeURIComponent(pin.pc || '')}&tag=${encodeURIComponent(resolved.release.tag_name)}`,
+    );
+    let cache = null;
+    try {
+      cache = caches.default;
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    } catch {}
+
+    const feedCandidates = [];
     for (const rel of releases) {
       if (!rel || rel.draft || rel.prerelease) continue;
       const parsed = parseReleaseTag(rel.tag_name);
@@ -554,11 +646,23 @@ async function handleWindowsFeed(request, env, ctx, url, requestedVersion) {
       if (compareVersions(parsed.version, resolved.version) > 0) continue;
       const feedFile = (rel.assets || []).find((a) => a && a.name === 'releases.win.json');
       if (feedFile) {
-        const parsedFeed = await fetchReleaseAssetJson(feedFile, ghToken);
-        if (parsedFeed && Array.isArray(parsedFeed.Assets)) {
-          feedAssets.push({ release: rel, version: parsed.version, feed: parsedFeed });
-          if (feedAssets.length >= 6) break;
-        }
+        feedCandidates.push({ release: rel, version: parsed.version, feedFile });
+        if (feedCandidates.length >= 6) break;
+      }
+    }
+
+    const parsedFeeds = await Promise.all(
+      feedCandidates.map((item) => fetchReleaseAssetJson(item.feedFile, ghToken, ctx)),
+    );
+    const feedAssets = [];
+    for (let i = 0; i < feedCandidates.length; i++) {
+      const parsedFeed = parsedFeeds[i];
+      if (parsedFeed && Array.isArray(parsedFeed.Assets)) {
+        feedAssets.push({
+          release: feedCandidates[i].release,
+          version: feedCandidates[i].version,
+          feed: parsedFeed,
+        });
       }
     }
 
@@ -568,7 +672,7 @@ async function handleWindowsFeed(request, env, ctx, url, requestedVersion) {
       feedEntries: feedAssets,
     });
 
-    return new Response(JSON.stringify(payload), {
+    const response = new Response(JSON.stringify(payload), {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
@@ -576,6 +680,12 @@ async function handleWindowsFeed(request, env, ctx, url, requestedVersion) {
         'X-MoonStomper-Version': resolved.version,
       },
     });
+    try {
+      if (cache && ctx && ctx.waitUntil) {
+        ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      }
+    } catch {}
+    return response;
   } catch (err) {
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
@@ -699,18 +809,13 @@ async function handleInstallerVersion(request, env, ctx, url) {
     if (cached) return cached;
   } catch {}
 
-  const headers = { 'User-Agent': 'MoonStomper-Worker', Accept: 'application/vnd.github.v3+json' };
-  if (ghToken) headers.Authorization = `token ${ghToken}`;
-
-  const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=25`, { headers });
-  if (!res.ok) {
+  const releases = await getCachedReleases(repo, ghToken, ctx);
+  if (!releases || !Array.isArray(releases)) {
     return new Response(JSON.stringify({ error: 'Upstream release metadata unavailable', platform: platform || 'pc' }), {
       status: 502,
       headers: { 'Content-Type': 'application/json' },
     });
   }
-
-  const releases = await res.json();
   const picked = platform ? pickReleaseForPlatform(releases, platform) : pickHighestRelease(releases);
 
   if (!picked) {

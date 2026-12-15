@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../../core/constants/app_version.dart';
@@ -27,17 +25,20 @@ class SettingsUpdatesTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final UpdateStatus status = updateService.status;
-    final UpdateManifest? manifest = updateService.manifest;
-    final String installedVersion = AppVersion.version;
-    final String latestVersion = manifest?.latestVersion ?? AppVersion.version;
-    final bool isMandatory = manifest?.effectiveMandatory == true;
-    final bool isUpdateAvailable = status == UpdateStatus.updateAvailable ||
-        status == UpdateStatus.readyToInstall ||
-        status == UpdateStatus.reconstructing ||
-        status == UpdateStatus.verifying ||
-        status == UpdateStatus.installing ||
-        UpdateService.compareVersions(latestVersion, installedVersion) > 0;
+    return ListenableBuilder(
+      listenable: updateService,
+      builder: (BuildContext context, _) {
+        final UpdateStatus status = updateService.status;
+        final UpdateManifest? manifest = updateService.manifest;
+        final String installedVersion = AppVersion.version;
+        final String latestVersion = manifest?.latestVersion ?? AppVersion.version;
+        final bool isMandatory = manifest?.effectiveMandatory == true;
+        final bool isUpdateAvailable = status == UpdateStatus.updateAvailable ||
+            status == UpdateStatus.readyToInstall ||
+            status == UpdateStatus.reconstructing ||
+            status == UpdateStatus.verifying ||
+            status == UpdateStatus.installing ||
+            UpdateService.compareVersions(latestVersion, installedVersion) > 0;
 
     final int dlBytes = updateService.plannedDownloadBytes;
     final int fullBytes = updateService.fullPackageBytes;
@@ -129,7 +130,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                 Row(
                                   children: [
                                     Icon(
-                                      Platform.isAndroid
+                                      updateService.isAndroidPlatform
                                           ? Icons.android
                                           : Icons.desktop_windows,
                                       size: 16,
@@ -298,8 +299,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               ),
                             ),
                             if (status == UpdateStatus.reconstructing ||
-                                status == UpdateStatus.verifying ||
-                                updateService.reconstructionProgress > 0) ...[
+                                status == UpdateStatus.verifying) ...[
                               const SizedBox(height: 12),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -364,7 +364,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                                   Text(
                                     updateService.needsInstallPermission
                                         ? 'Grant "Install unknown apps" permission for MoonStomper, then tap Install Update.'
-                                        : (Platform.isAndroid
+                                        : (updateService.isAndroidPlatform
                                             ? 'Tap "Install Update" and confirm the system installer prompt.'
                                             : (updateService.installOnRestart
                                                 ? 'Tap "Stage Update" to apply cleanly without restarting immediately.'
@@ -372,6 +372,41 @@ class SettingsUpdatesTab extends StatelessWidget {
                                     style: AppTypography.caption12Secondary,
                                   ),
                                 ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ] else if (status == UpdateStatus.installing) ...[
+                      Container(
+                        padding: AppSpacing.all14,
+                        decoration: BoxDecoration(
+                          color: AppColors.gold.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: AppColors.gold.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                color: AppColors.gold,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Launching installer for v$latestVersion...',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.gold,
+                                ),
                               ),
                             ),
                           ],
@@ -495,7 +530,9 @@ class SettingsUpdatesTab extends StatelessWidget {
                               ? AppButtonVariant.secondary
                               : AppButtonVariant.primary,
                           isLoading: status == UpdateStatus.checking,
-                          onPressed: updateService.canCancel
+                          onPressed: (updateService.canCancel ||
+                                  status == UpdateStatus.checking ||
+                                  status == UpdateStatus.installing)
                               ? null
                               : () => updateService.checkForUpdates(isManual: true),
                         ),
@@ -506,6 +543,14 @@ class SettingsUpdatesTab extends StatelessWidget {
                             variant: AppButtonVariant.danger,
                             onPressed: updateService.cancelUpdate,
                           ),
+                        ] else if (status == UpdateStatus.installing) ...[
+                          const AppButton(
+                            label: 'Installing...',
+                            icon: Icons.system_update_alt,
+                            variant: AppButtonVariant.primary,
+                            isLoading: true,
+                            onPressed: null,
+                          ),
                         ] else if (status == UpdateStatus.readyToInstall) ...[
                           if (updateService.needsInstallPermission)
                             AppButton(
@@ -515,7 +560,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               onPressed: updateService.openInstallPermissionSettings,
                             ),
                           AppButton(
-                            label: Platform.isAndroid
+                            label: updateService.isAndroidPlatform
                                 ? 'Install Update'
                                 : (updateService.installOnRestart
                                     ? 'Stage Update'
@@ -526,7 +571,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                               forceDuringCriticalOperation: false,
                             ),
                           ),
-                          if (!Platform.isAndroid)
+                          if (!updateService.isAndroidPlatform)
                             AppButton(
                               label: 'Open Folder',
                               icon: Icons.folder_open,
@@ -565,7 +610,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       activeThumbColor: AppColors.gold,
                       onChanged: onAutoDownloadChanged,
                     ),
-                    if (Platform.isWindows)
+                    if (updateService.isWindowsPlatform)
                       SwitchListTile(
                         title: const Text('Apply Update Without Immediate Restart'),
                         subtitle: const Text(
@@ -696,6 +741,8 @@ class SettingsUpdatesTab extends StatelessWidget {
           ),
         ),
       ),
+    );
+      },
     );
   }
 

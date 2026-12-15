@@ -13,6 +13,11 @@ User-facing release notes. Every entry describes what changed for you, not how i
 - Added in-channel message search, per-channel notification levels, saved message drafts, and a new-message jump button to server chat.
 - Guild Rewards player filters now keep Left, Given, and Unverified counts consistent with verified submissions.
 
+### 🐛 Bug Fixes
+- Fixed the Updates dialog freezing mid-download so progress, phase status, and the Install button appear live without closing or restarting the app.
+- Sped up update checks with edge caching and automatic backup manifest fallback when the main service wakes up slowly.
+- Reused already-verified downloaded update files and prevented duplicate update checks from interrupting an active download or ready update.
+
 ## [1.0.54] - 2026-12-14
 
 ### ✨ New Features

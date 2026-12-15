@@ -525,3 +525,104 @@ test('buildWindowsFeedPayload merges Velopack feeds and rewrites package URLs', 
   assert.match(feed.setup.url, /\/windows\/packages\/MoonStomper-win-Setup\.exe/);
   assert.match(feed.portable.url, /\/windows\/packages\/MoonStomper-win-Portable\.zip/);
 });
+
+test('Worker caches Android manifest and asset JSONs in parallel and strips auth on CDN redirects', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = globalThis.caches;
+  const store = new Map();
+  const fetchUrls = [];
+  const authTargets = [];
+
+  globalThis.caches = {
+    default: {
+      match: async (req) => {
+        const key = typeof req === 'string' ? req : req.url;
+        const hit = store.get(key);
+        return hit ? hit.clone() : null;
+      },
+      put: async (req, res) => {
+        const key = typeof req === 'string' ? req : req.url;
+        store.set(key, res.clone());
+      },
+    },
+  };
+
+  globalThis.fetch = async (input, init = {}) => {
+    const u = typeof input === 'string' ? input : input.url;
+    fetchUrls.push(u);
+    const hasAuth =
+      (init.headers instanceof Headers && init.headers.has('Authorization')) ||
+      (init.headers && !Array.isArray(init.headers) && Boolean(init.headers.Authorization));
+    if (hasAuth) authTargets.push(new URL(u).hostname);
+
+    if (u === 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases?per_page=25') {
+      return new Response(JSON.stringify([
+        release('v1.0.54', [
+          { name: 'MoonStomper-1.0.54.apk', size: 100, url: 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/10' },
+          { name: 'update-manifest.android.json', size: 50, updated_at: '2026-12-14T14:00:00Z', url: 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/11' },
+        ]),
+        release('v1.0.52', [
+          { name: 'MoonStomper-1.0.52.apk', size: 99, url: 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/20' },
+          { name: 'update-manifest.android.json', size: 50, updated_at: '2026-12-14T12:00:00Z', url: 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/21' },
+        ]),
+      ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u === 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/11') {
+      return new Response(null, { status: 302, headers: { Location: 'https://release-assets.githubusercontent.com/m54.json' } });
+    }
+    if (u === 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/21') {
+      return new Response(null, { status: 302, headers: { Location: 'https://release-assets.githubusercontent.com/m52.json' } });
+    }
+    if (u === 'https://release-assets.githubusercontent.com/m54.json') {
+      return new Response(JSON.stringify({
+        packageId: 'com.moonstomper.chat',
+        versionCode: 10182,
+        full: { fileName: 'MoonStomper-1.0.54.apk', size: 100, sha256: 'a'.repeat(64) },
+        patches: [{ fromVersion: '1.0.52', toVersion: '1.0.54', fileName: 'MoonStomper-1.0.52-to-1.0.54.bsdiff', size: 10, sha256: 'b'.repeat(64) }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u === 'https://release-assets.githubusercontent.com/m52.json') {
+      return new Response(JSON.stringify({
+        patches: [{ fromVersion: '1.0.51', toVersion: '1.0.52', fileName: 'MoonStomper-1.0.51-to-1.0.52.bsdiff', size: 10, sha256: 'c'.repeat(64) }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u === 'https://api.github.com/repos/GigaVolt3/MoonStomper/releases/assets/10') {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+    }
+    throw new Error(`Unexpected fetch URL: ${u}`);
+  };
+
+  try {
+    const ctx = { waitUntil: (p) => p };
+    const env = { GITHUB_MEDIA_TOKEN: 'ghp_secret' };
+
+    const first = await worker.fetch(new Request('https://moonstepdownload.voltz-01.workers.dev/android/manifest.json'), env, ctx);
+    assert.equal(first.status, 200);
+    const body1 = await first.json();
+    assert.equal(body1.latestVersion, '1.0.54');
+    assert.equal(body1.patches.length, 2);
+
+    // Token must only ever be sent to api.github.com, never CDN redirects
+    assert.ok(authTargets.every((host) => host === 'api.github.com'));
+
+    const callsAfterFirst = fetchUrls.length;
+    const second = await worker.fetch(new Request('https://moonstepdownload.voltz-01.workers.dev/android/manifest.json'), env, ctx);
+    assert.equal(second.status, 200);
+    const body2 = await second.json();
+    assert.equal(body2.latestVersion, '1.0.54');
+    assert.equal(fetchUrls.length, callsAfterFirst);
+
+    // Upstream 404 during asset redirect must fail cleanly without double-fetching
+    const errRes = await worker.fetch(
+      new Request('https://moonstepdownload.voltz-01.workers.dev/android/apks/MoonStomper-1.0.54.apk'),
+      env,
+      ctx,
+    );
+    assert.equal(errRes.status, 404);
+    assert.equal(fetchUrls.filter((u) => u.endsWith('/assets/10')).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalCaches === undefined) delete globalThis.caches;
+    else globalThis.caches = originalCaches;
+  }
+});

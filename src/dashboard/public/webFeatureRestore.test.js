@@ -15,7 +15,8 @@ describe('web restored voice, overlay and live notifications', () => {
     expect(src).toContain('joinServer');
     expect(src).toContain('Discord Voice Bridge');
     expect(src).toContain('Join voice');
-    expect(src).not.toContain("c.type === 'text' || c.type === 'announcement');\n  members =");
+    expect(src).toContain('loadVoiceChannels(guildId)');
+    expect(src).toContain('renderVoiceChannelPane');
   });
 
   it('voice dock supports server rooms, devices, volumes, mic test and metrics', () => {

@@ -894,5 +894,199 @@ void main() {
         await bridge.events.close();
       });
     });
+
+    testWidgets('SettingsUpdatesTab inside a Dialog live-updates from downloading to readyToInstall', (WidgetTester tester) async {
+      final Uint8List newBytes = base64Decode(_newB64);
+      final Uint8List patchBytes = base64Decode(_patchB64);
+      final String newSha = crypto.sha256.convert(newBytes).toString();
+      final String patchSha = crypto.sha256.convert(patchBytes).toString();
+      final File baseApk = File('${tempDir.path}/dialog_base.apk')
+        ..writeAsBytesSync(base64Decode(_oldB64));
+
+      final _FakeAndroidBridge bridge = _FakeAndroidBridge(
+        installed: InstalledAndroidAppInfo(
+          packageName: 'com.moonstomper.chat',
+          versionName: '1.0.30',
+          versionCode: 10158,
+          sourceApkPath: baseApk.path,
+          sourceApkSize: baseApk.lengthSync(),
+          signingCertSha256s: const <String>['abcd'],
+          canRequestPackageInstalls: true,
+          availableBytes: 500 * 1024 * 1024,
+        ),
+      );
+
+      final Completer<void> allowFinish = Completer<void>();
+      final UpdateService service = UpdateService.forTesting(
+        isAndroidOverride: true,
+        isWindowsOverride: false,
+        workDirProvider: () async => Directory('${tempDir.path}/dialog_work'),
+        androidEngine: AndroidUpdateEngine(
+          bridge: bridge,
+          downloader: ResumableDownloader(
+            clientFactory: () => _FakeHttpClient((http.BaseRequest req) async {
+              final StreamController<List<int>> controller =
+                  StreamController<List<int>>();
+              controller.add(patchBytes.sublist(0, 10));
+              unawaited(allowFinish.future.then((_) async {
+                controller.add(patchBytes.sublist(10));
+                await controller.close();
+              }));
+              return http.StreamedResponse(
+                controller.stream,
+                200,
+                contentLength: patchBytes.length,
+              );
+            }),
+          ),
+        ),
+        manifestFetcher: (_) async => <String, dynamic>{
+          'installedVersion': '1.0.30',
+          'latestVersion': '9.9.9',
+          'updateAvailable': true,
+          'downloadUrl': 'https://moonstepdownload.voltz-01.workers.dev/mobile',
+          'fileSize': newBytes.length,
+          'sha256': newSha,
+          'differential': <String, dynamic>{
+            'engine': 'bsdiff4',
+            'packageId': 'com.moonstomper.chat',
+            'signingCertSha256': 'abcd',
+            'full': <String, dynamic>{
+              'url': 'https://moonstepdownload.voltz-01.workers.dev/android/apks/MoonStomper-9.9.9.apk',
+              'size': newBytes.length,
+              'sha256': newSha,
+            },
+            'patches': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'fromVersion': '1.0.30',
+                'toVersion': '9.9.9',
+                'fileName': 'MoonStomper-1.0.30-to-9.9.9.bsdiff',
+                'url': 'https://moonstepdownload.voltz-01.workers.dev/android/patches/MoonStomper-1.0.30-to-9.9.9.bsdiff',
+                'size': patchBytes.length,
+                'sha256': patchSha,
+                'targetSha256': newSha,
+              },
+            ],
+          },
+        },
+      );
+      service.autoDownload = false;
+      addTearDown(() async {
+        service.autoDownload = true;
+        service.dispose();
+        await bridge.events.close();
+      });
+
+      await tester.runAsync(() => service.checkForUpdates(isManual: true));
+      expect(service.status, UpdateStatus.updateAvailable);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => Dialog(
+                    child: SizedBox(
+                      width: 700,
+                      height: 600,
+                      child: SettingsUpdatesTab(
+                        updateService: service,
+                        onAutoCheckChanged: (bool v) => service.autoCheck = v,
+                        onAutoDownloadChanged: (bool v) => service.autoDownload = v,
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('Open Updates'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Updates'));
+      await tester.pumpAndSettle();
+      expect(find.text('UPDATE AVAILABLE'), findsOneWidget);
+
+      // Trigger download while the dialog stays open; dialog must react without reopening.
+      late Future<void> dlFuture;
+      await tester.runAsync(() async {
+        dlFuture = service.downloadUpdate();
+        while (service.downloadedBytes == 0 &&
+            service.status == UpdateStatus.downloading) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      });
+      await tester.pump();
+      expect(find.text('DOWNLOADING'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        allowFinish.complete();
+        await dlFuture;
+      });
+      await tester.pumpAndSettle();
+
+      expect(service.status, UpdateStatus.readyToInstall);
+      expect(find.text('READY TO INSTALL'), findsOneWidget);
+      expect(find.text('Update v9.9.9 Verified & Ready'), findsOneWidget);
+      expect(find.text('Install Update'), findsOneWidget);
+
+      // Manual check while readyToInstall must NOT discard the prepared APK.
+      await tester.runAsync(() => service.checkForUpdates(isManual: true));
+      await tester.pumpAndSettle();
+      expect(service.status, UpdateStatus.readyToInstall);
+      expect(find.text('Install Update'), findsOneWidget);
+    });
+
+    test('ResumableDownloader reuses already-verified destination file and UpdateService falls back to worker manifest', () async {
+      final Uint8List payload = Uint8List.fromList(utf8.encode('ALREADY_VERIFIED_UPDATE_FILE'));
+      final String expectedSha = crypto.sha256.convert(payload).toString();
+      final File dest = File('${tempDir.path}/verified.apk')..writeAsBytesSync(payload);
+
+      int httpCalls = 0;
+      final ResumableDownloader dl = ResumableDownloader(
+        clientFactory: () => _FakeHttpClient((_) async {
+          httpCalls++;
+          return http.StreamedResponse(const Stream<List<int>>.empty(), 500);
+        }),
+      );
+      final ResumableDownloadResult reused = await dl.download(
+        url: 'https://moonstepdownload.voltz-01.workers.dev/android/apks/MoonStomper-9.9.9.apk',
+        destination: dest,
+        allowedHosts: const <String>{'moonstepdownload.voltz-01.workers.dev'},
+        expectedSize: payload.length,
+        expectedSha256: expectedSha,
+      );
+      expect(httpCalls, 0);
+      expect(reused.sha256, expectedSha);
+      expect(reused.bytes, payload.length);
+
+      // Worker fallback activates when primary Render manifest check throws.
+      final UpdateService fallbackSvc = UpdateService.forTesting(
+        isAndroidOverride: true,
+        isWindowsOverride: false,
+        manifestFetcher: (_) async => throw Exception('Render timed out'),
+        workerManifestFetcher: (String platform, String currentVer) async => <String, dynamic>{
+          'installedVersion': currentVer,
+          'latestVersion': '9.9.9',
+          'updateAvailable': true,
+          'downloadUrl': 'https://moonstepdownload.voltz-01.workers.dev/mobile',
+          'fileSize': payload.length,
+          'sha256': expectedSha,
+        },
+      );
+      fallbackSvc.autoDownload = false;
+      addTearDown(() {
+        fallbackSvc.autoDownload = true;
+        fallbackSvc.dispose();
+      });
+
+      await fallbackSvc.checkForUpdates(isManual: true);
+      expect(fallbackSvc.status, UpdateStatus.updateAvailable);
+      expect(fallbackSvc.manifest?.latestVersion, '9.9.9');
+    });
   });
 }
