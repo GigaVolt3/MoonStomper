@@ -2,6 +2,17 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.56] - 2026-12-15
+
+### 🎨 UI & Experience
+- Wiki articles are now easy to read in the light theme, including summaries, callouts, tables, code blocks, and notes.
+- The wiki list, category filters, and article pages now follow the active light or dark theme, and signed-out visitors no longer see authoring or edit controls.
+- Narrow desktop windows and landscape phones now use a comfortable single-pane wiki view, with category filters that wrap instead of clipping.
+
+### 🐛 Bug Fixes
+- Fixed wiki comment headers overflowing in narrow panes.
+- The Windows window title and app details now show MoonStomper instead of the internal project name.
+
 ## [1.0.55] - 2026-12-15
 
 ### ✨ New Features
