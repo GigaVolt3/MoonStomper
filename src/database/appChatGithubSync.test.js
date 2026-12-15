@@ -394,6 +394,70 @@ describe('appChatGithubSync — encrypted GitHub Releases backup & restore', () 
     expect(restored).toMatchObject({ restored: true, assetName: good.assetName });
   });
 
+  it('restores accounts over a schema-only local DB left by a failed boot (no already_exists skip)', async () => {
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-stale', 'staleuser', 'Stale User', 'hash', 7, 7)`
+    );
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    const up = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl });
+    expect(up.success).toBe(true);
+
+    // Simulate the file a previous boot left behind: tables exist, no rows.
+    const staleDbPath = path.join(tempDir, `stale-schema-${Date.now()}.db`);
+    const stale = new Database(staleDbPath);
+    stale.exec('CREATE TABLE app_users (discord_user_id TEXT PRIMARY KEY, username TEXT); CREATE TABLE messages (id INTEGER PRIMARY KEY)');
+    stale.close();
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = staleDbPath;
+    expect(fs.statSync(staleDbPath).size).toBeGreaterThan(0);
+    expect(syncMod.countAppChatRows(staleDbPath)).toBe(0);
+
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: mock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: up.assetName });
+    const row = await appChatDb.appGet('SELECT username FROM app_users WHERE discord_user_id = ?', ['u-stale']);
+    expect(row).toMatchObject({ username: 'staleuser' });
+  });
+
+  it('never uploads an empty database, even when no restore happened (protects remote snapshots from pruning)', async () => {
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    await appChatDb.appAll('SELECT * FROM app_users');
+    const res = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, force: true });
+    expect(res).toMatchObject({ success: false, reason: 'empty_snapshot_refused' });
+    expect(mock.calls.some((c) => c.method === 'POST' || c.method === 'DELETE')).toBe(false);
+  });
+
+  it('rejects a snapshot without the app_users table and falls back to an older valid one', async () => {
+    await appChatDb.appRun(
+      `INSERT INTO app_users (discord_user_id, username, display_name, password_hash, created_at, updated_at)
+       VALUES ('u-valid', 'validuser', 'Valid User', 'hash', 9, 9)`
+    );
+    const mock = createMockGithubReleasesServer({ releaseExists: true });
+    const good = await syncMod.syncAppChatBackupNow({ fetchImpl: mock.fetchImpl, keepAssets: 3 });
+    expect(good.success).toBe(true);
+
+    // A newer snapshot that is a real SQLite file but has no accounts table.
+    const otherPath = path.join(tempDir, `no-users-${Date.now()}.db`);
+    const other = new Database(otherPath);
+    other.exec('CREATE TABLE unrelated (x INTEGER)');
+    other.close();
+    const raw = fs.readFileSync(otherPath);
+    const badEnc = syncMod.compressSnapshot(raw, syncMod.resolveBackupKey(process.env.APP_CHAT_BACKUP_KEY));
+    mock.getRelease().assets.push({
+      id: 8888,
+      name: `app-chat-${Date.now() + 10000}.db.gz.enc`,
+      url: 'https://api.github.com/repos/test-owner/test-repo/releases/assets/8888',
+      created_at: new Date(Date.now() + 10000).toISOString(),
+    });
+    mock.putAssetBody(8888, badEnc);
+
+    const freshDbPath = path.join(tempDir, `no-users-boot-${Date.now()}.db`);
+    appChatDb.closeAppDb();
+    process.env.MOONSTOMPER_APP_DB = freshDbPath;
+    const restored = await syncMod.restoreAppChatDbIfNeeded({ fetchImpl: mock.fetchImpl });
+    expect(restored).toMatchObject({ restored: true, assetName: good.assetName });
+  });
+
   it('marks dirty only on real writes and sets priority=true on app_users signup/password mutations', async () => {
     // Select on empty DB should not mark dirty
     await appChatDb.appAll('SELECT * FROM app_users');

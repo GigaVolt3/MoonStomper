@@ -287,7 +287,7 @@ export async function createAppUser({
   );
   // Password-bearing write: back up to GitHub immediately, not after the
   // 2-3min priority debounce — a restart inside that window drops the account.
-  requestPrioritySyncNow().catch(() => null);
+  await requestPrioritySyncNow().catch(() => null);
   try {
     if (!hasProfile(uid)) {
       saveProfile(uid, { game_username: displayName || username }, discordUsername || username);
@@ -428,7 +428,7 @@ export async function updateAppUserPassword(discordUserId, passwordHash) {
     [passwordHash, now, String(discordUserId)]
   );
   if (result?.changes) {
-    requestPrioritySyncNow().catch(() => null);
+    await requestPrioritySyncNow().catch(() => null);
     return true;
   }
   return false;

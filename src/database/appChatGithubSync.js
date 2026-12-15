@@ -21,7 +21,10 @@ export const PRIORITY_DEBOUNCE_MAX_MS = 180 * 1000;
 // coalesce into one Release upload per window, not one per user.
 export const APP_CHAT_MIN_SYNC_INTERVAL_MS =
   parseInt(process.env.APP_CHAT_MIN_SYNC_INTERVAL_MS || '', 10) || 150 * 1000;
-export const SHUTDOWN_FLUSH_TIMEOUT_MS = 8000;
+export const SHUTDOWN_FLUSH_TIMEOUT_MS = 18000;
+// Max time a credential write (signup/password) waits for its GitHub upload
+// before the HTTP response goes out. The upload keeps running past this.
+export const PRIORITY_SYNC_WAIT_MS = 12000;
 
 const AES_ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
@@ -215,6 +218,36 @@ function openBoundedSqlite(filePath) {
   try { handle.pragma('mmap_size = 0'); } catch {}
   try { handle.pragma('busy_timeout = 5000'); } catch {}
   return handle;
+}
+
+/**
+ * Count account + message rows in an app-chat SQLite file without keeping it open.
+ * Returns null when the file is unreadable or has no app_users table (not a
+ * valid app-chat database), otherwise users + messages.
+ */
+export function countAppChatRows(filePath) {
+  // Inspect a throwaway copy: on Windows a closed libsql handle can keep the
+  // file locked for a while, which would make the following restore rename
+  // fail with EBUSY. The -wal file is copied too so committed rows that are
+  // not yet checkpointed are counted.
+  const checkPath = path.join(os.tmpdir(), `app-chat-check-${process.pid}-${crypto.randomBytes(6).toString('hex')}.db`);
+  let handle = null;
+  try {
+    fs.copyFileSync(filePath, checkPath);
+    if (fs.existsSync(filePath + '-wal')) fs.copyFileSync(filePath + '-wal', checkPath + '-wal');
+    handle = new Database(checkPath, { timeout: 5000 });
+    const hasUsers = handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_users'").get();
+    if (!hasUsers) return null;
+    const users = handle.prepare('SELECT COUNT(*) AS c FROM app_users').get()?.c ?? 0;
+    const hasMessages = handle.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='messages'").get();
+    const messages = hasMessages ? (handle.prepare('SELECT COUNT(*) AS c FROM messages').get()?.c ?? 0) : 0;
+    return Number(users) + Number(messages);
+  } catch {
+    return null;
+  } finally {
+    try { handle?.close(); } catch {}
+    cleanupTempFile(checkPath);
+  }
 }
 
 function cleanupTempFile(filePath) {
@@ -527,12 +560,30 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     if (fs.existsSync(targetPath)) {
       const stat = fs.statSync(targetPath);
       if (stat.size > 0) {
-        console.log(`[AppChatSync] Local database exists (${stat.size} bytes) — skipping restore.`);
-        _lastRestoreResult = { restored: false, reason: 'already_exists', path: targetPath };
-        return _lastRestoreResult;
+        // A non-empty file is not proof of real data: a previous boot whose
+        // restore failed leaves a schema-only app-chat.db behind. Skipping the
+        // restore for that file served an empty accounts table and later
+        // uploaded it over the good GitHub snapshots. Only keep the local file
+        // when it actually holds accounts/messages.
+        const localRows = countAppChatRows(targetPath);
+        // Only an explicit 0 triggers a restore; an unreadable file (null)
+        // may still hold WAL data, so it is never overwritten.
+        if (localRows !== 0) {
+          console.log(`[AppChatSync] Local database exists (${stat.size} bytes, ${localRows ?? 'unknown'} rows) — skipping restore.`);
+          _lastRestoreResult = { restored: false, reason: 'already_exists', path: targetPath };
+          return _lastRestoreResult;
+        }
+        console.warn(`[AppChatSync] Local database exists (${stat.size} bytes) but has no accounts/messages — restoring from GitHub.`);
       }
     }
-  } catch {}
+  } catch (err) {
+    // Could not inspect the local file: never risk overwriting real data.
+    if (err?.code !== 'ENOENT') {
+      console.warn(`[AppChatSync] Could not inspect local database (${err?.message}) — skipping restore.`);
+      _lastRestoreResult = { restored: false, reason: 'already_exists', path: targetPath };
+      return _lastRestoreResult;
+    }
+  }
 
   if (isAppDbOpen() && !opts.dbPath) {
     console.warn('[AppChatSync] appChatDb connection was already open before restore — skipping overwrite.');
@@ -571,14 +622,27 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
     let usedAsset = null;
     let lastError = null;
 
-    for (const candidate of sortedAssets.slice(0, 2)) {
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${targetPath}.restore.${process.pid}.${Date.now()}.tmp`;
+
+    for (const candidate of sortedAssets.slice(0, 3)) {
       try {
         const encryptedBuf = await downloadReleaseAsset(fetchImpl, config, candidate, opts.signal || null);
-        restoredRaw = decryptAndDecompressSnapshot(encryptedBuf, config.key);
+        const raw = decryptAndDecompressSnapshot(encryptedBuf, config.key);
+        // The SQLite header check alone accepted snapshots without the
+        // accounts table; open the candidate and require app_users.
+        cleanupTempFile(tmpPath);
+        fs.writeFileSync(tmpPath, raw);
+        if (countAppChatRows(tmpPath) === null) {
+          throw new Error('snapshot has no app_users table');
+        }
+        restoredRaw = raw;
         usedAsset = candidate;
         break;
       } catch (err) {
         lastError = err;
+        cleanupTempFile(tmpPath);
         console.warn(`[AppChatSync] Snapshot candidate ${candidate.name} failed validation:`, err.message);
       }
     }
@@ -590,26 +654,23 @@ export async function restoreAppChatDbIfNeeded(opts = {}) {
       return _lastRestoreResult;
     }
 
-    const dir = path.dirname(targetPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-    const tmpPath = `${targetPath}.restore.${process.pid}.${Date.now()}.tmp`;
     try {
-      fs.writeFileSync(tmpPath, restoredRaw);
       for (const suffix of ['-wal', '-shm', '-journal']) {
         try { fs.rmSync(targetPath + suffix, { force: true }); } catch {}
       }
       try {
         fs.renameSync(tmpPath, targetPath);
       } catch (renameErr) {
-        if (renameErr?.code === 'EXDEV') {
+        // EXDEV: different filesystem. EPERM/EBUSY: Windows keeps a recently
+        // closed SQLite file locked against replacement; overwrite in place.
+        if (['EXDEV', 'EPERM', 'EBUSY'].includes(renameErr?.code)) {
           fs.copyFileSync(tmpPath, targetPath);
         } else {
           throw renameErr;
         }
       }
     } finally {
-      try { fs.rmSync(tmpPath, { force: true }); } catch {}
+      cleanupTempFile(tmpPath);
     }
 
     _bootRestoreFailed = false;
@@ -641,6 +702,20 @@ export async function syncAppChatBackupNow(opts = {}) {
   }
 
   if (_isSyncing) {
+    // A forced (credential/shutdown) sync must not be dropped just because a
+    // scheduled upload is running: that upload snapshotted the DB before this
+    // write, so wait for it and upload again if anything is still dirty.
+    // Several waiters can queue here; loop until no upload is in flight so a
+    // waiter never reports success while another waiter's follow-up upload
+    // (which carries its write) is still running. Bounded to avoid spinning.
+    if (opts.force && !opts._afterInFlight) {
+      for (let i = 0; i < 5 && _inFlightSyncPromise; i++) {
+        await _inFlightSyncPromise.catch(() => null);
+      }
+      if (_isSyncing) return { success: false, reason: 'already_syncing' };
+      if (!_isDirty) return { success: true, coalesced: true };
+      return syncAppChatBackupNow({ ...opts, _afterInFlight: true });
+    }
     return { success: false, reason: 'already_syncing' };
   }
 
@@ -695,19 +770,25 @@ export async function syncAppChatBackupNow(opts = {}) {
   const run = (async () => {
     const start = Date.now();
     try {
-      // Refuse to replace a restored-from-remote database with an empty one.
-      if (_lastRestoreResult?.restored) {
+      // Never upload an empty database. Retention pruning would otherwise
+      // delete the real account snapshots, e.g. after a skipped/failed boot
+      // restore or on a node whose local disk was wiped. An empty DB has
+      // nothing worth backing up, so refusing it loses nothing.
+      {
         let __rowTotal = null;
         try {
           const appChatDb = await import('./appChatDb.js');
-          if (appChatDb.isAppDbOpen()) {
+          if (!opts.dbPath && appChatDb.isAppDbOpen()) {
             const h = appChatDb.getAppDb();
             __rowTotal = h.prepare('SELECT (SELECT COUNT(*) FROM app_users) + (SELECT COUNT(*) FROM messages) AS c').get()?.c ?? 0;
+          } else {
+            const file = opts.dbPath || appChatDb.getAppChatFile();
+            if (fs.existsSync(file)) __rowTotal = countAppChatRows(file);
           }
         } catch {}
         if (__rowTotal === 0) {
           _isDirty = true;
-          console.error('[AppChatSync] Upload refused: restored database is empty (empty_snapshot_refused). Remote snapshots untouched.');
+          console.error('[AppChatSync] Upload refused: local database is empty (empty_snapshot_refused). Remote snapshots untouched.');
           return { success: false, reason: 'empty_snapshot_refused' };
         }
       }
@@ -841,7 +922,7 @@ export function markAppChatDirty({ priority = false } = {}) {
  * it is coalesced by the in-flight guard, and resolves to an
  * `unconfigured`/`already_syncing` result immediately when backup is off.
  */
-export function requestPrioritySyncNow() {
+export function requestPrioritySyncNow({ waitMs = PRIORITY_SYNC_WAIT_MS } = {}) {
   markAppChatDirty({ priority: true });
   if (!isAppChatBackupConfigured()) {
     return Promise.resolve({ success: false, reason: 'unconfigured' });
@@ -853,7 +934,17 @@ export function requestPrioritySyncNow() {
   if (!_schedulerActive) {
     return Promise.resolve({ success: false, reason: 'scheduler_inactive' });
   }
-  return syncAppChatBackupNow({ reason: 'priority', force: true }).catch(() => null);
+  const upload = syncAppChatBackupNow({ reason: 'priority', force: true }).catch(() => null);
+  // Callers await this so the account is on GitHub before the response, but a
+  // slow GitHub must not hang signup: give up waiting after waitMs (the upload
+  // itself keeps running and the dirty flag keeps it retried).
+  if (!(waitMs > 0)) return upload;
+  let timer = null;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ success: false, reason: 'wait_timeout' }), waitMs);
+    timer.unref?.();
+  });
+  return Promise.race([upload, timeout]).finally(() => clearTimeout(timer));
 }
 
 export function startAppChatBackupScheduler(timings = {}) {

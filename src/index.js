@@ -102,6 +102,21 @@ if (PROFILE_RANK >= 1) {
       console.error('[Startup] GitHub DB configured but boot restore failed (exports blocked) — exiting so the platform restarts instead of serving empty/stale state.');
       process.exit(1);
     }
+    // Same rule for app accounts (app-chat.db): if its snapshot could not be
+    // restored, logins would fail for every user and new signups would never
+    // be backed up. Exit so the platform retries the restore.
+    const { isAppChatBackupConfigured, isAppChatBootRestoreFailed, restoreAppChatDbIfNeeded: retryAppChatRestore } = await import('./database/appChatGithubSync.js');
+    // Retry a transient GitHub failure a couple of times before restarting.
+    for (const waitMs of [5000, 15000]) {
+      if (!isAppChatBackupConfigured() || !isAppChatBootRestoreFailed()) break;
+      console.warn(`[AppChatSync] Boot restore failed — retrying in ${waitMs / 1000}s.`);
+      await new Promise((r) => setTimeout(r, waitMs));
+      await retryAppChatRestore().catch(() => null);
+    }
+    if (isAppChatBackupConfigured() && isAppChatBootRestoreFailed()) {
+      console.error('[Startup] App accounts backup configured but app-chat.db restore failed — exiting so the platform restarts instead of serving an empty accounts table.');
+      process.exit(1);
+    }
   } catch (err) {
     console.warn('[Startup] Empty-DB fail-fast check skipped:', err.message);
   }
@@ -537,7 +552,7 @@ if (PROFILE_RANK >= 3) {
 
 
 const SHUTDOWN_BACKUP_BUDGET_MS = parseInt(process.env.SHUTDOWN_BACKUP_BUDGET_MS || '18000', 10);
-const APP_CHAT_SHUTDOWN_BUDGET_MS = 8000;
+const APP_CHAT_SHUTDOWN_BUDGET_MS = 18000;
 let isShuttingDown = false;
 
 async function handleShutdown(signal) {

@@ -7628,12 +7628,12 @@ a:hover{background:#2ea043}
     if (!beginShutdown()) return;
     globalThis.__setExitReason?.(`dashboard-signal:${signal}`);
 
-    const cancelHardExit = embedded ? (() => {}) : armHardExit({ delayMs: 9000 });
+    const cancelHardExit = embedded ? (() => {}) : armHardExit({ delayMs: 21000 });
     const finalize = async () => {
       try {
         const { stopAppChatBackupScheduler, flushAppChatOnShutdown } = await import('../database/appChatGithubSync.js');
         stopAppChatBackupScheduler();
-        await flushAppChatOnShutdown({ timeoutMs: 8000 });
+        await flushAppChatOnShutdown({ timeoutMs: 18000 });
       } catch {}
       try {
         const { closeAppDb } = await import('../database/appChatDb.js');

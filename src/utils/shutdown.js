@@ -15,7 +15,9 @@ export function flushAllBeforeExit(reason = 'exit', deps = {}) {
   if (exitFlushPromise) return exitFlushPromise;
   exitFlushPromise = (async () => {
     const budgetMs = deps.budgetMs ?? 20000;
-    const doFlush = async () => {
+    // Main-DB backup and the app-accounts snapshot run in parallel so a slow
+    // main backup cannot starve the accounts upload of its time budget.
+    const flushMainTask = async () => {
       if (typeof deps.flushMain === 'function') {
         await deps.flushMain(reason).catch(() => null);
       } else {
@@ -24,14 +26,19 @@ export function flushAllBeforeExit(reason = 'exit', deps = {}) {
           await m.executeShutdownBackup();
         } catch {}
       }
+    };
+    const flushAppChatTask = async () => {
       if (typeof deps.flushAppChat === 'function') {
         await deps.flushAppChat(reason).catch(() => null);
       } else {
         try {
           const m = await import('../database/appChatGithubSync.js');
-          await m.flushAppChatOnShutdown({ timeoutMs: 8000 });
+          await m.flushAppChatOnShutdown({ timeoutMs: m.SHUTDOWN_FLUSH_TIMEOUT_MS });
         } catch {}
       }
+    };
+    const doFlush = async () => {
+      await Promise.all([flushMainTask(), flushAppChatTask()]);
     };
     let flushed = true;
     try {

@@ -305,7 +305,7 @@ export function registerAccountRoutes(app, deps = {}) {
         return res.status(created.code === 'USERNAME_TAKEN' ? 409 : 409).json({ error: created.error, code: created.code });
       }
 
-      requestPrioritySyncNow().catch(() => null);
+      // createAppUser already awaited the GitHub upload of the new account.
       issueSession(req, res, created.user, guildClaims);
       return res.json({ ok: true, user: { ...publicUser(created.user), role: guildClaims.role, managedGuilds: guildClaims.managedGuilds, sharedGuilds: guildClaims.sharedGuilds } });
     } catch (e) {
@@ -605,7 +605,9 @@ export function registerAccountRoutes(app, deps = {}) {
         [nextUsername, passwordHash, Date.now(), String(user.discord_user_id)]
       );
       if (updateResult?.changes === undefined || updateResult.changes > 0) {
-        requestPrioritySyncNow().catch(() => null);
+        // Wait for the new password to reach GitHub before answering, so a
+        // restart right after this request cannot revert it.
+        await requestPrioritySyncNow().catch(() => null);
       }
 
       const fresh = await getAppUser(user.discord_user_id);
