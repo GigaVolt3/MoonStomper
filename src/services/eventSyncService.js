@@ -95,6 +95,9 @@ function getParticipantDisplayName(p) {
 
 function formatPlayerKey(pKey, useMention = true) {
   if (!pKey) return 'N/A';
+  if (String(pKey).includes('|')) {
+    return String(pKey).split('|').map(part => formatPlayerKey(part.trim(), useMention)).join(' + ');
+  }
   if (String(pKey).includes('BYE')) return 'BYE (Auto-Advance)';
 
   if (String(pKey).includes('§')) {
@@ -222,6 +225,14 @@ export async function buildEventEmbed(eventId, guild = null) {
       { name: 'Date & Time', value: buildEventTimeString(event), inline: false },
       { name: 'Judges', value: judgesStr, inline: false }
     );
+
+    if ((event.tournament_format || '1v1') === '3v3') {
+      embed.addFields({
+        name: 'Team Mode',
+        value: event.team_mode === 'fixed' ? 'Fixed (teams register together)' : 'Random (teams redrawn every round)',
+        inline: true
+      });
+    }
 
     const accepted = participantsInState(participants, 'accepted');
     embed.addFields({
@@ -468,7 +479,7 @@ export async function buildEventComponents(eventId, guild) {
     const row1 = new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId(`event_signup_accepted_${eventId}`).setLabel('Enter Giveaway').setStyle(ButtonStyle.Success).setDisabled(isClosed),
       new ButtonBuilder().setCustomId(`event_signup_absent_${eventId}`).setLabel('Leave Giveaway').setStyle(ButtonStyle.Danger).setDisabled(isClosed),
-      new ButtonBuilder().setCustomId(`event_giveaway_draw_${eventId}`).setLabel('Pick Winners').setStyle(ButtonStyle.Primary)
+      new ButtonBuilder().setCustomId(`event_giveaway_draw_${eventId}`).setLabel('Pick Winners').setStyle(ButtonStyle.Primary).setDisabled(isClosed)
     );
     return [row1];
   }
@@ -1735,6 +1746,7 @@ export async function generateInitialTournamentMatches(client, eventId, options 
   const shuffled = [...accepted].sort(() => 0.5 - Math.random());
   const format = event.tournament_format || '1v1';
   let matchNum = 1;
+  let matchWarning = null;
 
   const BYE = 'BYE§BYE§BYE (Auto-Advance)';
 
@@ -1780,9 +1792,36 @@ export async function generateInitialTournamentMatches(client, eventId, options 
       matchNum++;
     }
   } else if (format === '3v3') {
-    for (let i = 0; i < shuffled.length; i += 6) {
-      const teamA = shuffled.slice(i, i + 3).map(makePlayerKey).join('|');
-      const teamB = shuffled.slice(i + 3, i + 6).map(makePlayerKey).join('|');
+    const teamMode = event.team_mode === 'fixed' ? 'fixed' : 'random';
+    let teamEntities = [];
+
+    if (teamMode === 'fixed') {
+      const grouped = groupFixed3v3Teams(participants);
+      teamEntities = [...grouped.teams]
+        .sort((a, b) => b.healer_count - a.healer_count)
+        .map(t => t.compound_id);
+      if (grouped.unassigned.length > 0) {
+        console.log(`[Tournament] Fixed 3v3: ${grouped.unassigned.length} player(s) not fielded (incomplete/no team name).`);
+      }
+      if (teamEntities.length === 0) {
+        return { success: false, error: 'No complete fixed teams (exactly 3 players sharing a team name) to generate matches.' };
+      }
+    } else {
+      const balanced = generateBalanced3v3Teams(participants);
+      teamEntities = [...balanced.teams]
+        .sort((a, b) => b.healer_count - a.healer_count)
+        .map(t => t.members.map(m => makePlayerKey(m)).join('|'));
+      if (balanced.unassigned.length > 0) {
+        console.log(`[Tournament] Random 3v3: ${balanced.unassigned.length} remainder player(s) sit out round 1.`);
+      }
+      if (teamEntities.length === 0) {
+        return { success: false, error: 'Not enough eligible players to form a 3v3 team (need at least 3 checked-in registered players).' };
+      }
+    }
+
+    for (let i = 0; i < teamEntities.length; i += 2) {
+      const teamA = teamEntities[i];
+      const teamB = teamEntities[i + 1] || null;
 
       if (!teamB) {
         await tdb('createTournamentMatch', {
@@ -1810,7 +1849,7 @@ export async function generateInitialTournamentMatches(client, eventId, options 
   }
 
   syncEventDiscordEmbed(client, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
-  return { success: true };
+  return { success: true, ...(matchWarning ? { warning: matchWarning } : {}) };
 }
 
 
@@ -1870,6 +1909,11 @@ export async function setAndAdvanceMatchWinner(client, eventId, matchId, winnerI
 
 
 export async function cancelTournamentMatchById(client, eventId, matchId, declaredBy) {
+  const preMatches = await tdb('getTournamentMatches', eventId);
+  const preMatch = preMatches.find(m => m.id === matchId);
+  if (!preMatch) return { success: false, error: 'Match not found' };
+  if (preMatch.status === 'completed') return { success: false, error: 'Cannot cancel a completed match. Re-open it first.' };
+
   await tdb('cancelTournamentMatch', matchId, declaredBy);
 
   const allMatches = await tdb('getTournamentMatches', eventId);
@@ -2034,6 +2078,16 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
   const allMatches = await tdb('getTournamentMatches', eventId);
   const event = await tdb('getEvent', eventId);
   const maxLives = event && event.max_lives ? parseInt(event.max_lives, 10) : 1;
+
+  // Live admin state: healer marks and disqualifications applied mid-game
+  // take effect from the next round generation onward.
+  const liveParticipants = await tdb('getParticipants', eventId).catch(() => []);
+  const healerByUserId = {};
+  const dqUserIds = new Set();
+  for (const p of liveParticipants || []) {
+    healerByUserId[String(p.user_id)] = p.is_healer === 1 ? 1 : 0;
+    if (p.status && p.status !== 'accepted') dqUserIds.add(String(p.user_id));
+  }
   const BYE = 'BYE§BYE§BYE (Auto-Advance)';
 
   const stats = {};
@@ -2078,6 +2132,14 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
     if (!stats[p]) stats[p] = { losses: 0, byes: 0, lastByeRound: 0, matchesPlayed: 0, opponents: new Set(), wins: 0 };
   }
 
+  // Disqualified players eliminate their (fixed) team entity from future rounds.
+  for (const p of allPlayerSet) {
+    const memberUids = String(p).split('|').map(part => extractUserIdFromKey(part.trim()));
+    if (memberUids.some(uid => dqUserIds.has(uid))) {
+      stats[p].losses = Math.max(stats[p].losses, maxLives);
+    }
+  }
+
   const activePlayers = [...allPlayerSet].filter(p => stats[p].losses < maxLives);
 
   if (activePlayers.length === 0) {
@@ -2085,6 +2147,155 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
     const podium = { '1st': champion, '2nd': 'N/A', '3rd': 'N/A' };
     await tdb('updateEvent', eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
     return { completed: true, champion };
+  }
+
+  // Random 3v3: individuals are redrawn into fresh teams every round.
+  // Fixed 3v3 keeps team entities and uses the entity bracket below.
+  if ((event?.tournament_format || '1v1') === '3v3' && (event?.team_mode || 'random') !== 'fixed') {
+    const records = new Map();
+    const ensureRecord = (key) => {
+      if (!records.has(key)) records.set(key, { key, wins: 0, losses: 0, played: 0 });
+      return records.get(key);
+    };
+    const expandEntity = (entity) => String(entity || '').split('|').map(s => s.trim()).filter(s => s && !s.includes('BYE'));
+
+    for (const m of allMatches) {
+      if (m.is_placement_match === 1) continue;
+      if (m.status !== 'completed' && m.status !== 'cancelled') continue;
+      const entities = (m.player_ids || []).filter(Boolean);
+      const isByeMatch = entities.some(e => String(e).includes('BYE'));
+      for (const ent of entities) {
+        for (const memberKey of expandEntity(ent)) {
+          const rec = ensureRecord(memberKey);
+          if (isByeMatch) continue;
+          rec.played++;
+          if (m.status === 'completed') {
+            if (String(ent) === String(m.winner_id)) rec.wins++;
+            else rec.losses++;
+          } else {
+            rec.losses++;
+          }
+        }
+      }
+    }
+
+    // Players who sat out earlier rounds (remainder) join the pool at 0-0.
+    for (const p of eligible3v3Participants(liveParticipants)) {
+      const key = playerKeyForParticipant(p);
+      if (!records.has(key)) ensureRecord(key);
+    }
+
+    const nextRoundR = currentRound + 1;
+    let matchNumR = Math.max(...allMatches.map(m => m.match_number), 0) + 1;
+    const activeRecords = [...records.values()].filter(r => r.losses < maxLives && !dqUserIds.has(String(r.key).split('§')[0]));
+    // Endgame is decided by players who have actually played; never-played
+    // remainder seeds joining late must not block completion.
+    const playedActive = activeRecords.filter(r => r.played > 0);
+    const endPool = playedActive.length > 0 ? playedActive : activeRecords;
+
+    if (endPool.length <= 3) {
+      let champion;
+      const winnerMembers = expandEntity(winnerId).filter(k => endPool.some(r => r.key === k));
+      if (endPool.length === 3 && winnerMembers.length === 3) {
+        champion = winnerMembers.join('|');
+      } else if (endPool.length === 3) {
+        champion = endPool.map(r => r.key).sort().join('|');
+      } else {
+        const best = [...endPool].sort((a, b) => b.wins - a.wins || a.losses - b.losses)[0];
+        champion = best ? best.key : (winnerId || 'N/A');
+      }
+
+      let runnerUp = 'N/A';
+      const championSet = new Set(expandEntity(champion));
+      const championMatch = [...allMatches]
+        .filter(m => m.status === 'completed' && m.is_placement_match !== 1 && m.winner_id)
+        .sort((a, b) => (b.round || 0) - (a.round || 0) || (b.match_number || 0) - (a.match_number || 0))
+        .find(m => {
+          const wMembers = expandEntity(m.winner_id);
+          return wMembers.length === championSet.size && wMembers.every(k => championSet.has(k));
+        });
+      if (championMatch) {
+        const loserEntity = (championMatch.player_ids || []).find(e => String(e) !== String(championMatch.winner_id) && !String(e).includes('BYE'));
+        if (loserEntity) runnerUp = loserEntity;
+      }
+
+      const podium = { '1st': champion, '2nd': runnerUp, '3rd': 'N/A' };
+      await tdb('updateEvent', eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
+      console.log(`[Tournament] Random 3v3 redraw complete: champion ${champion}`);
+      return { completed: true, champion };
+    }
+
+    // Group by losses (similar records together), carry remainders forward,
+    // then pair healer teams with healer teams where possible, similar wins next.
+    const buckets = new Map();
+    for (const r of activeRecords) {
+      if (!buckets.has(r.losses)) buckets.set(r.losses, []);
+      buckets.get(r.losses).push(r);
+    }
+    const teamObjs = [];
+    let carry = [];
+    for (const losses of [...buckets.keys()].sort((a, b) => a - b)) {
+      const pool = [...carry, ...buckets.get(losses).map(r => r.key)];
+      const drawn = drawTeamsFromIndividuals(pool, healerByUserId);
+      const segment = drawn.teams.map(t => ({
+        compound_id: t.compound_id,
+        healer_count: t.healer_count,
+        avgWins: t.members.reduce((sum, k) => sum + (records.get(k)?.wins || 0), 0) / Math.max(1, t.members.length)
+      }));
+      segment.sort((a, b) => b.healer_count - a.healer_count || b.avgWins - a.avgWins);
+      teamObjs.push(...segment);
+      carry = drawn.leftover;
+    }
+    if (carry.length > 0) {
+      console.log(`[Tournament] Random 3v3 redraw: ${carry.length} player(s) rest this round.`);
+    }
+
+    if (teamObjs.length === 1) {
+      // Only one legal team can be formed and everyone else rests — a BYE-only
+      // round would never be declared, so crown this team directly. The team
+      // is drawn from the lowest-loss buckets first, so it outranks the rests.
+      const champion = teamObjs[0].compound_id;
+      const championMembers = new Set(expandEntity(champion));
+      const runnerUpRec = playedActive
+        .filter(r => !championMembers.has(r.key))
+        .sort((a, b) => b.wins - a.wins || a.losses - b.losses)[0];
+      const podium = { '1st': champion, '2nd': runnerUpRec ? runnerUpRec.key : 'N/A', '3rd': 'N/A' };
+      await tdb('updateEvent', eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]), status: 'completed' });
+      console.log(`[Tournament] Random 3v3 redraw complete (sole team): champion ${champion}`);
+      return { completed: true, champion };
+    }
+
+    const BYE_R = 'BYE§BYE§BYE (Auto-Advance)';
+    for (let i = 0; i < teamObjs.length; i += 2) {
+      const t1 = teamObjs[i].compound_id;
+      const t2 = teamObjs[i + 1]?.compound_id || null;
+      if (!t2) {
+        await tdb('createTournamentMatch', {
+          id: `match_${eventId}_${nextRoundR}_${matchNumR}`,
+          event_id: eventId,
+          match_number: matchNumR,
+          round: nextRoundR,
+          player_ids: [t1, BYE_R],
+          winner_id: t1,
+          status: 'completed',
+          declared_by: 'System (BYE)',
+          cooldown_until: 0
+        });
+      } else {
+        await tdb('createTournamentMatch', {
+          id: `match_${eventId}_${nextRoundR}_${matchNumR}`,
+          event_id: eventId,
+          match_number: matchNumR,
+          round: nextRoundR,
+          player_ids: [t1, t2],
+          status: 'pending',
+          cooldown_until: 0
+        });
+      }
+      matchNumR++;
+    }
+
+    return { completed: false, nextRound: nextRoundR };
   }
 
   if (activePlayers.length === 1) {
@@ -2109,14 +2320,18 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
       const pair = (m.player_ids || []).filter(p => p && !String(p).includes('BYE')).sort();
       resolvedPairs.add(pair.join('§'));
     });
+    const pairedPlayers = new Set();
     for (let i = 0; i < eliminatedStats.length - 1; i++) {
       const a = eliminatedStats[i];
       const b = eliminatedStats[i + 1];
       if (a.furthestRound !== b.furthestRound || a.wins !== b.wins) continue;
       if (a.h2h[b.player] !== undefined) continue;
+      if (pairedPlayers.has(a.player) || pairedPlayers.has(b.player)) continue;
       const pairKey = [a.player, b.player].sort().join('§');
       if (resolvedPairs.has(pairKey)) continue;
       placementPairs.push({ playerA: a.player, playerB: b.player, position: i + 3 });
+      pairedPlayers.add(a.player);
+      pairedPlayers.add(b.player);
     }
 
     const placementMode = event?.placement_mode || 'podium_only';
@@ -2147,6 +2362,11 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
       }
 
       const podium = { '1st': champion, '2nd': runnerUp };
+      // Untied eliminated ranks are already decided by the ranking — seed them
+      // so placement winners only fill the tied slots they contest.
+      eliminatedStats.forEach((s, idx) => {
+        if (!pairedPlayers.has(s.player)) podium[placementKey(idx + 3)] = s.player;
+      });
       await tdb('updateEvent', eventId, { podium_json: JSON.stringify(podium), winners_json: JSON.stringify([champion]) });
       return { completed: false, placement: true, nextRound: currentRound + 1 };
     }
@@ -2245,8 +2465,8 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
     let count = 0;
     for (const part of parts) {
       const p = part.trim();
-      const pObj = Object.values(stats).find(s => s.player === p) || {};
-      if (pObj.is_healer === 1 || String(p).toLowerCase().includes('healer')) {
+      const uid = extractUserIdFromKey(p);
+      if (healerByUserId[uid] === 1 || String(p).toLowerCase().includes('healer')) {
         count++;
       }
     }
@@ -2284,6 +2504,11 @@ export async function advanceTournamentRoundCore(eventId, currentRound, winnerId
               cost += 100 + Math.abs(hcA - hcB) * 50;
             }
           }
+          // Similar records fight each other: losses matter most, then wins.
+          const statsA = stats[group[i]] || {};
+          const statsB = stats[group[j]] || {};
+          cost += Math.abs((statsA.losses || 0) - (statsB.losses || 0)) * 15;
+          cost += Math.abs((statsA.wins || 0) - (statsB.wins || 0)) * 5;
         }
       }
       return cost;
@@ -2439,6 +2664,9 @@ export async function drawGiveawayWinners(client, eventId) {
   if ((event.event_type || 'standard') !== 'giveaway') {
     return { success: false, error: 'This event is not a giveaway.' };
   }
+  if (event.status === 'completed') {
+    return { success: false, error: 'This giveaway has already been completed — winners were already drawn.' };
+  }
 
   const winners = pickGiveawayWinners(getParticipants(eventId), event.winner_count);
   if (winners.length === 0) {
@@ -2586,11 +2814,143 @@ export async function reopenOrChangeMatchWinner(client, eventId, matchId, newWin
 
 
 
+// Eligible 3v3 pool: accepted + approved + checked in. Single source of
+// truth shared by balanced generation, fixed-team grouping and redraws.
+export function eligible3v3Participants(participants = []) {
+  return participantsInState(participants || [], 'approved').filter(p => p.checked_in !== 0);
+}
+
+export function normalizeTeamName(name) {
+  return String(name || '').trim().replace(/\s+/g, ' ');
+}
+
+export function playerKeyForParticipant(p) {
+  let ign = '';
+  try { ign = (getProfile(p.user_id)?.game_username || '').trim(); } catch {}
+  if (!ign) ign = p.ign || p.username || `User ${p.user_id}`;
+  const discordName = p.username || `User ${p.user_id}`;
+  return `${p.user_id}§${discordName}§${ign}`;
+}
+
+function compTagForHealerCount(hCount) {
+  if (hCount === 0) return 'NON_HEALER_TEAM';
+  if (hCount >= 2) return 'MULTI_HEALER_TEAM';
+  return 'HEALER_TEAM';
+}
+
+// Fixed mode: players register the same team name (participants.team_id).
+// Only groups of exactly 3 eligible players become teams.
+export function groupFixed3v3Teams(participants = []) {
+  const pool = eligible3v3Participants(participants);
+  const byKey = new Map();
+  const unassigned = [];
+
+  for (const p of pool) {
+    const display = normalizeTeamName(p.team_id);
+    if (!display) { unassigned.push(p); continue; }
+    const key = display.toLowerCase();
+    if (!byKey.has(key)) byKey.set(key, { team_name: display, members: [] });
+    byKey.get(key).members.push(p);
+  }
+
+  const teams = [];
+  const incomplete = [];
+  const oversized = [];
+  const blocked = [];
+
+  for (const [key, group] of [...byKey.entries()].sort((a, b) => a[1].team_name.localeCompare(b[1].team_name))) {
+    const members = [...group.members].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0) || String(a.username || '').localeCompare(String(b.username || '')));
+    if (members.length < 3) {
+      incomplete.push({ team_name: group.team_name, size: members.length, members });
+      continue;
+    }
+    const fielded = members.slice(0, 3);
+    const extra = members.slice(3);
+    const hCount = fielded.filter(m => m.is_healer === 1).length;
+    if (hCount > 1) {
+      // Hard rule: a team with more than 1 healer is never fielded.
+      blocked.push({ team_name: group.team_name, size: members.length, healers: hCount });
+      unassigned.push(...members);
+      continue;
+    }
+    if (extra.length > 0) {
+      oversized.push({ team_name: group.team_name, size: members.length, extra: extra.length });
+      unassigned.push(...extra);
+    }
+    teams.push({
+      team_id: `team_${key.replace(/[^a-z0-9]+/g, '_')}`,
+      team_name: group.team_name,
+      compound_id: fielded.map(m => playerKeyForParticipant(m)).join('|'),
+      members: fielded,
+      healer_count: hCount,
+      composition_tag: compTagForHealerCount(hCount)
+    });
+  }
+
+  const lines = [];
+  if (incomplete.length > 0) {
+    lines.push(`Incomplete team(s): ${incomplete.map(t => `${t.team_name} (${t.size}/3)`).join(', ')}`);
+  }
+  if (oversized.length > 0) {
+    lines.push(`Oversized team(s): ${oversized.map(t => `${t.team_name} has ${t.size} players — only the first 3 are fielded`).join(', ')}`);
+  }
+  if (blocked.length > 0) {
+    lines.push(`Not fielded (more than 1 healer): ${blocked.map(t => t.team_name).join(', ')}`);
+  }
+  if (unassigned.length > 0) {
+    lines.push(`${unassigned.length} player(s) without a complete team are not fielded.`);
+  }
+
+  return {
+    teams,
+    incomplete,
+    oversized,
+    blocked,
+    unassigned,
+    hasImbalance: incomplete.length > 0 || oversized.length > 0,
+    imbalanceMessage: lines.length > 0 ? `Fixed-team check: ${teams.length} complete team(s) of 3.\n${lines.join('\n')}` : null
+  };
+}
+
+// Draws fresh teams of 3 from individual player keys (random redraw mode).
+// Hard rule: at most 1 healer per team — excess healers are never fielded.
+export function drawTeamsFromIndividuals(playerKeys = [], healerByUserId = {}) {
+  const shuffled = [...(playerKeys || [])];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const uidOf = (k) => String(k).split('§')[0];
+  const healers = shuffled.filter(k => healerByUserId[uidOf(k)] === 1);
+  const nonHealers = shuffled.filter(k => healerByUserId[uidOf(k)] !== 1);
+
+  const numTeams = Math.floor(shuffled.length / 3);
+  const slots = Array.from({ length: numTeams }, () => []);
+  const designatedHealerIds = new Set();
+
+  for (let i = 0; i < numTeams && healers.length > 0; i++) {
+    const key = healers.shift();
+    slots[i].push(key);
+    designatedHealerIds.add(uidOf(key));
+  }
+
+  const fillers = [...nonHealers];
+  for (const slot of slots) {
+    while (slot.length < 3 && fillers.length > 0) slot.push(fillers.shift());
+  }
+
+  const teams = slots.filter(s => s.length === 3).map(members => ({
+    members,
+    compound_id: members.join('|'),
+    healer_count: members.filter(k => designatedHealerIds.has(uidOf(k))).length
+  }));
+  const leftover = [...fillers, ...healers, ...slots.filter(s => s.length < 3).flat()];
+
+  return { teams, leftover };
+}
+
 export function generateBalanced3v3Teams(participants = []) {
-  const active = (participants || []).filter(p =>
-    p && (p.status === 'accepted' || p.approval_status === 'approved') &&
-    (p.checked_in === undefined || p.checked_in === 1)
-  );
+  const active = eligible3v3Participants(participants);
 
   const healers = active.filter(p => p.is_healer === 1);
   const nonHealers = active.filter(p => !p.is_healer);
@@ -2616,22 +2976,22 @@ export function generateBalanced3v3Teams(participants = []) {
     const excessHealers = healerCount - idealHealersRequired;
     imbalanceMessage = `Extra healers: ${totalPlayers} participants create ${numTeams} teams.\n` +
       `Available healers: ${healerCount}. Ideal required: ${idealHealersRequired}.\n` +
-      `${excessHealers} team(s) will contain multiple healers (HHN).\n` +
-      `Matchmaking will prioritize like-vs-like composition matching.`;
+      `${excessHealers} healer(s) sit out — every team fields at most 1 healer.`;
   }
 
   const shuffledHealers = [...healers].sort(() => 0.5 - Math.random());
   const shuffledNonHealers = [...nonHealers].sort(() => 0.5 - Math.random());
 
   const teamSlots = Array.from({ length: numTeams }, () => []);
+  const designatedHealerIds = new Set();
 
-
-  for (let i = 0; i < numTeams; i++) {
-    if (shuffledHealers.length > 0) {
-      teamSlots[i].push(shuffledHealers.shift());
-    }
+  // Hard rule: at most 1 healer per team. Excess healers are never placed;
+  // slots that cannot fill with non-healers are dropped entirely.
+  for (let i = 0; i < numTeams && shuffledHealers.length > 0; i++) {
+    const healer = shuffledHealers.shift();
+    teamSlots[i].push(healer);
+    designatedHealerIds.add(String(healer.user_id));
   }
-
 
   for (let i = 0; i < numTeams; i++) {
     while (teamSlots[i].length < 3 && shuffledNonHealers.length > 0) {
@@ -2639,21 +2999,15 @@ export function generateBalanced3v3Teams(participants = []) {
     }
   }
 
+  const completeSlots = teamSlots.filter(s => s.length === 3);
+  const droppedPlayers = teamSlots.filter(s => s.length < 3).flat();
+  const unassignedPlayers = [...droppedPlayers, ...shuffledHealers, ...shuffledNonHealers];
 
-  for (let i = 0; i < numTeams; i++) {
-    while (teamSlots[i].length < 3 && shuffledHealers.length > 0) {
-      teamSlots[i].push(shuffledHealers.shift());
-    }
-  }
+  const teams = completeSlots.map((members, idx) => {
+    const hCount = members.filter(m => designatedHealerIds.has(String(m.user_id))).length;
+    const compTag = compTagForHealerCount(hCount);
 
-  const teams = teamSlots.map((members, idx) => {
-    const hCount = members.filter(m => m.is_healer === 1).length;
-    let compTag = 'HEALER_TEAM';
-    if (hCount === 0) compTag = 'NON_HEALER_TEAM';
-    else if (hCount >= 2) compTag = 'MULTI_HEALER_TEAM';
-
-    const memberNames = members.map(m => m.username || m.ign || m.user_id);
-    const compoundId = memberNames.join('|');
+    const compoundId = members.map(m => playerKeyForParticipant(m)).join('|');
 
     return {
       team_id: `team_${idx + 1}_${Math.random().toString(36).substring(2, 6)}`,
@@ -2669,11 +3023,11 @@ export function generateBalanced3v3Teams(participants = []) {
     teams,
     healerCount,
     nonHealerCount,
-    numTeams,
+    numTeams: teams.length,
     remainderCount,
     idealHealersRequired,
     hasImbalance,
     imbalanceMessage,
-    unassigned: [...shuffledHealers, ...shuffledNonHealers]
+    unassigned: unassignedPlayers
   };
 }

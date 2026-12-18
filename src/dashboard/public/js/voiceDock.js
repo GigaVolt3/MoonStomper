@@ -10,8 +10,20 @@
 // localStorage.moon_voice_dock === 'off' is the kill switch. Default on.
 
 import { escapeHtml } from './render-safe.js';
+import { confirmAction } from './overlay.js';
 
 const IS_EMBEDDED = typeof window !== 'undefined' && window.parent !== window;
+// Shared local preferences. Same keys read/written by voiceOverlay.js and
+// the Notification settings voice overlay card (modules/userNotifications.js).
+const OVERLAY_PREFS_KEY = 'moon_voice_overlay_prefs';
+const OVERLAY_PREF_DEFAULTS = {
+  enabled: true,
+  inAppEnabled: true,
+  onlyWhenConnected: true,
+  showMicStatus: true,
+  size: 'compact',
+  opacity: 0.75,
+};
 
 function voiceDockEnabled() {
   try {
@@ -37,6 +49,47 @@ function clampVolume(n) {
   const num = Number(n);
   if (!Number.isFinite(num)) return 100;
   return Math.max(0, Math.min(100, Math.round(num)));
+}
+
+function readOverlayPrefs() {
+  try {
+    const saved = JSON.parse(readPref(OVERLAY_PREFS_KEY, 'null'));
+    if (saved && typeof saved === 'object') {
+      const next = { ...OVERLAY_PREF_DEFAULTS, ...saved };
+      if (!['compact', 'medium', 'large'].includes(next.size)) next.size = OVERLAY_PREF_DEFAULTS.size;
+      next.opacity = Math.max(0.35, Math.min(1, Number(next.opacity) || OVERLAY_PREF_DEFAULTS.opacity));
+      return next;
+    }
+  } catch {}
+  return { ...OVERLAY_PREF_DEFAULTS };
+}
+
+async function syncOverlayPrefsToServer(vo) {
+  try {
+    const res = await fetch('/api/notifications/settings', { credentials: 'include' });
+    if (!res.ok) return;
+    const data = await res.json().catch(() => null);
+    const settings = data?.settings;
+    if (!settings || typeof settings !== 'object') return;
+    settings.voiceOverlay = { ...(settings.voiceOverlay || {}), ...vo };
+    await fetch('/api/notifications/settings', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    });
+  } catch {}
+}
+
+function saveOverlayPrefs(patch) {
+  const next = { ...readOverlayPrefs(), ...patch };
+  if (!['compact', 'medium', 'large'].includes(next.size)) next.size = OVERLAY_PREF_DEFAULTS.size;
+  next.opacity = Math.max(0.35, Math.min(1, Number(next.opacity) || OVERLAY_PREF_DEFAULTS.opacity));
+  writePref(OVERLAY_PREFS_KEY, JSON.stringify(next));
+  state._overlayPrefs = next;
+  try { window.dispatchEvent(new CustomEvent('moonvoice:prefs', { detail: next })); } catch {}
+  void syncOverlayPrefsToServer(next);
+  return next;
 }
 
 const state = {
@@ -194,6 +247,8 @@ function statusText() {
 
 function dockHtml() {
   const label = state.label || 'Private call';
+  const muteLabel = state.muted ? 'Unmute microphone' : 'Mute microphone';
+  const deafenLabel = state.deafened ? 'Undeafen' : 'Deafen';
   return `
     <div class="vd-dock" role="region" aria-label="Voice room controls">
       <span class="vd-live" aria-hidden="true"></span>
@@ -202,10 +257,10 @@ function dockHtml() {
         <span class="vd-status">${escapeHtml(statusText())}</span>
       </span>
       <span class="vd-actions">
-        <button type="button" class="btn btn-secondary btn-sm vd-44" data-vd="mute" aria-pressed="${state.muted}" aria-label="${state.muted ? 'Unmute microphone' : 'Mute microphone'}">${state.muted ? 'Unmute' : 'Mute'}</button>
-        <button type="button" class="btn btn-ghost btn-sm vd-44" data-vd="deafen" aria-pressed="${state.deafened}" aria-label="${state.deafened ? 'Undeafen' : 'Deafen'}">${state.deafened ? 'Undeafen' : 'Deafen'}</button>
-        <button type="button" class="btn btn-ghost btn-sm vd-44" data-vd="sheet" aria-label="Open ${escapeHtml(label)} voice room" aria-expanded="${state.sheetOpen}">Room</button>
-        <button type="button" class="btn btn-ghost btn-sm vd-44 vd-danger" data-vd="leave" aria-label="Leave ${escapeHtml(label)} voice">Leave</button>
+        <button type="button" class="btn btn-secondary btn-sm vd-44" data-vd="mute" aria-pressed="${state.muted}" aria-label="${muteLabel}" title="${muteLabel}">${state.muted ? 'Unmute' : 'Mute'}</button>
+        <button type="button" class="btn btn-ghost btn-sm vd-44" data-vd="deafen" aria-pressed="${state.deafened}" aria-label="${deafenLabel}" title="${deafenLabel}">${state.deafened ? 'Undeafen' : 'Deafen'}</button>
+        <button type="button" class="btn btn-ghost btn-sm vd-44" data-vd="sheet" aria-label="Audio &amp; devices" title="Audio &amp; devices: microphones, speakers, tests and overlay" aria-expanded="${state.sheetOpen}">Audio &amp; devices</button>
+        <button type="button" class="btn btn-ghost btn-sm vd-44 vd-danger" data-vd="leave" aria-label="Leave ${escapeHtml(label)} voice" title="Leave ${escapeHtml(label)} voice">Leave voice</button>
       </span>
     </div>`;
 }
@@ -234,6 +289,37 @@ function metricsHtml() {
     </li>`).join('') : '<li class="vd-muted">No direct peers yet.</li>';
 }
 
+function overlayPrefsHtml() {
+  const prefs = readOverlayPrefs();
+  const toggle = (key, label) => {
+    const on = Boolean(prefs[key]);
+    const stateLabel = `${label}: ${on ? 'On' : 'Off'}`;
+    return `<button type="button" class="btn ${on ? 'btn-secondary' : 'btn-ghost'} vd-44" role="switch" aria-checked="${on}" data-vd="pref" data-pref-key="${key}" aria-label="${label}" title="${stateLabel}"><span>${label}</span> <span aria-hidden="true">${on ? 'On' : 'Off'}</span></button>`;
+  };
+  const seg = (key, label, options) => {
+    const current = prefs[key];
+    return `<div class="vd-pref-seg" role="group" aria-label="${label}">
+      <span class="vd-pref-label">${label}</span>
+      <span class="vd-row-actions">
+        ${options.map(([val, text]) => {
+          const active = String(current) === String(val);
+          return `<button type="button" class="btn ${active ? 'btn-secondary' : 'btn-ghost'} btn-sm vd-44" data-vd="pref-set" data-pref-key="${key}" data-pref-value="${val}" aria-pressed="${active}" aria-label="${label}: ${text}" title="${label}: ${text}">${text}</button>`;
+        }).join('')}
+      </span>
+    </div>`;
+  };
+  return `
+    <p class="vd-kicker">Overlay</p>
+    <div class="vd-pref-list">
+      ${toggle('enabled', 'Show voice overlay')}
+      ${toggle('inAppEnabled', 'Overlay inside the app')}
+      ${toggle('onlyWhenConnected', 'Only while connected')}
+      ${toggle('showMicStatus', 'Show microphone status')}
+      ${seg('size', 'Overlay size', [['compact', 'Compact'], ['medium', 'Medium'], ['large', 'Large']])}
+      ${seg('opacity', 'Overlay opacity', [[0.5, '50 percent'], [0.75, '75 percent'], [1, '100 percent']])}
+    </div>`;
+}
+
 function sheetHtml() {
   const label = state.label || 'Private call';
   const peers = [...state.peers.values()];
@@ -246,7 +332,10 @@ function sheetHtml() {
       <div class="vd-sheet" role="dialog" aria-modal="true" aria-labelledby="vd-sheet-title" data-vd-panel>
         <div class="vd-sheet-head">
           <h2 id="vd-sheet-title">${escapeHtml(label)} voice</h2>
-          <button type="button" class="icbtn vd-close" data-vd="close" aria-label="Close voice room">&#215;</button>
+          <div class="vd-row-actions">
+            <button type="button" class="btn btn-secondary vd-danger vd-44" data-vd="leave" aria-label="Leave ${escapeHtml(label)} voice" title="Leave ${escapeHtml(label)} voice">Leave voice</button>
+            <button type="button" class="icbtn vd-close vd-44" data-vd="close" aria-label="Close voice room" title="Close voice room (Esc)">Close</button>
+          </div>
         </div>
         <div class="vd-sheet-body">
           <p class="vd-kicker">Participants</p>
@@ -254,49 +343,47 @@ function sheetHtml() {
             <li><span class="vd-avatar" aria-hidden="true">${escapeHtml((label[0] || '?').toUpperCase())}</span><span class="vd-peer-main"><b>You</b><span class="vd-muted">${state.deafened ? 'Deafened' : state.muted ? 'Muted' : 'Live'}</span></span><span class="chip chip-brand">You</span></li>
             ${peers.map((peer) => `<li><span class="vd-avatar" aria-hidden="true">${escapeHtml(String(peer.username || 'U')[0].toUpperCase())}</span><span class="vd-peer-main"><b>${escapeHtml(peer.username || 'User')}</b><span class="vd-muted">${peer.speaking ? 'Speaking now' : 'Listening'}</span></span></li>`).join('')}
           </ul>
-          <div class="vd-row-actions">
-            <button type="button" class="btn btn-secondary vd-44" data-vd="mute" aria-pressed="${state.muted}">${state.muted ? 'Unmute' : 'Mute'}</button>
-            <button type="button" class="btn btn-secondary vd-44" data-vd="deafen" aria-pressed="${state.deafened}">${state.deafened ? 'Undeafen' : 'Deafen'}</button>
-          </div>
+          <p class="vd-help">Call controls (Mute, Deafen, Leave voice) are on the voice dock bar.</p>
 
           <p class="vd-kicker">Audio &amp; devices</p>
           <label class="vd-field" for="vd-input">
-            <span class="vd-sr">Input device</span>
-            <select id="vd-input" data-vd="input">
+            <span>Input device (microphone)</span>
+            <select id="vd-input" data-vd="input" aria-label="Input device">
               ${deviceOptions(inputDevices, 'audioinput', state.inputDeviceId)}
             </select>
           </label>
           <label class="vd-field" for="vd-output">
-            <span class="vd-sr">Output device</span>
-            <select id="vd-output" data-vd="output">
+            <span>Output device (speaker)</span>
+            <select id="vd-output" data-vd="output" aria-label="Output device">
               ${deviceOptions(outputDevices, 'audiooutput', state.outputDeviceId)}
             </select>
           </label>
           <label class="vd-field vd-range" for="vd-invol">
             <span>Input volume <output id="vd-invol-out">${state.inputVolume}%</output></span>
-            <input type="range" id="vd-invol" min="0" max="100" step="1" value="${state.inputVolume}" data-vd-range="input" />
+            <input type="range" id="vd-invol" min="0" max="100" step="1" value="${state.inputVolume}" data-vd-range="input" aria-label="Input volume" />
           </label>
           <label class="vd-field vd-range" for="vd-outvol">
             <span>Output volume <output id="vd-outvol-out">${state.outputVolume}%</output></span>
-            <input type="range" id="vd-outvol" min="0" max="100" step="1" value="${state.outputVolume}" data-vd-range="output" />
+            <input type="range" id="vd-outvol" min="0" max="100" step="1" value="${state.outputVolume}" data-vd-range="output" aria-label="Output volume" />
           </label>
           <div class="vd-test-row">
-            <button type="button" class="btn btn-secondary btn-sm vd-44" data-vd="mic-test" aria-pressed="${state.micTesting}">${state.micTesting ? 'Stop mic test' : 'Test mic'}</button>
+            <button type="button" class="btn btn-secondary btn-sm vd-44" data-vd="mic-test" aria-pressed="${state.micTesting}" aria-label="${state.micTesting ? 'Stop mic test' : 'Test mic'}" title="${state.micTesting ? 'Stop mic test' : 'Test mic'}">${state.micTesting ? 'Stop mic test' : 'Test mic'}</button>
             <span class="vd-meter" aria-hidden="true"><span data-vd="mic-meter" style="width:${Math.min(100, Math.round(state.micLevel * 100))}%"></span></span>
-            <button type="button" class="btn btn-secondary btn-sm vd-44" data-vd="speaker-test">Test speaker</button>
+            <button type="button" class="btn btn-secondary btn-sm vd-44" data-vd="speaker-test" aria-label="Test speaker" title="Test speaker">Test speaker</button>
           </div>
 
-          <p class="vd-kicker">Connection metrics</p>
-          <ul class="vd-metrics">${metrics}</ul>
+          ${overlayPrefsHtml()}
 
-          <p class="vd-kicker">Log</p>
-          <ul class="vd-log">${logs}</ul>
+          <p class="vd-help">Leaving voice removes you from ${escapeHtml(label)}. Server voice rooms are also listed under <a href="/chat?tab=servers" data-click="app.navigate" data-page="chat?tab=servers" data-vd-nav>Chat &gt; Servers</a>; the Discord bridge is in the <a href="/chat?tab=servers" data-click="app.navigate" data-page="chat?tab=servers" data-vd-nav>server voice panel</a>.</p>
+          <p class="vd-help">Shortcuts: Ctrl+M mute, Ctrl+Shift+M deafen, Esc close the room. Drag the overlay header to move the overlay.</p>
 
-          <p class="vd-help">Leaving voice removes you from ${escapeHtml(label)}. Server voice rooms are also listed under Chat &gt; Servers; the Discord bridge is in the server voice panel.</p>
-          <div class="vd-leave-wrap">
-            <button type="button" class="btn btn-secondary block vd-danger vd-44" data-vd="leave">Leave voice</button>
-            <button type="button" class="btn btn-ghost block vd-44" data-vd="close">Close</button>
-          </div>
+          <details class="vd-diag" data-vd-diag>
+            <summary>Diagnostics</summary>
+            <p class="vd-kicker">Connection metrics</p>
+            <ul class="vd-metrics">${metrics}</ul>
+            <p class="vd-kicker">Log</p>
+            <ul class="vd-log">${logs}</ul>
+          </details>
         </div>
       </div>
     </div>`;
@@ -313,6 +400,7 @@ function render(force = false) {
     t: state.micTesting,
     c: state.peers.size,
     ids: [...state.peers.keys()],
+    p: readOverlayPrefs(),
   });
   if (!force && signature === lastRenderSignature) return;
   lastRenderSignature = signature;
@@ -966,7 +1054,24 @@ async function toggleDeafen() {
   emitChange();
 }
 
+async function confirmAndLeave() {
+  const label = state.label || 'this call';
+  const ok = await confirmAction({
+    title: 'Leave voice?',
+    body: `Leave ${label} voice? You will stop sending and hearing audio and be removed from the room.`,
+    confirmLabel: 'Leave voice',
+    danger: true,
+  });
+  if (ok) await leave();
+}
+
 function onClick(event) {
+  if (!root?.contains(event.target)) return;
+  const nav = event.target.closest?.('[data-vd-nav]');
+  if (nav) {
+    setSheetOpen(false);
+    return;
+  }
   const button = event.target.closest?.('[data-vd]');
   if (!button || !root?.contains(button)) return;
   const action = button.dataset.vd;
@@ -976,8 +1081,28 @@ function onClick(event) {
   else if (action === 'close') setSheetOpen(false);
   else if (action === 'backdrop') {
     if (event.target === button) setSheetOpen(false);
-  } else if (action === 'leave') void leave();
-  else if (action === 'mic-test') { if (state.micTesting) stopMicTest(); else startMicTest(); }
+  } else if (action === 'leave') void confirmAndLeave();
+  else if (action === 'pref') {
+    const key = button.dataset.prefKey;
+    if (key in OVERLAY_PREF_DEFAULTS) {
+      const current = readOverlayPrefs();
+      const next = saveOverlayPrefs({ [key]: !current[key] });
+      state._overlayPrefs = next;
+      render(true);
+    }
+  } else if (action === 'pref-set') {
+    const key = button.dataset.prefKey;
+    const raw = button.dataset.prefValue;
+    if (key === 'opacity') {
+      const next = saveOverlayPrefs({ opacity: Number(raw) });
+      state._overlayPrefs = next;
+      render(true);
+    } else if (key === 'size') {
+      const next = saveOverlayPrefs({ size: raw });
+      state._overlayPrefs = next;
+      render(true);
+    }
+  } else if (action === 'mic-test') { if (state.micTesting) stopMicTest(); else startMicTest(); }
   else if (action === 'speaker-test') playSpeakerTest();
 }
 
@@ -1020,7 +1145,19 @@ function onInput(event) {
 }
 
 function onKeyDown(event) {
+  if (state.joined && (event.ctrlKey || event.metaKey) && !event.altKey && String(event.key).toLowerCase() === 'm') {
+    const target = event.target;
+    const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+    if (!typing) {
+      event.preventDefault();
+      if (event.shiftKey) void toggleDeafen();
+      else void toggleMute();
+      return;
+    }
+  }
   if (!state.sheetOpen) return;
+  // A shared confirm/overlay dialog owns Escape and Tab while it is open.
+  if (document.querySelector('.ds-overlay-backdrop, .ds-overlay')) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     setSheetOpen(false);

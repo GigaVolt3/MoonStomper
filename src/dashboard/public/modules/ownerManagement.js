@@ -1,11 +1,32 @@
 import { State, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showPromptDialog, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, closeModal, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons } from '../core.js';
 import { navigate, escHtml, appendLogLine, updateTelemetryDisplay, renderSparkline } from '../app.js';
-import { renderGuildMembers } from './guildManagement.js';
 import { wikiEscape } from '../wiki/helpers.js';
 import { delegate } from '../js/delegated.js';
 import { syncRouteAdsState } from '../js/ads-guard.js';
+import { confirmAction } from '../js/ui-kit.js';
 
 
+
+const OWNER_PAGE_ALIASES = {
+  'owner-overview': 'admin',
+  'owner-analytics': 'admin-analytics',
+  'owner-system': 'admin-system',
+  'owner-controls': 'admin-controls',
+  'owner-servers': 'admin-servers',
+  'owner-console': 'admin-console',
+  'owner-database': 'admin-data',
+  'owner-storage': 'admin-storage',
+  'owner-keys': 'admin-keys',
+  'admin-status': 'admin',
+  'admin-database': 'admin-data',
+};
+
+function isOnOwnerRoute(...routes) {
+  const raw = String(State.currentPage || '').split('?')[0].toLowerCase();
+  if (!raw) return true;
+  const current = OWNER_PAGE_ALIASES[raw] || raw;
+  return routes.includes(current);
+}
 
 const AVATAR_FALLBACK_SVG = "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22%236366F1%22><circle cx=%2212%22 cy=%2212%22 r=%2210%22 fill=%22%23312E81%22/><text x=%2212%22 y=%2216%22 font-size=%2212%22 font-weight=%22bold%22 text-anchor=%22middle%22 fill=%22%23FFFFFF%22>MS</text></svg>";
 
@@ -19,27 +40,23 @@ delegate('click', {
   'owner.run-console': () => window.executeConsoleCommand(),
   'owner.switch-db': (btn) => window.switchDb(btn.dataset.db),
   'owner.refresh-controls': () => renderOwnerControls(),
+  'owner.refresh-system': () => renderOwnerSystem(),
   'owner.wake-node': (btn) => window.wakeRenderNode(btn.dataset.nodeId),
   'owner.manage-node': (btn) => window.manageRenderNode(btn.dataset.nodeId),
-  'owner.update-presence': () => window.botControl('status', {
-    statusType: document.getElementById('ctrl-status-type').value,
-    activityText: document.getElementById('ctrl-activity').value
-  }),
+  'owner.update-presence': () => window.updateBotPresence(),
   'owner.toggle-silence': () => window.toggleBotSilence(),
-  'owner.send-announcement': () => window.botControl('announcement', {
-    messageText: document.getElementById('ctrl-announce').value
-  }),
+  'owner.send-announcement': () => window.sendGlobalAnnouncement(),
   'owner.bump-cache': () => window.bumpWebCacheVersion(),
   'owner.confirm-update': () => window.confirmUpdate(),
   'owner.audit-deps': () => window.botControl('npm-audit-fix'),
-  'owner.reload-commands': () => window.botControl('reload-commands'),
-  'owner.reload-config': () => window.botControl('reload-config'),
+  'owner.reload-commands': () => window.reloadBotFeature('reload-commands'),
+  'owner.reload-config': () => window.reloadBotFeature('reload-config'),
   'owner.github-sync': () => window.triggerGithubSync(),
   'owner.github-restore': () => window.triggerGithubRestore(),
   'owner.rollover-reset': () => window.rolloverReset(),
 
 
-  'owner.download-backup': () => fetch('/api/bot/control/download-backup', { method: 'POST' }).catch(() => {}),
+  'owner.download-backup': () => window.downloadDatabaseBackup(),
   'owner.toggle-maintenance': (btn) => window.toggleMaintenance(btn.dataset.enabled === 'true'),
   'owner.toggle-ads': (btn) => window.toggleWebsiteAds(btn.dataset.enabled === 'true'),
   'owner.confirm-restart': () => window.confirmRestart(),
@@ -48,7 +65,11 @@ delegate('click', {
   'owner.refresh-node': () => window.refreshNodeManager(),
   'owner.server-status': (btn, event) => {
     event.stopPropagation();
-    window.setServerStatus(btn.dataset.guildId, btn.dataset.status, btn.dataset.guildName);
+    window.setServerStatus(btn.dataset.guildId, btn.dataset.status, btn.dataset.guildName, btn.dataset.mode);
+  },
+  'owner.server-manage': (btn) => {
+    State.currentGuildId = btn.dataset.guildId;
+    navigate('guild-overview');
   }
 });
 
@@ -79,8 +100,16 @@ delegate('error', {
 async function renderOwnerOverview() {
   setLoading();
   const [status, analytics] = await Promise.all([api('/api/bot/status'), api('/api/bot/analytics')]);
-  if (!status) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load bot status. Check server logs.</p></div>`; return; }
-  if (!analytics) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load analytics data. Check server logs.</p></div>`; return; }
+  if (!status) {
+    $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load bot status. Check server logs.</p><div class="mt-2"><button class="btn btn-secondary" data-click="owner.navigate" data-page="admin-status">Retry</button></div></div>`;
+    initIcons();
+    return;
+  }
+  if (!analytics) {
+    $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load analytics data. Check server logs.</p><div class="mt-2"><button class="btn btn-secondary" data-click="owner.navigate" data-page="admin-status">Retry</button></div></div>`;
+    initIcons();
+    return;
+  }
 
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
@@ -154,11 +183,27 @@ async function renderOwnerOverview() {
       </div>
     </div>
 
-    <div class="flex gap-2 flex-wrap">
-      <button class="btn btn-primary" data-click="owner.navigate" data-page="owner-console"><i data-lucide="terminal"></i> Live Console</button>
-      <button class="btn btn-secondary" data-click="owner.navigate" data-page="owner-analytics"><i data-lucide="bar-chart-2"></i> Analytics</button>
-      <button class="btn btn-secondary" data-click="owner.navigate" data-page="owner-servers"><i data-lucide="castle"></i> All Servers</button>
-      <button class="btn btn-secondary" data-click="owner.navigate" data-page="owner-controls"><i data-lucide="sliders"></i> Controls</button>
+    <div class="section-header mt-4">
+      <div class="section-title">Admin shortcuts</div>
+    </div>
+    <div class="grid-auto mb-3">
+      ${[
+        { label: 'Overview', desc: 'Live health and telemetry', icon: 'shield', route: 'admin-status' },
+        { label: 'Analytics', desc: 'Global command usage', icon: 'bar-chart-2', route: 'admin-analytics' },
+        { label: 'System', desc: 'Version, runtime and stats', icon: 'cpu', route: 'admin-system' },
+        { label: 'Controls', desc: 'Presence, sync and danger zone', icon: 'sliders', route: 'admin-controls' },
+        { label: 'Servers', desc: 'Approve, deny and block servers', icon: 'users', route: 'admin-servers' },
+        { label: 'Console', desc: 'Live log and terminal', icon: 'terminal', route: 'admin-console' },
+        { label: 'Database', desc: 'Browse and export tables', icon: 'database', route: 'admin-database' },
+        { label: 'Storage', desc: 'Media files and quota', icon: 'hard-drive', route: 'admin-storage' },
+        { label: 'Contributed keys', desc: 'Review, revoke or restore keys', icon: 'key-round', route: 'admin-keys' },
+        { label: 'Cluster', desc: 'Render nodes and rollover', icon: 'server', route: 'admin-cluster' },
+      ].map((tile) => `
+        <button type="button" class="card admin-shortcut-tile" style="text-align:left;cursor:pointer" data-click="owner.navigate" data-page="${tile.route}">
+          <div class="flex items-center gap-2"><i data-lucide="${tile.icon}"></i><strong>${escHtml(tile.label)}</strong></div>
+          <div class="text-secondary text-xs mt-1">${escHtml(tile.desc)}</div>
+        </button>
+      `).join('')}
     </div>
   `;
   initIcons();
@@ -167,7 +212,11 @@ async function renderOwnerOverview() {
 async function renderOwnerAnalytics() {
   setLoading();
   const data = await api('/api/bot/analytics');
-  if (!data) { $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load analytics. Check server logs for errors in <code>/api/bot/analytics</code>.</p></div>`; return; }
+  if (!data) {
+    $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load analytics. Check server logs for errors in <code>/api/bot/analytics</code>.</p><div class="mt-2"><button class="btn btn-secondary" data-click="owner.navigate" data-page="admin-analytics">Retry</button></div></div>`;
+    initIcons();
+    return;
+  }
 
   const maxTotal = Math.max(...(data.failuresHistory || []).map(d => d.total), 1);
 
@@ -196,7 +245,7 @@ async function renderOwnerAnalytics() {
         <div class="card-title mb-2"><i data-lucide="calendar-days"></i> 7-Day Volume</div>
         <div class="bar-chart">
           ${(data.failuresHistory || []).map(d => `
-            <div class="bar" style="height:${Math.max(4, (d.total/maxTotal)*76)}px">
+            <div class="bar" tabindex="0" role="img" aria-label="${escHtml(d.label)}: ${d.total} total, ${d.fails} failed" title="${escHtml(d.label)}: ${d.total} total, ${d.fails} failed" style="height:${Math.max(4, (d.total/maxTotal)*76)}px">
               <div class="bar-tip">${escHtml(d.label)}: ${d.total} total, ${d.fails} failed</div>
             </div>
           `).join('')}
@@ -204,6 +253,12 @@ async function renderOwnerAnalytics() {
         <div class="flex justify-between mt-1 text-xs text-muted">
           ${(data.failuresHistory || []).map(d => `<span>${escHtml(d.label.split(' ')[1])}</span>`).join('')}
         </div>
+        <table class="table mt-2" aria-label="7-day command volume figures">
+          <thead><tr><th>Day</th><th>Total</th><th>Failed</th></tr></thead>
+          <tbody>
+            ${(data.failuresHistory || []).map(d => `<tr><td>${escHtml(d.label)}</td><td>${d.total}</td><td>${d.fails}</td></tr>`).join('')}
+          </tbody>
+        </table>
       </div>
       <div class="card">
         <div class="card-title mb-2"><i data-lucide="award"></i> Top Users (Global)</div>
@@ -253,7 +308,11 @@ async function renderOwnerAnalytics() {
 async function renderOwnerServers() {
   setLoading();
   const servers = await api('/api/servers');
-  if (!servers) return;
+  if (!servers) {
+    $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load servers. Check server logs.</p><div class="mt-2"><button class="btn btn-secondary" data-click="owner.navigate" data-page="admin-servers">Retry</button></div></div>`;
+    initIcons();
+    return;
+  }
 
   if (servers.length === 0) {
     $('page-content').innerHTML = `
@@ -284,9 +343,6 @@ async function renderOwnerServers() {
     const card = el('div', 'guild-card');
 
 
-    card.setAttribute('role', 'button');
-    card.setAttribute('tabindex', '0');
-    card.setAttribute('aria-label', `Manage ${g.name}`);
     const mods = g.modules || {};
     card.innerHTML = `
       <div class="guild-card-header">
@@ -303,25 +359,15 @@ async function renderOwnerServers() {
       <div class="flex flex-wrap gap-1 mt-2">
         ${g.status === 'pending' ? `
           <button class="btn btn-secondary btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="approved">Approve server</button>
-          <button class="btn btn-outline-danger btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="blocked">Deny request</button>
+          <button class="btn btn-outline-danger btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="blocked" data-mode="deny">Deny request</button>
         ` : g.status === 'blocked' ? `
           <button class="btn btn-secondary btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="approved">Unblock server</button>
         ` : `
           <button class="btn btn-outline-danger btn-sm" type="button" data-click="owner.server-status" data-guild-id="${escHtml(g.id)}" data-guild-name="${escHtml(g.name)}" data-status="blocked">Block server</button>
         `}
+        <button class="btn btn-secondary btn-sm" type="button" data-click="owner.server-manage" data-guild-id="${escHtml(g.id)}">Manage</button>
       </div>
     `;
-    const openGuild = () => {
-      State.currentGuildId = g.id;
-      navigate('guild-overview');
-    };
-    card.addEventListener('click', openGuild);
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openGuild();
-      }
-    });
     grid.appendChild(card);
   }
   initIcons();
@@ -329,10 +375,19 @@ async function renderOwnerServers() {
 
 // M9: approving, blocking or denying a server changes access for a whole
 // guild, so it always confirms and names the consequence first.
-window.setServerStatus = async function(guildId, status, guildName) {
+window.setServerStatus = async function(guildId, status, guildName, mode) {
   if (!guildId || !status) return;
   const name = guildName || guildId;
-  if (status === 'blocked') {
+  const isDeny = status === 'blocked' && mode === 'deny';
+  if (isDeny) {
+    const denied = await showDestructiveConfirm({
+      title: `Deny ${name}?`,
+      bodyText: 'This pending server request is declined and the server stays off the whitelist. Its members see a short blocked notice when they try to use the bot.',
+      losses: ['Bot replies, event sign-ups and reward uploads for this server'],
+      confirmLabel: 'Deny request',
+    });
+    if (!denied) return;
+  } else if (status === 'blocked') {
     const blocked = await showDestructiveConfirm({
       title: `Block ${name}?`,
       bodyText: 'The server is removed from the whitelist at once. Its members lose access and see a short blocked notice.',
@@ -355,7 +410,7 @@ window.setServerStatus = async function(guildId, status, guildName) {
     body: JSON.stringify({ status })
   });
   if (result?.success) {
-    toast(status === 'blocked' ? `${name} blocked.` : `${name} approved and whitelisted.`, 'success');
+    toast(isDeny ? `${name} request denied.` : status === 'blocked' ? `${name} blocked.` : `${name} approved and whitelisted.`, 'success');
     renderOwnerServers();
   } else {
     toast(result?.error || 'Server status not changed.', 'error');
@@ -388,7 +443,7 @@ function renderOwnerConsole() {
         <div class="card-header">
           <div class="card-title"><i data-lucide="terminal"></i> Live Console</div>
           <div class="flex gap-1">
-            <button class="btn btn-secondary btn-sm" data-click="owner.clear-console"><i data-lucide="trash-2" class="icon-sm"></i> Clear</button>
+            <button class="btn btn-secondary btn-sm" data-click="owner.clear-console"><i data-lucide="trash-2" class="icon-sm"></i> Clear live log</button>
             <button class="btn btn-secondary btn-sm" id="autoscroll-btn" data-click="owner.toggle-autoscroll"><i data-lucide="arrow-down-to-line" class="icon-sm"></i> Autoscroll: ON</button>
           </div>
         </div>
@@ -399,14 +454,15 @@ function renderOwnerConsole() {
         <div class="card-header">
           <div class="card-title"><i data-lucide="terminal-square"></i> Interactive Terminal</div>
           <div class="flex gap-1">
-            <button class="btn btn-secondary btn-sm" data-click="owner.clear-interactive-terminal"><i data-lucide="trash-2" class="icon-sm"></i> Clear</button>
+            <button class="btn btn-secondary btn-sm" data-click="owner.clear-interactive-terminal"><i data-lucide="trash-2" class="icon-sm"></i> Clear terminal</button>
           </div>
         </div>
         <div class="log-block" id="interactive-log-box"></div>
         <div class="console-input-bar">
-          <input type="text" id="console-cmd-input" class="input console-input" placeholder="Enter terminal command..." data-keydown="owner.console-enter">
+          <input type="text" id="console-cmd-input" class="input console-input" placeholder="Enter terminal command..." data-keydown="owner.console-enter" aria-label="Terminal command">
           <button class="btn btn-primary" data-click="owner.run-console">Run</button>
         </div>
+        <div class="text-secondary text-xs mt-1">Press Enter in the command box or click Run. The command is shown back for confirmation before it runs.</div>
       </div>
     </div>
   `;
@@ -520,7 +576,7 @@ async function renderOwnerDatabase() {
       <div class="card-header">
         <div class="card-title"><i data-lucide="database"></i> Database Explorer</div>
         <div class="flex gap-1">
-          <button class="btn btn-primary btn-sm" data-click="owner.switch-db" data-db="memory">Memory DB</button>
+          <span class="badge badge-gray text-xs">Memory DB (only backend)</span>
         </div>
       </div>
       <div class="db-browser-layout">
@@ -584,8 +640,8 @@ window.loadTable = async function(tableName, page = 1) {
       </div>
       <button class="btn btn-secondary btn-sm" id="db-search-btn">Search</button>
       <div class="flex-1"></div>
-      <a href="/api/database/export/${State.dbBrowser.dbType}/${tablePath}?format=json" class="btn btn-secondary btn-sm" download><i data-lucide="download" class="icon-sm"></i> JSON</a>
-      <a href="/api/database/export/${State.dbBrowser.dbType}/${tablePath}?format=csv" class="btn btn-secondary btn-sm" download><i data-lucide="download" class="icon-sm"></i> CSV</a>
+      <button type="button" class="btn btn-secondary btn-sm" data-db-export="json"><i data-lucide="download" class="icon-sm"></i> JSON</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-db-export="csv"><i data-lucide="download" class="icon-sm"></i> CSV</button>
     </div>
     <div class="table-wrap table-responsive-cards">
       <table>
@@ -595,8 +651,7 @@ window.loadTable = async function(tableName, page = 1) {
             const v = row[col];
             if (v === null || v === undefined) return '<td class="text-muted" data-label="">—</td>';
             const str = String(v);
-            const display = str.length > 80 ? str.slice(0, 80) + '…' : str;
-            return `<td class="mono-cell" data-label="${escHtml(col)}" title="${escHtml(str)}">${escHtml(display)}</td>`;
+            return `<td class="mono-cell" data-label="${escHtml(col)}" style="white-space:normal;word-break:break-word;max-width:360px">${escHtml(str)}</td>`;
           }).join('')}</tr>`).join('')}
         </tbody>
       </table>
@@ -605,7 +660,7 @@ window.loadTable = async function(tableName, page = 1) {
       <span>${fmt(data.totalRows)} rows · Page ${data.page}/${data.totalPages || 1}</span>
       <div class="pagination">
         <button class="page-btn" id="db-page-prev" aria-label="Previous page" ${page <= 1 ? 'disabled' : ''}><i data-lucide="chevron-left" class="icon-sm"></i></button>
-        <button class="page-btn active">${page}</button>
+        <span class="page-btn active" aria-current="page">${page}</span>
         <button class="page-btn" id="db-page-next" aria-label="Next page" ${page >= data.totalPages ? 'disabled' : ''}><i data-lucide="chevron-right" class="icon-sm"></i></button>
       </div>
     </div>
@@ -619,12 +674,29 @@ window.loadTable = async function(tableName, page = 1) {
   });
   document.getElementById('db-page-prev')?.addEventListener('click', () => loadTable(tableName, page - 1));
   document.getElementById('db-page-next')?.addEventListener('click', () => loadTable(tableName, page + 1));
+  view.querySelectorAll('[data-db-export]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const format = btn.dataset.dbExport;
+      const totalRows = data.totalRows ?? data.rows.length;
+      const ok = await confirmAction({
+        title: `Export the whole ${tableName} table?`,
+        body: `Downloads every row of ${tableName} (${fmt(totalRows)} rows) as ${String(format).toUpperCase()}. This is the whole table, not only the current page or search.`,
+        confirmLabel: `Download ${String(format).toUpperCase()}`,
+      });
+      if (!ok) return;
+      window.location.href = `/api/database/export/${State.dbBrowser.dbType}/${tablePath}?format=${encodeURIComponent(format)}`;
+    });
+  });
 };
 
 async function renderOwnerSystem() {
   setLoading();
   const data = await api('/api/system/stats');
-  if (!data) return;
+  if (!data) {
+    $('page-content').innerHTML = `<div class="card"><p class="text-secondary">Failed to load system stats. Check server logs.</p><div class="mt-2"><button class="btn btn-secondary" data-click="owner.refresh-system">Retry</button></div></div>`;
+    initIcons();
+    return;
+  }
 
   const stats = data.systemStats || {};
   const models = data.modelPerf || [];
@@ -634,12 +706,18 @@ async function renderOwnerSystem() {
   const verDate = ver.timestamp ? new Date(ver.timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null;
 
   $('page-content').innerHTML = `
+    <div class="page-header mb-3">
+      <div class="page-header-main"><h1 class="page-header-title">System</h1></div>
+      <div class="page-header-actions">
+        <button class="btn btn-primary" data-click="owner.refresh-system"><i data-lucide="refresh-cw" class="icon-sm"></i> Refresh</button>
+      </div>
+    </div>
     <div class="card mb-2">
       <div class="card-title mb-2">Running Version</div>
       ${ver.source === 'git' ? `
         <div class="row-divider" style="font-size:.85rem">
           <span class="text-secondary font-mono">commit</span>
-          <strong class="font-mono" title="${escHtml(ver.hash || '')}">${escHtml(ver.short || '')}</strong>
+          <strong class="font-mono" style="word-break:break-all">${escHtml(ver.hash || ver.short || '')}</strong>
         </div>
         <div class="row-divider" style="font-size:.85rem">
           <span class="text-secondary font-mono">committed</span>
@@ -723,9 +801,11 @@ async function renderOwnerSystem() {
 
     <div class="card">
       <div class="card-title mb-2">Contributed API Keys (${keys.total})</div>
-      <p class="text-secondary text-sm">Manage the key pool — review contributors, revoke or restore keys — on the <button class="btn btn-secondary btn-sm" data-click="owner.navigate" data-page="owner-keys">Contributed Keys</button> page.</p>
+      <p class="text-secondary text-sm">Review contributors, revoke or restore keys in the key pool.</p>
+      <button class="btn btn-secondary btn-sm" data-click="owner.navigate" data-page="admin-keys">Manage contributed keys</button>
     </div>
   `;
+  initIcons();
 }
 
 
@@ -740,13 +820,22 @@ async function renderOwnerControls() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
-        <p class="page-header-sub">Control bot presence, system maintenance, and cluster hosting. All actions take effect immediately and cannot be undone.</p>
+        <h1 class="page-header-title">Controls</h1>
+        <p class="page-header-sub">Routine actions are grouped at the top. Restart, restore and maintenance live together in the Danger Zone at the bottom.</p>
       </div>
     </div>
 
+    <nav class="flex gap-1 flex-wrap mb-3" aria-label="Controls sections">
+      <a class="btn btn-secondary btn-sm" href="#controls-cluster">Cluster</a>
+      <a class="btn btn-secondary btn-sm" href="#controls-presence">Presence</a>
+      <a class="btn btn-secondary btn-sm" href="#controls-announcements">Announcements</a>
+      <a class="btn btn-secondary btn-sm" href="#controls-system">System</a>
+      <a class="btn btn-outline-danger btn-sm" href="#controls-danger">Danger Zone</a>
+    </nav>
+
     <section id="owner-cluster-panel" class="admin-cluster-panel">
     <div class="section-header mt-2">
-      <div class="section-title">Cluster &amp; Hosting</div>
+      <div class="section-title" id="controls-cluster">Cluster &amp; Hosting</div>
     </div>
     <div class="card mb-3">
       <div class="card-title mb-2" style="display:flex; justify-content:space-between; align-items:center;">
@@ -829,7 +918,6 @@ async function renderOwnerControls() {
                   </td>
                   <td style="padding: 10px 8px; text-align: right; white-space:nowrap;">
                     ${n.url && n.priority <= 6 ? `
-                      <button class="btn btn-xs btn-outline-accent" data-click="owner.wake-node" data-node-id="${escHtml(n.id)}"><i data-lucide="zap" class="icon-xs"></i> Wake</button>
                       <button class="btn btn-xs btn-secondary" data-click="owner.manage-node" data-node-id="${escHtml(n.id)}">Manage</button>
                     ` : ''}
                   </td>
@@ -842,7 +930,7 @@ async function renderOwnerControls() {
     </div>
     </section>
 
-    <div class="section-header mt-4">
+    <div class="section-header mt-4" id="controls-presence">
       <div class="section-title">Bot Operations</div>
     </div>
     <div class="grid-2">
@@ -876,8 +964,8 @@ async function renderOwnerControls() {
       </div>
     </div>
 
-    <div class="section-header mt-4">
-      <div class="section-title">State & Communications</div>
+    <div class="section-header mt-4" id="controls-announcements">
+      <div class="section-title">State &amp; Communications</div>
     </div>
     <div class="grid-2">
 
@@ -891,31 +979,22 @@ async function renderOwnerControls() {
         <button class="btn btn-primary w-full" data-click="owner.send-announcement"><i data-lucide="send" class="icon-sm"></i> Send Announcement</button>
       </div>
 
-      <div class="card">
-        <div class="card-title mb-2"><i data-lucide="settings"></i> System Actions</div>
+      <div class="card" id="controls-system">
+        <div class="card-title mb-2"><i data-lucide="settings"></i> Routine System Actions</div>
         <div class="action-stack">
-          <button class="btn btn-outline-purple" data-click="owner.bump-cache"><i data-lucide="zap" class="icon-sm"></i>Bump Web Version (Clear All Page Caches)</button>
-          <button class="btn btn-outline-accent" data-click="owner.confirm-update"><i data-lucide="download" class="icon-sm"></i> Force Sync & Update</button>
-          <button class="btn btn-outline-danger" data-click="owner.audit-deps" title="Read-only report — nothing is changed. Upgrades are a deliberate deploy-time decision."><i data-lucide="shield-alert" class="icon-sm"></i> Audit Dependencies (report only)</button>
           <button class="btn btn-secondary" data-click="owner.reload-commands"><i data-lucide="refresh-cw" class="icon-sm"></i> Reload Commands</button>
           <button class="btn btn-secondary" data-click="owner.reload-config"><i data-lucide="file-json" class="icon-sm"></i> Reload Config</button>
-          <button class="btn btn-outline-accent" data-click="owner.github-sync">
-            <i data-lucide="cloud-upload" class="icon-sm"></i> Sync to GitHub Database
-          </button>
-          <button class="btn btn-outline-purple" data-click="owner.github-restore">
-            <i data-lucide="refresh-ccw" class="icon-sm"></i> Restore from GitHub Database
-          </button>
-          <a href="/api/bot/control/download-backup" class="btn btn-secondary" data-click="owner.download-backup">
-            <i data-lucide="cloud-download" class="icon-sm"></i> Download DB Backup (.zip)
-          </a>
+          <button class="btn btn-secondary" data-click="owner.audit-deps" title="Read-only report — nothing is changed. Upgrades are a deliberate deploy-time decision."><i data-lucide="shield-alert" class="icon-sm"></i> Audit Dependencies (report only)</button>
+          <button class="btn btn-secondary" data-click="owner.bump-cache"><i data-lucide="zap" class="icon-sm"></i> Force all web clients to refresh</button>
+          <button class="btn btn-outline-accent" data-click="owner.confirm-update"><i data-lucide="download" class="icon-sm"></i> Force Sync &amp; Update</button>
         </div>
       </div>
     </div>
 
     <div class="section-header mt-4">
-      <div class="section-title">Data & Persistence</div>
+      <div class="section-title">Data &amp; Persistence</div>
     </div>
-    <div class="grid-2">
+    <div class="grid-2 mb-3">
 
       <div class="card">
         <div class="card-title mb-2"><i data-lucide="git-branch"></i> GitHub Database Persistence</div>
@@ -947,46 +1026,57 @@ async function renderOwnerControls() {
           </div>
         ` : ''}
         <button class="btn btn-outline-accent w-full mt-2" data-click="owner.github-sync">
-          <i data-lucide="cloud-upload" class="icon-sm"></i> Trigger Manual GitHub Sync
+          <i data-lucide="cloud-upload" class="icon-sm"></i> Sync to GitHub Database
+        </button>
+        <button class="btn btn-secondary w-full mt-2" data-click="owner.download-backup">
+          <i data-lucide="cloud-download" class="icon-sm"></i> Download DB Backup (.zip)
         </button>
       </div>
 
       <div class="card">
-        <div class="card-title mb-2"><i data-lucide="wrench"></i> Maintenance Mode</div>
-        <p class="text-secondary mb-2 text-sm">When enabled, all Discord commands are blocked. Only the bot owner can still use commands.</p>
-        <div class="flex items-center gap-2 mb-2">
+        <div class="card-title mb-2"><i data-lucide="layout"></i> Website Ads (Google AdSense)</div>
+        <div class="text-secondary text-xs mb-2" style="line-height:1.5;">
+          Controls Google AdSense across all public &amp; content pages (Landing, Wiki, Events, Tournaments, Roster, Player Search).
+          Chat/DMs, Admin panels, sidebars, modals, and the PC/Mobile app shells always remain ad-free.
+        </div>
+        <div class="flex items-center gap-2 mb-3">
           <span>Status:</span>
-          <span class="badge badge-lg ${status.maintenanceMode ? 'badge-red' : 'badge-green'}">
-            ${status.maintenanceMode ? 'MAINTENANCE ON' : 'MAINTENANCE OFF'}
+          <span class="badge badge-lg ${status.adsEnabled ? 'badge-green' : 'badge-gray'}" id="ads-status-badge">
+            ${status.adsEnabled ? 'ADS ENABLED' : 'ADS DISABLED'}
           </span>
         </div>
-        <button class="btn ${status.maintenanceMode ? 'btn-danger' : 'btn-success'} w-full" data-click="owner.toggle-maintenance" data-enabled="${status.maintenanceMode ? 'true' : 'false'}">
-          ${status.maintenanceMode ? '<i data-lucide="x" class="icon-sm"></i> Disable Maintenance Mode' : '<i data-lucide="check" class="icon-sm"></i> Enable Maintenance Mode'}
+        <button class="btn ${status.adsEnabled ? 'btn-outline-danger' : 'btn-success'} w-full" id="owner-toggle-ads-btn" data-click="owner.toggle-ads" data-enabled="${status.adsEnabled ? 'true' : 'false'}">
+          ${status.adsEnabled ? '<i data-lucide="eye-off" class="icon-sm"></i> Disable Website Ads' : '<i data-lucide="eye" class="icon-sm"></i> Enable Website Ads'}
         </button>
-        <hr class="divider mt-2" />
-        <div class="card-title mb-1 mt-1 text-danger"><i data-lucide="alert-octagon"></i> Danger Zone</div>
-        <button class="btn btn-danger w-full" data-click="owner.confirm-restart"><i data-lucide="power" class="icon-sm"></i> Restart Bot Process</button>
       </div>
     </div>
 
-    <div class="section-header mt-4">
-      <div class="section-title">Website &amp; Ads</div>
+    <div class="section-header mt-4" id="controls-danger">
+      <div class="section-title text-danger"><i data-lucide="alert-octagon"></i> Danger Zone</div>
     </div>
-    <div class="card mb-3">
-      <div class="card-title mb-2"><i data-lucide="layout"></i> Website Ads (Google AdSense)</div>
-      <div class="text-secondary text-xs mb-2" style="line-height:1.5;">
-        Controls Google AdSense across all public &amp; content pages (Landing, Wiki, Events, Tournaments, Roster, Player Search).
-        Chat/DMs, Admin panels, sidebars, modals, and the PC/Mobile app shells always remain ad-free.
+    <div class="card mb-3" style="border: 1px solid var(--danger, var(--ds-danger));">
+      <p class="text-secondary mb-2 text-sm">These actions interrupt the live bot, roll the database back, or block every member. Each one asks for confirmation first.</p>
+      <div class="grid-2">
+        <div>
+          <div class="card-title mb-1"><i data-lucide="wrench"></i> Maintenance Mode</div>
+          <p class="text-secondary mb-2 text-sm">When enabled, all Discord commands are blocked. Only the bot owner can still use commands.</p>
+          <div class="flex items-center gap-2 mb-2">
+            <span>Status:</span>
+            <span class="badge badge-lg ${status.maintenanceMode ? 'badge-red' : 'badge-green'}">
+              ${status.maintenanceMode ? 'MAINTENANCE ON' : 'MAINTENANCE OFF'}
+            </span>
+          </div>
+          <button class="btn ${status.maintenanceMode ? 'btn-outline-danger' : 'btn-danger'} w-full" data-click="owner.toggle-maintenance" data-enabled="${status.maintenanceMode ? 'true' : 'false'}">
+            ${status.maintenanceMode ? '<i data-lucide="x" class="icon-sm"></i> Disable Maintenance Mode' : '<i data-lucide="check" class="icon-sm"></i> Enable Maintenance Mode'}
+          </button>
+        </div>
+        <div class="action-stack">
+          <button class="btn btn-danger" data-click="owner.github-restore">
+            <i data-lucide="refresh-ccw" class="icon-sm"></i> Restore from GitHub Database
+          </button>
+          <button class="btn btn-danger" data-click="owner.confirm-restart"><i data-lucide="power" class="icon-sm"></i> Restart Bot Process</button>
+        </div>
       </div>
-      <div class="flex items-center gap-2 mb-3">
-        <span>Status:</span>
-        <span class="badge badge-lg ${status.adsEnabled ? 'badge-green' : 'badge-gray'}" id="ads-status-badge">
-          ${status.adsEnabled ? 'ADS ENABLED' : 'ADS DISABLED'}
-        </span>
-      </div>
-      <button class="btn ${status.adsEnabled ? 'btn-outline-danger' : 'btn-success'} w-full" id="owner-toggle-ads-btn" data-click="owner.toggle-ads" data-enabled="${status.adsEnabled ? 'true' : 'false'}">
-        ${status.adsEnabled ? '<i data-lucide="eye-off" class="icon-sm"></i> Disable Website Ads' : '<i data-lucide="eye" class="icon-sm"></i> Enable Website Ads'}
-      </button>
     </div>
   `;
   initIcons();
@@ -1023,12 +1113,7 @@ async function renderOwnerCluster() {
       bw ? `${bw.egressMb} MB / ${bw.maxMb} MB` : null,
     ].filter(Boolean).join(' · ');
     const actions = n.url && n.priority <= 6
-      ? `<button class="btn btn-secondary btn-sm" data-click="owner.manage-node" data-node-id="${escHtml(n.id)}">Details</button>
-         <button class="btn btn-secondary btn-sm" data-click="owner.wake-node" data-node-id="${escHtml(n.id)}">Wake</button>
-         ${suspended
-          ? `<button class="btn btn-secondary btn-sm" data-click="owner.node-power" data-node-id="${escHtml(n.id)}" data-action="resume">Resume</button>`
-          : `<button class="btn btn-outline-danger btn-sm" data-click="owner.node-power" data-node-id="${escHtml(n.id)}" data-action="suspend">Suspend</button>
-             <button class="btn btn-outline-danger btn-sm" data-click="owner.node-power" data-node-id="${escHtml(n.id)}" data-action="restart">Restart</button>`}`
+      ? `<button class="btn btn-secondary btn-sm" data-click="owner.manage-node" data-node-id="${escHtml(n.id)}">Manage</button>`
       : '';
     return `
       <article class="card admin-node-card">
@@ -1066,7 +1151,7 @@ async function renderOwnerCluster() {
           <span class="badge badge-brand">${escHtml(liveVersion)}</span>
         </div>
         <p class="text-secondary text-sm">Forcing a refresh signs web clients out of the cached copy and reloads the latest version on their next visit. The bot and Flutter app are not affected.</p>
-        <button class="btn btn-outline-danger" data-click="owner.bump-cache">Force clients to refresh</button>
+        <button class="btn btn-outline-danger" data-click="owner.bump-cache"><i data-lucide="zap" class="icon-sm"></i> Force all web clients to refresh</button>
       </section>
     </div>`;
   initIcons();
@@ -1080,6 +1165,77 @@ window.botControl = async function(action, body = {}) {
 
 
   if (result?.success) toast(result.message, 'success');
+};
+
+window.updateBotPresence = async function() {
+  const statusType = document.getElementById('ctrl-status-type')?.value || 'online';
+  const activityText = document.getElementById('ctrl-activity')?.value || '';
+  const ok = await confirmAction({
+    title: 'Update bot presence?',
+    body: `All servers see the new presence right away: status "${statusType}"${activityText ? ` with activity "${activityText}"` : ' with no activity text'}.`,
+    confirmLabel: 'Update presence',
+  });
+  if (!ok) return;
+  window.botControl('status', { statusType, activityText });
+};
+
+window.sendGlobalAnnouncement = async function() {
+  const messageText = document.getElementById('ctrl-announce')?.value || '';
+  if (!messageText.trim()) {
+    toast('Write an announcement message first.', 'error');
+    return;
+  }
+  const ok = await confirmAction({
+    title: 'Send global announcement?',
+    body: `This posts to every approved server's announcement channel right now (${messageText.length} characters):\n\n${messageText}`,
+    confirmLabel: 'Send announcement',
+    danger: false,
+  });
+  if (!ok) return;
+  window.botControl('announcement', { messageText });
+};
+
+window.reloadBotFeature = async function(action) {
+  const isConfig = action === 'reload-config';
+  const ok = await confirmAction({
+    title: isConfig ? 'Reload bot config?' : 'Reload bot commands?',
+    body: isConfig
+      ? 'The bot re-reads its configuration files from disk and applies changes to running features right away.'
+      : 'The bot re-registers all slash commands with Discord. Command changes appear for members within a few minutes.',
+    confirmLabel: isConfig ? 'Reload config' : 'Reload commands',
+    danger: false,
+  });
+  if (!ok) return;
+  window.botControl(action);
+};
+
+window.downloadDatabaseBackup = async function() {
+  const ok = await confirmAction({
+    title: 'Download database backup?',
+    body: 'Builds and downloads a .zip of the whole live SQLite database. The file contains all servers, members, events, rewards and keys, so store it somewhere private.',
+    confirmLabel: 'Download backup',
+    danger: false,
+  });
+  if (!ok) return;
+  try {
+    const res = await fetch('/api/bot/control/download-backup', { method: 'POST' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = (match && match[1]) || `moonstomper_db_backup_${Date.now()}.zip`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Database backup downloaded', 'success');
+  } catch {
+    toast('Failed to download database backup', 'error');
+  }
 };
 
 window.toggleBotSilence = async function() {
@@ -1099,16 +1255,16 @@ window.toggleBotSilence = async function() {
   });
   if (result?.success) {
     toast(result.message, 'success');
-    renderOwnerControls();
+    if (isOnOwnerRoute('admin-controls')) renderOwnerControls();
   }
 };
 
 
 
 window.confirmRestart = async function() {
-  if (!(await showOverlayConfirm({
+  if (!(await confirmAction({
     title: 'Restart the bot?',
-    body: '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>Chat replies, checks and reminders pause for under a minute.</li><li>Queued uploads and reminders run after the restart.</li><li>Nothing is deleted.</li></ul>',
+    body: 'If you confirm:\n- Chat replies, checks and reminders pause for under a minute.\n- Queued uploads and reminders run after the restart.\n- Nothing is deleted.',
     confirmLabel: 'Restart bot',
     danger: true,
   }))) return;
@@ -1127,9 +1283,9 @@ window.confirmUpdate = async function() {
 };
 
 window.bumpWebCacheVersion = async function() {
-  if (!(await showOverlayConfirm({
-    title: 'Force web clients to refresh?',
-    body: '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>Every open web client drops the cached copy and loads the latest version on its next visit.</li><li>Anyone mid-signup on the web should finish first. The bot and Flutter app are not affected.</li><li>There is no undo, but a forced refresh is safe to repeat.</li></ul>',
+  if (!(await confirmAction({
+    title: 'Force all web clients to refresh?',
+    body: 'If you confirm:\n- Every open web client drops the cached copy and loads the latest version on its next visit.\n- Anyone mid-signup on the web should finish first. The bot and Flutter app are not affected.\n- There is no undo, but a forced refresh is safe to repeat.',
     confirmLabel: 'Force refresh now',
     danger: true,
   }))) return;
@@ -1210,45 +1366,29 @@ async function renderOwnerKeys() {
   }
 }
 
-window.adminClearVacation = async function(targetUserId, guildId) {
-  if (!targetUserId) { toast('User not found.', 'error'); return; }
-  if (!(await showOverlayConfirm({
-    title: 'End this member\'s leave?',
-    bodyText: 'Their away status is cleared now and they can sign up for events again. They are not removed from the server.',
-    confirmLabel: 'End leave',
-  }))) return;
-  const gId = guildId || State.currentGuildId;
-  const res = await api(`/api/guild/${gId}/vacation/clear`, {
-    method: 'POST',
-    body: JSON.stringify({ targetUserId })
-  });
-  if (res && res.success) { toast('Vacation cleared.', 'success'); renderGuildMembers(); }
-};
-
-
 window.ownerRevokeKey = async function(keyId) {
-  if (!(await showDestructiveConfirm({
+  if (!(await confirmAction({
     title: 'Revoke this API key?',
-    bodyText: 'The contributor loses model selection access until the key is restored.',
-    losses: ['The contributor loses model selection access in AI Chat'],
+    body: 'The contributor loses model selection access until the key is restored.\n\nLoss: the contributor loses model selection access in AI Chat.',
     confirmLabel: 'Revoke key',
+    danger: true,
   }))) return;
   const res = await api(`/api/owner/keys/${keyId}/revoke`, { method: 'POST' });
-  if (res && res.success) { toast('Key revoked.', 'success'); renderOwnerKeys(); }
+  if (res && res.success) { toast('Key revoked.', 'success'); if (isOnOwnerRoute('admin-keys')) renderOwnerKeys(); }
 };
 
 window.ownerRestoreKey = async function(keyId) {
   const res = await api(`/api/owner/keys/${keyId}/restore`, { method: 'POST' });
-  if (res && res.success) { toast('Key restored.', 'success'); renderOwnerKeys(); }
+  if (res && res.success) { toast('Key restored.', 'success'); if (isOnOwnerRoute('admin-keys')) renderOwnerKeys(); }
 };
 
 window.toggleMaintenance = async function(currentlyEnabled) {
   const enable = !currentlyEnabled;
-  if (!(await showOverlayConfirm({
+  if (!(await confirmAction({
     title: enable ? 'Enable maintenance mode?' : 'Disable maintenance mode?',
     body: enable
-      ? '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>All bot commands are blocked for every server and member.</li><li>Only the bot owner can still use commands.</li><li>Nothing is deleted. Disable maintenance mode restores commands.</li></ul>'
-      : '<p>Commands are restored for everyone right away. No data changes.</p>',
+      ? 'If you confirm:\n- All bot commands are blocked for every server and member.\n- Only the bot owner can still use commands.\n- Nothing is deleted. Disable maintenance mode restores commands.'
+      : 'Commands are restored for everyone right away. No data changes.',
     confirmLabel: enable ? 'Enable maintenance' : 'Disable maintenance',
     danger: enable,
   }))) return;
@@ -1258,12 +1398,21 @@ window.toggleMaintenance = async function(currentlyEnabled) {
   });
   if (result && result.success) {
     toast(result.message, 'success');
-    renderOwnerControls();
+    if (isOnOwnerRoute('admin-controls')) renderOwnerControls();
   }
 };
 
 window.toggleWebsiteAds = async function(currentlyEnabled) {
   const enable = !currentlyEnabled;
+  const ok = await confirmAction({
+    title: enable ? 'Enable website ads?' : 'Disable website ads?',
+    body: enable
+      ? 'Google AdSense ads appear on all public pages (Landing, Wiki, Events, Tournaments, Roster, Player Search). Chat, admin panels and the app shells stay ad-free.'
+      : 'AdSense is removed from every public page right away. Existing ad slots stop rendering for all visitors.',
+    confirmLabel: enable ? 'Enable website ads' : 'Disable website ads',
+    danger: !enable,
+  });
+  if (!ok) return;
   const result = await api('/api/bot/control/ads', {
     method: 'POST',
     body: JSON.stringify({ enable })
@@ -1272,11 +1421,18 @@ window.toggleWebsiteAds = async function(currentlyEnabled) {
     State.adsEnabled = enable;
     syncRouteAdsState({ baseRoute: State.currentPage, adsEnabled: enable });
     toast(result.message, 'success');
-    renderOwnerControls();
+    if (isOnOwnerRoute('admin-controls')) renderOwnerControls();
   }
 };
 
 window.triggerGithubSync = async function() {
+  const ok = await confirmAction({
+    title: 'Sync database to GitHub?',
+    body: 'All live SQLite tables are pushed to the GitHub database repository now. This overwrites the snapshot stored there with the current data.',
+    confirmLabel: 'Sync to GitHub',
+    danger: false,
+  });
+  if (!ok) return;
   toast('Syncing database tables to GitHub...', 'info');
   const res = await api('/api/bot/control/github-sync', {
     method: 'POST',
@@ -1284,18 +1440,18 @@ window.triggerGithubSync = async function() {
   });
   if (res && res.success) {
     toast(res.message || 'GitHub sync completed', 'success');
-    renderOwnerControls();
+    if (isOnOwnerRoute('admin-controls')) renderOwnerControls();
   } else {
     toast(res?.error || 'GitHub sync failed', 'error');
   }
 };
 
 window.triggerGithubRestore = async function() {
-  if (!(await showDestructiveConfirm({
+  if (!(await confirmAction({
     title: 'Restore from GitHub?',
-    bodyText: 'The live SQLite tables are replaced with the latest schema and data from the GitHub database repo. A snapshot of the current database is saved first.',
-    losses: ['Everything changed on this copy since the last sync is replaced by the GitHub snapshot'],
+    body: 'The live SQLite tables are replaced with the latest schema and data from the GitHub database repo. A snapshot of the current database is saved first.\n\nLoss: Everything changed on this copy since the last sync is replaced by the GitHub snapshot.',
     confirmLabel: 'Restore snapshot',
+    danger: true,
   }))) return;
   toast('Restoring database from GitHub...', 'info');
   const res = await api('/api/bot/control/github-restore', {
@@ -1304,25 +1460,14 @@ window.triggerGithubRestore = async function() {
   });
   if (res && res.success) {
     toast(res.message || 'Database restored successfully', 'success');
-    renderOwnerControls();
+    if (isOnOwnerRoute('admin-controls')) renderOwnerControls();
   } else {
     toast(res?.error || 'GitHub restore failed', 'error');
   }
 };
 
 window.wakeRenderNode = async function(nodeId) {
-  try {
-    toast('Waking node...', 'info');
-    const result = await api(`/api/cluster/wake/${nodeId}`, { method: 'POST' });
-    if (result && result.success) {
-      toast(result.message || 'Wake ping sent', 'success');
-      setTimeout(renderOwnerControls, 1500);
-    } else {
-      toast(result?.error || 'Failed to wake node', 'error');
-    }
-  } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
-  }
+  return window.nodePowerAction(nodeId, 'wake');
 };
 
 
@@ -1430,18 +1575,25 @@ window.nodePowerAction = async function(nodeId, action) {
   };
   const cfg = config[action];
   if (!cfg) return;
-  if (!(await showOverlayConfirm({
+  const ok = await confirmAction({
     title: cfg.title,
-    body: cfg.body,
-    bodyText: cfg.body ? undefined : cfg.bodyText,
+    body: cfg.bodyText && !cfg.body ? cfg.bodyText : String(cfg.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     confirmLabel: cfg.confirmLabel,
     danger: cfg.danger,
-  }))) return;
+  });
+  if (!ok) return;
   toast(`${action} requested...`, 'info');
   const result = await api(cfg.url, { method: 'POST' });
   if (result && (result.success || result.result)) {
     toast(result.message || `${action} done.`, 'success');
-    setTimeout(() => { window.refreshNodeManager(); renderOwnerControls(); }, 1500);
+    setTimeout(() => {
+      const onCluster = isOnOwnerRoute('admin-cluster');
+      const onControls = isOnOwnerRoute('admin-controls');
+      if (!onCluster && !onControls) return;
+      if (document.getElementById('node-manager-overlay')) window.refreshNodeManager();
+      if (onCluster) renderOwnerCluster();
+      else renderOwnerControls();
+    }, 1500);
   } else {
     toast(result?.error || `Failed to ${action} node`, 'error');
   }
@@ -1450,9 +1602,9 @@ window.nodePowerAction = async function(nodeId, action) {
 
 
 window.rolloverReset = async function() {
-  if (!(await showOverlayConfirm({
+  if (!(await confirmAction({
     title: 'Reset the month rollover?',
-    body: '<p>If you confirm:</p><ul class="ds-overlay-losses"><li>The primary Render node is resumed and takes chat traffic.</li><li>The standby nodes are suspended to stop their hosting charges.</li><li>Chat can pause for about a minute during the switch. No data is deleted.</li></ul>',
+    body: 'If you confirm:\n- The primary Render node is resumed and takes chat traffic.\n- The standby nodes are suspended to stop their hosting charges.\n- Chat can pause for about a minute during the switch. No data is deleted.',
     confirmLabel: 'Start rollover',
     danger: true,
   }))) return;
@@ -1460,7 +1612,7 @@ window.rolloverReset = async function() {
   const result = await api('/api/cluster/rollover-reset', { method: 'POST' });
   if (result && result.success) {
     toast(result.running ? 'A rollover is already running.' : 'Rollover reset started.', 'success');
-    setTimeout(() => renderOwnerCluster(), 2000);
+    setTimeout(() => { if (isOnOwnerRoute('admin-cluster')) renderOwnerCluster(); }, 2000);
   } else {
     toast(result?.error || 'Failed to reset the month rollover', 'error');
   }

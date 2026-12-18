@@ -1,6 +1,7 @@
 import { State, $, escHtml, api, initIcons, toast, setLoading, openOverlay } from '../core.js';
 import { navigate } from '../app.js';
 import { offlineBannerHtml, isOffline } from '../js/list-state.js';
+import { undoToast, pageHeader } from '../js/ui-kit.js';
 
 // M3/A11: Invitations inbox. Partner and disciple invitations are
 // persisted by /api/invitations (shared with the Discord DM buttons).
@@ -127,15 +128,8 @@ function renderPage(data) {
 
   pc.innerHTML = `
     <div class="me-page">
-      <div class="page-head">
-        <div class="me-head-row">
-          <div>
-            <h1>Invitations</h1>
-            <p>Partner, disciple and guild invites waiting for your answer.</p>
-          </div>
-          <span class="chip ${waiting > 0 ? 'chip-danger' : 'chip-success'}">${waiting > 0 ? `${waiting} waiting` : 'All caught up'}</span>
-        </div>
-      </div>
+      <button type="button" class="btn btn-ghost btn-sm me-back" id="invitations-back"><i data-lucide="chevron-left"></i> Back to Me</button>
+      <div id="invitations-header"></div>
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - showing the last invitations we loaded." }) : ''}
 
       <section class="me-card" aria-labelledby="inv-in">
@@ -176,9 +170,23 @@ function renderPage(data) {
       </details>
     </div>`;
 
-  if (waiting > 0) {
-    pc.querySelector('.page-head .chip')?.setAttribute('aria-label', `${waiting} invitations waiting`);
+  const chip = document.createElement('span');
+  chip.className = `chip ${waiting > 0 ? 'chip-danger' : 'chip-success'}`;
+  chip.textContent = waiting > 0 ? `${waiting} waiting` : 'All caught up';
+  if (waiting > 0) chip.setAttribute('aria-label', `${waiting} invitations waiting`);
+  const header = pageHeader({
+    title: 'Invitations',
+    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Invitations' }],
+    secondary: [chip],
+  });
+  if (header) {
+    const sub = document.createElement('p');
+    sub.className = 'page-header-sub';
+    sub.textContent = 'Partner, disciple and guild invites waiting for your answer.';
+    header.querySelector('.page-header-main')?.appendChild(sub);
+    $('invitations-header')?.replaceWith(header);
   }
+  $('invitations-back')?.addEventListener('click', () => navigate('me'));
   initIcons?.(pc);
 }
 
@@ -187,6 +195,7 @@ function showError(retry) {
   if (!pc) return;
   pc.innerHTML = `
     <div class="me-page">
+      <button type="button" class="btn btn-ghost btn-sm me-back" id="invitations-error-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div class="page-head"><h1>Invitations</h1><p>Partner, disciple and guild invites waiting for your answer.</p></div>
       <div class="me-card" role="alert">
         <h2>Could not load invitations</h2>
@@ -194,7 +203,9 @@ function showError(retry) {
         <button type="button" class="btn btn-primary" id="invitations-retry">Retry</button>
       </div>
     </div>`;
+  $('invitations-error-back')?.addEventListener('click', () => navigate('me'));
   $('invitations-retry')?.addEventListener('click', retry);
+  initIcons?.(pc);
 }
 
 async function action(button, path, body, successMessage) {
@@ -221,7 +232,12 @@ function confirmAccept(invite, onConfirm) {
   });
 }
 
+function onInvitationsRoute() {
+  return !State.currentPage || State.currentPage === 'invitations';
+}
+
 export async function renderInvitations() {
+  if (!onInvitationsRoute()) return;
   setLoading();
   let data = null;
   try {
@@ -229,6 +245,7 @@ export async function renderInvitations() {
   } catch {
     data = null;
   }
+  if (!onInvitationsRoute()) return;
   if (!data || data.success === false) {
     showError(renderInvitations);
     return;
@@ -250,30 +267,66 @@ export async function renderInvitations() {
       if (!invite) return;
       confirmAccept(invite, async () => {
         const ok = await action(btn, `/api/invitations/${encodeURIComponent(invite.id)}/accept`, {}, 'Invitation accepted.');
-        if (ok) await renderInvitations();
+        if (ok && onInvitationsRoute()) await renderInvitations();
         return ok;
       });
     });
   });
 
+  const undoableInviteAction = (btn, { id, endpoint, message, rowSelector }) => {
+    const row = btn.closest(rowSelector);
+    let undone = false;
+    if (row) row.hidden = true;
+    btn.disabled = true;
+    const timer = setTimeout(async () => {
+      if (undone) return;
+      const res = await api(`/api/invitations/${encodeURIComponent(id)}/${endpoint}`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }).catch((err) => ({ error: err?.message }));
+      if (res && (res.success || res.status)) {
+        toast(message, 'success');
+        if (onInvitationsRoute()) await renderInvitations();
+      } else {
+        toast(res?.error || 'That action did not complete. Try again.', 'error');
+        if (row) row.hidden = false;
+        btn.disabled = false;
+      }
+    }, 8000);
+    undoToast(message, () => {
+      undone = true;
+      clearTimeout(timer);
+      if (row) row.hidden = false;
+      btn.disabled = false;
+    }, { timeoutMs: 8000 });
+  };
+
   pc.querySelectorAll('[data-invite-decline]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const ok = await action(btn, `/api/invitations/${encodeURIComponent(btn.dataset.inviteDecline)}/decline`, {}, 'Invitation declined.');
-      if (ok) await renderInvitations();
+    btn.addEventListener('click', () => {
+      undoableInviteAction(btn, {
+        id: btn.dataset.inviteDecline,
+        endpoint: 'decline',
+        message: 'Invitation declined.',
+        rowSelector: '[data-invite]',
+      });
     });
   });
 
   pc.querySelectorAll('[data-invite-resend]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const ok = await action(btn, `/api/invitations/${encodeURIComponent(btn.dataset.inviteResend)}/resend`, {}, 'Invitation resent.');
-      if (ok) await renderInvitations();
+      if (ok && onInvitationsRoute()) await renderInvitations();
     });
   });
 
   pc.querySelectorAll('[data-invite-cancel]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const ok = await action(btn, `/api/invitations/${encodeURIComponent(btn.dataset.inviteCancel)}/cancel`, {}, 'Invitation cancelled.');
-      if (ok) await renderInvitations();
+    btn.addEventListener('click', () => {
+      undoableInviteAction(btn, {
+        id: btn.dataset.inviteCancel,
+        endpoint: 'cancel',
+        message: 'Invitation cancelled.',
+        rowSelector: '[data-invite-out]',
+      });
     });
   });
 }

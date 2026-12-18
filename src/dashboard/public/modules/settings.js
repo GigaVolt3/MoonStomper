@@ -1,13 +1,25 @@
-import { State, $, escHtml, api, initIcons, toast, setLoading, showDestructiveConfirm } from '../core.js';
+import { State, $, escHtml, api, initIcons, toast, setLoading } from '../core.js';
 import { navigate } from '../app.js';
 import { offlineBannerHtml, isOffline } from '../js/list-state.js';
+import { confirmAction, pageHeader } from '../js/ui-kit.js';
+import { mountDeveloper } from './meAdvanced.js';
 
-// M5: one Settings list (Appearance, Notifications, Chat translation,
-// Data and offline, Updates, Account and devices). Owner storage stays in
-// Admin. Password OTP moved here from Profile; /api/account/* unchanged.
+// M5: one Settings hub (Account, Notifications, Voice, Chat translation,
+// Devices, Data and offline, Developer). Owner storage stays in Admin.
+// Password OTP moved here from Profile; /api/account/* unchanged.
 
 const THEME_PREF_KEY = 'moonstomper_theme_pref';
 const OFFLINE_KEY = 'moonstomper_offline_reading';
+const TR_AUTO_KEY = 'ms_beta_tr_auto';
+
+let pwResendTimer = null;
+
+function clearPwResendTimer() {
+  if (pwResendTimer) {
+    clearInterval(pwResendTimer);
+    pwResendTimer = null;
+  }
+}
 
 function themePref() {
   try {
@@ -48,9 +60,9 @@ function themeRow() {
   return `<section class="me-card">
     <h2>Appearance</h2>
     <div class="me-field">
-      <span class="me-row-title">Theme</span>
-      <div class="me-seg" role="tablist" aria-label="Theme">
-        ${[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([val, label]) => `<button type="button" role="tab" aria-selected="${pref === val}" data-theme-pref="${val}">${label}</button>`).join('')}
+      <span class="me-row-title" id="settings-theme-label">Theme</span>
+      <div class="me-seg" role="radiogroup" aria-labelledby="settings-theme-label">
+        ${[['light', 'Light'], ['dark', 'Dark'], ['system', 'System']].map(([val, label]) => `<button type="button" role="radio" aria-checked="${pref === val ? 'true' : 'false'}" data-theme-pref="${val}">${label}</button>`).join('')}
       </div>
       <span class="me-help">System follows your phone or computer setting.</span>
     </div>
@@ -79,11 +91,19 @@ function dataCard() {
 }
 
 function updatesCard(manifest) {
-  // The website always serves the latest build; app updates belong to the installed apps only.
-  if (typeof document !== 'undefined' && !document.body.classList.contains('in-app')) return '';
+  const inApp = typeof document !== 'undefined' && document.body.classList.contains('in-app');
   const current = manifest?.currentVersion || 'Unknown';
   const latest = manifest?.latestVersion || current;
   const available = Boolean(manifest?.updateAvailable);
+  if (!inApp) {
+    return `<section class="me-card">
+      <div class="me-sec-head"><h2>Updates</h2><span class="chip">Web</span></div>
+      <div class="me-list">
+        <div class="me-row"><span class="me-row-main"><span class="me-row-title">Current version ${escHtml(String(current))}</span><span class="me-row-desc">Updates happen in the app. The website always serves the latest build.</span></span></div>
+      </div>
+      <div class="me-actions"><a class="btn btn-secondary" href="/downloads" data-click="app.navigate" data-page="downloads">Get the app</a></div>
+    </section>`;
+  }
   return `<section class="me-card">
     <div class="me-sec-head"><h2>Updates</h2><span class="chip ${available ? 'chip-info' : 'chip-success'}">${available ? `${escHtml(String(latest))} available` : 'Up to date'}</span></div>
     <div class="me-list">
@@ -101,10 +121,10 @@ function accountCard(meUser) {
   const discord = meUser?.discordUsername || meUser?.username || 'your Discord account';
   const hasPassword = Boolean(meUser?.hasPassword);
   return `<section class="me-card">
-    <h2>Account and devices</h2>
+    <h2>Account</h2>
+    <p class="me-muted me-xs">Account and devices for @${escHtml(discord)}. Signed in with Discord.</p>
     <div class="me-list">
       <div class="me-row"><span class="me-row-main"><span class="me-row-title">Signed in with Discord</span><span class="me-row-desc">@${escHtml(discord)}</span></span></div>
-      ${typeof document !== 'undefined' && document.body.classList.contains('in-app') ? `<div class="me-row"><span class="me-row-main"><span class="me-row-title">Start with Windows</span><span class="me-row-desc">Available in the desktop app</span></span><span class="chip">App only</span></div>` : ''}
     </div>
 
     <details class="me-details" open>
@@ -115,36 +135,37 @@ function accountCard(meUser) {
           <label for="settings-pw-secret">New password (min 8 characters)</label>
           <input id="settings-pw-secret" type="password" class="input" autocomplete="new-password" minlength="8" required />
         </div>
-        <div id="settings-pw-otp-wrap" class="me-field hidden">
+        <div id="settings-pw-otp-wrap" class="me-field">
           <label for="settings-pw-otp">6-digit Discord DM code</label>
-          <input id="settings-pw-otp" type="text" inputmode="numeric" maxlength="6" class="input me-code" autocomplete="one-time-code" placeholder="123456" />
-          <span class="me-help" id="settings-pw-otp-hint">Enter the code sent to your Discord DMs.</span>
+          <input id="settings-pw-otp" type="text" inputmode="numeric" maxlength="6" class="input me-code" autocomplete="one-time-code" placeholder="123456" disabled aria-describedby="settings-pw-otp-hint" />
+          <span class="me-help" id="settings-pw-otp-hint">Send a code first.</span>
         </div>
         <div class="me-actions">
           <button type="submit" class="btn btn-secondary" id="settings-pw-save">Send Discord code</button>
-          <button type="button" class="btn btn-primary hidden" id="settings-pw-verify">Verify and save</button>
+          <button type="button" class="btn btn-ghost hidden" id="settings-pw-restart">Start over</button>
+          <button type="button" class="btn btn-secondary hidden" id="settings-pw-resend" disabled>Resend code</button>
+          <button type="button" class="btn btn-primary" id="settings-pw-verify" disabled>Verify and save</button>
         </div>
       </form>
     </details>
 
-    <details class="me-details">
-      <summary>Link a device</summary>
-      <p class="me-muted me-xs">Open the pairing page on this account, then paste the 12-digit code into the app. Codes expire quickly and work once.</p>
-      <div class="me-actions"><a class="btn btn-secondary" href="/auth/app-login" target="_blank" rel="noopener">Open pairing page</a></div>
-    </details>
-
-    <div class="me-actions">
-      <button type="button" class="btn btn-secondary" id="settings-signout">Sign out</button>
-      <button type="button" class="btn btn-ghost" id="settings-notifications">Notification settings</button>
+    <div class="me-alert is-danger">
+      <div class="me-row-main">
+        <span class="me-row-title">Sign out</span>
+        <span class="me-row-desc">Sign out on this device only. You can sign back in with Discord at any time.</span>
+      </div>
     </div>
+    <div><button type="button" class="btn btn-danger" id="settings-signout">Sign out</button></div>
   </section>`;
 }
 
 function translationCard(langs) {
   const read = (key, fallback = '') => { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } };
+  const auto = read(TR_AUTO_KEY) === '1';
   const options = (selected) => `<option value="">Off</option>${Object.entries(langs).map(([code, name]) => `<option value="${escHtml(code)}" ${code === selected ? 'selected' : ''}>${escHtml(name)}</option>`).join('')}`;
   return `<section class="me-card">
     <h2>Chat translation</h2>
+    <p class="me-help">Applies to the MoonStomper desktop and phone app.</p>
     <div class="me-field">
       <label for="settings-tr-in">Translate incoming messages to</label>
       <select id="settings-tr-in" class="input">${options(read('ms_beta_tr_in'))}</select>
@@ -153,6 +174,10 @@ function translationCard(langs) {
       <label for="settings-tr-out">Translate my messages to</label>
       <select id="settings-tr-out" class="input">${options(read('ms_beta_tr_out'))}</select>
     </div>
+    <button type="button" class="me-row" role="switch" aria-checked="${auto ? 'true' : 'false'}" id="settings-tr-auto">
+      <span class="me-row-main"><span class="me-row-title">Auto-translate</span><span class="me-row-desc">Automatically translate incoming messages in the desktop and phone app</span></span>
+      <span class="me-switch" aria-hidden="true"><i></i></span>
+    </button>
     <p class="me-help">Translate runs when you open a message in Chat. Original text stays one tap away.</p>
   </section>`;
 }
@@ -180,13 +205,37 @@ async function clearServiceWorkerCaches() {
   for (const key of keys) await caches.delete(key);
 }
 
+function startPwResendTimer(seconds = 30) {
+  clearPwResendTimer();
+  const btn = $('settings-pw-resend');
+  if (!btn) return;
+  let remaining = seconds;
+  btn.disabled = true;
+  btn.textContent = `Resend code (${remaining}s)`;
+  pwResendTimer = setInterval(() => {
+    const currentBtn = $('settings-pw-resend');
+    if (!currentBtn) { clearPwResendTimer(); return; }
+    remaining -= 1;
+    if (remaining <= 0) {
+      clearPwResendTimer();
+      currentBtn.disabled = false;
+      currentBtn.textContent = 'Resend code';
+    } else {
+      currentBtn.textContent = `Resend code (${remaining}s)`;
+    }
+  }, 1000);
+}
+
 export async function renderSettings() {
+  if (State.currentPage && State.currentPage !== 'settings') return;
+  clearPwResendTimer();
   setLoading();
   const [meRes, manifestRes, langsRes] = await Promise.allSettled([
     api('/api/account/me'),
     api('/api/updates/manifest'),
     api('/api/beta/translate/langs'),
   ]);
+  if (State.currentPage && State.currentPage !== 'settings') return;
   const pc = $('page-content');
   if (!pc) return;
 
@@ -198,36 +247,69 @@ export async function renderSettings() {
     <div class="me-page">
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - settings below still apply on this device." }) : ''}
       <button type="button" class="btn btn-ghost btn-sm me-back" id="settings-back"><i data-lucide="chevron-left"></i> Back to Me</button>
-      <div class="page-head"><h1>Settings</h1><p>Appearance, offline data, account and your devices.</p></div>
+      <div id="settings-header"></div>
       <div class="me-grid">
         <div class="me-page">
           ${themeRow()}
+          ${accountCard(meUser)}
           <section class="me-card">
             <h2>Notifications</h2>
-            <p class="me-muted me-xs">Inbox, quiet hours, categories, channels and the voice overlay each have their own page.</p>
-            <div class="me-actions"><button type="button" class="btn btn-secondary" id="settings-open-notifications">Open notification settings</button><button type="button" class="btn btn-ghost" id="settings-open-inbox">Open inbox</button></div>
+            <p class="me-muted me-xs">Notification settings control quiet hours, categories, channels and the voice overlay. Your inbox holds mentions, voice invites and system updates.</p>
+            <div class="me-actions"><button type="button" class="btn btn-secondary" id="settings-open-notifications">Notification settings</button><button type="button" class="btn btn-ghost" id="settings-open-inbox">Open inbox</button></div>
+          </section>
+          <section class="me-card">
+            <h2>Voice</h2>
+            <p class="me-muted me-xs">Mute, deafen and leave live on the voice dock in Chat. The voice overlay and voice alert preferences live under Notification settings.</p>
           </section>
           ${translationCard(langs)}
-          ${dataCard()}
         </div>
         <div class="me-page">
+          <section class="me-card">
+            <h2>Devices</h2>
+            <p class="me-muted me-xs">A new sign-in from an unknown device triggers a Discord DM and a system notification. Link the desktop or phone app with a one-time pairing code.</p>
+            ${typeof document !== 'undefined' && document.body.classList.contains('in-app') ? '<div class="me-row"><span class="me-row-main"><span class="me-row-title">Start with Windows</span><span class="me-row-desc">Available in the desktop app</span></span><span class="chip">App only</span></div>' : ''}
+            <div class="me-actions"><a class="btn btn-secondary" href="/auth/app-login" target="_blank" rel="noopener">Open pairing page</a></div>
+          </section>
+          ${dataCard()}
           ${updatesCard(manifest)}
-          ${accountCard(meUser)}
         </div>
       </div>
+      <section class="me-card" id="settings-developer-card" aria-labelledby="settings-developer-title">
+        <div class="me-sec-head"><h2 id="settings-developer-title">Developer</h2><span class="chip">Power tools</span></div>
+        <p class="me-muted me-xs">API keys, AI memories, command activity and notification diagnostics for power users.</p>
+        <div id="settings-developer-body" aria-live="polite"><p class="me-muted me-xs">Loading developer tools...</p></div>
+      </section>
     </div>`;
+
+  const header = pageHeader({
+    title: 'Settings',
+    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Settings' }],
+  });
+  if (header) {
+    const sub = document.createElement('p');
+    sub.className = 'page-header-sub';
+    sub.textContent = 'Appearance, notifications, voice, translation, devices, offline data and developer tools.';
+    header.querySelector('.page-header-main')?.appendChild(sub);
+    $('settings-header')?.replaceWith(header);
+  }
 
   initIcons?.(pc);
 
   $('settings-back')?.addEventListener('click', () => navigate('me'));
   $('settings-open-notifications')?.addEventListener('click', () => navigate('notification-settings'));
   $('settings-open-inbox')?.addEventListener('click', () => navigate('user-notifications'));
+  const developerRoot = $('settings-developer-body');
+  if (developerRoot) {
+    mountDeveloper(developerRoot, {
+      isActive: () => developerRoot.isConnected && (!State.currentPage || State.currentPage === 'settings'),
+    });
+  }
 
   pc.querySelectorAll('[data-theme-pref]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const pref = btn.getAttribute('data-theme-pref');
       applyThemePref(pref);
-      btn.parentElement.querySelectorAll('[role="tab"]').forEach((tab) => tab.setAttribute('aria-selected', tab === btn ? 'true' : 'false'));
+      btn.parentElement.querySelectorAll('[role="radio"]').forEach((radio) => radio.setAttribute('aria-checked', radio === btn ? 'true' : 'false'));
       toast(`Theme set to ${pref}.`, 'success');
     });
   });
@@ -244,6 +326,14 @@ export async function renderSettings() {
     try { window.dispatchEvent(new CustomEvent('ms-tr-prefs')); } catch {}
     toast(value ? 'Outgoing translation language saved.' : 'Outgoing translation turned off.', 'success');
   });
+  $('settings-tr-auto')?.addEventListener('click', () => {
+    const btn = $('settings-tr-auto');
+    const next = btn.getAttribute('aria-checked') !== 'true';
+    btn.setAttribute('aria-checked', next ? 'true' : 'false');
+    try { next ? localStorage.setItem(TR_AUTO_KEY, '1') : localStorage.removeItem(TR_AUTO_KEY); } catch {}
+    try { window.dispatchEvent(new CustomEvent('ms-tr-prefs')); } catch {}
+    toast(next ? 'Auto-translate on.' : 'Auto-translate off.', 'success');
+  });
 
   $('settings-offline')?.addEventListener('click', () => {
     const btn = $('settings-offline');
@@ -257,15 +347,13 @@ export async function renderSettings() {
     btn.addEventListener('click', async () => {
       const scope = btn.getAttribute('data-cache-clear');
       const label = scope === 'messages' ? 'message cache' : scope === 'wiki' ? 'wiki and guide cache' : 'all cached data';
-      if (scope === 'all') {
-        const ok = await showDestructiveConfirm({
-          title: 'Clear all cached data?',
-          body: 'Messages, guides, drafts and images stored on this device are removed. Drafts that were not published cannot be restored.',
-          losses: ['Cached messages and notifications', 'Cached wiki pages and unpublished drafts', 'Downloaded images and media'],
-          confirmLabel: 'Clear all cache',
-        });
-        if (!ok) return;
-      }
+      const prompt = scope === 'messages'
+        ? { title: 'Clear message cache?', body: 'Recent chat and notifications stored on this device are removed. You will need a connection to reload them.', confirmLabel: 'Clear messages' }
+        : scope === 'wiki'
+          ? { title: 'Clear wiki and guide cache?', body: 'Saved guides and drafts stored on this device are removed. Unpublished drafts cannot be restored.', confirmLabel: 'Clear wiki' }
+          : { title: 'Clear all cached data?', body: 'Messages, guides, drafts and images stored on this device are removed. Drafts that were not published cannot be restored.', confirmLabel: 'Clear all cache' };
+      const ok = await confirmAction({ ...prompt, danger: true });
+      if (!ok) return;
       const removed = clearLocalCache(scope);
       if (scope === 'all') await clearServiceWorkerCaches();
       else if ('caches' in window) {
@@ -287,28 +375,72 @@ export async function renderSettings() {
     else toast('Application is up to date.', 'info');
   });
 
-  $('settings-signout')?.addEventListener('click', () => { window.location.href = '/auth/logout'; });
-  $('settings-notifications')?.addEventListener('click', () => navigate('user-notifications'));
+  $('settings-signout')?.addEventListener('click', async () => {
+    const ok = await confirmAction({
+      title: 'Sign out of MoonStomper?',
+      body: 'You will be signed out on this device only and returned to the login page.',
+      confirmLabel: 'Sign out',
+      danger: true,
+    });
+    if (ok) window.location.href = '/auth/logout';
+  });
 
   const pwStatus = $('settings-pw-status');
-  $('settings-pw-form')?.addEventListener('submit', async (event) => {
-    event.preventDefault();
+  const requestPasswordCode = async () => {
     const password = $('settings-pw-secret')?.value || '';
-    if (password.length < 8) { toast('Password must be at least 8 characters.', 'warning'); return; }
+    if (password.length < 8) { toast('Password must be at least 8 characters.', 'warning'); return false; }
     const saveBtn = $('settings-pw-save');
+    const resendBtn = $('settings-pw-resend');
     if (saveBtn) saveBtn.disabled = true;
+    if (resendBtn) resendBtn.disabled = true;
     const res = await api('/api/account/password/request', { method: 'POST', body: JSON.stringify({ password }) }).catch(() => null);
-    if (saveBtn) saveBtn.disabled = false;
     if (res?.ok) {
       toast('6-digit code sent to your Discord DMs.', 'success');
-      $('settings-pw-otp-wrap')?.classList.remove('hidden');
-      $('settings-pw-verify')?.classList.remove('hidden');
+      const secret = $('settings-pw-secret');
+      const otp = $('settings-pw-otp');
+      const verify = $('settings-pw-verify');
+      if (secret) secret.disabled = true;
+      if (saveBtn) saveBtn.disabled = true;
+      if (otp) { otp.disabled = false; otp.focus(); }
+      if (verify) verify.disabled = false;
+      if (resendBtn) { resendBtn.classList.remove('hidden'); resendBtn.disabled = true; }
+      $('settings-pw-restart')?.classList.remove('hidden');
       const hint = $('settings-pw-otp-hint');
       if (hint) hint.textContent = `Code sent to @${res.discordUser?.username || 'Discord'}. Expires in 5 minutes.`;
-      $('settings-pw-otp')?.focus();
-    } else {
-      toast(res?.error || 'Could not send the Discord code.', 'error');
+      startPwResendTimer(30);
+      return true;
     }
+    if (saveBtn) saveBtn.disabled = false;
+    if (resendBtn) { resendBtn.disabled = false; }
+    toast(res?.error || 'Could not send the Discord code.', 'error');
+    return false;
+  };
+
+  $('settings-pw-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    await requestPasswordCode();
+  });
+
+  $('settings-pw-resend')?.addEventListener('click', async () => {
+    await requestPasswordCode();
+  });
+
+  $('settings-pw-restart')?.addEventListener('click', () => {
+    clearPwResendTimer();
+    const secret = $('settings-pw-secret');
+    const saveBtn = $('settings-pw-save');
+    const otp = $('settings-pw-otp');
+    const verify = $('settings-pw-verify');
+    const resend = $('settings-pw-resend');
+    const restart = $('settings-pw-restart');
+    if (secret) { secret.disabled = false; secret.focus(); }
+    if (saveBtn) saveBtn.disabled = false;
+    if (otp) { otp.value = ''; otp.disabled = true; }
+    if (verify) verify.disabled = true;
+    if (resend) { resend.classList.add('hidden'); resend.disabled = true; resend.textContent = 'Resend code'; }
+    if (restart) restart.classList.add('hidden');
+    const hint = $('settings-pw-otp-hint');
+    if (hint) hint.textContent = 'Send a code first.';
   });
 
   $('settings-pw-verify')?.addEventListener('click', async () => {
@@ -320,10 +452,20 @@ export async function renderSettings() {
     if (btn) btn.disabled = false;
     if (res?.ok) {
       toast('Password verified and saved.', 'success');
-      $('settings-pw-secret').value = '';
-      $('settings-pw-otp').value = '';
-      $('settings-pw-otp-wrap')?.classList.add('hidden');
-      btn.classList.add('hidden');
+      clearPwResendTimer();
+      const secret = $('settings-pw-secret');
+      const otpInput = $('settings-pw-otp');
+      if (secret) { secret.value = ''; secret.disabled = false; }
+      if (otpInput) { otpInput.value = ''; otpInput.disabled = true; }
+      $('settings-pw-save')?.removeAttribute('disabled');
+      if ($('settings-pw-save')) $('settings-pw-save').disabled = false;
+      $('settings-pw-verify')?.setAttribute('disabled', 'disabled');
+      if (btn) btn.disabled = true;
+      const resend = $('settings-pw-resend');
+      if (resend) { resend.classList.add('hidden'); resend.disabled = true; }
+      $('settings-pw-restart')?.classList.add('hidden');
+      const hint = $('settings-pw-otp-hint');
+      if (hint) hint.textContent = 'Send a code first.';
       if (pwStatus) pwStatus.textContent = `Password login enabled for @${res.user?.discordUsername || res.user?.username || 'your Discord account'}.`;
     } else {
       toast(res?.error || 'Invalid or expired code.', 'error');

@@ -1,5 +1,6 @@
 /* MoonStomper Messages: app-account DMs and group chats. */
 import { escapeHtml } from './js/render-safe.js';
+import { confirmAction, moreMenu } from './js/ui-kit.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -11,6 +12,9 @@ const COMPOSER_EMOJI = [
   '\u{1F44F}', '\u{1F64C}', '\u{1F440}', '\u{1F4AA}', '\u{1F91D}', '\u270C\uFE0F', '\u{1F44B}', '\u{1F64F}',
   '\u{1F3AE}', '\u{1F3C6}', '\u{1F525}', '\u2728', '\u{1F48E}', '\u{1F680}', '\u{1F319}', '\u{1F30C}'
 ];
+
+let addMemberOpen = false;
+let addMemberSearchTimer = null;
 
 const state = {
   me: null,
@@ -271,8 +275,9 @@ function renderConversationList() {
 
   if (!items.length) {
     list.innerHTML = `<p class="conv-empty">${state.conversations.length
-      ? 'No conversations match that filter.'
-      : 'No chats yet. Start a direct message or create a group.'}</p>`;
+      ? 'No conversations match that filter or search.'
+      : 'No chats yet. Start a direct message or create a group.'}</p>
+      ${state.conversations.length ? '<button type="button" class="msg-btn" id="clear-conv-filters">Clear search and filters</button>' : ''}`;
     return;
   }
 
@@ -285,7 +290,7 @@ function renderConversationList() {
       : '';
     const avatar = avatarMarkup(other || { displayName: conversationName(conv), avatar: conv.avatar });
     const unread = Number(conv.unreadCount) || 0;
-    return `<button type="button" class="conv-item${active ? ' is-active' : ''}" data-conv="${escapeHtml(conv.id)}" role="listitem">
+    return `<button type="button" class="conv-item${active ? ' is-active' : ''}" data-conv="${escapeHtml(conv.id)}" aria-current="${active ? 'true' : 'false'}">
       <span class="conv-avatar-wrap">${avatar}${dot}</span>
       <span class="conv-main">
         <span class="conv-top">
@@ -667,6 +672,20 @@ function updateChatHead() {
   if (!conv) return;
   const title = $('chat-title');
   if (title) title.textContent = conversationName(conv);
+  const titleWrap = title && title.parentElement;
+  if (titleWrap) {
+    titleWrap.querySelector('#chat-rename-btn')?.remove();
+    if (conv.type === 'group' && state.myRole === 'admin') {
+      const renameBtn = document.createElement('button');
+      renameBtn.type = 'button';
+      renameBtn.id = 'chat-rename-btn';
+      renameBtn.className = 'msg-btn msg-btn-sm';
+      renameBtn.textContent = 'Rename';
+      renameBtn.title = 'Rename group';
+      renameBtn.addEventListener('click', renameGroup);
+      titleWrap.appendChild(renameBtn);
+    }
+  }
   const avatar = $('chat-avatar');
   if (avatar) avatar.innerHTML = avatarMarkup(
     conv.type === 'dm' ? (conv.otherUser || { displayName: conversationName(conv) }) : { displayName: conversationName(conv), avatar: conv.avatar }
@@ -709,15 +728,10 @@ function messageAttachmentMarkup(attachment) {
 }
 
 function messageActionsMarkup(message) {
-  const mine = Boolean(message.mine);
   return `<div class="msg-actions" role="group" aria-label="Message actions">
-    <button type="button" class="msg-action" data-action="reply" title="Reply" aria-label="Reply"><i data-lucide="reply"></i></button>
-    <button type="button" class="msg-action" data-action="react" title="React" aria-label="React"><i data-lucide="smile-plus"></i></button>
-    <button type="button" class="msg-action" data-action="forward" title="Forward" aria-label="Forward"><i data-lucide="forward"></i></button>
-    <button type="button" class="msg-action" data-action="pin" title="${message.pinned ? 'Unpin' : 'Pin'}" aria-label="${message.pinned ? 'Unpin' : 'Pin'}"><i data-lucide="pin"></i></button>
-    <button type="button" class="msg-action" data-action="copy" title="Copy text" aria-label="Copy text"><i data-lucide="copy"></i></button>
-    ${mine ? '<button type="button" class="msg-action" data-action="edit" title="Edit" aria-label="Edit"><i data-lucide="pencil"></i></button>' : ''}
-    ${mine ? '<button type="button" class="msg-action" data-action="delete" title="Delete" aria-label="Delete"><i data-lucide="trash-2"></i></button>' : ''}
+    <button type="button" class="msg-action msg-action-labelled" data-action="reply" title="Reply" aria-label="Reply"><i data-lucide="reply"></i><span>Reply</span></button>
+    <button type="button" class="msg-action msg-action-labelled" data-action="react" title="React" aria-label="React"><i data-lucide="smile-plus"></i><span>React</span></button>
+    <button type="button" class="msg-action msg-action-labelled" data-action="more" title="More actions" aria-label="More actions" aria-haspopup="menu"><i data-lucide="more-horizontal"></i><span>More</span></button>
   </div>`;
 }
 
@@ -748,10 +762,10 @@ function messageMarkup(message) {
   const attachments = Array.isArray(message.attachments) ? message.attachments : [];
   const files = attachments.map(messageAttachmentMarkup).join('');
   const reply = message.replyTo
-    ? `<span class="msg-reply-quote" data-action="jump-message" data-message-id="${escapeHtml(message.replyTo.id)}">
+    ? `<button type="button" class="msg-reply-quote" data-action="jump-message" data-message-id="${escapeHtml(message.replyTo.id)}" aria-label="Jump to replied message">
         <strong>${escapeHtml((message.replyTo.sender && (message.replyTo.sender.displayName || message.replyTo.sender.username)) || 'Message')}</strong>
         ${escapeHtml(message.replyTo.deleted ? 'Message deleted' : (message.replyTo.content || 'Attachment'))}
-      </span>`
+      </button>`
     : '';
   const forwarded = message.forwardedFrom
     ? `<span class="msg-forwarded">Forwarded from ${escapeHtml(message.forwardedFrom)}</span>`
@@ -894,6 +908,7 @@ async function selectConversation(conversationId, options) {
     state.replyTo = null;
     state.editing = null;
     state.scrollUnread = 0;
+    addMemberOpen = false;
     renderComposerContext();
   }
   state.activeId = String(conversationId);
@@ -939,6 +954,7 @@ function closeActiveConversation() {
   state.members = [];
   state.replyTo = null;
   state.editing = null;
+  addMemberOpen = false;
   renderComposerContext();
   show($('msg-active'), false);
   show($('msg-empty'), true);
@@ -1599,66 +1615,107 @@ function openModal(options) {
 }
 
 function confirmDialog(title, message, confirmLabel, danger) {
-  return new Promise((resolve) => {
-    const modal = openModal({
-      title,
-      body: `<p class="msg-modal-copy">${escapeHtml(message)}</p>`,
-      footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
-        <button type="button" class="msg-btn ${danger ? 'msg-btn-danger' : 'msg-btn-primary'}" data-confirm>${escapeHtml(confirmLabel || 'Confirm')}</button>`
-    });
-    if (!modal) return resolve(false);
-    const finish = (value) => {
-      modal.close();
-      resolve(value);
-    };
-    modal.root.querySelector('[data-cancel]').addEventListener('click', () => finish(false));
-    modal.root.querySelector('[data-confirm]').addEventListener('click', () => finish(true));
+  return confirmAction({
+    title,
+    body: message,
+    confirmLabel: confirmLabel || 'Confirm',
+    danger: Boolean(danger),
   });
 }
 
-function promptDialog(title, label, value, confirmLabel) {
-  return new Promise((resolve) => {
-    const modal = openModal({
-      title,
-      body: `<label class="msg-modal-label" for="prompt-input">${escapeHtml(label)}</label>
-        <input class="msg-input" id="prompt-input" value="${escapeHtml(value || '')}" maxlength="64" />`,
-      footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
-        <button type="button" class="msg-btn msg-btn-primary" data-confirm>${escapeHtml(confirmLabel || 'Save')}</button>`
+function avatarFieldMarkup(inputId, value, labelText = 'Group avatar URL') {
+  const current = String(value || '');
+  return `<div class="msg-avatar-field">
+    <div class="msg-avatar-field-preview" data-avatar-preview="${escapeHtml(inputId)}">${avatarMarkup({ displayName: 'Group', avatar: current }, 'large')}</div>
+    <div class="msg-avatar-field-main">
+      <label class="msg-modal-label" for="${escapeHtml(inputId)}">${escapeHtml(labelText)} <span class="details-empty">(optional)</span></label>
+      <input class="msg-input" id="${escapeHtml(inputId)}" maxlength="500" placeholder="https://... image URL" value="${escapeHtml(current)}" autocomplete="off" />
+      <div class="msg-avatar-field-actions">
+        <input type="file" id="${escapeHtml(inputId)}-file" accept="image/*" hidden />
+        <button type="button" class="msg-btn msg-btn-sm" data-avatar-upload="${escapeHtml(inputId)}">Upload image</button>
+        <button type="button" class="msg-btn msg-btn-sm" data-avatar-clear="${escapeHtml(inputId)}">Remove</button>
+      </div>
+      <p class="msg-modal-hint">Paste an image link or upload a PNG, JPG, GIF or WebP up to 25 MB. The preview updates before you save.</p>
+    </div>
+  </div>`;
+}
+
+function wireAvatarField(root, inputId) {
+  const input = root.querySelector('#' + CSS.escape(inputId));
+  const preview = root.querySelector(`[data-avatar-preview="${CSS.escape(inputId)}"]`);
+  const fileInput = root.querySelector('#' + CSS.escape(inputId + '-file'));
+  const uploadBtn = root.querySelector(`[data-avatar-upload="${CSS.escape(inputId)}"]`);
+  const clearBtn = root.querySelector(`[data-avatar-clear="${CSS.escape(inputId)}"]`);
+  const refresh = () => {
+    if (!preview) return;
+    preview.innerHTML = avatarMarkup({ displayName: 'Group', avatar: input ? input.value.trim() : '' }, 'large');
+  };
+  input?.addEventListener('input', refresh);
+  if (uploadBtn && fileInput) uploadBtn.addEventListener('click', () => fileInput.click());
+  if (fileInput) {
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      if (!String(file.type || '').startsWith('image/')) {
+        toast('Choose an image file.', 'warning');
+        fileInput.value = '';
+        return;
+      }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        toast(file.name + ' is larger than 25 MB.', 'error');
+        fileInput.value = '';
+        return;
+      }
+      if (uploadBtn) { uploadBtn.disabled = true; uploadBtn.textContent = 'Uploading...'; }
+      try {
+        const dimensions = await imageDimensions(file);
+        const attachment = await uploadFile(file, dimensions);
+        if (input) input.value = new URL(attachment.url, location.origin).href;
+        refresh();
+        toast('Image uploaded. Save to use it as the group avatar.', 'success');
+      } catch (error) {
+        toast(error.message || 'Upload failed.', 'error');
+      } finally {
+        if (uploadBtn) { uploadBtn.disabled = false; uploadBtn.textContent = 'Upload image'; }
+        fileInput.value = '';
+      }
     });
-    if (!modal) return resolve(null);
-    const input = modal.root.querySelector('#prompt-input');
-    const finish = (result) => {
-      modal.close();
-      resolve(result);
-    };
-    modal.root.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
-    modal.root.querySelector('[data-confirm]').addEventListener('click', () => finish(input ? input.value.trim() : ''));
-    if (input) {
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          finish(input.value.trim());
-        }
-      });
-      setTimeout(() => { input.focus(); input.select(); }, 30);
-    }
-  });
+  }
+  if (clearBtn) clearBtn.addEventListener('click', () => { if (input) input.value = ''; refresh(); });
+  refresh();
+  return { input, refresh };
 }
 
 async function openReactionPicker(message) {
+  const allEmoji = [...new Set([...QUICK_REACTIONS, ...COMPOSER_EMOJI])];
   const modal = openModal({
     title: 'React to message',
-    body: `<div class="emoji-grid">${QUICK_REACTIONS.map(emoji => `<button type="button" class="emoji-btn" data-emoji="${escapeHtml(emoji)}">${escapeHtml(emoji)}</button>`).join('')}</div>`,
+    body: `<div class="emoji-grid">${allEmoji.map(emoji => `<button type="button" class="emoji-btn" data-emoji="${escapeHtml(emoji)}" aria-label="React with ${escapeHtml(emoji)}">${escapeHtml(emoji)}</button>`).join('')}</div>
+      <label class="msg-modal-label" for="reaction-custom-emoji">Or type any emoji</label>
+      <div class="invite-link-row">
+        <input class="msg-input" id="reaction-custom-emoji" maxlength="16" placeholder="Paste or type an emoji" autocomplete="off" />
+        <button type="button" class="msg-btn msg-btn-primary" id="reaction-custom-add">React</button>
+      </div>`,
     footer: '<button type="button" class="msg-btn" data-modal-close>Cancel</button>'
   });
   if (!modal) return;
+  const chosen = async (emoji) => {
+    const value = String(emoji || '').trim();
+    if (!value) return;
+    modal.close();
+    await toggleReaction(message, value);
+  };
   modal.root.querySelectorAll('[data-emoji]').forEach(button => {
-    button.addEventListener('click', async () => {
-      const emoji = button.getAttribute('data-emoji');
-      modal.close();
-      await toggleReaction(message, emoji);
-    });
+    button.addEventListener('click', () => chosen(button.getAttribute('data-emoji')));
   });
+  const customInput = modal.root.querySelector('#reaction-custom-emoji');
+  const customAdd = modal.root.querySelector('#reaction-custom-add');
+  if (customInput && customAdd) {
+    customAdd.addEventListener('click', () => chosen(customInput.value));
+    customInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); chosen(customInput.value); }
+    });
+  }
   modal.root.querySelectorAll('.msg-modal-foot [data-modal-close]').forEach(button => {
     button.addEventListener('click', () => modal.close());
   });
@@ -1710,10 +1767,14 @@ async function pinMessage(message) {
 async function deleteMessage(message) {
   const modal = openModal({
     title: 'Delete message',
-    body: '<p class="msg-modal-copy">Choose who should lose this message. Everyone deletion cannot be undone.</p>',
+    body: `<p class="msg-modal-copy">Remove this message from your own view. This does not affect anyone else's copy.</p>
+      ${message.mine ? `<div class="msg-modal-danger" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:8px">
+        <strong>Danger zone</strong>
+        <p class="msg-modal-copy">Deleting for everyone removes the message for every person in this conversation. This cannot be undone.</p>
+        <div><button type="button" class="msg-btn msg-btn-danger" data-scope-all>Delete for everyone...</button></div>
+      </div>` : ''}`,
     footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
-      <button type="button" class="msg-btn" data-scope-me>Delete for me</button>
-      <button type="button" class="msg-btn msg-btn-danger" data-scope-all>Delete for everyone</button>`
+      <button type="button" class="msg-btn msg-btn-primary" data-scope-me>Delete for me</button>`
   });
   if (!modal) return;
   const finish = () => modal.close();
@@ -1722,8 +1783,15 @@ async function deleteMessage(message) {
     finish();
     await performDelete(message, 'me');
   });
-  modal.root.querySelector('[data-scope-all]').addEventListener('click', async () => {
+  modal.root.querySelector('[data-scope-all]')?.addEventListener('click', async () => {
     finish();
+    const ok = await confirmAction({
+      title: 'Delete for everyone?',
+      body: 'This message will be removed for everyone in this conversation. This cannot be undone.',
+      confirmLabel: 'Delete for everyone',
+      danger: true,
+    });
+    if (!ok) return;
     await performDelete(message, 'everyone');
   });
 }
@@ -1744,19 +1812,40 @@ function openForward(message) {
   const modal = openModal({
     title: 'Forward message',
     body: conversations.length
-      ? `<div class="forward-list">${conversations.map(conv => `
-          <label class="user-choice">
+      ? `<div class="msg-search-row"><i data-lucide="search" aria-hidden="true"></i><input class="msg-input" id="forward-search" type="search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off" /></div>
+        <div class="forward-list" id="forward-list">${conversations.map(conv => `
+          <label class="user-choice" data-forward-row data-search="${escapeHtml(`${conversationName(conv)} ${conv.otherUser && conv.otherUser.username || ''}`.toLowerCase())}">
             ${avatarMarkup(conv.otherUser || { displayName: conversationName(conv), avatar: conv.avatar })}
             <span class="user-choice-info"><strong>${escapeHtml(conversationName(conv))}</strong><span>${escapeHtml(conv.type === 'group' ? 'Group chat' : 'Direct message')}</span></span>
             <input type="checkbox" value="${escapeHtml(conv.id)}" data-forward-target />
-          </label>`).join('')}</div>`
+          </label>`).join('')}</div>
+        <p class="modal-empty" id="forward-empty" hidden>No conversations match that search.</p>`
       : '<p class="modal-empty">Start a conversation first.</p>',
     footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
-      <button type="button" class="msg-btn msg-btn-primary" data-forward>Forward</button>`
+      <button type="button" class="msg-btn msg-btn-primary" data-forward disabled>Forward</button>`
   });
   if (!modal) return;
   modal.root.querySelector('[data-cancel]').addEventListener('click', () => modal.close());
   const button = modal.root.querySelector('[data-forward]');
+  const syncForwardState = () => {
+    const anyChecked = modal.root.querySelectorAll('[data-forward-target]:checked').length > 0;
+    button.disabled = !anyChecked;
+  };
+  modal.root.querySelectorAll('[data-forward-target]').forEach(input => input.addEventListener('change', syncForwardState));
+  const forwardSearch = modal.root.querySelector('#forward-search');
+  if (forwardSearch) {
+    forwardSearch.addEventListener('input', () => {
+      const q = forwardSearch.value.trim().toLowerCase();
+      let visible = 0;
+      modal.root.querySelectorAll('[data-forward-row]').forEach(row => {
+        const match = !q || (row.getAttribute('data-search') || '').includes(q);
+        row.hidden = !match;
+        if (match) visible += 1;
+      });
+      const empty = modal.root.querySelector('#forward-empty');
+      if (empty) empty.hidden = visible > 0 || !q;
+    });
+  }
   button.addEventListener('click', async () => {
     const targets = Array.from(modal.root.querySelectorAll('[data-forward-target]:checked')).map(input => input.value);
     if (!targets.length) return toast('Choose at least one chat.', 'error');
@@ -1882,11 +1971,9 @@ function renderDetails() {
   const invite = conv.inviteCode;
   const memberRows = state.members.map(member => {
     const memberIsMe = String(member.id) === String(state.me.discordUserId);
+    const memberName = member.displayName || member.username || 'member';
     const actions = admin && !memberIsMe ? `<span class="member-actions">
-      ${member.role !== 'admin'
-        ? `<button type="button" class="msg-action" data-daction="promote" data-user="${escapeHtml(member.id)}" title="Make admin" aria-label="Make admin"><i data-lucide="shield"></i></button>`
-        : `<button type="button" class="msg-action" data-daction="demote" data-user="${escapeHtml(member.id)}" title="Remove admin" aria-label="Remove admin"><i data-lucide="shield-off"></i></button>`}
-      <button type="button" class="msg-action" data-daction="remove" data-user="${escapeHtml(member.id)}" title="Remove member" aria-label="Remove member"><i data-lucide="user-minus"></i></button>
+      <button type="button" class="msg-btn msg-btn-sm" data-member-menu="${escapeHtml(member.id)}" aria-haspopup="menu" aria-label="More actions for ${escapeHtml(memberName)}">&#8943; More</button>
     </span>` : '';
     return `<div class="member-row">
       ${avatarMarkup(member)}
@@ -1910,7 +1997,12 @@ function renderDetails() {
     ${isGroup ? `<section class="details-section">
       <h4>Members <span>${state.members.length}</span></h4>
       <div class="details-member-list">${memberRows || '<p class="details-empty">No members found.</p>'}</div>
-      ${admin ? '<button type="button" class="msg-btn details-add-member" data-daction="add-member"><i data-lucide="user-plus"></i> Add member</button>' : ''}
+      ${admin ? `<button type="button" class="msg-btn details-add-member" data-daction="add-member" aria-expanded="${addMemberOpen ? 'true' : 'false'}" aria-controls="details-add-member-panel"><i data-lucide="user-plus"></i> ${addMemberOpen ? 'Close add member' : 'Add member'}</button>
+        ${addMemberOpen ? `<div class="details-add-member-panel" id="details-add-member-panel">
+          <label class="msg-modal-label" for="member-search-input">Add member</label>
+          <div class="msg-search-row"><i data-lucide="search" aria-hidden="true"></i><input class="msg-input" id="member-search-input" placeholder="Search people by name or Discord ID" autocomplete="off" /></div>
+          <div class="modal-user-results" id="member-search-results"><p class="modal-empty">Loading people...</p></div>
+        </div>` : ''}` : ''}
     </section>` : `<section class="details-section">
       <h4>Member</h4>
       <div class="details-member-list">${memberRows}</div>
@@ -1959,6 +2051,43 @@ function renderDetails() {
     </section>` : ''}
   `;
   refreshIcons();
+  if (isGroup && admin && addMemberOpen) wireInlineAddMember();
+}
+
+async function loadInlineAddMemberResults(query) {
+  const results = $('member-search-results');
+  if (!results) return;
+  const existing = new Set(state.members.map(member => String(member.id)));
+  try {
+    const users = (await searchUsers(query)).filter(user => !existing.has(String(user.id)));
+    if (!results.isConnected) return;
+    results.innerHTML = users.length
+      ? users.map(user => userChoiceMarkup(user, false)).join('')
+      : '<p class="modal-empty">No more people found.</p>';
+    refreshIcons();
+  } catch (error) {
+    if (!results.isConnected) return;
+    results.innerHTML = '<p class="modal-empty">' + escapeHtml(error.message) + '</p>';
+  }
+}
+
+function wireInlineAddMember() {
+  const search = $('member-search-input');
+  const results = $('member-search-results');
+  if (!search || !results) return;
+  search.addEventListener('input', () => {
+    if (addMemberSearchTimer) clearTimeout(addMemberSearchTimer);
+    addMemberSearchTimer = setTimeout(() => loadInlineAddMemberResults(search.value.trim()), 250);
+  });
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      addMemberOpen = false;
+      renderDetails();
+    }
+  });
+  loadInlineAddMemberResults('');
+  setTimeout(() => { try { search.focus(); } catch {} }, 0);
 }
 
 function openDetails(focusSection) {
@@ -1983,13 +2112,21 @@ function closeDetails() {
 }
 
 async function rotateInvite() {
+  const ok = await confirmAction({
+    title: 'Create a new invite link?',
+    body: 'The current invite link stops working immediately. Anyone with the old link will not be able to join.',
+    confirmLabel: 'New link',
+  });
+  if (!ok) return false;
   try {
     const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/invite', { method: 'POST' });
     if (state.activeConversation) state.activeConversation.inviteCode = data.inviteCode;
     renderDetails();
     toast('New invite link created.', 'success');
+    return true;
   } catch (error) {
     toast(error.message, 'error');
+    return false;
   }
 }
 
@@ -2006,22 +2143,49 @@ async function copyInvite() {
 
 async function renameGroup() {
   const current = state.activeConversation && state.activeConversation.name || conversationName(state.activeConversation);
-  const name = await promptDialog('Rename group', 'Group name', current, 'Save');
-  if (!name || name === current) return;
-  try {
-    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId), {
-      method: 'PATCH',
-      body: JSON.stringify({ name })
-    });
-    state.activeConversation = data.conversation;
-    state.members = data.members || state.members;
-    updateChatHead();
-    renderDetails();
-    upsertConversation(data.conversation);
-    toast('Group renamed.', 'success');
-  } catch (error) {
-    toast(error.message, 'error');
-  }
+  const modal = openModal({
+    title: 'Rename group',
+    body: `<label class="msg-modal-label" for="group-rename-input">Group name</label>
+      <input class="msg-input" id="group-rename-input" maxlength="64" value="${escapeHtml(current)}" autocomplete="off" />
+      <p class="msg-modal-hint">This name is shown to everyone in the group.</p>`,
+    footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
+      <button type="button" class="msg-btn msg-btn-primary" data-save-name>Save name</button>`
+  });
+  if (!modal) return;
+  const input = modal.root.querySelector('#group-rename-input');
+  const saveBtn = modal.root.querySelector('[data-save-name]');
+  modal.root.querySelector('[data-cancel]').addEventListener('click', () => modal.close());
+  const submit = async () => {
+    const name = input ? input.value.trim() : '';
+    if (!name) {
+      toast('Enter a group name.', 'warning');
+      if (input) input.focus();
+      return;
+    }
+    if (name === current) { modal.close(); return; }
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId), {
+        method: 'PATCH',
+        body: JSON.stringify({ name })
+      });
+      modal.close();
+      state.activeConversation = data.conversation;
+      state.members = data.members || state.members;
+      updateChatHead();
+      renderDetails();
+      upsertConversation(data.conversation);
+      toast('Group renamed.', 'success');
+    } catch (error) {
+      if (saveBtn) saveBtn.disabled = false;
+      toast(error.message, 'error');
+    }
+  };
+  saveBtn?.addEventListener('click', submit);
+  input?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); submit(); }
+  });
+  setTimeout(() => { input?.focus(); input?.select(); }, 30);
 }
 
 async function leaveGroup() {
@@ -2054,6 +2218,16 @@ async function removeMember(userId) {
 }
 
 async function setMemberRole(userId, role) {
+  const member = state.members.find(item => String(item.id) === String(userId));
+  const name = (member && (member.displayName || member.username)) || 'This member';
+  const ok = await confirmAction({
+    title: role === 'admin' ? `Make ${name} an admin?` : `Remove admin from ${name}?`,
+    body: role === 'admin'
+      ? `${name} will be able to rename the group, edit its avatar, manage members and create invite links.`
+      : `${name} will keep chatting in the group but will no longer be able to manage it.`,
+    confirmLabel: role === 'admin' ? 'Make admin' : 'Remove admin',
+  });
+  if (!ok) return;
   try {
     const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/members/' + encodeURIComponent(userId), {
       method: 'PATCH',
@@ -2070,22 +2244,47 @@ async function setMemberRole(userId, role) {
 
 async function editGroupAvatar() {
   const current = (state.activeConversation && state.activeConversation.avatar) || '';
-  const avatar = await promptDialog('Group avatar URL', 'Image URL (https://...)', current, 'Save');
-  if (avatar === null || avatar === current) return;
-  try {
-    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId), {
-      method: 'PATCH',
-      body: JSON.stringify({ avatar: avatar.trim() })
-    });
-    state.activeConversation = data.conversation;
-    state.members = data.members || state.members;
-    updateChatHead();
-    renderDetails();
-    upsertConversation(data.conversation);
-    toast('Group avatar updated.', 'success');
-  } catch (error) {
-    toast(error.message, 'error');
-  }
+  const modal = openModal({
+    title: 'Group avatar',
+    body: `<p class="msg-modal-copy">Choose the image shown for this group in the conversation list and chat header.</p>
+      ${avatarFieldMarkup('group-avatar-edit', current)}`,
+    footer: `<button type="button" class="msg-btn" data-cancel>Cancel</button>
+      <button type="button" class="msg-btn msg-btn-primary" data-save-avatar>Save avatar</button>`
+  });
+  if (!modal) return;
+  const { input } = wireAvatarField(modal.root, 'group-avatar-edit');
+  const saveBtn = modal.root.querySelector('[data-save-avatar]');
+  modal.root.querySelector('[data-cancel]').addEventListener('click', () => modal.close());
+  const submit = async () => {
+    const avatar = input ? input.value.trim() : '';
+    if (avatar && !safeHttpUrl(avatar)) {
+      toast('Enter an http(s) image URL or upload an image.', 'warning');
+      if (input) input.focus();
+      return;
+    }
+    if (avatar === current) { modal.close(); return; }
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId), {
+        method: 'PATCH',
+        body: JSON.stringify({ avatar })
+      });
+      modal.close();
+      state.activeConversation = data.conversation;
+      state.members = data.members || state.members;
+      updateChatHead();
+      renderDetails();
+      upsertConversation(data.conversation);
+      toast('Group avatar updated.', 'success');
+    } catch (error) {
+      if (saveBtn) saveBtn.disabled = false;
+      toast(error.message, 'error');
+    }
+  };
+  saveBtn?.addEventListener('click', submit);
+  input?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); submit(); }
+  });
 }
 
 function userChoiceMarkup(user, selected) {
@@ -2109,28 +2308,45 @@ async function openInviteModal() {
     ? location.origin + '/messages?invite=' + activeGroup.inviteCode
     : '';
 
+  const initialTab = activeGroup ? 'share' : 'join';
+  const tabButton = (id, label) => `<button type="button" role="tab" class="invite-tab" id="invite-tab-${id}" data-invite-tab="${id}" aria-selected="${initialTab === id}" aria-controls="invite-panel-${id}">${label}</button>`;
   const modal = openModal({
     title: 'Group Invite Links',
-    body: `<div class="invite-modal-section">
-        <label class="msg-modal-label" for="join-invite-input">Join with an invite link or code</label>
-        <div class="invite-link-row">
-          <input class="msg-input" id="join-invite-input" placeholder="Paste invite code or link" autocomplete="off" />
-          <button type="button" class="msg-btn msg-btn-primary" id="join-invite-submit">Join</button>
+    body: `<div class="invite-tabs" role="tablist" aria-label="Invite options">
+        ${tabButton('join', 'Join')}
+        ${tabButton('share', 'Share')}
+        ${tabButton('create', 'Create')}
+      </div>
+      <div class="invite-panel${initialTab === 'join' ? '' : ' hidden'}" id="invite-panel-join" data-invite-panel="join" role="tabpanel" aria-labelledby="invite-tab-join">
+        <div class="invite-modal-section">
+          <label class="msg-modal-label" for="join-invite-input">Join with an invite link or code</label>
+          <div class="invite-link-row">
+            <input class="msg-input" id="join-invite-input" placeholder="Paste invite code or link" autocomplete="off" />
+            <button type="button" class="msg-btn msg-btn-primary" id="join-invite-submit">Join</button>
+          </div>
+          <p class="msg-modal-hint">Paste a full invite link or just the code. The invite code is read from the link for you.</p>
+          <p class="msg-modal-hint" id="join-invite-preview" hidden></p>
         </div>
       </div>
-      <hr class="invite-modal-divider" />
-      <div class="invite-modal-section">
-        ${activeGroup ? `<label class="msg-modal-label">Invite link for ${escapeHtml(conversationName(activeGroup))}</label>
+      <div class="invite-panel${initialTab === 'share' ? '' : ' hidden'}" id="invite-panel-share" data-invite-panel="share" role="tabpanel" aria-labelledby="invite-tab-share">
+        ${activeGroup ? `<div class="invite-modal-section">
+          <label class="msg-modal-label" for="active-invite-url">Invite link for ${escapeHtml(conversationName(activeGroup))}</label>
           <div class="invite-link-row">
             <input class="msg-input" id="active-invite-url" readonly value="${escapeHtml(activeUrl || 'No invite link yet')}" />
             <button type="button" class="msg-btn" id="copy-active-invite"${activeUrl ? '' : ' disabled'}>Copy</button>
             ${state.myRole === 'admin' ? '<button type="button" class="msg-btn" id="rotate-active-invite">New Link</button>' : ''}
           </div>
-          <hr class="invite-modal-divider" />` : ''}
-        <label class="msg-modal-label" for="create-invite-group-name">Create a new invite link</label>
-        <div class="invite-link-row">
-          <input class="msg-input" id="create-invite-group-name" maxlength="64" placeholder="Group name (e.g. Party Squad)" autocomplete="off" />
-          <button type="button" class="msg-btn msg-btn-primary" id="create-invite-group-btn">Create Link</button>
+          <p class="msg-modal-hint">Anyone with this link can join this group. New Link replaces the old one.</p>
+        </div>` : '<p class="msg-modal-copy">Open a group conversation to copy or rotate its invite link.</p>'}
+      </div>
+      <div class="invite-panel${initialTab === 'create' ? '' : ' hidden'}" id="invite-panel-create" data-invite-panel="create" role="tabpanel" aria-labelledby="invite-tab-create">
+        <div class="invite-modal-section">
+          <label class="msg-modal-label" for="create-invite-group-name">Create a new invite link</label>
+          <div class="invite-link-row">
+            <input class="msg-input" id="create-invite-group-name" maxlength="64" placeholder="Group name (e.g. Party Squad)" autocomplete="off" />
+            <button type="button" class="msg-btn msg-btn-primary" id="create-invite-group-btn">Create Link</button>
+          </div>
+          <p class="msg-modal-hint">Creates a new empty group with an invite link you can share.</p>
         </div>
       </div>`,
     footer: '<button type="button" class="msg-btn" data-modal-close>Close</button>'
@@ -2138,12 +2354,41 @@ async function openInviteModal() {
   if (!modal) return;
   modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
 
+  const selectInviteTab = (tab) => {
+    modal.root.querySelectorAll('[data-invite-tab]').forEach(button => {
+      const on = button.getAttribute('data-invite-tab') === tab;
+      button.setAttribute('aria-selected', on ? 'true' : 'false');
+      button.classList.toggle('is-active', on);
+    });
+    modal.root.querySelectorAll('[data-invite-panel]').forEach(panel => {
+      panel.classList.toggle('hidden', panel.getAttribute('data-invite-panel') !== tab);
+    });
+  };
+  modal.root.querySelectorAll('[data-invite-tab]').forEach(button => {
+    button.addEventListener('click', () => selectInviteTab(button.getAttribute('data-invite-tab')));
+  });
+  selectInviteTab(initialTab);
+
   const joinBtn = modal.root.querySelector('#join-invite-submit');
   const joinInput = modal.root.querySelector('#join-invite-input');
+  const joinPreview = modal.root.querySelector('#join-invite-preview');
+  const parseInviteCode = (raw) => {
+    const value = String(raw || '').trim();
+    if (!value) return '';
+    if (value.includes('invite=')) return value.split('invite=').pop().split('&')[0];
+    return value;
+  };
+  const updateJoinPreview = () => {
+    if (!joinPreview || !joinInput) return;
+    const code = parseInviteCode(joinInput.value);
+    if (!code) { joinPreview.hidden = true; joinPreview.textContent = ''; return; }
+    joinPreview.hidden = false;
+    joinPreview.textContent = `Invite code: ${code}`;
+  };
+  joinInput?.addEventListener('input', updateJoinPreview);
   if (joinBtn && joinInput) {
-    joinBtn.addEventListener('click', async () => {
-      const raw = joinInput.value.trim();
-      const code = raw.includes('invite=') ? raw.split('invite=').pop().split('&')[0] : raw;
+    const submitJoin = async () => {
+      const code = parseInviteCode(joinInput.value);
       if (!code) return toast('Enter an invite code or link.', 'warning');
       joinBtn.disabled = true;
       try {
@@ -2157,6 +2402,10 @@ async function openInviteModal() {
         joinBtn.disabled = false;
         toast(error.message || 'Invalid invite link.', 'error');
       }
+    };
+    joinBtn.addEventListener('click', submitJoin);
+    joinInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); submitJoin(); }
     });
   }
 
@@ -2176,7 +2425,8 @@ async function openInviteModal() {
   const rotateBtn = modal.root.querySelector('#rotate-active-invite');
   if (rotateBtn && activeUrlInput && activeGroup) {
     rotateBtn.addEventListener('click', async () => {
-      await rotateInvite();
+      const rotated = await rotateInvite();
+      if (!rotated) return;
       const updated = state.activeConversation && state.activeConversation.inviteCode
         ? location.origin + '/messages?invite=' + state.activeConversation.inviteCode
         : '';
@@ -2270,13 +2520,13 @@ async function openNewGroup() {
     title: 'New group chat',
     body: `<label class="msg-modal-label" for="group-name">Group name <span class="details-empty">(optional)</span></label>
       <input class="msg-input" id="group-name" maxlength="64" placeholder="The Moon Squad" />
-      <label class="msg-modal-label" for="group-avatar">Group avatar URL <span class="details-empty">(optional)</span></label>
-      <input class="msg-input" id="group-avatar" maxlength="500" placeholder="https://..." />
+      ${avatarFieldMarkup('group-avatar', '')}
+      <p class="msg-modal-hint" id="group-create-hint">Add a group name or pick at least one person to enable Create group.</p>
       <div class="selected-chips" id="group-selected"></div>
       <div class="msg-search-row"><i data-lucide="search"></i><input class="msg-input" id="group-user-search" placeholder="Search people to add" autocomplete="off" /></div>
       <div class="modal-user-results" id="group-user-results"><p class="modal-empty">Loading people...</p></div>`,
     footer: `<button type="button" class="msg-btn" data-modal-close>Cancel</button>
-      <button type="button" class="msg-btn msg-btn-primary" data-create-group disabled>Create group</button>`
+      <button type="button" class="msg-btn msg-btn-primary" data-create-group aria-describedby="group-create-hint" disabled>Create group</button>`
   });
   if (!modal) return;
   modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
@@ -2285,9 +2535,17 @@ async function openNewGroup() {
   const chips = modal.root.querySelector('#group-selected');
   const createButton = modal.root.querySelector('[data-create-group]');
   const nameInputEl = modal.root.querySelector('#group-name');
+  const createHint = modal.root.querySelector('#group-create-hint');
+  const avatarField = wireAvatarField(modal.root, 'group-avatar');
   const updateCreateBtn = () => {
     const hasName = Boolean(nameInputEl && nameInputEl.value.trim().length > 0);
-    createButton.disabled = selected.size === 0 && !hasName;
+    const disabled = selected.size === 0 && !hasName;
+    createButton.disabled = disabled;
+    if (createHint) {
+      createHint.textContent = disabled
+        ? 'Add a group name or pick at least one person to enable Create group.'
+        : 'Ready to create your group.';
+    }
   };
   if (nameInputEl) {
     nameInputEl.addEventListener('input', updateCreateBtn);
@@ -2336,14 +2594,19 @@ async function openNewGroup() {
   });
   createButton.addEventListener('click', async () => {
     const nameInput = modal.root.querySelector('#group-name');
-    const avatarInput = modal.root.querySelector('#group-avatar');
+    const avatarValue = avatarField.input ? avatarField.input.value.trim() : '';
+    if (avatarValue && !safeHttpUrl(avatarValue)) {
+      toast('Enter an http(s) image URL or upload an image.', 'warning');
+      avatarField.input.focus();
+      return;
+    }
     createButton.disabled = true;
     try {
       const data = await api('/api/messages/conversations/group', {
         method: 'POST',
         body: JSON.stringify({
           name: nameInput ? nameInput.value.trim() : '',
-          avatar: avatarInput ? avatarInput.value.trim() : '',
+          avatar: avatarValue,
           memberIds: [...selected.keys()],
           allowEmpty: selected.size === 0
         })
@@ -2360,56 +2623,24 @@ async function openNewGroup() {
   load('');
 }
 
-async function openAddMember() {
-  const existing = new Set(state.members.map(member => String(member.id)));
-  const modal = openModal({
-    title: 'Add member',
-    body: `<div class="msg-search-row"><i data-lucide="search"></i><input class="msg-input" id="member-search-input" placeholder="Search people" autocomplete="off" /></div>
-      <div class="modal-user-results" id="member-search-results"><p class="modal-empty">Loading people...</p></div>`,
-    footer: '<button type="button" class="msg-btn" data-modal-close>Cancel</button>'
-  });
-  if (!modal) return;
-  modal.root.querySelectorAll('[data-modal-close]').forEach(button => button.addEventListener('click', () => modal.close()));
-  const results = modal.root.querySelector('#member-search-results');
-  const search = modal.root.querySelector('#member-search-input');
-  const load = async (query) => {
-    try {
-      const users = (await searchUsers(query)).filter(user => !existing.has(String(user.id)));
-      results.innerHTML = users.length
-        ? users.map(user => userChoiceMarkup(user, false)).join('')
-        : '<p class="modal-empty">No more people found.</p>';
-      refreshIcons();
-    } catch (error) {
-      results.innerHTML = '<p class="modal-empty">' + escapeHtml(error.message) + '</p>';
-    }
-  };
-  results.addEventListener('click', async (event) => {
-    const choice = event.target.closest('[data-user-id]');
-    if (!choice) return;
-    const userId = choice.getAttribute('data-user-id');
-    try {
-      const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/members', {
-        method: 'POST',
-        body: JSON.stringify({ userId })
-      });
-      modal.close();
-      state.members = data.members || state.members;
-      state.activeConversation = data.conversation || state.activeConversation;
-      state.detailsLoadedFor = null;
-      updateChatHead();
-      renderDetails();
-      loadDetailsExtras();
-      toast('Member added.', 'success');
-    } catch (error) {
-      toast(error.message, 'error');
-    }
-  });
-  let timer = null;
-  search.addEventListener('input', () => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => load(search.value.trim()), 250);
-  });
-  load('');
+async function addMemberToGroup(userId) {
+  if (!state.activeId || !userId) return;
+  try {
+    const data = await api('/api/messages/conversations/' + encodeURIComponent(state.activeId) + '/members', {
+      method: 'POST',
+      body: JSON.stringify({ userId })
+    });
+    state.members = data.members || state.members;
+    state.activeConversation = data.conversation || state.activeConversation;
+    state.detailsLoadedFor = null;
+    addMemberOpen = false;
+    updateChatHead();
+    renderDetails();
+    loadDetailsExtras();
+    toast('Member added.', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
 }
 
 async function openInvite(code) {
@@ -2450,6 +2681,17 @@ async function openInvite(code) {
   }
 }
 
+function openMessageMoreMenu(anchor, message) {
+  const items = [
+    { label: 'Copy text', onSelect: () => copyMessage(message) },
+    { label: message.pinned ? 'Unpin' : 'Pin', onSelect: () => pinMessage(message) },
+    { label: 'Forward', onSelect: () => openForward(message) },
+  ];
+  if (message.mine) items.push({ label: 'Edit', onSelect: () => startEdit(message) });
+  if (message.mine) items.push({ label: 'Delete', danger: true, onSelect: () => deleteMessage(message) });
+  moreMenu(anchor, items);
+}
+
 function bindMessageListEvents() {
   const list = $('message-list');
   if (!list) return;
@@ -2463,6 +2705,7 @@ function bindMessageListEvents() {
     const action = actionEl.getAttribute('data-action');
     if (action === 'reply') startReply(message);
     else if (action === 'react') openReactionPicker(message);
+    else if (action === 'more') openMessageMoreMenu(actionEl, message);
     else if (action === 'react-toggle') toggleReaction(message, actionEl.getAttribute('data-emoji'));
     else if (action === 'copy') copyMessage(message);
     else if (action === 'pin') pinMessage(message);
@@ -2479,6 +2722,19 @@ function bindEvents() {
   const convList = $('conversation-list');
   if (convList) {
     convList.addEventListener('click', (event) => {
+      if (event.target.closest('#clear-conv-filters')) {
+        state.search = '';
+        state.filter = 'all';
+        const searchEl = $('conv-search');
+        if (searchEl) searchEl.value = '';
+        document.querySelectorAll('[data-filter]').forEach(tab => {
+          const active = tab.getAttribute('data-filter') === 'all';
+          tab.classList.toggle('is-active', active);
+          tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        renderConversationList();
+        return;
+      }
       const item = event.target.closest('[data-conv]');
       if (item) selectConversation(item.getAttribute('data-conv'));
     });
@@ -2650,13 +2906,31 @@ function bindEvents() {
   const detailsBody = $('details-body');
   if (detailsBody) {
     detailsBody.addEventListener('click', (event) => {
+      const addChoice = event.target.closest('#member-search-results [data-user-id]');
+      if (addChoice) {
+        addMemberToGroup(addChoice.getAttribute('data-user-id'));
+        return;
+      }
+      const memberMenuBtn = event.target.closest('[data-member-menu]');
+      if (memberMenuBtn) {
+        event.preventDefault();
+        const userId = memberMenuBtn.getAttribute('data-member-menu');
+        const member = state.members.find(item => String(item.id) === String(userId));
+        if (!member) return;
+        const items = [];
+        if (member.role !== 'admin') items.push({ label: 'Make admin', onSelect: () => setMemberRole(userId, 'admin') });
+        else items.push({ label: 'Remove admin', onSelect: () => setMemberRole(userId, 'member') });
+        items.push({ label: 'Remove member', danger: true, onSelect: () => removeMember(userId) });
+        moreMenu(memberMenuBtn, items);
+        return;
+      }
       const actionEl = event.target.closest('[data-daction]');
       if (actionEl) {
         const action = actionEl.getAttribute('data-daction');
         const userId = actionEl.getAttribute('data-user');
         if (action === 'rename') renameGroup();
         else if (action === 'avatar') editGroupAvatar();
-        else if (action === 'add-member') openAddMember();
+        else if (action === 'add-member') { addMemberOpen = !addMemberOpen; renderDetails(); }
         else if (action === 'remove') removeMember(userId);
         else if (action === 'promote') setMemberRole(userId, 'admin');
         else if (action === 'demote') setMemberRole(userId, 'member');
@@ -2838,6 +3112,7 @@ function stopVoiceRecording() {
 }
 
 async function init() {
+  if (window.parent && window.parent !== window) document.body.classList.add('is-embedded');
   bindEvents();
   bindMessageListEvents();
   try {

@@ -306,6 +306,10 @@
   .sidebar {
     width: var(--sidebar-width);
     min-width: var(--sidebar-width);
+    /* The <=1024px drawer rule slides the sidebar off-screen; tablets keep it
+       docked because .main-content below still reserves its width. */
+    transform: none;
+    box-shadow: none;
   }
 
   .main-content {

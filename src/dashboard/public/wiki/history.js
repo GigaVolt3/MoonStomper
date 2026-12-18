@@ -1,6 +1,6 @@
 import { getActiveWikiPage, getWikiUserRole, getActiveWikiBlocks } from './state.js';
 import { api, toast } from './context.js';
-import { wikiEscape, wikiDate } from './helpers.js';
+import { wikiEscape, wikiDate, isWikiRouteActive } from './helpers.js';
 import { wikiLoadPageContent } from './page-loader.js';
 import { renderVersionTimeline } from './version-timeline.js';
 import { wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
@@ -157,7 +157,7 @@ window.wikiRollback = async function(pageId, targetVersion) {
     toast('Rolled back. The page now shows v' + targetVersion + '.', 'success');
     document.getElementById('wiki-history-overlay')?.remove();
     const fresh = await api('/api/wiki/pages/' + (page ? page.slug : pageId));
-    if (fresh) wikiLoadPageContent(fresh);
+    if (fresh && isWikiRouteActive()) wikiLoadPageContent(fresh);
   } else {
     toast(res?.error || 'Failed to rollback', 'error');
   }

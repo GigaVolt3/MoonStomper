@@ -10,11 +10,12 @@ import { renderUserChat } from './userChat.js';
 //   (filters, search, unread, new DM/group, composer limits, emoji,
 //   voice notes, typing/presence/seen-by, load-older, pins, invites)
 //   keeps working exactly as before. /messages still serves directly
-//   for deep links and bookmarks.
+//   for deep links and bookmarks. When framed it marks itself embedded
+//   and hides the duplicate footer controls; sign-out lives only in the shell.
 // - Assistant: the existing assistant (userChat.js, also reachable as the
 //   standalone /user-chat page) renders inline inside the shell. The
 //   retired floating Wiki Guide Finder entry lives here as the wiki-guide
-//   search form and ?q= deep link.
+//   mode in the assistant's mode select and ?q= deep link.
 
 export function chatSegmentFromSearch(search) {
   const params = new URLSearchParams(String(search || ''));

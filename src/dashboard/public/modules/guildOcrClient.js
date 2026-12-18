@@ -20,6 +20,9 @@ const TRY_WAITS = [1, 1.5, 2.5];
 const RETRY_STATUS = new Set([502, 503, 504]);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+let lastDiagnostics = { stage: 'idle' };
+export function getOcrDiagnostics() { return { ...lastDiagnostics }; }
+
 export function makeOcrApi(token = null) {
   const once = async (url, options, timeoutMs) => {
     const headers = { Accept: 'application/json' };
@@ -573,18 +576,31 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 // onProgress({ phase, round, done, total }) drives the progress text.
 export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = () => {} }) {
   if (!isClientOcrSupported()) throw new OcrReadError('This browser cannot read screenshots on your device.', 'UNSUPPORTED');
-  onProgress({ phase: 'loading' });
+  lastDiagnostics = {
+    at: new Date().toISOString(),
+    stage: 'loading',
+    file: file ? { name: file.name || '', size: file.size || 0, type: file.type || '' } : null,
+  };
+  const progress = (p) => {
+    lastDiagnostics = { ...lastDiagnostics, phase: p.phase, round: p.round, done: p.done, total: p.total };
+    onProgress(p);
+  };
+  progress({ phase: 'loading' });
   let src;
   let imageSize;
   try {
     ({ src, imageSize } = await decodeImageToCanvas(file));
   } catch {
+    lastDiagnostics = { ...lastDiagnostics, stage: 'error', code: 'BAD_IMAGE', message: 'decode failed' };
     throw new OcrReadError('This file is not a readable image. Try saving or taking the screenshot as PNG or JPEG.', 'BAD_IMAGE');
   }
+  lastDiagnostics = { ...lastDiagnostics, stage: 'reading', width: imageSize.width, height: imageSize.height };
   if (imageSize.width < 80 || imageSize.height < 30) {
+    lastDiagnostics = { ...lastDiagnostics, stage: 'error', code: 'REJECTED', message: 'image too small' };
     throw new OcrReadError(REASON_TEXT.image_too_small, 'REJECTED');
   }
   if (imageSize.width > 8000 || imageSize.height > 8000) {
+    lastDiagnostics = { ...lastDiagnostics, stage: 'error', code: 'REJECTED', message: 'image too large' };
     throw new OcrReadError('This screenshot is too large (max 8000px). Upload a standard full-screen screenshot.', 'REJECTED');
   }
 
@@ -596,6 +612,7 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
     let ready = false;
     let headerTry = 0;
     for (let round = 1; round <= (cfg.maxRounds || 18); round++) {
+      lastDiagnostics = { ...lastDiagnostics, round };
       const step = await api(`${base}/activity/ocr/step`, {
         method: 'POST',
         body: JSON.stringify({ width: imageSize.width, height: imageSize.height, transcript: pick(transcript, wanted) }),
@@ -617,7 +634,7 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
       if (!needs.length) throw new OcrReadError('The server did not request a reading.', 'PROTOCOL');
       for (let i = 0; i < needs.length; i++) {
         const spec = needs[i];
-        onProgress({ phase: 'reading', round, done: i, total: needs.length });
+        progress({ phase: 'reading', round, done: i, total: needs.length });
         transcript[spec.key] = await reader.read(src, spec, imageSize, spec.name === 'header' ? { sharp: HEADER_SHARP_TRIES[headerTry] } : {});
         wanted.add(spec.key);
         if (spec.rect && !String(spec.name || '').startsWith('calib')) usedRects.push(spec.rect);
@@ -626,7 +643,7 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
     }
     if (!ready) throw new OcrReadError('Reading took too many steps. Try again with the original screenshot.', 'TOO_MANY_ROUNDS');
 
-    onProgress({ phase: 'uploading' });
+    progress({ phase: 'uploading' });
     const upload = await webpCopy(src, file, usedRects);
     const fd = new FormData();
     fd.append('screenshot', upload);
@@ -650,7 +667,11 @@ export async function readAndSubmitScreenshot({ file, base, cfg, onProgress = ()
         console.info('[ocrdebug] rows', JSON.stringify((rep?.rows || []).map((r) => [r.row_index, r.name_raw, r.name_ocr_raw || '', (r.flags || []).join('|')])));
       } catch (e) { console.info('[ocrdebug] failed', e?.message); }
     }
+    lastDiagnostics = { ...lastDiagnostics, stage: 'done', reportId: res.reportId || null };
     return res;
+  } catch (err) {
+    lastDiagnostics = { ...lastDiagnostics, stage: 'error', code: err?.code || 'READ_FAILED', message: err?.message || '' };
+    throw err;
   } finally {
     await reader.close();
   }

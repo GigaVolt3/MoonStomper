@@ -1,5 +1,6 @@
 import { State, $, el, fmt, ago, fmtBytes, showModal, showOverlayConfirm, showDestructiveConfirm, closeModal, toast, api, setLoading, badge, initIcons } from '../core.js';
 import { escHtml } from '../app.js';
+import { moreMenu } from '../js/ui-kit.js';
 
 let currentFolder = '';
 let currentSearch = '';
@@ -9,6 +10,12 @@ let currentSortOrder = 'desc';
 let currentViewMode = 'grid';
 let selectedFileIds = new Set();
 
+function isOnStorageRoute() {
+  const raw = String(State.currentPage || '').split('?')[0].toLowerCase();
+  if (!raw) return true;
+  return raw === 'admin-storage' || raw === 'owner-storage';
+}
+
 export async function renderOwnerStorage() {
   setLoading();
 
@@ -17,8 +24,11 @@ export async function renderOwnerStorage() {
     $('page-content').innerHTML = `
       <div class="card">
         <p class="text-secondary">Failed to load storage overview. Check server logs and credentials.</p>
+        <div class="mt-2"><button class="btn btn-secondary" id="btn-retry-storage-overview">Retry</button></div>
       </div>
     `;
+    $('btn-retry-storage-overview')?.addEventListener('click', () => renderOwnerStorage());
+    initIcons?.();
     return;
   }
 
@@ -41,8 +51,8 @@ export async function renderOwnerStorage() {
 
   $('page-content').innerHTML = `
     <div class="page-header mb-4">
-      <div></div>
-      <div style="display: flex; gap: 0.5rem; align-items: center;">
+      <div class="page-header-main"><h1 class="page-header-title">Storage</h1></div>
+      <div class="page-header-actions" style="display: flex; gap: 0.5rem; align-items: center;">
         <button id="btn-reconcile-storage" class="btn btn-secondary">
           <i data-lucide="refresh-cw"></i> Reconcile with GitHub
         </button>
@@ -120,10 +130,10 @@ export async function renderOwnerStorage() {
             <option value="file_size_asc" ${currentSortBy === 'file_size' && currentSortOrder === 'asc' ? 'selected' : ''}>Smallest Size</option>
             <option value="original_filename_asc" ${currentSortBy === 'original_filename' && currentSortOrder === 'asc' ? 'selected' : ''}>Name A-Z</option>
           </select>
-          <button id="btn-toggle-view" class="btn btn-secondary" title="Toggle Grid/List View">
-            <i data-lucide="${currentViewMode === 'grid' ? 'list' : 'grid'}"></i>
+          <button id="btn-toggle-view" class="btn btn-secondary" title="Switch between grid and list view" aria-label="${currentViewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}">
+            <i data-lucide="${currentViewMode === 'grid' ? 'list' : 'grid'}"></i> ${currentViewMode === 'grid' ? 'List view' : 'Grid view'}
           </button>
-          <button id="btn-bulk-delete" class="btn btn-danger" style="display: none;">
+          <button id="btn-bulk-delete" class="btn btn-danger" disabled>
             <i data-lucide="trash-2"></i> Delete Selected (<span id="bulk-selected-count">0</span>)
           </button>
         </div>
@@ -241,7 +251,7 @@ function bindEvents() {
       } catch (err) {
         toast('Failed to reconcile storage', 'error');
       }
-      renderOwnerStorage();
+      if (isOnStorageRoute()) renderOwnerStorage();
     });
   }
 
@@ -265,7 +275,7 @@ function bindEvents() {
         if (res && res.success) {
           toast(`Deleted ${res.deletedCount} assets and reclaimed ${fmtBytes(res.reclaimedBytes || 0)}`, 'success');
           selectedFileIds.clear();
-          renderOwnerStorage();
+          if (isOnStorageRoute()) renderOwnerStorage();
         } else {
           toast(res?.error || 'Bulk delete failed', 'error');
         }
@@ -290,8 +300,11 @@ async function loadFiles() {
   if (currentSearch) params.set('search', currentSearch);
 
   const res = await api(`/api/owner/storage/files?${params.toString()}`);
+  if (!container.isConnected || !isOnStorageRoute()) return;
   if (!res || !Array.isArray(res.items)) {
-    container.innerHTML = `<div class="card text-secondary" style="text-align: center; padding: 2rem;">No media files found.</div>`;
+    container.innerHTML = `<div class="card text-secondary" style="text-align: center; padding: 2rem;"><div>Failed to load media files. Check server logs and credentials.</div><div class="mt-2"><button class="btn btn-secondary" id="btn-retry-storage-files">Retry</button></div></div>`;
+    $('btn-retry-storage-files')?.addEventListener('click', () => loadFiles());
+    initIcons?.();
     return;
   }
 
@@ -307,15 +320,28 @@ async function loadFiles() {
         <i data-lucide="file-question" style="width: 48px; height: 48px; stroke: var(--text-muted); margin-bottom: 1rem;"></i>
         <div style="font-weight: 600; font-size: 1.1rem;">No media assets found</div>
         <div class="text-secondary" style="font-size: 0.9rem; margin-top: 0.25rem;">Try adjusting your folder filter or search term.</div>
+        <div class="mt-2"><button class="btn btn-secondary" id="btn-clear-storage-filters">Clear search and filters</button></div>
       </div>
     `;
+    $('btn-clear-storage-filters')?.addEventListener('click', () => {
+      currentFolder = '';
+      currentSearch = '';
+      currentPage = 0;
+      selectedFileIds.clear();
+      renderOwnerStorage();
+    });
     initIcons?.();
     renderPagination(totalPages);
     return;
   }
 
   if (currentViewMode === 'grid') {
+    const allSelected = files.every(f => selectedFileIds.has(f.id));
     container.innerHTML = `
+      <div class="flex items-center gap-2 mb-2">
+        <input type="checkbox" id="storage-select-all" ${allSelected ? 'checked' : ''} aria-label="Select all files on this page" />
+        <label for="storage-select-all" class="text-secondary" style="font-size:.85rem;cursor:pointer">Select all on this page</label>
+      </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem;">
         ${files.map(f => renderFileGridCard(f)).join('')}
       </div>
@@ -326,8 +352,8 @@ async function loadFiles() {
         <table class="data-table" style="width: 100%; border-collapse: collapse;">
           <thead>
             <tr style="border-bottom: 1px solid rgba(var(--rgb-white), 0.08); text-align: left;">
-              <th style="padding: 0.75rem 1rem; width: 40px;">
-                <input type="checkbox" id="storage-select-all" />
+              <th style="padding: 0.75rem 1rem; width: 56px;">
+                <input type="checkbox" id="storage-select-all" aria-label="Select all files on this page" title="Select all files on this page" />
               </th>
               <th style="padding: 0.75rem 1rem;">Name</th>
               <th style="padding: 0.75rem 1rem;">Folder</th>
@@ -343,18 +369,18 @@ async function loadFiles() {
       </div>
     `;
 
-    const selectAll = $('storage-select-all');
-    if (selectAll) {
-      selectAll.addEventListener('change', () => {
-        files.forEach(f => {
-          if (selectAll.checked) selectedFileIds.add(f.id);
-          else selectedFileIds.delete(f.id);
-        });
-        loadFiles();
-      });
-    }
   }
 
+  const selectAll = $('storage-select-all');
+  if (selectAll) {
+    selectAll.addEventListener('change', () => {
+      files.forEach(f => {
+        if (selectAll.checked) selectedFileIds.add(f.id);
+        else selectedFileIds.delete(f.id);
+      });
+      loadFiles();
+    });
+  }
 
   files.forEach(f => {
     const checkEl = $(`check-file-${f.id}`);
@@ -366,30 +392,6 @@ async function loadFiles() {
       });
     }
 
-    const delBtn = $(`btn-delete-file-${f.id}`);
-    if (delBtn) {
-      delBtn.addEventListener('click', async () => {
-        if (!(await showDestructiveConfirm({
-          title: `Delete "${f.original_filename}"?`,
-          bodyText: 'The file is removed from GitHub Media storage for everyone.',
-          losses: ['Anyone with the link loses the file', 'The quota is reclaimed but the file cannot be restored from here'],
-          confirmLabel: 'Delete file',
-        }))) return;
-        try {
-          const dRes = await api(`/api/owner/storage/files/${f.id}`, { method: 'DELETE' });
-          if (dRes && dRes.success) {
-            toast('Asset deleted and quota reclaimed', 'success');
-            selectedFileIds.delete(f.id);
-            renderOwnerStorage();
-          } else {
-            toast(dRes?.error || 'Failed to delete asset', 'error');
-          }
-        } catch {
-          toast('Error deleting asset', 'error');
-        }
-      });
-    }
-
     const copyBtn = $(`btn-copy-url-${f.id}`);
     if (copyBtn) {
       copyBtn.addEventListener('click', () => {
@@ -397,10 +399,44 @@ async function loadFiles() {
         toast('Gateway media URL copied to clipboard', 'info');
       });
     }
+
+    const moreBtn = $(`btn-more-actions-${f.id}`);
+    if (moreBtn) {
+      moreBtn.addEventListener('click', () => {
+        moreMenu(moreBtn, [
+          {
+            label: 'Delete from GitHub',
+            danger: true,
+            onSelect: () => deleteFileAsset(f),
+          },
+        ]);
+      });
+    }
   });
 
   initIcons?.();
   renderPagination(totalPages);
+}
+
+async function deleteFileAsset(f) {
+  if (!(await showDestructiveConfirm({
+    title: `Delete "${f.original_filename}"?`,
+    bodyText: 'The file is removed from GitHub Media storage for everyone.',
+    losses: ['Anyone with the link loses the file', 'The quota is reclaimed but the file cannot be restored from here'],
+    confirmLabel: 'Delete file',
+  }))) return;
+  try {
+    const dRes = await api(`/api/owner/storage/files/${f.id}`, { method: 'DELETE' });
+    if (dRes && dRes.success) {
+      toast('Asset deleted and quota reclaimed', 'success');
+      selectedFileIds.delete(f.id);
+      if (isOnStorageRoute()) renderOwnerStorage();
+    } else {
+      toast(dRes?.error || 'Failed to delete asset', 'error');
+    }
+  } catch {
+    toast('Error deleting asset', 'error');
+  }
 }
 
 function renderFileGridCard(f) {
@@ -411,8 +447,9 @@ function renderFileGridCard(f) {
 
   return `
     <div class="card" style="padding: 0.75rem; display: flex; flex-direction: column; justify-content: space-between; position: relative; border: 1px solid ${isSelected ? 'var(--primary, var(--color-indigo-500))' : 'rgba(var(--rgb-white), 0.08)'};">
-      <div style="position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2;">
-        <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} />
+      <div style="position: absolute; top: 0.75rem; left: 0.75rem; z-index: 2; display:flex; align-items:center; gap:.25rem;">
+        <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} aria-label="Select ${escHtml(f.original_filename)}" />
+        <label for="check-file-${escHtml(f.id)}" class="text-secondary" style="font-size:.7rem;cursor:pointer;background:var(--ds-surface,var(--card-bg));padding:0 4px;border-radius:4px;">Select</label>
       </div>
 
       <div style="height: 120px; border-radius: 6px; overflow: hidden; background: rgba(var(--rgb-black), 0.25); display: flex; align-items: center; justify-content: center; margin-bottom: 0.5rem;">
@@ -426,7 +463,7 @@ function renderFileGridCard(f) {
       </div>
 
       <div>
-        <div style="font-weight: 600; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escHtml(f.original_filename)}">
+        <div style="font-weight: 600; font-size: 0.85rem; white-space: normal; word-break: break-word;" title="${escHtml(f.original_filename)}">
           ${escHtml(f.original_filename)}
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.35rem; font-size: 0.75rem;" class="text-secondary">
@@ -438,15 +475,15 @@ function renderFileGridCard(f) {
         </div>
       </div>
 
-      <div style="display: flex; justify-content: flex-end; gap: 0.25rem; margin-top: 0.75rem; border-top: 1px solid rgba(var(--rgb-white), 0.06); padding-top: 0.5rem;">
-        <button id="btn-copy-url-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="Copy Gateway URL">
-          <i data-lucide="copy"></i>
+      <div style="display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.75rem; border-top: 1px solid rgba(var(--rgb-white), 0.06); padding-top: 0.5rem;">
+        <button id="btn-copy-url-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="Copy link to this file" aria-label="Copy link for ${escHtml(f.original_filename)}">
+          <i data-lucide="copy"></i> Copy link
         </button>
-        <a href="${escHtml(mediaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open Media">
-          <i data-lucide="external-link"></i>
+        <a href="${escHtml(mediaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open media in a new tab" aria-label="Open ${escHtml(f.original_filename)}">
+          <i data-lucide="external-link"></i> Open
         </a>
-        <button id="btn-delete-file-${escHtml(f.id)}" class="btn btn-sm btn-danger" title="Delete from GitHub">
-          <i data-lucide="trash-2"></i>
+        <button id="btn-more-actions-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="More actions" aria-label="More actions for ${escHtml(f.original_filename)}" aria-haspopup="menu" aria-expanded="false">
+          <i data-lucide="more-horizontal"></i> More
         </button>
       </div>
     </div>
@@ -460,7 +497,7 @@ function renderFileListRow(f) {
   return `
     <tr style="border-bottom: 1px solid rgba(var(--rgb-white), 0.04);">
       <td style="padding: 0.75rem 1rem;">
-        <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} />
+        <input type="checkbox" id="check-file-${escHtml(f.id)}" ${isSelected ? 'checked' : ''} aria-label="Select ${escHtml(f.original_filename)}" />
       </td>
       <td style="padding: 0.75rem 1rem;">
         <div style="font-weight: 600; font-size: 0.9rem;">${escHtml(f.original_filename)}</div>
@@ -477,14 +514,14 @@ function renderFileListRow(f) {
       </td>
       <td style="padding: 0.75rem 1rem; text-align: right;">
         <div style="display: inline-flex; gap: 0.25rem;">
-          <button id="btn-copy-url-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="Copy Gateway URL">
-            <i data-lucide="copy"></i>
+          <button id="btn-copy-url-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="Copy link to this file" aria-label="Copy link for ${escHtml(f.original_filename)}">
+            <i data-lucide="copy"></i> Copy link
           </button>
-          <a href="${escHtml(mediaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open Media">
-            <i data-lucide="external-link"></i>
+          <a href="${escHtml(mediaUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Open media in a new tab" aria-label="Open ${escHtml(f.original_filename)}">
+            <i data-lucide="external-link"></i> Open
           </a>
-          <button id="btn-delete-file-${escHtml(f.id)}" class="btn btn-sm btn-danger" title="Delete from GitHub">
-            <i data-lucide="trash-2"></i>
+          <button id="btn-more-actions-${escHtml(f.id)}" class="btn btn-sm btn-secondary" title="More actions" aria-label="More actions for ${escHtml(f.original_filename)}" aria-haspopup="menu" aria-expanded="false">
+            <i data-lucide="more-horizontal"></i> More
           </button>
         </div>
       </td>
@@ -499,7 +536,8 @@ function updateBulkButton() {
 
   const count = selectedFileIds.size;
   countEl.textContent = String(count);
-  bulkBtn.style.display = count > 0 ? 'inline-flex' : 'none';
+  bulkBtn.disabled = count === 0;
+  bulkBtn.style.display = 'inline-flex';
 }
 
 function renderPagination(totalPages) {

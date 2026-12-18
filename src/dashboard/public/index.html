@@ -89,6 +89,11 @@
 
       <div id="password-sheet" class="password-sheet" hidden role="group" aria-labelledby="password-sheet-title">
         <h3 id="password-sheet-title" class="sr-only">Use password</h3>
+        <div class="auth-step-tabs" role="tablist" aria-label="Password sign in steps">
+          <button type="button" class="auth-step-tab is-active" role="tab" aria-selected="true" data-auth-tab="signin" aria-controls="auth-panel-signin">Sign in</button>
+          <button type="button" class="auth-step-tab" role="tab" aria-selected="false" data-auth-tab="reset" aria-controls="auth-panel-reset">Reset password</button>
+          <button type="button" class="auth-step-tab" role="tab" aria-selected="false" data-auth-tab="otp" aria-controls="auth-panel-otp">Enter code</button>
+        </div>
       <div id="auth-panel-signin" class="auth-panel is-active">
         <div id="auth-panel-signin-form">
           <label class="auth-field">
@@ -167,23 +172,7 @@
           </button>
           <p class="login-note">Guest session for 10 minutes.</p>
         </div>
-        <div id="dev-login-section" class="dev-login-section">
-          <div class="dev-login-header">
-            <i data-lucide="code" class="dev-icon"></i>
-            <span>Development Role Bypass</span>
-          </div>
-          <div class="dev-login-buttons">
-            <button type="button" class="dev-login-btn dev-login-member" data-role="member">
-              <span>Member</span>
-            </button>
-            <button type="button" class="dev-login-btn dev-login-admin" data-role="server_admin">
-              <span>Server admin</span>
-            </button>
-            <button type="button" class="dev-login-btn dev-login-owner" data-role="owner">
-              <span>Owner</span>
-            </button>
-          </div>
-        </div>
+        <div id="dev-login-section" class="dev-login-section"></div>
       </details>
 
       <div class="app-download-grid" id="login-downloads">
@@ -217,10 +206,10 @@
 
   <nav class="sidebar google-anno-skip" id="sidebar" aria-label="Main navigation">
     <div class="sidebar-header">
-      <div class="sidebar-logo">
+      <a class="sidebar-logo" href="/home" data-click="app.navigate" data-page="home" title="Home" aria-label="MoonStomper home">
         <i data-lucide="moon" class="logo-moon"></i>
         <span class="logo-text">MoonStomper</span>
-      </div>
+      </a>
       <button class="sidebar-toggle" id="sidebar-toggle" title="Toggle sidebar (B)" aria-label="Toggle navigation">
         <i data-lucide="menu"></i>
       </button>
@@ -252,9 +241,12 @@
 
   <main class="main-content" id="main-content" role="main">
     <div class="topbar google-anno-skip">
-      <h1 class="topbar-title" id="topbar-title">Dashboard</h1>
+      <div class="topbar-title-area">
+        <div id="topbar-back" class="topbar-back"></div>
+        <h1 class="topbar-title" id="topbar-title">Dashboard</h1>
+      </div>
 
-      <button type="button" class="global-search-btn" id="global-search-btn" aria-label="Search guides and players" aria-haspopup="dialog">
+      <button type="button" class="global-search-btn" id="global-search-btn" aria-label="Search guides and players" aria-haspopup="dialog" title="Search guides and players">
         <i data-lucide="search" aria-hidden="true"></i>
         <span class="global-search-btn-text">Search guides and players</span>
         <kbd class="global-search-kbd" aria-hidden="true">Ctrl K</kbd>
@@ -272,15 +264,22 @@
           <div class="dl-drop" id="dl-drop" hidden>
             <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/pc" download><span>PC <small>Windows setup</small></span><span class="dl-size" data-size="pc"></span></a>
             <a class="dl-opt" href="https://moonstepdownload.voltz-01.workers.dev/mobile" download><span>Mobile <small>Android APK</small></span><span class="dl-size" data-size="mobile"></span></a>
-            <a class="dl-opt" href="/"><span>Web App <small>Open in browser</small></span><span class="dl-size">Open</span></a>
+            <a class="dl-opt" href="/downloads" data-click="app.navigate" data-page="downloads"><span>Get the app <small>Download options</small></span><span class="dl-size">Open</span></a>
           </div>
         </div>
-        <button id="hard-reload-btn" title="Force Hard Reload (Clears Cache)" aria-label="Hard reload (clears cache)">
-          <i data-lucide="refresh-cw"></i> Hard Reload
-        </button>
-        <div class="connection-status" id="connection-status" title="Connection status">
-          <span class="status-dot"></span>
-          <span class="status-text">Connected</span>
+        <div class="owner-menu-wrap hidden" id="owner-menu-wrap">
+          <button type="button" class="btn btn-icon" id="owner-menu-btn" aria-label="Owner tools" title="Owner tools" aria-haspopup="true" aria-expanded="false">
+            <i data-lucide="shield" aria-hidden="true"></i>
+          </button>
+          <div class="owner-menu-drop hidden" id="owner-menu-drop" role="menu" hidden>
+            <div class="connection-status" id="connection-status" title="Connection status" role="status">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span class="status-text">Connected</span>
+            </div>
+            <button id="hard-reload-btn" type="button" role="menuitem" title="Force Hard Reload (clears cache)" aria-label="Hard reload (clears cache)">
+              <i data-lucide="refresh-cw" aria-hidden="true"></i><span>Hard Reload</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

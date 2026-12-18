@@ -1,5 +1,6 @@
 import { State, $, fmt, api, toast } from '../core.js';
 import { escHtml, navigate } from '../app.js';
+import { pageHeader } from '../js/ui-kit.js';
 
 const PERIODS = [
   ['weekly', 'This week'],
@@ -22,20 +23,26 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
   const guildId = State.currentGuildId;
   let period = 'weekly';
   let week = '';
-  let includeAll = true;
+  let includeAll = false;
   let selected = null;
   let lastData = null;
   let weeks = [];
 
   mount.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading roster…</p></div>';
   const weeksRes = await api(`/api/guilds/${guildId}/activity/weeks`).catch(() => null);
+  if (!mount.isConnected) return;
   weeks = (weeksRes?.weeks || []).map((w) => w.week_key);
 
   async function load() {
     const query = new URLSearchParams({ period, include_all: includeAll ? '1' : '0' });
     if (week && period === 'weekly') query.set('week', week);
     const data = await api(`/api/guilds/${guildId}/activity/roster/advanced?${query.toString()}`);
-    if (!data) { mount.innerHTML = '<div class="card"><p role="alert">Could not load roster.</p></div>'; return; }
+    if (!mount.isConnected) return;
+    if (!data) {
+      mount.innerHTML = `<div class="card"><div class="empty-state"><div class="empty-title">Could not load roster</div><div class="empty-sub">The roster did not answer. Check your connection and try again.</div><button class="btn btn-secondary btn-sm" type="button" data-ar-retry>Retry</button></div></div>`;
+      mount.querySelectorAll('[data-ar-retry]').forEach((btn) => btn.addEventListener('click', load));
+      return;
+    }
     lastData = data;
     if (!selected || !data.players.some((p) => p === selected)) selected = data.players[0] || null;
     paint();
@@ -47,14 +54,10 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
     const stats = data.stats || {};
     const players = data.players || [];
     mount.innerHTML = `
-      ${showHeader ? `<div class="page-header mb-2">
-        <div>
-          <p class="page-header-sub">Admin roster · all readable names from accepted screenshots · history by period</p>
-        </div>
-      </div>` : ''}
+      ${showHeader ? `<div data-ar-header></div>` : ''}
       <div class="card mb-3">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          ${PERIODS.map(([id, label]) => `<button class="btn ${period === id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-ar-period="${id}">${label}</button>`).join('')}
+          ${PERIODS.map(([id, label]) => `<button class="btn ${period === id ? 'btn-primary' : 'btn-secondary'} btn-sm" type="button" data-ar-period="${id}">${label}</button>`).join('')}
           <label style="display:inline-flex;align-items:center;gap:6px;margin-left:10px;cursor:pointer;font-size:.85rem;color:var(--text-secondary);">
             <input id="ar-all" type="checkbox" ${includeAll ? 'checked' : ''} />
             <span>Show all names (admin)</span>
@@ -71,7 +74,8 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
         <div class="stat-card"><div class="stat-label">Unregistered</div><div class="stat-value" style="color:var(--warning)">${fmt(stats.unregistered || 0)}</div></div>
         <div class="stat-card"><div class="stat-label">Weeks</div><div class="stat-value">${fmt(stats.weeks || 0)}</div></div>
       </div>
-      <div class="card" style="padding:0;overflow:hidden;">
+      <div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;">
+      <div class="card" style="padding:0;overflow:hidden;flex:1 1 520px;min-width:0;">
         <div style="overflow:auto;">
           <table style="width:100%;border-collapse:collapse;font-size:.86rem;">
             <thead><tr style="background:var(--bg-raised);color:var(--text-secondary);text-align:left;">
@@ -83,8 +87,8 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
             </tr></thead>
             <tbody>
               ${players.length ? players.map((p, i) => `
-                <tr data-ar-player="${i}" style="border-top:1px solid var(--border);cursor:pointer;${p === selected ? 'background:var(--bg-raised);' : ''}">
-                  <td style="padding:9px 12px;font-weight:600;">${escHtml(p.ign || 'Unknown')}</td>
+                <tr style="border-top:1px solid var(--border);${p === selected ? 'background:var(--bg-raised);' : ''}">
+                  <td style="padding:9px 12px;font-weight:600;"><button type="button" class="ar-player-select" data-ar-player="${i}" aria-pressed="${p === selected}" style="background:transparent;border:0;padding:0;font:inherit;font-weight:600;color:var(--accent);cursor:pointer;text-align:left;text-decoration:underline;">${escHtml(p.ign || 'Unknown')}</button></td>
                   <td style="padding:9px 12px;">${p.position ? `<span class="badge">${escHtml(p.position)}</span>` : '—'}</td>
                   <td style="padding:9px 12px;">${cell(p.level)}</td>
                   <td style="padding:9px 12px;">${p.latest_activity != null ? fmt(p.latest_activity) : '—'}</td>
@@ -94,13 +98,13 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
                   <td style="padding:9px 12px;">${fmt(p.weeks_tracked || 0)}</td>
                   <td style="padding:9px 12px;">${p.registered ? '<span class="badge" style="color:var(--green)">yes</span>' : '<span class="badge" style="color:var(--warning)">no</span>'}</td>
                   <td style="padding:9px 12px;">${p.verified ? '<span style="color:var(--green);font-weight:800;">✓</span>' : '<span class="text-secondary">—</span>'}</td>
-                </tr>`).join('') : '<tr><td colspan="11" style="padding:24px;text-align:center;color:var(--text-secondary);">No roster data for this period.</td></tr>'}
+                </tr>`).join('') : `<tr><td colspan="11" style="padding:24px;text-align:center;color:var(--text-secondary);">No roster data for this period. <button type="button" class="btn btn-secondary btn-sm" data-ar-retry>Retry</button></td></tr>`}
             </tbody>
           </table>
         </div>
       </div>
       ${selected ? `
-        <div class="card mt-3">
+        <aside class="card" style="flex:0 1 320px;min-width:240px;position:sticky;top:12px;">
           <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;">
             <div>
               <div style="font-size:1.15rem;font-weight:700;">${escHtml(selected.ign || 'Unknown')}</div>
@@ -129,8 +133,24 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
               </tbody>
             </table>
           </div>
-        </div>` : ''}
+        </aside>` : ''}
+      </div>
     `;
+
+    if (showHeader) {
+      const slot = mount.querySelector('[data-ar-header]');
+      if (slot) {
+        slot.replaceWith(pageHeader({
+          title: 'Roster',
+          crumbs: [{ label: 'Manage', route: 'manage' }, { label: 'Members', route: 'manage-members' }],
+          secondary: null,
+        }));
+        const sub = document.createElement('p');
+        sub.className = 'page-header-sub';
+        sub.textContent = 'Admin roster · all readable names from accepted screenshots · history by period';
+        mount.querySelector('.page-header-main')?.appendChild(sub);
+      }
+    }
 
     document.querySelectorAll('[data-ar-period]').forEach((button) => {
       button.addEventListener('click', () => {
@@ -150,9 +170,10 @@ export async function renderAdvancedRoster(root, { showHeader = true } = {}) {
       selected = null;
       load();
     });
-    document.querySelectorAll('[data-ar-player]').forEach((row) => {
-      row.addEventListener('click', () => {
-        selected = players[Number(row.getAttribute('data-ar-player'))] || null;
+    mount.querySelectorAll('[data-ar-retry]').forEach((btn) => btn.addEventListener('click', load));
+    mount.querySelectorAll('[data-ar-player]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selected = players[Number(btn.getAttribute('data-ar-player'))] || null;
         paint();
       });
     });

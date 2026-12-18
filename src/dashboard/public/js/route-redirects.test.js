@@ -27,6 +27,28 @@ describe('SH3 redirect map', () => {
       advanced: 'me-advanced',
       'my-guild': 'me-guild',
       'get-the-app': 'downloads',
+      'user-keys': 'me-advanced',
+      'user-memory': 'me-advanced',
+      'user-activity': 'me-advanced',
+      'guild-select': 'manage',
+      'guild-overview': 'manage-overview',
+      'guild-members': 'manage-members',
+      'guild-advanced-roster': 'manage-members',
+      'guild-events': 'manage-events',
+      'guild-modules': 'manage-modules',
+      'guild-logs': 'manage-insights',
+      'guild-analytics': 'manage-insights',
+      'owner-overview': 'admin',
+      'owner-analytics': 'admin-analytics',
+      'owner-system': 'admin-system',
+      'owner-controls': 'admin-controls',
+      'owner-servers': 'admin-servers',
+      'owner-console': 'admin-console',
+      'owner-database': 'admin-data',
+      'owner-storage': 'admin-storage',
+      'owner-keys': 'admin-keys',
+      'admin-status': 'admin',
+      'admin-database': 'admin-data',
     });
     for (const target of Object.values(ROUTE_ALIASES)) {
       expect(ROUTE_DESTINATION[target]).toBeTruthy();
@@ -75,8 +97,11 @@ describe('SH3 redirect map', () => {
 
   it('groups routes under their shell destination', () => {
     expect(destinationForRoute('codes')).toBe('home');
+    expect(destinationForRoute('downloads')).toBe('home');
+    expect(destinationForRoute('player-search')).toBe('home');
     expect(destinationForRoute('tournaments')).toBe('events');
     expect(destinationForRoute('user-events')).toBe('events');
+    expect(destinationForRoute('guild-rewards')).toBe('events');
     expect(destinationForRoute('wiki')).toBe('wiki');
     expect(destinationForRoute('chat')).toBe('chat');
     expect(destinationForRoute('me')).toBe('me');
@@ -88,8 +113,11 @@ describe('SH3 redirect map', () => {
     expect(destinationForRoute('me-advanced')).toBe('me');
     expect(destinationForRoute('settings')).toBe('me');
     expect(destinationForRoute('user-profile')).toBe('me');
-    expect(destinationForRoute('guild-rewards')).toBe('me');
-    expect(destinationForRoute('owner-overview')).toBeNull();
+    expect(destinationForRoute('guild-public')).toBe('me');
+    expect(destinationForRoute('manage-members')).toBe('manage');
+    expect(destinationForRoute('wiki-admin')).toBe('manage');
+    expect(destinationForRoute('admin-servers')).toBe('admin');
+    expect(destinationForRoute('owner-overview')).toBe('admin');
   });
 
   it('assigns Manage/Admin entries by route, excluding member pages', () => {
@@ -132,7 +160,8 @@ describe('SH3 server + router wiring', () => {
     // C1: Chat shell + Me hub routes registered beside the legacy pages.
     expect(app).toContain("'chat':");
     expect(app).toContain("'me':");
-    expect(app).toContain("id: 'chat'");
-    expect(app).toContain("id: 'me'");
+    const core = read('../core.js');
+    expect(core).toContain("id: 'chat', destination: 'chat', label: 'Chat'");
+    expect(core).toContain("id: 'me', destination: 'me', label: 'Me'");
   });
 });

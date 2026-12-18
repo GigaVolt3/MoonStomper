@@ -17,6 +17,11 @@ const REACTIONS = [
 
 export function renderReactions(pageId, data, container) {
   if (!container) return;
+  var state = typeof getState === 'function' ? getState() : null;
+  if (!state || !state.user) {
+    container.innerHTML = '<div class="wiki-reactions wiki-reactions-guest"><span class="wiki-muted">Log in to react</span></div>';
+    return;
+  }
   var counts = (data && data.counts) || [];
   var userReactions = (data && data.userReactions) || [];
   var countMap = {};
@@ -26,14 +31,15 @@ export function renderReactions(pageId, data, container) {
   REACTIONS.forEach(function(r) {
     var active = userReactions.indexOf(r.key) >= 0 ? ' active' : '';
     var count = countMap[r.key] || 0;
-    html += '<button class="wiki-reaction-btn' + active + '" data-reaction="' + r.key + '" data-page-id="' + wikiEscape(pageId) + '" data-click="wiki.reactions.toggle" title="' + r.label + '"><span class="wiki-reaction-icon">' + r.icon + '</span><span class="wiki-reaction-count">' + (count || '') + '</span></button>';
+    html += '<button class="wiki-reaction-btn' + active + '" data-reaction="' + r.key + '" data-page-id="' + wikiEscape(pageId) + '" data-click="wiki.reactions.toggle" title="' + r.label + '" aria-label="' + r.label + '"><span class="wiki-reaction-icon">' + r.icon + '</span><span class="wiki-reaction-count">' + (count || '') + '</span></button>';
   });
   html += '</div>';
   container.innerHTML = html;
 }
 
 window.wikiToggleReaction = async function(pageId, reaction, btn) {
-  if (!getState().user) { toast('Please log in to react.', 'error'); return; }
+  var state = typeof getState === 'function' ? getState() : null;
+  if (!state || !state.user) { return; }
   btn.classList.toggle('active');
   var countEl = btn.querySelector('.wiki-reaction-count');
   var current = parseInt(countEl.textContent) || 0;

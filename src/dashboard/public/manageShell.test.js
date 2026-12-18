@@ -81,7 +81,8 @@ describe('M2 native prompt/confirm removal in Manage and Admin modules', () => {
     expect(readModule('guildEvents.js')).toContain('showDestructiveConfirm');
     expect(readModule('guildEvents.js')).toContain('showOverlayConfirm');
     expect(readModule('guildRewardsManage.js')).toContain('showOverlayConfirm');
-    expect(readModule('guildRewards.js')).toContain('showDestructiveConfirm');
+    expect(readModule('guildRewardsManage.js')).toContain('confirmAction');
+    expect(readModule('guildRewards.js')).not.toContain('showDestructiveConfirm');
   });
 
   it('routes owner restart/update through the DS7 overlay, update behind a typed phrase', () => {
@@ -103,7 +104,9 @@ describe('M3 Manage shell wiring', () => {
       expect(app).toContain(`'${route}':`);
     }
     expect(app).toContain('syncManageChrome(baseRoute)');
-    expect(app).toContain("entry: 'manage', id: 'manage'");
+    const core = readPublic('core.js');
+    expect(core).toContain("id: 'manage', destination: 'manage', entry: 'manage', label: 'Manage'");
+    expect(core).toContain("roles: ['server_admin', 'owner']");
   });
 
   it('mounts the chrome with a server switcher and sub-nav', () => {

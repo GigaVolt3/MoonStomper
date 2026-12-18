@@ -1,6 +1,7 @@
-import { api, toast, showConfirmDialog } from './context.js';
+import { api, toast } from './context.js';
 import { wikiEscape } from './helpers.js';
 import { delegate } from '../js/delegated.js';
+import { confirmAction } from '../js/ui-kit.js';
 
 delegate('click', {
   'wiki.media.close-overlay': function (el) {
@@ -59,7 +60,13 @@ export function openMediaLibrary(onSelect) {
     if (!delBtn) return;
     e.stopPropagation();
     var id = delBtn.closest('.wiki-media-item').dataset.id;
-    if (await showConfirmDialog('Delete this media item?')) {
+    var confirmed = await confirmAction({
+      title: 'Delete media item?',
+      body: 'Delete this media item permanently? Pages that already use it will lose the image.',
+      confirmLabel: 'Delete',
+      danger: true
+    });
+    if (confirmed) {
       api('/api/wiki/media/' + id, { method: 'DELETE' }).then(function() {
         loadMediaItems(grid, mediaState.page, mediaState.search);
       });
@@ -78,7 +85,9 @@ function loadMediaItems(grid, page, search) {
     mediaState.total = data.total || 0;
     renderMediaGrid(grid);
   }).catch(function() {
-    grid.innerHTML = '<p class="wiki-muted">Failed to load media.</p>';
+    grid.innerHTML = '<div class="wiki-empty-state"><p class="wiki-muted">Failed to load media.</p><button type="button" class="btn btn-secondary btn-sm" id="wiki-media-retry">Try again</button></div>';
+    var retry = grid.querySelector('#wiki-media-retry');
+    if (retry) retry.addEventListener('click', function() { loadMediaItems(grid, page, search); });
   });
 }
 
@@ -111,21 +120,28 @@ function renderMediaGrid(grid) {
     return '<div class="wiki-media-item" data-url="' + wikiEscape(item.url) + '" data-id="' + wikiEscape(item.id) + '" data-filename="' + wikiEscape(item.filename) + '">' +
       thumb +
       '<div class="wiki-media-item-info"><span class="wiki-media-item-name">' + wikiEscape(item.filename) + '</span><span class="wiki-media-item-size">' + size + '</span></div>' +
-      '<button class="wiki-media-delete" title="Delete"><svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>' +
+      '<button class="wiki-media-delete" title="Delete media item" aria-label="Delete media item"><svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>' +
       '</div>';
   }).join('');
 
   var totalPages = Math.ceil(mediaState.total / 20);
   var pagination = document.getElementById('wiki-media-pagination');
-  if (pagination && totalPages > 1) {
+  if (pagination) {
+    if (totalPages <= 1) { pagination.innerHTML = ''; return; }
     pagination.innerHTML = '';
-    for (var i = 0; i < totalPages; i++) {
+    var addPageBtn = function(label, targetPage, disabled, active) {
       var btn = document.createElement('button');
-      btn.className = 'btn btn-sm' + (i === mediaState.page ? ' btn-primary' : ' btn-secondary');
-      btn.textContent = String(i + 1);
-      btn.onclick = (function(p) { return function() { loadMediaItems(grid, p, mediaState.search); }; })(i);
+      btn.className = 'btn btn-sm' + (active ? ' btn-primary' : ' btn-secondary');
+      btn.textContent = label;
+      btn.disabled = !!disabled;
+      btn.onclick = function() { loadMediaItems(grid, targetPage, mediaState.search); };
       pagination.appendChild(btn);
+    };
+    addPageBtn('Prev', mediaState.page - 1, mediaState.page <= 0, false);
+    for (var i = 0; i < totalPages; i++) {
+      addPageBtn(String(i + 1), i, false, i === mediaState.page);
     }
+    addPageBtn('Next', mediaState.page + 1, mediaState.page >= totalPages - 1, false);
   }
 }
 

@@ -9,9 +9,9 @@ export function createEvent(eventData) {
         id, guild_id, channel_id, message_id, title, description, timestamp, template_id, leader_id, status, created_at,
         banner_url, start_time, end_time, reg_open_time, reg_close_time, max_participants, allow_waitlist, require_approval,
         auto_role_id, auto_channel_type, custom_messages_json, embed_color, recurrence_type, recurrence_days, recurrence_weeks, ping_everyone, channel_config,
-        event_type, reward, winner_count, tournament_format, winners_json, series_id, max_lives, placement_mode
+        event_type, reward, winner_count, tournament_format, winners_json, series_id, max_lives, placement_mode, team_mode
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     stmt.run(
       eventData.id,
@@ -35,7 +35,7 @@ export function createEvent(eventData) {
       eventData.require_approval !== undefined ? (eventData.require_approval ? 1 : 0) : 0,
       eventData.auto_role_id || null,
       eventData.auto_channel_type || 'none',
-      typeof eventData.custom_messages_json === 'object' ? JSON.stringify(eventData.custom_messages_json) : (eventData.custom_messages_json || null),
+      (eventData.custom_messages_json && typeof eventData.custom_messages_json === 'object') ? JSON.stringify(eventData.custom_messages_json) : (eventData.custom_messages_json || null),
       eventData.embed_color || '#5865F2',
       eventData.recurrence_type || 'none',
       typeof eventData.recurrence_days === 'object' ? JSON.stringify(eventData.recurrence_days) : (eventData.recurrence_days || '[]'),
@@ -49,7 +49,8 @@ export function createEvent(eventData) {
       typeof eventData.winners_json === 'object' ? JSON.stringify(eventData.winners_json) : (eventData.winners_json || '[]'),
       eventData.series_id || eventData.id,
       eventData.max_lives !== undefined ? parseInt(eventData.max_lives, 10) : 1,
-      eventData.placement_mode || 'podium_only'
+      eventData.placement_mode || 'podium_only',
+      eventData.team_mode === 'fixed' ? 'fixed' : 'random'
     );
   };
 
@@ -63,6 +64,7 @@ export function createEvent(eventData) {
         { name: 'reward', type: "TEXT" },
         { name: 'winner_count', type: "INTEGER DEFAULT 1" },
         { name: 'tournament_format', type: "TEXT DEFAULT '1v1'" },
+        { name: 'team_mode', type: "TEXT DEFAULT 'random'" },
         { name: 'placement_mode', type: "TEXT DEFAULT 'podium_only'" },
         { name: 'winners_json', type: "TEXT DEFAULT '[]'" },
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
@@ -97,7 +99,7 @@ const EVENT_UPDATABLE_COLUMNS = new Set([
   'recurrence_type', 'recurrence_days', 'recurrence_weeks', 'ping_everyone',
   'channel_config', 'dm_15min_sent', 'announcement_9hr_sent',
   'event_started_sent', 'temp_text_channel_id', 'temp_voice_channel_id',
-  'event_type', 'reward', 'winner_count', 'tournament_format', 'winners_json',
+  'event_type', 'reward', 'winner_count', 'tournament_format', 'team_mode', 'winners_json',
   'podium_json', 'series_id', 'updated_at', 'max_lives', 'placement_mode',
 
 
@@ -117,7 +119,7 @@ export function updateEvent(eventId, updates) {
   if (keys.length === 0) return;
 
   const validKeys = keys.map(k => {
-    if (k === 'custom_messages_json' && typeof updates[k] === 'object') {
+    if (k === 'custom_messages_json' && updates[k] && typeof updates[k] === 'object') {
       updates[k] = JSON.stringify(updates[k]);
     }
     if (k === 'recurrence_days' && typeof updates[k] === 'object') {
@@ -151,6 +153,7 @@ export function updateEvent(eventId, updates) {
         { name: 'reward', type: 'TEXT' },
         { name: 'winner_count', type: 'INTEGER DEFAULT 1' },
         { name: 'tournament_format', type: "TEXT DEFAULT '1v1'" },
+        { name: 'team_mode', type: "TEXT DEFAULT 'random'" },
         { name: 'winners_json', type: "TEXT DEFAULT '[]'" },
         { name: 'podium_json', type: "TEXT DEFAULT '{}'" },
         { name: 'series_id', type: 'TEXT' },
@@ -182,6 +185,7 @@ export function getEvent(eventId) {
   if (row.winners_json) {
     try { row.winners = JSON.parse(row.winners_json); } catch { row.winners = []; }
   } else { row.winners = []; }
+  row.team_mode = row.team_mode === 'fixed' ? 'fixed' : 'random';
   if (row.podium_json) {
     try { row.podium = JSON.parse(row.podium_json); } catch { row.podium = {}; }
   } else { row.podium = {}; }
@@ -261,6 +265,7 @@ function parseEventRows(rows) {
     if (r.winners_json) {
       try { r.winners = JSON.parse(r.winners_json); } catch { r.winners = []; }
     } else { r.winners = []; }
+    r.team_mode = r.team_mode === 'fixed' ? 'fixed' : 'random';
     if (r.podium_json) {
       try { r.podium = JSON.parse(r.podium_json); } catch { r.podium = {}; }
     } else { r.podium = {}; }
@@ -314,6 +319,7 @@ export function upsertParticipant(participantData) {
   const isHealerVal = participantData.is_healer !== undefined ? (participantData.is_healer ? 1 : 0) : null;
   const roleConfirmedVal = participantData.role_confirmed !== undefined ? (participantData.role_confirmed ? 1 : 0) : null;
   const checkedInVal = participantData.checked_in !== undefined ? (participantData.checked_in ? 1 : 0) : null;
+  const clearCheckInVal = participantData.clear_check_in_time ? 1 : 0;
 
   const noteVal = participantData.note !== undefined ? String(participantData.note ?? '') : null;
 
@@ -327,7 +333,7 @@ export function upsertParticipant(participantData) {
         timestamp = excluded.timestamp,
         username = excluded.username,
         approval_status = excluded.approval_status,
-        check_in_time = COALESCE(excluded.check_in_time, event_participants.check_in_time),
+        check_in_time = CASE WHEN ? = 1 THEN NULL ELSE COALESCE(excluded.check_in_time, event_participants.check_in_time) END,
         team_id = excluded.team_id,
         is_healer = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.is_healer END,
         role_confirmed = CASE WHEN ? IS NOT NULL THEN ? ELSE event_participants.role_confirmed END,
@@ -348,10 +354,11 @@ export function upsertParticipant(participantData) {
       isHealerVal,
       roleConfirmedVal,
       checkedInVal,
+      noteVal,
+      clearCheckInVal,
       isHealerVal, isHealerVal,
       roleConfirmedVal, roleConfirmedVal,
       checkedInVal, checkedInVal,
-      noteVal,
       noteVal, noteVal
     );
   };
@@ -491,15 +498,16 @@ export function removeParticipant(eventId, userId) {
   stmt.run(id);
 }
 
-export function updateParticipantApproval(eventId, userId, approvalStatus, checkInTime = null) {
+export function updateParticipantApproval(eventId, userId, approvalStatus, checkInTime) {
   markTableDirty('event_participants');
   const id = `${eventId}_${userId}`;
-  if (checkInTime !== null) {
-    const stmt = db.prepare(`UPDATE event_participants SET approval_status = ?, check_in_time = ? WHERE id = ?`);
-    stmt.run(approvalStatus, checkInTime, id);
-  } else {
+  // G14: undefined preserves the stored timestamp; explicit null clears it.
+  if (checkInTime === undefined) {
     const stmt = db.prepare(`UPDATE event_participants SET approval_status = ? WHERE id = ?`);
     stmt.run(approvalStatus, id);
+  } else {
+    const stmt = db.prepare(`UPDATE event_participants SET approval_status = ?, check_in_time = ? WHERE id = ?`);
+    stmt.run(approvalStatus, checkInTime, id);
   }
 }
 
@@ -662,6 +670,34 @@ export function saveReminder(reminderData) {
     'pending',
     Date.now()
   );
+}
+
+export function getEventReminders(eventId) {
+  const stmt = db.prepare(`SELECT id, event_id, remind_at, target_role_id, status, created_at FROM event_reminders WHERE event_id = ? ORDER BY remind_at ASC, created_at ASC, id ASC`);
+  return stmt.all(eventId);
+}
+
+export function replacePendingEventReminders(eventId, rows = []) {
+  markTableDirty('event_reminders');
+  const list = Array.isArray(rows) ? rows : [];
+  db.transaction(() => {
+    db.prepare(`DELETE FROM event_reminders WHERE event_id = ? AND status = 'pending'`).run(eventId);
+    const insert = db.prepare(`
+      INSERT INTO event_reminders (id, event_id, remind_at, target_role_id, status, created_at)
+      VALUES (?, ?, ?, ?, 'pending', ?)
+    `);
+    const now = Date.now();
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      insert.run(
+        r.id || `${eventId}_rem_${now}_${i}`,
+        eventId,
+        Number(r.remind_at),
+        r.target_role_id || null,
+        r.created_at || now
+      );
+    }
+  })();
 }
 
 export function getPendingReminders() {

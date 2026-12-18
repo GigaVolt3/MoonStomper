@@ -2,20 +2,18 @@
 // Imported by app.js (SPA router) and server.js (301 page redirects) so
 // both layers agree. Pure module: no DOM access.
 //
-// New shell destinations map onto real pages. Home is its own hub route
-// (HOME-W); Events, Chat and Me keep their existing pages until the hub
-// tasks land:
-//   Home   -> home         (hub, public for guests with codes + wiki)
-//   Events -> user-events  (tournaments stays its own route, grouped here)
-//   Wiki   -> wiki
-//   Chat   -> chat         (C1 shell: Servers | Messages | Assistant;
-//                           user-chat stays as the Assistant page)
-//   Me     -> me           (C1 hub; user-profile stays as Profile)
+// Destinations (one nav model lives in core.js):
+//   Home   -> home         (public hub; Redeem Codes, Player Search, Get the app)
+//   Events -> user-events  (Events list, Tournaments, Guild Rewards)
+//   Wiki   -> wiki         (hub, articles, Bookmarks)
+//   Chat   -> chat         (Servers, Messages, AI Chat)
+//   Me     -> me           (Profile, My guild & rewards, Inbox, Invitations, Settings)
+//   Manage -> manage       (server_admin/owner)
+//   Admin  -> admin        (owner)
 //
-// Old URLs are redirected, never 404'd. Legacy Chat/Me aliases
-// (profile, community-chat) resolve in the SPA router. /messages keeps
-// serving its standalone page, now also embedded inside Chat
-// (C3), and /api/beta/* is untouched.
+// Legacy URLs stay working but are not separate nav entries. They redirect
+// to their canonical page through ROUTE_ALIASES. /messages keeps serving its
+// standalone page, now embedded inside Chat, and /api/beta/* is untouched.
 
 export const ROUTE_ALIASES = {
   events: 'user-events',
@@ -27,6 +25,31 @@ export const ROUTE_ALIASES = {
   advanced: 'me-advanced',
   'my-guild': 'me-guild',
   'get-the-app': 'downloads',
+  'user-keys': 'me-advanced',
+  'user-memory': 'me-advanced',
+  'user-activity': 'me-advanced',
+  // Legacy guild-* pages -> their canonical Manage page.
+  'guild-select': 'manage',
+  'guild-overview': 'manage-overview',
+  'guild-members': 'manage-members',
+  'guild-advanced-roster': 'manage-members',
+  'guild-events': 'manage-events',
+  'guild-modules': 'manage-modules',
+  'guild-logs': 'manage-insights',
+  'guild-analytics': 'manage-insights',
+  // Legacy owner-* pages -> canonical Admin pages.
+  'owner-overview': 'admin',
+  'owner-analytics': 'admin-analytics',
+  'owner-system': 'admin-system',
+  'owner-controls': 'admin-controls',
+  'owner-servers': 'admin-servers',
+  'owner-console': 'admin-console',
+  'owner-database': 'admin-data',
+  'owner-storage': 'admin-storage',
+  'owner-keys': 'admin-keys',
+  // Admin route aliases that duplicate their section landing page.
+  'admin-status': 'admin',
+  'admin-database': 'admin-data',
 };
 
 export const SERVER_PAGE_REDIRECTS = [
@@ -38,13 +61,18 @@ export const SERVER_PAGE_REDIRECTS = [
 
 // Which shell destination a route belongs to (for active nav state).
 export const ROUTE_DESTINATION = {
-  codes: 'home',
   home: 'home',
+  codes: 'home',
   'player-search': 'home',
+  downloads: 'home',
+  'get-the-app': 'home',
   'user-events': 'events',
   events: 'events',
   tournaments: 'events',
+  'guild-rewards': 'events',
   wiki: 'wiki',
+  'wiki-mobile': 'wiki',
+  'wiki-admin': 'manage',
   'user-chat': 'chat',
   chat: 'chat',
   'community-chat': 'chat',
@@ -53,28 +81,75 @@ export const ROUTE_DESTINATION = {
   profile: 'me',
   me: 'me',
   'user-notifications': 'me',
+  notifications: 'me',
   'notification-settings': 'me',
   invitations: 'me',
   'me-guild': 'me',
-  'me-advanced': 'me',
+  'my-guild': 'me',
   settings: 'me',
+  advanced: 'me',
+  'me-advanced': 'me',
   'user-memory': 'me',
   'user-activity': 'me',
   'user-keys': 'me',
-  downloads: 'me',
-  'guild-rewards': 'me',
   'guild-public': 'me',
+  manage: 'manage',
+  'manage-overview': 'manage',
+  'manage-members': 'manage',
+  'manage-events': 'manage',
+  'manage-rewards': 'manage',
+  'manage-codes': 'manage',
+  'manage-notifications': 'manage',
+  'manage-modules': 'manage',
+  'manage-settings': 'manage',
+  'manage-insights': 'manage',
+  'guild-select': 'manage',
+  'guild-overview': 'manage',
+  'guild-advanced-roster': 'manage',
+  'guild-members': 'manage',
+  'guild-logs': 'manage',
+  'guild-modules': 'manage',
+  'guild-analytics': 'manage',
+  'guild-events': 'manage',
+  admin: 'admin',
+  'admin-status': 'admin',
+  'admin-analytics': 'admin',
+  'admin-system': 'admin',
+  'admin-controls': 'admin',
+  'admin-servers': 'admin',
+  'admin-console': 'admin',
+  'admin-data': 'admin',
+  'admin-database': 'admin',
+  'admin-storage': 'admin',
+  'admin-keys': 'admin',
+  'admin-cluster': 'admin',
+  'owner-overview': 'admin',
+  'owner-analytics': 'admin',
+  'owner-system': 'admin',
+  'owner-controls': 'admin',
+  'owner-servers': 'admin',
+  'owner-console': 'admin',
+  'owner-database': 'admin',
+  'owner-storage': 'admin',
+  'owner-keys': 'admin',
 };
 
 // Member routes under the guild- prefix that are not Manage pages.
 const MANAGE_EXCLUDED = new Set(['guild-rewards', 'guild-public']);
 
 export function destinationForRoute(baseRoute) {
-  return ROUTE_DESTINATION[String(baseRoute || '').toLowerCase()] || null;
+  const base = String(baseRoute || '').split('?')[0].toLowerCase();
+  if (!base) return null;
+  if (ROUTE_DESTINATION[base]) return ROUTE_DESTINATION[base];
+  if (base.startsWith('guild-') && !MANAGE_EXCLUDED.has(base)) return 'manage';
+  if (base.startsWith('manage-')) return 'manage';
+  if (base.startsWith('admin-') || base.startsWith('owner-')) return 'admin';
+  if (base === 'wiki' || base.startsWith('wiki')) return 'wiki';
+  return null;
 }
 
 export function entryForRoute(baseRoute) {
-  const base = String(baseRoute || '').toLowerCase();
+  const base = String(baseRoute || '').split('?')[0].toLowerCase();
   if (base === 'manage' || base.startsWith('manage-')) return 'manage';
   if (base === 'admin' || base.startsWith('admin-')) return 'admin';
   if (base.startsWith('owner-')) return 'admin';

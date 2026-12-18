@@ -48,29 +48,34 @@ function applyColor(color) {
   document.execCommand('foreColor', false, resolveColor(color));
 }
 
+function toolbarButton(cmd, label, title, icon, extraStyle) {
+  return '<button type="button" data-cmd="' + cmd + '" title="' + title + '" aria-label="' + label + '" style="width:auto;padding:0 7px;gap:4px;' + (extraStyle || '') + '">' +
+    icon + '<span class="wiki-fmt-label" style="font-size:11px;line-height:1;white-space:nowrap;">' + label + '</span></button>';
+}
+
 function createToolbarHTML() {
-  return '<div class="wiki-formatting-toolbar">' +
-    '<button type="button" data-cmd="bold" title="Bold (Ctrl+B)">' + ICONS.bold + '</button>' +
-    '<button type="button" data-cmd="italic" title="Italic (Ctrl+I)">' + ICONS.italic + '</button>' +
-    '<button type="button" data-cmd="underline" title="Underline (Ctrl+U)">' + ICONS.underline + '</button>' +
-    '<button type="button" data-cmd="link" title="Link">' + ICONS.link + '</button>' +
+  return '<div class="wiki-formatting-toolbar" role="toolbar" aria-label="Text formatting">' +
+    toolbarButton('bold', 'Bold', 'Bold (Ctrl+B)', ICONS.bold) +
+    toolbarButton('italic', 'Italic', 'Italic (Ctrl+I)', ICONS.italic) +
+    toolbarButton('underline', 'Underline', 'Underline (Ctrl+U)', ICONS.underline) +
+    toolbarButton('link', 'Link', 'Link', ICONS.link) +
     '<div class="wiki-toolbar-divider"></div>' +
-    '<button type="button" data-cmd="list" title="Bulleted List">' + ICONS.list + '</button>' +
-    '<button type="button" data-cmd="code" title="Inline Code">' + ICONS.code + '</button>' +
+    toolbarButton('list', 'List', 'Bulleted List', ICONS.list) +
+    toolbarButton('code', 'Code', 'Inline Code', ICONS.code) +
     '<div class="wiki-toolbar-divider"></div>' +
     '<div class="wiki-color-picker-wrap">' +
-      '<button type="button" class="wiki-color-btn" title="Text Color" style="color: var(--text-primary);"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2v20"/><path d="M2 12h20"/></svg></button>' +
+      '<button type="button" class="wiki-color-btn" title="Text Color" aria-label="Text Color" style="color: var(--text-primary);width:auto;padding:0 7px;gap:4px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2v20"/><path d="M2 12h20"/></svg><span class="wiki-fmt-label" style="font-size:11px;line-height:1;white-space:nowrap;">Color</span></button>' +
       '<div class="wiki-color-picker-menu">' +
-        '<button type="button" data-cmd="color" data-val="var(--color-red-400)" style="background:var(--color-red-400)" title="Red"></button>' +
-        '<button type="button" data-cmd="color" data-val="var(--color-blue-400)" style="background:var(--color-blue-400)" title="Blue"></button>' +
-        '<button type="button" data-cmd="color" data-val="var(--color-green-300)" style="background:var(--color-green-300)" title="Green"></button>' +
-        '<button type="button" data-cmd="color" data-val="var(--color-gold-400)" style="background:var(--color-gold-400)" title="Gold"></button>' +
-        '<button type="button" data-cmd="color" data-val="var(--color-violet-300)" style="background:var(--color-violet-300)" title="Purple"></button>' +
-        '<button type="button" data-cmd="color" data-val="inherit" style="background:var(--color-neutral-650)" title="Default"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-red-400)" style="background:var(--color-red-400)" title="Red" aria-label="Red"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-blue-400)" style="background:var(--color-blue-400)" title="Blue" aria-label="Blue"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-green-300)" style="background:var(--color-green-300)" title="Green" aria-label="Green"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-gold-400)" style="background:var(--color-gold-400)" title="Gold" aria-label="Gold"></button>' +
+        '<button type="button" data-cmd="color" data-val="var(--color-violet-300)" style="background:var(--color-violet-300)" title="Purple" aria-label="Purple"></button>' +
+        '<button type="button" data-cmd="color" data-val="inherit" style="background:var(--color-neutral-650)" title="Default" aria-label="Default color"></button>' +
       '</div>' +
     '</div>' +
     '<div class="wiki-toolbar-divider"></div>' +
-    '<button type="button" data-cmd="clear" title="Clear Formatting">' + ICONS.clear + '</button>' +
+    toolbarButton('clear', 'Clear', 'Clear Formatting', ICONS.clear) +
     '</div>';
 }
 

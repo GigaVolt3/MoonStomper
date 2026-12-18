@@ -94,16 +94,18 @@ function render() {
   if (minimized) {
     root.innerHTML = `
       <div class="vo-head" data-vo-drag>
+        <span class="vo-grip" role="img" aria-label="Drag to move" title="Drag to move"><span aria-hidden="true">&#8942;&#8942;</span></span>
         <span class="vo-live" aria-hidden="true"></span>
         <span class="vo-title">${escapeHtml(label)} voice \u00B7 ${people.length}</span>
-        <button type="button" class="vo-btn" data-vo="expand" aria-label="Expand voice overlay">&#9650;</button>
+        <button type="button" class="vo-btn vd-44" style="min-height:44px" data-vo="expand" aria-label="Expand voice overlay" title="Expand voice overlay"><span aria-hidden="true">&#9650;</span> Expand</button>
       </div>`;
   } else {
     root.innerHTML = `
       <div class="vo-head" data-vo-drag>
+        <span class="vo-grip" role="img" aria-label="Drag to move" title="Drag to move"><span aria-hidden="true">&#8942;&#8942;</span></span>
         <span class="vo-live" aria-hidden="true"></span>
         <span class="vo-title">${escapeHtml(label)} voice</span>
-        <button type="button" class="vo-btn" data-vo="min" aria-label="Minimize voice overlay">&#9660;</button>
+        <button type="button" class="vo-btn vd-44" style="min-height:44px" data-vo="min" aria-label="Minimize voice overlay" title="Minimize voice overlay"><span aria-hidden="true">&#9660;</span> Minimize</button>
       </div>
       <ul class="vo-people">
         ${people.map((p) => `<li class="vo-person${p.speaking ? ' is-speaking' : ''}">
@@ -114,9 +116,8 @@ function render() {
         </li>`).join('')}
       </ul>
       <div class="vo-actions">
-        <button type="button" class="vo-btn" data-vo="mute" aria-pressed="${Boolean(s.muted)}">${s.muted ? 'Unmute' : 'Mute'}</button>
-        <button type="button" class="vo-btn" data-vo="deafen" aria-pressed="${Boolean(s.deafened)}">${s.deafened ? 'Undeafen' : 'Deafen'}</button>
-        <button type="button" class="vo-btn vo-danger" data-vo="leave">Leave</button>
+        <span class="vo-state" aria-live="polite">${s.deafened ? 'Deafened' : s.muted ? 'Muted' : 'Live'}</span>
+        <button type="button" class="vo-btn vd-44" style="min-height:44px" data-vo="dock" aria-label="Open voice controls" title="Mute, deafen or leave from the voice dock">Voice controls</button>
       </div>`;
   }
   applyPosition();
@@ -186,9 +187,7 @@ function mount() {
       render();
       return;
     }
-    if (action === 'mute') void window.MoonVoiceDock?.toggleMute?.();
-    else if (action === 'deafen') void window.MoonVoiceDock?.toggleDeafen?.();
-    else if (action === 'leave') void window.MoonVoiceDock?.leave?.();
+    if (action === 'dock') window.MoonVoiceDock?.openSheet?.();
   });
   const observer = new MutationObserver(() => {
     const handle = root.querySelector('[data-vo-drag]');
@@ -199,6 +198,16 @@ function mount() {
   });
   observer.observe(root, { childList: true, subtree: true });
   window.addEventListener('moonvoice:change', render);
+  window.addEventListener('moonvoice:prefs', (event) => {
+    const vo = event.detail;
+    if (vo && typeof vo === 'object') Object.assign(prefs, vo);
+    render();
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key !== 'moon_voice_overlay_prefs') return;
+    loadPrefs();
+    render();
+  });
   window.addEventListener('resize', () => { if (root) applyPosition(); });
   fetchPrefs().then(render).catch(() => {});
   render();

@@ -146,6 +146,8 @@ export function syncManageChrome(baseRoute) {
 
   const backButton = chrome.querySelector('.manage-back');
   if (backButton) backButton.hidden = base === 'manage';
+  const subnav = chrome.querySelector('.manage-subnav');
+  if (subnav) subnav.hidden = base === 'manage';
 
   const activeSection = base === 'wiki-admin' ? 'wiki' : sectionForRoute(base);
   chrome.querySelectorAll('[data-manage-section]').forEach((link) => {
@@ -178,8 +180,6 @@ export function renderManageHome() {
       </div>
       <div class="manage-home-list">
         ${MANAGE_SECTIONS.map(row).join('')}
-      </div>
-      <div class="manage-home-list manage-home-extra">
         <button type="button" class="manage-section-row" data-click="app.navigate" data-page="wiki-admin" aria-label="Open Wiki moderation">
           <span class="manage-section-row-text">
             <span class="manage-section-row-label">Wiki moderation</span>

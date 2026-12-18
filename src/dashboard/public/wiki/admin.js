@@ -1,12 +1,13 @@
 import { $, api, toast, showConfirmDialog, showPromptDialog } from './context.js';
 import { ensureWikiV2Css, wikiEscape, wikiDate } from './helpers.js';
 import { delegate } from '../js/delegated.js';
+import { moreMenu } from '../js/ui-kit.js';
 
 export async function renderWikiAdmin() {
   ensureWikiV2Css();
   const container = $('page-content');
-  container.innerHTML = '<div class="wiki-admin-dashboard"><div class="wiki-admin-hero"><h2>Wiki Admin Dashboard</h2><p>Manage pages, review edits, and monitor community contributions.</p><div class="wiki-admin-tabs"><button class="btn btn-sm btn-primary" data-click="wiki.admin.tab" data-tab="overview">Overview</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="ai-knowledge">AI Knowledge</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="changes">Pending Edits</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="categories">Categories</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="pages">All Pages</button></div></div><div id="wiki-admin-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div></div>';
-  wikiAdminTab('overview');
+  container.innerHTML = '<div class="wiki-admin-dashboard"><div class="wiki-admin-hero"><h2>Wiki Admin Dashboard</h2><p>Manage pages, review edits, and monitor community contributions.</p><div class="wiki-admin-tabs"><button class="btn btn-sm btn-primary" data-click="wiki.admin.tab" data-tab="changes">Pending Edits</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="overview">Overview</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="ai-knowledge">AI Knowledge</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="categories">Categories</button><button class="btn btn-sm btn-secondary" data-click="wiki.admin.tab" data-tab="pages">All Pages</button></div></div><div id="wiki-admin-content"><div class="wiki-loading"><div class="loading-spinner"></div>Loading...</div></div></div>';
+  wikiAdminTab('changes');
 }
 window.wikiAdminTab = wikiAdminTab;
 async function wikiAdminTab(tab, btn) {
@@ -53,8 +54,8 @@ async function wikiAdminTab(tab, btn) {
           html += '<div class="wiki-change-meta">Proposed by <strong>MoonStomper AI</strong> from <strong>@' + wikiEscape(payload.username || 'Wanderer') + '</strong> &middot; Confidence: <strong>' + Math.round((p.ai_confidence || 0.9) * 100) + '%</strong></div>';
           html += '</div>';
           html += '<div class="wiki-change-actions">';
-          html += '<button class="btn btn-secondary btn-sm" data-click="wiki.admin.reject-proposal" data-proposal-id="' + wikiEscape(p.id) + '">Reject</button>';
           html += '<button class="btn btn-primary btn-sm" style="background:var(--color-green-500);" data-click="wiki.admin.approve-proposal" data-proposal-id="' + wikiEscape(p.id) + '">Approve & Bump</button>';
+          html += '<button class="btn btn-secondary btn-sm" data-click="wiki.admin.proposal-menu" data-proposal-id="' + wikiEscape(p.id) + '" aria-label="More proposal actions" aria-haspopup="menu">\u22ef More</button>';
           html += '</div>';
           html += '</div>';
 
@@ -88,7 +89,8 @@ async function wikiAdminTab(tab, btn) {
       changes.forEach(function(c) {
         const card = document.createElement('div');
         card.className = 'wiki-change-card';
-        card.innerHTML = '<div class="wiki-change-header"><div><h3>' + wikiEscape(c.guide_title) + '</h3><div class="wiki-change-meta">by <strong>' + wikiEscape(c.username) + '</strong> &middot; ' + wikiDate(c.created_at) + '</div></div><div class="wiki-change-actions"><button class="btn btn-secondary btn-sm" data-click="wiki.admin.reject-change" data-change-id="' + wikiEscape(c.id) + '">Reject</button><button class="btn btn-primary btn-sm" data-click="wiki.admin.approve-change" data-change-id="' + wikiEscape(c.id) + '">Approve</button></div></div><div class="wiki-change-reason"><strong>Reason:</strong> ' + wikiEscape(c.change_reason || 'No reason') + '</div><div class="wiki-diff-viewer" id="admin-diff-' + c.id + '"></div>';
+        card.dataset.changeId = c.id;
+        card.innerHTML = '<div class="wiki-change-header"><div><h3>' + wikiEscape(c.guide_title) + '</h3><div class="wiki-change-meta">by <strong>' + wikiEscape(c.username) + '</strong> &middot; ' + wikiDate(c.created_at) + '</div></div><div class="wiki-change-actions"><button class="btn btn-primary btn-sm" data-click="wiki.admin.approve-change" data-change-id="' + wikiEscape(c.id) + '">Approve</button><button class="btn btn-secondary btn-sm" data-click="wiki.admin.change-menu" data-change-id="' + wikiEscape(c.id) + '" aria-label="More edit actions" aria-haspopup="menu">\u22ef More</button></div></div><div class="wiki-change-reason"><strong>Reason:</strong> ' + wikiEscape(c.change_reason || 'No reason') + '</div><div class="wiki-diff-viewer" id="admin-diff-' + c.id + '"></div>';
         content.appendChild(card);
         if (window.Diff) {
           const diffEl = card.querySelector('#admin-diff-' + c.id);
@@ -115,7 +117,7 @@ async function wikiAdminTab(tab, btn) {
     case 'categories': {
       const cats = await api('/api/wiki/categories');
       window.adminWikiCats = cats || [];
-      content.innerHTML = '<div style="margin-bottom:16px;"><button class="btn btn-primary btn-sm" data-click="wiki.admin.add-category">+ Add Category</button></div><div class="wiki-admin-table-wrap"><table class="wiki-table"><thead><tr><th>Name</th><th>Description</th><th>Sort</th><th>Actions</th></tr></thead><tbody>' + window.adminWikiCats.map(function(c, i) { return '<tr draggable="true" data-drag-index="' + i + '" data-drag-type="category" style="cursor:grab;"><td data-label="Name"><strong>' + wikiEscape(c.name) + '</strong></td><td data-label="Description">' + wikiEscape(c.description || '') + '</td><td data-label="Sort">' + (c.sort_order || 0) + '</td><td data-label="Actions"><span class="wiki-muted" style="font-size:0.8em;padding:4px;">\u2630 Drag to sort</span><button class="btn btn-sm btn-danger" data-click="wiki.admin.delete-category" data-category-id="' + wikiEscape(c.id) + '">Delete</button></td></tr>'; }).join('') + '</tbody></table></div>';
+      content.innerHTML = '<div style="margin-bottom:16px;"><button class="btn btn-primary btn-sm" data-click="wiki.admin.add-category">+ Add Category</button></div><div class="wiki-admin-table-wrap"><table class="wiki-table"><thead><tr><th>Name</th><th>Description</th><th>Sort</th><th>Actions</th></tr></thead><tbody>' + window.adminWikiCats.map(function(c, i) { return '<tr draggable="true" data-drag-index="' + i + '" data-drag-type="category" style="cursor:grab;"><td data-label="Name"><strong>' + wikiEscape(c.name) + '</strong></td><td data-label="Description">' + wikiEscape(c.description || '') + '</td><td data-label="Sort">' + (c.sort_order || 0) + '</td><td data-label="Actions"><span class="wiki-muted" style="font-size:0.8em;padding:4px;">\u2630 Drag to sort</span><button class="btn btn-sm btn-secondary" data-click="wiki.admin.row-menu" data-row-type="category" data-row-index="' + i + '" data-category-id="' + wikiEscape(c.id) + '" aria-label="More actions for ' + wikiEscape(c.name) + '" aria-haspopup="menu">\u22ef More</button></td></tr>'; }).join('') + '</tbody></table></div>';
       wikiWireDragReorder(content);
       break;
     }
@@ -125,19 +127,38 @@ async function wikiAdminTab(tab, btn) {
       const pageSize = 20;
       window.adminWikiPagesList = allPages || [];
       var pagesPage = 0;
+      var pagesSearch = '';
       function renderPagesTable(pageIdx) {
         window.wikiAdminPagesCurrentPage = pageIdx;
+        var filtered = window.adminWikiPagesList.filter(function(p) {
+          return !pagesSearch || String(p.title || '').toLowerCase().indexOf(pagesSearch) >= 0;
+        });
         var start = pageIdx * pageSize;
-        var slice = window.adminWikiPagesList.slice(start, start + pageSize);
-        var totalPages = Math.ceil(window.adminWikiPagesList.length / pageSize);
+        var slice = filtered.slice(start, start + pageSize);
+        var totalPages = Math.ceil(filtered.length / pageSize);
         var paginationHtml = totalPages > 1 ? '<div class="pagination" style="margin-top:16px;">' + Array.from({length: totalPages}, function(_, i) {
           return '<button class="page-btn' + (i === pageIdx ? ' active' : '') + '" data-click="wiki.admin.pages-nav" data-page="' + i + '">' + (i + 1) + '</button>';
         }).join('') + '</div>' : '';
-        return '<p style="margin-bottom:12px;color:var(--text-muted);">' + window.adminWikiPagesList.length + ' total pages. Showing ' + (start + 1) + '-' + Math.min(start + pageSize, window.adminWikiPagesList.length) + '.</p><div class="wiki-admin-table-wrap"><table class="wiki-table"><thead><tr><th>Title</th><th>Category</th><th>Sort</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + slice.map(function(p, idxWithinSlice) { const globalIdx = start + idxWithinSlice; return '<tr draggable="true" data-drag-index="' + globalIdx + '" data-drag-type="page" style="cursor:grab;"><td data-label="Title"><strong>' + wikiEscape(p.title) + '</strong></td><td data-label="Category">' + wikiEscape(p.category) + '</td><td data-label="Sort">' + (p.sort_order || 0) + '</td><td data-label="Status">' + (p.locked ? '<span style="color:var(--warning)">Locked</span>' : p.needs_update ? '<span style="color:var(--danger)">Outdated</span>' : '<span style="color:var(--success)">Up to date</span>') + '</td><td data-label="Actions"><span class="wiki-muted" style="font-size:0.8em;padding:4px;">\u2630 Drag to sort</span><button class="btn btn-sm btn-secondary" data-click="wiki.admin.search-navigate" data-slug="' + wikiEscape(p.slug) + '">View</button>' + (p.locked ? '<button class="btn btn-sm btn-warning" data-click="wiki.admin.toggle-lock" data-page-id="' + wikiEscape(p.id) + '">Unlock</button>' : '') + '<button class="btn btn-sm btn-danger" data-click="wiki.admin.delete-page" data-page-id="' + wikiEscape(p.id) + '" data-page-title="' + wikiEscape(p.title) + '">Delete</button></td></tr>'; }).join('') + '</tbody></table></div>' + paginationHtml;
+        var showingFrom = filtered.length ? start + 1 : 0;
+        return '<p style="margin-bottom:12px;color:var(--text-muted);">' + filtered.length + ' total pages. Showing ' + showingFrom + '-' + Math.min(start + pageSize, filtered.length) + '.</p><div class="wiki-admin-table-wrap"><table class="wiki-table"><thead><tr><th>Title</th><th>Category</th><th>Sort</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + slice.map(function(p) { const globalIdx = window.adminWikiPagesList.indexOf(p); return '<tr draggable="true" data-drag-index="' + globalIdx + '" data-drag-type="page" style="cursor:grab;"><td data-label="Title"><strong>' + wikiEscape(p.title) + '</strong></td><td data-label="Category">' + wikiEscape(p.category) + '</td><td data-label="Sort">' + (p.sort_order || 0) + '</td><td data-label="Status">' + (p.locked ? '<span style="color:var(--warning)">Locked</span>' : p.needs_update ? '<span style="color:var(--danger)">Outdated</span>' : '<span style="color:var(--success)">Up to date</span>') + '</td><td data-label="Actions"><span class="wiki-muted" style="font-size:0.8em;padding:4px;">\u2630 Drag to sort</span><button class="btn btn-sm btn-secondary" data-click="wiki.admin.search-navigate" data-slug="' + wikiEscape(p.slug) + '">View</button>' + (p.locked ? '<button class="btn btn-sm btn-warning" data-click="wiki.admin.toggle-lock" data-page-id="' + wikiEscape(p.id) + '">Unlock</button>' : '') + '<button class="btn btn-sm btn-secondary" data-click="wiki.admin.row-menu" data-row-type="page" data-row-index="' + globalIdx + '" data-page-id="' + wikiEscape(p.id) + '" data-page-title="' + wikiEscape(p.title) + '" aria-label="More actions for ' + wikiEscape(p.title) + '" aria-haspopup="menu">\u22ef More</button></td></tr>'; }).join('') + '</tbody></table></div>' + paginationHtml;
       }
-      content.innerHTML = renderPagesTable(0);
+      content.innerHTML = '<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;"><input type="text" id="wiki-admin-page-search" class="wiki-input" placeholder="Search pages..." aria-label="Search pages" style="max-width:280px;"></div><div id="wiki-admin-pages-host">' + renderPagesTable(0) + '</div>';
       wikiWireDragReorder(content);
-      window.wikiAdminPagesNav = function(idx) { pagesPage = idx; content.innerHTML = renderPagesTable(idx); wikiWireDragReorder(content); };
+      var pageSearchInput = content.querySelector('#wiki-admin-page-search');
+      if (pageSearchInput) {
+        pageSearchInput.addEventListener('input', function() {
+          pagesSearch = this.value.trim().toLowerCase();
+          pagesPage = 0;
+          var host = content.querySelector('#wiki-admin-pages-host');
+          if (host) { host.innerHTML = renderPagesTable(0); wikiWireDragReorder(host); }
+        });
+      }
+      window.wikiAdminPagesNav = function(idx) {
+        pagesPage = idx;
+        var host = content.querySelector('#wiki-admin-pages-host');
+        if (host) { host.innerHTML = renderPagesTable(idx); wikiWireDragReorder(host); }
+        else { content.innerHTML = renderPagesTable(idx); wikiWireDragReorder(content); }
+      };
       break;
     }
   }
@@ -160,10 +181,6 @@ window.wikiAdminDrop = function(e, toIdx, type) {
       wikiAdminSaveCategoryOrder();
     } else if (type === 'page') {
       const movedItem = window.adminWikiPagesList.splice(data.idx, 1)[0];
-
-
-      const targetCat = window.adminWikiPagesList[toIdx]?.category || movedItem.category;
-      movedItem.category = targetCat;
       window.adminWikiPagesList.splice(toIdx, 0, movedItem);
       wikiAdminSavePageOrder();
     }
@@ -186,7 +203,7 @@ window.wikiAdminSaveCategory = async function() {
   if (res?.success) {
     document.getElementById('wiki-cat-overlay')?.remove();
     toast('Category created', 'success');
-    wikiAdminTab('categories', document.querySelector('.wiki-admin-tabs button:nth-child(3)'));
+    if (wikiAdminActive()) wikiAdminTab('categories', document.querySelector('.wiki-admin-tabs [data-tab="categories"]'));
   } else {
     toast(res?.error || 'Failed to create category', 'error');
   }
@@ -197,21 +214,29 @@ window.wikiAdminDeleteCategory = async function(id) {
   const res = await api('/api/wiki/categories/' + id, { method: 'DELETE' });
   if (res?.success) {
     toast('Category deleted.', 'info');
-    wikiAdminTab('categories', document.querySelector('.wiki-admin-tabs button:nth-child(3)'));
+    if (wikiAdminActive()) wikiAdminTab('categories', document.querySelector('.wiki-admin-tabs [data-tab="categories"]'));
   }
 };
+
+function wikiAdminActive() {
+  return !!document.querySelector('.wiki-admin-dashboard');
+}
 
 window.wikiApproveChange = async function(id) {
   if (!(await showConfirmDialog('Approve this edit and publish to the live wiki?'))) return;
   const res = await api('/api/wiki/changes/' + id + '/approve', { method: 'POST' });
-  if (res?.success) { toast('Change approved! \u2713', 'success'); renderWikiAdmin(); }
+  if (res?.success) { toast('Change approved! \u2713', 'success'); if (wikiAdminActive()) renderWikiAdmin(); }
   else { toast(res?.error || 'Failed to approve', 'error'); }
 };
 
 window.wikiRejectChange = async function(id, btn) {
   const notes = await showPromptDialog('Optional rejection reason:');
   const res = await api('/api/wiki/changes/' + id + '/reject', { method: 'POST', body: JSON.stringify({ notes: notes || '' }) });
-  if (res?.success) { toast('Change rejected.', 'info'); btn.closest('.wiki-change-card')?.remove(); }
+  if (res?.success) {
+    toast('Change rejected.', 'info');
+    var card = btn ? btn.closest('.wiki-change-card') : document.querySelector('.wiki-change-card[data-change-id="' + id + '"]');
+    if (card) card.remove();
+  }
   else { toast(res?.error || 'Failed to reject', 'error'); }
 };
 
@@ -223,7 +248,7 @@ window.wikiAdminApproveProposal = async function(id) {
   const res = await api('/api/wiki/ai/proposals/' + id + '/approve', { method: 'POST' });
   if (res?.success) {
     toast('AI Proposal approved and published! \u2713 (Version ' + (res.newVersion || '') + ')', 'success');
-    wikiAdminTab('ai-knowledge');
+    if (wikiAdminActive()) wikiAdminTab('ai-knowledge');
   } else {
     toast(res?.error || 'Failed to approve AI proposal', 'error');
   }
@@ -234,7 +259,7 @@ window.wikiAdminRejectProposal = async function(id) {
   const res = await api('/api/wiki/ai/proposals/' + id + '/reject', { method: 'POST', body: JSON.stringify({ notes: notes || '' }) });
   if (res?.success) {
     toast('AI Proposal rejected and logged.', 'info');
-    wikiAdminTab('ai-knowledge');
+    if (wikiAdminActive()) wikiAdminTab('ai-knowledge');
   } else {
     toast(res?.error || 'Failed to reject AI proposal', 'error');
   }
@@ -245,17 +270,37 @@ window.wikiAdminTriggerReindex = async function(btn) {
   const res = await api('/api/wiki/ai/reindex', { method: 'POST' });
   if (res?.totalIndexed !== undefined) {
     toast('Indexed ' + res.totalIndexed + ' entities across wiki pages', 'success');
-    wikiAdminTab('ai-knowledge');
+    if (wikiAdminActive()) wikiAdminTab('ai-knowledge');
   } else {
     toast(res?.error || 'Reindexing failed', 'error');
     if (btn) { btn.disabled = false; btn.innerText = 'Reindex knowledge base'; }
   }
 };
 
+window.wikiAdminMoveCategory = function(index, delta) {
+  if (!window.adminWikiCats) return;
+  var target = index + delta;
+  if (index < 0 || index >= window.adminWikiCats.length || target < 0 || target >= window.adminWikiCats.length) return;
+  var item = window.adminWikiCats.splice(index, 1)[0];
+  window.adminWikiCats.splice(target, 0, item);
+  window.wikiAdminSaveCategoryOrder();
+};
+
+window.wikiAdminMovePage = function(index, delta) {
+  if (!window.adminWikiPagesList) return;
+  var target = index + delta;
+  if (index < 0 || index >= window.adminWikiPagesList.length || target < 0 || target >= window.adminWikiPagesList.length) return;
+  var item = window.adminWikiPagesList.splice(index, 1)[0];
+  window.adminWikiPagesList.splice(target, 0, item);
+  window.wikiAdminSavePageOrder();
+};
+
 window.wikiAdminSaveCategoryOrder = async function() {
   if (!window.adminWikiCats) return;
   window.adminWikiCats.forEach((c, i) => c.sort_order = i);
-  wikiAdminTab('categories');
+  if (!wikiAdminActive()) return;
+  var activeBtn = document.querySelector('.wiki-admin-tabs [data-tab="categories"]');
+  wikiAdminTab('categories', activeBtn);
   const updates = window.adminWikiCats.map(c => ({ id: c.id, sort_order: c.sort_order }));
   const res = await api('/api/wiki/categories/bulk/reorder', { method: 'PUT', body: JSON.stringify({ updates }) });
   if (!res?.success) toast(res?.error || 'Failed to save category order', 'error');
@@ -264,6 +309,7 @@ window.wikiAdminSaveCategoryOrder = async function() {
 window.wikiAdminSavePageOrder = async function() {
   if (!window.adminWikiPagesList) return;
   window.adminWikiPagesList.forEach((p, i) => p.sort_order = i);
+  if (!wikiAdminActive()) return;
   window.wikiAdminPagesNav(window.wikiAdminPagesCurrentPage || 0);
   const updates = window.adminWikiPagesList.map(p => ({ id: p.id, sort_order: p.sort_order }));
 
@@ -301,4 +347,31 @@ delegate('click', {
   'wiki.admin.toggle-lock': function(el) { window.wikiToggleLock(el.dataset.pageId, false); },
   'wiki.admin.delete-page': function(el) { window.wikiDeletePage(el.dataset.pageId, el.dataset.pageTitle); },
   'wiki.admin.close-category-overlay': function() { document.getElementById('wiki-cat-overlay')?.remove(); },
+  'wiki.admin.proposal-menu': function(el) {
+    moreMenu(el, [
+      { label: 'Reject', danger: true, onSelect: function() { window.wikiAdminRejectProposal(el.dataset.proposalId); } }
+    ]);
+  },
+  'wiki.admin.change-menu': function(el) {
+    moreMenu(el, [
+      { label: 'Reject', danger: true, onSelect: function() { window.wikiRejectChange(el.dataset.changeId); } }
+    ]);
+  },
+  'wiki.admin.row-menu': function(el) {
+    var type = el.dataset.rowType;
+    var idx = Number(el.dataset.rowIndex);
+    if (type === 'category') {
+      moreMenu(el, [
+        { label: 'Move up', disabled: idx <= 0, onSelect: function() { window.wikiAdminMoveCategory(idx, -1); } },
+        { label: 'Move down', onSelect: function() { window.wikiAdminMoveCategory(idx, 1); } },
+        { label: 'Delete', danger: true, onSelect: function() { window.wikiAdminDeleteCategory(el.dataset.categoryId); } }
+      ]);
+    } else if (type === 'page') {
+      moreMenu(el, [
+        { label: 'Move up', disabled: idx <= 0, onSelect: function() { window.wikiAdminMovePage(idx, -1); } },
+        { label: 'Move down', onSelect: function() { window.wikiAdminMovePage(idx, 1); } },
+        { label: 'Delete', danger: true, onSelect: function() { window.wikiDeletePage(el.dataset.pageId, el.dataset.pageTitle); } }
+      ]);
+    }
+  },
 });

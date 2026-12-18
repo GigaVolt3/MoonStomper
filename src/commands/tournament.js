@@ -18,6 +18,10 @@ export const data = new SlashCommandBuilder()
       ))
       .addStringOption(opt => opt.setName('reward').setDescription('Prize/Reward description').setRequired(false))
       .addStringOption(opt => opt.setName('description').setDescription('Tournament details/rules').setRequired(false))
+      .addStringOption(opt => opt.setName('team_mode').setDescription('3v3 only: fixed teams register together, random redraws teams every round').setRequired(false).addChoices(
+        { name: 'Fixed teams (register as team)', value: 'fixed' },
+        { name: 'Random teams (redrawn each round)', value: 'random' }
+      ))
   )
   .addSubcommand(sub =>
     sub.setName('judge')
@@ -42,6 +46,7 @@ export async function execute(interaction) {
     const format = interaction.options.getString('format');
     const reward = interaction.options.getString('reward') || 'Tournament Winner Trophy';
     const description = interaction.options.getString('description') || 'Click ⚔️ Register Tournament below to join!';
+    const teamMode = format === '3v3' && interaction.options.getString('team_mode') === 'fixed' ? 'fixed' : 'random';
 
     const eventId = crypto.randomUUID();
     const startTime = Date.now();
@@ -58,7 +63,8 @@ export async function execute(interaction) {
       status: 'published',
       event_type: 'tournament',
       reward: reward,
-      tournament_format: format
+      tournament_format: format,
+      team_mode: teamMode
     });
 
     const embed = await buildEventEmbed(eventId, interaction.guild);
@@ -69,7 +75,7 @@ export async function execute(interaction) {
       updateEvent(eventId, { message_id: sentMsg.id });
     }
 
-    return interaction.reply({ content: `**${format} tournament posted.**`, flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: `**${format} tournament posted.**${format === '3v3' ? ` Team mode: **${teamMode === 'fixed' ? 'Fixed — register with your team name' : 'Random — teams redrawn every round'}**.` : ''}`, flags: MessageFlags.Ephemeral });
   }
 
   if (subcommand === 'judge') {

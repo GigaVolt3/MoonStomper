@@ -4,7 +4,17 @@ import { wikiEscape } from '../helpers.js';
 import { delegate } from '../../js/delegated.js';
 
 delegate('click', {
-  'wiki.blocks.video.choose-file': function () { window.wikiVideoChooseFile(); }
+  'wiki.blocks.video.choose-file': function () { window.wikiVideoChooseFile(); },
+  'wiki.blocks.video.browse-media': function () {
+    if (typeof window.wikiOpenMediaLibrary !== 'function') return;
+    window.wikiOpenMediaLibrary(function(media) {
+      var urlEl = document.getElementById('wiki-ed-url');
+      if (!urlEl) return;
+      urlEl.value = media.url;
+      urlEl.dispatchEvent(new Event('input', { bubbles: true }));
+      urlEl.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
 });
 
 delegate('change', {
@@ -60,6 +70,7 @@ registry.register('video', {
   editFields(d) {
     return '<label>Embed or File URL<input id="wiki-ed-url" class="wiki-input" value="' + wikiEscape(d.url||'') + '" placeholder="https://www.youtube.com/embed/... or /uploads/..."></label>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.video.choose-file" style="width:100%;">Upload from PC</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.video.browse-media" style="width:100%;margin-top:6px;">Browse media</button>' +
       '<input type="file" id="wiki-ed-video-upload" accept="video/mp4,video/webm" style="display:none;" data-change="wiki.blocks.video.file-changed">' +
       '<label>Caption<input id="wiki-ed-caption" class="wiki-input" value="' + wikiEscape(d.caption||'') + '"></label>';
   },

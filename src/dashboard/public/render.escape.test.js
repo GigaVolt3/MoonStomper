@@ -110,7 +110,7 @@ describe('event list row', () => {
       { startTimeStr: '', channelName: 'general', capStr: '0', waitlistStr: '', statusBadgeHtml: '', isPaused: false },
     );
     expect(html).toContain('data-id="x&quot; onerror=&quot;alert(1)"');
-    expect(html).toContain('href="/tournament/x&quot; onerror=&quot;alert(1)"');
+    expect(html).toContain('data-bracket-href="/tournament/x&quot; onerror=&quot;alert(1)"');
     expect(html).not.toContain('data-id="x" onerror=');
   });
 

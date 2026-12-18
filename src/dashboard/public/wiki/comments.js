@@ -1,7 +1,7 @@
 import { getActiveWikiPage } from './state.js';
 import { api, toast, showConfirmDialog } from './context.js';
 import { wikiLoadPageContent } from './page-loader.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, isWikiRouteActive } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { isWikiOffline } from './offline-cache.js';
 
@@ -9,7 +9,7 @@ window.wikiDeleteComment = async function(commentId, pageId) {
   if (!(await showConfirmDialog('Delete this comment?'))) return;
   const res = await api('/api/wiki/comments/' + commentId, { method: 'DELETE' });
   if (res?.success) {
-    wikiLoadPageContent(getActiveWikiPage());
+    if (isWikiRouteActive() && getActiveWikiPage()) wikiLoadPageContent(getActiveWikiPage());
     toast('Comment deleted.', 'success');
   } else {
     toast(res?.error || 'Failed to delete comment', 'error');
@@ -25,7 +25,7 @@ window.wikiPostComment = async function(pageId) {
   });
   if (res?.success) {
     input.value = '';
-    wikiLoadPageContent(getActiveWikiPage());
+    if (isWikiRouteActive() && getActiveWikiPage()) wikiLoadPageContent(getActiveWikiPage());
     toast('Comment posted', 'success');
   } else {
     toast(res?.error || 'Failed to post comment', 'error');
@@ -37,7 +37,7 @@ window.wikiReplyTo = function(pageId, parentId, btn) {
   if (existing) { existing.remove(); return; }
   const form = document.createElement('div');
   form.className = 'wiki-inline-reply';
-  form.innerHTML = '<textarea class="wiki-input wiki-textarea" placeholder="Write a reply..." rows="2" style="width:100%;margin:8px 0;"></textarea><button class="btn btn-primary btn-sm" data-click="wiki.comments.submit-reply" data-page-id="' + wikiEscape(pageId) + '" data-parent-id="' + wikiEscape(parentId) + '">Reply</button>';
+  form.innerHTML = '<textarea class="wiki-input wiki-textarea" placeholder="Write a reply..." rows="2" style="width:100%;margin:8px 0;"></textarea><div style="display:flex;gap:6px;"><button class="btn btn-primary btn-sm" data-click="wiki.comments.submit-reply" data-page-id="' + wikiEscape(pageId) + '" data-parent-id="' + wikiEscape(parentId) + '">Reply</button><button class="btn btn-secondary btn-sm" data-click="wiki.comments.cancel-reply">Cancel</button></div>';
   btn.parentElement.appendChild(form);
 };
 
@@ -49,7 +49,7 @@ window.wikiSubmitReply = async function(pageId, parentId, btn) {
     body: JSON.stringify({ content: input.value.trim(), parent_id: parentId })
   });
   if (res?.success) {
-    wikiLoadPageContent(getActiveWikiPage());
+    if (isWikiRouteActive() && getActiveWikiPage()) wikiLoadPageContent(getActiveWikiPage());
     toast('Reply posted', 'success');
   } else {
     toast(res?.error || 'Failed to post reply', 'error');
@@ -101,6 +101,7 @@ window.wikiOpenSuggestEdit = function() {
 window.wikiSubmitSuggest = async function() {
   const content = document.getElementById('wiki-suggest-content')?.value?.trim();
   var reason = document.getElementById('wiki-suggest-reason')?.value?.trim();
+  if (!content) { toast('Please describe your change.', 'error'); return; }
   if (!reason) { toast('Please provide a reason.', 'error'); return; }
   var sources = document.getElementById('wiki-suggest-sources')?.value;
   if (sources) reason += '\nSources: ' + sources;
@@ -122,6 +123,7 @@ delegate('click', {
   'wiki.comments.delete-comment': function(el) { window.wikiDeleteComment(el.dataset.commentId, el.dataset.pageId); },
   'wiki.comments.reply': function(el) { window.wikiReplyTo(el.dataset.pageId, el.dataset.commentId, el); },
   'wiki.comments.submit-reply': function(el) { window.wikiSubmitReply(el.dataset.pageId, el.dataset.parentId, el); },
+  'wiki.comments.cancel-reply': function(el) { el.closest('.wiki-inline-reply')?.remove(); },
   'wiki.comments.close-suggest-overlay': function() { document.getElementById('wiki-suggest-overlay')?.remove(); },
   'wiki.comments.submit-suggest': function() { window.wikiSubmitSuggest(); },
 });

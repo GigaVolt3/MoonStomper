@@ -13,6 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&subset=latin&display=swap" rel="stylesheet" media="print" data-media-onload="all" />
   <link rel="stylesheet" href="/design-tokens.css" />
+  <link rel="stylesheet" href="/modals.css" />
   <link rel="stylesheet" href="/messages.css" />
   <link rel="stylesheet" href="/voice-dock.css" />
 </head>
@@ -66,7 +67,7 @@
       <button type="button" class="msg-tab" data-filter="group" role="tab" aria-selected="false">Groups</button>
     </div>
 
-    <div id="conversation-list" class="conv-list" role="list"></div>
+    <div id="conversation-list" class="conv-list" role="group" aria-label="Conversations"></div>
 
     <footer class="msg-sidebar-foot">
       <div class="msg-me">
@@ -76,11 +77,11 @@
           <span id="msg-conn-status" class="msg-conn">Connecting...</span>
         </div>
       </div>
-      <div class="msg-head-actions">
+      <div class="msg-head-actions msg-foot-standalone">
         <button type="button" class="msg-icon-btn" id="theme-toggle" title="Toggle theme" aria-label="Toggle theme">
           <i id="theme-icon" data-lucide="moon"></i>
         </button>
-        <a href="/" class="msg-icon-btn" title="Back to dashboard" aria-label="Back to dashboard">
+        <a href="/chat?tab=messages" class="msg-icon-btn" title="Back to Chat" aria-label="Back to Chat">
           <i data-lucide="layout-dashboard"></i>
         </a>
         <button type="button" class="msg-icon-btn" id="msg-logout" title="Sign out" aria-label="Sign out">

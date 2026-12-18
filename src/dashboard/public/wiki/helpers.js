@@ -200,6 +200,25 @@ export function wikiSafeDecode(str) {
   return str;
 }
 
+// True while the Wiki shell is still the mounted page. Delayed callbacks
+// (undo toasts, awaits) use this before re-rendering so they never overwrite
+// the page the user has since navigated to.
+export function isWikiRouteActive() {
+  try {
+    if (typeof document === 'undefined') return false;
+    if (!document.querySelector('.wiki-shell')) return false;
+    if (typeof window !== 'undefined' && window.location) {
+      var path = String(window.location.pathname || '').toLowerCase();
+      var hash = String(window.location.hash || '').toLowerCase();
+      if (path && path !== '/' && !path.startsWith('/index') && !/^\/wiki(?:\/|$)/i.test(path)) return false;
+      if ((path === '/' || path.startsWith('/index')) && hash && !/^#\/?wiki(?:\b|[/?]|$)/.test(hash)) return false;
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 export function wikiExtractTOC(blocks) {
   var toc = [];
   if (!Array.isArray(blocks)) return toc;

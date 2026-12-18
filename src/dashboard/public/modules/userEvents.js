@@ -17,6 +17,17 @@ delegate('click', {
 });
 
 let cachedUserEvents = [];
+let managedGuildServers = [];
+
+function resolveManagedGuildForCreate(servers, filterId) {
+  const guilds = (Array.isArray(servers) ? servers : []).filter((g) => g && g.id);
+  if (!guilds.length) return null;
+  const managedIds = guilds.map((g) => String(g.id));
+  if (guilds.length === 1) return managedIds[0];
+  const wanted = filterId && filterId !== 'all' ? String(filterId) : '';
+  if (wanted && managedIds.includes(wanted)) return wanted;
+  return managedIds[0];
+}
 
 
 
@@ -78,6 +89,10 @@ function applyRosterFlags(grid) {
 
 
 
+function onUserEventsRoute() {
+  return !State.currentPage || State.currentPage === 'user-events' || State.currentPage === 'tournaments';
+}
+
 async function restoreRegistration(ev) {
   const myReg = ev.my_registration;
   if (!myReg) return false;
@@ -88,16 +103,18 @@ async function restoreRegistration(ev) {
       status,
       role_selected: myReg.role_selected || null,
       form_responses: ev.my_responses || {},
-      note: myReg.note || ''
+      note: myReg.note || '',
+      team_id: myReg.team_id || null,
+      is_healer: !!myReg.is_healer
     })
   });
   if (res && res.success) {
     toast('Registration restored.');
-    renderUserEvents();
+    if (onUserEventsRoute()) renderUserEvents();
     return true;
   }
   toast(res?.error || 'Failed to restore registration.', 'error');
-  renderUserEvents();
+  if (onUserEventsRoute()) renderUserEvents();
   return false;
 }
 
@@ -105,11 +122,11 @@ async function cancelRegistrationWithUndo(ev) {
   const res = await api(`/api/user-events/${ev.id}/cancel`, { method: 'POST' });
   if (res && res.success) {
     showUndoToast(`Registration cancelled for "${ev.title}".`, () => restoreRegistration(ev));
-    renderUserEvents();
+    if (onUserEventsRoute()) renderUserEvents();
     return true;
   }
   toast(res?.error || 'Failed to cancel registration.', 'error');
-  renderUserEvents();
+  if (onUserEventsRoute()) renderUserEvents();
   return false;
 }
 
@@ -133,6 +150,7 @@ function isUpcomingEvent(e, now, allEvents = null) {
 export async function renderUserEvents(options = {}) {
   const container = $('page-content');
   if (!container) return;
+  const routeAtStart = State.currentPage;
 
   if (options.segment === 'tournaments' || options.segment === 'events') {
     eventsSegment = options.segment;
@@ -153,12 +171,20 @@ export async function renderUserEvents(options = {}) {
     response = { items: [] };
   }
   if (currentToken !== renderToken) return;
+  if (State.currentPage !== routeAtStart) return;
 
 
 
   const { failed, items } = resolveListResponse(response);
   eventsLoadFailed = failed;
   cachedUserEvents = items;
+
+  managedGuildServers = [];
+  if (State.user?.role === 'owner' || State.user?.role === 'server_admin') {
+    const guildsResponse = await api('/api/my-guilds').catch(() => null);
+    if (currentToken !== renderToken || State.currentPage !== routeAtStart) return;
+    managedGuildServers = Array.isArray(guildsResponse) ? guildsResponse : [];
+  }
 
   renderPageLayout();
 }
@@ -245,14 +271,12 @@ function renderPageLayout() {
   const header = el('div', 'page-header');
   header.innerHTML = `
     <div class="page-header-actions">
-      ${uniqueServers.length > 1 ? `
-        <label class="filter-label" for="user-event-server-select">Server</label>
-        <select id="user-event-server-select" class="input">
-          <option value="all" ${selectedServerFilter === 'all' ? 'selected' : ''}>All Servers (${cachedUserEvents.length})</option>
-          ${serverSelectOptionsHtml}
-        </select>
-      ` : ''}
-      ${(State.user?.role === 'owner' || State.user?.role === 'server_admin') ? `
+      <label class="filter-label" for="user-event-server-select">Server</label>
+      <select id="user-event-server-select" class="input" ${uniqueServers.length > 1 ? '' : 'disabled'} title="${uniqueServers.length > 1 ? 'Filter by server' : 'Only one server available'}">
+        <option value="all" ${selectedServerFilter === 'all' ? 'selected' : ''}>All Servers (${cachedUserEvents.length})</option>
+        ${serverSelectOptionsHtml}
+      </select>
+      ${(State.user?.role === 'owner' || State.user?.role === 'server_admin') && managedGuildServers.length > 0 ? `
         <button class="btn btn-primary" id="btn-create-event-direct" style="display:inline-flex; align-items:center; gap:6px;">
           <span>+ Create Event</span>
         </button>
@@ -271,10 +295,11 @@ function renderPageLayout() {
   const historyTypeBar = el('div');
   historyTypeBar.id = 'event-type-bar';
   historyTypeBar.className = 'flex gap-2';
-  historyTypeBar.style.cssText = 'display:flex; flex-wrap:wrap; margin:8px 0 0;';
+  historyTypeBar.style.cssText = 'display:flex; flex-wrap:wrap; margin:8px 0 0; align-items:center;';
   historyTypeBar.setAttribute('aria-label', 'Event type filter');
   const typeCount = (t) => cachedUserEvents.filter(e => t === 'all' || (e.event_type || 'standard') === t).length;
   historyTypeBar.innerHTML = `
+    <span class="filter-label">Event type</span>
     <button class="btn btn-sm ${selectedEventType === 'all' ? 'btn-primary' : 'btn-secondary'}" data-evtype="all">All (${typeCount('all')})</button>
     <button class="btn btn-sm ${selectedEventType === 'standard' ? 'btn-primary' : 'btn-secondary'}" data-evtype="standard">Standard (${typeCount('standard')})</button>
     <button class="btn btn-sm ${selectedEventType === 'giveaway' ? 'btn-primary' : 'btn-secondary'}" data-evtype="giveaway">Giveaway (${typeCount('giveaway')})</button>
@@ -324,8 +349,18 @@ function renderPageLayout() {
 
   const createDirectBtn = $('btn-create-event-direct');
   if (createDirectBtn) {
-    createDirectBtn.addEventListener('click', () => {
-      navigate('guild-events');
+    createDirectBtn.addEventListener('click', async () => {
+      const resolvedGuildId = resolveManagedGuildForCreate(managedGuildServers, selectedServerFilter);
+      if (!resolvedGuildId) {
+        toast('No managed server available.', 'error');
+        return;
+      }
+      const { openEventEditorModal } = await import('./guildEvents.js');
+      const result = await openEventEditorModal(resolvedGuildId, null, {
+        guilds: managedGuildServers,
+        source: 'user-events'
+      });
+      if (result && result.saved && onUserEventsRoute()) renderUserEvents();
     });
   }
 
@@ -400,7 +435,7 @@ function renderEventsList() {
     const card = el('div', 'card event-card');
 
     const startTimeStr = formatBrowserLocalTime(ev.start_time || ev.timestamp);
-    const capacityStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} (Unlimited)`;
+    const capacityStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} signed up (no limit)`;
     const isFull = ev.is_full;
     const myReg = ev.my_registration;
 
@@ -465,7 +500,7 @@ function renderEventsList() {
     const typeLabel = ev.event_type === 'giveaway' ? 'Giveaway' : (ev.event_type === 'tournament' ? 'Tournament' : 'Standard');
 
     const tourneyBtnHtml = ev.event_type === 'tournament'
-      ? `<a href="/tournament/${escHtml(ev.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-danger" title="View Live Tournament Brackets & Matches">Bracket ↗</a>`
+      ? `<a href="/tournament/${escHtml(ev.id)}" class="btn btn-danger" title="View tournament bracket">View bracket</a>`
       : '';
 
     card.innerHTML = `
@@ -499,7 +534,6 @@ function renderEventsList() {
           <button class="btn btn-secondary btn-view-public-roster" data-id="${escHtml(ev.id)}" title="View Event Roster & Signups">
             Roster
           </button>
-          ${myReg ? `<button class="btn btn-danger btn-icon-only btn-cancel-signup" data-id="${escHtml(ev.id)}" title="Cancel Registration" aria-label="Cancel registration">Cancel signup</button>` : ''}
         </div>
 
       </div>
@@ -515,26 +549,6 @@ function renderEventsList() {
     card.querySelector('.btn-view-public-roster').addEventListener('click', () => {
       openEventSheet(ev, 'roster');
     });
-
-    const cancelBtn = card.querySelector('.btn-cancel-signup');
-    if (cancelBtn) {
-      cancelBtn.addEventListener('click', async () => {
-        if (cancelBtn.disabled) return;
-
-        cancelBtn.disabled = true;
-        cancelBtn.textContent = 'Canceling...';
-        const res = await api(`/api/user-events/${ev.id}/cancel`, { method: 'POST' });
-        if (res && res.success) {
-          showUndoToast(`Registration cancelled for "${ev.title}".`, () => restoreRegistration(ev));
-          renderUserEvents();
-        } else {
-          cancelBtn.disabled = false;
-          cancelBtn.textContent = 'Cancel Registration';
-          toast(res?.error || 'Failed to cancel registration.', 'error');
-          renderUserEvents();
-        }
-      });
-    }
 
     grid.appendChild(card);
   });
@@ -664,7 +678,7 @@ export async function openEventSheet(ev, initialTab = 'details') {
   const fields = ev.custom_fields || [];
   const myResponses = ev.my_responses || {};
   const startTimeStr = formatBrowserLocalTime(ev.start_time || ev.timestamp);
-  const capacityStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} (Unlimited)`;
+  const capacityStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} signed up (no limit)`;
   const typeLabel = ev.event_type === 'giveaway' ? 'Giveaway' : (ev.event_type === 'tournament' ? 'Tournament' : 'Standard');
   const serverIconHtml = ev.guild_icon
     ? `<img src="${escHtml(ev.guild_icon)}" alt="Icon" style="width:20px; height:20px; border-radius:50%; object-fit:cover;" />`
@@ -738,7 +752,7 @@ export async function openEventSheet(ev, initialTab = 'details') {
   }).join('');
 
   const tourneyLinkHtml = ev.event_type === 'tournament'
-    ? `<a href="/tournament/${escHtml(ev.id)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger">Tournament Bracket ↗</a>`
+    ? `<a href="/tournament/${escHtml(ev.id)}" class="btn btn-sm btn-danger">View bracket</a>`
     : '';
 
   const bodyHtml = `
@@ -760,7 +774,7 @@ export async function openEventSheet(ev, initialTab = 'details') {
           <h3 style="margin:0 0 6px; font-size:0.95rem;">Organizer tools</h3>
           <p class="text-muted" style="margin:0 0 8px;">This giveaway draws ${Math.max(1, parseInt(ev.winner_count, 10) || 1)} winner(s) from ${ev.participant_count || 0} entries. Drawing closes the giveaway and posts the winners.</p>
           ${drawnWinners.length > 0 ? `<p style="margin:0 0 8px;"><strong>Drawn winners:</strong> ${drawnWinners.map(w => escHtml(winnerLabel(w))).join(', ')}</p>` : ''}
-          <button type="button" class="btn btn-secondary" id="btn-giveaway-draw">${drawnWinners.length > 0 ? 'Draw again' : 'Draw winners'}</button>
+          <button type="button" class="btn btn-secondary" id="btn-giveaway-draw" ${drawnWinners.length > 0 ? 'disabled' : ''}>${drawnWinners.length > 0 ? 'Winners drawn' : 'Draw winners'}</button>
         </div>
       ` : ''}
       ${ev.is_full ? '<p class="text-muted">This event is full — signing up joins the waitlist.</p>' : ''}
@@ -789,6 +803,17 @@ export async function openEventSheet(ev, initialTab = 'details') {
           <label class="form-label" for="reg-note">Note for the leader <span class="text-muted">(optional)</span></label>
           <input id="reg-note" class="input" type="text" maxlength="500" placeholder="e.g. I can swap to Tank if needed" value="${escHtml(myReg?.note || '')}">
         </div>
+        ${ev.event_type === 'tournament' && ev.tournament_format === '3v3' ? `
+        ${ev.team_mode === 'fixed' ? `
+        <div class="form-group">
+          <label class="form-label" for="reg-team-name">Team name <span class="text-muted">(fixed teams — all 3 players enter the exact same name)</span></label>
+          <input id="reg-team-name" class="input" type="text" maxlength="30" placeholder="e.g. Alpha" value="${escHtml(myReg?.team_id || '')}">
+        </div>` : ''}
+        <div class="form-group">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="reg-is-healer" ${myReg?.is_healer ? 'checked' : ''}> I play as Healer <span class="text-muted">(at most 1 healer per team)</span>
+          </label>
+        </div>` : ''}
         <div class="modal-actions">
           ${myReg ? '<button type="button" class="btn btn-danger" id="reg-cancel-signup">Cancel signup</button>' : ''}
           <button type="submit" class="btn btn-primary" id="reg-submit-btn">${myReg ? 'Save registration' : 'Confirm signup'}</button>
@@ -863,7 +888,7 @@ export async function openEventSheet(ev, initialTab = 'details') {
       const names = (res.winners || []).map(winnerLabel).join(', ');
       toast(names ? `Winners: ${names}` : 'Winners drawn.');
       handle.close(true);
-      renderUserEvents();
+      if (onUserEventsRoute()) renderUserEvents();
       return;
     }
     toast(res?.error || 'Failed to draw winners.', 'error');
@@ -898,10 +923,14 @@ export async function openEventSheet(ev, initialTab = 'details') {
       form_responses[inp.dataset.fid] = inp.value.trim();
     });
     const note = panel.querySelector('#reg-note')?.value.trim() || '';
-    // POST body unchanged apart from additive optional note.
+    const regBody = { status, role_selected, form_responses, note };
+    const teamNameEl = panel.querySelector('#reg-team-name');
+    if (teamNameEl) regBody.team_id = teamNameEl.value.trim() || null;
+    const isHealerEl = panel.querySelector('#reg-is-healer');
+    if (isHealerEl) regBody.is_healer = isHealerEl.checked;
     const res = await api(`/api/user-events/${ev.id}/register`, {
       method: 'POST',
-      body: JSON.stringify({ status, role_selected, form_responses, note })
+      body: JSON.stringify(regBody)
     });
     if (res && res.success) {
       if (res.status === 'waitlist') {
@@ -916,7 +945,7 @@ export async function openEventSheet(ev, initialTab = 'details') {
         toast('Registration updated');
       }
       handle.close(true);
-      renderUserEvents();
+      if (onUserEventsRoute()) renderUserEvents();
       return;
     }
     toast(res?.error || 'Failed to submit registration.', 'error');

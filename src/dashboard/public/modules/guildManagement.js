@@ -1,15 +1,65 @@
-import { State, $, el, fmt, ago, showModal, showOverlayPrompt, showDestructiveConfirm, closeModal, toast, api, setLoading, badge, feedbackBtn } from '../core.js';
+import { State, $, el, fmt, ago, showOverlayPrompt, showDestructiveConfirm, toast, api, setLoading, badge, feedbackBtn } from '../core.js';
 import { navigate, escHtml } from '../app.js';
 import { guildHeaderHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
+import { openOverlay } from '../js/overlay.js';
+import { pageHeader, moreMenu } from '../js/ui-kit.js';
+
+const SAVE_BAR_STYLE = 'position:sticky;bottom:0;z-index:5;display:flex;justify-content:flex-end;gap:8px;padding:12px 0;margin-top:12px;background:var(--ds-surface);border-top:1px solid var(--ds-border);';
+
+function pageStillActive(routes) {
+  return !State.currentPage || routes.includes(State.currentPage);
+}
+
+function appendMoreMenu(header, items) {
+  if (!header || !items?.length) return;
+  const actions = header.querySelector('.page-header-actions');
+  if (!actions) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-secondary';
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.textContent = '⋯ More';
+  btn.addEventListener('click', () => moreMenu(btn, items));
+  actions.appendChild(btn);
+}
+
+function managePageHeader({ title, subtitle = '', section = title, primary = null, secondary = null }) {
+  const header = pageHeader({
+    title,
+    crumbs: [{ label: 'Manage', route: 'manage' }, { label: section }],
+    primary,
+    secondary,
+  });
+  if (header && subtitle) {
+    const sub = document.createElement('p');
+    sub.className = 'page-header-sub';
+    sub.textContent = subtitle;
+    header.querySelector('.page-header-main')?.appendChild(sub);
+  }
+  return header;
+}
+
+function anchorAction({ label, href, target, rel, className = 'btn btn-secondary btn-sm', attrs = {} }) {
+  const a = document.createElement('a');
+  a.className = className;
+  a.href = href;
+  a.textContent = label;
+  if (target) { a.target = target; a.rel = rel || 'noopener'; }
+  Object.entries(attrs).forEach(([k, v]) => a.setAttribute(k, v));
+  return a;
+}
 
 async function renderGuildSelect() {
   setLoading();
   const guilds = await api('/api/my-guilds');
+  if (!pageStillActive(['guild-select'])) return;
   if (!guilds) return;
 
   if (guilds.length === 0) {
-    $('page-content').innerHTML = `<div class="card"><div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div><div class="empty-title">No Servers Found</div><div class="empty-sub">You are not an admin of any approved MoonStomper server.</div></div></div>`;
+    $('page-content').innerHTML = `<div class="card"><div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></div><div class="empty-title">No Servers Found</div><div class="empty-sub">You are not an admin of any approved MoonStomper server.</div><div class="flex gap-2 flex-wrap justify-center mt-2"><button id="btn-discover-servers" class="btn btn-primary" type="button"><i data-lucide="compass"></i> Discover Public Servers</button><a class="btn btn-secondary" href="/guild-public" data-click="app.navigate" data-page="guild-public">Browse public guilds</a></div></div></div>`;
+    document.getElementById('btn-discover-servers')?.addEventListener('click', openServerDiscoveryModal);
     return;
   }
 
@@ -51,6 +101,7 @@ async function renderGuildSelect() {
         ${badge(escHtml(g.status), g.status === 'approved' ? 'green' : g.status === 'pending' ? 'yellow' : 'red')}
       </div>
       <div class="flex flex-wrap gap-1">${modList || badge('No modules', 'gray')}</div>
+      <div class="guild-card-open-hint" style="font-size:.8rem;color:var(--text-secondary);">Open Manage &rarr;</div>
     `;
     const openGuild = () => {
       State.currentGuildId = g.id;
@@ -109,9 +160,12 @@ async function openServerDiscoveryModal() {
     </div>
   `;
 
-  showModal('Discover Servers', content, [
-    { label: 'Close', variant: 'secondary', onClick: () => closeModal() }
-  ]);
+  const modalHandle = openOverlay({
+    title: 'Discover Servers',
+    bodyHtml: content,
+    variant: 'dialog',
+    cancelLabel: 'Close',
+  });
 
 
   document.querySelectorAll('.btn-join-req').forEach(b => {
@@ -145,8 +199,8 @@ async function openServerDiscoveryModal() {
           } else {
             toast('Membership request submitted successfully', 'success');
           }
-          closeModal();
-          renderGuildSelect();
+          modalHandle.close(true);
+          if (pageStillActive(['guild-select'])) renderGuildSelect();
         } else {
           toast(joinRes?.error || 'Join request failed', 'error');
         }
@@ -165,8 +219,8 @@ async function openServerDiscoveryModal() {
         const cancelRes = await api(`/api/servers/requests/${reqId}/cancel`, { method: 'POST', body: '{}' });
         if (cancelRes && cancelRes.success) {
           toast('Request cancelled', 'success');
-          closeModal();
-          openServerDiscoveryModal();
+          modalHandle.close(true);
+          if (pageStillActive(['guild-select'])) openServerDiscoveryModal();
         }
       } finally {
         b.disabled = false;
@@ -185,7 +239,15 @@ async function renderGuildOverview() {
     api(`/api/guild/${State.currentGuildId}/join-requests`).catch(() => null),
     api(`/api/guilds/${State.currentGuildId}/activity/roster`).catch(() => null),
   ]);
-  if (!data) return;
+  if (!pageStillActive(['manage-overview', 'guild-overview'])) return;
+  if (!data) {
+    const container = $('page-content');
+    if (container) {
+      container.innerHTML = `<div class="access-banner warning" role="alert"><span>Could not load the server overview.</span><button class="btn btn-secondary btn-sm" type="button" id="overview-retry">Retry</button></div>`;
+      document.getElementById('overview-retry')?.addEventListener('click', renderGuildOverview);
+    }
+    return;
+  }
 
   const g = data.guild;
   const s = data.stats;
@@ -233,7 +295,32 @@ async function renderGuildOverview() {
     </div>
   ` : '';
 
-  $('page-content').innerHTML = `
+  const container = $('page-content');
+  const header = managePageHeader({
+    title: 'Overview',
+    subtitle: 'Commands, members and what needs attention for this server.',
+    section: 'Overview',
+    primary: { label: 'View members', onClick: () => navigate('manage-members') },
+    secondary: [
+      anchorAction({
+        label: 'Public guild page',
+        href: `/guild/${encodeURIComponent(State.currentGuildId)}`,
+        target: '_blank',
+        attrs: { rel: 'noopener' },
+      }),
+      { label: 'Manage events', onClick: () => navigate('manage-events') },
+    ],
+  });
+  appendMoreMenu(header, [
+    { label: 'Manage rewards', onSelect: () => navigate('manage-rewards') },
+    { label: 'Redeem codes', onSelect: () => navigate('manage-codes') },
+    { label: 'Notifications', onSelect: () => navigate('manage-notifications') },
+    { label: 'Modules', onSelect: () => navigate('manage-modules') },
+    { label: 'Settings', onSelect: () => navigate('manage-settings') },
+    { label: 'View insights', onSelect: () => navigate('manage-insights') },
+    { label: 'Wiki moderation', onSelect: () => navigate('wiki-admin') },
+  ]);
+  container.innerHTML = `
     ${guildHeaderHtml({
       icon: g.icon,
       name: g.name,
@@ -256,7 +343,7 @@ async function renderGuildOverview() {
       </div>
       <div class="manage-attention-row">
         <div>
-          <div class="manage-attention-title">Join requests waiting</div>
+          <div class="manage-attention-title">Join requests waiting ${pendingRequests.length ? `<span class="badge" data-waiting-count aria-label="${pendingRequests.length} join requests waiting">${pendingRequests.length}</span>` : ''}</div>
           <div class="manage-attention-desc">${pendingRequests.length ? `${pendingRequests.length} player${pendingRequests.length === 1 ? '' : 's'} asked to join this server.` : 'No one is waiting to join.'}</div>
         </div>
         <button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-members?tab=joining">${pendingRequests.length ? 'Review' : 'Open joining'}</button>
@@ -277,25 +364,21 @@ async function renderGuildOverview() {
       </div>
     </section>
 
-    <div class="flex gap-2 flex-wrap mb-4">
-      <a class="btn btn-secondary" href="/guild/${encodeURIComponent(State.currentGuildId)}" target="_blank" rel="noopener">Public guild page</a>
-      <button class="btn btn-primary" data-click="guild.navigate" data-route="manage-members">View members</button>
-      <button class="btn btn-secondary" data-click="guild.navigate" data-route="manage-events">Manage events</button>
-      <button class="btn btn-secondary" data-click="guild.navigate" data-route="manage-rewards">Manage rewards</button>
-      <button class="btn btn-secondary" data-click="guild.navigate" data-route="manage-insights">View insights</button>
-    </div>
-
     ${guildMgmtHtml}
   `;
+  container.prepend(header);
 }
 
 /* ── Members: roster / away / joining ───────────────────────────────── */
 
-const MEMBER_TABS = [['roster', 'Roster'], ['away', 'Away'], ['joining', 'Joining']];
+const MEMBER_TABS = [['roster', 'Roster'], ['joining', 'Joining'], ['away', 'Away']];
 
-function membersTabsHtml(active) {
+function membersTabsHtml(active, pendingCount = 0) {
   return `<div class="ds-tabs" role="tablist" aria-label="Members sections">
-    ${MEMBER_TABS.map(([id, label]) => `<button type="button" role="tab" id="members-tab-${id}" aria-controls="members-panel" aria-selected="${active === id}" class="${active === id ? 'is-selected' : ''}" data-mtab="${id}">${label}</button>`).join('')}
+    ${MEMBER_TABS.map(([id, label]) => {
+      const count = id === 'joining' && pendingCount > 0 ? ` <span class="badge" data-waiting-count aria-label="${pendingCount} join requests waiting">${pendingCount}</span>` : '';
+      return `<button type="button" role="tab" id="members-tab-${id}" aria-controls="members-panel" aria-selected="${active === id}" class="${active === id ? 'is-selected' : ''}" data-mtab="${id}">${label}${count}</button>`;
+    }).join('')}
   </div>`;
 }
 
@@ -356,7 +439,7 @@ async function renderMembersAway(panel) {
       });
       if (res && res.success) {
         toast('Away status cleared.', 'success');
-        renderMembersAway(panel);
+        if (panel.isConnected && pageStillActive(['manage-members', 'guild-members'])) renderMembersAway(panel);
       } else {
         toast(res?.error || 'Failed to clear the away status', 'error');
         btn.disabled = false;
@@ -400,6 +483,25 @@ async function renderMembersJoining(panel) {
 
   panel.innerHTML = `
     <p class="manage-purpose">Choose how new members join, what they agree to, and where approved members are sent.</p>
+    <section class="card mb-3" aria-labelledby="joining-requests-title">
+      <div class="manage-section-head">
+        <h3 id="joining-requests-title">Requests (${pending.length})</h3>
+        ${pending.length ? '<span class="chip chip-warning">Waiting</span>' : '<span class="chip chip-muted">None waiting</span>'}
+      </div>
+      ${pending.length ? `<div class="flex flex-col gap-2">${pending.map((r) => `
+        <div class="card manage-list-row">
+          <div style="min-width:0">
+            <div style="font-weight:600;">${escHtml(r.username || r.userId)}</div>
+            <div class="text-secondary" style="font-size:0.82rem;">Note: "${escHtml(r.reason || 'None')}" · ${ago(r.createdAt)}</div>
+          </div>
+          <div class="flex gap-2">
+            <button class="btn btn-secondary btn-sm" type="button" data-join-approve="${escHtml(r.id)}">Approve</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-join-reject="${escHtml(r.id)}">Reject</button>
+          </div>
+        </div>`).join('')}</div>`
+        : emptyCard('No pending requests', 'No pending membership requests for this server. New requests will appear here.', '<button class="btn btn-secondary btn-sm" type="button" data-click="guild.navigate" data-route="manage-overview">Back to Overview</button>')}
+      <p class="field-hint mt-2">Rejecting asks for a reason first, so the player knows what to fix.</p>
+    </section>
     <section class="card mb-3" aria-labelledby="joining-policy-title">
       <div class="manage-section-head"><h3 id="joining-policy-title">Joining policy</h3></div>
       <div class="manage-radio-list" role="radiogroup" aria-labelledby="joining-policy-title">
@@ -422,32 +524,20 @@ async function renderMembersJoining(panel) {
         ${channels
           ? `<select class="form-control" id="manage-join-invite">${channelSelectOptions(channels, autoChannel, 'No auto-invite')}</select>
              <div class="field-hint">Approved members are invited here automatically.</div>`
-          : `<input class="form-control" id="manage-join-invite" type="text" inputmode="numeric" value="${escHtml(autoChannel)}" placeholder="Channel ID">
-             <div class="field-hint">The channel list is unavailable. Paste a channel ID, or leave empty.</div>`}
+          : `<input class="form-control" id="manage-join-invite" type="text" value="" placeholder="Channel list unavailable" disabled>
+             <div class="field-hint">The channel list is unavailable. <button class="btn btn-secondary btn-sm" type="button" data-join-retry-channels>Retry</button></div>`}
       </div>
-      <button class="btn btn-primary" type="button" id="manage-save-joining">Save joining policy</button>
-    </section>
-
-    <section class="card" aria-labelledby="joining-requests-title">
-      <div class="manage-section-head">
-        <h3 id="joining-requests-title">Requests (${pending.length})</h3>
-        ${pending.length ? '<span class="chip chip-warning">Waiting</span>' : '<span class="chip chip-muted">None waiting</span>'}
+      <div style="${SAVE_BAR_STYLE}">
+        <button class="btn btn-secondary" type="button" id="manage-cancel-joining">Cancel</button>
+        <button class="btn btn-primary" type="button" id="manage-save-joining" ${channels ? '' : 'disabled'}>Save joining policy</button>
       </div>
-      ${pending.length ? `<div class="flex flex-col gap-2">${pending.map((r) => `
-        <div class="card manage-list-row">
-          <div style="min-width:0">
-            <div style="font-weight:600;">${escHtml(r.username || r.userId)}</div>
-            <div class="text-secondary" style="font-size:0.82rem;">Note: "${escHtml(r.reason || 'None')}" · ${ago(r.createdAt)}</div>
-          </div>
-          <div class="flex gap-2">
-            <button class="btn btn-secondary btn-sm" type="button" data-join-approve="${escHtml(r.id)}">Approve</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-join-reject="${escHtml(r.id)}">Reject</button>
-          </div>
-        </div>`).join('')}</div>`
-        : '<p class="manage-purpose" style="margin:0;">No pending membership requests for this server.</p>'}
-      <p class="field-hint mt-2">Rejecting asks for a reason first, so the player knows what to fix.</p>
     </section>
   `;
+
+  panel.querySelector('[data-join-retry-channels]')?.addEventListener('click', () => renderMembersJoining(panel));
+  panel.querySelector('#manage-cancel-joining')?.addEventListener('click', () => {
+    if (panel.isConnected && pageStillActive(['manage-members', 'guild-members'])) renderMembersJoining(panel);
+  });
 
   panel.querySelector('#manage-save-joining')?.addEventListener('click', async (ev) => {
     const button = ev.currentTarget;
@@ -470,7 +560,7 @@ async function renderMembersJoining(panel) {
       const res = await api(`/api/guild/${State.currentGuildId}/join-requests/${btn.dataset.joinApprove}/approve`, { method: 'POST', body: '{}' });
       if (res && res.success) {
         toast(res.inviteUrl ? 'Request approved. Invite link generated.' : 'Request approved.', 'success');
-        renderMembersJoining(panel);
+        if (panel.isConnected && pageStillActive(['manage-members', 'guild-members'])) renderMembersJoining(panel);
       } else {
         toast(res?.error || 'Failed to approve the request', 'error');
         btn.disabled = false;
@@ -496,7 +586,7 @@ async function renderMembersJoining(panel) {
       });
       if (res && res.success) {
         toast('Request rejected.', 'success');
-        renderMembersJoining(panel);
+        if (panel.isConnected && pageStillActive(['manage-members', 'guild-members'])) renderMembersJoining(panel);
       } else {
         toast(res?.error || 'Failed to reject the request', 'error');
         btn.disabled = false;
@@ -511,20 +601,31 @@ async function renderGuildMembers() {
   const requested = params.get('tab');
   let active = MEMBER_TABS.some(([id]) => id === requested) ? requested : 'roster';
   const container = $('page-content');
+  const header = managePageHeader({
+    title: 'Members',
+    subtitle: 'Roster, away list and who is joining.',
+    section: 'Members',
+    secondary: anchorAction({
+      label: 'Public page',
+      href: `/guild/${encodeURIComponent(State.currentGuildId)}`,
+      target: '_blank',
+      attrs: { rel: 'noopener' },
+    }),
+  });
+  const pendingRes = await api(`/api/guild/${State.currentGuildId}/join-requests`).catch(() => null);
+  if (!pageStillActive(['manage-members', 'guild-members'])) return;
+  const pendingCount = (pendingRes?.requests || []).filter((r) => r.status === 'pending').length;
   container.innerHTML = `
-    <div class="page-header mb-2">
-      <div><h2>Members</h2><p class="page-header-sub">Roster, away list and who is joining.</p></div>
-      <div class="page-header-actions"><a class="btn btn-secondary btn-sm" href="/guild/${encodeURIComponent(State.currentGuildId)}" target="_blank" rel="noopener">Public page</a></div>
-    </div>
-    <div id="members-tabs">${membersTabsHtml(active)}</div>
+    <div id="members-tabs">${membersTabsHtml(active, pendingCount)}</div>
     <div id="members-panel" role="tabpanel" aria-labelledby="members-tab-${active}"></div>
   `;
+  container.prepend(header);
   const panel = document.getElementById('members-panel');
   const tabsHost = document.getElementById('members-tabs');
 
   async function paint(next) {
     active = next;
-    tabsHost.innerHTML = membersTabsHtml(active);
+    tabsHost.innerHTML = membersTabsHtml(active, pendingCount);
     wireTabs();
     panel.setAttribute('aria-labelledby', `members-tab-${active}`);
     if (active === 'away') await renderMembersAway(panel);
@@ -566,6 +667,7 @@ async function renderGuildModules() {
   if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const data = await api(`/api/guild/${State.currentGuildId}/settings`);
+  if (!pageStillActive(['manage-modules', 'guild-modules'])) return;
   if (!data) return;
   const mods = data.modules || {};
   const cfg = data.config || {};
@@ -573,11 +675,19 @@ async function renderGuildModules() {
   const isOwner = State.user.role === 'owner';
   window._moduleState = { ...mods };
 
-  $('page-content').innerHTML = `
-    <div class="page-header mb-2">
-      <div><h2>Modules</h2><p class="page-header-sub">Turn guild features on for this server.</p></div>
-      <div class="page-header-actions"><a class="btn btn-secondary btn-sm" href="#manage-settings" data-click="guild.navigate" data-route="manage-settings">Open settings</a></div>
-    </div>
+  const container = $('page-content');
+  const header = managePageHeader({
+    title: 'Modules',
+    subtitle: 'Turn guild features on for this server.',
+    section: 'Modules',
+    secondary: anchorAction({
+      label: 'Open settings',
+      href: '/manage-settings',
+      className: 'btn btn-secondary btn-sm',
+      attrs: { 'data-click': 'guild.navigate', 'data-route': 'manage-settings' },
+    }),
+  });
+  container.innerHTML = `
     <div class="card mb-3">
       <div class="manage-section-head"><h3>Guild features</h3><span class="chip chip-muted">${MODULE_DEFS.filter((m) => mods[m.key]).length} on</span></div>
       ${MODULE_DEFS.map((mod) => {
@@ -614,6 +724,7 @@ async function renderGuildModules() {
       <p class="field-hint mt-2">Only the bot owner can approve a module request.</p>
     </section>` : `<div class="access-banner info"><span>Profiles are always available. AI chat needs an owner-approved module and a Groq key in Settings.</span></div>`}
   `;
+  container.prepend(header);
 }
 
 /* ── Notification policy ────────────────────────────────────────────── */
@@ -632,6 +743,7 @@ async function renderGuildNotifications() {
   if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const res = await api(`/api/guild/${State.currentGuildId}/notifications/policy`);
+  if (!pageStillActive(['manage-notifications'])) return;
   const container = $('page-content');
   if (!res) {
     container.innerHTML = `<div class="access-banner warning" role="alert"><span>Could not load the notification policy.</span><button class="btn btn-secondary btn-sm" type="button" id="notif-policy-retry">Retry</button></div>`;
@@ -642,8 +754,12 @@ async function renderGuildNotifications() {
   const read = (snake, camel, dflt = true) => (p[snake] !== undefined ? Boolean(p[snake]) : (p[camel] !== undefined ? Boolean(p[camel]) : dflt));
   const mode = p.policyMode === 'forced' ? 'forced' : 'recommended';
 
+  const header = managePageHeader({
+    title: 'Notifications',
+    subtitle: 'Which events ping members, and how strict the rules are.',
+    section: 'Notifications',
+  });
   container.innerHTML = `
-    <div class="page-header mb-2"><div><h2>Notifications</h2><p class="page-header-sub">Which events ping members, and how strict the rules are.</p></div></div>
     <div class="manage-narrow">
       <section class="card">
         <div class="manage-section-head"><h3>Server notifications</h3><span class="chip chip-muted">Saved per server</span></div>
@@ -666,10 +782,19 @@ async function renderGuildNotifications() {
           </label>
         </div>
         <p class="field-hint">Enforcement is saved with the policy. Every member can still mute direct messages.</p>
-        <button class="btn btn-primary mt-2" type="button" id="notif-policy-save">Save notification policy</button>
       </section>
+
+      <div style="${SAVE_BAR_STYLE}">
+        <button class="btn btn-secondary" type="button" id="notif-policy-cancel">Cancel</button>
+        <button class="btn btn-primary" type="button" id="notif-policy-save">Save notification policy</button>
+      </div>
     </div>
   `;
+  container.prepend(header);
+
+  document.getElementById('notif-policy-cancel')?.addEventListener('click', () => {
+    if (pageStillActive(['manage-notifications'])) renderGuildNotifications();
+  });
 
   document.getElementById('notif-policy-save')?.addEventListener('click', async (ev) => {
     const button = ev.currentTarget;
@@ -710,8 +835,7 @@ function settingChannelSelect(id, value, channels, noneLabel) {
   if (channels) {
     return `<select class="form-control" id="${id}">${channelSelectOptions(channels, value, noneLabel)}</select>`;
   }
-  return `<input class="form-control" id="${id}" type="text" inputmode="numeric" value="${escHtml(value || '')}" placeholder="Channel ID">
-    <div class="field-hint">The channel list is unavailable. Paste a channel ID.</div>`;
+  return `<select class="form-control" id="${id}" disabled><option value="${escHtml(value || '')}">${escHtml(value || 'Channel list unavailable')}</option></select>`;
 }
 
 async function renderGuildSettings() {
@@ -721,6 +845,7 @@ async function renderGuildSettings() {
     api(`/api/guild/${State.currentGuildId}/settings`),
     api(`/api/guild/${State.currentGuildId}/channels-and-roles`).catch(() => null),
   ]);
+  if (!pageStillActive(['manage-settings'])) return;
   const container = $('page-content');
   if (!data) {
     container.innerHTML = `<div class="access-banner warning" role="alert"><span>Could not load server settings.</span><button class="btn btn-secondary btn-sm" type="button" id="settings-retry">Retry</button></div>`;
@@ -731,9 +856,14 @@ async function renderGuildSettings() {
   const channels = Array.isArray(channelsRes?.channels) ? channelsRes.channels : null;
   const keySet = Boolean(cfg.groq_api_key_set);
 
+  const header = managePageHeader({
+    title: 'Settings',
+    subtitle: 'Channels and server basics for the selected server.',
+    section: 'Settings',
+  });
   container.innerHTML = `
-    <div class="page-header mb-2"><div><h2>Settings</h2><p class="page-header-sub">Channels and server basics for the selected server.</p></div></div>
     <div class="manage-narrow">
+      ${!channels ? `<div class="access-banner warning mb-2" role="alert"><span>Could not load the channel list. Retry to pick channels by name.</span><button class="btn btn-secondary btn-sm" type="button" id="settings-retry-channels">Retry</button></div>` : ''}
       <section class="card">
         <div class="manage-section-head"><h3>Server</h3></div>
         <div class="form-group">
@@ -777,15 +907,52 @@ async function renderGuildSettings() {
           <button class="btn btn-ghost btn-sm" type="button" id="manage-clear-groq">Remove key</button>
         </div>` : ''}
         <div class="form-group">
-          <label class="form-label" for="manage-groq-key">${keySet ? 'Replace key' : 'Set key'}</label>
-          <input class="form-control" type="password" id="manage-groq-key" value="" autocomplete="off" spellcheck="false" placeholder="gsk_... (optional server-wide key)">
-          <div class="field-hint">Leave blank to keep the stored key.</div>
+          <label class="form-label" for="manage-groq-key">${keySet ? 'New Groq API key' : 'Set Groq API key'}</label>
+          <input class="form-control" type="password" id="manage-groq-key" value="" autocomplete="off" spellcheck="false" placeholder="gsk_...">
+          <div class="field-hint">Only the Save key button changes the stored key. Leaving this field empty keeps the current key.</div>
+          <button class="btn btn-secondary btn-sm mt-1" type="button" id="manage-save-groq" disabled>Save key</button>
         </div>
       </section>
 
-      <button class="btn btn-primary" type="button" id="manage-save-settings">Save settings</button>
+      <div style="${SAVE_BAR_STYLE}">
+        <button class="btn btn-secondary" type="button" id="manage-cancel-settings">Cancel</button>
+        <button class="btn btn-primary" type="button" id="manage-save-settings" ${channels ? '' : 'disabled'}>Save settings</button>
+      </div>
     </div>
   `;
+  container.prepend(header);
+
+  document.getElementById('settings-retry-channels')?.addEventListener('click', renderGuildSettings);
+  document.getElementById('manage-cancel-settings')?.addEventListener('click', () => {
+    if (pageStillActive(['manage-settings'])) renderGuildSettings();
+  });
+
+  const groqInput = document.getElementById('manage-groq-key');
+  const groqSaveBtn = document.getElementById('manage-save-groq');
+  groqInput?.addEventListener('input', () => {
+    if (groqSaveBtn) groqSaveBtn.disabled = !groqInput.value.trim();
+  });
+  groqSaveBtn?.addEventListener('click', async (ev) => {
+    const key = groqInput?.value.trim() || '';
+    if (!key) {
+      toast('Enter a new Groq API key first.', 'info');
+      return;
+    }
+    const button = ev.currentTarget;
+    button.disabled = true;
+    const res = await api(`/api/guild/${State.currentGuildId}/settings`, {
+      method: 'POST',
+      body: JSON.stringify({ config: { groq_api_key: key } }),
+    });
+    button.disabled = false;
+    if (res && res.success) {
+      toast('Groq API key saved.', 'success');
+      feedbackBtn(button, 'Saved!');
+      if (pageStillActive(['manage-settings'])) renderGuildSettings();
+    } else {
+      toast(res?.error || 'Failed to save the Groq key', 'error');
+    }
+  });
 
   document.getElementById('manage-save-settings')?.addEventListener('click', async (ev) => {
     const button = ev.currentTarget;
@@ -797,8 +964,6 @@ async function renderGuildSettings() {
       language: document.getElementById('manage-language')?.value || 'en',
       prefix: document.getElementById('manage-prefix')?.value.trim() || '!',
     };
-    const groqKey = document.getElementById('manage-groq-key')?.value.trim();
-    if (groqKey) config.groq_api_key = groqKey;
     button.disabled = true;
     const res = await api(`/api/guild/${State.currentGuildId}/settings`, {
       method: 'POST',
@@ -827,7 +992,7 @@ async function renderGuildSettings() {
     });
     if (result?.success) {
       toast('Stored API key removed.', 'success');
-      renderGuildSettings();
+      if (pageStillActive(['manage-settings'])) renderGuildSettings();
     } else {
       toast(result?.error || 'Failed to remove the key', 'error');
     }
@@ -842,6 +1007,7 @@ async function renderGuildInsights() {
   if (!State.currentGuildId) { toast('Select a server first', 'info'); navigate('guild-select'); return; }
   setLoading();
   const data = await api(`/api/guild/${State.currentGuildId}/analytics`);
+  if (!pageStillActive(['manage-insights', 'guild-analytics', 'guild-logs'])) return;
   const container = $('page-content');
   if (!data) {
     container.innerHTML = `<div class="access-banner warning" role="alert"><span>Could not load server insights.</span><button class="btn btn-secondary btn-sm" type="button" id="insights-retry">Retry</button></div>`;
@@ -853,8 +1019,12 @@ async function renderGuildInsights() {
   const last7 = daily.reduce((sum, d) => sum + (Number(d.total) || 0), 0);
   let logState = { search: '', page: 0, rows: [], loading: false, failed: false, hasNext: false };
 
+  const header = managePageHeader({
+    title: 'Insights',
+    subtitle: 'What members used this week, in plain numbers.',
+    section: 'Insights',
+  });
   container.innerHTML = `
-    <div class="page-header mb-2"><div><h2>Insights</h2><p class="page-header-sub">What members used this week, in plain numbers.</p></div></div>
     <div class="grid-4 mb-2">
       <div class="stat-card"><div class="stat-label">Commands in 7 days</div><div class="stat-value">${fmt(last7)}</div></div>
       <div class="stat-card"><div class="stat-label">Success rate</div><div class="stat-value text-green">${data.total ? data.successRate + '%' : '—'}</div></div>
@@ -881,7 +1051,7 @@ async function renderGuildInsights() {
     <section class="card" aria-labelledby="command-log-title">
       <div class="manage-section-head">
         <h3 id="command-log-title">Command log</h3>
-        <button class="btn btn-secondary btn-sm" type="button" id="log-export">Export CSV</button>
+        <button class="btn btn-secondary btn-sm" type="button" id="log-export">Export this page CSV</button>
       </div>
       <div class="form-group">
         <label class="form-label" for="log-search">Search the log</label>
@@ -895,6 +1065,7 @@ async function renderGuildInsights() {
       </div>
     </section>
   `;
+  container.prepend(header);
 
   const results = document.getElementById('log-results');
   const pageLabel = document.getElementById('log-page-label');
@@ -942,6 +1113,7 @@ async function renderGuildInsights() {
   document.getElementById('log-search')?.addEventListener('input', (ev) => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
+      if (!results.isConnected || !pageStillActive(['manage-insights', 'guild-analytics', 'guild-logs'])) return;
       logState.search = ev.target.value.trim();
       logState.page = 0;
       loadLogs();
@@ -1019,16 +1191,6 @@ window.toggleModule = async function(key) {
   }
 };
 
-window.saveServerStatus = async function() {
-  const statusEl = document.getElementById('owner-server-status');
-  if (!statusEl) return;
-  const result = await api(`/api/guild/${State.currentGuildId}/settings`, {
-    method: 'POST',
-    body: JSON.stringify({ status: statusEl.value })
-  });
-  if (result?.success) toast(`Server status updated to ${statusEl.value.toUpperCase()}`, 'success');
-};
-
 window.requestModule = async function(moduleKey, moduleLabel) {
   const result = await api(`/api/guild/${State.currentGuildId}/request-module`, {
     method: 'POST',
@@ -1037,26 +1199,11 @@ window.requestModule = async function(moduleKey, moduleLabel) {
   if (result?.success) toast(`Request for ${moduleLabel} sent to the bot owner`, 'success');
 };
 
-// Kept for older call sites; the Settings section now saves its own form.
-window.saveConfig = async function() {
-  const config = {
-    leave_channel_id: document.getElementById('cfg-leave-channel')?.value || '',
-    welcomeMessage: document.getElementById('cfg-welcome-msg')?.value || '',
-    groq_api_key: document.getElementById('cfg-groq-api-key')?.value || '',
-  };
-  const result = await api(`/api/guild/${State.currentGuildId}/settings`, {
-    method: 'POST',
-    body: JSON.stringify({ config })
-  });
-  if (result?.success) toast('Config saved', 'success');
-};
-
 delegate('click', {
   'guild.navigate': function(el) { navigate(el.dataset.route); },
   'guild.module.request': function(el) { window.requestModule(el.dataset.moduleKey, el.dataset.moduleLabel); },
   'guild.module.resolve': function(el) { window.resolveModuleRequest(el.dataset.moduleKey, el.dataset.approve === 'true'); },
   'guild.module.toggle': function(el) { window.toggleModule(el.dataset.moduleKey); },
-  'guild.config.save': function() { window.saveConfig(); },
 });
 
 delegate('error', {

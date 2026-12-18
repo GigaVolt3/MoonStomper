@@ -16,7 +16,7 @@ var _skipTyping = null;
 // C4 (A10): the assistant renders either as the standalone /user-chat page
 // or inline inside the Chat shell (Chat > Assistant). The floating
 // Wiki Guide Finder launcher is retired; its wiki-guide search lives in
-// the assistant header form, and /api/user/chat* is unchanged.
+// the assistant mode select and ?q= deep link, and /api/user/chat* is unchanged.
 async function renderUserChat(target, options = {}) {
   const host = target && target.nodeType === 1 ? target : null;
   if (host) {
@@ -88,6 +88,7 @@ async function renderUserChat(target, options = {}) {
               ${isContributor ? '<option value="">Auto Selection</option>' : '<option value="">Auto (Contribute to Unlock)</option>'}
               ${models.map(m => `<option value="${escHtml(m)}" ${State.selectedModel === m ? 'selected' : ''}>${escHtml(getCleanModelName(m))}</option>`).join('')}
             </select>
+            ${isContributor ? '' : '<span class="help muted" style="font-size:var(--fs-80)">Contribute to unlock model selection</span>'}
           </div>
           <button type="button" id="chat-memories-btn" class="btn btn-secondary btn-sm" title="Open AI memories">
             <i data-lucide="brain" class="icon-sm"></i> Memories
@@ -100,14 +101,6 @@ async function renderUserChat(target, options = {}) {
           </button>
         </div>
       </div>
-
-      <form id="wiki-guide-form" class="chat-wiki-search" role="search">
-        <label class="sr-only" for="wiki-guide-input">Search wiki guides</label>
-        <input id="wiki-guide-input" class="wiki-guide-input" type="search" placeholder="Search wiki guides, weapons, stats, boss..." autocomplete="off" />
-        <button type="submit" class="btn btn-secondary btn-sm">
-          <i data-lucide="search" class="icon-sm"></i> Find guide
-        </button>
-      </form>
 
       <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Chat transcript">
         ${data.hasMore ? `<div class="chat-load-older"><button id="load-older-btn" class="btn btn-secondary btn-sm">Show older messages</button></div>` : ''}
@@ -122,6 +115,11 @@ async function renderUserChat(target, options = {}) {
       </div>
 
       <form id="chat-input-form" class="chat-input-wrap">
+        <label class="sr-only" for="chat-mode-select">Assistant mode</label>
+        <select id="chat-mode-select" class="wuxia-input-select" aria-label="Assistant mode">
+          <option value="chat">Chat</option>
+          <option value="wiki">Wiki guide search</option>
+        </select>
         <label class="sr-only" for="chat-input">Message the assistant</label>
         <input type="text" id="chat-input" placeholder="Message MoonStomper..." autocomplete="off" required />
         <button type="button" id="chat-stop-btn" class="chat-send-btn chat-stop-btn" title="Stop generating" style="display:none" aria-label="Stop generating">
@@ -244,26 +242,15 @@ async function renderUserChat(target, options = {}) {
     if (lastUserPrompt) runPrompt(lastUserPrompt, { mode: 'chat', appendUser: false });
   });
 
-  const wikiForm = $('wiki-guide-form');
-  if (wikiForm) {
-    wikiForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const guideInput = $('wiki-guide-input');
-      const text = (guideInput?.value || '').trim();
-      if (!text) return;
-      if (guideInput) guideInput.value = '';
-      runPrompt(text, { mode: 'wiki', appendUser: true });
-    });
-  }
-
   const form = $('chat-input-form');
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const input = $('chat-input');
     const text = input.value.trim();
     if (!text) return;
+    const mode = $('chat-mode-select')?.value === 'wiki' ? 'wiki' : 'chat';
     input.value = '';
-    runPrompt(text, { mode: 'chat', appendUser: true });
+    runPrompt(text, { mode, appendUser: true });
   });
 
   async function runPrompt(text, { mode = 'chat', appendUser = true } = {}) {
@@ -402,8 +389,8 @@ async function renderUserChat(target, options = {}) {
 
   const initialQuery = typeof options.initialQuery === 'string' ? options.initialQuery.trim() : '';
   if (initialQuery) {
-    const guideInput = $('wiki-guide-input');
-    if (guideInput) guideInput.value = initialQuery;
+    const modeSelect = $('chat-mode-select');
+    if (modeSelect) modeSelect.value = 'wiki';
     setTimeout(() => runPrompt(initialQuery, { mode: 'wiki', appendUser: true }), 0);
   }
 

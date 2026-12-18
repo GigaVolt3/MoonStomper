@@ -61,6 +61,7 @@ function renderInlineEditor(block, index) {
     escapeForContentEditable(content) +
     '</div>' +
     '<div class="wiki-inline-editor-toolbar">' +
+    '<span class="wiki-inline-dirty" style="display:none;font-size:0.72rem;color:var(--yellow, var(--color-gold-400));margin-right:6px;align-self:center;">Unsaved changes</span>' +
     '<button class="wiki-inline-btn wiki-inline-save" data-block-index="' + index + '" title="' + (isMultiline ? 'Save' : 'Save (Enter)') + '">Save</button>' +
     '<button class="wiki-inline-btn wiki-inline-cancel" data-block-index="' + index + '" title="Cancel (Esc)">Cancel</button>' +
     '</div>' +
@@ -172,6 +173,15 @@ function attachInlineEditorHandlers(blockEl, index) {
   var cancelBtn = blockEl.querySelector('.wiki-inline-cancel');
 
   if (editable) {
+    var dirtyEl = blockEl.querySelector('.wiki-inline-dirty');
+    var initialContent = getBlockContent(getActiveWikiBlocks()[index]);
+    editable.addEventListener('input', function() {
+      if (!dirtyEl) return;
+      var changed = htmlToMarkdown(editable).trim() !== String(initialContent || '').trim();
+      dirtyEl.style.display = changed ? '' : 'none';
+      editable.classList.toggle('wiki-inline-unsaved', changed);
+    });
+
     editable.addEventListener('keydown', function(e) {
       // W3: Enter must not save in multiline blocks (text, quote, code,
       // markdown) — it inserts a newline there. Only single-line blocks
@@ -186,16 +196,8 @@ function attachInlineEditorHandlers(blockEl, index) {
         wikiCancelBlockInline(index);
       }
     });
-
-    editable.addEventListener('blur', function(e) {
-      var related = e.relatedTarget;
-      if (related && blockEl.contains(related)) return;
-      setTimeout(function() {
-        if (activeInlineIndex === index) {
-          wikiSaveBlockInline(index);
-        }
-      }, 150);
-    });
+    // No blur autosave: clicking away leaves the inline draft open for an
+    // explicit Save or Cancel, so Cancel always discards cleanly.
   }
 
   if (saveBtn) {

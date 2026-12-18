@@ -1,12 +1,72 @@
-import { $, el, fmt, badge, api, openOverlay } from '../core.js';
+import { $, el, fmt, badge, api, openOverlay, toast, State } from '../core.js';
 import { delegate } from '../js/delegated.js';
 import { escapeHtml } from '../js/render-safe.js';
 
 const esc = escapeHtml;
 const AVATAR_FALLBACK = 'https://cdn.discordapp.com/embed/avatars/0.png';
 
+async function copyToClipboard(text) {
+  if (!text) return false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function clearPlayerSearch() {
+  const input = $('ps-input');
+  if (!input) return;
+  input.value = '';
+  _lastQuery = null;
+  updatePsClearButton();
+  try { input.focus(); } catch {}
+  fetchAndRender('');
+}
+
+function updatePsClearButton() {
+  const input = $('ps-input');
+  const clearBtn = $('ps-clear');
+  if (clearBtn) clearBtn.hidden = !input || !input.value;
+}
+
 delegate('error', {
   'player.search.avatar-fallback': (element) => { element.src = AVATAR_FALLBACK; },
+});
+
+delegate('click', {
+  'player.search.copy-discord': async (element) => {
+    const value = element.dataset.copy || '';
+    const ok = await copyToClipboard(value);
+    toast(ok ? 'Discord username copied' : 'Could not copy Discord username', ok ? 'success' : 'error');
+  },
+  'player.search.copy-uid': async (element) => {
+    const value = element.dataset.copy || '';
+    const ok = await copyToClipboard(value);
+    toast(ok ? 'UID copied' : 'Could not copy UID', ok ? 'success' : 'error');
+  },
+  'player.search.retry': () => {
+    const input = $('ps-input');
+    if (!input) return;
+    _lastQuery = null;
+    fetchAndRender(input.value);
+  },
+  'player.search.clear': () => clearPlayerSearch(),
 });
 
 // SH5/A13: the player card is reachable from global search results.
@@ -23,6 +83,11 @@ function openPlayerCard(r) {
     ['UID', r.game_uid || '—'],
     ['Status', status],
   ].map(([k, v]) => `<div class="ps-card-row"><span class="ps-card-row-k">${esc(k)}</span><span>${esc(v)}</span></div>`).join('');
+  const copyActions = `
+    <div class="ps-card-actions" style="display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;margin-top:.6rem">
+      <button type="button" class="btn btn-secondary btn-sm" data-click="player.search.copy-discord" data-copy="@${esc(r.username || '')}" ${r.username ? '' : 'disabled'}>Copy Discord</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-click="player.search.copy-uid" data-copy="${esc(r.game_uid || '')}" ${r.game_uid ? '' : 'disabled'}>Copy UID</button>
+    </div>`;
   openOverlay({
     title: name,
     bodyHtml: `<div class="ps-player-card">
@@ -30,7 +95,9 @@ function openPlayerCard(r) {
       <div class="ps-ign">${esc(name)}</div>
       <div class="ps-discord">@${esc(r.username || '')}</div>
       ${rows}
+      ${copyActions}
     </div>`,
+    confirmLabel: 'Close',
   });
 }
 
@@ -44,20 +111,30 @@ delegate('click', {
 let _searchTimer = null;
 let _lastQuery = null;
 
-async function fetchAndRender(query) {
+async function fetchAndRender(query, { force = false } = {}) {
   const grid = $('ps-results');
   const countEl = $('ps-count');
   if (!grid) return;
 
   const q = query.trim();
-  if (q === _lastQuery) return;
+  if (!force && q === _lastQuery) return;
   _lastQuery = q;
 
   grid.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div><div class="empty-title">Searching…</div></div>';
 
   const data = await api(`/api/player-search?q=${encodeURIComponent(q)}`);
+  if (State.currentPage !== 'player-search' || !grid.isConnected) return;
   if (!data) {
-    grid.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div><div class="empty-title">Search failed — try again</div></div>';
+    grid.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+        <div class="empty-title">Search failed — try again</div>
+        <p class="text-secondary" style="font-size:.85rem">We could not reach player search. Check your connection and retry.</p>
+        <div class="ps-state-actions" style="display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center;margin-top:.6rem">
+          <button type="button" class="btn btn-secondary btn-sm" data-click="player.search.retry">Retry</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-click="player.search.clear">Clear search</button>
+        </div>
+      </div>`;
     return;
   }
 
@@ -75,6 +152,10 @@ async function fetchAndRender(query) {
         <div class="empty-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
         <div class="empty-title">No players found</div>
         <p class="text-secondary" style="font-size:.85rem">No member matches “${esc(q)}”. Try fewer letters — typos are forgiven up to a point.</p>
+        <div class="ps-state-actions" style="display:flex;gap:.5rem;flex-wrap:wrap;justify-content:center;margin-top:.6rem">
+          <button type="button" class="btn btn-secondary btn-sm" data-click="player.search.retry">Retry</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-click="player.search.clear">Clear search</button>
+        </div>
       </div>`;
     return;
   }
@@ -137,13 +218,17 @@ async function renderPlayerSearch() {
   $('page-content').innerHTML = `
     <div class="page-header mb-2">
       <div>
+        <h1 class="page-header-title">Player Search</h1>
         <p class="page-header-sub">Find any member by In-Game Name or Discord username — case doesn't matter and small typos are forgiven. Tap a card to view the player card.</p>
       </div>
     </div>
 
     <div class="card mb-2">
       <div class="ps-searchbar">
-        <input type="text" id="ps-input" class="input" placeholder="Type an IGN or Discord username… (leave empty to browse everyone)" autocomplete="off" spellcheck="false" />
+        <div class="ps-search-field" style="position:relative;flex:1;display:flex;align-items:center;min-width:0">
+          <input type="text" id="ps-input" class="input" style="padding-right:2.6rem" placeholder="Type an IGN or Discord username… (leave empty to browse everyone)" autocomplete="off" spellcheck="false" />
+          <button type="button" id="ps-clear" class="btn btn-ghost btn-sm" aria-label="Clear search" title="Clear search" hidden style="position:absolute;right:4px;min-height:32px;padding:0 .5rem">&times;</button>
+        </div>
       </div>
       <div class="text-secondary" id="ps-count" style="font-size:.78rem;margin-top:.5rem"></div>
     </div>
@@ -152,23 +237,28 @@ async function renderPlayerSearch() {
   `;
 
   const input = $('ps-input');
+  const clearBtn = $('ps-clear');
+  clearBtn?.addEventListener('click', clearPlayerSearch);
   input.addEventListener('input', () => {
+    updatePsClearButton();
     clearTimeout(_searchTimer);
     _searchTimer = setTimeout(() => fetchAndRender(input.value), 250);
   });
 
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { clearTimeout(_searchTimer); fetchAndRender(input.value); }
+    if (e.key === 'Enter') { clearTimeout(_searchTimer); fetchAndRender(input.value, { force: true }); }
   });
 
 
   // SH5: global search lands here pre-filtered via ?q=.
   const initialQ = new URLSearchParams(window.location.search).get('q') || '';
   if (initialQ) input.value = initialQ;
+  updatePsClearButton();
 
   _lastQuery = null;
   await fetchAndRender(initialQ);
 
+  if (State.currentPage !== 'player-search' || !input.isConnected) return;
   try { input.focus(); } catch {}
 }
 

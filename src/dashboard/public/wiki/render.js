@@ -35,6 +35,9 @@ delegate('click', {
   'wiki.render.cycle-width': (el) => {
     window.cycleBlockWidth(parseInt(el.dataset.blockIndex, 10));
   },
+  'wiki.render.block-menu': (el) => {
+    window.wikiOpenBlockMenu(el);
+  },
   'wiki.render.mobile-cancel': (el, event) => {
     if (event) event.stopPropagation();
     window.wikiCancelMobilePicker(event, parseInt(el.dataset.blockIndex, 10));
@@ -103,7 +106,7 @@ var INSERT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 
 export function wikiNestedInsertPointHTML(ctx, index) {
   var attr = wikiEscape(JSON.stringify(ctx.container || []));
-  return '<div class="wiki-insert-point wiki-insert-point-nested" data-nested="1" data-insert-path="' + attr + '" data-insert-index="' + index + '"><button class="wiki-insert-point-btn" data-click="wiki.render.insert-nested" title="Insert block here">' + INSERT_SVG + '</button></div>';
+  return '<div class="wiki-insert-point wiki-insert-point-nested" data-nested="1" data-insert-path="' + attr + '" data-insert-index="' + index + '"><button class="wiki-insert-point-btn" data-click="wiki.render.insert-nested" title="Insert block here" aria-label="Insert block here">' + INSERT_SVG + '</button></div>';
 }
 
 export function withRenderContext(ctx, fn) {
@@ -159,17 +162,16 @@ export function wikiRenderBlockWithContext(block, index, ctx) {
 
 
   var pathAttr = (!readOnly && ctx.container && ctx.container.length) ? ' data-block-path="' + wikiEscape(JSON.stringify(ctx.container)) + '"' : '';
-  var dragHandle = readOnly ? '' : '<div class="wiki-block-drag" data-block-index="' + idx + '"' + pathAttr + '><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg></div>';
+  var dragHandle = readOnly ? '' : '<div class="wiki-block-drag" data-block-index="' + idx + '"' + pathAttr + ' title="Drag to reorder" aria-label="Drag to reorder"><svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/></svg></div>';
   var editAction = (!readOnly && ctx.container && ctx.container.length) ? 'wiki.render.edit-block-from-button' : 'wiki.render.edit-block';
-  var delAction = (!readOnly && ctx.container && ctx.container.length) ? 'wiki.render.delete-block-from-button' : 'wiki.render.delete-block';
-  var editBtn = readOnly ? '' : '<button class="wiki-block-edit" data-block-index="' + idx + '"' + pathAttr + ' data-click="' + editAction + '" title="Edit block"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>';
-  var delBtn = readOnly ? '' : '<button class="wiki-block-del" data-block-index="' + idx + '"' + pathAttr + ' data-click="' + delAction + '" title="Delete block"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>';
+  var editBtn = readOnly ? '' : '<button class="wiki-block-edit" data-block-index="' + idx + '"' + pathAttr + ' data-click="' + editAction + '" title="Edit block" aria-label="Edit block"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>';
+  var moreBtn = readOnly ? '' : '<button class="wiki-block-more" data-block-index="' + idx + '"' + pathAttr + ' data-click="wiki.render.block-menu" title="More block actions" aria-label="More block actions" aria-haspopup="menu">\u22ef</button>';
   var isFloating = !readOnly && block.data && block.data.layout && block.data.layout.mode === 'floating';
   var detachBtn = readOnly ? '' : (isFloating
-    ? '<button class="wiki-block-attach" data-click="wiki.render.attach-block" data-block-index="' + idx + '" title="Attach to flow"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg></button>'
-    : '<button class="wiki-block-detach" data-click="wiki.render.detach-block" data-block-index="' + idx + '" title="Detach to floating"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg></button>');
-  var widthBtn = readOnly ? '' : '<button class="wiki-block-width-btn" data-click="wiki.render.cycle-width" data-block-index="' + idx + '" title="Cycle width: ' + ((block.data && block.data.customWidth) || 'full') + '"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg></button>';
-  var toolbar = readOnly ? '' : '<div class="wiki-block-toolbar">' + dragHandle + '<div class="wiki-toolbar-divider"></div>' + widthBtn + detachBtn + editBtn + delBtn + '</div>';
+    ? '<button class="wiki-block-attach" data-click="wiki.render.attach-block" data-block-index="' + idx + '" title="Attach to flow" aria-label="Attach to flow"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg></button>'
+    : '<button class="wiki-block-detach" data-click="wiki.render.detach-block" data-block-index="' + idx + '" title="Detach to floating" aria-label="Detach to floating"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg></button>');
+  var widthBtn = readOnly ? '' : '<button class="wiki-block-width-btn" data-click="wiki.render.cycle-width" data-block-index="' + idx + '" title="Cycle width: ' + ((block.data && block.data.customWidth) || 'full') + '" aria-label="Cycle width"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg></button>';
+  var toolbar = readOnly ? '' : '<div class="wiki-block-toolbar">' + dragHandle + '<div class="wiki-toolbar-divider"></div>' + widthBtn + detachBtn + editBtn + moreBtn + '</div>';
   var resizeHandles = '';
 
   var html = '';
@@ -287,7 +289,7 @@ export function wikiRenderBlocks(blocks, readOnly) {
 // Edit-mode markup for wikiRenderBlocks(blocks, false). Kept as a named
 // export for existing importers; new code should call wikiRenderBlocks.
 export function wikiRenderFlowEditBlocks(blocks) {
-  if (!blocks || !blocks.length) return '<p class="wiki-flow-edit-empty">No content yet. Click "Add Block" to start.</p><div class="wiki-insert-point" data-insert-index="0"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="0" title="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
+  if (!blocks || !blocks.length) return '<p class="wiki-flow-edit-empty">No content yet. Click "Add Block" to start, or type / anywhere to insert a block.</p><div class="wiki-insert-point" data-insert-index="0"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="0" title="Insert block here" aria-label="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
 
   var ctx = createRenderContext({ readOnly: false });
 
@@ -326,7 +328,7 @@ export function wikiRenderFlowEditBlocks(blocks) {
       html += '<div class="wiki-section">';
       open = true;
     }
-    html += '<div class="wiki-insert-point" data-insert-index="' + blockIndex + '"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="' + blockIndex + '" title="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
+    html += '<div class="wiki-insert-point" data-insert-index="' + blockIndex + '"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="' + blockIndex + '" title="Insert block here" aria-label="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
     if (entry.block.type === '_mobilePicker') {
       var cats = registry.categorized();
       var pickerHtml = '<div class="wiki-mobile-inline-picker" style="padding:16px; background:var(--bg-surface); border:2px dashed var(--accent); border-radius:12px; margin:16px 0;">';
@@ -353,7 +355,7 @@ export function wikiRenderFlowEditBlocks(blocks) {
         '</div>';
     }
   }
-  html += '<div class="wiki-insert-point" data-insert-index="' + (flowBlocks.length > 0 ? flowBlocks[flowBlocks.length - 1].index + 1 : 0) + '"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="' + (flowBlocks.length > 0 ? flowBlocks[flowBlocks.length - 1].index + 1 : 0) + '" title="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
+  html += '<div class="wiki-insert-point" data-insert-index="' + (flowBlocks.length > 0 ? flowBlocks[flowBlocks.length - 1].index + 1 : 0) + '"><button class="wiki-insert-point-btn" data-click="wiki.render.insert" data-insert-index="' + (flowBlocks.length > 0 ? flowBlocks[flowBlocks.length - 1].index + 1 : 0) + '" title="Insert block here" aria-label="Insert block here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>';
   if (open) html += '</div>';
 
   if (floatingBlocks.length > 0) {
@@ -369,15 +371,10 @@ export function wikiRenderFlowEditBlocks(blocks) {
       var z = layout.z || 0;
       var posStyle = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;z-index:' + z + ';';
       if (h != null && h > 0) posStyle += 'height:' + h + 'px;';
-      var resizeHandles =
-        '<div class="wiki-canvas-resize wiki-canvas-resize-n" data-direction="n"></div>' +
-        '<div class="wiki-canvas-resize wiki-canvas-resize-ne" data-direction="ne"></div>' +
-        '<div class="wiki-canvas-resize wiki-canvas-resize-e" data-direction="e"></div>' +
-        '<div class="wiki-canvas-resize wiki-canvas-resize-se" data-direction="se"></div>' +
-        '<div class="wiki-canvas-resize wiki-canvas-resize-s" data-direction="s"></div>' +
-        '<div class="wiki-canvas-resize wiki-canvas-resize-sw" data-direction="sw"></div>' +
-        '<div class="wiki-canvas-resize wiki-canvas-resize-w" data-direction="w"></div>' +
-        '<div class="wiki-canvas-resize wiki-canvas-resize-nw" data-direction="nw"></div>';
+      var resizeDir = function(dir) {
+        return '<div class="wiki-canvas-resize wiki-canvas-resize-' + dir + '" data-direction="' + dir + '" title="Resize ' + dir + '" aria-label="Resize ' + dir + '"></div>';
+      };
+      var resizeHandles = resizeDir('n') + resizeDir('ne') + resizeDir('e') + resizeDir('se') + resizeDir('s') + resizeDir('sw') + resizeDir('w') + resizeDir('nw');
       html += '<div class="wiki-canvas-block wiki-floating-block" data-block-index="' + fIdx + '" style="' + posStyle + '">' +
         resizeHandles + wikiRenderBlockWithContext(fBlock, fIdx, ctx) + '</div>';
     }

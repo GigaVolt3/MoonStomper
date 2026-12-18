@@ -1,6 +1,6 @@
 import { registry } from './registry.js';
 import { wikiEscape } from '../helpers.js';
-import { toast } from '../context.js';
+import { toast, showConfirmDialog } from '../context.js';
 import { wikiRenderNestedBlocks, wikiChildContext, wikiNestedInsertPointHTML } from '../render.js';
 import { delegate } from '../../js/delegated.js';
 
@@ -82,12 +82,13 @@ window.wikiAccAddSection = function() {
   wikiAccRebuildSections(d);
 };
 
-window.wikiAccRemoveSection = function(idx) {
+window.wikiAccRemoveSection = async function(idx) {
   var overlay = document.getElementById('wiki-block-edit-overlay');
   if (!overlay) return;
   var d = overlay._blockData;
   if (!d || !d.sections) return;
   if (d.sections.length <= 1) { toast('Need at least one section', 'error'); return; }
+  if (!(await showConfirmDialog('Remove this section?'))) return;
   d.sections.splice(idx, 1);
   wikiAccRebuildSections(d);
 };

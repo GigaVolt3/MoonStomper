@@ -1,10 +1,12 @@
 import { registry } from './registry.js';
 import { wikiEscape } from '../helpers.js';
+import { showConfirmDialog } from '../context.js';
 import { delegate } from '../../js/delegated.js';
 
 delegate('click', {
   'wiki.blocks.checklist.add-item': function () { window.wikiChecklistAddItem(); },
-  'wiki.blocks.checklist.remove-item': function (el) {
+  'wiki.blocks.checklist.remove-item': async function (el) {
+    if (!(await showConfirmDialog('Remove this checklist item?'))) return;
     el.closest('.wiki-checklist-edit-row')?.remove();
   }
 });

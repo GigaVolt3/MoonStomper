@@ -1,6 +1,7 @@
 import { getActiveWikiPage } from './state.js';
 import { api, toast } from './context.js';
 import { wikiLoadPageContent } from './page-loader.js';
+import { isWikiRouteActive } from './helpers.js';
 
 window.wikiToggleLock = async function(pageId, lock) {
   const res = await api('/api/wiki/pages/' + pageId + '/lock', {
@@ -9,8 +10,9 @@ window.wikiToggleLock = async function(pageId, lock) {
   });
   if (res?.success) {
     toast(lock ? 'Page locked.' : 'Page unlocked.', 'info');
+    if (!isWikiRouteActive() || !getActiveWikiPage()) return;
     const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
-    if (page) wikiLoadPageContent(page);
+    if (page && isWikiRouteActive()) wikiLoadPageContent(page);
   } else {
     toast(res?.error || 'Failed to toggle lock', 'error');
   }
@@ -23,9 +25,10 @@ window.wikiTogglePin = async function(pageId, pin) {
   });
   if (res?.success) {
     toast(pin ? 'Page pinned.' : 'Page unpinned.', 'info');
+    if (!isWikiRouteActive() || !getActiveWikiPage()) return;
     const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
-    if (page) wikiLoadPageContent(page);
-    if (window.renderWiki) window.renderWiki();
+    if (page && isWikiRouteActive()) wikiLoadPageContent(page);
+    if (window.renderWiki && isWikiRouteActive()) window.renderWiki();
   } else {
     toast(res?.error || 'Failed to toggle pin', 'error');
   }
@@ -36,8 +39,9 @@ window.wikiDismissNeedsUpdate = async function(pageId) {
     method: 'POST',
     body: JSON.stringify({ needs_update: false })
   });
+  if (!isWikiRouteActive() || !getActiveWikiPage()) return;
   const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
-  if (page) wikiLoadPageContent(page);
+  if (page && isWikiRouteActive()) wikiLoadPageContent(page);
 };
 
 window.wikiToggleNeedsUpdate = async function(pageId) {
@@ -45,8 +49,9 @@ window.wikiToggleNeedsUpdate = async function(pageId) {
     method: 'POST',
     body: JSON.stringify({ needs_update: true })
   });
+  if (!isWikiRouteActive() || !getActiveWikiPage()) return;
   const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
-  if (page) wikiLoadPageContent(page);
+  if (page && isWikiRouteActive()) wikiLoadPageContent(page);
 };
 
 window.wikiTogglePublish = async function(pageId, status) {
@@ -56,8 +61,9 @@ window.wikiTogglePublish = async function(pageId, status) {
   });
   if (res?.success) {
     toast(status === 'published' ? 'Page published' : 'Page unpublished to draft.', 'success');
+    if (!isWikiRouteActive() || !getActiveWikiPage()) return;
     const page = await api('/api/wiki/pages/' + getActiveWikiPage().slug);
-    if (page) {
+    if (page && isWikiRouteActive()) {
       wikiLoadPageContent(page);
       if (window.renderWiki) window.renderWiki();
     }

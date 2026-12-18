@@ -97,17 +97,11 @@ export function eventRowHtml(ev, opts) {
   } = opts || {};
   const id = escapeHtml(ev.id);
 
-  const togglePauseBtnHtml = isPaused
-    ? `<button class="btn btn-sm btn-success btn-pause-event" data-id="${id}" title="Resume event signups">Resume</button>`
-    : `<button class="btn btn-sm btn-warning btn-pause-event" data-id="${id}" title="Pause event signups">Pause</button>`;
-
   const typeBadgeHtml = ev.event_type === 'tournament'
     ? ' <span class="badge badge-danger">Tournament</span>'
     : (ev.event_type === 'giveaway' ? ' <span class="badge badge-warning">Giveaway</span>' : '');
 
-  const tourneyMatchBtnHtml = ev.event_type === 'tournament'
-    ? `<a href="/tournament/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-danger" title="View Live Match Progress & Brackets">Matches & Brackets ↗</a>`
-    : '';
+  const moreBtnHtml = `<button class="btn btn-sm btn-secondary btn-event-more" data-id="${id}"${ev.event_type === 'tournament' ? ` data-bracket-href="/tournament/${id}"` : ''} title="More actions" aria-label="More actions" aria-haspopup="menu" aria-expanded="false">\u22ef</button>`;
 
   return `
       <td data-label="Event" style="font-weight: 600;">${escapeHtml(ev.title)}${typeBadgeHtml}</td>
@@ -117,12 +111,9 @@ export function eventRowHtml(ev, opts) {
       <td data-label="Status">${statusBadgeHtml}</td>
       <td data-label="Actions" style="text-align:right;">
         <div class="flex gap-2 justify-end items-center">
-          ${tourneyMatchBtnHtml}
           <button class="btn btn-sm btn-secondary btn-edit-event" data-id="${id}" title="Edit">Edit</button>
-          <a href="/roster/${id}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" title="Roster">Roster ↗</a>
           <button class="btn btn-sm btn-secondary btn-roster-event" data-id="${id}" title="Manage Approvals & Attendance Check-ins">Admin Roster</button>
-          ${togglePauseBtnHtml}
-          <button class="btn btn-sm btn-danger btn-delete-event" data-id="${id}" title="Delete">Delete</button>
+          ${moreBtnHtml}
         </div>
       </td>
   `;

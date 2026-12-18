@@ -13,6 +13,7 @@ const read = (rel) => readFileSync(join(publicRoot, rel), 'utf8');
 
 describe('HOME-W route wiring', () => {
   const app = read('app.js');
+  const core = read('core.js');
   const server = readFileSync(join(dashboardRoot, 'server.js'), 'utf8');
   const index = read('index.html');
   const home = read('modules/home.js');
@@ -20,7 +21,7 @@ describe('HOME-W route wiring', () => {
   it('registers the SPA route and makes Home a shell destination', () => {
     expect(app).toContain("'home':");
     expect(app).toContain('renderHome()');
-    expect(app).toContain("id: 'home'");
+    expect(core).toContain("id: 'home', destination: 'home', label: 'Home'");
     expect(app).toContain("savedPage = allowedPages.includes('home')");
   });
 

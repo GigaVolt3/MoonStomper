@@ -4,6 +4,7 @@ import { $, escHtml, toast, setLoading, openOverlay } from '../core.js';
 import { getNavigationSignal, openLoginScreen } from '../app.js';
 
 const STORAGE_KEY = 'moonstomper_codes_local';
+const SCROLL_STORAGE_KEY = 'moonstomper_codes_scroll';
 const SNAPSHOT_LIMIT = 600;
 const SOON_DAYS = 7;
 
@@ -323,7 +324,7 @@ function renderActiveCard(item) {
         <button type="button" class="btn ${usageUsed ? 'btn-success' : 'btn-secondary'} btn-used-toggle" data-action="toggle-used" data-code="${escHtml(item.code)}" aria-pressed="${usageUsed ? 'true' : 'false'}" ${busy ? 'disabled' : ''}>
           ${usageUsed ? 'Undo' : 'Mark used'}
         </button>
-        <button type="button" class="btn btn-ghost btn-report" data-action="report" data-code="${escHtml(item.code)}" ${busy ? 'disabled' : ''}>
+        <button type="button" class="btn btn-ghost btn-report" data-action="report" data-code="${escHtml(item.code)}" title="${state.authenticated ? (isReported ? 'View your report' : 'Report this code') : 'Sign in to report'}" ${busy ? 'disabled' : ''}>
           ${isReported ? 'View report' : 'Report'}
         </button>
       </div>
@@ -390,6 +391,10 @@ function renderShellMarkup() {
           <span class="codes-remaining-label" id="codes-remaining-label">0 left</span>
         </div>
 
+        <div class="codes-expired-line" style="display:flex;justify-content:flex-end">
+          <button type="button" id="codes-expired-jump" class="btn btn-ghost btn-sm" hidden></button>
+        </div>
+
         <div id="anon-notice" class="codes-banner codes-banner-info" hidden>
           <div class="codes-banner-btn-row">
             <span>Saved in this browser only. <button type="button" id="codes-signin-btn" class="codes-inline-signin">Sign in</button> to sync across Web, PC, and Android.</span>
@@ -408,49 +413,24 @@ function renderShellMarkup() {
         </div>
       </section>
 
-      <section class="card codes-carousel" id="codes-carousel" aria-label="Quick copy next uncopied code">
-        <div class="codes-carousel-info">
-          <span class="codes-carousel-pos" id="codes-carousel-pos">Loading codes…</span>
-          <span class="badge badge-cyan" id="codes-carousel-status" hidden></span>
-        </div>
-
-        <button type="button" class="codes-carousel-copy" id="codes-carousel-copy">
-          <strong class="codes-carousel-code" id="codes-carousel-code">----------</strong>
-          <span class="codes-carousel-hint" id="codes-carousel-hint">Click to copy this code and advance to the next uncopied code</span>
-        </button>
-
-        <div class="codes-carousel-controls">
-          <button type="button" class="btn btn-secondary btn-sm codes-carousel-nav" id="codes-carousel-prev" aria-label="Previous code" title="Previous code">
-            <i data-lucide="chevron-left" aria-hidden="true"></i>
-            <span>Previous</span>
-          </button>
-          <button type="button" class="btn btn-warning btn-sm codes-carousel-report" id="codes-carousel-report" disabled>
-            Copy a code first
-          </button>
-          <button type="button" class="btn btn-secondary btn-sm codes-carousel-nav" id="codes-carousel-next" aria-label="Next uncopied code" title="Next uncopied code">
-            <span>Next</span>
-            <i data-lucide="chevron-right" aria-hidden="true"></i>
-          </button>
-        </div>
-      </section>
-
-      <section class="codes-controls" aria-label="Filter, sort and search codes">
+      <section class="card codes-controls" aria-label="Filter, sort and search codes" style="position:sticky;top:0;z-index:6;padding:10px 12px">
         <div class="codes-tabs" role="tablist" aria-label="Code status filter">
-          <button type="button" class="codes-tab is-active" role="tab" aria-selected="true" data-tab="all" id="tab-all">
+          <button type="button" class="codes-tab is-active" role="tab" aria-selected="true" data-tab="all" id="tab-all" title="All codes (use Left and Right arrow keys to switch tabs)">
             All <span class="codes-tab-count" id="count-all">0</span>
           </button>
-          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="new" id="tab-new">
+          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="new" id="tab-new" title="New codes (use Left and Right arrow keys to switch tabs)">
             New <span class="codes-tab-count" id="count-new">0</span>
           </button>
-          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="unused" id="tab-unused">
+          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="unused" id="tab-unused" title="Not used codes (use Left and Right arrow keys to switch tabs)">
             Not used <span class="codes-tab-count" id="count-unused">0</span>
           </button>
-          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="used" id="tab-used">
+          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="used" id="tab-used" title="Used codes (use Left and Right arrow keys to switch tabs)">
             Used <span class="codes-tab-count" id="count-used">0</span>
           </button>
-          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="reported" id="tab-reported">
+          <button type="button" class="codes-tab" role="tab" aria-selected="false" data-tab="reported" id="tab-reported" title="Reported codes (use Left and Right arrow keys to switch tabs)">
             Reported <span class="codes-tab-count" id="count-reported">0</span>
           </button>
+          <span class="codes-tabs-hint" aria-hidden="true" style="font-size:var(--fs-75);color:var(--text-muted);white-space:nowrap"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> switch tabs</span>
         </div>
 
         <div class="codes-search-wrap">
@@ -464,6 +444,7 @@ function renderShellMarkup() {
             spellcheck="false"
           />
           <button type="button" id="codes-search-clear" class="btn btn-secondary btn-sm" hidden>Clear</button>
+          <span class="codes-search-hint" aria-hidden="true" style="font-size:var(--fs-80);color:var(--text-muted);white-space:nowrap"><kbd>/</kbd> to search</span>
         </div>
 
         ${renderSortMarkup()}
@@ -474,12 +455,42 @@ function renderShellMarkup() {
         <p id="codes-state-msg" class="card-sub"></p>
         <div id="codes-state-actions" class="codes-state-actions" hidden>
           <button type="button" id="codes-retry-btn" class="btn btn-primary btn-sm">Try again</button>
+          <button type="button" id="codes-state-clear-btn" class="btn btn-secondary btn-sm" hidden>Clear search</button>
+          <button type="button" id="codes-state-all-btn" class="btn btn-secondary btn-sm" hidden>View all codes</button>
           <a id="codes-wiki-link" class="btn btn-secondary btn-sm" href="/wiki">Browse the wiki</a>
         </div>
       </section>
 
       <section id="active-codes-section" aria-label="Active redeem codes">
         <div id="active-codes-list" class="codes-grid"></div>
+      </section>
+
+      <section class="card codes-carousel" id="codes-carousel" aria-label="Quick copy next uncopied code">
+        <div class="codes-carousel-info">
+          <span class="codes-carousel-pos" id="codes-carousel-pos">Loading codes…</span>
+          <span class="badge badge-cyan" id="codes-carousel-status" hidden></span>
+        </div>
+
+        <button type="button" class="codes-carousel-copy" id="codes-carousel-copy">
+          <strong class="codes-carousel-code" id="codes-carousel-code">----------</strong>
+          <span class="codes-carousel-hint" id="codes-carousel-hint">Click to copy this code</span>
+        </button>
+
+        <div class="codes-carousel-report-row" style="display:flex;justify-content:center;margin-top:8px">
+          <button type="button" class="btn btn-warning btn-sm codes-carousel-report" id="codes-carousel-report" aria-label="Report code" disabled>Report code</button>
+        </div>
+
+        <div class="codes-carousel-controls">
+          <button type="button" class="btn btn-secondary btn-sm codes-carousel-nav" id="codes-carousel-prev" aria-label="Previous uncopied code" title="Previous uncopied code">
+            <i data-lucide="chevron-left" aria-hidden="true"></i>
+            <span>Previous</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm codes-carousel-used" id="codes-carousel-used" aria-pressed="false" title="Mark this code as used">Mark used</button>
+          <button type="button" class="btn btn-secondary btn-sm codes-carousel-nav" id="codes-carousel-next" aria-label="Next uncopied code" title="Next uncopied code">
+            <span>Next</span>
+            <i data-lucide="chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
       </section>
 
       <section id="expired-codes-section" class="codes-expired-section" aria-label="Expired redeem codes" hidden>
@@ -499,7 +510,16 @@ function renderShellMarkup() {
   `;
 }
 
-function showStatePanel({ title, message, withActions = true, retryLabel = 'Try again' }) {
+function showStatePanel({
+  title,
+  message,
+  withActions = true,
+  retryLabel = 'Try again',
+  showRetry = true,
+  showClear = false,
+  showAll = false,
+  showWiki = true
+}) {
   const statePanel = $('codes-state-panel');
   const activeSection = $('active-codes-section');
   const expiredSection = $('expired-codes-section');
@@ -512,13 +532,24 @@ function showStatePanel({ title, message, withActions = true, retryLabel = 'Try 
   }
   if (expiredSection) expiredSection.hidden = true;
   if (carousel) carousel.hidden = true;
+  const expiredJump = $('codes-expired-jump');
+  if (expiredJump) expiredJump.hidden = true;
   statePanel.hidden = false;
   $('codes-state-title').textContent = title;
   $('codes-state-msg').textContent = message;
   const actions = $('codes-state-actions');
   if (actions) actions.hidden = !withActions;
   const retryBtn = $('codes-retry-btn');
-  if (retryBtn) retryBtn.textContent = retryLabel;
+  if (retryBtn) {
+    retryBtn.hidden = !showRetry;
+    retryBtn.textContent = retryLabel;
+  }
+  const clearBtn = $('codes-state-clear-btn');
+  if (clearBtn) clearBtn.hidden = !showClear;
+  const allBtn = $('codes-state-all-btn');
+  if (allBtn) allBtn.hidden = !showAll;
+  const wikiLink = $('codes-wiki-link');
+  if (wikiLink) wikiLink.hidden = !showWiki;
 }
 
 function renderView() {
@@ -549,6 +580,14 @@ function renderView() {
 
   const allActive = state.codes.filter((c) => c.status === 'active');
   const allExpired = state.codes.filter((c) => c.status === 'expired');
+
+  const expiredJump = $('codes-expired-jump');
+  if (expiredJump) {
+    expiredJump.hidden = allExpired.length === 0;
+    expiredJump.textContent = allExpired.length === 1
+      ? 'View 1 expired code'
+      : `View ${allExpired.length} expired codes`;
+  }
 
   const usedActiveCount = allActive.filter((c) => statusOf(c) === 'used').length;
   const unusedActiveCount = allActive.filter((c) => statusOf(c) === 'unused').length;
@@ -657,7 +696,15 @@ function renderView() {
         : (state.activeTab === 'reported'
           ? 'Codes you report appear here so you can check their status. Nothing reported yet.'
           : 'You have no codes here yet. Try All, or check back after the next event post.');
-      showStatePanel({ title, message, withActions: false });
+      showStatePanel({
+        title,
+        message,
+        withActions: true,
+        showRetry: false,
+        showClear: Boolean(state.query),
+        showAll: state.activeTab !== 'all' || Boolean(state.query),
+        showWiki: false
+      });
       return;
     }
   }
@@ -695,11 +742,11 @@ function findNextUnusedAfter(allActive, fromCode) {
 }
 
 function syncCarouselSelection(allActive) {
-  const unused = getUnusedActiveList(allActive);
   if (state.carouselCode) {
     const existing = allActive.find((c) => c.code === state.carouselCode);
-    if (existing && effectiveUsageState(existing) !== 'used' && !effectiveReport(existing)) return;
+    if (existing) return;
   }
+  const unused = getUnusedActiveList(allActive);
   state.carouselCode = unused.length > 0 ? unused[0].code : null;
 }
 
@@ -744,6 +791,7 @@ function renderCarousel(allActive) {
   const prevBtn = $('codes-carousel-prev');
   const nextBtn = $('codes-carousel-next');
   const reportBtn = $('codes-carousel-report');
+  const usedBtn = $('codes-carousel-used');
 
   const unused = getUnusedActiveList(allActive);
   const currentItem = state.carouselCode
@@ -764,7 +812,7 @@ function renderCarousel(allActive) {
     codeEl.textContent = allActive.length === 0 ? 'No active codes' : 'All Done ✓';
     hintEl.textContent = allActive.length === 0
       ? 'Check back later for newly synced codes.'
-      : 'All active codes have been marked used or reported. Unmark one below to copy again.';
+      : 'All active codes have been marked used or reported. Mark one not used in the list to copy again.';
   } else {
     const usage = effectiveUsageState(currentItem);
     const isUsed = usage === 'used';
@@ -793,27 +841,43 @@ function renderCarousel(allActive) {
     codeEl.textContent = currentItem.code;
     hintEl.textContent = isUsed
       ? 'Click to copy this code again'
-      : 'Click to copy this code, mark it used, and advance to the next one';
+      : 'Click to copy this code';
+  }
+
+  if (usedBtn) {
+    if (!currentItem) {
+      usedBtn.disabled = true;
+      usedBtn.textContent = 'Mark used';
+      usedBtn.setAttribute('aria-pressed', 'false');
+      usedBtn.removeAttribute('data-code');
+    } else {
+      const isUsed = effectiveUsageState(currentItem) === 'used';
+      usedBtn.disabled = state.pendingCodes.has(currentItem.code);
+      usedBtn.textContent = isUsed ? 'Undo' : 'Mark used';
+      usedBtn.setAttribute('aria-pressed', isUsed ? 'true' : 'false');
+      usedBtn.dataset.code = currentItem.code;
+    }
   }
 
   if (reportBtn) {
-    const lastItem = state.lastCopiedCode
-      ? allActive.find((c) => c.code === state.lastCopiedCode)
-      : null;
-    if (!lastItem) {
+    if (!currentItem) {
       reportBtn.disabled = true;
-      reportBtn.textContent = 'Copy a code first';
-    } else if (state.pendingCodes.has(lastItem.code)) {
+      reportBtn.textContent = 'Report code';
+      reportBtn.removeAttribute('data-code');
+    } else if (state.pendingCodes.has(currentItem.code)) {
       reportBtn.disabled = true;
       reportBtn.textContent = 'Saving…';
+      reportBtn.dataset.code = currentItem.code;
     } else {
       reportBtn.disabled = false;
-      reportBtn.textContent = effectiveReport(lastItem) ? 'View report' : `Report ${lastItem.code}`;
+      reportBtn.dataset.code = currentItem.code;
+      reportBtn.textContent = effectiveReport(currentItem) ? 'View report' : `Report ${currentItem.code}`;
+      reportBtn.title = state.authenticated ? 'Report or view report for this code' : 'Sign in to report this code';
     }
   }
 }
 
-async function copyCarouselCode(signal) {
+async function copyCarouselCode() {
   const allActive = getCarouselActiveList();
   const currentItem = state.carouselCode
     ? allActive.find((c) => c.code === state.carouselCode)
@@ -828,30 +892,9 @@ async function copyCarouselCode(signal) {
   }
 
   state.lastCopiedCode = code;
-  const wasUsed = effectiveUsageState(currentItem) === 'used';
-  const wasReported = Boolean(effectiveReport(currentItem));
-
-  const currentIdx = allActive.findIndex((c) => c.code === code);
-  let nextUnused = null;
-  for (let offset = 1; offset <= allActive.length; offset++) {
-    const candidate = allActive[(currentIdx + offset) % allActive.length];
-    if (candidate.code !== code && effectiveUsageState(candidate) !== 'used' && !effectiveReport(candidate)) {
-      nextUnused = candidate.code;
-      break;
-    }
-  }
-
-  if (!wasUsed && !wasReported) {
-    state.carouselCode = nextUnused;
-    await setCodeUsedState(code, true, signal);
-    announce(`Copied ${code}, marked used, moved to ${nextUnused || 'completed list'}`);
-    toast(nextUnused ? `Copied ${code} · Next: ${nextUnused}` : `Copied ${code} · All done!`, 'success');
-  } else {
-    if (nextUnused) state.carouselCode = nextUnused;
-    renderView();
-    announce(`Copied ${code} to clipboard`);
-    toast(`Copied ${code}`, 'success');
-  }
+  renderCarousel(allActive);
+  announce(`Copied ${code} to clipboard`);
+  toast(`Copied ${code}`, 'success');
 }
 
 async function setCodeUsedState(code, markAsUsed, signal) {
@@ -869,10 +912,7 @@ async function setCodeUsedState(code, markAsUsed, signal) {
     else state.localUsed.delete(code);
     state.lastVisit = Date.now();
     persistLocalState();
-    const allActive = getCarouselActiveList();
-    if (markAsUsed && state.carouselCode === code) {
-      state.carouselCode = findNextUnusedAfter(allActive, code);
-    } else if (!markAsUsed && !state.carouselCode) {
+    if (state.carouselCode === code || !state.carouselCode) {
       state.carouselCode = code;
     }
     renderView();
@@ -884,10 +924,7 @@ async function setCodeUsedState(code, markAsUsed, signal) {
   const prevState = item.usageState;
   state.pendingCodes.add(code);
   item.usageState = markAsUsed ? 'used' : null;
-  const allActive = getCarouselActiveList();
-  if (markAsUsed && state.carouselCode === code) {
-    state.carouselCode = findNextUnusedAfter(allActive, code);
-  } else if (!markAsUsed && !state.carouselCode) {
+  if (state.carouselCode === code || !state.carouselCode) {
     state.carouselCode = code;
   }
   renderView();
@@ -989,16 +1026,46 @@ async function submitReport(code, reason, signal) {
   }
 }
 
+function currentCodesReturnPath({ report = '' } = {}) {
+  const params = new URLSearchParams();
+  if (state.activeTab && state.activeTab !== 'all') params.set('tab', state.activeTab);
+  if (state.query) params.set('q', state.query);
+  if (state.carouselCode) params.set('code', state.carouselCode);
+  if (report) params.set('report', report);
+  const qs = params.toString();
+  return qs ? `/codes?${qs}` : '/codes';
+}
+
+function buildGuestReportHtml(code) {
+  return `
+    <p class="codes-report-code">${escHtml(code)}</p>
+    <p class="codes-report-intro">Sign in to report this code for review. Your tab, search and scroll position stay as they are, and you come straight back here.</p>
+  `;
+}
+
 function openReportSheet(code, signal) {
   const item = state.codes.find((c) => c.code === code);
   if (!item) return;
 
   if (!state.authenticated) {
-    toast('Sign in to report a code.', 'info');
-    openLoginScreen({
-      returnPath: '/codes',
-      reason: 'Sign in with Discord or your account to report a code. You will come back here.',
-      canReturnToCodes: true
+    const returnPath = currentCodesReturnPath({ report: code });
+    openOverlay({
+      title: 'Sign in to report',
+      bodyHtml: buildGuestReportHtml(code),
+      variant: 'sheet',
+      confirmLabel: 'Sign in',
+      cancelLabel: 'Cancel',
+      onConfirm: () => {
+        try {
+          sessionStorage.setItem(SCROLL_STORAGE_KEY, String(Math.max(0, Math.round(window.scrollY || window.pageYOffset || 0))));
+        } catch {}
+        openLoginScreen({
+          returnPath,
+          reason: `Sign in to report ${code}. You will come back to the same codes view.`,
+          canReturnToCodes: true
+        });
+        return true;
+      }
     });
     return;
   }
@@ -1187,17 +1254,34 @@ function bindModuleEvents(root, signal) {
       renderView();
     });
   }
+  const clearSearch = () => {
+    state.query = '';
+    if (searchInput) {
+      searchInput.value = '';
+      searchInput.focus();
+    }
+    if (clearBtn) clearBtn.hidden = true;
+    renderView();
+  };
   if (clearBtn) {
-    clearBtn.addEventListener('click', () => {
-      state.query = '';
-      if (searchInput) {
-        searchInput.value = '';
-        searchInput.focus();
-      }
-      clearBtn.hidden = true;
-      renderView();
-    });
+    clearBtn.addEventListener('click', clearSearch);
   }
+  $('codes-state-clear-btn')?.addEventListener('click', clearSearch);
+  $('codes-state-all-btn')?.addEventListener('click', () => {
+    state.query = '';
+    state.activeTab = 'all';
+    if (searchInput) searchInput.value = '';
+    if (clearBtn) clearBtn.hidden = true;
+    renderView();
+  });
+  $('codes-expired-jump')?.addEventListener('click', () => {
+    const details = $('expired-details');
+    const section = $('expired-codes-section');
+    if (!details) return;
+    details.open = true;
+    if (section) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try { $('expired-summary')?.focus(); } catch {}
+  });
 
   document.addEventListener('keydown', (e) => {
     const activeSearch = $('codes-search');
@@ -1223,21 +1307,27 @@ function bindModuleEvents(root, signal) {
   });
 
   $('codes-carousel-copy')?.addEventListener('click', () => {
-    copyCarouselCode(signal);
+    copyCarouselCode();
   });
 
   $('codes-carousel-prev')?.addEventListener('click', () => {
-    moveCarousel(-1, { preferUnused: false });
+    moveCarousel(-1, { preferUnused: true });
   });
 
   $('codes-carousel-next')?.addEventListener('click', () => {
     moveCarousel(1, { preferUnused: true });
   });
 
+  $('codes-carousel-used')?.addEventListener('click', () => {
+    const btn = $('codes-carousel-used');
+    const code = btn?.dataset.code || state.carouselCode;
+    if (code) handleToggleUsed(code, signal);
+  });
+
   $('codes-carousel-report')?.addEventListener('click', () => {
-    if (state.lastCopiedCode) {
-      openReportSheet(state.lastCopiedCode, signal);
-    }
+    const btn = $('codes-carousel-report');
+    const code = btn?.dataset.code || state.carouselCode;
+    if (code) openReportSheet(code, signal);
   });
 
   const onOffline = () => {
@@ -1297,6 +1387,15 @@ export async function renderCodes() {
   state.lastVisit = Date.now();
   persistLocalState();
 
+  const params = new URLSearchParams(window.location.search);
+  const tabParam = params.get('tab');
+  if (['all', 'new', 'unused', 'used', 'reported'].includes(tabParam)) state.activeTab = tabParam;
+  const qParam = params.get('q');
+  if (qParam !== null) state.query = qParam;
+  const codeParam = params.get('code');
+  if (codeParam) state.carouselCode = codeParam;
+  const reportParam = params.get('report');
+
   if (!$('page-content')) return;
   setLoading(renderShellMarkup());
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
@@ -1307,4 +1406,33 @@ export async function renderCodes() {
   if (!root) return;
   bindModuleEvents(root, signal);
   await loadData(signal);
+  if (signal?.aborted) return;
+
+  if (reportParam && state.authenticated) {
+    if (params.has('report')) {
+      params.delete('report');
+      const qs = params.toString();
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+      } catch {}
+    }
+    openReportSheet(reportParam, signal);
+  }
+
+  let savedScroll = NaN;
+  try {
+    const raw = sessionStorage.getItem(SCROLL_STORAGE_KEY);
+    if (raw !== null) {
+      sessionStorage.removeItem(SCROLL_STORAGE_KEY);
+      savedScroll = Number(raw);
+    }
+  } catch {}
+  if (Number.isFinite(savedScroll) && savedScroll > 0) {
+    requestAnimationFrame(() => {
+      if (signal?.aborted) return;
+      const currentRoot = $('codes-module-root');
+      if (!currentRoot || !currentRoot.isConnected) return;
+      try { window.scrollTo(0, savedScroll); } catch {}
+    });
+  }
 }

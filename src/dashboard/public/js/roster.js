@@ -26,6 +26,18 @@ document.addEventListener('click', function (ev) {
   const urlParams = new URLSearchParams(window.location.search);
   const eventId = pathParts[1] || urlParams.get('id');
 
+  document.getElementById('roster-back-manage')?.addEventListener('click', (event) => {
+    let sameSiteManage = false;
+    try {
+      const ref = document.referrer ? new URL(document.referrer) : null;
+      sameSiteManage = Boolean(ref) && ref.origin === window.location.origin && /\/manage/.test(ref.pathname);
+    } catch {}
+    if (sameSiteManage && window.history.length > 1) {
+      event.preventDefault();
+      window.history.back();
+    }
+  });
+
   const root = document.getElementById('roster-root');
 
   if (!eventId) {
@@ -41,6 +53,7 @@ document.addEventListener('click', function (ev) {
         cache: 'no-store',
         headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Pragma': 'no-cache' }
       });
+      if (!root.isConnected) return;
       if (res.status === 404) {
 
 
@@ -54,8 +67,9 @@ document.addEventListener('click', function (ev) {
     } catch (err) {
       retries++;
       if (retries < 15) {
-        root.innerHTML = `<div class="state-card"><div class="icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div><h2>Server Restarting...</h2><p>Connecting to the roster server (attempt ${retries}/15)...</p></div>`;
+        root.innerHTML = `<div class="state-card"><div class="icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div><h2>Server Restarting...</h2><p>Connecting to the roster server (attempt ${retries}/15)...</p><button class="btn btn-primary" style="margin-top:12px;" data-click="roster.retry">↻ Retry</button></div>`;
         await new Promise(r => setTimeout(r, 2000));
+        if (!root.isConnected) return;
       } else {
         root.innerHTML = `<div class="state-card"><div class="icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div><h2>Could Not Load Roster</h2><p>The roster server didn't respond. Please try again in a moment.</p><button class="btn btn-primary" style="margin-top:12px;" data-click="roster.retry">↻ Retry</button></div>`;
         return;
@@ -172,6 +186,13 @@ document.addEventListener('click', function (ev) {
     rosterHtml += `<div class="section-title" style="margin-top:20px;">Waitlist</div>`;
     rosterHtml += `<div class="role-block"><div class="participants">`;
     rosterHtml += waitlist.map(p => `<span class="p-chip">${esc(p.username)}</span>`).join('');
+    rosterHtml += `</div></div>`;
+  }
+
+  if (tentative.length > 0) {
+    rosterHtml += `<div class="section-title" style="margin-top:20px;">Tentative</div>`;
+    rosterHtml += `<div class="role-block"><div class="participants">`;
+    rosterHtml += tentative.map(p => `<span class="p-chip">${esc(p.username)}</span>`).join('');
     rosterHtml += `</div></div>`;
   }
 

@@ -26,10 +26,24 @@ function rowsForRole(user, unread, inviteCount = 0) {
   const rows = [
     { id: 'user-profile', icon: 'user', label: 'Profile', detail: 'Name, UID, weapons, Inner Ways and nameplate' },
     { id: 'me-guild', icon: 'users', label: 'My guild and rewards', detail: 'Current guild, points and join requests' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications', detail: 'Mentions, voice invites and system updates', badge: unread > 0 ? String(unread) : '' },
-    { id: 'invitations', icon: 'gift', label: 'Invitations', detail: 'Partner, disciple and guild invites', badge: inviteCount > 0 ? String(inviteCount) : '' },
-    { id: 'settings', icon: 'settings', label: 'Settings', detail: 'Appearance, offline data, updates and devices' },
-    { id: 'me-advanced', icon: 'refresh-cw', label: 'Advanced', detail: 'AI memories, command activity and API keys' },
+    {
+      id: 'user-notifications',
+      icon: 'bell',
+      label: 'Inbox',
+      detail: 'Notifications - mentions, voice invites and system updates',
+      badge: unread > 0 ? String(unread) : '',
+      badgeAria: `${unread} unread in your inbox`,
+    },
+    {
+      id: 'invitations',
+      icon: 'gift',
+      label: 'Invitations',
+      detail: 'Partner, disciple and guild invites',
+      badge: inviteCount > 0 ? String(inviteCount) : '',
+      badgeAria: `${inviteCount} invitations waiting`,
+    },
+    { id: 'notification-settings', icon: 'bell-ring', label: 'Notification settings', detail: 'Quiet hours, categories, channels and voice overlay' },
+    { id: 'settings', icon: 'settings', label: 'Settings', detail: 'Account, appearance, devices, chat translation and developer tools' },
     { id: 'downloads', icon: 'download', label: 'Get the app', detail: 'PC, Android and web app for this account' },
   ];
   if (user?.role === 'server_admin' || user?.role === 'owner') {
@@ -69,11 +83,15 @@ export async function renderMe() {
     api('/api/invitations'),
   ]);
 
+  if (!pc.isConnected || (State.currentPage && State.currentPage !== 'me')) return;
+
   const profilePayload = profileRes.status === 'fulfilled' ? profileRes.value : null;
   const profile = profilePayload?.profile || null;
   const guilds = guildRes.status === 'fulfilled' ? (guildRes.value?.guilds || []) : [];
   const unread = unreadRes.status === 'fulfilled' ? Number(unreadRes.value?.unread?.total ?? unreadRes.value?.unread ?? 0) : 0;
-  const inviteCount = inviteRes.status === 'fulfilled' ? Number(inviteRes.value?.counts?.total || 0) : 0;
+  const inviteCount = inviteRes.status === 'fulfilled'
+    ? Number(inviteRes.value?.counts?.total ?? inviteRes.value?.count ?? 0)
+    : 0;
 
   if (!profilePayload) {
     renderError();
@@ -102,7 +120,6 @@ export async function renderMe() {
             <div class="me-muted">${user.username ? `Discord @${escHtml(user.username)}` : 'Signed in'}${roleName ? ` &middot; ${escHtml(roleName)}` : ''}</div>
             ${uid ? `<div class="me-xs me-muted">UID <span class="me-code">${escHtml(uid)}</span></div>` : '<div class="me-xs me-muted">UID not set - add it in Profile</div>'}
           </div>
-          <button type="button" class="btn btn-secondary" id="me-edit-profile">Edit profile</button>
         </div>
         <div class="me-chips">
           ${mainGuild ? `<span class="chip chip-brand">${escHtml(mainGuild.name || 'Guild')}</span>` : '<span class="chip">No guild yet</span>'}
@@ -116,25 +133,16 @@ export async function renderMe() {
           <button type="button" class="me-row" data-me-go="${escHtml(row.id)}">
             <span class="me-row-icon" aria-hidden="true"><i data-lucide="${escHtml(row.icon)}"></i></span>
             <span class="me-row-main"><span class="me-row-title">${escHtml(row.label)}</span><span class="me-row-desc">${escHtml(row.detail)}</span></span>
-            ${row.badge ? `<span class="chip chip-danger" aria-label="${escHtml(row.badge)} unread">${escHtml(row.badge)}</span>` : ''}
+            ${row.badge ? `<span class="chip chip-danger" aria-label="${escHtml(row.badgeAria || row.badge)}">${escHtml(row.badge)}</span>` : ''}
             ${row.chip ? `<span class="chip chip-warning">${escHtml(row.chip)}</span>` : ''}
             <i data-lucide="chevron-right" class="me-row-chevron" aria-hidden="true"></i>
           </button>`).join('')}
-        <a class="me-row me-row-danger" href="/auth/logout">
-          <span class="me-row-icon" aria-hidden="true"><i data-lucide="log-out"></i></span>
-          <span class="me-row-main"><span class="me-row-title">Sign out</span><span class="me-row-desc">Sign out on this device only</span></span>
-          <i data-lucide="chevron-right" class="me-row-chevron" aria-hidden="true"></i>
-        </a>
       </div>
 
-      <details class="me-card me-details">
-        <summary>More about this account</summary>
-        <p class="me-muted me-xs">Signed in as ${user.username ? `@${escHtml(user.username)}` : 'a member'}. A new sign-in from an unknown device triggers a Discord DM and a system notification.</p>
-        <div class="me-actions">
-          <button type="button" class="btn btn-secondary" id="me-linked-devices">Review devices</button>
-          <button type="button" class="btn btn-ghost" id="me-notification-settings">Notification settings</button>
-        </div>
-      </details>
+      <section class="me-card" aria-label="Account security">
+        <h2>Account security</h2>
+        <p class="me-muted me-xs">Signed in as ${user.username ? `@${escHtml(user.username)}` : 'a member'}. A new sign-in from an unknown device triggers a Discord DM and a system notification. Manage devices and sign out from <button type="button" class="btn btn-ghost btn-sm" data-me-go="settings">Settings</button>.</p>
+      </section>
     </div>`;
 
   pc.querySelectorAll('[data-me-go]').forEach((btn) => {
@@ -143,9 +151,6 @@ export async function renderMe() {
       if (target) navigate(target);
     });
   });
-  $('me-edit-profile')?.addEventListener('click', () => navigate('user-profile'));
-  $('me-linked-devices')?.addEventListener('click', () => navigate('settings'));
-  $('me-notification-settings')?.addEventListener('click', () => navigate('notification-settings'));
   initIcons?.(pc);
 }
 

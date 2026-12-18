@@ -1,10 +1,12 @@
 import { registry } from './registry.js';
 import { wikiEscape } from '../helpers.js';
+import { showConfirmDialog } from '../context.js';
 import { delegate } from '../../js/delegated.js';
 
 delegate('click', {
   'wiki.blocks.gear-card.add-stat': function () { window.wikiGearCardAddStat(); },
-  'wiki.blocks.gear-card.remove-stat': function (el) {
+  'wiki.blocks.gear-card.remove-stat': async function (el) {
+    if (!(await showConfirmDialog('Remove this stat?'))) return;
     el.closest('.wiki-gear-stat-row')?.remove();
   }
 });

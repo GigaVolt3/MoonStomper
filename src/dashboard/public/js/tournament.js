@@ -1,7 +1,16 @@
+    function syncThemeToggle() {
+      const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      const btn = document.getElementById('theme-toggle-btn');
+      const text = document.getElementById('theme-text');
+      if (btn) btn.setAttribute('aria-label', current === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
+      if (text) text.textContent = current === 'light' ? 'Light theme' : 'Dark theme';
+    }
+
     function toggleTournamentTheme() {
       const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
       document.documentElement.setAttribute('data-theme', current);
       try { localStorage.setItem('theme', current); localStorage.setItem('wiki-theme', current); } catch {}
+      syncThemeToggle();
     }
 
     const urlParams = new URLSearchParams(window.location.search);
@@ -14,6 +23,18 @@
     function esc(str) {
       if (typeof window.escapeHtml === 'function') return window.escapeHtml(str);
       return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    async function tnOverlay() {
+      return import('/js/overlay.js');
+    }
+    async function tnConfirm(opts) {
+      const { confirmAction } = await tnOverlay();
+      return confirmAction(opts);
+    }
+    async function tnDestructive(opts) {
+      const { showDestructiveConfirm } = await tnOverlay();
+      return showDestructiveConfirm(opts);
     }
 
 
@@ -195,7 +216,7 @@
         ${event.banner_url ? `<img src="${esc(event.banner_url)}" class="banner-img" alt="Banner">` : ''}
         <h1>
           ${esc(event.title)}
-          <span class="format-badge">${esc(event.tournament_format || '1v1')}</span>
+          <span class="format-badge">${esc(event.tournament_format || '1v1')}${event.tournament_format === '3v3' ? ` · ${event.team_mode === 'fixed' ? 'Fixed teams' : 'Random teams'}` : ''}</span>
         </h1>
         <div class="desc">${esc(event.description || 'No description provided.')}</div>
         <div class="meta-grid">
@@ -707,41 +728,50 @@
 
 
       const realPlayers = players.filter(p => !p.isBye);
-      const pendingOp = _pendingOps[m.id];
-      if (canManageTournament && realPlayers.length > 0) {
-        if (pendingOp) {
-          const pendingLabel = pendingOp.kind === 'reopen'
-            ? 'Re-opening match for rematch...'
-            : `Declaring ${esc(pendingOp.winnerLabel || 'winner')}...`;
-          html += `
-            <div class="declare-winner-row" style="background:rgba(var(--rgb-tour-gold), 0.08); border:1px dashed rgba(var(--rgb-tour-gold), 0.45); justify-content:center;">
-              <span style="display:flex; align-items:center; gap:8px; color:var(--color-tour-gold-soft); font-weight:700; font-size:0.8rem; animation:pulse 1.2s ease-in-out infinite;">
-                <span style="width:12px;height:12px;border:2px solid rgba(var(--rgb-tour-gold), 0.3);border-top-color:var(--color-tour-gold-soft);border-radius:50%;display:inline-block;"></span>
-                ${pendingLabel}
-              </span>
-            </div>
-          `;
-        } else if (!isDone && m.status !== 'cancelled' && !isBye) {
-          const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
-          html += `
-            <div class="declare-winner-row" style="flex-wrap:wrap; gap:4px;">
-              <select class="winner-select" id="winner-sel-${esc(m.id)}">${opts}</select>
-              <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">Declare winner</button>
-              ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-gold), 0.15); color:var(--color-tour-amber); border:1px solid rgba(var(--rgb-tour-gold), 0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">Skip cooldown</button>` : ''}
-              <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-red), 0.15); color:var(--tour-red-text); border:1px solid rgba(var(--rgb-tour-red), 0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">No Contest</button>
-            </div>
-          `;
-        } else if ((isDone || m.status === 'cancelled') && !isBye) {
-          html += `
-            <div class="declare-winner-row" style="background:rgba(var(--rgb-black), 0.35); border-top:1px dashed var(--border-color); justify-content:center;">
-              <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-blue), 0.2); color:var(--color-tour-sky); border:1px solid rgba(var(--rgb-tour-blue), 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">Re-open Match</button>
-            </div>
-          `;
-        }
-      }
+      html += matchAdminRowHtml(m, realPlayers);
 
       html += `</div>`;
       return html;
+    }
+
+    function matchAdminRowHtml(m, realPlayers, idPrefix = '') {
+      if (!canManageTournament || !realPlayers || realPlayers.length === 0) return '';
+      const isDone = m.isCompleted;
+      const isCancelled = m.isCancelled;
+      const isBye = m.isBye;
+      const isCooldown = m.cooldownUntil && m.cooldownUntil > Date.now();
+      const pendingOp = _pendingOps[m.id];
+      let rowHtml = '';
+      if (pendingOp) {
+        const pendingLabel = pendingOp.kind === 'reopen'
+          ? 'Re-opening match for rematch...'
+          : `Declaring ${esc(pendingOp.winnerLabel || 'winner')}...`;
+        rowHtml += `
+          <div class="declare-winner-row" style="background:rgba(var(--rgb-tour-gold), 0.08); border:1px dashed rgba(var(--rgb-tour-gold), 0.45); justify-content:center;">
+            <span style="display:flex; align-items:center; gap:8px; color:var(--color-tour-gold-soft); font-weight:700; font-size:0.8rem; animation:pulse 1.2s ease-in-out infinite;">
+              <span style="width:12px;height:12px;border:2px solid rgba(var(--rgb-tour-gold), 0.3);border-top-color:var(--color-tour-gold-soft);border-radius:50%;display:inline-block;"></span>
+              ${pendingLabel}
+            </span>
+          </div>
+        `;
+      } else if (!isDone && m.status !== 'cancelled' && !isBye) {
+        const opts = realPlayers.map(p => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('');
+        rowHtml += `
+          <div class="declare-winner-row" style="flex-wrap:wrap; gap:4px;">
+            <select class="winner-select" id="winner-sel-${esc(idPrefix)}${esc(m.id)}">${opts}</select>
+            <button type="button" class="btn-confirm-winner btn-declare-winner" data-mid="${esc(m.id)}">Declare winner</button>
+            ${isCooldown ? `<button type="button" class="btn-skip-cooldown" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-gold), 0.15); color:var(--color-tour-amber); border:1px solid rgba(var(--rgb-tour-gold), 0.4); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Skip mandatory preparation break">Skip cooldown</button>` : ''}
+            <button type="button" class="btn-no-contest" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-red), 0.15); color:var(--tour-red-text); border:1px solid rgba(var(--rgb-tour-red), 0.35); padding:5px 8px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.75rem; white-space:nowrap;" title="Both players unavailable — cancel match">No Contest</button>
+          </div>
+        `;
+      } else if ((isDone || m.status === 'cancelled') && !isBye) {
+        rowHtml += `
+          <div class="declare-winner-row" style="background:rgba(var(--rgb-black), 0.35); border-top:1px dashed var(--border-color); justify-content:center;">
+            <button type="button" class="btn-reopen-match" data-mid="${esc(m.id)}" style="background:rgba(var(--rgb-tour-blue), 0.2); color:var(--color-tour-sky); border:1px solid rgba(var(--rgb-tour-blue), 0.4); padding:6px 14px; border-radius:6px; font-weight:700; cursor:pointer; font-size:0.8rem; white-space:nowrap; width:100%;" title="Reset match to pending for rematch">Re-open Match</button>
+          </div>
+        `;
+      }
+      return rowHtml;
     }
 
 
@@ -811,10 +841,12 @@
           </div>`;
       }).join('');
 
+      const realPlayers = (n.players || []).filter(p => !p.isBye);
       return `<article class="round-match" aria-label="${esc(title)}, ${esc(status.text)}">
         <div class="round-match-head"><b>${esc(title)}</b><span class="status-badge ${status.cls}">${esc(status.text)}</span></div>
         <div class="match-players">${players}</div>
         ${n.isCancelled ? '<div class="round-match-note">Recorded as No contest. The reason stays on the bracket.</div>' : ''}
+        ${matchAdminRowHtml(n, realPlayers, 'rounds-')}
       </article>`;
     }
 
@@ -1273,7 +1305,9 @@
 
       container.style.display = 'block';
       const participants = data.participants || [];
-      const accepted = participants.filter(p => p.status === 'accepted' || p.approval_status === 'approved');
+      const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+      const dqListed = participants.filter(p => p.status === 'absent' && (p.approval_status || 'approved') === 'approved');
+      const isFixedMode = data.event.team_mode === 'fixed';
 
       const healerCount = accepted.filter(p => p.is_healer === 1).length;
       const nonHealerCount = accepted.length - healerCount;
@@ -1286,6 +1320,9 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
             <h3 style="margin:0; font-size:1.1rem; color:var(--text-bright, var(--color-white)); display:flex; align-items:center; gap:8px;">
               3v3 role confirmation and matchmaking
+              <span style="background:rgba(var(--rgb-tour-purple), 0.2); color:var(--color-tour-purple-soft); padding:2px 10px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-purple), 0.4); font-size:0.72rem; font-weight:700;">
+                ${isFixedMode ? 'Fixed teams' : 'Random — redrawn each round'}
+              </span>
             </h3>
             <div style="display:flex; gap:12px; font-size:0.85rem; font-weight:600;">
               <span style="background:rgba(var(--rgb-tour-purple), 0.2); color:var(--color-tour-purple-soft); padding:4px 12px; border-radius:16px; border:1px solid rgba(var(--rgb-tour-purple), 0.4);">
@@ -1306,6 +1343,7 @@
                 <tr style="border-bottom:2px solid rgba(var(--rgb-white), 0.1); color:var(--text-muted, var(--color-tour-gray-2));">
                   <th style="padding:10px 8px;">Check-In</th>
                   <th style="padding:10px 8px;">Competitor</th>
+                  <th style="padding:10px 8px;">Team ${isFixedMode ? '' : '(fixed mode)'}</th>
                   <th style="padding:10px 8px;">Healer Status</th>
                   <th style="padding:10px 8px;">Role Status</th>
                 </tr>
@@ -1320,6 +1358,9 @@
                       ${esc(p.display || p.username)}
                     </td>
                     <td style="padding:10px 8px;">
+                      <input type="text" class="inp-3v3-team" data-user-id="${esc(p.user_id)}" value="${esc(p.team_id || '')}" placeholder="Team name" maxlength="30" style="background:transparent; border:1px solid rgba(var(--rgb-white), 0.15); border-radius:6px; padding:3px 8px; color:var(--text-bright, var(--color-white)); font-size:0.85rem; width:130px;" ${!canManage ? 'disabled' : ''}>
+                    </td>
+                    <td style="padding:10px 8px;">
                       <label style="cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
                         <input type="checkbox" class="chk-3v3-healer" data-user-id="${esc(p.user_id)}" ${p.is_healer === 1 ? 'checked' : ''} ${!canManage ? 'disabled' : ''}>
                         <span>${p.is_healer === 1 ? 'Yes (Healer)' : 'No (DPS/Tank)'}</span>
@@ -1327,6 +1368,19 @@
                     </td>
                     <td style="padding:10px 8px;">
                       ${p.role_confirmed ? '<span style="color:var(--color-tour-green); font-weight:600;">Confirmed</span>' : '<span style="color:var(--color-tour-amber);">Pending</span>'}
+                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-dq" data-user-id="${esc(p.user_id)}" style="margin-left:8px; padding:2px 10px; font-size:0.75rem;">Disqualify</button>` : ''}
+                    </td>
+                  </tr>
+                `).join('')}
+                ${dqListed.map(p => `
+                  <tr style="border-bottom:1px solid rgba(var(--rgb-white), 0.05); opacity:0.55;">
+                    <td style="padding:10px 8px;">—</td>
+                    <td style="padding:10px 8px; font-weight:600;">${esc(p.display || p.username)}</td>
+                    <td style="padding:10px 8px;">${esc(p.team_id || '')}</td>
+                    <td style="padding:10px 8px;">${p.is_healer === 1 ? 'Yes (Healer)' : 'No (DPS/Tank)'}</td>
+                    <td style="padding:10px 8px;">
+                      <span style="color:var(--color-tour-red); font-weight:700;">Disqualified / Left</span>
+                      ${canManage ? `<button type="button" class="btn btn-secondary btn-3v3-reinstate" data-user-id="${esc(p.user_id)}" style="margin-left:8px; padding:2px 10px; font-size:0.75rem;">Reinstate</button>` : ''}
                     </td>
                   </tr>
                 `).join('')}
@@ -1370,7 +1424,8 @@
               updates.push({
                 user_id: chkIn.dataset.userId,
                 checked_in: chkIn.checked ? 1 : 0,
-                is_healer: chkH.checked ? 1 : 0
+                is_healer: chkH.checked ? 1 : 0,
+                team_id: row.querySelector('.inp-3v3-team')?.value.trim() || null
               });
             }
           });
@@ -1387,6 +1442,37 @@
           } else {
             showToast('' + (resData.error || 'Failed to save roles'), 'error');
           }
+        });
+
+        async function setParticipantStatus(userId, status, checkedIn) {
+          const rowUser = participants.find(p => String(p.user_id) === String(userId));
+          const res = await apiFetch(`/api/tournament/${eventId}/3v3/confirm-roles`, {
+            method: 'POST',
+            body: JSON.stringify({ participants: [{ user_id: userId, status, checked_in: checkedIn, is_healer: rowUser?.is_healer === 1 ? 1 : 0, team_id: rowUser?.team_id || null }] })
+          });
+          const resData = await parseJsonResponse(res);
+          if (res.ok && resData.success) {
+            showToast(status === 'absent' ? 'Player disqualified' : 'Player reinstated');
+            _lastMatchHash = '';
+            loadTournamentData(false, true);
+          } else {
+            showToast('' + (resData.error || 'Failed to update player'), 'error');
+          }
+        }
+        document.querySelectorAll('.btn-3v3-dq').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const ok = await tnDestructive({
+              title: 'Disqualify this player?',
+              bodyText: 'They are removed from future team generation and rounds. Already-generated matches stay — declare the opponent winner to forfeit them.',
+              losses: ['Their place in future team generation and rounds'],
+              confirmLabel: 'Disqualify'
+            });
+            if (!ok) return;
+            setParticipantStatus(btn.dataset.userId, 'absent', 0);
+          });
+        });
+        document.querySelectorAll('.btn-3v3-reinstate').forEach(btn => {
+          btn.addEventListener('click', () => setParticipantStatus(btn.dataset.userId, 'accepted', 1));
         });
 
         document.getElementById('btn-3v3-generate-teams')?.addEventListener('click', async () => {
@@ -1423,9 +1509,12 @@
 
       modal.innerHTML = `
         <div style="background:var(--color-tour-bg); border:1px solid var(--color-tour-red); border-radius:12px; padding:24px; max-width:500px; width:100%; box-shadow:0 12px 36px rgba(var(--rgb-black), 0.6); color:var(--color-white);">
-          <h3 style="margin-top:0; color:var(--tour-red-text); display:flex; align-items:center; gap:8px;">
-            Healer imbalance
-          </h3>
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">
+            <h3 style="margin-top:0; color:var(--tour-red-text); display:flex; align-items:center; gap:8px;">
+              Team setup needs attention
+            </h3>
+            <button type="button" id="btn-imbalance-close-x" class="modal-close" aria-label="Close" style="position:static; margin:-6px -6px 0 0;">&times;</button>
+          </div>
           <div style="background:rgba(var(--rgb-tour-red), 0.1); border-left:4px solid var(--color-tour-red); padding:12px 16px; border-radius:6px; margin:16px 0; font-size:0.9rem; white-space:pre-line;">
             ${esc(warningText)}
           </div>
@@ -1440,7 +1529,11 @@
         </div>
       `;
       modal.style.display = 'flex';
+      modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
 
+      document.getElementById('btn-imbalance-close-x').onclick = () => {
+        modal.style.display = 'none';
+      };
       document.getElementById('btn-imbalance-back').onclick = () => {
         modal.style.display = 'none';
       };
@@ -1554,65 +1647,6 @@
       });
     }
 
-    async function openOrganizer3v3(parentClose, openOverlay) {
-      const data = _lastTournamentData || {};
-      const accepted = (data.participants || []).filter(p => p.status === 'accepted' || p.approval_status === 'approved');
-      if (!accepted.length) {
-        showToast('No accepted participants to review.', 'error');
-        return;
-      }
-      const rows = accepted.map(p => `<div class="row-i" data-user-id="${esc(p.user_id)}">
-        <div class="grow"><div class="t">${esc(p.display || p.ign || p.username)}</div><div class="xs muted">${p.is_healer === 1 ? 'Healer' : 'Non-healer'} · ${p.checked_in === 0 ? 'Not checked in' : 'Checked in'}</div></div>
-        <label class="xs"><input type="checkbox" class="org-3v3-healer" ${p.is_healer === 1 ? 'checked' : ''}> Healer</label>
-        <label class="xs"><input type="checkbox" class="org-3v3-checkin" ${p.checked_in === 0 ? '' : 'checked'}> Checked in</label>
-      </div>`).join('');
-      const initialHealers = accepted.filter(p => p.is_healer === 1).length;
-      const initialChecked = accepted.filter(p => p.checked_in !== 0).length;
-      const handle = openOverlay({
-        title: '3v3 role confirm',
-        bodyHtml: `<div class="tn-stats" id="org-3v3-stats">
-            <span class="chip acc">Healers ${initialHealers}</span>
-            <span class="chip">Non-healers ${accepted.length - initialHealers}</span>
-            <span class="chip ok">Checked-in ${initialChecked}</span>
-            <span class="chip info">Ideal teams ${Math.floor(initialChecked / 3)}</span>
-          </div>
-          <div class="list" id="org-3v3-list">${rows}</div>
-          <div id="org-3v3-warning"></div>`,
-        confirmLabel: 'Confirm roles',
-        cancelLabel: 'Close',
-        size: 'lg',
-        onConfirm: async () => {
-          const updates = [];
-          handle.element.querySelectorAll('#org-3v3-list [data-user-id]').forEach(row => {
-            updates.push({
-              user_id: row.getAttribute('data-user-id'),
-              is_healer: row.querySelector('.org-3v3-healer')?.checked ? 1 : 0,
-              checked_in: row.querySelector('.org-3v3-checkin')?.checked ? 1 : 0
-            });
-          });
-          const ok = await orgPost('/3v3/confirm-roles', { participants: updates }, '3v3 roles and check-in saved.');
-          if (ok) { parentClose(); return true; }
-          return false;
-        }
-      });
-      const sync = () => {
-        const rowsNow = [...handle.element.querySelectorAll('#org-3v3-list [data-user-id]')];
-        const healers = rowsNow.filter(r => r.querySelector('.org-3v3-healer')?.checked).length;
-        const checked = rowsNow.filter(r => r.querySelector('.org-3v3-checkin')?.checked).length;
-        const ideal = Math.floor(checked / 3);
-        const stats = handle.element.querySelector('#org-3v3-stats');
-        if (stats) stats.innerHTML = `<span class="chip acc">Healers ${healers}</span><span class="chip">Non-healers ${rowsNow.length - healers}</span><span class="chip ok">Checked-in ${checked}</span><span class="chip info">Ideal teams ${ideal}</span>`;
-        const warn = handle.element.querySelector('#org-3v3-warning');
-        if (warn) warn.innerHTML = healers !== ideal
-          ? `<div class="alert bad" role="alert"><b>Roles are imbalanced.</b> ${checked} checked-in players make ${ideal} full team(s), which need ${ideal} healer(s), but ${healers} healer(s) are marked.</div>`
-          : `<div class="alert ok"><b>Roles are balanced.</b> ${healers} healer(s) for ${ideal} ideal team(s).</div>`;
-      };
-      handle.element.addEventListener('change', (e) => {
-        if (e.target.classList.contains('org-3v3-healer') || e.target.classList.contains('org-3v3-checkin')) sync();
-      });
-      sync();
-    }
-
     async function openOrganizerTools() {
       if (!canManageTournament) {
         showToast('Organizer tools are for organisers and judges only.', 'error');
@@ -1630,6 +1664,7 @@
       const completed = matches.filter(m => m.status === 'completed');
       const bodyHtml = `<p class="text-muted">Only organisers and judges see this sheet. Destructive actions name what is lost, and every action is written to the audit log.</p>
         <div style="display:grid; gap:8px;">
+          ${data.canOpenEditor ? '<button type="button" class="btn btn-secondary block" data-org-tool="edit">Edit event</button>' : ''}
           <button type="button" class="btn btn-primary block" data-org-tool="generate">Generate matches</button>
           <button type="button" class="btn btn-secondary block" data-org-tool="declare">Declare match winner</button>
           <button type="button" class="btn btn-secondary block" data-org-tool="changewinner">Change winner</button>
@@ -1649,6 +1684,26 @@
         const btn = e.target.closest('[data-org-tool]');
         if (!btn) return;
         const tool = btn.getAttribute('data-org-tool');
+
+        if (tool === 'edit') {
+          const guildId = _lastTournamentData?.event?.guild_id || _lastTournamentData?.event?.guildId;
+          if (!guildId) {
+            showToast('Could not determine this tournament server.', 'error');
+            return;
+          }
+          parentClose();
+          // The editor lives in the dashboard shell (its styles and app wiring are
+          // not loaded on this standalone page). Open it in Manage > Events and come
+          // back here when it closes; this page reloads fresh data on return.
+          const params = new URLSearchParams({
+            guild: String(guildId),
+            edit: String(eventId),
+            return: window.location.pathname,
+          });
+          try { localStorage.setItem('moonstomper_guild', String(guildId)); } catch { /* optional */ }
+          window.location.assign('/guild-events?' + params.toString());
+          return;
+        }
 
         if (tool === 'generate') {
           const ok = await showOverlayConfirm({
@@ -1774,7 +1829,11 @@
         }
 
         if (tool === 'role3') {
-          await openOrganizer3v3(parentClose, openOverlay);
+          parentClose();
+          activateTournamentTab('bracket-map');
+          const panel = document.getElementById('panel-3v3-roles-container');
+          if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
         }
       });
     }
@@ -1792,75 +1851,8 @@
     }
 
 
-    document.getElementById('btn-generate-matches-web').addEventListener('click', async () => {
-      const res = await apiFetch(`/api/tournament/${eventId}/generate-matches`, { method: 'POST' });
-      const data = await parseJsonResponse(res);
-      if (res.ok && data.success) {
-        _lastMatchHash = '';
-        loadTournamentData(false, true);
-      } else {
-        showToast('' + (data.error || 'Failed to generate matches'), 'error');
-      }
-    });
-
     document.getElementById('btn-organizer-tools')?.addEventListener('click', () => {
       openOrganizerTools().catch(() => showToast('Could not open organizer tools.', 'error'));
-    });
-
-    document.getElementById('btn-restart-matches-web').addEventListener('click', async () => {
-      const availableRounds = _availableRoundsList || [1];
-      let optionsText = 'Select which round to reset:\n\n';
-      optionsText += '0: Whole Tournament (Wipe All Matches & Return to Blank Phase)\n';
-      availableRounds.forEach(r => {
-        optionsText += `${r}: Round ${r}\n`;
-      });
-
-      const input = prompt(optionsText, '0');
-      if (input === null || input.trim() === '') return;
-
-      let targetRound = 'all';
-      const val = input.trim();
-      if (val === '0' || val.toLowerCase() === 'all') {
-        targetRound = 'all';
-      } else {
-        const num = parseInt(val, 10);
-        if (!isNaN(num) && availableRounds.includes(num)) {
-          targetRound = num;
-        } else {
-          return showToast('Invalid option selected. Please choose 0 for Whole Tournament or a valid round number.', 'error');
-        }
-      }
-
-      const confirmMsg = targetRound === 'all'
-        ? 'Are you sure you want to reset the Whole Tournament? This will wipe all matches and return to the blank pre-generation phase.'
-        : `Are you sure you want to restart Round ${targetRound}? This will reset match progress from Round ${targetRound} onwards.`;
-      if (!confirm(confirmMsg)) return;
-
-      const res = await apiFetch(`/api/tournament/${eventId}/restart`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetRound })
-      });
-      const data = await parseJsonResponse(res);
-      if (res.ok && data.success) {
-        _lastMatchHash = '';
-        loadTournamentData(false, true);
-      } else {
-        showToast('' + (data.error || 'Failed to restart tournament'), 'error');
-      }
-    });
-
-
-    document.getElementById('btn-owner-bump-cache')?.addEventListener('click', async () => {
-      if (!confirm('Update the web cache version? Open pages will reload with the new version.')) return;
-      const res = await apiFetch('/api/system/bump-cache-version', { method: 'POST' });
-      const data = await parseJsonResponse(res);
-      if (res.ok && data.success) {
-        showToast(data.message || 'Web cache version bumped', 'success');
-        setTimeout(() => location.reload(true), 1000);
-      } else {
-        showToast('' + (data.error || 'Failed to bump web cache version'), 'error');
-      }
     });
 
     async function checkWebCacheVersion() {
@@ -1898,33 +1890,19 @@
     setInterval(checkWebCacheVersion, 45000);
 
 
-    document.getElementById('btn-add-judge-web').addEventListener('click', async () => {
-      const input = prompt('Enter Discord User ID to assign as a Tournament Judge:');
-      if (!input) return;
-      const targetUserId = input.trim();
-
-      const res = await apiFetch(`/api/tournament/${eventId}/judges`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetUserId })
-      });
-      const data = await parseJsonResponse(res);
-      if (res.ok && data.success) {
-        _lastMatchHash = '';
-        loadTournamentData(false, true);
-      } else {
-        showToast('' + (data.error || 'Failed to assign judge'), 'error');
-      }
-    });
-
-
     document.addEventListener('click', async (e) => {
       if (!e.target) return;
 
 
       if (e.target.classList.contains('btn-remove-judge')) {
         const jId = e.target.dataset.jid;
-        if (!confirm('Remove this judge from the tournament?')) return;
+        const ok = await tnDestructive({
+          title: 'Remove this judge?',
+          bodyText: 'They lose access to declare winners, skip cooldowns and manage this tournament.',
+          losses: ['Their judge access on this tournament'],
+          confirmLabel: 'Remove judge'
+        });
+        if (!ok) return;
         const res = await apiFetch(`/api/tournament/${eventId}/judges/${jId}`, { method: 'DELETE' });
         const data = await parseJsonResponse(res);
         if (res.ok && data.success) {
@@ -1938,7 +1916,10 @@
 
       if (e.target.classList.contains('btn-declare-winner')) {
         const matchId = e.target.dataset.mid;
-        const sel = document.getElementById(`winner-sel-${matchId}`);
+        const card = e.target.closest('.match-card, .round-match');
+        const sel = (card && card.querySelector('.winner-select'))
+          || document.getElementById(`winner-sel-${matchId}`)
+          || document.getElementById(`winner-sel-rounds-${matchId}`);
         if (!sel || !sel.value) return showToast('Select a winner first.', 'error');
         if (_pendingOps[matchId]) return;
         const winnerId = sel.value;
@@ -1991,32 +1972,15 @@
       }
 
 
-      if (e.target.classList.contains('btn-reselect-winner')) {
-        const matchId = e.target.dataset.mid;
-        const sel = document.getElementById(`winner-reselect-${matchId}`);
-        if (!sel || !sel.value) return showToast('Select a winner first.', 'error');
-        const newWinnerId = sel.value;
-
-        if (!confirm('Change the winner of this match? Subsequent dependent rounds will be reset.')) return;
-
-        const res = await apiFetch(`/api/tournament/${eventId}/reopen-match`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ matchId, newWinnerId })
-        });
-        const data = await parseJsonResponse(res);
-        if (res.ok && data.success) {
-          _lastMatchHash = '';
-          loadTournamentData(false, true);
-        } else {
-          showToast('' + (data.error || 'Failed to change winner'), 'error');
-        }
-      }
-
-
       if (e.target.classList.contains('btn-reopen-match')) {
         const matchId = e.target.dataset.mid;
-        if (!confirm('Re-open this match for a rematch? Winner status will be cleared and subsequent rounds reset.')) return;
+        const ok = await tnDestructive({
+          title: 'Re-open this match?',
+          bodyText: 'Winner status will be cleared and subsequent rounds reset.',
+          losses: ['This match result', 'Every later round and the podium'],
+          confirmLabel: 'Re-open match'
+        });
+        if (!ok) return;
         if (_pendingOps[matchId]) return;
 
 
@@ -2050,7 +2014,13 @@
 
       if (e.target.classList.contains('btn-no-contest')) {
         const matchId = e.target.dataset.mid;
-        if (!confirm('Mark this match as No Contest? Both players will be eliminated from the tournament.')) return;
+        const ok = await tnDestructive({
+          title: 'Mark this match as No Contest?',
+          bodyText: 'Both players will be eliminated from the tournament.',
+          losses: ['A result for either player in this match'],
+          confirmLabel: 'Mark no contest'
+        });
+        if (!ok) return;
         const res = await apiFetch(`/api/tournament/${eventId}/cancel-match`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2063,19 +2033,6 @@
         } else {
           showToast('' + (data.error || 'Failed to cancel match'), 'error');
         }
-      }
-    });
-
-
-    document.getElementById('btn-end-tournament').addEventListener('click', async () => {
-      if (!confirm('End the tournament now? This will freeze all results and mark it as completed.')) return;
-      const res = await apiFetch(`/api/tournament/${eventId}/end`, { method: 'POST' });
-      const data = await parseJsonResponse(res);
-      if (res.ok && data.success) {
-        _lastMatchHash = '';
-        loadTournamentData(false, true);
-      } else {
-        showToast('' + (data.error || 'Failed to end tournament'), 'error');
       }
     });
 
@@ -2160,23 +2117,8 @@
 
         canManageTournament = Boolean(data.canManage);
         _maxLives = parseInt(data.event?.max_lives, 10) || 1;
-        const genBtn = document.getElementById('btn-generate-matches-web');
-        if (genBtn) genBtn.style.display = canManageTournament ? 'inline-block' : 'none';
-
         const orgBtn = document.getElementById('btn-organizer-tools');
         if (orgBtn) orgBtn.style.display = canManageTournament ? 'inline-block' : 'none';
-
-        const restartBtn = document.getElementById('btn-restart-matches-web');
-        if (restartBtn) restartBtn.style.display = (canManageTournament && data.matches && data.matches.length > 0) ? 'inline-block' : 'none';
-
-        const endBtn = document.getElementById('btn-end-tournament');
-        if (endBtn) endBtn.style.display = (canManageTournament && data.event.status !== 'completed') ? 'inline-block' : 'none';
-
-        const addJudgeBtn = document.getElementById('btn-add-judge-web');
-        if (addJudgeBtn) addJudgeBtn.style.display = canManageTournament ? 'inline-block' : 'none';
-
-        const bumpCacheBtn = document.getElementById('btn-owner-bump-cache');
-        if (bumpCacheBtn) bumpCacheBtn.style.display = (data.isOwner || canManageTournament) ? 'inline-block' : 'none';
 
 
 
@@ -2924,9 +2866,6 @@
     _clickActions['tournament.copy-uid'] = function (el) { copyUid(el, el.dataset.uid); };
     _clickActions['tournament.open-rules'] = function () { openRankingRulesModal(); };
     _clickActions['tournament.close-rules'] = function () { closeRankingRulesModal(); };
-    _clickActions['tournament.rules-overlay'] = function (el, ev) {
-      if (ev.target === el) closeRankingRulesModal();
-    };
     _clickActions['tournament.open-history'] = function (el) { openPlayerHistory(el.dataset.key); };
     _clickActions['tournament.close-history'] = function () { closePlayerHistory(); };
     _clickActions['tournament.history-overlay'] = function (el, ev) {
@@ -2950,15 +2889,36 @@
     (function mountRulesContent() {
       const modal = document.getElementById('ranking-rules-modal');
       const host = document.getElementById('ranking-rules-content');
-      if (!modal || !host) return;
-      const body = modal.querySelector('.modal-body');
-      if (body) {
-        body.removeAttribute('style');
-        host.appendChild(body);
+      if (!host) return;
+      if (modal) {
+        const body = modal.querySelector('.modal-body');
+        if (body) {
+          body.removeAttribute('style');
+          host.appendChild(body);
+        }
+        modal.remove();
       }
-      modal.remove();
     })();
 
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const imbalance = document.getElementById('modal-3v3-imbalance');
+      if (imbalance && imbalance.style.display === 'flex') {
+        imbalance.style.display = 'none';
+        return;
+      }
+      const historyModal = document.getElementById('history-modal');
+      if (historyModal && historyModal.style.display === 'flex') {
+        closePlayerHistory();
+        return;
+      }
+      const rankModal = document.getElementById('rank-reason-modal');
+      if (rankModal && rankModal.style.display === 'flex') {
+        closeRankReason();
+      }
+    });
+
+    syncThemeToggle();
     activateTournamentTab(desiredTabFromLocation(), { push: false });
 
     loadTournamentData();

@@ -5,7 +5,17 @@ import { delegate } from '../../js/delegated.js';
 
 delegate('click', {
   'wiki.blocks.image.choose-file': function () { window.wikiImageChooseFile(); },
-  'wiki.blocks.image.paste': function () { window.wikiImagePasteClick(); }
+  'wiki.blocks.image.paste': function () { window.wikiImagePasteClick(); },
+  'wiki.blocks.image.browse-media': function () {
+    if (typeof window.wikiOpenMediaLibrary !== 'function') return;
+    window.wikiOpenMediaLibrary(function(media) {
+      var src = document.getElementById('wiki-ed-src');
+      if (!src) return;
+      src.value = media.url;
+      src.dispatchEvent(new Event('input', { bubbles: true }));
+      src.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
 });
 
 delegate('change', {
@@ -94,9 +104,10 @@ registry.register('image', {
   },
   editFields(d) {
     return '<label>Image URL<input id="wiki-ed-src" class="wiki-input" value="' + wikiEscape(d.src||'') + '" placeholder="https://..."></label>' +
-      '<div style="display:flex;gap:6px;">' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
       '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.image.choose-file" style="flex:1;">Upload from PC</button>' +
       '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.image.paste" style="flex:1;">Paste from Clipboard</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.image.browse-media" style="flex:1 1 100%;">Browse media</button>' +
       '</div>' +
       '<input type="file" id="wiki-ed-file-upload" accept="image/*" style="display:none;" data-change="wiki.blocks.image.file-changed">' +
       '<p class="wiki-text-small wiki-muted" style="margin:4px 0 0;">Copy an image (Ctrl+C), then Ctrl+V here or click the button.</p>' +

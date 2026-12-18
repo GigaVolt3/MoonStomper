@@ -431,6 +431,22 @@
               "name": "description",
               "description": "Tournament details/rules",
               "required": false
+            },
+            {
+              "type": 3,
+              "choices": [
+                {
+                  "name": "Fixed teams (register as team)",
+                  "value": "fixed"
+                },
+                {
+                  "name": "Random teams (redrawn each round)",
+                  "value": "random"
+                }
+              ],
+              "name": "team_mode",
+              "description": "3v3 only: fixed teams register together, random redraws teams every round",
+              "required": false
             }
           ]
         },

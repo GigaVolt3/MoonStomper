@@ -7,6 +7,19 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (rel) => readFileSync(join(__dirname, rel), 'utf8');
 const src = read('modules/userEvents.js');
 
+describe('EVT-1 direct create entry (E-2)', () => {
+  it('wires the create button to the shared editor instead of navigating to Manage > Events', () => {
+    expect(src).toContain('id="btn-create-event-direct"');
+    expect(src).toContain("await import('./guildEvents.js')");
+    expect(src).toContain('openEventEditorModal(resolvedGuildId, null');
+    expect(src).toContain('resolveManagedGuildForCreate');
+    expect(src).toContain('/api/my-guilds');
+    expect(src).toContain('managedGuildServers.length > 0');
+    const handler = src.slice(src.indexOf('const createDirectBtn'), src.indexOf('renderEventsList();'));
+    expect(handler).not.toContain("navigate('guild-events')");
+  });
+});
+
 describe('EVT-1 events segment + list', () => {
   it('renders an Events|Tournaments segment with tab semantics', () => {
     expect(src).toContain("segmentBar.setAttribute('role', 'tablist')");
@@ -99,7 +112,10 @@ describe('EVT-2 single sign-up sheet + roster tab', () => {
   });
 
   it('keeps the register POST contract (status/role_selected/form_responses)', () => {
-    expect(src).toContain("body: JSON.stringify({ status, role_selected, form_responses, note })");
+    expect(src).toContain("const regBody = { status, role_selected, form_responses, note };");
+    expect(src).toContain("body: JSON.stringify(regBody)");
+    expect(src).toContain("regBody.team_id");
+    expect(src).toContain("regBody.is_healer");
     expect(src).toContain("api(`/api/user-events/${ev.id}/register`");
     expect(src).toContain("api(`/api/user-events/${ev.id}/cancel`");
   });

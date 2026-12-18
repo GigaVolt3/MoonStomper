@@ -22,12 +22,19 @@ describe('ORG-1 organizer tools sheet (web)', () => {
 
   it('lists every organizer action behind the role gate', () => {
     for (const action of [
-      'generate', 'declare', 'changewinner', 'reopen', 'nocontest',
+      'edit', 'generate', 'declare', 'changewinner', 'reopen', 'nocontest',
       'restart', 'skip', 'end', 'judges', 'role3'
     ]) {
       expect(bracket).toContain(`data-org-tool="${action}"`);
     }
     expect(bracket).toContain("Organizer tools are for organisers and judges only.");
+  });
+
+  it('offers Edit event as a non-destructive organizer tool wired to the shared editor', () => {
+    expect(bracket).toContain('data-org-tool="edit">Edit event</button>');
+    expect(bracket).not.toContain("await import('/modules/guildEvents.js')");
+    expect(bracket).toContain("window.location.assign('/guild-events?' + params.toString())");
+    expect(bracket).toContain('loadTournamentData(false, true)');
   });
 
   it('reuses the shared overlay and names losses on destructive actions', () => {
@@ -50,11 +57,14 @@ describe('ORG-1 organizer tools sheet (web)', () => {
     expect(bracket).toContain('action_logs');
   });
 
-  it('confirms 3v3 healer and check-in state with an imbalance warning', () => {
-    expect(bracket).toContain('org-3v3-healer');
-    expect(bracket).toContain('org-3v3-checkin');
-    expect(bracket).toContain('Roles are imbalanced.');
+  it('keeps 3v3 role editing in the inline bracket panel and scrolls there from Organizer tools', () => {
+    expect(bracket).toContain('chk-3v3-healer');
+    expect(bracket).toContain('chk-3v3-checkin');
+    expect(bracket).toContain('3v3 role confirmation and matchmaking');
+    expect(bracket).toContain("if (tool === 'role3')");
+    expect(bracket).toContain("document.getElementById('panel-3v3-roles-container')");
     expect(bracket).toContain('/3v3/confirm-roles');
+    expect(bracket).not.toContain('openOrganizer3v3');
   });
 });
 

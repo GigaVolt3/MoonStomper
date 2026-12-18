@@ -1,5 +1,6 @@
 import { State, $, escHtml, api, initIcons, toast, setLoading, openOverlay } from '../core.js';
 import { navigate } from '../app.js';
+import { pageHeader } from '../js/ui-kit.js';
 import { evaluateLocalCriteria, criteriaText } from './guildRewards.js';
 
 // M2: Me > My guild and rewards. Current guild, weekly points and
@@ -46,28 +47,35 @@ function stepList(status) {
   </ol>`;
 }
 
-function findGuildSheet(server, ign, onSent) {
-  const noteField = `
-    <div class="me-field">
-      <label for="mg-ign">Your in-game name (IGN)</label>
-      <input id="mg-ign" class="input" maxlength="30" value="${escHtml(ign || '')}" />
-      <span class="me-help">Use the exact name from your weekly screenshot.</span>
-    </div>
-    <div class="me-field">
-      <label for="mg-note">Note for the admin (optional)</label>
-      <input id="mg-note" class="input" maxlength="200" placeholder="Healer main, active weekends" />
+function ignBlockHtml(ign, inputId, editAttr) {
+  const value = String(ign || '').trim();
+  if (!value) {
+    return `<div class="me-alert is-warning" role="status"><span>Set your in-game name in Profile before sending a join request. <button type="button" class="btn btn-secondary btn-sm" ${editAttr}>Open Profile</button></span></div>`;
+  }
+  return `<div class="me-field">
+      <label for="${inputId}">Your in-game name (IGN)</label>
+      <input id="${inputId}" class="input" value="${escHtml(value)}" readonly aria-readonly="true" />
+      <span class="me-help">From your profile. <button type="button" class="btn btn-ghost btn-sm" ${editAttr}>Edit in Profile</button></span>
     </div>`;
-  openOverlay({
+}
+
+function findGuildSheet(server, ign, onSent) {
+  const hasIgn = Boolean(String(ign || '').trim());
+  const handle = openOverlay({
     title: `Join ${server.name || 'this server'}`,
     bodyHtml: `
       <p class="me-muted me-xs">You stay in your current guild until an admin approves this request.</p>
-      ${noteField}
+      ${ignBlockHtml(ign, 'mg-ign', 'data-mg-edit-profile')}
+      <div class="me-field">
+        <label for="mg-note">Note for the admin (optional)</label>
+        <input id="mg-note" class="input" maxlength="200" placeholder="Healer main, active weekends" />
+      </div>
     `,
     confirmLabel: 'Send join request',
     cancelLabel: 'Not yet',
-    initialFocus: '#mg-ign',
+    initialFocus: hasIgn ? '#mg-note' : '[data-mg-edit-profile]',
     onConfirm: async () => {
-      const ignValue = String($('mg-ign')?.value || '').trim();
+      const ignValue = String($('mg-ign')?.value || ign || '').trim();
       if (!ignValue) {
         toast('Set your in-game name first.', 'warning');
         return false;
@@ -86,6 +94,10 @@ function findGuildSheet(server, ign, onSent) {
       toast(res?.error || 'Could not send the join request.', 'error');
       return false;
     },
+  });
+  handle.element.querySelector('[data-mg-edit-profile]')?.addEventListener('click', () => {
+    handle.close(false);
+    navigate('user-profile');
   });
 }
 
@@ -174,39 +186,144 @@ function rewardsCardHtml(rewards, claims, weekly) {
     <h2>Rewards this week</h2>
     <p class="me-muted me-xs">Tick the rewards you want. Leave a reward unticked and you will not get it, even if you qualify. You can change your mind until it is handed out.</p>
     ${blocks}
-    <div class="me-actions"><button type="button" class="btn btn-primary" id="mg-save-rewards" disabled>Save my choices</button></div>
+    <p class="me-help" id="mg-save-hint">Tick a reward, then Save - one per campaign unless stated.</p>
+    <div class="me-actions"><span class="me-help" id="mg-selected-count" role="status">0 selected</span><button type="button" class="btn btn-primary" id="mg-save-rewards" disabled>Save my choices</button></div>
   </section>`;
 }
 
-function changeGuildSheet({ approved, mainGuild, joinable, onPick, onRequest, onFind }) {
-  const overlay = document.createElement('div');
-  overlay.className = 'mg-sheet-backdrop';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(var(--rgb-black), .72);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:18px;';
-  const card = document.createElement('div');
-  card.className = 'me-card';
-  card.setAttribute('role', 'dialog');
-  card.setAttribute('aria-label', 'Change guild');
-  card.style.cssText = 'max-width:520px;width:100%;margin-top:8vh;';
+function serverActionHtml(s, attr) {
+  const policy = s.joiningPolicy?.policy || 'request_to_join';
+  const status = s.userStatus || 'none';
+  const isMember = s.hasJoined || status === 'member';
+  const pending = status === 'pending';
+  if (isMember) return `<a class="btn btn-secondary btn-sm" href="${s.id ? `/guild/${encodeURIComponent(s.id)}` : '/guild-public'}">Open</a>`;
+  if (pending) return '<span class="me-help">Waiting for review</span>';
+  if (policy === 'disable_joining') return '<span class="chip chip-danger">Closed</span>';
+  return `<button type="button" class="btn btn-primary btn-sm" ${attr}="${escHtml(s.id)}">${policy === 'allow_automatically' ? 'Join' : 'Request'}</button>`;
+}
+
+function changeGuildSheet({ approved, mainGuild, joinable, servers = [], discoverFailed, profile, onPick, onRequest, onJoinServer }) {
+  const ign = String(profile?.game_username || '').trim();
   const others = approved.filter((g) => !mainGuild || String(g.id) !== String(mainGuild.id));
   const switchRows = others.map((g) => `<div class="me-row"><span class="me-row-main"><span class="me-row-title">${escHtml(g.name || g.id)}</span><span class="me-row-desc">You are accepted here</span></span><button type="button" class="btn btn-primary btn-sm" data-sheet-pick="${escHtml(g.id)}">Use this guild</button></div>`).join('');
   const requestRows = joinable.map((g) => {
     const pending = g.membershipStatus === 'pending';
-    return `<div class="me-row"><span class="me-row-main"><span class="me-row-title">${escHtml(g.name || g.id)}</span><span class="me-row-desc">${pending ? 'Waiting for a server admin to review your request.' : g.membershipStatus === 'rejected' ? 'Your last request was declined. You can ask again.' : 'Not accepted yet. Ask the admin to accept you.'}</span></span><button type="button" class="btn ${pending ? 'btn-secondary' : 'btn-primary'} btn-sm" data-sheet-request="${escHtml(g.id)}" ${pending ? 'disabled' : ''}>${pending ? 'Waiting' : 'Request to join'}</button></div>`;
+    const action = pending
+      ? '<span class="me-help">Waiting for review</span>'
+      : `<button type="button" class="btn btn-primary btn-sm" data-sheet-request="${escHtml(g.id)}">Request to join</button>`;
+    return `<div class="me-row"><span class="me-row-main"><span class="me-row-title">${escHtml(g.name || g.id)}</span><span class="me-row-desc">${pending ? 'Waiting for a server admin to review your request.' : g.membershipStatus === 'rejected' ? 'Your last request was declined. You can ask again.' : 'Not accepted yet. Ask the admin to accept you.'}</span></span>${action}</div>`;
   }).join('');
-  card.innerHTML = `
-    <div class="me-hero"><div class="me-hero-main"><h2>Change guild</h2><div class="me-muted me-xs">Pick the guild you play in. Rewards and your roster follow it.</div></div><button type="button" class="btn btn-ghost btn-sm" data-sheet-close>Close</button></div>
-    ${switchRows ? `<h3 class="me-xs">Your guilds</h3><div class="me-list">${switchRows}</div>` : ''}
-    ${requestRows ? `<h3 class="me-xs">Request to join</h3><div class="me-list">${requestRows}</div>` : ''}
-    ${!switchRows && !requestRows ? '<p class="me-muted me-xs">No other guilds yet.</p>' : ''}
-    <div class="me-actions"><button type="button" class="btn btn-secondary" data-sheet-find>Find another server</button></div>`;
-  overlay.appendChild(card);
-  document.body.appendChild(overlay);
-  const close = () => overlay.remove();
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-  card.querySelector('[data-sheet-close]')?.addEventListener('click', close);
-  card.querySelectorAll('[data-sheet-pick]').forEach((b) => b.addEventListener('click', () => { close(); onPick(b.getAttribute('data-sheet-pick')); }));
-  card.querySelectorAll('[data-sheet-request]').forEach((b) => b.addEventListener('click', () => { close(); onRequest(b.getAttribute('data-sheet-request')); }));
-  card.querySelector('[data-sheet-find]')?.addEventListener('click', () => { close(); onFind(); });
+  const serverRows = servers.map((s) => {
+    const status = s.userStatus || 'none';
+    const policy = s.joiningPolicy?.policy || 'request_to_join';
+    const isMember = s.hasJoined || status === 'member';
+    const pending = status === 'pending';
+    return `<div class="me-row" data-sheet-server-row data-name="${escHtml(String(s.name || '').toLowerCase())}">
+      <span class="me-row-main"><span class="me-row-title">${escHtml(s.name || 'Guild')}</span><span class="me-row-desc">${Number(s.memberCount || 0)} members${isMember ? ' &middot; You are a member' : ''}</span></span>
+      ${isMember ? statusChip('member') : pending ? statusChip('pending') : status === 'approved' ? statusChip('approved') : policyChip(policy)}
+      ${serverActionHtml(s, 'data-sheet-join')}
+    </div>`;
+  }).join('');
+
+  const handle = openOverlay({
+    title: 'Change guild',
+    bodyHtml: `
+      <p class="me-muted me-xs">Pick the guild you play in. Rewards and your roster follow it.</p>
+      ${switchRows ? `<h3 class="me-xs">Your guilds</h3><div class="me-list">${switchRows}</div>` : ''}
+      ${requestRows ? `<h3 class="me-xs">Request to join</h3><div class="me-list">${requestRows}</div>` : ''}
+      ${!switchRows && !requestRows ? '<p class="me-muted me-xs">No other guilds yet.</p>' : ''}
+      <h3 class="me-xs">Find another server</h3>
+      <div class="me-field">
+        <label for="mg-sheet-search">Search guilds</label>
+        <input id="mg-sheet-search" class="input" type="search" placeholder="Search guilds" autocomplete="off" />
+        <div class="me-actions">
+          <span class="me-help" id="mg-sheet-no-results" hidden></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="mg-sheet-clear-search" hidden>Clear search</button>
+        </div>
+      </div>
+      <div class="me-list" id="mg-sheet-server-list">
+        ${discoverFailed ? '<p class="me-muted me-xs">Could not load the public server list. Try again shortly.</p>' : ''}
+        ${serverRows || (discoverFailed ? '' : '<p class="me-muted me-xs">No public guilds yet. Ask a guild leader for an invite, or check back later.</p>')}
+      </div>
+      <div id="mg-sheet-join" class="me-card" hidden>
+        <h3 class="me-xs" id="mg-sheet-join-title">Send join request</h3>
+        ${ignBlockHtml(ign, 'mg-sheet-ign', 'data-sheet-edit-profile')}
+        <div class="me-field">
+          <label for="mg-sheet-note">Note for the admin (optional)</label>
+          <input id="mg-sheet-note" class="input" maxlength="200" placeholder="Healer main, active weekends" />
+        </div>
+        <div class="me-actions">
+          <button type="button" class="btn btn-primary" id="mg-sheet-join-send">Send join request</button>
+          <button type="button" class="btn btn-secondary" id="mg-sheet-join-back">Back to search</button>
+        </div>
+      </div>
+    `,
+    cancelLabel: 'Close',
+    initialFocus: '#mg-sheet-search',
+  });
+
+  const panel = handle.element;
+  const close = () => handle.close(false);
+  panel.querySelectorAll('[data-sheet-pick]').forEach((b) => b.addEventListener('click', () => { close(); onPick?.(b.getAttribute('data-sheet-pick')); }));
+  panel.querySelectorAll('[data-sheet-request]').forEach((b) => b.addEventListener('click', () => { close(); onRequest?.(b.getAttribute('data-sheet-request')); }));
+  panel.querySelectorAll('[data-sheet-edit-profile]').forEach((b) => b.addEventListener('click', () => { close(); navigate('user-profile'); }));
+
+  const search = panel.querySelector('#mg-sheet-search');
+  const empty = panel.querySelector('#mg-sheet-no-results');
+  const clearBtn = panel.querySelector('#mg-sheet-clear-search');
+  const applyFilter = () => {
+    const query = String(search?.value || '').trim();
+    const lower = query.toLowerCase();
+    let visible = 0;
+    panel.querySelectorAll('[data-sheet-server-row]').forEach((row) => {
+      const name = row.getAttribute('data-name') || '';
+      const match = !lower || name.includes(lower);
+      row.hidden = !match;
+      if (match) visible += 1;
+    });
+    const hasQuery = Boolean(lower);
+    if (empty) {
+      empty.hidden = !(hasQuery && visible === 0);
+      empty.textContent = hasQuery && visible === 0 ? `No guilds match "${query}"` : '';
+    }
+    if (clearBtn) clearBtn.hidden = !hasQuery;
+  };
+  search?.addEventListener('input', applyFilter);
+  clearBtn?.addEventListener('click', () => {
+    if (search) { search.value = ''; search.focus(); }
+    applyFilter();
+  });
+
+  let selectedServer = null;
+  const joinPanel = panel.querySelector('#mg-sheet-join');
+  const joinTitle = panel.querySelector('#mg-sheet-join-title');
+  const noteInput = panel.querySelector('#mg-sheet-note');
+  const sendBtn = panel.querySelector('#mg-sheet-join-send');
+  panel.querySelectorAll('[data-sheet-join]').forEach((b) => b.addEventListener('click', () => {
+    selectedServer = servers.find((s) => String(s.id) === String(b.getAttribute('data-sheet-join'))) || null;
+    if (!selectedServer) return;
+    if (joinTitle) joinTitle.textContent = `Join ${selectedServer.name || 'server'}`;
+    if (noteInput) noteInput.value = '';
+    if (joinPanel) {
+      joinPanel.hidden = false;
+      joinPanel.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  }));
+  panel.querySelector('#mg-sheet-join-back')?.addEventListener('click', () => { if (joinPanel) joinPanel.hidden = true; });
+  sendBtn?.addEventListener('click', async () => {
+    if (!selectedServer) return;
+    const ignValue = String(panel.querySelector('#mg-sheet-ign')?.value || ign || '').trim();
+    if (!ignValue) { toast('Set your in-game name in Profile first.', 'warning'); return; }
+    const note = String(panel.querySelector('#mg-sheet-note')?.value || '').trim();
+    sendBtn.disabled = true;
+    let ok = false;
+    try {
+      ok = await onJoinServer?.(selectedServer, ignValue, note);
+    } finally {
+      sendBtn.disabled = false;
+    }
+    if (ok) close();
+  });
 }
 
 async function saveRewardChoices(pc, guildId, claims) {
@@ -229,13 +346,19 @@ async function saveRewardChoices(pc, guildId, claims) {
   return added + removed;
 }
 
+function onMeGuildRoute() {
+  return !State.currentPage || State.currentPage === 'me-guild' || State.currentPage === 'my-guild';
+}
+
 export async function renderMeGuild() {
+  if (!onMeGuildRoute()) return;
   setLoading();
   const [profileRes, guildsRes, discoverRes] = await Promise.allSettled([
     api('/api/user/profile'),
     api('/api/guild-rewards/my-guilds'),
     api('/api/servers/discover'),
   ]);
+  if (!onMeGuildRoute()) return;
 
   const pc = $('page-content');
   if (!pc) return;
@@ -243,10 +366,13 @@ export async function renderMeGuild() {
   if (guildsRes.status === 'rejected' || !guildsRes.value) {
     pc.innerHTML = `
       <div class="me-page">
+        <button type="button" class="btn btn-ghost btn-sm me-back" id="mg-back"><i data-lucide="chevron-left"></i> Back to Me</button>
         <div class="page-head"><h1>My guild and rewards</h1><p>Your current guild, points and rewards.</p></div>
-        <div class="me-card" role="alert"><h2>Could not load your guilds</h2><p class="me-muted">The server did not answer. Your membership has not changed.</p><button type="button" class="btn btn-primary" id="mg-retry">Try again</button></div>
+        <div class="me-card" role="alert"><h2>Could not load your guilds</h2><p class="me-muted">The server did not answer. Your membership has not changed.</p><div class="me-actions"><button type="button" class="btn btn-primary" id="mg-retry">Try again</button></div></div>
       </div>`;
+    $('mg-back')?.addEventListener('click', () => navigate('me'));
     $('mg-retry')?.addEventListener('click', () => renderMeGuild());
+    initIcons?.(pc);
     return;
   }
 
@@ -265,6 +391,7 @@ export async function renderMeGuild() {
       loadGuildRewards(mainGuild.id),
     ]);
   }
+  if (!onMeGuildRoute()) return;
   const weekly = myStatus?.weekly || null;
   const claims = Array.isArray(myStatus?.claims) ? myStatus.claims : [];
   const points = weekly?.weekly_activity_table ?? weekly?.last_week_activity ?? null;
@@ -288,7 +415,7 @@ export async function renderMeGuild() {
             <div class="me-muted">${mainGuild.leader ? 'You lead this guild' : 'Member'}${points != null ? ` &middot; ${escHtml(String(points))} points this week` : ''}${rank != null ? ` &middot; Rank ${escHtml(String(rank))}` : ''}</div>
             ${requestNote}
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="mg-edit-guild">Edit guild</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="mg-edit-guild">Change guild</button>
         </div>
         <div class="me-actions">
           <button type="button" class="btn btn-secondary" id="mg-rewards">Upload screenshot</button>
@@ -298,13 +425,13 @@ export async function renderMeGuild() {
         <h2>No guild yet</h2>
         <p class="me-muted">You can browse guilds and read the Wiki. Rewards, guild events and guild chat unlock after an admin accepts your first join request.</p>
         ${requestNote}
-        <div class="me-actions"><button type="button" class="btn btn-primary" id="mg-edit-guild">Choose a guild</button><a class="btn btn-ghost" href="/guild-public">Browse public guilds</a></div>
+        <div class="me-actions"><button type="button" class="btn btn-primary" id="mg-edit-guild">Change guild</button><a class="btn btn-ghost" href="/guild-public">Browse public guilds</a></div>
       </section>`;
 
   pc.innerHTML = `
     <div class="me-page">
       <button type="button" class="btn btn-ghost btn-sm me-back" id="mg-back"><i data-lucide="chevron-left"></i> Back to Me</button>
-      <div class="page-head"><h1>My guild and rewards</h1><p>Your guild, points and the rewards you want this week.</p></div>
+      <div id="mg-header"></div>
 
       <div class="me-grid">
         <div class="me-page">
@@ -319,25 +446,22 @@ export async function renderMeGuild() {
             <label for="mg-search">Guild name</label>
             <input id="mg-search" class="input" type="search" placeholder="Search guilds" autocomplete="off" />
             <span class="me-help">Not sure? Ask your guild leader for the exact name.</span>
+            <div class="me-actions">
+              <span class="me-help" id="mg-no-results" hidden></span>
+              <button type="button" class="btn btn-ghost btn-sm" id="mg-clear-search" hidden>Clear search</button>
+            </div>
           </div>
           <div class="me-list" id="mg-server-list">
             ${discoverFailed ? '<p class="me-muted me-xs">Could not load the public server list. Try again shortly.</p>' : ''}
             ${servers.map((s) => {
-              const policy = s.joiningPolicy?.policy || 'request_to_join';
               const status = s.userStatus || 'none';
+              const policy = s.joiningPolicy?.policy || 'request_to_join';
               const isMember = s.hasJoined || status === 'member';
               const pending = status === 'pending';
-              const action = isMember
-                ? `<a class="btn btn-secondary btn-sm" href="${s.id ? `/guild/${encodeURIComponent(s.id)}` : '/guild-public'}">Open</a>`
-                : pending
-                  ? '<button type="button" class="btn btn-secondary btn-sm" disabled>Waiting</button>'
-                  : policy === 'disable_joining'
-                    ? '<span class="chip chip-danger">Closed</span>'
-                    : `<button type="button" class="btn btn-primary btn-sm" data-mg-join="${escHtml(s.id)}" data-mg-name="${escHtml(s.name || '')}">${policy === 'allow_automatically' ? 'Join' : 'Request'}</button>`;
               return `<div class="me-row" data-mg-server-row data-name="${escHtml(String(s.name || '').toLowerCase())}">
                 <span class="me-row-main"><span class="me-row-title">${escHtml(s.name || 'Guild')}</span><span class="me-row-desc">${Number(s.memberCount || 0)} members${isMember ? ' &middot; You are a member' : ''}</span></span>
                 ${isMember ? statusChip('member') : pending ? statusChip('pending') : status === 'approved' ? statusChip('approved') : policyChip(policy)}
-                ${action}
+                ${serverActionHtml(s, 'data-mg-join')}
               </div>`;
             }).join('')}
             ${!discoverFailed && !servers.length ? '<p class="me-muted me-xs">No public guilds yet. Ask a guild leader for an invite, or check back later.</p>' : ''}
@@ -346,15 +470,44 @@ export async function renderMeGuild() {
       </div>
     </div>`;
 
+  const header = pageHeader({
+    title: 'My guild and rewards',
+    crumbs: [{ label: 'Me', route: 'me' }, { label: 'My guild and rewards' }],
+  });
+  if (header) {
+    const sub = document.createElement('p');
+    sub.className = 'page-header-sub';
+    sub.textContent = 'Your guild, points and the rewards you want this week.';
+    header.querySelector('.page-header-main')?.appendChild(sub);
+    $('mg-header')?.replaceWith(header);
+  }
+
   initIcons?.(pc);
 
-  const focusFind = () => { $('mg-find')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); $('mg-search')?.focus(); };
   $('mg-back')?.addEventListener('click', () => navigate('me'));
   $('mg-rewards')?.addEventListener('click', () => navigate('guild-rewards'));
+  const onJoinServer = async (server, ignValue, note) => {
+    const reason = `IGN: ${ignValue}${note ? ` - ${note}` : ''}`;
+    const res = await api(`/api/servers/${encodeURIComponent(server.id)}/join-request`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }).catch(() => null);
+    if (res && (res.success || res.request || res.status)) {
+      toast('Request sent. We will notify you when an admin decides.', 'success');
+      renderMeGuild();
+      return true;
+    }
+    toast(res?.error || 'Could not send the join request.', 'error');
+    return false;
+  };
+
   $('mg-edit-guild')?.addEventListener('click', () => changeGuildSheet({
     approved,
     mainGuild,
     joinable,
+    servers,
+    discoverFailed,
+    profile,
     onPick: async (guildId) => {
       const res = await api('/api/guild-rewards/main-guild', { method: 'POST', body: JSON.stringify({ guildId }) });
       if (res?.error) { toast(res.error, 'error'); return; }
@@ -367,19 +520,35 @@ export async function renderMeGuild() {
       const guild = joinable.find((g) => String(g.id) === String(guildId));
       if (guild) requestMembership(guild, () => renderMeGuild());
     },
-    onFind: focusFind,
+    onJoinServer,
   }));
+
+  const updateRewardState = () => {
+    const editable = [...pc.querySelectorAll('.mg-pick:not([disabled])')];
+    const selected = [...pc.querySelectorAll('.mg-pick:checked')].length;
+    const count = $('mg-selected-count');
+    if (count) count.textContent = `${selected} selected`;
+    const save = $('mg-save-rewards');
+    if (save) save.disabled = !editable.length || !editable.some((b) => (b.dataset.ticked === '1') !== b.checked);
+  };
 
   // Reward ticks: one reward per campaign unless it allows several.
   pc.querySelectorAll('.mg-campaign').forEach((wrap) => {
     const multi = wrap.getAttribute('data-multi') === '1';
     const boxes = [...wrap.querySelectorAll('.mg-pick')];
     boxes.forEach((box) => box.addEventListener('change', () => {
-      if (box.checked && !multi) boxes.forEach((o) => { if (o !== box && !o.disabled) o.checked = false; });
-      const save = $('mg-save-rewards');
-      if (save) save.disabled = !pc.querySelector('.mg-pick:not([disabled])') || ![...pc.querySelectorAll('.mg-pick:not([disabled])')].some((b) => (b.dataset.ticked === '1') !== b.checked);
+      if (box.checked && !multi) {
+        let autoUnticked = false;
+        boxes.forEach((o) => {
+          if (o !== box && !o.disabled && o.checked) { o.checked = false; autoUnticked = true; }
+        });
+        if (autoUnticked) toast('Only one reward can be chosen in this campaign, so the other choice was unticked.', 'info');
+      }
+      updateRewardState();
     }));
   });
+  updateRewardState();
+
   $('mg-save-rewards')?.addEventListener('click', async (event) => {
     const btn = event.currentTarget;
     btn.disabled = true;
@@ -395,11 +564,30 @@ export async function renderMeGuild() {
     });
   });
 
-  $('mg-search')?.addEventListener('input', (event) => {
-    const query = String(event.target.value || '').trim().toLowerCase();
-    pc.querySelectorAll('[data-mg-server-row]').forEach((row) => {
+  const applyServerFilter = () => {
+    const query = String($('mg-search')?.value || '').trim();
+    const lower = query.toLowerCase();
+    const rows = [...pc.querySelectorAll('[data-mg-server-row]')];
+    let visible = 0;
+    rows.forEach((row) => {
       const name = row.getAttribute('data-name') || '';
-      row.hidden = Boolean(query) && !name.includes(query);
+      const match = !lower || name.includes(lower);
+      row.hidden = !match;
+      if (match) visible += 1;
     });
+    const hasQuery = Boolean(lower);
+    const empty = $('mg-no-results');
+    if (empty) {
+      empty.hidden = !(hasQuery && rows.length > 0 && visible === 0);
+      empty.textContent = hasQuery && rows.length > 0 && visible === 0 ? `No guilds match "${query}"` : '';
+    }
+    const clearBtn = $('mg-clear-search');
+    if (clearBtn) clearBtn.hidden = !hasQuery;
+  };
+  $('mg-search')?.addEventListener('input', applyServerFilter);
+  $('mg-clear-search')?.addEventListener('click', () => {
+    const input = $('mg-search');
+    if (input) { input.value = ''; input.focus(); }
+    applyServerFilter();
   });
 }

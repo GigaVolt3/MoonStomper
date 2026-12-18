@@ -79,10 +79,11 @@ describe('M8 Admin shell sections', () => {
     for (const route of ['admin', 'admin-status', 'admin-servers', 'admin-console', 'admin-data', 'admin-database', 'admin-storage', 'admin-keys', 'admin-cluster']) {
       expect(app).toContain(`'${route}':`);
     }
-    expect(app).toContain("entry: 'admin', id: 'admin'");
+    expect(app).toContain('getNavModel(State.user?.role || null)');
     const core = readPublic('core.js');
-    expect(core).toContain("{ id: 'admin',         icon: 'shield', label: 'Admin' }");
-    expect(core).not.toContain("{ id: 'owner-overview'");
+    expect(core).toContain("id: 'admin', destination: 'admin', entry: 'admin', label: 'Admin'");
+    expect(core).toContain("roles: ['owner']");
+    expect(core).not.toContain("id: 'owner-overview'");
     const redirects = readPublic('js/route-redirects.js');
     expect(redirects).toContain("if (base === 'admin' || base.startsWith('admin-')) return 'admin';");
     const html = readPublic('index.html');

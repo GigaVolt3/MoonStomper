@@ -67,8 +67,12 @@ let lastReadId = '0';
 let evtSource = null;
 let markReadTimer = null;
 let langsLoaded = false;
+const translateLangKey = 'ms_cs_translate_lang';
+let translateLang = (() => { try { return localStorage.getItem(translateLangKey) || 'en'; } catch { return 'en'; } })();
 const translateCache = new Map();
 const shownTranslation = new Set();
+function translateKey(mid, lang = translateLang) { return `${urlSafe(mid)}|${String(lang || 'en')}`; }
+function urlSafe(v) { return String(v == null ? '' : v); }
 
 let voiceChannels = [];
 let voiceConnectedId = null;
@@ -209,6 +213,14 @@ function renderMessages(keepScroll) {
     box.innerHTML = emptyStateHtml({
       title: 'No matching messages',
       detail: `Nothing in this channel matches "${searchQuery}".`,
+      actionLabel: 'Clear search',
+      action: 'chat.servers.clear-search',
+    });
+    wireRetry(box, () => {
+      searchQuery = '';
+      const el = $('cs-search');
+      if (el) el.value = '';
+      renderMessages(false);
     });
     updateJumpPill(true);
     return;
@@ -246,8 +258,9 @@ function renderMessages(keepScroll) {
     const bodyHtml = editing
       ? `<div class="cs-editbox"><label class="sr-only" for="cs-edit-${escHtml(mid)}">Edit your message</label><textarea id="cs-edit-${escHtml(mid)}" class="cs-input" rows="2" maxlength="2000">${escHtml(m.content || '')}</textarea><div class="cs-actions cs-actions-open"><button type="button" class="btn btn-primary btn-sm" data-cs="save-edit" data-mid="${escHtml(mid)}">Save changes</button><button type="button" class="btn btn-ghost btn-sm" data-cs="cancel-edit">Cancel</button></div></div>`
       : `<div class="cs-text">${renderContent(m.content)}</div>`;
-    const translated = shownTranslation.has(mid) && translateCache.get(mid)
-      ? `<div class="cs-translation"><b>Translation:</b> ${escHtml(translateCache.get(mid))}</div>` : '';
+    const trKey = translateKey(mid);
+    const translated = shownTranslation.has(trKey) && translateCache.get(trKey)
+      ? `<div class="cs-translation"><b>Translation:</b> ${escHtml(translateCache.get(trKey))}</div>` : '';
     const own = mine && mid && !editing
       ? `<button type="button" class="btn btn-ghost btn-sm" data-cs="edit" data-mid="${escHtml(mid)}" aria-label="Edit your message">Edit</button><button type="button" class="btn btn-ghost btn-sm" data-cs="delete" data-mid="${escHtml(mid)}" aria-label="Delete your message">Delete</button>` : '';
     const nameColor = /^#[0-9a-f]{6}$/i.test(String(m.color || '')) ? ` style="color:${escHtml(m.color)}"` : '';
@@ -263,7 +276,7 @@ function renderMessages(keepScroll) {
       </div>
       <div class="cs-actions">
         <button type="button" class="btn btn-ghost btn-sm" data-cs="reply" data-mid="${escHtml(mid)}" data-user="${escHtml(m.username || 'Member')}" data-snippet="${escHtml(String(m.content || '').slice(0, 60))}">Reply</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-cs="translate" data-mid="${escHtml(mid)}" aria-expanded="${shownTranslation.has(mid)}">${shownTranslation.has(mid) ? 'Hide translation' : 'Translate'}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-cs="translate" data-mid="${escHtml(mid)}" aria-expanded="${shownTranslation.has(trKey)}">${shownTranslation.has(trKey) ? 'Hide translation' : 'Translate'}</button>
         ${own}
       </div>
     </article>`;
@@ -373,6 +386,7 @@ function updateStageVisibility() {
   $('cs-conv-pane')?.classList.toggle('is-voice', voice);
   $('cs-voice-stage')?.classList.toggle('hidden', !voice);
   $('cs-notify-wrap')?.classList.toggle('hidden', voice);
+  $('cs-lang-wrap')?.classList.toggle('hidden', voice);
 }
 
 async function openTextChannel(id) {
@@ -440,6 +454,7 @@ function renderVoiceStage() {
       peers.map((peer) => `<li class="cs-vc-peer${peer.speaking ? ' is-speaking' : ''}"><span class="vd-avatar" aria-hidden="true">${escHtml(initials(peer.username))}</span><span class="vd-peer-main"><b>${escHtml(peer.username || 'User')}</b><span class="vd-muted">${peer.speaking ? 'Speaking now' : 'Listening'}</span></span></li>`).join('')
     : '<li class="vd-muted">Join this voice channel to see and hear everyone in it.</li>';
   const bridgeChannels = voiceChannels.map((c) => `<option value="${escHtml(c.id)}"${String(c.id) === String(voiceBridge.channelId || selectedVoiceChannelId) ? ' selected' : ''}>${escHtml(c.name || c.id)}</option>`).join('');
+  const canBridge = ['owner', 'server_admin'].includes(String(State.user?.role || ''));
   host.innerHTML = `
     <div class="cs-vs-head">
       <div>
@@ -450,7 +465,7 @@ function renderVoiceStage() {
         ${joined
           ? `<button type="button" class="btn btn-secondary" data-vc-action="mute">${dock.muted ? 'Unmute' : 'Mute'}</button>
              <button type="button" class="btn btn-secondary" data-vc-action="deafen">${dock.deafened ? 'Undeafen' : 'Deafen'}</button>
-             <button type="button" class="btn btn-ghost" data-vc-action="settings">Audio settings</button>
+             <button type="button" class="btn btn-ghost" data-vc-action="settings">Audio &amp; devices</button>
              <button type="button" class="btn btn-danger" data-vc-action="leave">Leave voice</button>`
           : `<button type="button" class="btn btn-primary" data-vc-action="join" ${dockEnabled ? '' : 'disabled'}>Join voice</button>`}
       </div>
@@ -465,11 +480,12 @@ function renderVoiceStage() {
         ? `Bot is connected to <b>#${escHtml(voiceBridge.channelName || voiceBridge.channelId || '')}</b>.`
         : 'Bot is not in a voice channel for this server.'}</p>
       ${voiceBridge.error ? `<p class="cs-vs-error" role="alert">${escHtml(voiceBridge.error)}</p>` : ''}
+      ${canBridge ? '' : '<p class="vd-help" role="note">Only server admins and owners can connect or disconnect the Discord voice bridge.</p>'}
       <div class="cs-vs-bridge-row">
-        <label class="sr-only" for="vc-bridge-channel">Bridge voice channel</label>
-        <select id="vc-bridge-channel" class="cs-langsel">${bridgeChannels || '<option value="">No voice channels</option>'}</select>
-        <button type="button" class="btn btn-secondary btn-sm" data-vc-action="bridge-connect" ${voiceBridge.loading ? 'disabled' : ''}>Connect Bot</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-vc-action="bridge-disconnect" ${voiceBridge.connected ? '' : 'disabled'}>Disconnect Bot</button>
+        <label class="cs-langlabel" for="vc-bridge-channel">Bridge voice channel</label>
+        <select id="vc-bridge-channel" class="cs-langsel" ${canBridge ? '' : 'disabled'}>${bridgeChannels || '<option value="">No voice channels</option>'}</select>
+        <button type="button" class="btn btn-secondary btn-sm" data-vc-action="bridge-connect" ${voiceBridge.loading || !canBridge ? 'disabled' : ''}>Connect Bot</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-vc-action="bridge-disconnect" ${voiceBridge.connected && canBridge ? '' : 'disabled'}>Disconnect Bot</button>
       </div>
       <p class="vd-help">Discord allows one bot bridge per server; P2P mesh voice in this channel works without the bot.</p>
     </div>`;
@@ -788,7 +804,9 @@ async function loadLangs(selectEl) {
     const langs = data.langs || {};
     const entries = Array.isArray(langs) ? langs.map((l) => [l.code || l, l.name || l]) : Object.entries(langs);
     if (entries.length) {
-      selectEl.innerHTML = entries.map(([code, name]) => `<option value="${escHtml(code)}"${code === 'en' ? ' selected' : ''}>${escHtml(name || code)}</option>`).join('');
+      const saved = entries.some(([code]) => String(code) === String(translateLang)) ? translateLang : 'en';
+      translateLang = saved;
+      selectEl.innerHTML = entries.map(([code, name]) => `<option value="${escHtml(code)}"${String(code) === String(saved) ? ' selected' : ''}>${escHtml(name || code)}</option>`).join('');
     }
   } catch {}
 }
@@ -803,26 +821,55 @@ function mentionState(input) {
   return { at, end: pos, query: token.toLowerCase() };
 }
 
+let mentionIndex = 0;
+let mentionButtons = [];
+
+function hideMentionBox() {
+  const box = $('cs-mentionbox');
+  if (!box) return;
+  box.classList.add('hidden');
+  box.innerHTML = '';
+  mentionButtons = [];
+  mentionIndex = 0;
+}
+
+function updateMentionHighlight() {
+  mentionButtons.forEach((btn, index) => {
+    const active = index === mentionIndex;
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    btn.classList.toggle('is-active', active);
+  });
+}
+
+function applyMention(input, btn) {
+  const box = $('cs-mentionbox');
+  if (!input || !btn) return;
+  const st = mentionState(input);
+  if (!st) { hideMentionBox(); return; }
+  input.value = input.value.slice(0, st.at) + `@${btn.dataset.mention} ` + input.value.slice(st.end);
+  hideMentionBox();
+  input.focus();
+}
+
 function renderMentions(input) {
   const box = $('cs-mentionbox');
   if (!box || !input) return;
   const st = mentionState(input);
-  if (!st || !members.length) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+  if (!st || !members.length) { hideMentionBox(); return; }
   const matches = members.filter((m) => {
     const name = String(m.displayName || m.username || '').toLowerCase();
     const uname = String(m.username || '').toLowerCase();
     return name.includes(st.query) || uname.includes(st.query);
   }).slice(0, 8);
-  if (!matches.length) { box.innerHTML = ''; box.classList.add('hidden'); return; }
+  if (!matches.length) { hideMentionBox(); return; }
   box.classList.remove('hidden');
-  box.innerHTML = matches.map((m) => `<button type="button" class="btn btn-ghost cs-mention-item" data-mention="${escHtml(m.displayName || m.username || '')}">${escHtml(m.displayName || m.username || '')} <span class="xs muted">${escHtml(m.username || '')}</span></button>`).join('');
-  box.querySelectorAll('[data-mention]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      input.value = input.value.slice(0, st.at) + `@${btn.dataset.mention} ` + input.value.slice(st.end);
-      box.classList.add('hidden');
-      box.innerHTML = '';
-      input.focus();
-    });
+  box.setAttribute('role', 'listbox');
+  box.innerHTML = matches.map((m) => `<button type="button" role="option" aria-selected="false" class="btn btn-ghost cs-mention-item" data-mention="${escHtml(m.displayName || m.username || '')}">${escHtml(m.displayName || m.username || '')} <span class="xs muted">${escHtml(m.username || '')}</span></button>`).join('');
+  mentionButtons = [...box.querySelectorAll('[data-mention]')];
+  mentionIndex = 0;
+  updateMentionHighlight();
+  mentionButtons.forEach((btn) => {
+    btn.addEventListener('click', () => applyMention(input, btn));
   });
 }
 
@@ -913,25 +960,27 @@ async function deleteMessage(mid) {
 
 async function toggleTranslate(mid) {
   if (!mid) return;
-  if (shownTranslation.has(mid)) { shownTranslation.delete(mid); renderMessages(true); return; }
+  const to = $('cs-lang')?.value || translateLang || 'en';
+  translateLang = to;
+  const key = translateKey(mid, to);
+  if (shownTranslation.has(key)) { shownTranslation.delete(key); renderMessages(true); return; }
   const row = messages.find((m) => String(m.message_id) === String(mid));
   if (!row) return;
-  if (!translateCache.has(mid)) {
-    const to = $('cs-lang')?.value || 'en';
+  if (!translateCache.has(key)) {
     try {
       const out = await fetchJson('/api/beta/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ q: String(row.content || ''), to, from: 'auto' }),
       });
-      if (out && out.text && !out.same) translateCache.set(mid, out.text);
-      else translateCache.set(mid, out?.text || '(same language)');
+      if (out && out.text && !out.same) translateCache.set(key, out.text);
+      else translateCache.set(key, out?.text || '(same language)');
     } catch (e) {
       toast(e.message || 'Translation failed', 'error');
       return;
     }
   }
-  shownTranslation.add(mid);
+  shownTranslation.add(key);
   renderMessages(true);
 }
 
@@ -963,7 +1012,39 @@ function wireConversation(root) {
   $('cs-send')?.addEventListener('click', sendMessage);
   const input = $('cs-input');
   input?.addEventListener('keydown', (e) => {
+    const box = $('cs-mentionbox');
+    const mentionsOpen = Boolean(box && !box.classList.contains('hidden') && mentionButtons.length);
+    if (mentionsOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        mentionIndex = (mentionIndex + 1) % mentionButtons.length;
+        updateMentionHighlight();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        mentionIndex = (mentionIndex - 1 + mentionButtons.length) % mentionButtons.length;
+        updateMentionHighlight();
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        hideMentionBox();
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        applyMention(input, mentionButtons[mentionIndex]);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+  input?.addEventListener('blur', () => {
+    setTimeout(() => {
+      const box = $('cs-mentionbox');
+      if (box && !box.matches(':hover')) hideMentionBox();
+    }, 120);
   });
   input?.addEventListener('input', () => {
     renderMentions(input);
@@ -976,6 +1057,11 @@ function wireConversation(root) {
     renderMessages(false);
   });
   $('cs-notify-level')?.addEventListener('change', onNotifyChange);
+  $('cs-lang')?.addEventListener('change', (e) => {
+    translateLang = e.target.value || 'en';
+    try { localStorage.setItem(translateLangKey, translateLang); } catch {}
+    renderMessages(true);
+  });
   const messagesEl = $('cs-messages');
   messagesEl?.addEventListener('scroll', () => {
     const near = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 250;
@@ -1024,6 +1110,10 @@ export async function renderChatServers(root) {
               <option value="none">None</option>
             </select>
           </span>
+          <span id="cs-lang-wrap" class="cs-notify-wrap cs-text-only">
+            <label class="cs-langlabel" for="cs-lang">Translate to</label>
+            <select id="cs-lang" class="cs-langsel" aria-label="Translation language"><option value="en" selected>English</option></select>
+          </span>
         </div>
         <div id="cs-voice-stage" class="cs-voice-stage hidden"></div>
         <div id="cs-text-stage">
@@ -1042,8 +1132,6 @@ export async function renderChatServers(root) {
             <label class="sr-only" for="cs-input">Message channel</label>
             <textarea id="cs-input" class="cs-input" rows="2" maxlength="2000" placeholder="Message this channel..." autocomplete="off"></textarea>
             <div class="cs-composer-row">
-              <label class="cs-langlabel" for="cs-lang">Translate to</label>
-              <select id="cs-lang" class="cs-langsel" aria-label="Translation language"><option value="en" selected>English</option></select>
               <button type="button" class="btn btn-primary" id="cs-send">Send</button>
             </div>
             <p class="help">Enter sends, Shift+Enter adds a line. Messages mirror Discord both ways.</p>
@@ -1059,11 +1147,11 @@ export async function renderChatServers(root) {
     list = await fetchJson(serversUrl());
   } catch (e) {
     const wrap = $('cs-servers');
-    if (wrap) wrap.innerHTML = errorStateHtml({ title: 'Servers could not load', detail: e.message || 'The server did not answer.' });
+    if (wrap) wrap.innerHTML = errorStateHtml({ title: 'Servers could not load', detail: e.message || 'The server did not answer.', retryLabel: 'Try again', retryAction: 'chat.servers.retry-servers' });
     const ch = $('cs-channels');
     if (ch) ch.innerHTML = '';
     const msgs = $('cs-messages');
-    if (msgs) msgs.innerHTML = errorStateHtml({ title: 'Chat could not load', detail: 'Check your connection, then try again. Drafts are safe on this device.' });
+    if (msgs) msgs.innerHTML = errorStateHtml({ title: 'Chat could not load', detail: 'Check your connection, then try again. Drafts are safe on this device.', retryLabel: 'Try again', retryAction: 'chat.servers.retry' });
     wireRetry($('cs-servers'), () => renderChatServers(root));
     wireRetry($('cs-messages'), () => renderChatServers(root));
     return;

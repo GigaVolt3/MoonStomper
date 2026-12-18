@@ -4,6 +4,7 @@
 // Permission checks stay server-side; this view is only shown to admins.
 
 import { State, openOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm } from '../core.js';
+import { confirmAction, undoToast, moreMenu } from '../js/ui-kit.js';
 
 const ACTIVE_STATUSES = ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'];
 const POINT_FIELDS = ['last_week_activity', 'weekly_activity_table'];
@@ -51,16 +52,39 @@ function currentCycleWindow(now = new Date()) {
 
 export async function openManage(ctx) {
   const { container, guildId, base, api, toast, escapeHtml, guildName, createReward, onBack } = ctx;
+  const entryRoute = String((typeof document !== 'undefined' ? document.body?.dataset?.page : '') || State.currentPage || '');
+  const owner = {};
+  container._grManageOwner = owner;
+  const currentRoute = () => String((typeof document !== 'undefined' ? document.body?.dataset?.page : '') || State.currentPage || '');
+  const stillActive = () => container?._grManageOwner === owner && currentRoute() === entryRoute;
   let state = { entries: [], claims: [], requests: [], pts: new Map() };
   let tab = ['rewards', 'schedules', 'history', 'players'].includes(ctx.tab) ? ctx.tab : 'rewards';
   let pl = { week: null, weeks: [], players: [], search: '', filter: 'left', details: {} };
   let schedules = [];
 
+  function selectTab(next, focus = false) {
+    if (!next) return;
+    if (next !== tab) {
+      tab = next;
+      if (tab === 'players') renderPlayers();
+      else if (tab === 'schedules') renderSchedules();
+      else if (tab === 'history') renderHistory();
+      else renderList();
+    }
+    if (focus) {
+      const activeTab = container.querySelector(`[data-gr-tab="${tab}"]`);
+      try { activeTab?.focus(); } catch {}
+    }
+  }
+
   async function load() {
+    if (!stillActive()) return;
     container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading…</p></div>';
     const lists = await Promise.all(['draft', 'open', 'distributing'].map((st) => api(`${base()}/rewards/campaigns?status=${st}`)));
+    if (!stillActive()) return;
     const campaigns = lists.flatMap((r) => r?.campaigns || []);
     const details = await Promise.all(campaigns.map((c) => api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`)));
+    if (!stillActive()) return;
     const entries = [];
     const claims = [];
     details.forEach((d, i) => {
@@ -72,6 +96,7 @@ export async function openManage(ctx) {
     });
     const reqRes = await api(`${base()}/rewards/memberships?status=pending`);
     const pts = await loadPointsFor([...new Set(campaigns.map((c) => c.week_key).filter(Boolean))]);
+    if (!stillActive()) return;
     state = { entries, claims, requests: reqRes?.memberships || [], pts };
     if (tab === 'players') renderPlayers();
     else if (tab === 'schedules') renderSchedules();
@@ -116,39 +141,41 @@ export async function openManage(ctx) {
   async function openRegisteredSheet(itemId) {
     const entry = state.entries.find((e) => e.item.id === itemId);
     if (!entry) return;
-    const handle = openOverlay({
+    let handle;
+    const openPlayers = async () => {
+      handle.close(true);
+      tab = 'players';
+      await load();
+    };
+    handle = openOverlay({
       title: `${entry.item.name} — registered players`,
-      bodyHtml: registeredHtml(itemId, state.claims, state.pts.get(entry.campaign.week_key), true),
+      bodyHtml: registeredHtml(itemId, state.claims, state.pts.get(entry.campaign.week_key)),
       size: 'lg',
       confirmLabel: 'Close',
       onConfirm: () => true,
     });
-    wireClaimActions(handle.element, async () => { handle.close(true); await load(); });
+    handle.element.querySelectorAll('[data-gr-open-players]').forEach((b) => b.addEventListener('click', openPlayers));
     await handle.promise;
   }
-  function registeredHtml(itemId, claims, pts, editable) {
+  // Read-only registered roster (sheet + History): hand-out lives only in All players.
+  function registeredHtml(itemId, claims, pts) {
     const mine = claims
       .filter((c) => c.reward_item_id === itemId && !GONE.includes(c.status))
       .sort((a, b) => (CLAIM_ORDER[a.status] ?? 9) - (CLAIM_ORDER[b.status] ?? 9));
-    if (!mine.length) return '<p class="gr-muted gr-reg-empty">Nobody has registered for this reward yet.</p>';
+    const openPlayersBtn = '<button class="btn btn-secondary btn-sm" type="button" data-gr-open-players>Hand out in All players</button>';
+    if (!mine.length) return `<p class="gr-muted gr-reg-empty">Nobody has registered for this reward yet. ${openPlayersBtn}</p>`;
     const given = mine.filter((c) => ['distributed', 'received'].includes(c.status)).length;
     const rows = mine.map((c) => {
       const row = pts?.get(String(c.user_id)) || null;
       const p = row ? (row.last_week_activity != null ? row.last_week_activity : row.weekly_activity_table) : null;
       const meta = [p != null ? `${Number(p).toLocaleString()} points` : null, row?.level != null ? `Lv ${row.level}` : null, row?.position || null]
         .filter(Boolean).map((x) => escapeHtml(String(x))).join(' · ');
-      const canGive = editable && GIVABLE.includes(c.status);
-      const canUndo = editable && GIVEN.includes(c.status);
       return `<div class="gr-reg">
         <div class="gr-reg-main"><b>${escapeHtml(c.ign_registered || row?.ign_registered || c.user_id)}</b>${meta ? `<span class="gr-muted">${meta}</span>` : ''}</div>
         ${claimChip(c)}
-        ${canGive ? `<span class="gr-btnrow"><button class="btn btn-primary btn-sm" type="button" data-gr-give="${escapeHtml(c.id)}">Mark as given</button>
-          <button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button></span>` : ''}
-        ${canUndo ? `<span class="gr-btnrow"><button class="btn btn-ghost btn-sm" type="button" data-gr-undo="${escapeHtml(c.id)}">Undo given</button>
-          <button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button></span>` : ''}
       </div>`;
     }).join('');
-    return `<div class="gr-regs"><div class="gr-reg-head">Registered players (${mine.length}) · ${given} given</div>${rows}</div>`;
+    return `<div class="gr-regs"><div class="gr-reg-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span>Registered players (${mine.length}) · ${given} given</span>${openPlayersBtn}</div>${rows}</div>`;
   }
 
   function wireClaimActions(scopeEl, afterChange) {
@@ -194,15 +221,21 @@ export async function openManage(ctx) {
   }
 
   function wireTabs() {
-    container.querySelectorAll('[data-gr-tab]').forEach((b) => b.addEventListener('click', () => {
-      const next = b.getAttribute('data-gr-tab');
-      if (next === tab) return;
-      tab = next;
-      if (tab === 'players') renderPlayers();
-      else if (tab === 'schedules') renderSchedules();
-      else if (tab === 'history') renderHistory();
-      else renderList();
-    }));
+    const buttons = [...container.querySelectorAll('[data-gr-tab]')];
+    buttons.forEach((b, i) => {
+      b.tabIndex = b.getAttribute('data-gr-tab') === tab ? 0 : -1;
+      b.addEventListener('click', () => selectTab(b.getAttribute('data-gr-tab'), true));
+      b.addEventListener('keydown', (e) => {
+        let nextIdx = null;
+        if (e.key === 'ArrowRight') nextIdx = (i + 1) % buttons.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (i - 1 + buttons.length) % buttons.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = buttons.length - 1;
+        if (nextIdx == null) return;
+        e.preventDefault();
+        selectTab(buttons[nextIdx]?.getAttribute('data-gr-tab'), true);
+      });
+    });
   }
 
   // Every readable detail from the in-game card, when a screenshot captured it.
@@ -262,12 +295,17 @@ export async function openManage(ctx) {
   async function openAnnounceSheet() {
     const campaigns = campaignOptions();
     if (!campaigns.length) { toast('Create a reward campaign before announcing it.', 'info'); return; }
-    const channelsRes = await api(`/api/guild/${guildId}/channels-and-roles`).catch(() => null);
-    const channels = Array.isArray(channelsRes?.channels) ? channelsRes.channels : null;
-    const channelField = channels
-      ? `<select class="form-control" id="gr-announce-channel">${channels.map((c) => `<option value="${escapeHtml(c.id)}">#${escapeHtml(c.name)}</option>`).join('')}</select>`
-      : `<input class="form-control" id="gr-announce-channel" type="text" inputmode="numeric" placeholder="Channel ID">
-         <div class="field-hint">The channel list is unavailable. Paste a channel ID.</div>`;
+    const fetchChannels = async () => {
+      const res = await api(`/api/guild/${guildId}/channels-and-roles`).catch(() => null);
+      return Array.isArray(res?.channels) ? res.channels : null;
+    };
+    const channels = await fetchChannels();
+    const selectHtml = (list) => `<select class="form-control" id="gr-announce-channel">${list.map((c) => `<option value="${escapeHtml(c.id)}">#${escapeHtml(c.name)}</option>`).join('')}</select>`;
+    const fallbackHtml = `<input class="form-control" id="gr-announce-channel" type="text" inputmode="numeric" placeholder="Channel ID">
+         <div class="field-hint">The channel list is unavailable. Paste a channel ID, or
+           <button class="btn btn-secondary btn-sm" type="button" data-gr-retry-channels>Retry loading channels</button>
+         </div>`;
+    const channelField = `<span data-gr-channel-field>${channels ? selectHtml(channels) : fallbackHtml}</span>`;
     const handle = openOverlay({
       title: 'Announce rewards',
       bodyHtml: `<div class="form-group"><label class="form-label" for="gr-announce-campaign">Campaign</label>
@@ -289,6 +327,24 @@ export async function openManage(ctx) {
         return false;
       },
     });
+    const bindRetry = () => {
+      const retry = handle.element.querySelector('[data-gr-retry-channels]');
+      retry?.addEventListener('click', async () => {
+        retry.disabled = true;
+        retry.textContent = 'Loading channels…';
+        const next = await fetchChannels();
+        const host = handle.element.querySelector('[data-gr-channel-field]');
+        if (host && next?.length) {
+          host.innerHTML = selectHtml(next);
+          toast('Channel list loaded.', 'success');
+        } else if (retry.isConnected) {
+          retry.disabled = false;
+          retry.textContent = 'Retry loading channels';
+          toast('Channel list is still unavailable. Paste a channel ID instead.', 'warning');
+        }
+      });
+    };
+    bindRetry();
     await handle.promise;
   }
 
@@ -309,15 +365,17 @@ export async function openManage(ctx) {
   }
 
   function renderList() {
+    if (!stillActive()) return;
     const isOwner = State.user?.role === 'owner';
 
     const requestsHtml = state.requests.length
-      ? `<div class="card gr-row-card"><span>${state.requests.length} member${state.requests.length === 1 ? '' : 's'} waiting to join</span>
-          <button class="btn btn-secondary" type="button" data-gr-toggle-req>Review</button></div>
-         <div class="card" data-gr-req-list hidden>${state.requests.map((m) => `
+      ? `<div class="card">
+          <div class="gr-row-card" style="padding:0 0 6px;"><b>${state.requests.length} member${state.requests.length === 1 ? '' : 's'} waiting to join</b></div>
+          ${state.requests.map((m) => `
            <div class="gr-row-card" style="padding:6px 0;"><span>${escapeHtml(m.ign_snapshot || m.user_id)}</span>
              <span class="gr-btnrow"><button class="btn btn-primary" type="button" data-gr-review="${escapeHtml(m.user_id)}" data-approve="1">Accept</button>
-             <button class="btn btn-secondary" type="button" data-gr-review="${escapeHtml(m.user_id)}" data-approve="0">Reject</button></span></div>`).join('')}</div>`
+             <button class="btn btn-secondary" type="button" data-gr-review="${escapeHtml(m.user_id)}" data-approve="0">Reject</button></span></div>`).join('')}
+         </div>`
       : '';
 
     const rewardsHtml = state.entries.length
@@ -331,30 +389,28 @@ export async function openManage(ctx) {
             <div class="gr-btnrow">
               ${e.campaign.status === 'draft' ? `<button class="btn btn-primary btn-sm" type="button" data-gr-publish="${escapeHtml(e.campaign.id)}">Show to members</button>` : ''}
               <button class="btn btn-secondary btn-sm" type="button" data-gr-show-reg="${escapeHtml(e.item.id)}">Show registered (${registeredCount(e.item.id)})</button>
-              <button class="btn btn-secondary btn-sm" type="button" data-gr-edit="${escapeHtml(e.item.id)}">Edit</button>
-              <button class="btn btn-secondary btn-sm" type="button" data-gr-copy="${escapeHtml(e.item.id)}">Copy</button>
               <button class="btn btn-secondary btn-sm" type="button" data-gr-pause="${escapeHtml(e.item.id)}">${e.item.status === 'paused' ? 'Resume' : 'Pause'}</button>
-              <button class="btn btn-ghost btn-sm" type="button" data-gr-delete="${escapeHtml(e.item.id)}">Delete</button>
+              <button class="btn btn-secondary btn-sm" type="button" data-gr-reward-more="${escapeHtml(e.item.id)}" aria-haspopup="menu" aria-expanded="false">⋯ More</button>
             </div>
           </div>
         </div>`).join('')
       : '<div class="card"><p class="gr-muted" style="margin:0;">No rewards this week yet. Add a reward and players can register for it.</p></div>';
 
     container.innerHTML = `<div class="gr-manage">
-      ${header('Rewards this week', '<p class="gr-muted">Tap <b>Show registered</b> on a reward to see who registered and mark who received it. Older weeks are in History.</p>')}
+      ${header('Rewards this week', '<p class="gr-muted">Tap <b>Show registered</b> to see who registered. Hand out rewards in <b>All players</b> with <b>Mark as given</b>. Older weeks are in History.</p>')}
       ${tabsHtml()}
       ${requestsHtml}
-      <div class="gr-toolbar">
+      <div class="gr-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button class="btn btn-primary" type="button" data-gr-add>New reward</button>
         <button class="btn btn-secondary" type="button" data-gr-announce>Announce to channel</button>
         <button class="btn btn-secondary" type="button" data-gr-export>Export CSV</button>
+        ${state.entries.length ? '<button class="btn btn-secondary" type="button" data-gr-week-more aria-haspopup="menu" aria-expanded="false">⋯ More</button>' : ''}
       </div>
       ${rewardsHtml}
-      ${state.entries.length ? '<button class="btn btn-secondary gr-wide" type="button" data-gr-close-week>Close week</button>' : ''}
-      ${isOwner ? `<section class="card gr-danger-zone">
-        <h3 class="gr-section" style="margin:0;color:var(--danger);">Clear all data</h3>
+      ${isOwner ? `<section class="card gr-danger-zone" style="margin-top:24px;border-color:var(--danger);">
+        <h3 class="gr-section" style="margin:0;color:var(--danger);">Danger zone: Clear all data</h3>
         <p class="gr-muted">Owner only. Deletes every reward, claim, schedule, uploaded screenshot report and weekly score for this server. Needs a typed confirmation.</p>
-        <button class="btn btn-secondary" type="button" data-gr-clear-all style="color:var(--danger);">Clear all data</button>
+        <button class="btn btn-danger" type="button" data-gr-clear-all>Clear all data</button>
       </section>` : ''}
     </div>`;
     wireList();
@@ -370,7 +426,6 @@ export async function openManage(ctx) {
     q('[data-gr-announce]')?.addEventListener('click', openAnnounceSheet);
     q('[data-gr-export]')?.addEventListener('click', openExportSheet);
     q('[data-gr-clear-all]')?.addEventListener('click', clearAllRewards);
-    q('[data-gr-toggle-req]')?.addEventListener('click', () => { const l = q('[data-gr-req-list]'); if (l) l.hidden = !l.hidden; });
     container.querySelectorAll('[data-gr-review]').forEach((b) => b.addEventListener('click', async () => {
       const res = await api(`${base()}/rewards/memberships/${encodeURIComponent(b.dataset.grReview)}/review`, {
         method: 'POST', body: JSON.stringify({ approve: b.dataset.approve === '1' }),
@@ -378,6 +433,42 @@ export async function openManage(ctx) {
       if (res) { toast(b.dataset.approve === '1' ? 'Member accepted.' : 'Request rejected.', 'success'); load(); }
     }));
     const entryOf = (id) => state.entries.find((e) => e.item.id === id);
+    const copyReward = async (e) => {
+      if (!e) return;
+      const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items`, {
+        method: 'POST',
+        body: JSON.stringify({ name: `${e.item.name} (copy)`, quantity: e.item.quantity, description: e.item.description || undefined, criteria: e.item.criteria }),
+      });
+      if (!res) { toast('Could not copy the reward.', 'error'); return; }
+      const newId = res.item?.id;
+      if (newId) {
+        // Hide the copy (paused) until a leader resumes it, so members never see a live duplicate.
+        const hidden = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(newId)}`, {
+          method: 'PATCH', body: JSON.stringify({ status: 'paused' }),
+        });
+        if (!hidden) toast('Reward copied, but it could not be paused. Pause or delete the copy before members see it.', 'warning');
+      }
+      undoToast('Reward copied as a paused copy.', async () => {
+        if (!newId) return;
+        const undone = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(newId)}`, { method: 'DELETE' });
+        if (undone) { toast('Copy removed.', 'success'); if (stillActive()) load(); }
+        else toast('Could not undo the copy.', 'error');
+      });
+      if (stillActive()) load();
+    };
+    const deleteReward = async (e) => {
+      if (!e) return;
+      if (!(await showDestructiveConfirm({
+        title: 'Delete this reward?',
+        bodyText: `"${e.item.name}" is removed from the reward list.`,
+        losses: ['The reward item', 'Its remaining quantity', 'Any claim that has not started'],
+        confirmLabel: 'Delete reward',
+        variant: 'sheet',
+      }))) return;
+      const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(e.item.id)}`, { method: 'DELETE' });
+      if (res) { toast('Reward deleted.', 'success'); load(); }
+      else toast(res?.error || 'Could not delete the reward', 'error');
+    };
     // A reward whose campaign never got opened (the open call failed or the
     // server was slow) is invisible to members. One click publishes it.
     container.querySelectorAll('[data-gr-publish]').forEach((b) => b.addEventListener('click', async () => {
@@ -386,15 +477,14 @@ export async function openManage(ctx) {
       if (res) { toast('Members can see these rewards now.', 'success'); load(); }
       else { b.disabled = false; toast('Could not show the reward to members. Try again.', 'error'); }
     }));
-    container.querySelectorAll('[data-gr-edit]').forEach((b) => b.addEventListener('click', () => renderForm(entryOf(b.dataset.grEdit))));
-    container.querySelectorAll('[data-gr-copy]').forEach((b) => b.addEventListener('click', async () => {
-      const e = entryOf(b.dataset.grCopy);
+    container.querySelectorAll('[data-gr-reward-more]').forEach((b) => b.addEventListener('click', (ev) => {
+      const e = entryOf(b.dataset.grRewardMore);
       if (!e) return;
-      const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items`, {
-        method: 'POST',
-        body: JSON.stringify({ name: `${e.item.name} (copy)`, quantity: e.item.quantity, description: e.item.description || undefined, criteria: e.item.criteria }),
-      });
-      if (res) { toast('Reward copied.', 'success'); load(); }
+      moreMenu(ev.currentTarget, [
+        { label: 'Edit', onSelect: () => renderForm(e) },
+        { label: 'Copy', onSelect: () => copyReward(e) },
+        { label: 'Delete', danger: true, onSelect: () => deleteReward(e) },
+      ]);
     }));
     container.querySelectorAll('[data-gr-pause]').forEach((b) => b.addEventListener('click', async () => {
       const e = entryOf(b.dataset.grPause);
@@ -404,28 +494,30 @@ export async function openManage(ctx) {
       });
       if (res) load();
     }));
-    container.querySelectorAll('[data-gr-delete]').forEach((b) => b.addEventListener('click', async () => {
-      const e = entryOf(b.dataset.grDelete);
-      if (!e) return;
-      if (!(await showDestructiveConfirm({
-        title: 'Delete this reward?',
-        bodyText: `"${e.item.name}" is removed from the reward list.`,
-        losses: ['The reward item', 'Its remaining quantity', 'Any claim that has not started'],
-        confirmLabel: 'Delete reward',
-        variant: 'sheet',
-      }))) return;
-      b.disabled = true;
-      const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(e.campaign.id)}/items/${encodeURIComponent(e.item.id)}`, { method: 'DELETE' });
-      if (res) { toast('Reward deleted.', 'success'); load(); } else { b.disabled = false; toast(res?.error || 'Could not delete the reward', 'error'); }
-    }));
-    q('[data-gr-close-week]')?.addEventListener('click', async () => {
-      const res = await api(`${base()}/activity/weekly/build-lock`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Week closed. Players can reserve now.', 'success'); load(); }
+    q('[data-gr-week-more]')?.addEventListener('click', (ev) => {
+      const weekKey = state.entries[0]?.campaign?.week_key || '';
+      moreMenu(ev.currentTarget, [{
+        label: 'Close week',
+        danger: true,
+        onSelect: async () => {
+          const ok = await confirmAction({
+            title: weekKey ? `Close week ${weekKey}?` : 'Close this week?',
+            body: `Members can no longer upload screenshots${weekKey ? ` for week ${weekKey}` : ' for this week'}. You can still review players and mark rewards as given.`,
+            confirmLabel: 'Close week',
+            danger: true,
+          });
+          if (!ok) return;
+          const res = await api(`${base()}/activity/weekly/build-lock`, { method: 'POST', body: JSON.stringify({}) });
+          if (res) { toast('Week closed. Players can reserve now.', 'success'); load(); }
+          else toast(res?.error || 'Could not close the week', 'error');
+        },
+      }]);
     });
   }
 
   // ---- Schedules tab: create, list, toggle and generate campaigns ----
   async function renderSchedules() {
+    if (!stillActive()) return;
     container.innerHTML = `<div class="gr-manage">
       ${header('Schedules')}
       ${tabsHtml()}
@@ -434,6 +526,7 @@ export async function openManage(ctx) {
     wireTabs();
     container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     const res = await api(`${base()}/rewards/schedules`);
+    if (!stillActive()) return;
     schedules = res?.schedules || [];
     if (!res) {
       container.innerHTML = `<div class="gr-manage">${header('Schedules')}${tabsHtml()}
@@ -451,7 +544,7 @@ export async function openManage(ctx) {
         <div class="gr-btnrow">
           <button class="btn btn-secondary" type="button" data-gr-sched-toggle="${escapeHtml(s.id)}" data-enabled="${s.enabled ? '1' : '0'}">${s.enabled ? 'Pause' : 'Resume'}</button>
           <button class="btn btn-secondary" type="button" data-gr-sched-generate="${escapeHtml(s.id)}">Generate now</button>
-          <button class="btn btn-ghost" type="button" data-gr-sched-delete="${escapeHtml(s.id)}" data-name="${escapeHtml(s.name || 'Schedule')}">Delete</button>
+          <button class="btn btn-secondary" type="button" data-gr-sched-more="${escapeHtml(s.id)}" aria-haspopup="menu" aria-expanded="false">⋯ More</button>
         </div>
       </div>`).join('');
     container.innerHTML = `<div class="gr-manage">
@@ -473,16 +566,23 @@ export async function openManage(ctx) {
       if (out) { toast(enabled ? 'Schedule resumed.' : 'Schedule paused.', 'success'); renderSchedules(); }
       else { b.disabled = false; toast(out?.error || 'Could not update the schedule', 'error'); }
     }));
-    container.querySelectorAll('[data-gr-sched-delete]').forEach((b) => b.addEventListener('click', async () => {
-      if (!(await showDestructiveConfirm({
-        title: 'Delete this schedule?',
-        bodyText: `"${b.dataset.name}" stops repeating. Rewards it already created stay until you delete them.`,
-        confirmLabel: 'Delete schedule',
-      }))) return;
-      b.disabled = true;
-      const out = await api(`${base()}/rewards/schedules/${encodeURIComponent(b.dataset.grSchedDelete)}`, { method: 'DELETE' });
-      if (out) { toast('Schedule deleted.', 'success'); renderSchedules(); }
-      else { b.disabled = false; toast('Could not delete the schedule', 'error'); }
+    container.querySelectorAll('[data-gr-sched-more]').forEach((b) => b.addEventListener('click', (ev) => {
+      const s = schedules.find((x) => String(x.id) === String(b.dataset.grSchedMore));
+      if (!s) return;
+      moreMenu(ev.currentTarget, [{
+        label: 'Delete',
+        danger: true,
+        onSelect: async () => {
+          if (!(await showDestructiveConfirm({
+            title: 'Delete this schedule?',
+            bodyText: `"${s.name || 'Schedule'}" stops repeating. Rewards it already created stay until you delete them.`,
+            confirmLabel: 'Delete schedule',
+          }))) return;
+          const out = await api(`${base()}/rewards/schedules/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+          if (out) { toast('Schedule deleted.', 'success'); renderSchedules(); }
+          else { toast('Could not delete the schedule', 'error'); }
+        },
+      }]);
     }));
     container.querySelectorAll('[data-gr-sched-generate]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
@@ -494,23 +594,26 @@ export async function openManage(ctx) {
 
   // ---- History tab: one card per past week ----
   async function renderHistory() {
+    if (!stillActive()) return;
     container.innerHTML = `<div class="gr-manage">${header('History')}${tabsHtml()}
       <div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading history…</p></div></div>`;
     wireTabs();
     container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     const res = await api(`${base()}/rewards/campaigns`);
+    if (!stillActive()) return;
     const now = Date.now();
     const past = (res?.campaigns || [])
       .filter((c) => c.status !== 'draft' && (['closed', 'completed', 'cancelled'].includes(c.status) || (c.closes_at && Number(c.closes_at) < now)))
       .sort((a, b) => String(b.week_key).localeCompare(String(a.week_key)));
     const details = await Promise.all(past.map((c) => api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`)));
     const ptsMaps = await loadPointsFor(past.map((c) => c.week_key));
+    if (!stillActive()) return;
     const cards = past.map((c, i) => {
       const d = details[i];
       const claims = d?.claims || [];
       const items = (d?.items || []).map(({ item }) => `
         <div class="gr-hist-item"><div class="gr-reward-name">${escapeHtml(item.name)} <span class="gr-muted">${pointsOf(item).toLocaleString()}+ points · ${escapeHtml(item.quantity)} available</span></div>
-        ${registeredHtml(item.id, claims, ptsMaps.get(c.week_key), true)}</div>`).join('') || '<p class="gr-muted">No rewards in this week.</p>';
+        ${registeredHtml(item.id, claims, ptsMaps.get(c.week_key))}</div>`).join('') || '<p class="gr-muted">No rewards in this week.</p>';
       return `<div class="card gr-reward">
         <div class="gr-reward-top"><div>
           <div class="gr-reward-name">Week ${escapeHtml(c.week_key || '')} <span class="gr-chip wait">${escapeHtml(c.status)}</span></div>
@@ -523,7 +626,7 @@ export async function openManage(ctx) {
       ${cards || '<div class="card"><p class="gr-muted" style="margin:0;">No finished weeks yet. Each week appears here once its rewards close.</p></div>'}</div>`;
     wireTabs();
     container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
-    wireClaimActions();
+    container.querySelectorAll('[data-gr-open-players]').forEach((b) => b.addEventListener('click', async () => { tab = 'players'; await load(); }));
     container.querySelectorAll('[data-gr-hist-csv]').forEach((b) => b.addEventListener('click', () => downloadCampaignCsv(b.dataset.grHistCsv)));
   }
 
@@ -532,7 +635,7 @@ export async function openManage(ctx) {
       title: 'Create schedule',
       bodyHtml: `<div class="form-group"><label class="form-label" for="gr-sched-name">Schedule name</label>
           <input class="form-control" id="gr-sched-name" type="text" maxlength="80" placeholder="Weekly rewards"></div>
-        <p class="field-hint">Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC.</p>
+        <p class="field-hint"><b>Weekly schedule only.</b> Runs every Tuesday 00:00 UTC and closes Monday 15:00 UTC.</p>
         <div class="grid-2">
           <div class="form-group"><label class="form-label" for="gr-sched-reward">Reward name</label>
             <input class="form-control" id="gr-sched-reward" type="text" maxlength="80" placeholder="Jade Crate"></div>
@@ -590,21 +693,25 @@ export async function openManage(ctx) {
   const ptsOfRow = (p) => (p.last_week_activity != null ? p.last_week_activity : p.weekly_activity_table);
   const claimsOf = (uid) => state.claims.filter((c) => String(c.user_id) === String(uid));
   const itemName = (id) => state.entries.find((e) => e.item.id === id)?.item.name || 'Reward';
-  // One tap per reward beside the player's name. Four fit at a time; more
-  // scroll horizontally. Green = given by an admin, ghost = still to hand out.
+  // One hand-out place: each pill shows its reward and state in words.
+  // Clicking a not-given pill marks it as given; a given pill can be undone.
   const rewardToggles = (p) => {
     const live = claimsOf(p.user_id).filter((c) => !GONE.includes(c.status));
     if (!live.length) return '';
     const btns = live.map((c) => {
       const given = GIVEN.includes(c.status);
       const name = itemName(c.reward_item_id);
-      return `<button class="gr-ptoggle${given ? ' given' : ''}" type="button" data-gr-tgl="${escapeHtml(c.id)}" data-gr-tgl-state="${given ? 'given' : 'open'}" aria-pressed="${given}" aria-label="${escapeHtml(name)}: ${given ? 'given' : 'not given'}" title="${escapeHtml(name)} — ${given ? 'given' : 'not given'}">${escapeHtml(name)}</button>`;
+      const text = given ? `✓ ${name}: Given` : `${name}: Mark as given`;
+      const title = given ? `${name}: given. Click to undo given.` : `Mark as given: ${name}`;
+      return `<button class="gr-ptoggle${given ? ' given' : ''}" type="button" data-gr-tgl="${escapeHtml(c.id)}" data-gr-give="${escapeHtml(c.id)}" data-gr-tgl-state="${given ? 'given' : 'open'}" aria-pressed="${given}" aria-label="${escapeHtml(title)}" title="${escapeHtml(title)}">${escapeHtml(text)}</button>`;
     }).join('');
-    const relBtn = `<button class="btn btn-ghost btn-sm" type="button" data-gr-prelease-all="${escapeHtml(p.user_id)}" data-gr-pname="${escapeHtml(p.ign_registered || p.user_id)}" data-gr-pcount="${live.length}" title="Release reward(s) if already given automatically in game">Release</button>`;
+    const countLabel = `Release all ${live.length} reward${live.length === 1 ? '' : 's'}`;
+    const relBtn = `<button class="btn btn-ghost btn-sm" type="button" data-gr-prelease-all="${escapeHtml(p.user_id)}" data-gr-pname="${escapeHtml(p.ign_registered || p.user_id)}" data-gr-pcount="${live.length}" title="Release all rewards for this player if already given automatically in game">${countLabel}</button>`;
     return `<div class="gr-ptoggles" role="group" aria-label="Rewards for this player">${btns}${relBtn}</div>`;
   };
 
   async function renderPlayers() {
+    if (!stillActive()) return;
     container.innerHTML = `<div class="gr-manage gr-wideview">
       ${header('Players')}
       ${tabsHtml()}
@@ -620,6 +727,7 @@ export async function openManage(ctx) {
     container.querySelector('[data-gr-back]')?.addEventListener('click', onBack);
     if (!pl.weeks.length) {
       const w = await api(`${base()}/activity/weeks`);
+      if (!stillActive()) return;
       pl.weeks = w?.weeks || [];
       if (!pl.week) pl.week = (pl.weeks.find((x) => x.players > 0) || pl.weeks[0] || {}).week_key || null;
     }
@@ -639,12 +747,14 @@ export async function openManage(ctx) {
     if (!pl.week) { box.innerHTML = '<div class="card"><p class="gr-muted" style="margin:0;">No weeks yet. Players appear after members upload screenshots.</p></div>'; container.querySelector('#gr-pl-summary').textContent = ''; return; }
     box.innerHTML = '<p class="gr-muted">Loading…</p>';
     const data = await api(`${base()}/activity/players?week=${encodeURIComponent(pl.week)}`);
+    if (!stillActive()) return;
     pl.players = data?.players || [];
     pl.details = {};
     paintPlayers();
   }
 
   function paintPlayers() {
+    if (!stillActive()) return;
     const box = container.querySelector('#gr-pl-list');
     if (!box) return;
     const live = (p) => claimsOf(p.user_id).filter((c) => !GONE.includes(c.status));
@@ -675,7 +785,17 @@ export async function openManage(ctx) {
     if (pl.filter === 'unverified') list = list.filter(unverified);
     if (pl.search) list = list.filter((p) => String(p.ign_registered || '').toLowerCase().includes(pl.search));
     list = [...list].sort((a, b) => (Number(ptsOfRow(b)) || 0) - (Number(ptsOfRow(a)) || 0));
-    if (!list.length) { box.innerHTML = '<div class="card"><p class="gr-muted" style="margin:0;">No players match.</p></div>'; return; }
+    if (!list.length) {
+      box.innerHTML = '<div class="card"><p class="gr-muted" style="margin:0 0 8px;">No players match.</p><button class="btn btn-secondary btn-sm" type="button" data-gr-reset-filters>Clear search and filters</button></div>';
+      box.querySelector('[data-gr-reset-filters]')?.addEventListener('click', () => {
+        pl.search = '';
+        pl.filter = 'all';
+        const s = container.querySelector('#gr-pl-search');
+        if (s) s.value = '';
+        paintPlayers();
+      });
+      return;
+    }
     box.innerHTML = list.map((p, i) => {
       const want = wantsList(p).length;
       const given = givenList(p).length;
@@ -694,19 +814,32 @@ export async function openManage(ctx) {
           <span class="gr-pname"><b>${escapeHtml(p.ign_registered || p.user_id)}</b><span class="gr-muted">${escapeHtml(p.position || '-')} · Lv ${escapeHtml(p.level ?? '-')}</span><span class="gr-pchips">${chips}</span></span>
           ${rewardToggles(p)}
           <span class="gr-ppts"><b>${escapeHtml(nf(ptsOfRow(p)))}</b><span class="gr-muted">points</span>
-            <button class="gr-pexpand" type="button" data-gr-expand="${escapeHtml(p.user_id)}" aria-expanded="false" aria-label="Show player details" title="Show details">▾</button>
+            <button class="gr-pexpand" type="button" data-gr-expand="${escapeHtml(p.user_id)}" aria-expanded="false" aria-label="Show player details" title="Show player details" style="width:auto;padding:0 8px;gap:4px;"><span data-gr-expand-label>Details</span><span aria-hidden="true" data-gr-expand-caret>▾</span></button>
+            <button class="gr-pexpand" type="button" data-gr-player-more="${escapeHtml(p.user_id)}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for player" title="More actions" style="width:auto;padding:0 8px;gap:4px;">⋯ More</button>
           </span>
         </div>
         <div class="gr-pdetail" hidden></div>
       </div>`;
     }).join('');
     box.querySelectorAll('[data-gr-expand]').forEach((b) => b.addEventListener('click', () => toggleDetail(b)));
+    box.querySelectorAll('[data-gr-player-more]').forEach((b) => b.addEventListener('click', async () => {
+      const uid = b.getAttribute('data-gr-player-more');
+      b.disabled = true;
+      const reportId = await playerReportId(uid);
+      b.disabled = false;
+      if (!stillActive() || !b.isConnected) return;
+      moreMenu(b, [
+        { label: 'View screenshot', disabled: !reportId, onSelect: () => openScreenshotLightbox(reportId) },
+        { label: 'Re-run OCR', disabled: !reportId, onSelect: () => rerunOcrReport(reportId, null) },
+        { label: 'Withdraw report', danger: true, disabled: !reportId, onSelect: () => withdrawReport(reportId, null) },
+      ]);
+    }));
     box.querySelectorAll('[data-gr-tgl]').forEach((b) => b.addEventListener('click', async () => {
       const given = b.getAttribute('data-gr-tgl-state') === 'given';
       const id = b.getAttribute('data-gr-tgl');
       b.disabled = true;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(id)}/${given ? 'undistribute' : 'distribute'}`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast(given ? 'Marked as not rewarded.' : 'Marked as rewarded.', 'success'); await load(); }
+      if (res) { toast(given ? 'Marked as not given.' : 'Marked as given.', 'success'); await load(); }
       else { b.disabled = false; toast(res?.error || 'Could not change the reward', 'error'); }
     }));
     box.querySelectorAll('[data-gr-prelease-all]').forEach((b) => b.addEventListener('click', async () => {
@@ -717,7 +850,7 @@ export async function openManage(ctx) {
       if (!(await showOverlayConfirm({
         title: `Release ${pname}'s ${playerClaims.length === 1 ? 'reward' : `${playerClaims.length} rewards`}?`,
         bodyText: 'Use this when they already got the reward automatically in-game so you no longer need to monitor them here.',
-        confirmLabel: 'Release',
+        confirmLabel: playerClaims.length === 1 ? 'Release reward' : `Release all ${playerClaims.length} rewards`,
         variant: 'sheet',
       }))) return;
       b.disabled = true;
@@ -731,6 +864,85 @@ export async function openManage(ctx) {
     }));
   }
 
+  async function playerReportId(uid) {
+    if (!pl.details[uid]) {
+      try {
+        pl.details[uid] = await api(`${base()}/activity/players/${encodeURIComponent(uid)}/detail?week=${encodeURIComponent(pl.week)}`);
+      } catch {
+        pl.details[uid] = null;
+      }
+    }
+    if (!stillActive()) return null;
+    const d = pl.details[uid] || {};
+    const reports = (d.reports || []).filter((r) => r.hasImage);
+    return reports[0]?.reportId || null;
+  }
+
+  function openScreenshotLightbox(reportId) {
+    if (!reportId) return;
+    const lb = document.createElement('div');
+    lb.className = 'gr-lightbox';
+    lb.innerHTML = `<button class="btn btn-secondary" type="button" data-gr-lb-close aria-label="Close screenshot" style="position:absolute;top:14px;right:14px;z-index:1;">Close</button>
+      <img alt="Guild screenshot" src="${base()}/activity/reports/${encodeURIComponent(reportId)}/image">`;
+    const closeLightbox = () => {
+      document.removeEventListener('keydown', onKey);
+      lb.remove();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
+    };
+    // Screenshots uploaded before the backup fix may be gone after a server
+    // restart; say so instead of showing a broken image icon.
+    lb.querySelector('img').addEventListener('error', () => {
+      const msg = document.createElement('div');
+      msg.className = 'card gr-lightbox-msg';
+      msg.innerHTML = '<b>Screenshot not available</b><p class="gr-muted" style="margin:6px 0 0;">The image file was lost when the server restarted. The numbers read from it are still saved.</p>';
+      lb.querySelector('img')?.remove();
+      lb.appendChild(msg);
+    }, { once: true });
+    lb.addEventListener('click', (e) => { if (e.target === lb) closeLightbox(); });
+    lb.querySelector('[data-gr-lb-close]')?.addEventListener('click', closeLightbox);
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(lb);
+  }
+
+  async function rerunOcrReport(reportId, button) {
+    if (!reportId) return;
+    if (!(await showOverlayConfirm({
+      title: 'Re-run OCR on this report?',
+      bodyText: 'The server reads the stored screenshot again and compares it with the saved rows. The report id does not change.',
+      confirmLabel: 'Re-run OCR',
+      variant: 'sheet',
+    }))) return;
+    if (button) button.disabled = true;
+    const res = await api(`${base()}/activity/reports/${encodeURIComponent(reportId)}/audit-reocr`, { method: 'POST', body: JSON.stringify({}) });
+    if (button && button.isConnected) button.disabled = false;
+    if (!res) { toast('Could not re-run OCR', 'error'); return; }
+    if (res.status === 'match') toast('Re-OCR finished: every saved row matches.', 'success');
+    else if (res.status === 'mismatch') toast(`Re-OCR finished: ${(res.mismatches || []).length} difference(s) found.`, 'warning');
+    else if (res.status === 'image_unavailable') toast('The stored screenshot is unavailable.', 'error');
+    else toast(`Re-OCR finished: ${res.status || 'unknown'}.`, 'warning');
+  }
+
+  async function withdrawReport(reportId, button) {
+    if (!reportId) return;
+    if (!(await showDestructiveConfirm({
+      title: 'Withdraw this report?',
+      bodyText: 'This screenshot report is marked withdrawn and no longer counts as the player\'s upload. The player can upload a new screenshot.',
+      losses: ['The rows read from this screenshot', 'The screenshot as this player\'s evidence for the week'],
+      confirmLabel: 'Withdraw report',
+      variant: 'sheet',
+    }))) return;
+    if (button) button.disabled = true;
+    const res = await api(`${base()}/activity/reports/${encodeURIComponent(reportId)}/withdraw`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: 'Withdrawn by an admin from Manage > Rewards' }),
+    });
+    if (res) { toast('Report withdrawn.', 'success'); if (stillActive()) await load(); }
+    else if (button && button.isConnected) { button.disabled = false; toast(res?.error || 'Could not withdraw the report', 'error'); }
+    else toast(res?.error || 'Could not withdraw the report', 'error');
+  }
+
   async function toggleDetail(btn) {
     const uid = btn.getAttribute('data-gr-expand');
     const card = btn.closest('.gr-player');
@@ -739,14 +951,22 @@ export async function openManage(ctx) {
     det.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
     btn.setAttribute('aria-label', open ? 'Hide player details' : 'Show player details');
-    btn.classList.toggle('on', open);
+    btn.title = open ? 'Hide player details' : 'Show player details';
+    const lbl = btn.querySelector('[data-gr-expand-label]');
+    if (lbl) lbl.textContent = open ? 'Hide details' : 'Details';
+    const caret = btn.querySelector('[data-gr-expand-caret]');
+    if (caret) caret.style.transform = open ? 'rotate(180deg)' : '';
+    btn.style.borderColor = open ? 'var(--accent)' : '';
+    btn.style.color = open ? 'var(--accent)' : '';
     if (!open) return;
     const p = pl.players.find((x) => String(x.user_id) === String(uid)) || {};
     det.innerHTML = '<p class="gr-muted">Loading…</p>';
     if (!pl.details[uid]) pl.details[uid] = await api(`${base()}/activity/players/${encodeURIComponent(uid)}/detail?week=${encodeURIComponent(pl.week)}`);
+    if (!stillActive() || !det.isConnected) return;
     const d = pl.details[uid] || {};
     pl.history = pl.history || {};
     if (!pl.history[uid]) pl.history[uid] = await api(`${base()}/activity/players/${encodeURIComponent(uid)}/history?weeks=12`);
+    if (!stillActive() || !det.isConnected) return;
     const h = pl.history[uid] || { summary: {}, weeks: [] };
     const hs = h.summary || {};
     const hw = [...(h.weeks || [])].reverse();
@@ -763,16 +983,16 @@ export async function openManage(ctx) {
     const mine = claimsOf(uid);
     const claimRow = (c) => {
       const st = c.status;
-      const chip = GIVEN.includes(st) ? '<span class="gr-chip ok">✓ Rewarded</span>'
+      const chip = GIVEN.includes(st) ? '<span class="gr-chip ok">✓ Given</span>'
         : st === 'reserved' || st === 'pending_confirmation' ? '<span class="gr-chip wait">Qualifies · not given yet</span>'
           : st === 'applied' ? '<span class="gr-chip wait">Asked · not given yet</span>'
             : st === 'not_eligible' ? '<span class="gr-chip warn">Not qualified yet</span>'
               : st === 'waitlisted' ? `<span class="gr-chip warn">${c.queue_kind === 'standby' ? 'Standby' : 'Waitlist'}</span>`
                 : `<span class="gr-chip wait">${escapeHtml(st)}</span>`;
       const toggleBtn = GIVABLE.includes(st)
-        ? `<button class="btn btn-primary btn-sm" type="button" data-gr-pgive="${escapeHtml(c.id)}">Mark rewarded</button>`
-        : GIVEN.includes(st) ? `<button class="btn btn-ghost btn-sm" type="button" data-gr-pundo="${escapeHtml(c.id)}">Not rewarded</button>` : '';
-      const relBtn = !GONE.includes(st) ? `<button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release</button>` : '';
+        ? `<button class="btn btn-primary btn-sm" type="button" data-gr-pgive="${escapeHtml(c.id)}">Mark as given</button>`
+        : GIVEN.includes(st) ? `<button class="btn btn-ghost btn-sm" type="button" data-gr-pundo="${escapeHtml(c.id)}">Undo given</button>` : '';
+      const relBtn = !GONE.includes(st) ? `<button class="btn btn-ghost btn-sm" type="button" data-gr-release="${escapeHtml(c.id)}">Release this reward</button>` : '';
       const action = (toggleBtn || relBtn) ? `<span class="gr-btnrow">${toggleBtn}${relBtn}</span>` : '';
       return `<div class="gr-pclaim"><span><b>${escapeHtml(itemName(c.reward_item_id))}</b> ${chip}</span>${action}</div>`;
     };
@@ -786,72 +1006,31 @@ export async function openManage(ctx) {
         ${reports.length ? `<button class="btn btn-secondary" type="button" data-gr-shot="${escapeHtml(reports[0].reportId)}">View screenshot</button>
           <button class="btn btn-secondary" type="button" data-gr-reocr="${escapeHtml(reports[0].reportId)}">Re-run OCR</button>
           <button class="btn btn-ghost" type="button" data-gr-withdraw="${escapeHtml(reports[0].reportId)}" style="color:var(--danger);">Withdraw report</button>` : '<span class="gr-muted">No screenshot saved.</span>'}
-        ${p.membershipStatus === 'pending' ? `<button class="btn btn-primary" type="button" data-gr-paccept="${escapeHtml(uid)}">Accept as member</button>` : ''}
       </div>`;
     det.querySelector('[data-gr-shot]')?.addEventListener('click', (ev) => {
-      const lb = document.createElement('div');
-      lb.className = 'gr-lightbox';
-      lb.innerHTML = `<img alt="Guild screenshot" src="${base()}/activity/reports/${encodeURIComponent(ev.currentTarget.getAttribute('data-gr-shot'))}/image">`;
-      // Screenshots uploaded before the backup fix may be gone after a server
-      // restart; say so instead of showing a broken image icon.
-      lb.querySelector('img').addEventListener('error', () => {
-        lb.innerHTML = '<div class="card gr-lightbox-msg"><b>Screenshot not available</b><p class="gr-muted" style="margin:6px 0 0;">The image file was lost when the server restarted. The numbers read from it are still saved.</p></div>';
-      }, { once: true });
-      lb.addEventListener('click', () => lb.remove());
-      document.body.appendChild(lb);
+      openScreenshotLightbox(ev.currentTarget.getAttribute('data-gr-shot'));
     });
-    det.querySelector('[data-gr-reocr]')?.addEventListener('click', async (ev) => {
-      const button = ev.currentTarget;
-      if (!(await showOverlayConfirm({
-        title: 'Re-run OCR on this report?',
-        bodyText: 'The server reads the stored screenshot again and compares it with the saved rows. The report id does not change.',
-        confirmLabel: 'Re-run OCR',
-        variant: 'sheet',
-      }))) return;
-      button.disabled = true;
-      const res = await api(`${base()}/activity/reports/${encodeURIComponent(button.getAttribute('data-gr-reocr'))}/audit-reocr`, { method: 'POST', body: JSON.stringify({}) });
-      button.disabled = false;
-      if (!res) { toast('Could not re-run OCR', 'error'); return; }
-      if (res.status === 'match') toast('Re-OCR finished: every saved row matches.', 'success');
-      else if (res.status === 'mismatch') toast(`Re-OCR finished: ${(res.mismatches || []).length} difference(s) found.`, 'warning');
-      else if (res.status === 'image_unavailable') toast('The stored screenshot is unavailable.', 'error');
-      else toast(`Re-OCR finished: ${res.status || 'unknown'}.`, 'warning');
+    det.querySelector('[data-gr-reocr]')?.addEventListener('click', (ev) => {
+      rerunOcrReport(ev.currentTarget.getAttribute('data-gr-reocr'), ev.currentTarget);
     });
-    det.querySelector('[data-gr-withdraw]')?.addEventListener('click', async (ev) => {
-      const button = ev.currentTarget;
-      if (!(await showDestructiveConfirm({
-        title: 'Withdraw this report?',
-        bodyText: 'This screenshot report is marked withdrawn and no longer counts as the player\'s upload. The player can upload a new screenshot.',
-        losses: ['The rows read from this screenshot', 'The screenshot as this player\'s evidence for the week'],
-        confirmLabel: 'Withdraw report',
-        variant: 'sheet',
-      }))) return;
-      button.disabled = true;
-      const res = await api(`${base()}/activity/reports/${encodeURIComponent(button.getAttribute('data-gr-withdraw'))}/withdraw`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: 'Withdrawn by an admin from Manage > Rewards' }),
-      });
-      if (res) { toast('Report withdrawn.', 'success'); await load(); }
-      else { button.disabled = false; toast(res?.error || 'Could not withdraw the report', 'error'); }
+    det.querySelector('[data-gr-withdraw]')?.addEventListener('click', (ev) => {
+      withdrawReport(ev.currentTarget.getAttribute('data-gr-withdraw'), ev.currentTarget);
     });
     det.querySelectorAll('[data-gr-pgive]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.getAttribute('data-gr-pgive'))}/distribute`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Marked as rewarded.', 'success'); await load(); } else b.disabled = false;
+      if (res) { toast('Marked as given.', 'success'); await load(); } else b.disabled = false;
     }));
     det.querySelectorAll('[data-gr-pundo]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
       const res = await api(`${base()}/rewards/claims/${encodeURIComponent(b.getAttribute('data-gr-pundo'))}/undistribute`, { method: 'POST', body: JSON.stringify({}) });
-      if (res) { toast('Marked as not rewarded.', 'success'); await load(); } else b.disabled = false;
+      if (res) { toast('Marked as not given.', 'success'); await load(); } else b.disabled = false;
     }));
-    det.querySelector('[data-gr-paccept]')?.addEventListener('click', async () => {
-      const res = await api(`${base()}/rewards/memberships/${encodeURIComponent(uid)}/review`, { method: 'POST', body: JSON.stringify({ approve: true }) });
-      if (res) { toast('Member accepted.', 'success'); await load(); }
-    });
     wireClaimActions(det, load);
   }
 
   function renderForm(entry) {
+    if (!stillActive()) return;
     const editing = Boolean(entry);
     const item = entry?.item;
     const locked = editing && activeOf(entry.counts) > 0;

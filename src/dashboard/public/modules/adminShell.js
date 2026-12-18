@@ -1,13 +1,12 @@
 import { escapeHtml } from '../js/render-safe.js';
 
-// M8 Admin shell (web): owner-only area with five sections off the member
-// navigation. Every existing owner-* page keeps rendering unchanged; this
-// module only adds the Admin header, the section tabs and the sub-tab rows,
-// and maps each route to the section it belongs to (mockup 09-admin).
+// M8 Admin shell (web): owner-only area off the member navigation. Every
+// existing owner-* page keeps rendering unchanged; this module only adds the
+// Admin header and a single flattened row of tabs so every Admin destination
+// is one click away (no nested section -> sub-tab hunting).
 //
-// Status merges Overview, Analytics, System and Controls. Data merges
-// Database, Storage and Contributed keys. The chrome is cosmetic: the
-// owner gate and every API permission stay server-side and unchanged.
+// The chrome is cosmetic: the owner gate and every API permission stay
+// server-side and unchanged.
 
 export const ADMIN_SECTIONS = [
   { id: 'status', label: 'Status', icon: 'shield', route: 'admin' },
@@ -30,6 +29,21 @@ export const ADMIN_SUBTABS = {
     { id: 'keys', label: 'Contributed keys', route: 'admin-keys' },
   ],
 };
+
+// Flattened one-row tab model: every Admin destination is a direct tab with
+// its canonical admin-* route. Data subsections are no longer nested.
+export const ADMIN_TABS = [
+  { id: 'overview', label: 'Overview', icon: 'shield', route: 'admin-status', section: 'status', subtab: 'overview' },
+  { id: 'analytics', label: 'Analytics', icon: 'bar-chart-2', route: 'admin-analytics', section: 'status', subtab: 'analytics' },
+  { id: 'system', label: 'System', icon: 'cpu', route: 'admin-system', section: 'status', subtab: 'system' },
+  { id: 'controls', label: 'Controls', icon: 'sliders', route: 'admin-controls', section: 'status', subtab: 'controls' },
+  { id: 'servers', label: 'Servers', icon: 'users', route: 'admin-servers', section: 'servers', subtab: null },
+  { id: 'console', label: 'Console', icon: 'terminal', route: 'admin-console', section: 'console', subtab: null },
+  { id: 'database', label: 'Database', icon: 'database', route: 'admin-database', section: 'data', subtab: 'database' },
+  { id: 'storage', label: 'Storage', icon: 'hard-drive', route: 'admin-storage', section: 'data', subtab: 'storage' },
+  { id: 'keys', label: 'Contributed keys', icon: 'key-round', route: 'admin-keys', section: 'data', subtab: 'keys' },
+  { id: 'cluster', label: 'Cluster', icon: 'server', route: 'admin-cluster', section: 'cluster', subtab: null },
+];
 
 const SECTION_IDS = new Set(ADMIN_SECTIONS.map((s) => s.id));
 
@@ -99,59 +113,56 @@ export function isAdminRoute(route) {
   return base === 'admin' || base.startsWith('admin-') || base.startsWith('owner-');
 }
 
-// Topbar label for an Admin/owner route ("Admin · Status"), or null for
+function tabForLocation(location) {
+  if (!location) return null;
+  return ADMIN_TABS.find((t) => t.section === location.section && (t.subtab || null) === (location.subtab || null))
+    || ADMIN_TABS.find((t) => t.section === location.section)
+    || null;
+}
+
+// Topbar label for an Admin/owner route ("Admin · <page>"), or null for
 // member pages. Keeps app.js free of a second route table.
 export function adminPageLabel(route) {
   const location = adminLocationForRoute(route);
   if (!location) return null;
-  const section = ADMIN_SECTIONS.find((s) => s.id === location.section);
-  if (!section) return 'Admin';
-  return `Admin · ${section.label}`;
+  const tab = tabForLocation(location);
+  if (!tab) return 'Admin';
+  return `Admin · ${tab.label}`;
 }
 
 const CHROME_ID = 'admin-chrome';
 
-function tabButton(section, active) {
-  return `<button type="button" class="admin-sectab${active ? ' sel' : ''}" role="tab" aria-selected="${active}" data-admin-section="${escapeHtml(section.id)}" data-click="app.navigate" data-page="${escapeHtml(section.route)}"><i data-lucide="${escapeHtml(section.icon)}" class="icon-sm" aria-hidden="true"></i>${escapeHtml(section.label)}</button>`;
+function tabButton(tab, active) {
+  const subAttr = tab.subtab ? ` data-admin-subtab="${escapeHtml(tab.subtab)}"` : '';
+  return `<button type="button" class="admin-sectab${active ? ' sel' : ''}" role="tab" aria-selected="${active}" data-admin-section="${escapeHtml(tab.section)}"${subAttr} data-admin-tab="${escapeHtml(tab.id)}" data-click="app.navigate" data-page="${escapeHtml(tab.route)}"><i data-lucide="${escapeHtml(tab.icon || 'circle')}" class="icon-sm" aria-hidden="true"></i>${escapeHtml(tab.label)}</button>`;
 }
 
-function subtabButton(sub, active) {
-  return `<button type="button" class="admin-subtab${active ? ' sel' : ''}" role="tab" aria-selected="${active}" data-admin-subtab="${escapeHtml(sub.id)}" data-click="app.navigate" data-page="${escapeHtml(sub.route)}">${escapeHtml(sub.label)}</button>`;
+function isTabActive(tab, location) {
+  return tab.section === location.section && (tab.subtab || null) === (location.subtab || null);
 }
 
 function buildChrome(location) {
   const chrome = document.createElement('div');
   chrome.id = CHROME_ID;
   chrome.className = 'admin-chrome google-anno-skip';
-  const tabs = ADMIN_SECTIONS.map((s) => tabButton(s, s.id === location.section)).join('');
-  const subDefs = ADMIN_SUBTABS[location.section] || [];
-  const subtabs = subDefs.length
-    ? `<div class="admin-subtabs" role="tablist" aria-label="Admin ${escapeHtml(location.section)} views">${subDefs.map((s) => subtabButton(s, s.id === location.subtab)).join('')}</div>`
-    : '';
+  const tabs = ADMIN_TABS.map((t) => tabButton(t, isTabActive(t, location))).join('');
   chrome.innerHTML = `
     <div class="admin-chrome-bar">
+      <button type="button" class="btn btn-ghost btn-sm admin-back" style="margin-left:0" data-click="app.navigate" data-page="user-profile">Back to app</button>
       <span class="admin-chrome-title">Admin</span>
       <span class="admin-owner-chip"><i data-lucide="shield" class="icon-sm" aria-hidden="true"></i> Owner only</span>
       <span class="admin-chrome-sub">Bot, servers, data and cluster controls for MoonStomper.</span>
-      <button type="button" class="btn btn-ghost btn-sm admin-back" data-click="app.navigate" data-page="user-profile">Back to app</button>
     </div>
     <div class="admin-sectabs" role="tablist" aria-label="Admin section">
       ${tabs}
-    </div>
-    ${subtabs}`;
+    </div>`;
   return chrome;
 }
 
 function updateChrome(chrome, location) {
-  chrome.querySelectorAll('[data-admin-section]').forEach((tab) => {
-    const on = tab.getAttribute('data-admin-section') === location.section;
-    tab.classList.toggle('sel', on);
-    tab.setAttribute('aria-selected', String(on));
-    if (on) tab.setAttribute('aria-current', 'page');
-    else tab.removeAttribute('aria-current');
-  });
-  chrome.querySelectorAll('[data-admin-subtab]').forEach((tab) => {
-    const on = tab.getAttribute('data-admin-subtab') === location.subtab;
+  chrome.querySelectorAll('[data-admin-tab]').forEach((tab) => {
+    const on = tab.getAttribute('data-admin-section') === location.section
+      && (tab.getAttribute('data-admin-subtab') || null) === (location.subtab || null);
     tab.classList.toggle('sel', on);
     tab.setAttribute('aria-selected', String(on));
     if (on) tab.setAttribute('aria-current', 'page');

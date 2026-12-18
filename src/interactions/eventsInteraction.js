@@ -224,6 +224,39 @@ export async function handleEventModal(interaction) {
     return interaction.reply({ content: 'Podium standings saved.', flags: MessageFlags.Ephemeral });
   }
 
+  if (type === 'teamname') {
+    if ((event.tournament_format || '') !== '3v3' || (event.team_mode || 'random') !== 'fixed') {
+      return interaction.reply({ content: 'Team names only apply to fixed-team 3v3 tournaments.', flags: MessageFlags.Ephemeral });
+    }
+    const teamNameInput = interaction.fields.getTextInputValue('team_name_input').trim().replace(/\s+/g, ' ').slice(0, 30);
+    if (!teamNameInput) {
+      return interaction.reply({ content: 'Team name cannot be empty.', flags: MessageFlags.Ephemeral });
+    }
+    const existingTeamP = getParticipants(eventId).find(p => String(p.user_id) === String(interaction.user.id));
+    if (!existingTeamP) {
+      return interaction.reply({ content: 'Register for the tournament first, then set your team name.', flags: MessageFlags.Ephemeral });
+    }
+
+    upsertParticipant({
+      event_id: eventId,
+      user_id: interaction.user.id,
+      username: existingTeamP.username,
+      status: existingTeamP.status,
+      role_selected: existingTeamP.role_selected || null,
+      approval_status: existingTeamP.approval_status || 'approved',
+      team_id: teamNameInput
+    });
+
+    const teammateCount = getParticipants(eventId).filter(p =>
+      String(p.team_id || '').trim().toLowerCase() === teamNameInput.toLowerCase() && p.status === 'accepted'
+    ).length;
+
+    return interaction.reply({
+      content: `Team set to **${teamNameInput}** — ${teammateCount}/3 players registered under this name. All 3 teammates must enter the exact same name.`,
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
   if (!isLeader && !isStaff) {
     return interaction.reply({ content: 'You cannot edit this event.', flags: MessageFlags.Ephemeral });
   }
@@ -368,7 +401,26 @@ async function refreshWizardAfterModal(interaction, eventId) {
 export async function handleEventButton(interaction) {
   const customId = interaction.customId;
 
-  if (customId.startsWith('event_healer_')) {
+  if (customId.startsWith('event_teamname_')) {
+    const eventId = customId.slice('event_teamname_'.length);
+    const event = getEvent(eventId);
+    if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
+    if ((event.tournament_format || '') !== '3v3' || (event.team_mode || 'random') !== 'fixed') {
+      return interaction.reply({ content: 'Team names only apply to fixed-team 3v3 tournaments.', flags: MessageFlags.Ephemeral });
+    }
+
+    const existingP = getParticipants(eventId).find(p => String(p.user_id) === String(interaction.user.id));
+    const modal = new ModalBuilder().setCustomId(`event_modal_teamname_${eventId}`).setTitle('Register your team name');
+    const input = new TextInputBuilder()
+      .setCustomId('team_name_input')
+      .setLabel('Team name (all 3 players enter the same name)')
+      .setStyle(TextInputStyle.Short)
+      .setRequired(true)
+      .setMaxLength(30);
+    if (existingP?.team_id) input.setValue(String(existingP.team_id).slice(0, 30));
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    return interaction.showModal(modal);
+  } else if (customId.startsWith('event_healer_')) {
     const parts = customId.split('_');
     const isHealer = parseInt(parts[2], 10);
     const eventId = parts.slice(3).join('_');
@@ -376,11 +428,15 @@ export async function handleEventButton(interaction) {
     const event = getEvent(eventId);
     if (!event) return interaction.reply({ content: 'Event not found.', flags: MessageFlags.Ephemeral });
 
+    const existingHealerP = getParticipants(eventId).find(p => String(p.user_id) === String(interaction.user.id));
     upsertParticipant({
       event_id: eventId,
       user_id: interaction.user.id,
-      username: interaction.user.displayName || interaction.user.username,
+      username: existingHealerP?.username || interaction.user.displayName || interaction.user.username,
       status: 'accepted',
+      role_selected: existingHealerP?.role_selected || null,
+      approval_status: existingHealerP?.approval_status || 'approved',
+      team_id: existingHealerP?.team_id || null,
       is_healer: isHealer,
       role_confirmed: 1,
       checked_in: 1
@@ -744,7 +800,7 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
 
 
   let finalStatus = statusChoice;
-  let approvalStatus = event.require_approval ? 'pending' : 'approved';
+  let approvalStatus = existing?.approval_status === 'approved' ? 'approved' : (event.require_approval ? 'pending' : 'approved');
 
   if (statusChoice === 'accepted') {
 
@@ -792,7 +848,8 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
     username: participantName,
     status: finalStatus,
     role_selected: roleSelected,
-    approval_status: approvalStatus
+    approval_status: approvalStatus,
+    team_id: existing?.team_id || null
   });
 
 
@@ -808,18 +865,28 @@ async function processSignup(interaction, eventId, statusChoice, roleSelected, c
 
 
   if (event.tournament_format === '3v3' && finalStatus === 'accepted') {
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`event_healer_1_${eventId}`)
-        .setLabel('Healer')
-        .setStyle(ButtonStyle.Primary),
-      new ButtonBuilder()
-        .setCustomId(`event_healer_0_${eventId}`)
-        .setLabel('Non-Healer (DPS/Tank)')
-        .setStyle(ButtonStyle.Secondary)
-    );
+    const isFixedMode = (event.team_mode || 'random') === 'fixed';
+    const buttons = [];
+    if (isFixedMode) {
+      buttons.push(new ButtonBuilder()
+        .setCustomId(`event_teamname_${eventId}`)
+        .setLabel(existing?.team_id ? `Team: ${String(existing.team_id).slice(0, 26)}` : 'Set Team Name')
+        .setStyle(ButtonStyle.Primary));
+    }
+    buttons.push(new ButtonBuilder()
+      .setCustomId(`event_healer_1_${eventId}`)
+      .setLabel('Healer')
+      .setStyle(ButtonStyle.Primary));
+    buttons.push(new ButtonBuilder()
+      .setCustomId(`event_healer_0_${eventId}`)
+      .setLabel('Non-Healer (DPS/Tank)')
+      .setStyle(ButtonStyle.Secondary));
 
-    const healerMsg = `Registered for ${event.title}.\n\nAre you participating as a **Healer** in this tournament?`;
+    const row = new ActionRowBuilder().addComponents(...buttons);
+
+    const healerMsg = isFixedMode
+      ? `Registered for ${event.title} (fixed teams).\n\nEnter your **team name** — all 3 teammates must enter the exact same name. Then mark whether you play as a **Healer** (max 1 healer per team).`
+      : `Registered for ${event.title}.\n\nAre you participating as a **Healer** in this tournament?`;
     if (interaction.deferred || interaction.replied) {
       return interaction.editReply({ content: healerMsg, components: [row] }).catch(() => null);
     }

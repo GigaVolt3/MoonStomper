@@ -19,9 +19,10 @@ describe('Me, My guild, Notifications, Settings and Advanced (M1-M6)', () => {
 
   it('Me hub lists every destination and keeps Manage/Admin role-gated', () => {
     const me = read('modules/me.js');
-    for (const label of ['Profile', 'My guild and rewards', 'Notifications', 'Settings', 'Advanced', 'Get the app']) {
+    for (const label of ['Profile', 'My guild and rewards', 'Notifications', 'Settings', 'Get the app']) {
       expect(me).toContain(label);
     }
+    expect(me).not.toContain("id: 'me-advanced'");
     expect(me).toContain("user?.role === 'server_admin'");
     expect(me).toContain("user?.role === 'owner'");
   });

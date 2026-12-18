@@ -1,7 +1,8 @@
-import { State, $, escHtml, api, initIcons, toast, setLoading, showDestructiveConfirm, showUndoToast } from '../core.js';
+import { State, $, escHtml, api, initIcons, toast, setLoading, showDestructiveConfirm } from '../core.js';
 import { navigate } from '../app.js';
 import { emptyStateHtml, errorStateHtml, offlineBannerHtml, isOffline } from '../js/list-state.js';
 import { browserNotificationPermission, requestBrowserNotificationPermission } from '../js/liveNotifications.js';
+import { pageHeader, renderBreadcrumb, undoToast, moreMenu, confirmAction } from '../js/ui-kit.js';
 
 // M4: Notifications inbox + notification settings.
 // Inbox: GET/DELETE /api/notifications/history, POST history/read.
@@ -89,7 +90,95 @@ function tabCounts() {
   return counts;
 }
 
+const DISMISS_UNDO_MS = 10000;
+
+function isInboxMounted() {
+  return State.currentPage === 'user-notifications' && Boolean($('notif-inbox-body'));
+}
+
+function updateUnreadChip() {
+  const chip = $('notif-unread-chip');
+  if (!chip) return;
+  chip.className = 'chip ' + (inboxUnread ? 'chip-danger' : '');
+  chip.textContent = `${inboxUnread} unread`;
+}
+
+function dismissNotification(id) {
+  const index = inboxRows.findIndex((n) => String(n.id) === String(id));
+  if (index < 0) return;
+  const row = inboxRows[index];
+  const wasUnread = !row.isRead;
+  inboxRows = inboxRows.filter((n) => String(n.id) !== String(id));
+  if (wasUnread) inboxUnread = Math.max(0, inboxUnread - 1);
+  if (isInboxMounted()) renderInboxBody();
+
+  let settled = false;
+  let commitStarted = false;
+  let timer = null;
+  let remaining = DISMISS_UNDO_MS;
+  let startedAt = 0;
+
+  const restoreRow = () => {
+    const at = Math.min(index, inboxRows.length);
+    inboxRows = [...inboxRows.slice(0, at), row, ...inboxRows.slice(at)];
+    if (wasUnread) inboxUnread += 1;
+    if (isInboxMounted()) renderInboxBody();
+  };
+  const clearTimer = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  const commit = async () => {
+    if (settled || commitStarted) return;
+    commitStarted = true;
+    clearTimer();
+    const res = await api('/api/notifications/history', { method: 'DELETE', body: JSON.stringify({ id }) }).catch(() => null);
+    if (!res?.success && !settled) {
+      settled = true;
+      restoreRow();
+      toast(res?.error || 'Could not dismiss that notification.', 'error');
+    }
+  };
+  const arm = () => {
+    clearTimer();
+    startedAt = Date.now();
+    timer = setTimeout(commit, Math.max(0, remaining));
+  };
+  const pause = () => {
+    if (!timer) return;
+    clearTimer();
+    remaining = Math.max(0, remaining - (Date.now() - startedAt));
+  };
+  const resume = () => {
+    if (!settled && !commitStarted && remaining > 0) arm();
+  };
+
+  undoToast('Notification dismissed.', () => {
+    if (settled) return;
+    if (commitStarted) {
+      toast('That notification was already removed.', 'error');
+      return;
+    }
+    settled = true;
+    clearTimer();
+    restoreRow();
+  }, { timeoutMs: DISMISS_UNDO_MS });
+
+  // Keep the delete in step with the toast: hovering, focusing or dismissing
+  // the toast controls when (or whether) the server delete runs.
+  const container = $('toast-container');
+  const toastEl = container ? container.lastElementChild : null;
+  if (toastEl) {
+    toastEl.addEventListener('mouseenter', pause);
+    toastEl.addEventListener('mouseleave', resume);
+    toastEl.addEventListener('focusin', pause);
+    toastEl.addEventListener('focusout', (event) => {
+      if (!toastEl.contains(event.relatedTarget)) resume();
+    });
+    toastEl.querySelector('.toast-dismiss')?.addEventListener('click', () => { commit(); });
+  }
+  arm();
+}
+
 function renderInboxBody() {
+  updateUnreadChip();
   const rows = inboxFiltered();
   const counts = tabCounts();
   const tabs = [
@@ -102,16 +191,18 @@ function renderInboxBody() {
     ? rows.map((row) => {
       const [label] = categoryMeta(row.category || row.subType);
       const unread = !row.isRead;
+      const target = targetFor(row);
+      const title = row.title || label || 'Notification';
       return `<div class="me-notif-row ${unread ? 'is-unread' : ''}" data-notif-row="${escHtml(String(row.id))}">
         <span class="me-avatar me-avatar-sm" aria-hidden="true"><i data-lucide="${unread ? 'bell' : 'bell-off'}"></i></span>
         <span class="me-row-main">
-          <span class="me-row-title">${escHtml(row.title || label || 'Notification')}</span>
+          <span class="me-row-title">${escHtml(title)}</span>
           <span class="me-row-desc">${escHtml(row.message || '')}${row.createdAt ? ` &middot; ${escHtml(timeAgo(row.createdAt))}` : ''}</span>
         </span>
         ${unread ? '<span class="me-unread-dot" aria-hidden="true"></span><span class="chip chip-danger">Unread</span>' : '<span class="chip">Read</span>'}
         <span class="me-notif-actions">
-          <button type="button" class="btn btn-secondary btn-sm" data-notif-open="${escHtml(String(row.id))}">Open</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-notif-dismiss="${escHtml(String(row.id))}" aria-label="Dismiss notification, ${escHtml(row.title || label)}">Dismiss</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-notif-open="${escHtml(String(row.id))}" ${target ? '' : 'disabled title="This notification has no page to open" aria-label="Open (no destination) ' + escHtml(title) + '"'}>Open</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-notif-more="${escHtml(String(row.id))}" aria-haspopup="menu" aria-label="More actions for ${escHtml(title)}">&#8943; More</button>
         </span>
       </div>`;
     }).join('')
@@ -161,18 +252,16 @@ function renderInboxBody() {
     });
   });
 
-  $('notif-inbox-body').querySelectorAll('[data-notif-dismiss]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-notif-dismiss');
-      btn.disabled = true;
-      const res = await api('/api/notifications/history', { method: 'DELETE', body: JSON.stringify({ id }) });
-      if (res?.success) {
-        inboxRows = inboxRows.filter((n) => String(n.id) !== String(id));
-        renderInboxBody();
-      } else {
-        toast(res?.error || 'Could not dismiss that notification.', 'error');
-        btn.disabled = false;
-      }
+  $('notif-inbox-body').querySelectorAll('[data-notif-more]').forEach((btn) => {
+    btn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const id = btn.getAttribute('data-notif-more');
+      moreMenu(btn, [{
+        label: 'Dismiss',
+        danger: true,
+        onSelect: () => dismissNotification(id),
+      }]);
     });
   });
 
@@ -182,7 +271,7 @@ function renderInboxBody() {
       inboxRows = inboxRows.map((n) => ({ ...n, isRead: true }));
       inboxUnread = 0;
       toast('All notifications marked read.', 'success');
-      renderInboxBody();
+      if (isInboxMounted()) renderInboxBody();
     } else {
       toast(res?.error || 'Could not mark notifications read.', 'error');
     }
@@ -205,20 +294,25 @@ function renderInboxBody() {
     }
     inboxRows = inboxRows.filter((n) => !n.isRead);
     toast(cleared ? `Notification history cleared (${cleared}).` : 'Could not clear notification history.', cleared ? 'success' : 'error');
-    renderInboxBody();
+    if (isInboxMounted()) renderInboxBody();
   });
 }
 
 export async function renderUserNotifications() {
   setLoading();
   const history = await api('/api/notifications/history?limit=100').catch(() => null);
+  if (State.currentPage !== 'user-notifications') return;
   const pc = $('page-content');
   if (!pc) return;
   if (!history) {
     pc.innerHTML = `<div class="me-page">
-      <div class="page-head"><h1>Notifications</h1><p>Unread mentions, voice invites and system updates in one inbox.</p></div>
-      ${errorStateHtml({ title: "Couldn't load notifications", detail: 'The server did not answer. Your inbox is not affected.', retryAction: 'me.notifications.retry' })}
+      <div id="notif-header"></div>
+      ${errorStateHtml({ title: "Couldn't load your inbox", detail: 'The server did not answer. Your inbox is not affected.', retryAction: 'me.notifications.retry' })}
     </div>`;
+    $('notif-header')?.appendChild(pageHeader({
+      title: 'Inbox',
+      crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox' }],
+    }));
     $('page-content').querySelector('[data-click="me.notifications.retry"]')?.addEventListener('click', () => renderUserNotifications());
     return;
   }
@@ -230,10 +324,24 @@ export async function renderUserNotifications() {
     <div class="me-page">
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - showing saved notifications." }) : ''}
       <button type="button" class="btn btn-ghost btn-sm me-back" id="notif-back"><i data-lucide="chevron-left"></i> Back to Me</button>
-      <div class="page-head"><div class="me-sec-head"><h1>Notifications</h1><span class="chip ${inboxUnread ? 'chip-danger' : ''}">${inboxUnread} unread</span></div><p>Unread mentions, voice invites and system updates in one inbox.</p></div>
+      <div id="notif-header"></div>
       <div id="notif-inbox-body"></div>
     </div>`;
 
+  $('notif-header')?.appendChild(pageHeader({
+    title: 'Inbox',
+    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox' }],
+  }));
+  // Keep the unread count visible next to the page title.
+  const headTitle = $('notif-header')?.querySelector('.page-header-main');
+  if (headTitle) {
+    const chip = document.createElement('span');
+    chip.id = 'notif-unread-chip';
+    chip.className = 'chip ' + (inboxUnread ? 'chip-danger' : '');
+    chip.textContent = `${inboxUnread} unread`;
+    chip.style.marginTop = '4px';
+    headTitle.appendChild(chip);
+  }
   $('notif-back')?.addEventListener('click', () => navigate('me'));
   renderInboxBody();
 }
@@ -241,7 +349,64 @@ export async function renderUserNotifications() {
 // ---- Notification settings ----
 
 let settingsState = null;
+let settingsBaseline = null;
+let settingsDirty = false;
 let saveTimer = null;
+
+function cloneSettings(obj) {
+  try { return JSON.parse(JSON.stringify(obj || {})); } catch { return {}; }
+}
+
+async function confirmDiscardSettings() {
+  if (!settingsDirty) return true;
+  const ok = await confirmAction({
+    title: 'Discard unsaved changes?',
+    body: 'Your notification settings changes were not saved. Leaving this page will discard them.',
+    confirmLabel: 'Discard changes',
+    danger: true,
+  });
+  if (ok) settingsDirty = false;
+  return Boolean(ok);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (event) => {
+    if (settingsDirty && State.currentPage === 'notification-settings') {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
+  document.addEventListener('click', async (event) => {
+    if (State.currentPage !== 'notification-settings' || !settingsDirty) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const navEl = target.closest('.nav-item[data-route], [data-click="app.navigate"], a[href]');
+    if (!navEl) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!(await confirmDiscardSettings())) return;
+    const clickAction = navEl.getAttribute('data-click');
+    const page = clickAction === 'app.navigate' ? navEl.getAttribute('data-page') : navEl.getAttribute('data-route');
+    if (page) navigate(page);
+    else if (navEl.tagName === 'A') window.location.assign(navEl.getAttribute('href') || '/');
+  }, true);
+  // Browser Back/Forward also leaves the page; guard it like a click so
+  // unsaved notification settings are confirmed or restored.
+  window.addEventListener('popstate', (event) => {
+    if (State.currentPage !== 'notification-settings' || !settingsDirty) return;
+    event.stopImmediatePropagation();
+    const path = window.location.pathname.replace(/\/+$/, '') || '/';
+    const target = (event.state && event.state.pageId)
+      ? event.state.pageId
+      : (path !== '/'
+        ? path.slice(1) + window.location.search
+        : (window.location.hash ? window.location.hash.substring(1) : 'home'));
+    confirmDiscardSettings().then((ok) => {
+      if (ok) navigate(target || 'home', false);
+      else history.pushState({ pageId: 'notification-settings' }, document.title, '/notification-settings');
+    });
+  }, true);
+}
 
 function getPath(obj, path) {
   return String(path).split('.').reduce((acc, key) => (acc == null ? undefined : acc[key]), obj);
@@ -257,20 +422,31 @@ function setPath(obj, path, value) {
   node[parts[parts.length - 1]] = value;
 }
 
-function scheduleSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveSettingsNow, 350);
+function markDirty() {
+  settingsDirty = true;
+  const btn = $('ns-save');
+  if (!btn) return;
+  btn.disabled = false;
+  btn.textContent = 'Save changes';
 }
 
 async function saveSettingsNow() {
-  saveTimer = null;
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   if (!settingsState) return;
+  const btn = $('ns-save');
+  if (btn) btn.disabled = true;
   const res = await api('/api/notifications/settings', {
     method: 'PUT',
     body: JSON.stringify(settingsState),
   }).catch(() => null);
+  if (btn) { btn.disabled = false; btn.textContent = 'Save changes'; }
   if (!res?.success) toast('Could not save notification settings. Try again.', 'error');
-  else window.dispatchEvent(new CustomEvent('moon-notifications:settings-changed'));
+  else {
+    settingsDirty = false;
+    settingsBaseline = cloneSettings(settingsState);
+    toast('Notification settings saved.', 'success');
+    window.dispatchEvent(new CustomEvent('moon-notifications:settings-changed'));
+  }
 }
 
 function browserPermLabel(perm) {
@@ -311,12 +487,13 @@ function applyToggleUi(btn, checked) {
   }
 }
 
+let openCategory = '';
+
 function renderSettingsBody() {
   const s = settingsState;
   const categories = s.categories || {};
   const catKeys = [...new Set([...CATEGORY_ORDER, ...Object.keys(categories)])].filter((key) => categories[key]);
   const quiet = s.smartRules?.quietHours || {};
-  const voice = s.voiceOverlay || {};
   const appearance = s.appearance || {};
   const levels = window.__nsLevels || [];
   const mutes = window.__nsMutes || [];
@@ -328,17 +505,30 @@ function renderSettingsBody() {
     const [label, desc] = categoryMeta(key);
     const cat = categories[key] || {};
     const level = cat.level || 'all';
-    return `<div class="me-row me-cat">
-      <span class="me-row-main me-cat-basis"><span class="me-row-title">${escHtml(label)}</span><span class="me-row-desc">${escHtml(desc)}</span></span>
-      <span class="me-cat-tools">
-        ${miniToggle(`categories.${key}.enabled`, 'Enabled', cat.enabled !== false)}
-        ${miniToggle(`categories.${key}.sound`, 'Sound', cat.sound !== false)}
-        ${miniToggle(`categories.${key}.native`, 'Native push', cat.native !== false)}
-        ${miniToggle(`categories.${key}.inApp`, 'In-app', cat.inApp !== false)}
+    const open = openCategory === key;
+    const summary = [
+      cat.enabled === false ? 'Off' : 'On',
+      level === 'mentions' ? 'Mentions only' : level === 'none' ? 'No alerts' : 'All alerts',
+    ].join(' &middot; ');
+    return `<div class="me-cat-row">
+      <button type="button" class="me-row me-cat me-cat-toggle" data-ns-cat-toggle="${escHtml(key)}" aria-expanded="${open}" aria-controls="ns-cat-panel-${escHtml(key)}">
+        <span class="me-row-main me-cat-basis"><span class="me-row-title">${escHtml(label)}</span><span class="me-row-desc">${escHtml(desc)}</span></span>
+        <span class="me-row-desc">${summary}</span>
+        <span class="me-row-chevron" aria-hidden="true">${open ? '&#9662;' : '&#9656;'}</span>
+      </button>
+      ${open ? `<div class="me-cat-panel" id="ns-cat-panel-${escHtml(key)}" style="padding:8px 8px 12px 44px;display:grid;gap:8px">
+        <div class="me-list">
+          ${toggleButton(`categories.${key}.enabled`, 'Enabled', 'Turn this notification category on or off', cat.enabled !== false)}
+          ${toggleButton(`categories.${key}.sound`, 'Sound', 'Play the notification sound for this category', cat.sound !== false)}
+          ${toggleButton(`categories.${key}.native`, 'Native push', 'Send a desktop or mobile push notification', cat.native !== false)}
+          ${toggleButton(`categories.${key}.inApp`, 'In-app', 'Show an in-app banner', cat.inApp !== false)}
+        </div>
+        <span class="me-row-title">Alert level</span>
         <span class="me-seg" role="tablist" aria-label="${escHtml(label)} level">
           ${[['all', 'All'], ['mentions', 'Mentions'], ['none', 'None']].map(([val, text]) => `<button type="button" role="tab" aria-selected="${level === val}" data-ns-cat-level="categories.${escHtml(key)}.level" data-value="${val}">${text}</button>`).join('')}
         </span>
-      </span>
+        <p class="me-help">Level None keeps the item in your inbox with no alert.</p>
+      </div>` : ''}
     </div>`;
   }).join('');
 
@@ -347,7 +537,7 @@ function renderSettingsBody() {
       const key = `${channel.guildId}:${channel.channelId}`;
       const level = levelMap.get(key) || 'default';
       const muted = muteMap.has(key);
-      return `<div class="me-row me-cat">
+      return `<div class="me-row me-cat ns-channel-row" data-channel-search="${escHtml(`${channel.guildName || ''} ${channel.name || ''}`.toLowerCase())}">
         <span class="me-row-main me-cat-basis"><span class="me-row-title">#${escHtml(channel.name || channel.channelId)}</span><span class="me-row-desc">${escHtml(channel.guildName || 'Guild')}${muted ? ' &middot; Muted' : ''}</span></span>
         <span class="me-cat-tools">
           <span class="me-seg" role="tablist" aria-label="${escHtml(channel.name || 'Channel')} level">
@@ -358,9 +548,9 @@ function renderSettingsBody() {
       </div>`;
     }).join('')
     : levels.length || mutes.length
-      ? `${levels.map((l) => `<div class="me-row"><span class="me-row-main"><span class="me-row-title">#${escHtml(l.channelId)}</span><span class="me-row-desc">Saved level: ${escHtml(l.level)}</span></span></div>`).join('')}
-         ${mutes.map((m) => `<div class="me-row"><span class="me-row-main"><span class="me-row-title">#${escHtml(m.channelId)}</span><span class="me-row-desc">Muted</span></span></div>`).join('')}`
-      : '<p class="me-muted me-xs">No guild channels found. Open Chat > Servers once, then return here.</p>';
+      ? `${levels.map((l) => `<div class="me-row ns-channel-row"><span class="me-row-main"><span class="me-row-title">#${escHtml(l.channelId)}</span><span class="me-row-desc">Saved level: ${escHtml(l.level)}</span></span></div>`).join('')}
+         ${mutes.map((m) => `<div class="me-row ns-channel-row"><span class="me-row-main"><span class="me-row-title">#${escHtml(m.channelId)}</span><span class="me-row-desc">Muted</span></span></div>`).join('')}`
+      : '<p class="me-muted me-xs">No guild channels found. Open Chat &gt; Servers once, then return here.</p>';
 
   $('notif-settings-body').innerHTML = `
     <div class="me-grid">
@@ -394,8 +584,8 @@ function renderSettingsBody() {
             ${toggleButton('smartRules.suppressWhenDiscordActive', 'Suppress when Discord is active', 'Avoid duplicate alerts when Discord is in front', s.smartRules?.suppressWhenDiscordActive !== false)}
           </div>
           <div class="me-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
-            <div class="me-field"><label for="ns-quiet-start">Quiet from</label><input id="ns-quiet-start" class="input" type="time" value="${escHtml(quiet.start || '22:00')}" data-ns-input="smartRules.quietHours.start" /></div>
-            <div class="me-field"><label for="ns-quiet-end">Quiet until</label><input id="ns-quiet-end" class="input" type="time" value="${escHtml(quiet.end || '08:00')}" data-ns-input="smartRules.quietHours.end" /></div>
+            <div class="me-field"><label for="ns-quiet-start">Quiet from</label><input id="ns-quiet-start" class="input" type="time" value="${escHtml(quiet.start || '22:00')}" data-ns-input="smartRules.quietHours.start" ${quiet.enabled ? '' : 'disabled'} /></div>
+            <div class="me-field"><label for="ns-quiet-end">Quiet until</label><input id="ns-quiet-end" class="input" type="time" value="${escHtml(quiet.end || '08:00')}" data-ns-input="smartRules.quietHours.end" ${quiet.enabled ? '' : 'disabled'} /></div>
           </div>
           <p class="me-help">Quiet hours can cross midnight. Mentions still arrive silently in your inbox.</p>
           ${segControl('Rate limit', 'smartRules.rateLimitMaxPerMin', [[5, '5 per min'], [20, '20 per min'], [100, 'No limit']], s.smartRules?.rateLimitMaxPerMin)}
@@ -406,26 +596,27 @@ function renderSettingsBody() {
       <div class="me-page">
         <section class="me-card">
           <h2>Categories</h2>
-          <p class="me-muted me-xs">Each category has its own enabled, sound, native push, in-app and level controls. Level None keeps the item in your inbox with no alert.</p>
+          <p class="me-muted me-xs">Open a category to change its controls. Level None keeps the item in your inbox with no alert. Save changes at the bottom of the page.</p>
           <div class="me-list">${categoryRows}</div>
         </section>
 
         <section class="me-card">
           <h2>Channels</h2>
           <p class="me-muted me-xs">Per-channel level for guild chat. Muting a channel keeps its messages in Chat, with no banner or sound.</p>
-          <div class="me-list">${channelRows}</div>
+          <div class="me-field">
+            <label class="sr-only" for="ns-channel-search">Search channels</label>
+            <input id="ns-channel-search" class="input" type="search" placeholder="Search channels by name or server" autocomplete="off" />
+          </div>
+          <p id="ns-channel-empty" class="me-muted me-xs" hidden>No channels match that search.</p>
+          <div class="me-list" id="ns-channel-list">${channelRows}</div>
         </section>
 
         <section class="me-card">
           <h2>Voice overlay</h2>
-          <div class="me-list">
-            ${toggleButton('voiceOverlay.enabled', 'Show voice overlay', 'Floating list of people speaking in voice', voice.enabled !== false, { icon: 'users' })}
-            ${toggleButton('voiceOverlay.inAppEnabled', 'Overlay inside the app', 'Show the overlay on top of MoonStomper pages', voice.inAppEnabled !== false)}
-            ${toggleButton('voiceOverlay.onlyWhenConnected', 'Only while connected', 'Hide the overlay when you are not in voice', voice.onlyWhenConnected !== false)}
-            ${toggleButton('voiceOverlay.showMicStatus', 'Show microphone status', 'Show who is muted or deafened', voice.showMicStatus !== false)}
+          <p class="me-muted me-xs">Voice overlay visibility, size, opacity and the voice dock bar live in the Voice room sheet under Audio &amp; devices while you are in a voice channel. Your saved voice preferences are kept.</p>
+          <div class="me-actions">
+            <button type="button" class="btn btn-secondary" id="ns-open-voice">Open voice controls in Chat</button>
           </div>
-          ${segControl('Overlay size', 'voiceOverlay.size', [['compact', 'Compact'], ['medium', 'Medium'], ['large', 'Large']], voice.size)}
-          ${segControl('Overlay opacity', 'voiceOverlay.opacity', [[0.5, '50 percent'], [0.75, '75 percent'], [1, '100 percent']], voice.opacity)}
         </section>
 
         <section class="me-card">
@@ -439,10 +630,22 @@ function renderSettingsBody() {
           <p class="me-help">Diagnostics and the reset button live in Me &gt; Advanced.</p>
         </section>
       </div>
+    </div>
+    <div style="position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:8px;padding:12px 0">
+      <button type="button" class="btn btn-secondary" id="ns-cancel">Cancel</button>
+      <button type="button" class="btn btn-primary" id="ns-save">Save changes</button>
     </div>`;
 
   const body = $('notif-settings-body');
   initIcons?.(body);
+
+  body.querySelectorAll('[data-ns-cat-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.getAttribute('data-ns-cat-toggle');
+      openCategory = openCategory === key ? '' : key;
+      renderSettingsBody();
+    });
+  });
 
   body.querySelectorAll('[data-ns-toggle]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -450,7 +653,15 @@ function renderSettingsBody() {
       const next = !getPath(s, path);
       setPath(s, path, next);
       applyToggleUi(btn, next);
-      scheduleSave();
+      if (path === 'smartRules.quietHours.enabled') {
+        body.querySelectorAll('[data-ns-input^="smartRules.quietHours."]').forEach((input) => { input.disabled = !next; });
+      }
+      markDirty();
+      if (openCategory && path.startsWith(`categories.${openCategory}.`)) {
+        renderSettingsBody(); // refresh the category summary chip
+        const reopened = $('notif-settings-body')?.querySelector(`[data-ns-cat-toggle="${CSS.escape(openCategory)}"]`);
+        if (reopened) reopened.focus();
+      }
     });
   });
 
@@ -463,15 +674,41 @@ function renderSettingsBody() {
       setPath(s, path, parsed);
       const group = btn.parentElement;
       group.querySelectorAll('[role="tab"]').forEach((tab) => tab.setAttribute('aria-selected', tab === btn ? 'true' : 'false'));
-      scheduleSave();
+      markDirty();
     });
   });
 
   body.querySelectorAll('[data-ns-input]').forEach((input) => {
     input.addEventListener('change', () => {
       setPath(s, input.getAttribute('data-ns-input'), input.value);
-      scheduleSave();
+      markDirty();
     });
+  });
+
+  $('ns-channel-search')?.addEventListener('input', (event) => {
+    const q = String(event.target.value || '').trim().toLowerCase();
+    let visible = 0;
+    body.querySelectorAll('.ns-channel-row').forEach((row) => {
+      const hay = row.getAttribute('data-channel-search') || '';
+      const match = !q || hay.includes(q);
+      row.hidden = !match;
+      if (match) visible += 1;
+    });
+    const empty = $('ns-channel-empty');
+    if (empty) empty.hidden = visible > 0 || !q;
+  });
+
+  $('ns-save')?.addEventListener('click', () => { saveSettingsNow(); });
+  $('ns-cancel')?.addEventListener('click', async () => {
+    if (!(await confirmDiscardSettings())) return;
+    if (settingsBaseline) settingsState = cloneSettings(settingsBaseline);
+    openCategory = '';
+    renderSettingsBody();
+    toast('Unsaved changes discarded.', 'info');
+  });
+  $('ns-open-voice')?.addEventListener('click', async () => {
+    if (!(await confirmDiscardSettings())) return;
+    navigate('chat?tab=servers');
   });
 
   body.querySelectorAll('[data-ns-channel-level]').forEach((btn) => {
@@ -538,12 +775,12 @@ async function loadChannels() {
   window.__nsChannels = [];
   try {
     const servers = await api('/api/beta/servers');
-    const list = Array.isArray(servers) ? servers.slice(0, 3) : [];
+    const list = Array.isArray(servers) ? servers : [];
     const channels = [];
     for (const server of list) {
       const rows = await api(`/api/beta/servers/${encodeURIComponent(server.id)}/channels`).catch(() => null);
       const items = Array.isArray(rows) ? rows : (rows?.channels || []);
-      for (const channel of items.slice(0, 12)) {
+      for (const channel of items) {
         if (channel.type && ![0, 5].includes(channel.type)) continue;
         channels.push({
           guildId: String(server.id),
@@ -561,35 +798,53 @@ async function loadChannels() {
 
 export async function renderNotificationSettings() {
   setLoading();
+  settingsDirty = false;
   const [settingsRes, levelsRes, mutesRes] = await Promise.allSettled([
     api('/api/notifications/settings'),
     api('/api/notifications/levels'),
     api('/api/notifications/mutes'),
   ]);
+  if (State.currentPage !== 'notification-settings') return;
   const pc = $('page-content');
   if (!pc) return;
 
   if (settingsRes.status === 'rejected' || !settingsRes.value?.settings) {
     pc.innerHTML = `<div class="me-page">
-      <div class="page-head"><h1>Notification settings</h1><p>Choose what alerts you, where, and how loudly.</p></div>
+      <div id="ns-header"></div>
       ${errorStateHtml({ title: "Couldn't load notification settings", detail: 'The server did not answer. Your saved settings are not affected.', retryAction: 'me.notifications.settings-retry' })}
     </div>`;
+    $('ns-header')?.appendChild(pageHeader({
+      title: 'Notification settings',
+      crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox', route: 'user-notifications' }, { label: 'Notification settings' }],
+    }));
     $('page-content').querySelector('[data-click="me.notifications.settings-retry"]')?.addEventListener('click', () => renderNotificationSettings());
     return;
   }
 
   settingsState = settingsRes.value.settings;
+  settingsBaseline = cloneSettings(settingsState);
+  settingsDirty = false;
   window.__nsLevels = levelsRes.status === 'fulfilled' ? (levelsRes.value?.levels || []) : [];
   window.__nsMutes = mutesRes.status === 'fulfilled' ? (mutesRes.value?.mutes || []) : [];
 
   pc.innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="ns-back"><i data-lucide="chevron-left"></i> Back to Notifications</button>
-      <div class="page-head"><h1>Notification settings</h1><p>Choose what alerts you, where, and how loudly. Toggles save straight away.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm me-back" id="ns-back"><i data-lucide="chevron-left"></i> Back to Inbox</button>
+      <div id="ns-header"></div>
+      <p class="me-help">Choose what alerts you, where, and how loudly. Changes save when you press Save changes at the bottom of the page.</p>
       <div id="notif-settings-body"><div class="skeleton-page" aria-hidden="true"><div class="skeleton-block" style="height:120px;width:100%"></div></div></div>
     </div>`;
 
-  $('ns-back')?.addEventListener('click', () => navigate('user-notifications'));
+  $('ns-header')?.appendChild(pageHeader({
+    title: 'Notification settings',
+    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox', route: 'user-notifications' }, { label: 'Notification settings' }],
+  }));
+  $('ns-back')?.addEventListener('click', async () => {
+    if (!(await confirmDiscardSettings())) return;
+    navigate('user-notifications');
+  });
+  openCategory = '';
   await loadChannels();
+  if (State.currentPage !== 'notification-settings') return;
   renderSettingsBody();
 }

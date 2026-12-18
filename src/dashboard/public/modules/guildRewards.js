@@ -1,4 +1,4 @@
-import { $, api, State, toast, showDestructiveConfirm } from '../core.js';
+import { $, api, State, toast } from '../core.js';
 import { escapeHtml } from '../js/render-safe.js';
 import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
@@ -28,6 +28,15 @@ if (typeof window !== 'undefined') {
 
 function isOffline() {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function currentRouteValue() {
+  const bodyPage = typeof document !== 'undefined' ? document.body?.dataset?.page : '';
+  return String(bodyPage || State.currentPage || '');
+}
+
+function routeStill(page) {
+  return !page || currentRouteValue() === page;
 }
 
 // Client-side mirror of server criteria, used only to list rewards this
@@ -121,6 +130,8 @@ export async function renderGuildRewards() {
   const container = $('page-content');
   if (!container) return;
   const token = ++renderToken;
+  const pageAtRender = currentRouteValue();
+  const stillActive = () => token === renderToken && routeStill(pageAtRender);
   // R2/R3 local state: picked file is held client-side only until Send.
   let pickedFile = null;
   let pickedPreviewUrl = '';
@@ -134,7 +145,7 @@ export async function renderGuildRewards() {
   container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading guild rewards…</p></div>';
 
   const nameplateRes = await api('/api/guild-rewards/nameplate');
-  if (token !== renderToken) return;
+  if (!stillActive()) return;
   let nameplate = nameplateRes?.nameplate || { ign: null, uid: null };
   const isAdmin = State.user?.role === 'owner' || State.user?.role === 'server_admin';
   // Me > guild-rewards is the member view. Leader tools live only under
@@ -144,13 +155,13 @@ export async function renderGuildRewards() {
   let guildOptions = [];
   if (isAdmin) {
     const guilds = await api('/api/my-guilds');
-    if (token !== renderToken) return;
+    if (!stillActive()) return;
     guildOptions = Array.isArray(guilds) ? guilds : [];
   }
 
   // Guild first: resolve the user's single main guild before anything else.
   const guildsRes = await api('/api/guild-rewards/my-guilds');
-  if (token !== renderToken) return;
+  if (!stillActive()) return;
   const userGuilds = Array.isArray(guildsRes?.guilds) ? guildsRes.guilds : [];
   const serverMain = guildsRes?.mainGuildId || null;
   if (isAdmin && !guildOptions.length) guildOptions = userGuilds;
@@ -190,14 +201,14 @@ export async function renderGuildRewards() {
         <li>One screenshot per week is enough.</li>
       </ul>
       <button class="btn btn-primary" type="button" id="gr-tips-gotit" style="width:100%;padding:12px;">Got it, choose screenshot</button>
-      <p style="color:var(--text-muted);font-size:12px;margin:8px 0 0;">We'll remember this. Find tips again with <b>Show tips</b> on the upload screen.</p>
+      <p style="color:var(--text-muted);font-size:12px;margin:8px 0 0;">We'll remember this. Find tips again with <b>Screenshot tips</b> on the upload screen.</p>
     </div>`;
   const wireTips = () => {
     $('gr-tips-gotit')?.addEventListener('click', () => {
       try { localStorage.setItem(TIPS_SEEN_KEY, '1'); } catch {}
       showTipsNow = false;
-      openFilePicker();
       renderScore();
+      openFilePicker();
     });
   };
 
@@ -276,7 +287,7 @@ export async function renderGuildRewards() {
       }
       if (State.user) { State.user.game_username = ign; State.user.game_uid = uid; }
       toast('Profile saved! Continuing to Guild Rewards…', 'success');
-      renderGuildRewards();
+      if (routeStill(pageAtRender)) renderGuildRewards();
     });
     return;
   }
@@ -317,13 +328,14 @@ export async function renderGuildRewards() {
           <span id="gr-guild-search-help" style="color:var(--text-muted);font-size:12px;">Not sure? Ask your guild leader for the exact name.</span>
         </label>
         <div id="gr-guild-list">${pickButtonsHtml('')}</div>
-        <details style="margin-top:12px;">
-          <summary style="cursor:pointer;font-weight:600;">Paste a Guild ID instead</summary>
+        <div style="margin-top:12px;">
           <label style="display:block;margin:12px 0 8px;">Guild ID
-            <input id="gr-guild-input2" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" style="width:100%;">
+            <input id="gr-guild-input2" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" style="width:100%;" aria-describedby="gr-guild-id-help">
+            <span id="gr-guild-id-help" style="color:var(--text-muted);font-size:12px;">No guild in the list? Paste its numeric Guild ID instead.</span>
           </label>
+          <p id="gr-guild-manual-err" role="alert" style="color:var(--danger);font-size:13px;margin:0 0 8px;" hidden>Enter a guild ID to continue.</p>
           <button class="btn btn-primary" id="gr-guild-manual" type="button" style="width:100%;padding:12px;">Continue with this guild</button>
-        </details>
+        </div>
       </div>`;
     const selectMain = async (id) => {
       guildId = String(id);
@@ -331,7 +343,7 @@ export async function renderGuildRewards() {
       localStorage.setItem('moonstomper_guild', guildId);
       localStorage.setItem('gr_guild_id', guildId);
       await api('/api/guild-rewards/main-guild', { method: 'POST', body: JSON.stringify({ guildId }) });
-      renderGuildRewards();
+      if (routeStill(pageAtRender)) renderGuildRewards();
     };
     const wirePicks = () => {
       container.querySelectorAll('[data-gr-pick]').forEach((b) => {
@@ -345,14 +357,26 @@ export async function renderGuildRewards() {
       wirePicks();
     });
     $('gr-guild-manual')?.addEventListener('click', () => {
-      const v = $('gr-guild-input2')?.value.trim();
-      if (v) selectMain(v);
+      const inp = $('gr-guild-input2');
+      const err = $('gr-guild-manual-err');
+      const v = inp?.value.trim();
+      if (!v) {
+        if (err) err.hidden = false;
+        try { inp?.focus(); } catch {}
+        return;
+      }
+      if (err) err.hidden = true;
+      selectMain(v);
+    });
+    $('gr-guild-input2')?.addEventListener('input', (e) => {
+      const err = $('gr-guild-manual-err');
+      if (err && String(e.target.value || '').trim()) err.hidden = true;
     });
     return;
   }
 
   const membershipRes = await api(`/api/guilds/${encodeURIComponent(guildId)}/activity/membership`);
-  if (token !== renderToken) return;
+  if (!stillActive()) return;
   const membership = membershipRes?.membership || { status: 'none' };
   const isApproved = Boolean(membership.implicit || membership.status === 'approved');
 
@@ -390,6 +414,7 @@ export async function renderGuildRewards() {
     </div>
     <input id="gr-file-persistent" type="file" accept="image/*" style="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;" aria-hidden="true" tabindex="-1">
 `;
+  wireFileInput();
 
   const base = () => `/api/guilds/${encodeURIComponent(guildId)}`;
   let myClaims = [];
@@ -402,6 +427,7 @@ export async function renderGuildRewards() {
   let scoreRows = [];
   let scoreLoadFailed = false;
   let scoreErrorMsg = null;
+  let ocrModuleRef = null;
   let latestAcceptedReport = null;
   let latestAcceptedRows = [];
   let membershipPollTimer = null;
@@ -410,6 +436,7 @@ export async function renderGuildRewards() {
     const el = $('gr-week-close');
     if (!el || !guildId) return;
     const data = await api(`${base()}/activity/deadline`, { cache: false });
+    if (!stillActive() || !el.isConnected) return;
     if (!data?.closesAt) {
       el.innerHTML = 'Couldn\'t load week close time. <button class="btn btn-sm btn-secondary" type="button" id="gr-week-close-retry">Retry</button>';
       $('gr-week-close-retry')?.addEventListener('click', loadWeekClose);
@@ -468,10 +495,10 @@ export async function renderGuildRewards() {
     }
     if (report.status === 'awaiting_confirm' || report.status === 'flagged') {
       const canConfirm = canConfirmReport(report, rows, nameplate.ign);
-      html += `<div class="gr-btnrow" style="margin-top:10px;">
+      html += `${canConfirm ? '' : '<p style="color:var(--warning);font-size:13px;margin:10px 0 0;">Fix the problem above first — Confirm unlocks when your result is clean.</p>'}<div class="gr-btnrow" style="margin-top:10px;">
         <button class="btn btn-primary" id="gr-confirm-report" type="button" style="flex:1;padding:12px;"${canConfirm ? '' : ' disabled'}>Correct, submit</button>
         <button class="btn btn-secondary" type="button" id="gr-upload-again" style="flex:1;padding:12px;">Upload again</button>
-      </div>${canConfirm ? '' : '<p style="color:var(--text-muted);font-size:12px;margin:6px 0 0;">Fix the problem above first — Confirm unlocks when your result is clean.</p>'}`;
+      </div>`;
     }
     html += '</div>';
     box.innerHTML = html;
@@ -509,6 +536,14 @@ export async function renderGuildRewards() {
     scoreReport = null;
     scoreRows = [];
     resumeError = '';
+    // A new pick supersedes the queued upload and any failed-load state so
+    // its preview and Send button are visible right away.
+    scoreLoadFailed = false;
+    if (queuedUpload) {
+      const old = queuedUpload;
+      queuedUpload = null;
+      try { Promise.resolve(removeQueued(old?.id)).catch(() => {}); } catch {}
+    }
     if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
     try { pickedPreviewUrl = URL.createObjectURL(f); } catch { pickedPreviewUrl = ''; }
     // G9: the pick survives a reload until it is sent (or replaced).
@@ -517,20 +552,25 @@ export async function renderGuildRewards() {
   }
   function openFilePicker() {
     const inp = $('gr-file-persistent') || $('gr-file');
-    if (!inp) return;
+    if (!inp) { toast('Use Upload screenshot to choose a file.', 'info'); return; }
     try { inp.value = ''; } catch {}
     inp.click();
   }
-  $('gr-file-persistent')?.addEventListener('change', (e) => {
-    const inp = e.currentTarget;
-    const chosen = inp?.files?.[0];
-    try { if (inp) inp.value = ''; } catch {}
-    storePick(chosen);
-  });
+  function wireFileInput() {
+    const inp = $('gr-file-persistent');
+    if (!inp || inp.dataset.grWired === '1') return;
+    inp.dataset.grWired = '1';
+    inp.addEventListener('change', (e) => {
+      const el = e.currentTarget;
+      const chosen = el?.files?.[0];
+      try { if (el) el.value = ''; } catch {}
+      storePick(chosen);
+    });
+  }
 
   async function requestMembership() {
     const res = await api(`${base()}/activity/membership/request`, { method: 'POST', body: JSON.stringify({}) });
-    if (res) { toast('Request sent. A guild leader needs to accept you.', 'success'); renderGuildRewards(); }
+    if (res) { toast('Request sent. A guild leader needs to accept you.', 'success'); if (routeStill(pageAtRender)) renderGuildRewards(); }
   }
 
   // Guilds the user is in that have not accepted them yet. Accepted ones are skipped.
@@ -544,9 +584,10 @@ export async function renderGuildRewards() {
     if (!list.length) return '';
     return `<div class="gr-joinlist">${list.map((g) => {
       const st = g.membershipStatus;
-      const label = st === 'pending' ? 'Waiting' : st === 'rejected' ? 'Ask again' : 'Ask to join';
+      const label = st === 'pending' ? 'Waiting for leader' : st === 'rejected' ? 'Ask again' : 'Ask to join';
+      const hint = st === 'pending' ? ' title="A guild leader has not reviewed your request yet."' : '';
       return `<div class="gr-joinrow"><span>${escapeHtml(g.name)}</span>
-        <button class="btn btn-secondary" type="button" data-gr-joinid="${escapeHtml(g.id)}"${st === 'pending' ? ' disabled' : ''}>${label}</button></div>`;
+        <button class="btn btn-secondary" type="button" data-gr-joinid="${escapeHtml(g.id)}"${st === 'pending' ? ' disabled' : ''}${hint}>${label}</button></div>`;
     }).join('')}</div>`;
   }
   async function requestMembershipFor(id) {
@@ -555,6 +596,7 @@ export async function renderGuildRewards() {
     toast('Request sent. A guild leader needs to accept you.', 'success');
     const g = userGuilds.find((x) => x.id === id);
     if (g) g.membershipStatus = 'pending';
+    if (!stillActive()) return;
     if (String(id) === String(guildId)) renderGuildRewards(); else renderSteps();
   }
 
@@ -634,6 +676,25 @@ export async function renderGuildRewards() {
     renderSteps();
   }
 
+  async function copyOcrDiagnostics(errorText) {
+    let diagnostics = null;
+    try { diagnostics = ocrModuleRef?.getOcrDiagnostics?.() || null; } catch {}
+    const payload = {
+      error: errorText || '',
+      reportId: scoreReport?.id || readPendingReport(guildId)?.reportId || null,
+      stage: checkStage,
+      diagnostics,
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      at: new Date().toISOString(),
+    };
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      toast('OCR diagnostics copied.', 'success');
+    } catch {
+      toast('Could not copy diagnostics. Try again.', 'error');
+    }
+  }
+
   function renderScoreBody() {
     hasScoreNow = false;
     const body = $('gr-score-body');
@@ -679,6 +740,7 @@ export async function renderGuildRewards() {
             <button class="btn btn-primary" type="button" id="gr-resume-retry" style="flex:1;padding:12px;"${reportId ? '' : ' disabled'}>Try again</button>
             <button class="btn btn-ghost" type="button" id="gr-resume-other" style="flex:1;padding:12px;">Upload another</button>
           </div>
+          <button class="btn btn-ghost btn-sm" type="button" id="gr-copy-diag-resume" style="margin-top:8px;">Copy OCR diagnostics</button>
         </div>`;
       $('gr-resume-retry')?.addEventListener('click', () => {
         const rid = scoreReport?.id || readPendingReport(guildId)?.reportId;
@@ -691,6 +753,7 @@ export async function renderGuildRewards() {
         clearPendingReport();
         openFilePicker();
       });
+      $('gr-copy-diag-resume')?.addEventListener('click', () => copyOcrDiagnostics(resumeError));
       return;
     }
 
@@ -713,8 +776,9 @@ export async function renderGuildRewards() {
           <p style="color:var(--text-muted);font-size:13px;">Screenshot upload is locked until a guild leader accepts you. We'll notify you as soon as you're approved; this page updates automatically.</p>`;
         if (!membershipPollTimer) {
           membershipPollTimer = setInterval(async () => {
-            if (token !== renderToken) { clearInterval(membershipPollTimer); membershipPollTimer = null; return; }
+            if (!stillActive()) { clearInterval(membershipPollTimer); membershipPollTimer = null; return; }
             const d = await api(`${base()}/activity/membership`);
+            if (!stillActive()) { clearInterval(membershipPollTimer); membershipPollTimer = null; return; }
             const st = d?.membership?.status;
             if (st && st !== 'pending') {
               clearInterval(membershipPollTimer);
@@ -745,13 +809,26 @@ export async function renderGuildRewards() {
         <p style="color:var(--text-muted);font-size:12px;">This usually takes under a minute. You can leave this screen; we'll keep going.</p>
         <button class="btn btn-secondary" type="button" id="gr-cancel-check" style="padding:10px;">Cancel</button>
       </div><div id="gr-report"></div>`;
-      $('gr-cancel-check')?.addEventListener('click', () => {
+      $('gr-cancel-check')?.addEventListener('click', async () => {
         pollCancelled = true;
-        // Cancel stops resuming this report; the picked screenshot stays.
+        // Cancel stops waiting for this report; the picked screenshot stays so
+        // it can be sent again without choosing the file a second time.
         clearPendingReport();
         scoreReport = null;
         scoreRows = [];
+        if (!pickedFile) {
+          try {
+            const draft = await readDraft(guildId);
+            if (draft?.blob) {
+              pickedFile = new File([draft.blob], draft.filename || 'screenshot.png', { type: draft.type || draft.blob.type || 'image/png' });
+              if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
+              try { pickedPreviewUrl = URL.createObjectURL(pickedFile); } catch { pickedPreviewUrl = ''; }
+            }
+          } catch {}
+        }
+        if (!stillActive()) return;
         renderScore();
+        if (pickedFile) toast('Checking stopped. Your screenshot is still here — press Send for checking when ready.', 'info');
       });
       return;
     }
@@ -811,7 +888,8 @@ export async function renderGuildRewards() {
     body.innerHTML = `
       ${pointsHtml}
       ${cardHtml}
-      ${scoreErrorMsg ? `<p style="color:var(--danger,var(--danger));">${escapeHtml(scoreErrorMsg)}</p>` : ''}
+      ${scoreErrorMsg ? `<p style="color:var(--danger,var(--danger));">${escapeHtml(scoreErrorMsg)}</p>
+        <button class="btn btn-ghost btn-sm" type="button" id="gr-copy-diag" style="margin-bottom:8px;">Copy OCR diagnostics</button>` : ''}
       ${!tipsSeen || showTipsNow ? tipsHtml() : ''}
       ${pickedFile ? `
       <div>
@@ -820,32 +898,26 @@ export async function renderGuildRewards() {
         <p style="color:var(--text-muted);font-size:13px;margin:0 0 8px;">${escapeHtml(fileSizeLabel)}</p>
         <p style="color:var(--text-muted);font-size:13px;">Is the whole screen visible, with the in-game Guild Roster activity list open?</p>
         <button class="btn btn-primary" type="button" id="gr-send-checking" style="width:100%;padding:12px;">Send for checking</button>
-        <button class="btn btn-ghost" type="button" id="gr-pick-different" style="width:100%;padding:12px;">Choose a different one</button>
+        <button class="btn btn-secondary" type="button" id="gr-pick-different" style="width:100%;min-height:44px;">Choose a different one</button>
       </div>` : `
       <form id="gr-upload-form">
-        <label style="position:relative;overflow:hidden;display:block;border:2px dashed var(--border);border-radius:10px;padding:18px;text-align:center;cursor:pointer;margin-bottom:12px;min-height:44px;">
-          <input id="gr-file" type="file" accept="image/*" required style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;">
+        <button class="btn btn-primary" type="button" id="gr-upload-pick" style="width:100%;min-height:44px;border-style:dashed;">
           <span id="gr-file-label">${hasPoints ? 'Upload new screenshot' : 'Upload screenshot'}</span>
-        </label>
+        </button>
       </form>
-      <p style="color:var(--text-muted);font-size:12px;margin:0 0 8px;">Nothing is sent until you press <b>Send for checking</b>.</p>
-      ${tipsSeen ? `<button class="btn btn-ghost" type="button" id="gr-show-tips" style="padding:8px;">${showTipsNow ? 'Hide tips' : 'Show tips'}</button>` : ''}`}
+      ${tipsSeen ? `<button class="btn btn-secondary" type="button" id="gr-show-tips" style="width:100%;padding:12px;margin-bottom:8px;">${showTipsNow ? 'Hide screenshot tips' : 'Screenshot tips'}</button>` : ''}
+      <p style="color:var(--text-muted);font-size:12px;margin:0 0 8px;">Nothing is sent until you press <b>Send for checking</b>.</p>`}
       <div id="gr-report"></div>`;
     wireTips();
+    wireFileInput();
+    $('gr-pick-different')?.addEventListener('click', openFilePicker);
+    $('gr-upload-pick')?.addEventListener('click', openFilePicker);
     $('gr-show-tips')?.addEventListener('click', () => { showTipsNow = !showTipsNow; renderScore(); });
-    $('gr-file')?.addEventListener('change', (e) => {
-      const inp = e.currentTarget;
-      const chosen = inp?.files?.[0];
-      try { if (inp) inp.value = ''; } catch {}
-      storePick(chosen);
-    });
+    $('gr-copy-diag')?.addEventListener('click', () => copyOcrDiagnostics(scoreErrorMsg));
     $('gr-send-checking')?.addEventListener('click', () => {
       if (!pickedFile) return;
       if (isOffline()) { queueFile(pickedFile); return; }
       uploadScreenshotFile(pickedFile);
-    });
-    $('gr-pick-different')?.addEventListener('click', () => {
-      openFilePicker();
     });
   }
 
@@ -869,6 +941,7 @@ export async function renderGuildRewards() {
     let ocrLoadFailed = false;
     if (cfg.clientEnabled) {
       try { ocrMod = await import('./guildOcrClient.js?v=18'); } catch { ocrMod = null; ocrLoadFailed = true; }
+      ocrModuleRef = ocrMod;
     }
     if (ocrMod && ocrMod.isClientOcrSupported()) {
       const setStatus = (t) => { const el = $('gr-read-status'); if (el) el.textContent = t; };
@@ -906,7 +979,7 @@ export async function renderGuildRewards() {
     if (!file) return false;
     if (queuedUpload?.id) await removeQueued(queuedUpload.id);
     const rec = await enqueueUpload({ guildId, blob: file, filename: file.name || 'screenshot.png', type: file.type || '' });
-    if (token !== renderToken) return false;
+    if (!stillActive()) return false;
     if (!rec) {
       toast('This browser could not save the screenshot on the device. Try again when you are online.', 'error');
       return false;
@@ -928,6 +1001,7 @@ export async function renderGuildRewards() {
     pollCancelled = false;
     checkStage = 0;
     resumeError = '';
+    scoreLoadFailed = false;
     scoreReport = { status: 'processing' };
     scoreRows = [];
     // A queued retry leaves the queue view and shows the normal check state.
@@ -939,12 +1013,17 @@ export async function renderGuildRewards() {
     } catch {
       out = { error: '' };
     }
-    if (pollCancelled) { scoreReport = null; renderScore(); return; }
     if (out.reportId) {
+      // Persist before the route check: if the user left mid-upload, the
+      // queued copy must still be cleared and the report resumed on return.
       if (queuedRecord?.id) await removeQueued(queuedRecord.id);
       // G9: resume mid-check after leaving the screen or reloading. The draft
       // stays until the check finishes, so Cancel can still re-use the pick.
       savePendingReport({ guildId, reportId: out.reportId });
+    }
+    if (!stillActive()) return;
+    if (pollCancelled) { scoreReport = null; renderScore(); return; }
+    if (out.reportId) {
       pollReport(out.reportId, out);
     } else {
       if (queuedRecord) {
@@ -967,8 +1046,10 @@ export async function renderGuildRewards() {
   async function pollReport(reportId, submitOut) {
     checkStage = Math.max(checkStage, 2);
     for (let i = 0; i < 40; i++) {
+      if (!stillActive()) return;
       if (pollCancelled) { scoreReport = null; renderScore(); return; }
       const data = await api(`${base()}/activity/reports/${encodeURIComponent(reportId)}`, { cache: false });
+      if (!stillActive()) return;
       if (!data) {
         // R4/G9: keep the persisted id; Retry resumes the same report.
         resumeError = "We couldn't check your screenshot";
@@ -980,7 +1061,7 @@ export async function renderGuildRewards() {
       renderScore();
       if (!['queued', 'processing'].includes(data.report.status)) break;
       await new Promise((r) => setTimeout(r, 3000));
-      if (token !== renderToken) return;
+      if (!stillActive()) return;
     }
     if (scoreReport && ['queued', 'processing'].includes(scoreReport.status)) {
       // R4/G9: a poll timeout is resumable, not a silent loss.
@@ -1001,6 +1082,7 @@ export async function renderGuildRewards() {
 
   async function loadMyStatus() {
     const data = await api(`${base()}/activity/my-status`);
+    if (!stillActive()) return;
     if (!data) {
       scoreLoadFailed = true;
       renderScore();
@@ -1014,6 +1096,7 @@ export async function renderGuildRewards() {
     latestAcceptedRows = [];
     if (latestAcceptedReport) {
       const detail = await api(`${base()}/activity/reports/${encodeURIComponent(latestAcceptedReport.id)}`);
+      if (!stillActive()) return;
       if (detail?.rows) latestAcceptedRows = detail.rows;
     }
     // Restore an unconfirmed screenshot after reload so the Ready state
@@ -1022,6 +1105,7 @@ export async function renderGuildRewards() {
     if (latestReport && ['awaiting_confirm', 'flagged'].includes(latestReport.status)
       && !['awaiting_confirm', 'flagged', 'queued', 'processing'].includes(scoreReport?.status)) {
       const detail = await api(`${base()}/activity/reports/${encodeURIComponent(latestReport.id)}`);
+      if (!stillActive()) return;
       if (detail?.report) {
         scoreReport = detail.report;
         scoreRows = detail.rows || [];
@@ -1040,7 +1124,7 @@ export async function renderGuildRewards() {
     restoringUpload = true;
     try {
       const queued = await listQueued(guildId);
-      if (token !== renderToken) return;
+      if (!stillActive()) return;
       if (queued.length) {
         queuedUpload = queued[0];
         scoreReport = null;
@@ -1054,7 +1138,7 @@ export async function renderGuildRewards() {
         scoreReport = { id: pending.reportId, status: 'processing' };
         renderScore();
         const detail = await api(`${base()}/activity/reports/${encodeURIComponent(pending.reportId)}`, { cache: false });
-        if (token !== renderToken) return;
+        if (!stillActive()) return;
         if (!detail?.report) {
           // Offline or a stale id: keep it for Retry instead of dropping it.
           scoreReport = { id: pending.reportId, status: 'processing' };
@@ -1075,7 +1159,7 @@ export async function renderGuildRewards() {
         return;
       }
       const draft = await readDraft(guildId);
-      if (token !== renderToken) return;
+      if (!stillActive()) return;
       if (draft?.blob && !pickedFile && !scoreReport) {
         pickedFile = new File([draft.blob], draft.filename || 'screenshot.png', { type: draft.type || draft.blob.type || 'image/png' });
         if (pickedPreviewUrl) URL.revokeObjectURL(pickedPreviewUrl);
@@ -1172,9 +1256,13 @@ export async function renderGuildRewards() {
       wrap.innerHTML = `${campaigns.length > 1 ? '' : '<!-- single group: no heading -->'}<h3 style="margin:14px 0 4px;${campaigns.length > 1 ? '' : 'display:none;'}">${escapeHtml(c.title)} <span style="color:var(--text-muted);font-weight:400;font-size:13px;">${escapeHtml(c.week_key)}${c._past ? ' · Past' : ''}</span></h3><div data-items="${escapeHtml(c.id)}">Loading…</div>`;
       box.appendChild(wrap);
       api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`).then((detail) => {
+        if (!stillActive()) return;
         if (!detail) {
           const host0 = wrap.querySelector('[data-items]');
-          if (host0) host0.innerHTML = '<p style="color:var(--text-muted);">Couldn\'t load this campaign\'s rewards.</p>';
+          if (host0) {
+            host0.innerHTML = '<button class="btn btn-secondary btn-sm" type="button" data-gr-campaign-retry>Retry rewards</button>';
+            host0.querySelector('[data-gr-campaign-retry]')?.addEventListener('click', () => loadCampaigns());
+          }
           return;
         }
         const host = wrap.querySelector('[data-items]');
@@ -1185,6 +1273,8 @@ export async function renderGuildRewards() {
         const evalRow = myWeekly || ((scoreReport?.status === 'accepted' || latestAcceptedReport) ? ownRowFrom(acceptedRows) : null);
         let pickCount = 0;
         (detail.items || []).forEach(({ item, counts }) => {
+          // Draft and paused items are hidden from members until a leader resumes them.
+          if (item.status && item.status !== 'active') return;
           const filled = (counts.reserved || 0) + (counts.pending_confirmation || 0) + (counts.distributed || 0) + (counts.received || 0);
           const claim = myClaims.find((x) => x.reward_item_id === item.id);
           const heldClaim = !c.allow_multiple_rewards
@@ -1257,11 +1347,9 @@ export async function renderGuildRewards() {
           div.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;"><span style="font-weight:700;font-size:16px;">${escapeHtml(item.name)}</span>${chip}</div>
             <div style="margin:4px 0;">${leftChip}</div>
             <div style="color:var(--text-muted);font-size:13px;">${escapeHtml(criteriaText(item.criteria))}</div>
-            <div style="margin-top:8px;">${actionHtml}
-            ${manageMode ? `<button class="btn btn-secondary" type="button" data-gr-edit-item="${escapeHtml(item.id)}" data-gr-edit-campaign="${escapeHtml(c.id)}" style="margin-left:8px;">Edit</button>` : ''}</div>
+            <div style="margin-top:8px;">${actionHtml}</div>
             <div hidden style="color:var(--danger,var(--danger));font-size:13px;margin-top:8px;" data-gr-claim-error></div>`;
           host.appendChild(div);
-          div.querySelector('[data-gr-edit-item]')?.addEventListener('click', () => openEditReward(c.id, item));
           div.querySelector('[data-promote]')?.addEventListener('click', async (ev) => {
             const res = await api(`${base()}/rewards/claims/${encodeURIComponent(ev.currentTarget.getAttribute('data-promote'))}/confirm-promotion`, { method: 'POST', body: JSON.stringify({}) });
             if (res) { toast('Slot confirmed.', 'success'); loadMyStatus(); }
@@ -1288,7 +1376,7 @@ export async function renderGuildRewards() {
           const refresh = () => {
             const n = boxes.filter((b) => b.checked).length;
             btn.disabled = n === 0;
-            btn.textContent = n ? `Add ${n} reward${n === 1 ? '' : 's'} to my list` : 'Add selected to my list';
+            btn.textContent = n ? `Add ${n} reward${n === 1 ? '' : 's'} to my list` : 'Tick a reward first';
           };
           boxes.forEach((b) => b.addEventListener('change', () => {
             if (b.checked && !c.allow_multiple_rewards) boxes.forEach((o) => { if (o !== b) o.checked = false; });
@@ -1309,7 +1397,7 @@ export async function renderGuildRewards() {
             refresh();
           });
         }
-        if (!(detail.items || []).length) host.innerHTML = '<p style="color:var(--text-muted);">No rewards in this campaign yet.</p>';
+        if (!host.childElementCount) host.innerHTML = '<p style="color:var(--text-muted);">No rewards in this campaign yet.</p>';
       });
     });
   }
@@ -1321,6 +1409,7 @@ export async function renderGuildRewards() {
       api(`${base()}/rewards/campaigns?status=closed`),
       api(`${base()}/rewards/campaigns?status=completed`),
     ]);
+    if (!stillActive()) return;
     if (openRes === null) {
       campaignsLoadFailed = true;
       renderCampaigns(cachedCampaignData);
@@ -1332,65 +1421,6 @@ export async function renderGuildRewards() {
       past: [...(closedRes?.campaigns || []), ...(completedRes?.campaigns || [])],
     };
     renderCampaigns(cachedCampaignData);
-  }
-
-  function openEditReward(campaignId, item) {
-    const firstNumeric = (item.criteria?.conditions || []).find((cond) =>
-      ['last_week_activity', 'weekly_activity_table', 'hero_realm_clears', 'level', 'activity_rank'].includes(cond.field));
-    const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(var(--rgb-black), .72);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:18px;';
-    const card = document.createElement('div');
-    card.style.cssText = 'background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;padding:18px;max-width:480px;width:100%;margin-top:10vh;';
-    card.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h3 style="margin:0;">Edit reward</h3>
-        <button class="btn btn-secondary" type="button" data-gr-edit-close>Close</button>
-      </div>
-      <label style="display:block;margin:12px 0 8px;">Reward name
-        <input id="gr-e-name" class="input" type="text" required maxlength="80" value="${escapeHtml(item.name)}" style="width:100%;">
-      </label>
-      <label style="display:block;margin-bottom:8px;">Required activity points
-        <input id="gr-e-points" class="input" type="number" min="0" required value="${escapeHtml(firstNumeric ? firstNumeric.value : '')}" style="width:100%;">
-      </label>
-      <label style="display:block;margin-bottom:12px;">Quantity
-        <input id="gr-e-qty" class="input" type="number" min="1" required value="${escapeHtml(item.quantity)}" style="width:100%;">
-      </label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn btn-primary" type="button" data-gr-edit-save style="flex:1;">Save</button>
-        <button class="btn btn-secondary" type="button" data-gr-edit-delete style="flex:1;">Delete reward</button>
-      </div>`;
-    overlay.appendChild(card);
-    document.body.appendChild(overlay);
-    const close = () => overlay.remove();
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-    card.querySelector('[data-gr-edit-close]')?.addEventListener('click', close);
-    card.querySelector('[data-gr-edit-save]')?.addEventListener('click', async () => {
-      const conditions = JSON.parse(JSON.stringify(item.criteria?.conditions || []));
-      const points = Number(card.querySelector('#gr-e-points').value);
-      if (!Number.isFinite(points)) { toast('Enter required activity points.', 'warning'); return; }
-      const idx = conditions.findIndex((cond) =>
-        ['last_week_activity', 'weekly_activity_table', 'hero_realm_clears', 'level', 'activity_rank'].includes(cond.field));
-      if (idx >= 0) conditions[idx] = { ...conditions[idx], value: points };
-      else conditions.unshift({ field: 'last_week_activity', op: '>=', value: points });
-      const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(campaignId)}/items/${encodeURIComponent(item.id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name: card.querySelector('#gr-e-name').value.trim(),
-          quantity: Number(card.querySelector('#gr-e-qty').value),
-          criteria: { logic: item.criteria?.logic || 'AND', conditions },
-        }),
-      });
-      if (res) { toast('Reward updated.', 'success'); close(); loadCampaigns(); }
-    });
-    card.querySelector('[data-gr-edit-delete]')?.addEventListener('click', async () => {
-      if (!(await showDestructiveConfirm({
-        title: 'Delete this reward?',
-        losses: [`The "${item.name}" reward`],
-        confirmLabel: 'Delete reward',
-      }))) return;
-      const res = await api(`${base()}/rewards/campaigns/${encodeURIComponent(campaignId)}/items/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-      if (res) { toast('Reward deleted.', 'success'); close(); loadCampaigns(); }
-    });
   }
 
   function loadAll() {
@@ -1430,10 +1460,13 @@ export async function renderGuildRewards() {
       <label style="display:block;margin:12px 0 8px;">Guild ID
         <input id="gr-picker-input" class="input" type="text" inputmode="numeric" placeholder="Paste guild ID" style="width:100%;">
       </label>
+      <p id="gr-picker-manual-err" role="alert" style="color:var(--danger);font-size:13px;margin:0 0 8px;" hidden>Enter a guild ID to continue.</p>
       <button class="btn btn-primary" type="button" data-gr-picker-manual style="width:100%;padding:12px;">Continue with this guild</button>`;
     overlay.appendChild(card);
     document.body.appendChild(overlay);
-    const close = () => overlay.remove();
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    const close = () => { document.removeEventListener('keydown', onKey); overlay.remove(); };
+    document.addEventListener('keydown', onKey);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     card.querySelector('[data-gr-close-picker]')?.addEventListener('click', close);
     const selectMain = async (id) => {
@@ -1443,7 +1476,7 @@ export async function renderGuildRewards() {
       localStorage.setItem('gr_guild_id', guildId);
       await api('/api/guild-rewards/main-guild', { method: 'POST', body: JSON.stringify({ guildId }) });
       close();
-      renderGuildRewards();
+      if (routeStill(pageAtRender)) renderGuildRewards();
     };
     card.querySelectorAll('[data-gr-pick]').forEach((b) => {
       b.addEventListener('click', () => selectMain(b.getAttribute('data-gr-pick')));
@@ -1455,19 +1488,31 @@ export async function renderGuildRewards() {
       });
     });
     card.querySelector('[data-gr-picker-manual]')?.addEventListener('click', () => {
-      const v = card.querySelector('#gr-picker-input')?.value.trim();
-      if (v) selectMain(v);
+      const inp = card.querySelector('#gr-picker-input');
+      const err = card.querySelector('#gr-picker-manual-err');
+      const v = inp?.value.trim();
+      if (!v) {
+        if (err) err.hidden = false;
+        try { inp?.focus(); } catch {}
+        return;
+      }
+      if (err) err.hidden = true;
+      selectMain(v);
+    });
+    card.querySelector('#gr-picker-input')?.addEventListener('input', (e) => {
+      const err = card.querySelector('#gr-picker-manual-err');
+      if (err && String(e.target.value || '').trim()) err.hidden = true;
     });
   }
   $('gr-guild-change')?.addEventListener('click', openGuildPicker);
   $('gr-request-membership')?.addEventListener('click', async () => {
     const res = await api(`${base()}/activity/membership/request`, { method: 'POST', body: JSON.stringify({}) });
-    if (res) { toast('Request sent. A guild leader needs to approve you.', 'success'); renderGuildRewards(); }
+    if (res) { toast('Request sent. A guild leader needs to approve you.', 'success'); if (routeStill(pageAtRender)) renderGuildRewards(); }
   });
   // Guild change is handled by openGuildPicker above (chip + Change).
   // G11: retry a queued upload when the connection returns.
   onlineRetry = () => {
-    if (token !== renderToken) return;
+    if (!stillActive()) return;
     if (queuedUpload?.blob && !isOffline()) retryQueuedUpload();
   };
 

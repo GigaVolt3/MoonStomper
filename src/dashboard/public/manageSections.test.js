@@ -31,7 +31,7 @@ describe('M4 Members: roster, away and joining', () => {
   const src = readModule('guildManagement.js');
 
   it('keeps the three tabs and the advanced roster embed', () => {
-    expect(src).toContain("const MEMBER_TABS = [['roster', 'Roster'], ['away', 'Away'], ['joining', 'Joining']]");
+    expect(src).toContain("const MEMBER_TABS = [['roster', 'Roster'], ['joining', 'Joining'], ['away', 'Away']]");
     expect(src).toContain('renderAdvancedRoster(root, { showHeader: false })');
   });
 

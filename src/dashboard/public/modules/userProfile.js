@@ -1,8 +1,8 @@
-import { State, $, el, el as _el, showConfirmDialog, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons, openOverlay, showDestructiveConfirm } from '../core.js';
-import { escHtml } from '../app.js';
-import { navigate } from '../app.js';
+import { State, $, toast, api, setLoading, badge, resolveUserNames, UserNamesCache, initIcons, openOverlay, showDestructiveConfirm } from '../core.js';
+import { escHtml, navigate } from '../app.js';
 import { delegate } from '../js/delegated.js';
 import { validateIgn, prefillIgn, IGN_MAX_LENGTH } from '../js/ign.js';
+import { confirmAction, pageHeader } from '../js/ui-kit.js';
 
 const AVATAR_FALLBACK = 'https://cdn.discordapp.com/embed/avatars/0.png';
 
@@ -24,11 +24,6 @@ function resetIgnGateError() {
   if (!hint) return;
   hint.textContent = IGN_GATE_HINT;
   hint.classList.remove('is-error');
-}
-
-function ignGateNode(id, modal) {
-  const root = modal || document.querySelector('.modal-backdrop:not(.closing) .modal, .ds-overlay-backdrop .ds-overlay');
-  return root ? root.querySelector('#' + id) : null;
 }
 
 async function saveIgn(ign, successMessage) {
@@ -55,72 +50,28 @@ async function saveIgn(ign, successMessage) {
 }
 
 function renderIgnGateCard() {
-  const container = $('page-content');
-  if (!container) return;
-  container.innerHTML = `
-    <div class="card ign-gate-card">
+  const username = prefillIgn(State.user && State.user.username);
+  return `
+    <section class="card ign-gate-card" aria-labelledby="ign-gate-title">
       <div class="ign-gate-card-icon" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
-      <h2 class="ign-gate-card-title">Set up your nameplate</h2>
+      <h2 class="ign-gate-card-title" id="ign-gate-title">Set up your nameplate</h2>
       <p class="ign-gate-card-text">
         Your nameplate stays hidden until you set an in-game name. Nothing else is blocked -
-        you can set it now or come back to this page later.
+        you can set it here and keep using your profile.
       </p>
-      <button type="button" id="open-ign-gate-btn" class="btn btn-primary">Set your in-game name</button>
-    </div>
+      <form id="ign-gate-form" class="me-page" style="gap:12px">
+        <div class="me-field">
+          <label for="custom-ign-input">In-game name</label>
+          <input type="text" id="custom-ign-input" name="game_username" class="input" maxlength="${IGN_MAX_LENGTH}" autocomplete="nickname" placeholder="Your in-game name" aria-describedby="ign-gate-hint" />
+          <span class="ign-gate-hint me-help" id="ign-gate-hint">${IGN_GATE_HINT}</span>
+        </div>
+        <div class="me-actions">
+          <button type="submit" class="btn btn-primary" id="ign-gate-save">Save IGN</button>
+          <button type="button" id="btn-use-discord-name" class="btn btn-secondary">Use @${escHtml(username)} in the field</button>
+        </div>
+      </form>
+    </section>
   `;
-  const btn = $('open-ign-gate-btn');
-  if (btn) btn.addEventListener('click', openIgnGate);
-}
-
-function openIgnGate() {
-  const username = prefillIgn(State.user && State.user.username);
-  const handle = openOverlay({
-    title: 'Set your in-game name',
-    bodyHtml: `
-      <p class="ign-gate-intro">Your in-game name is shown on your nameplate. It is required before the nameplate can be displayed.</p>
-      <div class="me-field">
-        <label for="custom-ign-input">In-game name</label>
-        <input type="text" id="custom-ign-input" name="game_username" class="input" maxlength="${IGN_MAX_LENGTH}" autocomplete="nickname" placeholder="Your in-game name" aria-describedby="ign-gate-hint" />
-        <span class="ign-gate-hint me-help" id="ign-gate-hint">${IGN_GATE_HINT}</span>
-      </div>
-      <button type="button" id="btn-use-discord-name" class="btn btn-secondary">Use @${escHtml(username)} in the field</button>
-    `,
-    confirmLabel: 'Save IGN',
-    cancelLabel: 'Not now',
-    initialFocus: '#custom-ign-input',
-    onConfirm: async () => {
-      const input = ignGateNode('custom-ign-input');
-      const result = validateIgn(input ? input.value : '');
-      if (!result.ok) {
-        setIgnGateError(result.error);
-        if (input) input.focus();
-        return false;
-      }
-      return saveIgn(result.value, 'IGN set successfully!');
-    },
-    onCancel: () => { renderIgnGateCard(); },
-  });
-
-  const sheet = handle.element;
-  const input = ignGateNode('custom-ign-input', sheet);
-  const prefill = ignGateNode('btn-use-discord-name', sheet);
-  if (prefill && input) {
-    prefill.addEventListener('click', () => {
-      input.value = username;
-      resetIgnGateError();
-      input.focus();
-      if (input.setSelectionRange) input.setSelectionRange(input.value.length, input.value.length);
-    });
-  }
-  if (input) {
-    input.addEventListener('input', resetIgnGateError);
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        sheet.querySelector('[data-overlay-confirm]')?.click();
-      }
-    });
-  }
 }
 
 function initials(name) {
@@ -141,8 +92,8 @@ function basicsBody(prof, weapons) {
   return `
     <div class="me-field">
       <label for="edit-ign">In-game name (IGN)</label>
-      <input type="text" id="edit-ign" class="input" maxlength="${IGN_MAX_LENGTH}" value="${escHtml(prof.game_username || '')}" autocomplete="nickname" />
-      <span class="me-help">Custom names must match the name in your weekly screenshot.</span>
+      <input type="text" id="edit-ign" class="input" maxlength="${IGN_MAX_LENGTH}" value="${escHtml(prof.game_username || '')}" autocomplete="nickname" aria-describedby="edit-ign-help" />
+      <span class="me-help" id="edit-ign-help">${IGN_GATE_HINT} Custom names must match the name in your weekly screenshot.</span>
     </div>
     <div class="me-field">
       <label for="edit-uid">UID (10 digits)</label>
@@ -169,41 +120,66 @@ function basicsBody(prof, weapons) {
     </div>`;
 }
 
-function openBasicsSheet(prof, weapons) {
-  const handle = openOverlay({
-    title: 'Edit profile and nameplate',
-    bodyHtml: basicsBody(prof, weapons),
-    confirmLabel: 'Save profile',
-    cancelLabel: 'Cancel',
-    onConfirm: async () => {
-      const ign = String($('edit-ign')?.value || '').trim();
-      const uid = String($('edit-uid')?.value || '').trim();
-      const uidHelp = $('edit-uid-help');
-      const uidInput = $('edit-uid');
-      if (!ign) {
-        toast('In-game name cannot be empty.', 'warning');
-        return false;
-      }
-      if (uid && !/^\d{10}$/.test(uid)) {
-        if (uidHelp) { uidHelp.textContent = 'UID must be exactly 10 digits, numbers only.'; uidHelp.classList.add('is-error'); }
-        if (uidInput) { uidInput.setAttribute('aria-invalid', 'true'); uidInput.focus(); }
-        return false;
-      }
-      if (uidHelp) uidHelp.classList.remove('is-error');
-      return saveProfile({
-        game_username: ign,
-        game_uid: uid,
-        bio: $('edit-bio')?.value || '',
-        sect: $('edit-sect')?.value || '',
-        loadout: {
-          primary: $('edit-primary')?.value || 'None',
-          secondary: $('edit-secondary')?.value || 'None',
-        },
-      });
+function innerWaysBody(prof, innerWays) {
+  return `
+    <h3 class="me-xs">Inner Ways</h3>
+    <p class="me-muted me-xs">Four slots load in combat. Pick a name and a tier from T0 to T6 for each slot.</p>
+    ${[1, 2, 3, 4].map((n) => `
+      <div class="me-field">
+        <label for="edit-iw${n}-name">Slot ${n} - Inner Way</label>
+        <select id="edit-iw${n}-name" class="input">${renderOptions(innerWays, prof.inner_ways?.[`slot_${n}`]?.name || 'None')}</select>
+        <label for="edit-iw${n}-tier">Slot ${n} - Tier</label>
+        <select id="edit-iw${n}-tier" class="input">${renderOptions(TIERS, prof.inner_ways?.[`slot_${n}`]?.tier || 'T0')}</select>
+      </div>`).join('')}`;
+}
+
+async function submitProfileEditForm() {
+  const ignInput = $('edit-ign');
+  const ignResult = validateIgn(ignInput ? ignInput.value : '');
+  const ignHelp = $('edit-ign-help');
+  if (!ignResult.ok) {
+    if (ignHelp) { ignHelp.textContent = ignResult.error; ignHelp.classList.add('is-error'); }
+    if (ignInput) { ignInput.setAttribute('aria-invalid', 'true'); ignInput.focus(); }
+    toast(ignResult.error, 'warning');
+    return false;
+  }
+  if (ignHelp) { ignHelp.textContent = `${IGN_GATE_HINT} Custom names must match the name in your weekly screenshot.`; ignHelp.classList.remove('is-error'); }
+  if (ignInput) ignInput.setAttribute('aria-invalid', 'false');
+  const ign = ignResult.value;
+  const uid = String($('edit-uid')?.value || '').trim();
+  const uidHelp = $('edit-uid-help');
+  const uidInput = $('edit-uid');
+  if (uid && !/^\d{10}$/.test(uid)) {
+    if (uidHelp) { uidHelp.textContent = 'UID must be exactly 10 digits, numbers only.'; uidHelp.classList.add('is-error'); }
+    if (uidInput) { uidInput.setAttribute('aria-invalid', 'true'); uidInput.focus(); }
+    return false;
+  }
+  if (uidHelp) uidHelp.classList.remove('is-error');
+  if (uidInput) uidInput.setAttribute('aria-invalid', 'false');
+  const inner_ways = {};
+  for (const n of [1, 2, 3, 4]) {
+    inner_ways[`slot_${n}`] = {
+      name: $(`edit-iw${n}-name`)?.value || 'None',
+      tier: $(`edit-iw${n}-tier`)?.value || 'T0',
+    };
+  }
+  return saveProfile({
+    game_username: ign,
+    game_uid: uid,
+    bio: $('edit-bio')?.value || '',
+    sect: $('edit-sect')?.value || '',
+    loadout: {
+      primary: $('edit-primary')?.value || 'None',
+      secondary: $('edit-secondary')?.value || 'None',
     },
+    inner_ways,
   });
-  const uidInput = handle.element.querySelector('#edit-uid');
-  const uidHelp = handle.element.querySelector('#edit-uid-help');
+}
+
+function wireProfileEditForm(host) {
+  const root = host || document;
+  const uidInput = root.querySelector('#edit-uid');
+  const uidHelp = root.querySelector('#edit-uid-help');
   uidInput?.addEventListener('input', () => {
     const value = String(uidInput.value || '').trim();
     const bad = Boolean(value) && !/^\d{10}$/.test(value);
@@ -214,33 +190,11 @@ function openBasicsSheet(prof, weapons) {
       uidHelp.classList.toggle('is-error', bad);
     }
   });
-}
-
-function openInnerWaysSheet(prof, innerWays) {
-  openOverlay({
-    title: 'Edit Inner Ways',
-    bodyHtml: `
-      <p class="me-muted me-xs">Four slots load in combat. Pick a name and a tier from T0 to T6 for each slot.</p>
-      ${[1, 2, 3, 4].map((n) => `
-        <div class="me-field">
-          <label for="edit-iw${n}-name">Slot ${n} - Inner Way</label>
-          <select id="edit-iw${n}-name" class="input">${renderOptions(innerWays, prof.inner_ways?.[`slot_${n}`]?.name || 'None')}</select>
-          <label for="edit-iw${n}-tier">Slot ${n} - Tier</label>
-          <select id="edit-iw${n}-tier" class="input">${renderOptions(TIERS, prof.inner_ways?.[`slot_${n}`]?.tier || 'T0')}</select>
-        </div>`).join('')}
-    `,
-    confirmLabel: 'Save Inner Ways',
-    cancelLabel: 'Cancel',
-    onConfirm: async () => {
-      const inner_ways = {};
-      for (const n of [1, 2, 3, 4]) {
-        inner_ways[`slot_${n}`] = {
-          name: $(`edit-iw${n}-name`)?.value || 'None',
-          tier: $(`edit-iw${n}-tier`)?.value || 'T0',
-        };
-      }
-      return saveProfile({ inner_ways });
-    },
+  const ignInput = root.querySelector('#edit-ign');
+  const ignHelp = root.querySelector('#edit-ign-help');
+  ignInput?.addEventListener('input', () => {
+    if (ignHelp) { ignHelp.textContent = `${IGN_GATE_HINT} Custom names must match the name in your weekly screenshot.`; ignHelp.classList.remove('is-error'); }
+    ignInput.removeAttribute('aria-invalid');
   });
 }
 
@@ -253,24 +207,33 @@ function linkedRow(kind, id, name) {
     </div>`;
 }
 
+function userOptionLabel(u) {
+  const ign = u.game_username || '';
+  const username = u.username || '';
+  if (ign && username) return `${ign} (@${username})`;
+  if (ign) return ign;
+  if (username) return `@${username}`;
+  return String(u.id);
+}
+
 function openInviteSheet(kind, users) {
   const isPartner = kind === 'Partner';
-  openOverlay({
+  const handle = openOverlay({
     title: `Invite a ${kind.toLowerCase()}`,
     bodyHtml: `
       <div class="me-field">
-        <label for="me-invite-player">Player</label>
-        <input id="me-invite-player" class="input" list="me-invite-users" placeholder="Search by Discord or in-game name" autocomplete="off" />
-        <datalist id="me-invite-users">
-          ${users.map((u) => `<option value="${escHtml(u.id)}" label="${escHtml(u.game_username || u.username || u.id)}"></option>`).join('')}
-        </datalist>
-        <span class="me-help">Pick a player from the list. The invite is sent when you save.</span>
+        <label for="me-invite-search">Player</label>
+        <input id="me-invite-search" type="search" class="input" placeholder="Search by IGN, Discord name or ID" autocomplete="off" aria-controls="me-invite-results" />
+        <input type="hidden" id="me-invite-player" value="" />
+        <div id="me-invite-results" class="me-list" role="listbox" aria-label="Players" style="max-height:220px;overflow:auto"></div>
+        <span class="me-help" id="me-invite-empty" hidden>No players found.</span>
+        <span class="me-help" id="me-invite-help">Search and pick a player. The invite is sent when you save.</span>
       </div>
       <p class="me-help">${isPartner ? `Partner limit ${PARTNER_LIMIT} person.` : `Disciple limit ${DISCIPLE_LIMIT} people.`} Invites expire if the player does not accept.</p>
     `,
     confirmLabel: `Invite ${kind.toLowerCase()}`,
     cancelLabel: 'Cancel',
-    initialFocus: '#me-invite-player',
+    initialFocus: '#me-invite-search',
     onConfirm: async () => {
       const raw = String($('me-invite-player')?.value || '').trim();
       const match = users.find((u) => String(u.id) === raw);
@@ -282,6 +245,42 @@ function openInviteSheet(kind, users) {
       return saveProfile({ disciples: [String(match.id)] });
     },
   });
+
+  const root = handle?.element || document;
+  const search = root.querySelector('#me-invite-search');
+  const results = root.querySelector('#me-invite-results');
+  const hidden = root.querySelector('#me-invite-player');
+  const empty = root.querySelector('#me-invite-empty');
+  const help = root.querySelector('#me-invite-help');
+  const renderList = () => {
+    if (!results) return;
+    const query = String(search?.value || '').trim().toLowerCase();
+    const filtered = users.filter((u) => {
+      if (!query) return true;
+      return `${userOptionLabel(u)} ${u.id}`.toLowerCase().includes(query);
+    });
+    const shown = filtered.slice(0, 50);
+    const selected = String(hidden?.value || '');
+    results.innerHTML = shown.map((u) => `<button type="button" class="me-row" role="option" aria-selected="${String(u.id) === selected ? 'true' : 'false'}" data-invite-user="${escHtml(String(u.id))}"><span class="me-row-main"><span class="me-row-title">${escHtml(userOptionLabel(u))}</span></span></button>`).join('');
+    results.querySelectorAll('[data-invite-user]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (hidden) hidden.value = btn.getAttribute('data-invite-user') || '';
+        results.querySelectorAll('[role="option"]').forEach((opt) => opt.setAttribute('aria-selected', opt === btn ? 'true' : 'false'));
+        if (help) help.textContent = `Selected ${btn.textContent.trim()}. The invite is sent when you save.`;
+      });
+    });
+    if (empty) {
+      empty.hidden = filtered.length > 0;
+      empty.textContent = filtered.length ? '' : (query ? `No players match "${search.value.trim()}".` : 'No players found.');
+    }
+  };
+  search?.addEventListener('input', () => {
+    if (hidden) hidden.value = '';
+    if (help) help.textContent = 'Search and pick a player. The invite is sent when you save.';
+    renderList();
+  });
+  renderList();
+  return handle;
 }
 
 function vacationCard(prof) {
@@ -304,6 +303,10 @@ function vacationCard(prof) {
       <section class="me-card">
         <div class="me-sec-head"><h2>Vacation</h2><span class="chip chip-warning">On leave</span></div>
         <p class="me-muted">Return date: ${escHtml(String(leave.return_date || 'not set'))}. Reason: ${escHtml(String(leave.reason || 'None'))}.</p>
+        <p class="me-muted me-xs">If your guild admin placed you on leave, contact them or return early below.</p>
+        <div class="me-actions">
+          <button type="button" class="btn btn-secondary" id="me-vac-end">Return early</button>
+        </div>
       </section>`;
   }
   return `
@@ -331,23 +334,33 @@ function vacationCard(prof) {
     </section>`;
 }
 
+function onProfileRoute() {
+  return !State.currentPage || State.currentPage === 'user-profile' || State.currentPage === 'profile';
+}
+
 async function renderUserProfile() {
+  if (!onProfileRoute()) return;
   setLoading();
   const data = await api('/api/user/profile');
+  if (!onProfileRoute()) return;
   if (!data) {
     const pc = $('page-content');
     if (pc) {
       pc.innerHTML = `
         <div class="me-page">
+          <button type="button" class="btn btn-ghost btn-sm me-back" id="profile-back"><i data-lucide="chevron-left"></i> Back to Me</button>
           <div class="page-head"><h1>Profile</h1><p>How other players see you in guilds, events and chat.</p></div>
           <div class="me-card" role="alert"><h2>Could not load your profile</h2><p class="me-muted">The server did not answer. Your saved profile is not affected.</p><button type="button" class="btn btn-primary" id="profile-retry">Try again</button></div>
         </div>`;
+      $('profile-back')?.addEventListener('click', () => navigate('me'));
       $('profile-retry')?.addEventListener('click', () => renderUserProfile());
+      initIcons?.(pc);
     }
     return;
   }
 
   const meta = await api('/api/bot/metadata');
+  if (!onProfileRoute()) return;
   const wList = ['None', ...(meta?.weapons || [])];
   const iList = ['None', ...(meta?.inner_ways || [])];
   window.NameplateUsers = meta?.users || [];
@@ -355,29 +368,27 @@ async function renderUserProfile() {
   const u = State.user;
   const prof = data.profile || {};
   const vac = prof.vacation || {};
+  const hasIgn = Boolean(prof.game_username && String(prof.game_username).trim());
 
-  if (!prof.game_username || prof.game_username.trim() === '') {
-    if (State.user?.isTestUser) {
-      $('page-content').innerHTML = `
-        <div class="card demo-card">
-          <div class="demo-card-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
-          <h2>Demo Mode</h2>
-          <p class="demo-card-desc">You are viewing the dashboard in demo mode.<br>Sign in with Discord to set up your profile.</p>
-          <div class="demo-card-actions">
-            <a href="/auth/login" class="btn btn-primary">Login with Discord</a>
-            <a href="/auth/logout" class="btn btn-secondary">Exit Demo</a>
-          </div>
+  if (!hasIgn && State.user?.isTestUser) {
+    $('page-content').innerHTML = `
+      <div class="card demo-card">
+        <div class="demo-card-icon"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+        <h2>Demo Mode</h2>
+        <p class="demo-card-desc">You are viewing the dashboard in demo mode.<br>Sign in with Discord to set up your profile.</p>
+        <div class="demo-card-actions">
+          <a href="/auth/login" class="btn btn-primary">Login with Discord</a>
+          <a href="/auth/logout" class="btn btn-secondary">Exit Demo</a>
         </div>
-      `;
-    } else {
-      openIgnGate();
-    }
+      </div>
+    `;
     return;
   }
 
   const [guildData] = await Promise.all([
     api('/api/guild-rewards/my-guilds').catch(() => null),
   ]);
+  if (!onProfileRoute()) return;
   const myGuilds = Array.isArray(guildData?.guilds) ? guildData.guilds : [];
   const approvedGuilds = myGuilds.filter((g) => g?.approved);
   const mainGuild = approvedGuilds.find((g) => String(g.id) === String(guildData?.resolvedMainGuildId))
@@ -386,6 +397,7 @@ async function renderUserProfile() {
 
   const idsToResolve = [...(prof.partners || []), ...(prof.disciples || [])];
   await resolveUserNames(idsToResolve);
+  if (!onProfileRoute()) return;
   const nameOf = (id) => UserNamesCache[id] || String(id);
 
   let highestTier = 0;
@@ -401,39 +413,40 @@ async function renderUserProfile() {
 
   $('page-content').innerHTML = `
     <div class="me-page">
-      <div class="page-head"><h1>Profile</h1><p>How other players see you in guilds, events and chat.</p></div>
+      <button type="button" class="btn btn-ghost btn-sm me-back" id="profile-back"><i data-lucide="chevron-left"></i> Back to Me</button>
+      <div id="profile-header"></div>
+      ${!hasIgn ? `<div id="profile-ign-banner">${renderIgnGateCard()}</div>` : ''}
+      <div id="profile-edit-host" hidden></div>
 
       <section class="me-card" aria-label="Nameplate">
         <div class="me-hero">
-          <span class="me-avatar" aria-hidden="true">${u?.avatar ? `<img src="${escHtml(u.avatar)}" alt="" data-error="user.profile.avatar-fallback">` : escHtml(initials(prof.game_username))}</span>
+          <span class="me-avatar" aria-hidden="true">${u?.avatar ? `<img src="${escHtml(u.avatar)}" alt="" data-error="user.profile.avatar-fallback">` : escHtml(initials(prof.game_username || u?.username))}</span>
           <div class="me-hero-main">
-            <h2>${escHtml(prof.game_username)}</h2>
+            <h2>${escHtml(prof.game_username || 'In-game name not set')}</h2>
             <div class="me-muted">${u?.username ? `Discord @${escHtml(u.username)}` : 'Signed in'}${mainGuild ? ` &middot; ${escHtml(mainGuild.name || 'Guild')}` : ''}</div>
             <div class="me-xs me-muted">UID <span class="me-code">${prof.game_uid ? escHtml(prof.game_uid) : 'not set'}</span> &middot; Tier ${highestTier}</div>
           </div>
-          <button type="button" class="btn btn-secondary" id="me-edit-nameplate">Edit nameplate</button>
         </div>
         <div class="me-nameplate is-gold">
-          <div class="me-nameplate-name">${escHtml(prof.game_username)}</div>
+          <div class="me-nameplate-name">${escHtml(prof.game_username || 'Your nameplate')}</div>
           <div class="me-xs me-muted">${mainGuild ? escHtml(mainGuild.name || 'Guild') : 'No guild'}${prof.sect && prof.sect !== 'None' ? ` &middot; ${escHtml(prof.sect)}` : ''}</div>
           ${vac.on_vacation ? '<span class="chip chip-warning">On vacation</span>' : ''}
         </div>
       </section>
 
       <div class="me-grid">
-        <section class="me-card">
+        <section class="me-card" id="profile-basics-card">
           <div class="me-sec-head"><h2>Basics</h2><span class="chip ${prof.game_uid && /^\\d{10}$/.test(prof.game_uid) ? 'chip-success' : 'chip-warning'}">${prof.game_uid && /^\\d{10}$/.test(prof.game_uid) ? 'UID looks good' : 'UID needs fixing'}</span></div>
           <div class="me-list">
-            <div class="me-row"><span class="me-row-main"><span class="me-row-title">In-game name</span><span class="me-row-desc">${escHtml(prof.game_username)}</span></span></div>
+            <div class="me-row"><span class="me-row-main"><span class="me-row-title">In-game name</span><span class="me-row-desc">${escHtml(prof.game_username || 'Not set')}</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">UID</span><span class="me-row-desc me-code">${prof.game_uid ? escHtml(prof.game_uid) : 'Not set'}</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">Weapons</span><span class="me-row-desc">${escHtml(prof.loadout?.primary || 'None')} &middot; ${escHtml(prof.loadout?.secondary || 'None')}</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">Sect</span><span class="me-row-desc">${escHtml(prof.sect || 'Sectless Wanderer')}</span></span></div>
             <div class="me-row"><span class="me-row-main"><span class="me-row-title">Bio</span><span class="me-row-desc">${escHtml(prof.bio || 'No bio yet.')}</span></span></div>
           </div>
-          <div><button type="button" class="btn btn-primary" id="me-edit-basics">Edit basics</button></div>
         </section>
 
-        <section class="me-card">
+        <section class="me-card" id="profile-innerways-card">
           <div class="me-sec-head"><h2>Inner Ways</h2><span class="chip">4 slots</span></div>
           <div class="me-list">
             ${[1, 2, 3, 4].map((n) => {
@@ -441,7 +454,6 @@ async function renderUserProfile() {
               return `<div class="me-row"><span class="me-row-main"><span class="me-row-title">Slot ${n} &middot; ${escHtml(slot?.name || 'Empty')}</span><span class="me-row-desc">${escHtml(slot?.tier || 'T0')}</span></span></div>`;
             }).join('')}
           </div>
-          <div><button type="button" class="btn btn-secondary" id="me-edit-inner">Edit Inner Ways</button></div>
         </section>
 
         <section class="me-card">
@@ -453,8 +465,8 @@ async function renderUserProfile() {
             ${(partners.length + disciples.length) === 0 ? '<p class="me-muted me-xs">No partner or disciples linked yet.</p>' : ''}
           </div>
           <div class="me-actions">
-            <button type="button" class="btn btn-secondary" id="me-invite-partner" ${partners.length >= PARTNER_LIMIT ? 'disabled' : ''}>Invite a partner</button>
-            <button type="button" class="btn btn-secondary" id="me-invite-disciple" ${disciples.length >= DISCIPLE_LIMIT ? 'disabled' : ''}>Invite a disciple</button>
+            <button type="button" class="btn btn-secondary" id="me-invite-partner" ${partners.length >= PARTNER_LIMIT ? 'disabled' : ''}>${partners.length >= PARTNER_LIMIT ? `Invite a partner (limit reached - ${PARTNER_LIMIT})` : 'Invite a partner'}</button>
+            <button type="button" class="btn btn-secondary" id="me-invite-disciple" ${disciples.length >= DISCIPLE_LIMIT ? 'disabled' : ''}>${disciples.length >= DISCIPLE_LIMIT ? `Invite a disciple (limit reached - ${DISCIPLE_LIMIT})` : 'Invite a disciple'}</button>
           </div>
         </section>
 
@@ -462,11 +474,95 @@ async function renderUserProfile() {
       </div>
     </div>`;
 
+  function startEditProfile() {
+    const host = $('profile-edit-host');
+    const basicsCard = $('profile-basics-card');
+    const innerCard = $('profile-innerways-card');
+    if (!host) return;
+    host.hidden = false;
+    if (basicsCard) basicsCard.hidden = true;
+    if (innerCard) innerCard.hidden = true;
+    host.innerHTML = `
+      <form id="profile-edit-form" class="me-card" novalidate>
+        <div class="me-sec-head"><h2>Edit profile</h2><span class="chip">Inline</span></div>
+        <div class="me-grid">
+          <section class="me-page">
+            <h3 class="me-xs">Basics</h3>
+            ${basicsBody(prof, wList)}
+          </section>
+          <section class="me-page">
+            ${innerWaysBody(prof, iList)}
+          </section>
+        </div>
+        <div style="position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:8px;padding:12px 0;background:var(--bg-surface, var(--ds-surface))">
+          <button type="button" class="btn btn-secondary" id="profile-edit-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="profile-edit-save">Save profile</button>
+        </div>
+      </form>`;
+    initIcons?.(host);
+    wireProfileEditForm(host);
+    $('profile-edit-cancel')?.addEventListener('click', () => {
+      host.hidden = true;
+      host.innerHTML = '';
+      if (basicsCard) basicsCard.hidden = false;
+      if (innerCard) innerCard.hidden = false;
+      $('me-edit-profile')?.focus?.();
+    });
+    $('profile-edit-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const saveBtn = $('profile-edit-save');
+      if (saveBtn) saveBtn.disabled = true;
+      const ok = await submitProfileEditForm();
+      if (saveBtn) saveBtn.disabled = false;
+      return ok;
+    });
+    $('edit-ign')?.focus();
+  }
+
+  const header = pageHeader({
+    title: 'Profile',
+    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Profile' }],
+    primary: {
+      label: 'Edit profile',
+      id: 'me-edit-profile',
+      onClick: () => startEditProfile(),
+    },
+  });
+  if (header) {
+    const sub = document.createElement('p');
+    sub.className = 'page-header-sub';
+    sub.textContent = 'How other players see you in guilds, events and chat.';
+    header.querySelector('.page-header-main')?.appendChild(sub);
+    $('profile-header')?.replaceWith(header);
+  }
+
   initIcons?.();
 
-  $('me-edit-nameplate')?.addEventListener('click', () => openBasicsSheet(prof, wList));
-  $('me-edit-basics')?.addEventListener('click', () => openBasicsSheet(prof, wList));
-  $('me-edit-inner')?.addEventListener('click', () => openInnerWaysSheet(prof, iList));
+  $('profile-back')?.addEventListener('click', () => navigate('me'));
+
+  if (!hasIgn) {
+    const ignInput = $('custom-ign-input');
+    const username = prefillIgn(State.user && State.user.username);
+    $('btn-use-discord-name')?.addEventListener('click', () => {
+      if (!ignInput) return;
+      ignInput.value = username;
+      resetIgnGateError();
+      ignInput.focus();
+      if (ignInput.setSelectionRange) ignInput.setSelectionRange(ignInput.value.length, ignInput.value.length);
+    });
+    ignInput?.addEventListener('input', resetIgnGateError);
+    $('ign-gate-form')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const result = validateIgn(ignInput ? ignInput.value : '');
+      if (!result.ok) {
+        setIgnGateError(result.error);
+        if (ignInput) ignInput.focus();
+        return;
+      }
+      await saveIgn(result.value, 'IGN set successfully!');
+    });
+  }
+
   $('me-invite-partner')?.addEventListener('click', () => openInviteSheet('Partner', users));
   $('me-invite-disciple')?.addEventListener('click', () => openInviteSheet('Disciple', users));
 
@@ -513,7 +609,14 @@ async function renderUserProfile() {
   });
 
   $('me-vac-end')?.addEventListener('click', async () => {
-    if (!(await showConfirmDialog('End your vacation now?'))) return;
+    const onLeave = Boolean(prof.leave_status?.on_leave && !prof.vacation?.on_vacation);
+    const ok = await confirmAction({
+      title: onLeave ? 'End your leave now?' : 'End your vacation now?',
+      body: onLeave ? 'Your guild will see that you are back from leave.' : 'Your guild will see that you are back. You can start a new vacation at any time.',
+      confirmLabel: onLeave ? 'End leave' : 'End vacation',
+      danger: true,
+    });
+    if (!ok) return;
     const res = await api('/api/user/vacation/end', { method: 'POST' });
     if (res?.success) toast(res.message || 'Vacation ended', 'success');
     else toast(res?.error || 'Could not end vacation.', 'error');

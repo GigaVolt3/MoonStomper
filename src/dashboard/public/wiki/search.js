@@ -1,23 +1,64 @@
 import { api } from './context.js';
 import { wikiEscape } from './helpers.js';
+import { getTemplates } from './templates.js';
 import { delegate } from '../js/delegated.js';
 
 delegate('click', {
   'wiki.search.close-overlay': function (el) {
     document.getElementById(el.dataset.overlayId)?.remove();
   },
-  'wiki.search.navigate': function (el) { window.wikiSearchNavigate(el.dataset.slug); }
+  'wiki.search.navigate': function (el) { window.wikiSearchNavigate(el.dataset.slug); },
+  'wiki.search.clear-filters': function () {
+    ['wiki-search-input', 'wiki-search-tag'].forEach(function(id) {
+      var inp = document.getElementById(id);
+      if (inp) inp.value = '';
+    });
+    var cat = document.getElementById('wiki-search-cat');
+    if (cat) cat.value = '';
+    var type = document.getElementById('wiki-search-type');
+    if (type) type.value = '';
+    var pve = document.getElementById('wiki-search-pve');
+    if (pve) pve.checked = false;
+    var beg = document.getElementById('wiki-search-beginner');
+    if (beg) beg.checked = false;
+    var input = document.getElementById('wiki-search-input');
+    if (input) {
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+    }
+  }
 });
 
 window.wikiShowSearch = async function() {
   const categories = await api('/api/wiki/categories') || [];
+  if (document.getElementById('wiki-search-overlay')) document.getElementById('wiki-search-overlay').remove();
   const catOptions = categories.map(function(c) { return '<option value="' + wikiEscape(c.name) + '">' + wikiEscape(c.name) + '</option>'; }).join('');
+
+  // Page types come from the same templates the create dialog offers, plus
+  // the legacy standard/build type names older pages still carry.
+  const typeEntries = [];
+  const seenTypes = {};
+  getTemplates().forEach(function(t) {
+    if (!seenTypes[t.name]) {
+      seenTypes[t.name] = true;
+      typeEntries.push({ value: t.name, label: t.label });
+    }
+  });
+  [{ value: 'standard', label: 'Standard' }, { value: 'build', label: 'Build Guide' }].forEach(function(t) {
+    if (!seenTypes[t.value]) {
+      seenTypes[t.value] = true;
+      typeEntries.push(t);
+    }
+  });
+  const typeOptions = typeEntries.map(function(t) {
+    return '<option value="' + wikiEscape(t.value) + '">' + wikiEscape(t.label) + '</option>';
+  }).join('');
 
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.id = 'wiki-search-overlay';
   overlay.className = 'modal-overlay wiki-overlay wiki-overlay-start';
-  overlay.innerHTML = '<div class="wiki-search-modal" role="dialog" aria-label="Search wiki pages"><div class="wiki-search-header"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" id="wiki-search-input" class="wiki-search-input" placeholder="Search wiki pages..." autofocus><button class="btn btn-secondary btn-sm" data-click="wiki.search.close-overlay" data-overlay-id="wiki-search-overlay">\u2715</button></div><div class="wiki-search-filters"><select id="wiki-search-cat"><option value="">All Categories</option>' + catOptions + '</select><select id="wiki-search-type"><option value="">All Types</option><option value="standard">Standard</option><option value="build">Build Guide</option></select><input id="wiki-search-tag" class="wiki-search-tag-input" placeholder="Tag filter..."><label class="wiki-search-check"><input type="checkbox" id="wiki-search-pve"> PvE</label><label class="wiki-search-check"><input type="checkbox" id="wiki-search-beginner"> Beginner</label></div><div class="wiki-search-results" id="wiki-search-results"><p class="wiki-muted" style="padding:16px;">Type to search...</p></div></div>';
+  overlay.innerHTML = '<div class="wiki-search-modal" role="dialog" aria-label="Search wiki pages"><div class="wiki-search-header"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg><input type="text" id="wiki-search-input" class="wiki-search-input" placeholder="Search wiki pages..." autofocus><button class="btn btn-secondary btn-sm" data-click="wiki.search.close-overlay" data-overlay-id="wiki-search-overlay">\u2715</button></div><div class="wiki-search-filters"><select id="wiki-search-cat"><option value="">All Categories</option>' + catOptions + '</select><select id="wiki-search-type"><option value="">All Types</option>' + typeOptions + '</select><input id="wiki-search-tag" class="wiki-search-tag-input" placeholder="Tag filter..."><label class="wiki-search-check"><input type="checkbox" id="wiki-search-pve"> PvE</label><label class="wiki-search-check"><input type="checkbox" id="wiki-search-beginner"> Beginner</label></div><div class="wiki-search-results" id="wiki-search-results"><p class="wiki-muted" style="padding:16px;">Type to search...</p></div></div>';
   document.body.appendChild(overlay);
 
   var debounceTimer;
@@ -41,11 +82,12 @@ window.wikiShowSearch = async function() {
 
       const results = await api('/api/wiki/search?' + params.toString());
       const container = document.getElementById('wiki-search-results');
+      if (!container || container.isConnected === false) return;
       if (!results || !results.length) {
-        container.innerHTML = '<p class="wiki-muted" style="padding:16px;">No results found.</p>';
+        container.innerHTML = '<div class="empty-state" style="padding:16px;"><p class="wiki-muted">No results found.</p><button type="button" class="btn btn-secondary btn-sm" data-click="wiki.search.clear-filters">Clear filters</button></div>';
         return;
       }
-      container.innerHTML = results.map(function(r) {
+      container.innerHTML = '<p class="wiki-muted" style="padding:4px 16px 0;">' + results.length + ' result' + (results.length === 1 ? '' : 's') + '</p>' + results.map(function(r) {
         return '<button class="wiki-search-result" data-click="wiki.search.navigate" data-slug="' + wikiEscape(r.slug) + '"><strong>' + wikiEscape(r.title) + '</strong><span>' + wikiEscape(r.category) + ' &middot; v' + r.version + (r.patch_version ? ' &middot; Patch ' + wikiEscape(r.patch_version) : '') + (r.needs_update ? ' &middot; <span style="color:var(--warning)">Needs Update</span>' : '') + '</span>' + (r.summary ? '<p>' + wikiEscape(r.summary) + '</p>' : '') + '</button>';
       }).join('');
     }, 300);

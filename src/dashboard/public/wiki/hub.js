@@ -1,10 +1,31 @@
-import { wikiEscape, wikiRelativeTime } from './helpers.js';
+import { wikiEscape, wikiRelativeTime, isWikiRouteActive } from './helpers.js';
 import { delegate } from '../js/delegated.js';
+import { getBookmarks, addBookmark, removeBookmark } from './bookmarks.js';
 
 delegate('click', {
   'wiki.hub.filter-category': function (el) { window.wikiFilterCategory(el.dataset.category); },
   'wiki.hub.navigate': function (el) { window.wikiHubNavigate(el.dataset.slug); },
-  'wiki.hub.search': function () { window.wikiShowSearch(); }
+  'wiki.hub.search': function () { window.wikiShowSearch(); },
+  'wiki.hub.remove-bookmark': function (el, event) {
+    if (event) event.stopPropagation();
+    var pageId = el.dataset.pageId;
+    var title = el.dataset.title || '';
+    var slug = el.dataset.slug || '';
+    if (!pageId) return;
+    removeBookmark(pageId);
+    var row = el.closest('[data-bookmark-row]');
+    if (row) row.remove();
+    var list = document.getElementById('wiki-hub-bookmarks');
+    if (list && !list.querySelector('[data-bookmark-row]')) {
+      list.innerHTML = '<p class="wiki-muted">No bookmarks yet. Tap Bookmark on any guide to save it here.</p>';
+    }
+    var restore = function() {
+      addBookmark({ id: pageId, title: title, slug: slug, savedAt: Date.now() });
+      if (!isWikiRouteActive()) return;
+      if (typeof window.renderWiki === 'function') window.renderWiki();
+    };
+    if (typeof window.undoToast === 'function') window.undoToast('Bookmark removed', restore);
+  }
 });
 
 export function wikiCategoryIcon(name) {
@@ -68,6 +89,16 @@ export function wikiRenderHub(pages, categories) {
 
   var recentHtml = sorted.slice(0, 6).map(makeGuideCard).join('');
 
+  var bookmarks = getBookmarks();
+  var bookmarksHtml = bookmarks.length
+    ? bookmarks.map(function(b) {
+        return '<div data-bookmark-row style="display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);">' +
+          '<button class="btn btn-secondary btn-sm" data-click="wiki.hub.navigate" data-slug="' + wikiEscape(b.slug) + '">' + wikiEscape(b.title || b.slug) + '</button>' +
+          '<button class="btn btn-secondary btn-sm" data-click="wiki.hub.remove-bookmark" data-page-id="' + wikiEscape(b.pageId) + '" data-title="' + wikiEscape(b.title || '') + '" data-slug="' + wikiEscape(b.slug || '') + '" aria-label="Remove bookmark" title="Remove bookmark">\u2715</button>' +
+          '</div>';
+      }).join('')
+    : '<p class="wiki-muted">No bookmarks yet. Tap Bookmark on any guide to save it here.</p>';
+
   return '<div class="wiki-home">' +
     '<div class="wiki-hub-hero">' +
       '<div class="wiki-hub-hero-content">' +
@@ -90,6 +121,10 @@ export function wikiRenderHub(pages, categories) {
       '<div>' +
         '<div class="wiki-hub-section-title"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Recently Updated</div>' +
         '<div class="wiki-hub-guide-grid">' + (recentHtml || '<p class="wiki-muted">No pages yet.</p>') + '</div>' +
+      '</div>' +
+      '<div>' +
+        '<div class="wiki-hub-section-title"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-4-7 4V5z"/></svg>Your bookmarks</div>' +
+        '<div class="wiki-hub-bookmarks" id="wiki-hub-bookmarks" style="display:flex;flex-wrap:wrap;gap:10px;">' + bookmarksHtml + '</div>' +
       '</div>' +
     '</div>' +
   '</div>';

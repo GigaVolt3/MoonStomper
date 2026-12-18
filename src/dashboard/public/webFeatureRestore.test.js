@@ -36,9 +36,9 @@ describe('web restored voice, overlay and live notifications', () => {
     const overlay = read('js/voiceOverlay.js');
     expect(overlay).toContain('moonvoice:change');
     expect(overlay).toContain('voiceOverlay');
-    expect(overlay).toContain('Mute');
-    expect(overlay).toContain('Deafen');
-    expect(overlay).toContain('Leave');
+    expect(overlay).toContain('Voice controls');
+    expect(overlay).toContain('openSheet');
+    expect(overlay).not.toContain('data-vo="leave"');
   });
 
   it('live notifications stream SSE into banners, sound and browser notifications', () => {

@@ -98,27 +98,31 @@
   }
 
   function showPanel(name) {
-    if (name === 'signin' || name === 'signup') setPasswordSheetOpen(true);
+    var step = name === 'reset' || name === 'otp' ? name : (name === 'signup' ? 'signup' : 'signin');
+    if (step === 'signin' || step === 'signup' || step === 'reset' || step === 'otp') setPasswordSheetOpen(true);
+    var isOtp = step === 'otp';
+    var isSignup = step === 'signup';
     if (discordPanel) {
-      var showDiscord = name === 'discord' || name === 'signin';
+      var showDiscord = !isOtp && !isSignup;
       discordPanel.hidden = !showDiscord;
       discordPanel.classList.toggle('is-active', showDiscord);
     }
     if (panels.signin) {
-      var showSignin = name === 'discord' || name === 'signin';
+      var showSignin = !isOtp && !isSignup;
       panels.signin.hidden = !showSignin;
       panels.signin.classList.toggle('is-active', showSignin);
     }
     if (panels.signup) {
-      var showSignup = name === 'signup';
-      panels.signup.hidden = !showSignup;
-      panels.signup.classList.toggle('is-active', showSignup);
+      panels.signup.hidden = !isSignup;
+      panels.signup.classList.toggle('is-active', isSignup);
     }
+    if (signinForm) signinForm.hidden = step === 'reset' || isOtp;
+    if (resetForm) resetForm.hidden = step !== 'reset';
     if (otpPanel) {
-      otpPanel.hidden = true;
-      otpPanel.classList.remove('is-active');
+      otpPanel.hidden = !isOtp;
+      otpPanel.classList.toggle('is-active', isOtp);
     }
-    setActiveTab(name);
+    setActiveTab(step);
     clearAlert();
   }
 
@@ -126,6 +130,15 @@
     if (!signinForm || !resetForm) return;
     signinForm.hidden = Boolean(show);
     resetForm.hidden = !show;
+    if (otpPanel) {
+      otpPanel.hidden = true;
+      otpPanel.classList.remove('is-active');
+    }
+    if (panels.signin) {
+      panels.signin.hidden = false;
+      panels.signin.classList.add('is-active');
+    }
+    setActiveTab(show ? 'reset' : 'signin');
     clearAlert();
   }
 
@@ -251,7 +264,7 @@
       otpPanel.hidden = false;
       otpPanel.classList.add('is-active');
     }
-    setActiveTab(opts.kind === 'reset' ? 'signin' : 'signup');
+    setActiveTab('otp');
     clearAlert();
     hideDmError();
     clearOtp();
@@ -469,7 +482,6 @@
   tabs.forEach(function (tab) {
     tab.addEventListener('click', function () {
       var name = tab.getAttribute('data-auth-tab');
-      if (name === 'signin') showReset(false);
       showPanel(name);
     });
   });
@@ -550,4 +562,29 @@
   if (params.get('auth_required') || params.get('tab') === 'signin') {
     showPanel('signin');
   }
+
+  // Dev-only role bypass: the block is created only when the existing dev
+  // detection endpoint reports devMode. Production markup has no bypass
+  // controls at all.
+  fetch('/api/dev/status', { credentials: 'same-origin' })
+    .then(function (response) { return response.json(); })
+    .then(function (data) {
+      var section = document.getElementById('dev-login-section');
+      if (!section) return;
+      if (!data || !data.devMode) {
+        section.innerHTML = '';
+        section.style.display = 'none';
+        return;
+      }
+      section.innerHTML =
+        '<div class="dev-login-header"><i data-lucide="code" class="dev-icon"></i><span>Development Role Bypass</span></div>' +
+        '<div class="dev-login-buttons">' +
+          '<button type="button" class="dev-login-btn dev-login-member" data-role="member"><span>Member</span></button>' +
+          '<button type="button" class="dev-login-btn dev-login-admin" data-role="server_admin"><span>Server admin</span></button>' +
+          '<button type="button" class="dev-login-btn dev-login-owner" data-role="owner"><span>Owner</span></button>' +
+        '</div>';
+      section.style.display = 'block';
+      refreshIcons();
+    })
+    .catch(function () {});
 })();

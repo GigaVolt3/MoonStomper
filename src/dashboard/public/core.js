@@ -32,97 +32,233 @@ async function resolveUserNames(ids) {
 
 
 
-const NAV_CONFIG = {
-  user: [
-    { section: 'EXPLORE' },
-    { id: 'user-events',   icon: 'calendar', label: 'Events' },
-    { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
-    { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
-    { id: 'guild-public',  icon: 'building-2', label: 'Guild Overview' },
-    { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
-    { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
-    { id: 'player-search', icon: 'search', label: 'Player Search' },
-    { id: 'downloads',     icon: 'download', label: 'Download Apps' },
+// One navigation model for the whole shell. Sidebar, mobile bar, mobile
+// "All pages" sheet, command palette and active highlighting all derive
+// from NAV_MODEL. Destinations are ordered per the shell spec; role gates
+// live on the destination or child item. Legacy routes are not listed here:
+// js/route-redirects.js sends them to their canonical page.
+const NAV_MODEL = [
+  {
+    id: 'home', destination: 'home', label: 'Home', icon: 'home', route: 'home',
+    routes: ['home', 'codes', 'player-search', 'downloads', 'get-the-app'],
+    children: [
+      { id: 'codes', label: 'Redeem Codes', icon: 'ticket', route: 'codes' },
+      { id: 'player-search', label: 'Player Search', icon: 'search', route: 'player-search', auth: true },
+      { id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads' },
+    ],
+  },
+  {
+    id: 'events', destination: 'events', label: 'Events', icon: 'calendar', route: 'user-events',
+    auth: true, routes: ['user-events', 'events', 'tournaments', 'guild-rewards'],
+    children: [
+      { id: 'user-events', label: 'Events list', icon: 'list', route: 'user-events', auth: true },
+      { id: 'tournaments', label: 'Tournaments', icon: 'trophy', route: 'tournaments', auth: true },
+      { id: 'guild-rewards', label: 'Guild Rewards', icon: 'gift', route: 'guild-rewards', auth: true },
+    ],
+  },
+  {
+    id: 'wiki', destination: 'wiki', label: 'Wiki', icon: 'book-open', route: 'wiki',
+    routes: ['wiki', 'wiki-mobile'],
+    children: [
+      { id: 'wiki-hub', label: 'Wiki hub', icon: 'book', route: 'wiki' },
+      { id: 'wiki-bookmarks', label: 'Bookmarks', icon: 'bookmark', route: 'wiki?tab=bookmarks' },
+    ],
+  },
+  {
+    id: 'chat', destination: 'chat', label: 'Chat', icon: 'message-circle', route: 'chat',
+    auth: true, routes: ['chat', 'community-chat', 'messages', 'user-chat'],
+    children: [
+      { id: 'chat-servers', label: 'Servers', icon: 'server', route: 'chat?tab=servers', auth: true },
+      { id: 'messages', label: 'Messages', icon: 'messages-square', route: 'messages', auth: true },
+      { id: 'user-chat', label: 'AI Chat', icon: 'bot', route: 'chat?tab=assistant', auth: true, keywords: 'assistant ai chat' },
+    ],
+  },
+  {
+    id: 'me', destination: 'me', label: 'Me', icon: 'user', route: 'me',
+    auth: true,
+    routes: ['me', 'profile', 'user-profile', 'me-guild', 'my-guild', 'user-notifications', 'notifications', 'notification-settings', 'invitations', 'settings', 'advanced', 'me-advanced', 'user-memory', 'user-activity', 'user-keys', 'guild-public'],
+    children: [
+      { id: 'user-profile', label: 'Profile', icon: 'id-card', route: 'user-profile', auth: true },
+      { id: 'me-guild', label: 'My guild & rewards', icon: 'users', route: 'me-guild', auth: true },
+      { id: 'user-notifications', label: 'Inbox', icon: 'bell', route: 'user-notifications', auth: true },
+      { id: 'invitations', label: 'Invitations', icon: 'mail', route: 'invitations', auth: true },
+      { id: 'settings', label: 'Settings', icon: 'settings', route: 'settings', auth: true, keywords: 'account notifications voice chat translation devices data offline developer api keys activity memories' },
+    ],
+  },
+  {
+    id: 'manage', destination: 'manage', entry: 'manage', label: 'Manage', icon: 'server', route: 'manage',
+    roles: ['server_admin', 'owner'],
+    children: [
+      { id: 'manage-overview', label: 'Overview', icon: 'layout-dashboard', route: 'manage-overview', roles: ['server_admin', 'owner'] },
+      { id: 'manage-members', label: 'Members', icon: 'users', route: 'manage-members', roles: ['server_admin', 'owner'] },
+      { id: 'manage-events', label: 'Events', icon: 'calendar-plus', route: 'manage-events', roles: ['server_admin', 'owner'] },
+      { id: 'manage-rewards', label: 'Rewards', icon: 'gift', route: 'manage-rewards', roles: ['server_admin', 'owner'] },
+      { id: 'manage-codes', label: 'Redeem codes', icon: 'ticket', route: 'manage-codes', roles: ['server_admin', 'owner'] },
+      { id: 'manage-notifications', label: 'Notifications', icon: 'bell', route: 'manage-notifications', roles: ['server_admin', 'owner'] },
+      { id: 'manage-modules', label: 'Modules', icon: 'puzzle', route: 'manage-modules', roles: ['server_admin', 'owner'] },
+      { id: 'manage-settings', label: 'Settings', icon: 'settings', route: 'manage-settings', roles: ['server_admin', 'owner'] },
+      { id: 'manage-insights', label: 'Insights', icon: 'bar-chart-3', route: 'manage-insights', roles: ['server_admin', 'owner'] },
+      { id: 'wiki-admin', label: 'Wiki moderation', icon: 'flag', route: 'wiki-admin', roles: ['server_admin', 'owner'] },
+    ],
+  },
+  {
+    id: 'admin', destination: 'admin', entry: 'admin', label: 'Admin', icon: 'shield', route: 'admin',
+    roles: ['owner'],
+    children: [
+      { id: 'admin-status', label: 'Status', icon: 'activity', route: 'admin', roles: ['owner'] },
+      { id: 'admin-servers', label: 'Servers', icon: 'building-2', route: 'admin-servers', roles: ['owner'] },
+      { id: 'admin-console', label: 'Console', icon: 'terminal', route: 'admin-console', roles: ['owner'] },
+      { id: 'admin-data', label: 'Data', icon: 'database', route: 'admin-data', roles: ['owner'] },
+      { id: 'admin-cluster', label: 'Cluster', icon: 'network', route: 'admin-cluster', roles: ['owner'] },
+    ],
+  },
+];
 
-    { section: 'PERSONAL' },
-    { id: 'chat',          icon: 'message-circle', label: 'Chat' },
-    { id: 'me',            icon: 'user', label: 'Me' },
-    { id: 'user-profile',  icon: 'user', label: 'My Profile' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
-    { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
-    { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
-    { id: 'user-activity', icon: 'activity', label: 'My Activity' },
-    { id: 'user-keys',     icon: 'key', label: 'API Keys' },
-  ],
-  server_admin: [
-    { section: 'EXPLORE' },
-    { id: 'user-events',   icon: 'calendar', label: 'Events' },
-    { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Management' },
-    { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
-    { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
-    { id: 'guild-public',  icon: 'building-2', label: 'Guild Overview' },
-    { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
-    { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
-    { id: 'player-search', icon: 'search', label: 'Player Search' },
-    { id: 'downloads',     icon: 'download', label: 'Download Apps' },
-
-    { section: 'PERSONAL' },
-    { id: 'chat',          icon: 'message-circle', label: 'Chat' },
-    { id: 'me',            icon: 'user', label: 'Me' },
-    { id: 'user-profile',  icon: 'user', label: 'My Profile' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
-    { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
-    { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
-    { id: 'user-activity', icon: 'activity', label: 'My Activity' },
-    { id: 'user-keys',     icon: 'key', label: 'API Keys' },
-
-    { section: 'GUILD MANAGEMENT' },
-    { id: 'manage',        icon: 'server', label: 'Manage' },
-    { id: 'guild-select',  icon: 'server', label: 'My Servers' },
-    { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
-    { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
-    { id: 'guild-members', icon: 'users', label: 'Away Members' },
-    { id: 'guild-logs',    icon: 'clipboard-list', label: 'Command Logs' },
-    { id: 'guild-modules', icon: 'wrench', label: 'Modules' },
-    { id: 'guild-analytics',icon:'trending-up', label: 'Server Analytics' },
-  ],
-  owner: [
-    { section: 'EXPLORE' },
-    { id: 'user-events',   icon: 'calendar', label: 'Events' },
-    { id: 'guild-events',  icon: 'calendar-plus', label: 'Event Management' },
-    { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
-    { id: 'guild-rewards', icon: 'gift', label: 'Guild Rewards' },
-    { id: 'guild-public',  icon: 'building-2', label: 'Guild Overview' },
-    { id: 'tournaments',   icon: 'trophy', label: 'Tournaments' },
-    { id: 'wiki',          icon: 'book-open', label: 'Game Wiki' },
-    { id: 'player-search', icon: 'search', label: 'Player Search' },
-    { id: 'downloads',     icon: 'download', label: 'Download Apps' },
-
-    { section: 'PERSONAL' },
-    { id: 'chat',          icon: 'message-circle', label: 'Chat' },
-    { id: 'me',            icon: 'user', label: 'Me' },
-    { id: 'user-profile',  icon: 'user', label: 'My Profile' },
-    { id: 'user-notifications', icon: 'bell', label: 'Notifications' },
-    { id: 'user-chat',     icon: 'bot', label: 'AI Chat' },
-    { id: 'user-memory',   icon: 'brain', label: 'AI Memories' },
-    { id: 'user-activity', icon: 'activity', label: 'My Activity' },
-    { id: 'user-keys',     icon: 'key', label: 'API Keys' },
-
-    { section: 'GUILD MANAGEMENT' },
-    { id: 'manage',        icon: 'server', label: 'Manage' },
-    { id: 'guild-select',  icon: 'server', label: 'My Servers' },
-    { id: 'guild-overview',icon: 'bar-chart', label: 'Server Overview' },
-    { id: 'guild-advanced-roster',icon: 'table', label: 'Advanced Roster' },
-    { id: 'guild-members', icon: 'users', label: 'Away Members' },
-    { id: 'guild-logs',    icon: 'clipboard-list', label: 'Command Logs' },
-    { id: 'guild-modules', icon: 'wrench', label: 'Modules' },
-    { id: 'guild-analytics',icon:'trending-up', label: 'Server Analytics' },
-
-    { section: 'ADMIN' },
-    { id: 'admin',         icon: 'shield', label: 'Admin' },
-    { id: 'wiki-admin',    icon: 'shield', label: 'Wiki Admin' },
-  ],
+const ROUTE_EXTRA_LABELS = {
+  'guild-public': 'Guild Overview',
+  'guild-rewards': 'Guild Rewards',
+  'user-chat': 'AI Chat',
+  messages: 'Messages',
+  'me-advanced': 'Advanced',
+  'notification-settings': 'Notification settings',
+  'user-keys': 'Settings',
+  'user-memory': 'Settings',
+  'user-activity': 'Settings',
+  'admin-analytics': 'Analytics',
+  'admin-system': 'System',
+  'admin-controls': 'Controls',
+  'admin-database': 'Database',
+  'admin-storage': 'Storage',
+  'admin-keys': 'Contributed keys',
+  'admin-status': 'Status',
 };
+
+function navItemAllowed(item, role, signedIn) {
+  if (item.roles && item.roles.length) return signedIn && item.roles.includes(role);
+  if (item.auth) return signedIn;
+  return true;
+}
+
+function getNavModel(role = State.user?.role || null) {
+  let resolvedRole = role && typeof role === 'object' ? (role.role || null) : role;
+  if (resolvedRole === 'guest') resolvedRole = null;
+  const signedIn = Boolean(resolvedRole);
+  return NAV_MODEL.map((dest) => {
+    if (!navItemAllowed(dest, resolvedRole, signedIn)) return null;
+    const children = (dest.children || []).filter((child) => navItemAllowed(child, resolvedRole, signedIn));
+    return { ...dest, children };
+  }).filter(Boolean);
+}
+
+// Active destination id for any route. Derived from the nav model routes
+// plus the Manage/Admin route families.
+function getDestinationForRoute(baseRoute) {
+  const base = String(baseRoute || '').split('?')[0].toLowerCase().replace(/^\/+/, '');
+  if (!base) return null;
+  if (base === 'manage' || base.startsWith('manage-') || base === 'wiki-admin'
+    || (base.startsWith('guild-') && base !== 'guild-rewards' && base !== 'guild-public')) return 'manage';
+  if (base === 'admin' || base.startsWith('admin-') || base.startsWith('owner-')) return 'admin';
+  for (const dest of NAV_MODEL) {
+    if ((dest.routes || []).includes(base)) return dest.id;
+    if (Array.isArray(dest.matchPrefixes) && dest.matchPrefixes.some((prefix) => base.startsWith(prefix))) return dest.id;
+  }
+  if (base.startsWith('wiki')) return 'wiki';
+  return null;
+}
+
+function _matchNavChild(dest, base, params) {
+  if (!dest) return null;
+  const children = dest.children || [];
+  var queryChild = null;
+  var baseChild = null;
+  for (const child of children) {
+    const route = String(child.route || '');
+    const qAt = route.indexOf('?');
+    const cBase = (qAt >= 0 ? route.slice(0, qAt) : route).toLowerCase();
+    if (cBase !== base) continue;
+    if (qAt >= 0) {
+      const cParams = new URLSearchParams(route.slice(qAt + 1));
+      let match = true;
+      cParams.forEach((value, key) => { if (params.get(key) !== value) match = false; });
+      if (match) queryChild = child;
+    } else if (!baseChild) {
+      baseChild = child;
+    }
+  }
+  if (queryChild) return queryChild;
+  if (base === 'chat') {
+    const tab = (params.get('tab') || '').toLowerCase();
+    if (tab === 'assistant') return children.find((c) => c.id === 'user-chat') || null;
+    if (tab === 'messages' || params.get('dm') === '1' || params.get('conversationId')) return children.find((c) => c.id === 'messages') || null;
+    if (!tab) return children.find((c) => c.id === 'chat-servers') || null;
+  }
+  if (base === 'user-chat') return children.find((c) => c.id === 'user-chat') || null;
+  if (base === 'messages') return children.find((c) => c.id === 'messages') || null;
+  if (base === 'wiki') {
+    if (params.get('tab') === 'bookmarks') return children.find((c) => c.id === 'wiki-bookmarks') || null;
+    if (params.get('page')) return null;
+  }
+  return baseChild;
+}
+
+function getRouteMeta(role, pageId) {
+  const raw = String(pageId || '').split('#')[0];
+  const qAt = raw.indexOf('?');
+  const base = (qAt >= 0 ? raw.slice(0, qAt) : raw).replace(/^\/+/, '').toLowerCase();
+  const query = qAt >= 0 ? raw.slice(qAt + 1) : '';
+  const params = new URLSearchParams(query);
+  const destinationId = getDestinationForRoute(base);
+  const destination = NAV_MODEL.find((d) => d.id === destinationId) || null;
+  const child = _matchNavChild(destination, base, params);
+  const destRouteBase = destination ? String(destination.route).split('?')[0].toLowerCase() : '';
+  let isTopLevel = Boolean(destination) && base === destRouteBase;
+  if (base === 'wiki' && params.get('page')) {
+    isTopLevel = false;
+  } else if (base === 'wiki' && params.get('tab') === 'bookmarks') {
+    isTopLevel = false;
+  } else if (base === 'chat' && (params.get('tab') || params.get('dm') === '1') && params.get('tab') !== 'servers') {
+    isTopLevel = false;
+  } else if (base === 'messages' || base === 'user-chat') {
+    isTopLevel = false;
+  }
+  let pageLabel;
+  if (base === 'wiki' && params.get('page')) pageLabel = 'Article';
+  else if (base === 'wiki' && params.get('tab') === 'bookmarks') pageLabel = 'Bookmarks';
+  else if (isTopLevel) pageLabel = destination?.label || ROUTE_EXTRA_LABELS[base] || 'Dashboard';
+  else pageLabel = child?.label || ROUTE_EXTRA_LABELS[base] || destination?.label || 'Dashboard';
+  const hubIds = new Set(['me', 'manage', 'admin']);
+  let back = null;
+  if (destination && hubIds.has(destination.id) && !isTopLevel) {
+    back = { label: destination.label, route: destination.route };
+  }
+  const crumbs = destination && !isTopLevel
+    ? [{ label: destination.label, route: destination.route }, { label: pageLabel }]
+    : null;
+  return {
+    destinationId,
+    destination,
+    destinationLabel: destination?.label || '',
+    destinationRoute: destination?.route || '',
+    child,
+    childId: child?.id || null,
+    pageLabel,
+    label: pageLabel,
+    isTopLevel,
+    back,
+    crumbs,
+  };
+}
+
+function breadcrumbHtml(crumbs) {
+  if (!Array.isArray(crumbs) || crumbs.length < 2) return '';
+  const parts = crumbs.map((crumb, index) => {
+    const last = index === crumbs.length - 1;
+    const text = escapeHtml(crumb?.label ?? crumb ?? '');
+    if (last || !crumb?.route) return `<span class="topbar-breadcrumb-current">${text}</span>`;
+    return `<a class="topbar-breadcrumb-link" href="/${escapeHtml(String(crumb.route).replace(/^\/+/, ''))}" data-click="app.navigate" data-page="${escapeHtml(crumb.route)}">${text}</a>`;
+  });
+  return parts.join(' <span class="topbar-breadcrumb-sep" aria-hidden="true">&rsaquo;</span> ');
+}
 
 
 const $ = id => document.getElementById(id);
@@ -382,7 +518,7 @@ const TOAST_SVG = {
 
 const TOAST_DURATION_MS = 5000;
 
-function toast(msg, type = 'info', action = null) {
+function toast(msg, type = 'info', action = null, durationMs = TOAST_DURATION_MS) {
   const icon = TOAST_SVG[type] || TOAST_SVG.info;
   const t = el('div', `toast ${type}`);
   t.setAttribute('role', type === 'error' ? 'alert' : 'status');
@@ -403,7 +539,7 @@ function toast(msg, type = 'info', action = null) {
 
   let timer = null;
   let startedAt = 0;
-  let remaining = TOAST_DURATION_MS;
+  let remaining = durationMs;
   let removed = false;
   function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
   function dismiss() {
@@ -440,7 +576,7 @@ function toast(msg, type = 'info', action = null) {
 }
 
 function showUndoToast(message, onUndo) {
-  toast(message, 'info', { label: 'Undo', fn: onUndo });
+  toast(message, 'info', { label: 'Undo', fn: onUndo }, 10000);
 }
 
 function showOfflineBanner(message) {
@@ -793,16 +929,38 @@ function ErrorState(title, detail) {
 
 
 // SH5: global search. One field over pages, wiki guides and players.
-// Nav matches render instantly; wiki/player hits arrive debounced (250 ms)
-// from the existing search APIs, capped at 5 each. A player hit opens
-// Player Search pre-filtered to that player, where the card opens the
+// Pages come from the same NAV_MODEL as the sidebar/sheet, so labels and
+// role gates never drift between surfaces. Wiki/player hits arrive debounced
+// (250 ms) from the existing search APIs, capped at 5 each. A player hit
+// opens Player Search pre-filtered to that player, where the card opens the
 // player card (modules/playerSearch.js).
 function showCommandPalette() {
   if (document.getElementById('cmd-palette-overlay')) return;
-  var rawItems = State.user
-    ? (NAV_CONFIG[State.user.role] || NAV_CONFIG.user)
-    : [{ id: 'codes', label: 'Redeem Codes' }];
-  var allItems = rawItems.filter(function(i) { return i && i.id && i.label; });
+  var model = getNavModel(State.user ? State.user.role : null);
+  var allItems = [];
+  model.forEach(function(dest) {
+    allItems.push({
+      id: dest.route,
+      route: dest.route,
+      label: dest.label,
+      group: dest.label,
+      kind: 'destination',
+      keywords: [dest.label, dest.id, dest.route].join(' '),
+      sub: '',
+    });
+    (dest.children || []).forEach(function(child) {
+      allItems.push({
+        id: child.route,
+        route: child.route,
+        label: child.label,
+        group: dest.label,
+        kind: 'page',
+        keywords: [child.label, child.keywords || '', dest.label, child.id, child.route].join(' '),
+        sub: dest.label,
+      });
+    });
+  });
+  var helpItems = [{ id: 'shortcuts', label: 'Keyboard shortcuts', keywords: 'keyboard shortcuts help keys' }];
 
   var overlay = document.createElement('div');
   overlay.id = 'cmd-palette-overlay';
@@ -810,7 +968,8 @@ function showCommandPalette() {
   overlay.innerHTML = '<div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Search guides and players">' +
     '<div class="cmd-palette-header"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
     '<input id="cmd-palette-input" class="cmd-palette-input" placeholder="Search guides and players" aria-label="Search guides and players" aria-controls="cmd-palette-results" autofocus></div>' +
-    '<div class="cmd-palette-results" id="cmd-palette-results" role="listbox" aria-label="Search results"></div></div>';
+    '<div class="cmd-palette-results" id="cmd-palette-results" role="listbox" aria-label="Search results"></div>' +
+    '<div class="cmd-palette-footer"><span><kbd>&uarr;</kbd><kbd>&darr;</kbd> Navigate</span><span><kbd>Enter</kbd> Open</span><span><kbd>?</kbd> Keyboard shortcuts</span></div></div>';
 
   document.body.appendChild(overlay);
   overlay.addEventListener('click', function(e) { if (e.target === overlay) closeCommandPalette(); });
@@ -840,7 +999,8 @@ function showCommandPalette() {
 
   function renderResults(query) {
     var q = query.trim().toLowerCase();
-    var filtered = q ? allItems.filter(function(i) { return i.label.toLowerCase().includes(q); }) : allItems;
+    var filtered = q ? allItems.filter(function(i) { return i.keywords.toLowerCase().includes(q) || i.label.toLowerCase().includes(q); }) : allItems;
+    var filteredHelp = q ? helpItems.filter(function(i) { return i.keywords.toLowerCase().includes(q) || i.label.toLowerCase().includes(q); }) : helpItems;
     activeIndex = 0;
     var html = '';
     var idx = 0;
@@ -854,7 +1014,10 @@ function showCommandPalette() {
       return out;
     }
     section('Pages', filtered.map(function(i) {
-      return item({ attrs: 'data-page="' + i.id + '"', label: esc(i.label) });
+      return item({ attrs: 'data-page="' + esc(i.route) + '"', label: esc(i.label), sub: i.sub ? esc(i.sub) : '' });
+    }).join(''));
+    section('Help', filteredHelp.map(function(i) {
+      return item({ attrs: 'data-action="shortcuts"', label: esc(i.label) });
     }).join(''));
     section('Wiki guides', wikiHits.map(function(r) {
       return item({
@@ -872,7 +1035,15 @@ function showCommandPalette() {
       });
     }).join(''));
     if (!html) {
-      results.innerHTML = '<div class="cmd-palette-empty">' + (q ? 'No results for "' + esc(query.trim()) + '". Try a guide title or a player name.' : 'No results') + '</div>';
+      results.innerHTML = '<div class="cmd-palette-empty">' + (q ? 'No results for "' + esc(query.trim()) + '". Try a guide title or a player name.' : 'No results') +
+        '<div class="cmd-palette-empty-actions"><button type="button" class="btn btn-secondary btn-sm" data-palette-action="clear">Clear search</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-palette-action="browse">Browse all pages</button></div></div>';
+      results.querySelectorAll('[data-palette-action]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          if (btn.getAttribute('data-palette-action') === 'clear') { input.value = ''; wikiHits = []; playerHits = []; renderResults(''); input.focus(); }
+          else renderResults('');
+        });
+      });
       return;
     }
     results.innerHTML = html;
@@ -884,6 +1055,7 @@ function showCommandPalette() {
       });
       btn.addEventListener('click', function() {
         closeCommandPalette();
+        if (btn.getAttribute('data-action') === 'shortcuts') { showShortcutsHelp(); return; }
         if (!window.navigate) return;
         var slug = btn.getAttribute('data-wiki-slug');
         var playerQ = btn.getAttribute('data-player-q');
@@ -967,22 +1139,76 @@ function registerShortcut(keyCombo, description, fn) {
   _shortcuts.push({ keyCombo, description, fn });
 }
 
-document.addEventListener('keydown', function(e) {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
-  var ctrl = e.ctrlKey || e.metaKey;
-  for (var i = 0; i < _shortcuts.length; i++) {
-    var s = _shortcuts[i];
-    var parts = s.keyCombo.split('+');
-    var needsCtrl = parts.length > 1 && parts[0] === 'Ctrl';
-    var key = parts[needsCtrl ? 1 : 0];
-    if (needsCtrl && !ctrl) continue;
-    if (e.key.toLowerCase() === key.toLowerCase()) {
-      e.preventDefault();
-      s.fn();
-      return;
-    }
+function formatShortcutKey(combo) {
+  const parts = String(combo || '').split('+');
+  if (parts.length > 1 && /^ctrl$/i.test(parts[0])) {
+    const key = parts[1] || '';
+    return 'Ctrl+' + (key.length === 1 ? key.toUpperCase() : key);
   }
-});
+  return String(combo || '').length === 1 ? String(combo).toUpperCase() : String(combo || '');
+}
+
+const STATIC_SHORTCUT_HELP = [
+  { keyCombo: 'b', description: 'Toggle sidebar' },
+  { keyCombo: 'Ctrl+k', description: 'Command palette' },
+  { keyCombo: 'ArrowUp / ArrowDown', description: 'Move through command palette results' },
+  { keyCombo: 'Enter', description: 'Open the selected command palette result' },
+  { keyCombo: '/', description: 'Focus search on Redeem Codes' },
+  { keyCombo: '/', description: 'Focus search in Wiki' },
+  { keyCombo: 'Ctrl+s', description: 'Save in the Wiki editor' },
+  { keyCombo: '?', description: 'Show keyboard shortcuts' },
+];
+
+function getShortcutHelpItems() {
+  const out = [];
+  const seen = new Set();
+  function add(combo, description) {
+    const keys = formatShortcutKey(combo);
+    const id = keys + '|' + description;
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push({ keys, description });
+  }
+  _shortcuts.forEach((s) => add(s.keyCombo, s.description));
+  STATIC_SHORTCUT_HELP.forEach((s) => add(s.keyCombo, s.description));
+  return out;
+}
+
+function showShortcutsHelp() {
+  const items = getShortcutHelpItems();
+  const rows = items.map((item) =>
+    '<div class="ui-shortcut-row"><kbd class="ui-shortcut-key">' + escapeHtml(item.keys) + '</kbd><span>' + escapeHtml(item.description) + '</span></div>'
+  ).join('');
+  const bodyHtml = '<div class="ui-shortcuts-list" role="list" aria-label="Keyboard shortcuts">' + rows + '</div>';
+  const handle = openOverlay({
+    title: 'Keyboard shortcuts',
+    bodyHtml,
+    confirmLabel: 'Close',
+    cancelLabel: '',
+    initialFocus: '[data-overlay-confirm]',
+  });
+  handle.element._dsOverlayClose = (result) => handle.close(result);
+  return handle.promise;
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', function(e) {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+    var ctrl = e.ctrlKey || e.metaKey;
+    for (var i = 0; i < _shortcuts.length; i++) {
+      var s = _shortcuts[i];
+      var parts = s.keyCombo.split('+');
+      var needsCtrl = parts.length > 1 && parts[0] === 'Ctrl';
+      var key = parts[needsCtrl ? 1 : 0];
+      if (needsCtrl && !ctrl) continue;
+      if (e.key.toLowerCase() === key.toLowerCase()) {
+        e.preventDefault();
+        s.fn();
+        return;
+      }
+    }
+  });
+}
 
 
 async function checkGlobalWebCacheVersion() {
@@ -1020,8 +1246,10 @@ async function checkGlobalWebCacheVersion() {
     }
   } catch {}
 }
-checkGlobalWebCacheVersion();
-setInterval(checkGlobalWebCacheVersion, 45000);
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  checkGlobalWebCacheVersion();
+  setInterval(checkGlobalWebCacheVersion, 45000);
+}
 
 
 
@@ -1082,4 +1310,9 @@ setInterval(checkGlobalWebCacheVersion, 45000);
 })();
 
 
-export { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+if (typeof window !== 'undefined') {
+  window.showShortcutsHelp = showShortcutsHelp;
+  window.getNavModel = getNavModel;
+}
+
+export { State, UserNamesCache, resolveUserNames, NAV_MODEL, getNavModel, getDestinationForRoute, getRouteMeta, breadcrumbHtml, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showShortcutsHelp, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

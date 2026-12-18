@@ -208,7 +208,7 @@ function hasLiveMarkup(html) {
 }
 
 describe('recommendation-card XSS regression', () => {
-  for (const file of ['chat-widget.js', 'modules/userChat.js']) {
+  for (const file of ['modules/userChat.js']) {
     describe(file, () => {
 
 

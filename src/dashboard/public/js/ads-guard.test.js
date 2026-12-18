@@ -54,9 +54,6 @@ describe('anti-clutter markup, CSS, and Bot Controls admin toggle contract', () 
     const rosterHtml = readPublic('roster.html');
     expect(rosterHtml).toContain('page-header google-anno-skip');
 
-    const chatWidget = readPublic('chat-widget.js');
-    expect(chatWidget).toContain("root.className = 'google-anno-skip'");
-
     const wikiIndex = readPublic('wiki/index.js');
     expect(wikiIndex).toContain('wiki-left-sidebar google-anno-skip');
     expect(wikiIndex).toContain('wiki-toc-sidebar google-anno-skip');

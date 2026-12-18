@@ -6,6 +6,17 @@ import { delegate } from '../../js/delegated.js';
 delegate('click', {
   'wiki.blocks.gallery.choose-file': function (el) {
     window.wikiGalleryChooseFile(parseInt(el.dataset.galleryIndex, 10));
+  },
+  'wiki.blocks.gallery.browse-media': function (el) {
+    if (typeof window.wikiOpenMediaLibrary !== 'function') return;
+    var idx = parseInt(el.dataset.galleryIndex, 10);
+    window.wikiOpenMediaLibrary(function(media) {
+      var src = document.getElementById('wiki-ed-gallery-src-' + idx);
+      if (!src) return;
+      src.value = media.url;
+      src.dispatchEvent(new Event('input', { bubbles: true }));
+      src.dispatchEvent(new Event('change', { bubbles: true }));
+    });
   }
 });
 
@@ -67,7 +78,8 @@ registry.register('gallery', {
     var images = d.images || [];
     var imgFields = images.map(function(img, i) {
       return '<label>Image ' + (i + 1) + ' URL<input id="wiki-ed-gallery-src-' + i + '" class="wiki-input" value="' + wikiEscape(img.src||'') + '"></label>' +
-             '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.gallery.choose-file" data-gallery-index="' + i + '" style="width:100%;margin-bottom:8px;">Upload Image ' + (i + 1) + ' from PC</button>' +
+             '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.gallery.choose-file" data-gallery-index="' + i + '" style="width:100%;margin-bottom:6px;">Upload Image ' + (i + 1) + ' from PC</button>' +
+             '<button type="button" class="btn btn-secondary btn-sm" data-click="wiki.blocks.gallery.browse-media" data-gallery-index="' + i + '" style="width:100%;margin-bottom:8px;">Browse media</button>' +
              '<input type="file" id="wiki-ed-gallery-upload-' + i + '" accept="image/*" style="display:none;" data-change="wiki.blocks.gallery.file-changed" data-gallery-index="' + i + '">' +
              '<label>Image ' + (i + 1) + ' Alt Text<input id="wiki-ed-gallery-alt-' + i + '" class="wiki-input" value="' + wikiEscape(img.alt||'') + '"></label>' +
              '<label>Image ' + (i + 1) + ' Caption<input id="wiki-ed-gallery-caption-' + i + '" class="wiki-input" value="' + wikiEscape(img.caption||'') + '"></label>';

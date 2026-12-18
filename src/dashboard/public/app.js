@@ -1,12 +1,13 @@
 'use strict';
 
 import { initContext } from './wiki/context.js';
-import { State, UserNamesCache, resolveUserNames, NAV_CONFIG, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, registerShortcut, showCommandPalette, animateStats, setTextAnimated, ErrorState, escHtml } from './core.js';
+import { State, UserNamesCache, resolveUserNames, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, registerShortcut, showCommandPalette, showShortcutsHelp, animateStats, setTextAnimated, ErrorState, escHtml, getNavModel, getDestinationForRoute, getRouteMeta, breadcrumbHtml } from './core.js';
+import { confirmAction } from './js/ui-kit.js';
 import { delegate } from './js/delegated.js';
 import { isNavigationStale } from './js/nav-state.js';
 import { loadWikiVendor } from './js/wiki-vendor.js';
 import { syncRouteAdsState } from './js/ads-guard.js';
-import { resolveRouteAlias, destinationForRoute, entryForRoute } from './js/route-redirects.js';
+import { resolveRouteAlias, destinationForRoute as redirectDestinationForRoute, entryForRoute } from './js/route-redirects.js';
 import { syncManageChrome, sectionForRoute, MANAGE_SECTIONS } from './modules/manageShell.js';
 import { syncAdminChrome, ADMIN_LEGACY_ROUTES, ADMIN_ROUTES, adminPageLabel } from './modules/adminShell.js';
 import { initLiveNotifications, stopLiveNotifications } from './js/liveNotifications.js';
@@ -31,14 +32,39 @@ function getPageIdFromUrl() {
   return null;
 }
 
+// Home and Wiki (plus their public child pages) are reachable as a guest.
 const PUBLIC_GUEST_ROUTES = new Set(['codes', 'home', 'wiki', 'downloads']);
-const GUEST_NAV_ITEMS = [
-  { section: 'EXPLORE' },
-  { id: 'home',          icon: 'home', label: 'Home' },
-  { id: 'codes',         icon: 'ticket', label: 'Redeem Codes' },
-  { id: 'wiki',          icon: 'book-open', label: 'Wiki' },
-  { id: 'downloads',     icon: 'download', label: 'Get the app' },
-];
+let _inviteCount = 0;
+
+function navCountBadgeHtml(item) {
+  if (item.id === 'invitations' && _inviteCount > 0) {
+    return `<span class="mn-unread-badge nav-count-badge" aria-label="${_inviteCount} waiting invitations">${_inviteCount > 99 ? '99+' : _inviteCount}</span>`;
+  }
+  return '';
+}
+
+async function refreshInviteBadge() {
+  if (!State.user) { _inviteCount = 0; return; }
+  try {
+    const data = await api('/api/invitations', { silent: true, cache: false });
+    if (!data) return;
+    const count = Number(data.counts?.total ?? data.count ?? (Array.isArray(data.invitations) ? data.invitations.length : 0)) || 0;
+    _inviteCount = count;
+    document.querySelectorAll('.nav-item[data-page="invitations"]').forEach((node) => {
+      const label = node.querySelector('.nav-label') || node;
+      let badge = node.querySelector('.nav-count-badge');
+      if (!count) { if (badge) badge.remove(); return; }
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'mn-unread-badge nav-count-badge';
+        if (label !== node) label.appendChild(badge);
+        else node.appendChild(badge);
+      }
+      badge.textContent = count > 99 ? '99+' : String(count);
+      badge.setAttribute('aria-label', `${count} waiting invitations`);
+    });
+  } catch {}
+}
 
 function normalizeReturnPath(raw) {
   if (typeof raw !== 'string') return '/';
@@ -129,9 +155,22 @@ function setupSidebarCollapse() {
   };
 }
 
+function confirmSignOut(event) {
+  if (!event) return;
+  event.preventDefault();
+  confirmAction({
+    title: 'Sign out?',
+    body: 'You will be signed out on this device.',
+    confirmLabel: 'Sign out',
+    danger: true,
+  }).then((ok) => {
+    if (ok) window.location.href = '/auth/logout';
+  });
+}
+
 function bindShellAuthControls() {
-  // SH5: top-bar global search entry (hidden under 600px with the topbar;
-  // phones reach the same palette from the Menu sheet in openMobileNav).
+  // SH5: top-bar global search entry (shown as an icon on phones too; the
+  // Menu sheet header has its own search entry).
   const searchBtn = document.getElementById('global-search-btn');
   if (searchBtn && !searchBtn.dataset.bound) {
     searchBtn.dataset.bound = '1';
@@ -144,6 +183,11 @@ function bindShellAuthControls() {
       openLoginScreen({ returnPath: '/codes', canReturnToCodes: true });
     });
   }
+  const logoutBtn = document.getElementById('logout-btn');
+  if (logoutBtn && !logoutBtn.dataset.bound) {
+    logoutBtn.dataset.bound = '1';
+    logoutBtn.addEventListener('click', confirmSignOut);
+  }
   const browseCodesBtn = document.getElementById('browse-codes-btn');
   if (browseCodesBtn && !browseCodesBtn.dataset.bound) {
     browseCodesBtn.dataset.bound = '1';
@@ -154,11 +198,42 @@ function bindShellAuthControls() {
     returnCodesBtn.dataset.bound = '1';
     returnCodesBtn.addEventListener('click', closeLoginScreenToCodes);
   }
+  setupOwnerMenu();
+}
+
+function setupOwnerMenu() {
+  const wrap = document.getElementById('owner-menu-wrap');
+  const btn = document.getElementById('owner-menu-btn');
+  const drop = document.getElementById('owner-menu-drop');
+  if (!wrap || !btn || !drop || btn.dataset.bound) return;
+  btn.dataset.bound = '1';
+  const close = () => {
+    drop.classList.add('hidden');
+    drop.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+  };
+  btn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const open = drop.hidden;
+    drop.hidden = !open;
+    drop.classList.toggle('hidden', !open);
+    btn.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (event) => {
+    if (!wrap.contains(event.target)) close();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !drop.hidden) {
+      close();
+      try { btn.focus(); } catch {}
+    }
+  });
 }
 
 async function enterGuestShell(initialPage = 'codes', pushState = false) {
   stopLiveNotifications();
   State.user = null;
+  _inviteCount = 0;
   $('login-screen')?.classList.add('hidden');
   $('app')?.classList.remove('hidden');
 
@@ -179,6 +254,7 @@ async function enterGuestShell(initialPage = 'codes', pushState = false) {
   document.getElementById('logout-btn')?.classList.add('hidden');
   document.getElementById('sidebar-signin-btn')?.classList.remove('hidden');
   document.getElementById('hard-reload-btn')?.classList.add('hidden');
+  document.getElementById('owner-menu-wrap')?.classList.add('hidden');
   const connStatus = $('connection-status');
   if (connStatus) connStatus.style.display = 'none';
 
@@ -213,6 +289,7 @@ async function init() {
   buildNav();
   preloadAllDashboardModules();
   initLiveNotifications(State.user, { navigate });
+  refreshInviteBadge();
 
 
   const avatarEl = $('nav-avatar');
@@ -240,8 +317,11 @@ async function init() {
   setupSidebarCollapse();
 
 
-  const hrBtn = document.getElementById('hard-reload-btn');
-  if (hrBtn) hrBtn.classList.toggle('hidden', State.user.role !== 'owner');
+  const ownerMenuWrap = document.getElementById('owner-menu-wrap');
+  if (ownerMenuWrap) ownerMenuWrap.classList.toggle('hidden', State.user.role !== 'owner');
+  if (State.user.role !== 'owner') {
+    document.getElementById('hard-reload-btn')?.classList.add('hidden');
+  }
 
 
   if (State.user.role === 'owner') {
@@ -271,7 +351,7 @@ async function init() {
 
 
   const defaultPage = 'home';
-  let savedPage = localStorage.getItem('moonstomper_page') || defaultPage;
+  let savedPage = resolveRouteAlias(localStorage.getItem('moonstomper_page') || defaultPage);
 
 
 
@@ -279,10 +359,14 @@ async function init() {
 
 
   const items = getAllowedNavItems();
+  const modelRoutes = getNavModel(State.user?.role || null).map(d => String(d.route).split('?')[0].toLowerCase());
+  const childRoutes = items.map(i => (i.route ? String(i.route).split('?')[0].toLowerCase() : i.id)).filter(Boolean);
   const allowedPages = [
     ...items.map(i => i.id).filter(Boolean),
-    ...getShellDestinations().map(d => d.id),
+    ...modelRoutes,
+    ...childRoutes,
     'user-chat',
+    'user-profile', 'user-notifications', 'downloads', 'invitations', 'settings', 'me-guild', 'notification-settings',
   ];
   if (['server_admin', 'owner'].includes(State.user?.role)) {
     allowedPages.push(...MANAGE_SECTIONS.map(s => s.route), 'wiki-admin');
@@ -330,26 +414,15 @@ async function init() {
 }
 
 function getAllowedNavItems() {
-  if (!State.user) {
-    return GUEST_NAV_ITEMS;
+  const model = getNavModel(State.user?.role || null);
+  const items = [];
+  for (const dest of model) {
+    items.push({ ...dest, id: dest.id, destination: dest.destination || dest.id, entry: dest.entry, route: dest.route });
+    for (const child of dest.children || []) {
+      items.push({ ...child, destination: dest.destination || dest.id, parent: dest.id });
+    }
   }
-  const items = NAV_CONFIG[State.user.role] || NAV_CONFIG.user;
-  const visible = items.filter(item => {
-    if (item.section) return true;
-    // C4: Assistant is a Chat segment now; never a separate nav entry.
-    if (item.id === 'user-chat') return false;
-    return true;
-  });
-  // M1-M6 Me sub-pages are reachable from the Me hub; hidden keeps them out
-  // of the sidebar and command palette while direct URLs stay allowed.
-  return [
-    ...visible,
-    { id: 'me-guild', icon: 'users', label: 'My Guild', hidden: true },
-    { id: 'notification-settings', icon: 'bell', label: 'Notification Settings', hidden: true },
-    { id: 'settings', icon: 'settings', label: 'Settings', hidden: true },
-    { id: 'me-advanced', icon: 'refresh-cw', label: 'Advanced', hidden: true },
-    { id: 'invitations', icon: 'gift', label: 'Invitations', hidden: true },
-  ];
+  return items;
 }
 
 
@@ -358,37 +431,19 @@ function getAllowedNavItems() {
 
 
 
-// SH2: five shell destinations for every role (see route-redirects.js for
-// why each destination targets the page it does until the hub tasks land).
-// Manage/Admin are role entries, not primary destinations: Manage for
-// server admins and owners, Admin for owners only.
+// Shell destinations and role entries are both views of the one NAV_MODEL
+// in core.js. Home and Wiki are public; Manage (server_admin/owner) and
+// Admin (owner) follow the five primary destinations.
 function getShellDestinations() {
-  const destinations = [
-    { destination: 'home',   id: 'home',        icon: 'home',          label: 'Home' },
-    { destination: 'events', id: 'user-events',  icon: 'calendar',      label: 'Events' },
-    { destination: 'wiki',   id: 'wiki',         icon: 'book-open',     label: 'Wiki' },
-    { destination: 'chat',   id: 'chat',         icon: 'message-circle', label: 'Chat' },
-    { destination: 'me',     id: 'me',           icon: 'user',          label: 'Me' },
-  ];
-  return destinations.filter(item => {
-    // H1: guests get Home, Wiki and Sign in only (sign-in lives in the
-    // sidebar footer / mobile sheet account row).
-    if (!State.user && item.destination !== 'home' && item.destination !== 'wiki') return false;
-    if (!State.user && item.id !== 'codes' && item.id !== 'wiki') item.requiresAuth = true;
-    return true;
-  });
+  return getNavModel(State.user?.role || null)
+    .filter((dest) => !dest.entry)
+    .map((dest) => ({ ...dest, destination: dest.id }));
 }
 
 function getShellEntries() {
-  const role = State.user?.role;
-  const entries = [];
-  if (role === 'server_admin' || role === 'owner') {
-    entries.push({ entry: 'manage', id: 'manage', icon: 'server', label: 'Manage' });
-  }
-  if (role === 'owner') {
-    entries.push({ entry: 'admin', id: 'admin', icon: 'shield', label: 'Admin' });
-  }
-  return entries;
+  return getNavModel(State.user?.role || null)
+    .filter((dest) => dest.entry)
+    .map((dest) => ({ ...dest, entry: dest.entry, destination: dest.id }));
 }
 
 function applyTheme(next) {
@@ -420,57 +475,105 @@ function closeMobileNav({ restoreFocus = true } = {}) {
 
 
 
+function navUserKey() {
+  return String(State.user?.id || State.user?.discordId || State.user?.username || 'guest');
+}
+
+function navSectionStorageKey(destId) {
+  return `moonstomper_nav_section_${navUserKey()}_${destId}`;
+}
+
+function getNavSectionState(destId) {
+  try {
+    return localStorage.getItem(navSectionStorageKey(destId)) || 'expanded';
+  } catch {
+    return 'expanded';
+  }
+}
+
+function setNavSectionState(destId, state) {
+  try { localStorage.setItem(navSectionStorageKey(destId), state === 'collapsed' ? 'collapsed' : 'expanded'); } catch {}
+}
+
+function setNavSectionOpen(group, toggle, destId, open, persist = true) {
+  group.classList.toggle('nav-section-collapsed', !open);
+  const title = group.dataset.label || destId;
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + title + ' pages');
+    toggle.title = (open ? 'Collapse ' : 'Expand ') + title + ' pages';
+  }
+  if (persist) setNavSectionState(destId, open ? 'expanded' : 'collapsed');
+}
+
+function revealNavSection(destId) {
+  if (!destId || typeof document === 'undefined') return;
+  const group = document.querySelector(`#sidebar-nav .nav-section-group[data-section="${destId}"]`);
+  if (!group) return;
+  const toggle = group.querySelector('.nav-section-label');
+  if (group.classList.contains('nav-section-collapsed')) {
+    setNavSectionOpen(group, toggle, destId, true, true);
+  } else if (toggle) {
+    toggle.setAttribute('aria-expanded', 'true');
+  }
+}
+
 function openMobileNav() {
   if (document.getElementById('mobile-nav-backdrop')) return;
 
-  const items = getAllowedNavItems();
-  const sections = [];
-  let current = null;
-  for (const item of items) {
-    if (item.hidden) continue;
-    if (item.section) {
-      current = { title: item.section, items: [] };
-      sections.push(current);
-      continue;
-    }
-    if (!current) {
-      current = { title: 'Pages', items: [] };
-      sections.push(current);
-    }
-    current.items.push(item);
-  }
+  const model = getNavModel(State.user?.role || null);
+  const primary = model.filter((dest) => !dest.entry);
+  const entries = model.filter((dest) => dest.entry);
+  const currentSearch = typeof window !== 'undefined' ? (window.location.search || '') : '';
+  const activeMeta = getRouteMeta(State.user?.role || null, (State.currentPage || '') + currentSearch);
+
+  const sheetDestinationHtml = (dest) => `
+    <div class="mobile-nav-group mobile-nav-destination-group">
+      <button type="button" class="mobile-nav-sheet-item mobile-nav-destination${activeMeta.destinationId === dest.id ? ' active' : ''}" data-mobile-page="${escHtml(dest.route)}" data-mobile-id="${escHtml(dest.id)}" data-destination="${escHtml(dest.destination || dest.id)}"${dest.entry ? ` data-entry="${escHtml(dest.entry)}"` : ''}>
+        <i data-lucide="${escHtml(dest.icon)}" aria-hidden="true"></i>
+        <span>${escHtml(dest.label)}</span>
+      </button>
+      ${dest.children && dest.children.length ? `<div class="mobile-nav-children">${dest.children.map((child) => `
+        <button type="button" class="mobile-nav-sheet-item mobile-nav-child${activeMeta.childId === child.id ? ' active' : ''}" data-mobile-page="${escHtml(child.route)}" data-mobile-id="${escHtml(child.id)}" data-parent="${escHtml(dest.id)}">
+          <i data-lucide="${escHtml(child.icon)}" aria-hidden="true"></i>
+          <span>${escHtml(child.label)}</span>${navCountBadgeHtml(child)}
+        </button>`).join('')}</div>` : ''}
+    </div>`;
 
   const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-  const groupsHtml = sections.map(group => `
-    <div class="mobile-nav-group">
-      <h3 class="mobile-nav-group-title">${escHtml(group.title)}</h3>
-      ${group.items.map(item => item.href ? `
-        <a class="mobile-nav-sheet-item" href="${escHtml(item.href)}">
-          <i data-lucide="${escHtml(item.icon)}" aria-hidden="true"></i>
-          <span>${escHtml(item.label)}</span>
-        </a>` : `
-        <button type="button" class="mobile-nav-sheet-item${State.currentPage === item.id ? ' active' : ''}" data-mobile-page="${escHtml(item.id)}"${item.requiresAuth ? ' data-requires-auth="1"' : ''}>
-          <i data-lucide="${escHtml(item.icon)}" aria-hidden="true"></i>
-          <span>${escHtml(item.label)}</span>${item.requiresAuth ? '<i data-lucide="lock" class="nav-lock-icon" aria-hidden="true"></i>' : ''}
-        </button>`).join('')}
-    </div>`).join('');
-
-  const backdrop = el('div', 'mobile-nav-backdrop');
-  backdrop.id = 'mobile-nav-backdrop';
+  const primaryHtml = primary.map(sheetDestinationHtml).join('');
+  const entriesHtml = entries.length
+    ? `<div class="mobile-nav-group mobile-nav-manage-admin"><h3 class="mobile-nav-group-title">Manage &amp; Admin</h3>${entries.map(sheetDestinationHtml).join('')}</div>`
+    : '';
   const accountActionHtml = State.user
-    ? `<a class="mobile-nav-sheet-item mobile-nav-logout" href="/auth/logout">
-        <i data-lucide="log-out" aria-hidden="true"></i><span>Logout</span>
+    ? `<a class="mobile-nav-sheet-item mobile-nav-logout" id="mobile-nav-logout" href="/auth/logout">
+        <i data-lucide="log-out" aria-hidden="true"></i><span>Sign out</span>
       </a>`
     : `<button type="button" class="mobile-nav-sheet-item mobile-nav-signin" id="mobile-nav-signin">
         <i data-lucide="log-in" aria-hidden="true"></i><span>Sign in</span>
       </button>`;
+  const themeIcon = theme === 'light' ? 'sun' : 'moon';
+  const themeLabel = theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme';
+
+  const backdrop = el('div', 'mobile-nav-backdrop');
+  backdrop.id = 'mobile-nav-backdrop';
   backdrop.innerHTML = `
     <div class="mobile-nav-sheet" id="mobile-nav-sheet" role="dialog" aria-modal="true" aria-label="All pages and account">
       <div class="mobile-nav-sheet-header">
         <h2>All pages</h2>
-        <button type="button" class="btn btn-secondary btn-sm" id="mobile-nav-close">Close</button>
+        <div class="mobile-nav-sheet-header-actions">
+          <button type="button" class="btn btn-icon" id="mobile-nav-search-header" aria-label="Search guides and players" title="Search guides and players">
+            <i data-lucide="search" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-icon" id="mobile-nav-theme-header" aria-label="${themeLabel}" title="${themeLabel}">
+            <i data-lucide="${themeIcon}" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="mobile-nav-close" aria-label="Close all pages" title="Close all pages">Close</button>
+        </div>
       </div>
       <div class="mobile-nav-sheet-body">
+        <div class="mobile-nav-destinations-list">${primaryHtml}</div>
+        ${entriesHtml}
         <div class="mobile-nav-group mobile-nav-account">
           <h3 class="mobile-nav-group-title">Account</h3>
           <button type="button" class="mobile-nav-sheet-item" id="mobile-nav-search">
@@ -478,12 +581,11 @@ function openMobileNav() {
             <span>Search guides and players</span>
           </button>
           <button type="button" class="mobile-nav-sheet-item" id="mobile-nav-theme">
-            <i data-lucide="${theme === 'light' ? 'sun' : 'moon'}" aria-hidden="true"></i>
-            <span>${theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}</span>
+            <i data-lucide="${themeIcon}" aria-hidden="true"></i>
+            <span>${themeLabel}</span>
           </button>
           ${accountActionHtml}
         </div>
-        ${groupsHtml}
       </div>
     </div>`;
   document.body.appendChild(backdrop);
@@ -497,24 +599,34 @@ function openMobileNav() {
   });
   backdrop.querySelector('#mobile-nav-close').addEventListener('click', () => closeMobileNav());
 
+  const openSearch = () => {
+    closeMobileNav({ restoreFocus: false });
+    showCommandPalette();
+  };
   const mobileSearchBtn = backdrop.querySelector('#mobile-nav-search');
-  if (mobileSearchBtn) {
-    mobileSearchBtn.addEventListener('click', () => {
-      closeMobileNav({ restoreFocus: false });
-      showCommandPalette();
-    });
-  }
+  if (mobileSearchBtn) mobileSearchBtn.addEventListener('click', openSearch);
+  const mobileSearchHeaderBtn = backdrop.querySelector('#mobile-nav-search-header');
+  if (mobileSearchHeaderBtn) mobileSearchHeaderBtn.addEventListener('click', openSearch);
 
-  const themeBtn = backdrop.querySelector('#mobile-nav-theme');
-  themeBtn.addEventListener('click', () => {
+  const toggleTheme = () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
     applyTheme(next);
-    const icon = themeBtn.querySelector('i');
-    if (icon) icon.setAttribute('data-lucide', next === 'light' ? 'sun' : 'moon');
-    const label = themeBtn.querySelector('span');
-    if (label) label.textContent = next === 'light' ? 'Switch to dark theme' : 'Switch to light theme';
+    const nextIcon = next === 'light' ? 'sun' : 'moon';
+    const nextLabel = next === 'light' ? 'Switch to dark theme' : 'Switch to light theme';
+    sheet.querySelectorAll('#mobile-nav-theme, #mobile-nav-theme-header').forEach((btn) => {
+      const icon = btn.querySelector('i');
+      if (icon) icon.setAttribute('data-lucide', nextIcon);
+      const label = btn.querySelector('span');
+      if (label) label.textContent = nextLabel;
+      btn.title = nextLabel;
+      btn.setAttribute('aria-label', nextLabel);
+    });
     if (window.lucide) lucide.createIcons();
-  });
+  };
+  const themeBtn = backdrop.querySelector('#mobile-nav-theme');
+  if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
+  const themeHeaderBtn = backdrop.querySelector('#mobile-nav-theme-header');
+  if (themeHeaderBtn) themeHeaderBtn.addEventListener('click', toggleTheme);
 
   const mobileSignInBtn = backdrop.querySelector('#mobile-nav-signin');
   if (mobileSignInBtn) {
@@ -523,17 +635,31 @@ function openMobileNav() {
       openLoginScreen({ returnPath: '/codes', canReturnToCodes: true });
     });
   }
+  const mobileLogout = backdrop.querySelector('#mobile-nav-logout');
+  if (mobileLogout) {
+    mobileLogout.addEventListener('click', (event) => {
+      event.preventDefault();
+      closeMobileNav({ restoreFocus: false });
+      confirmAction({
+        title: 'Sign out?',
+        body: 'You will be signed out on this device.',
+        confirmLabel: 'Sign out',
+        danger: true,
+      }).then((ok) => { if (ok) window.location.href = '/auth/logout'; });
+    });
+  }
 
   backdrop.querySelectorAll('[data-mobile-page]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const targetId = btn.dataset.mobilePage;
+      const targetRoute = btn.dataset.mobilePage;
+      const labelText = btn.querySelector('span')?.textContent || 'this page';
       closeMobileNav({ restoreFocus: false });
-      if (btn.dataset.requiresAuth === '1' && !State.user) {
-        const labelText = btn.querySelector('span')?.textContent || 'this section';
-        openLoginScreen({ returnPath: '/' + targetId, reason: `Sign in to open ${labelText}.`, canReturnToCodes: true });
+      const base = String(targetRoute || '').split('?')[0].toLowerCase();
+      if (!State.user && base && !PUBLIC_GUEST_ROUTES.has(base)) {
+        openLoginScreen({ returnPath: '/' + targetRoute, reason: `Sign in to open ${labelText}.`, canReturnToCodes: true });
         return;
       }
-      navigate(targetId);
+      navigate(targetRoute);
     });
   });
 
@@ -571,39 +697,30 @@ function openMobileNav() {
 function buildNav() {
   const nav = $('sidebar-nav');
   const mobileBar = $('mobile-top-nav');
-  const items = getAllowedNavItems();
-  const destinations = getShellDestinations();
-  const entries = getShellEntries();
+  const model = getNavModel(State.user?.role || null);
+  const destinations = model.filter((dest) => !dest.entry);
+  const entries = model.filter((dest) => dest.entry);
 
   if (nav) nav.innerHTML = '';
   if (mobileBar) mobileBar.innerHTML = '';
 
   const wireNavClick = (item) => () => {
-    if (item.requiresAuth && !State.user) {
-      openLoginScreen({ returnPath: '/' + item.id, reason: `Sign in to open ${item.label}.`, canReturnToCodes: true });
+    const route = item.route || item.id;
+    const base = String(route || '').split('?')[0].toLowerCase();
+    if (!State.user && base && !PUBLIC_GUEST_ROUTES.has(base)) {
+      openLoginScreen({ returnPath: '/' + route, reason: `Sign in to open ${item.label}.`, canReturnToCodes: true });
       return;
     }
-    navigate(item.id);
-  };
-
-  // Sidebar variant: icon + label span (labels hide when collapsed).
-  const sidebarButton = (item) => {
-    const node = el('button', item.destination ? 'nav-item nav-destination' : 'nav-item nav-entry');
-    node.type = 'button';
-    node.dataset.page = item.id;
-    if (item.destination) node.dataset.destination = item.destination;
-    if (item.entry) node.dataset.entry = item.entry;
-    node.title = item.label;
-    node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>${item.requiresAuth && !State.user ? '<i data-lucide="lock" class="nav-lock-icon" aria-hidden="true"></i>' : ''}`;
-    node.addEventListener('click', wireNavClick(item));
-    return node;
+    navigate(route);
   };
 
   // Bottom-bar / rail variant: icon above a short label.
   const barButton = (item) => {
-    const node = el('button', item.destination ? 'nav-item nav-destination' : 'nav-item nav-entry');
+    const node = el('button', item.entry ? 'nav-item nav-destination nav-entry' : 'nav-item nav-destination');
     node.type = 'button';
     node.dataset.page = item.id;
+    node.dataset.route = item.route || item.id;
+    item.destination = item.destination || item.id;
     if (item.destination) node.dataset.destination = item.destination;
     if (item.entry) node.dataset.entry = item.entry;
     node.title = item.label;
@@ -612,59 +729,77 @@ function buildNav() {
     return node;
   };
 
-  // Sidebar: five destinations + role entries first, then every existing
-  // page section below so no route loses its nav entry.
+  // Sidebar variant: destination button + collapsible child pages. Sections
+  // start expanded, remember collapse per user, and auto-open for the route.
+  const sidebarDestination = (item) => {
+    const group = el('div', 'nav-section-group nav-destination-group');
+    group.dataset.section = item.id;
+    group.dataset.label = item.label;
+    const head = el('div', 'nav-destination-head');
+    const node = el('button', item.entry ? 'nav-item nav-destination nav-entry' : 'nav-item nav-destination');
+    node.type = 'button';
+    node.dataset.page = item.id;
+    node.dataset.route = item.route || item.id;
+    const itemDest = item.destination || item.id;
+    if (itemDest) node.dataset.destination = itemDest;
+    if (item.entry) node.dataset.entry = item.entry;
+    node.title = item.label;
+    node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${escHtml(item.label)}</span>`;
+    node.addEventListener('click', wireNavClick(item));
+    head.appendChild(node);
+
+    let toggle = null;
+    if (item.children && item.children.length) {
+      toggle = el('button', 'nav-section-label nav-section-toggle');
+      toggle.type = 'button';
+      toggle.innerHTML = '<i data-lucide="chevron-down" class="nav-section-chevron"></i>';
+      toggle.setAttribute('aria-expanded', 'true');
+      toggle.setAttribute('aria-label', 'Collapse ' + item.label + ' pages');
+      toggle.title = 'Collapse ' + item.label + ' pages';
+      toggle.addEventListener('click', () => {
+        const open = group.classList.contains('nav-section-collapsed');
+        setNavSectionOpen(group, toggle, item.id, open, true);
+      });
+      head.appendChild(toggle);
+    }
+    group.appendChild(head);
+
+    const childrenWrap = el('div', 'nav-children');
+    for (const child of item.children || []) {
+      const childNode = el('button', 'nav-item nav-child');
+      childNode.type = 'button';
+      childNode.dataset.page = child.id;
+      childNode.dataset.route = child.route || child.id;
+      childNode.dataset.childId = child.id;
+      childNode.dataset.parent = item.id;
+      childNode.title = child.label;
+      childNode.innerHTML = `<i data-lucide="${child.icon}" class="nav-icon"></i><span class="nav-label">${escHtml(child.label)}</span>${navCountBadgeHtml(child)}`;
+      childNode.addEventListener('click', wireNavClick(child));
+      childrenWrap.appendChild(childNode);
+    }
+    group.appendChild(childrenWrap);
+
+    if (getNavSectionState(item.id) === 'collapsed') {
+      setNavSectionOpen(group, toggle, item.id, false, false);
+    }
+    return group;
+  };
+
   if (nav) {
-    const group = el('div', 'nav-section-group nav-destinations');
+    const destGroup = el('div', 'nav-destinations');
     const heading = el('span', 'sr-only');
     heading.textContent = 'Destinations';
-    group.appendChild(heading);
-    for (const item of destinations) group.appendChild(sidebarButton(item));
-    for (const item of entries) group.appendChild(sidebarButton(item));
-    nav.appendChild(group);
-  }
-
-  let sectionGroup = null;
-  for (const item of items) {
-    if (item.hidden) continue;
-    if (item.section) {
-
-      if (nav) {
-        const group = el('div', 'nav-section-group');
-        const label = el('button', 'nav-section-label');
-        label.innerHTML = `<span>${item.section}</span><i data-lucide="chevron-down" class="nav-section-chevron"></i>`;
-        label.setAttribute('aria-expanded', 'true');
-        label.addEventListener('click', () => {
-          const isOpen = group.classList.toggle('nav-section-collapsed');
-          label.setAttribute('aria-expanded', !isOpen);
-          localStorage.setItem('moonstomper_nav_section_' + item.section, isOpen ? 'collapsed' : 'expanded');
-        });
-        group.appendChild(label);
-        nav.appendChild(group);
-        sectionGroup = group;
-
-        // Declutter: legacy sections start collapsed until the user opens them.
-        if (localStorage.getItem('moonstomper_nav_section_' + item.section) !== 'expanded') {
-          group.classList.add('nav-section-collapsed');
-          label.setAttribute('aria-expanded', 'false');
-        }
-      }
-      continue;
-    }
-
-
-    if (destinations.some(d => d.id === item.id) || entries.some(e => e.id === item.id)) continue;
-    if (nav && sectionGroup) {
-      const node = item.href ? el('a', 'nav-item') : el('button', 'nav-item');
-      node.dataset.page = item.id;
-      node.title = item.label;
-      if (item.href) node.href = item.href;
-      else node.type = 'button';
-      node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${item.label}</span>${item.requiresAuth && !State.user ? '<i data-lucide="lock" class="nav-lock-icon" aria-hidden="true"></i>' : ''}`;
-      if (!item.href) {
-        node.addEventListener('click', wireNavClick(item));
-      }
-      sectionGroup.appendChild(node);
+    destGroup.appendChild(heading);
+    for (const item of destinations) destGroup.appendChild(sidebarDestination(item));
+    nav.appendChild(destGroup);
+    if (entries.length) {
+      const entriesGroup = el('div', 'nav-entries');
+      const entriesHeading = el('span', 'sr-only');
+      entriesHeading.textContent = 'Administration';
+      entriesGroup.appendChild(entriesHeading);
+      let sectionGroup = entriesGroup;
+      for (const item of entries) sectionGroup.appendChild(sidebarDestination(item));
+      nav.appendChild(entriesGroup);
     }
   }
 
@@ -754,16 +889,18 @@ export async function navigate(pageId, pushState = true) {
   const navSignal = _navAbort.signal;
 
 
+  const activeMeta = getRouteMeta(State.user?.role || null, pageId);
+  const destId = activeMeta.destinationId || getDestinationForRoute(baseRoute) || redirectDestinationForRoute(baseRoute);
+  const childId = activeMeta.childId;
   document.querySelectorAll('.nav-item').forEach(b => {
-    const active = b.dataset.page === baseRoute;
+    const active = Boolean(b.dataset.childId) && b.dataset.childId === childId;
     b.classList.toggle('active', active);
     if (active) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
 
-  // Grouped routes (tournaments, notifications, guild/owner pages) light
-  // their shell destination / role entry instead of an exact-match button.
-  const destId = destinationForRoute(baseRoute);
+  // Exactly one destination is highlighted from the canonical route map;
+  // the matching child page is highlighted under it.
   document.querySelectorAll('[data-destination]').forEach(b => {
     const on = b.dataset.destination === destId;
     b.classList.toggle('active', on);
@@ -777,6 +914,7 @@ export async function navigate(pageId, pushState = true) {
     if (on) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
+  revealNavSection(destId);
 
   const menuBtn = document.getElementById('mobile-menu-btn');
   if (menuBtn) {
@@ -800,16 +938,10 @@ export async function navigate(pageId, pushState = true) {
 
 
 
-  const allItems = Object.values(NAV_CONFIG).flat().filter(i => i.id === baseRoute);
-  // Me sub-pages are hidden from nav (M1-M6) but still need a real title.
-  const mePageLabels = {
-    'me-guild': 'My Guild',
-    'notification-settings': 'Notification Settings',
-    settings: 'Settings',
-    'me-advanced': 'Advanced',
-    invitations: 'Invitations',
-  };
-  const label = allItems[0]?.label || mePageLabels[baseRoute] || adminPageLabel(baseRoute) || (baseRoute.startsWith('manage-') && MANAGE_SECTIONS.find(sec => sec.id === sectionForRoute(baseRoute))?.label) || getShellDestinations().find(item => item.destination === baseRoute)?.label || 'Dashboard';
+  const label = activeMeta.pageLabel || adminPageLabel(baseRoute)
+    || (baseRoute.startsWith('manage-') && MANAGE_SECTIONS.find(sec => sec.id === sectionForRoute(baseRoute))?.label)
+    || getShellDestinations().find(item => item.destination === baseRoute)?.label
+    || 'Dashboard';
 
 
   document.title = `${label} · MoonStomper`;
@@ -820,44 +952,20 @@ export async function navigate(pageId, pushState = true) {
 
 
 
-  const breadcrumbMap = {
-    'guild-overview':   { parent: 'manage',    parentLabel: 'Manage' },
-    'guild-members':    { parent: 'manage',    parentLabel: 'Manage' },
-    'guild-logs':       { parent: 'manage',    parentLabel: 'Manage' },
-    'guild-modules':    { parent: 'manage',    parentLabel: 'Manage' },
-    'guild-analytics':  { parent: 'manage',    parentLabel: 'Manage' },
-    'owner-overview':   { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-analytics':  { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-servers':    { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-console':    { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-system':     { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-controls':   { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-database':   { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-storage':    { parent: 'admin',     parentLabel: 'Admin' },
-    'owner-keys':       { parent: 'admin',     parentLabel: 'Admin' },
-    'admin':            { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-status':     { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-analytics':  { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-system':     { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-controls':   { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-servers':    { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-console':    { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-data':       { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-database':   { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-storage':    { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-keys':       { parent: 'admin',     parentLabel: 'Admin' },
-    'admin-cluster':    { parent: 'admin',     parentLabel: 'Admin' },
-  };
-  const crumb = breadcrumbMap[baseRoute];
   const titleEl = $('topbar-title');
-  const newHTML = crumb
-    ? `<a class="topbar-breadcrumb-link" data-click="app.navigate" data-page="${crumb.parent}">${crumb.parentLabel}</a> <span class="topbar-breadcrumb-sep">/</span> ${label}`
-    : label;
+  const newHTML = activeMeta.crumbs ? breadcrumbHtml(activeMeta.crumbs) : escHtml(label);
   if (titleEl && titleEl.innerHTML !== newHTML) {
     titleEl.innerHTML = newHTML;
     titleEl.classList.remove('title-swap');
     void titleEl.offsetWidth;
     titleEl.classList.add('title-swap');
+  }
+  const backEl = $('topbar-back');
+  if (backEl) {
+    const backHtml = activeMeta.back
+      ? `<button type="button" class="topbar-back-link" data-click="app.navigate" data-page="${escHtml(activeMeta.back.route)}" aria-label="Back to ${escHtml(activeMeta.back.label)}">&larr; Back to ${escHtml(activeMeta.back.label)}</button>`
+      : '';
+    if (backEl.innerHTML !== backHtml) backEl.innerHTML = backHtml;
   }
 
 
@@ -1299,6 +1407,7 @@ init();
 
 registerShortcut('b', 'Toggle sidebar', function() { var btn = $('sidebar-toggle'); if (btn) btn.click(); });
 registerShortcut('Ctrl+k', 'Command palette', function() { showCommandPalette(); });
+registerShortcut('?', 'Keyboard shortcuts', function() { showShortcutsHelp(); });
 
 
 

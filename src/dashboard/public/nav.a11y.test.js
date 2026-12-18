@@ -152,37 +152,43 @@ describe('SH6 role decides what shows: no Server/Portal mode switch', () => {
   });
 
   it('shows Manage and Admin from the signed-in role only', () => {
-    expect(app).toContain("if (role === 'server_admin' || role === 'owner')");
-    expect(app).toContain("if (role === 'owner')");
-    expect(app).toContain("entry: 'manage', id: 'manage'");
-    expect(app).toContain("entry: 'admin', id: 'admin'");
+    const core = read('core.js');
+    expect(core).toContain("id: 'manage', destination: 'manage', entry: 'manage', label: 'Manage'");
+    expect(core).toContain("roles: ['server_admin', 'owner']");
+    expect(core).toContain("id: 'admin', destination: 'admin', entry: 'admin', label: 'Admin'");
+    expect(core).toContain("roles: ['owner']");
+    expect(core).toContain('function navItemAllowed(item, role, signedIn)');
+    expect(app).toContain('getNavModel(State.user?.role || null)');
   });
 });
 
 describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
   const app = read('app.js');
+  const core = read('core.js');
   const layout = read('layout.css');
   const html = read('index.html');
 
   it('defines Home, Events, Wiki, Chat and Me destinations', () => {
-    for (const [destination, id, label] of [
-      ['home', 'codes', 'Home'],
-      ['events', 'user-events', 'Events'],
-      ['wiki', 'wiki', 'Wiki'],
-      ['chat', 'chat', 'Chat'],
-      ['me', 'me', 'Me'],
-    ]) {
-      expect(app).toContain(`destination: '${destination}'`);
-      expect(app).toContain(`id: '${id}'`);
-      expect(app).toContain(`label: '${label}'`);
+    const navStart = core.indexOf('const NAV_MODEL = [');
+    const navEnd = core.indexOf('const ROUTE_EXTRA_LABELS', navStart);
+    const navModel = core.slice(navStart, navEnd);
+    const order = ["label: 'Home'", "label: 'Events'", "label: 'Wiki'", "label: 'Chat'", "label: 'Me'"];
+    let last = -1;
+    for (const marker of order) {
+      const at = navModel.indexOf(marker);
+      expect(at, marker).toBeGreaterThan(last);
+      last = at;
+    }
+    for (const dest of ['home', 'events', 'wiki', 'chat', 'me']) {
+      expect(navModel).toContain(`destination: '${dest}'`);
     }
   });
 
   it('adds Manage for server admins/owner and Admin for owner only', () => {
-    expect(app).toContain("role === 'server_admin' || role === 'owner'");
-    expect(app).toContain("entry: 'manage', id: 'manage'");
-    expect(app).toContain("entry: 'admin', id: 'admin'");
-    expect(app).toContain("if (role === 'owner')");
+    expect(core).toContain("id: 'manage', destination: 'manage', entry: 'manage', label: 'Manage'");
+    expect(core).toContain("roles: ['server_admin', 'owner']");
+    expect(core).toContain("id: 'admin', destination: 'admin', entry: 'admin', label: 'Admin'");
+    expect(core).toContain("roles: ['owner']");
   });
 
   it('marks destination and entry active with aria-current', () => {
@@ -200,9 +206,11 @@ describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
     expect(html).toContain('id="mobile-top-nav" aria-label="Primary navigation"');
   });
 
-  it('keeps the sidebar sections so every existing page stays reachable', () => {
+  it('keeps the sidebar sections expanded by default and remembers collapse', () => {
     expect(app).toContain("nav-destinations");
-    expect(app).toContain('sectionGroup.appendChild(node);');
+    expect(app).toContain('sectionGroup.appendChild(sidebarDestination(item));');
     expect(app).toContain("menuBtn.id = 'mobile-menu-btn'");
+    expect(app).toContain("getNavSectionState(item.id) === 'collapsed'");
+    expect(app).toContain('setNavSectionOpen(group, toggle, destId, true, true)');
   });
 });

@@ -80,6 +80,14 @@ function loadEventsDb() {
 function loadEventRolesDb() {
   return import('../database/eventRolesDb.js');
 }
+function safeModuleExport(mod, name) {
+  try {
+    const v = mod ? mod[name] : undefined;
+    return typeof v === 'function' ? v : null;
+  } catch {
+    return null;
+  }
+}
 
 
 
@@ -101,6 +109,154 @@ async function getEventWithPullRecovery(eventId) {
     }
   }
   return event;
+}
+
+// G1: accept #RGB / #RRGGBB (with or without leading #) and return #RRGGBB.
+function normaliseHex(value) {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(raw);
+  if (!m) return null;
+  const hex = m[1];
+  if (hex.length === 3) return '#' + hex.split('').map(ch => ch + ch).join('');
+  return '#' + hex;
+}
+
+// G3: custom_messages_json accepts a plain object, null, or a JSON string
+// encoding an object/null. Returns { ok, value } and never invent non-objects.
+function parseCustomMessagesInput(raw) {
+  if (raw === undefined || raw === null || raw === '') return { ok: true, value: null };
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed === null) return { ok: true, value: null };
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return { ok: true, value: parsed };
+      return { ok: false };
+    } catch {
+      return { ok: false };
+    }
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) return { ok: true, value: raw };
+  return { ok: false };
+}
+
+function getEventWinnersForLock(event) {
+  if (!event) return [];
+  if (Array.isArray(event.winners)) return event.winners;
+  if (Array.isArray(event.winners_json)) return event.winners_json;
+  if (typeof event.winners_json === 'string' && event.winners_json.trim()) {
+    try {
+      const parsed = JSON.parse(event.winners_json);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }
+  return [];
+}
+
+// Section 6.1 P3: matches made only of BYEs do not count as a started bracket.
+function isBracketStartedFromMatches(matches) {
+  return (matches || []).some(m => !(m.player_ids || []).every(p => String(p).toUpperCase().includes('BYE')));
+}
+
+function valuesEqualForLock(a, b) {
+  if (a === undefined) a = null;
+  if (b === undefined) b = null;
+  if (a === null && b === null) return true;
+  if (a === null || b === null) return false;
+  if (typeof a === 'object' || typeof b === 'object') {
+    try { return JSON.stringify(a) === JSON.stringify(b); } catch { return false; }
+  }
+  if (typeof a === 'boolean' || typeof b === 'boolean') {
+    return Boolean(Number(a) ? 1 : 0) === Boolean(Number(b) ? 1 : 0) || Boolean(a) === Boolean(b);
+  }
+  return String(a) === String(b);
+}
+
+function normalizeFieldForCompare(f, index = 0) {
+  const toJsonString = (v, fallback) => {
+    if (v === undefined || v === null) return JSON.stringify(fallback);
+    if (typeof v === 'string') {
+      try { return JSON.stringify(JSON.parse(v)); } catch { return JSON.stringify(v); }
+    }
+    try { return JSON.stringify(v); } catch { return JSON.stringify(fallback); }
+  };
+  return {
+    id: f.id || null,
+    field_key: f.field_key || `field_${index}`,
+    label: f.label || `Field ${index + 1}`,
+    field_type: f.field_type || 'text',
+    options: toJsonString(f.options !== undefined ? f.options : f.options_json, []),
+    required: (f.required ? 1 : 0),
+    validation_rules: toJsonString(f.validation_rules !== undefined ? f.validation_rules : f.validation_rules_json, {})
+  };
+}
+
+function customFieldsCoreEqual(existingFields, incomingFields) {
+  const a = (existingFields || []).map(normalizeFieldForCompare);
+  const b = (incomingFields || []).map(normalizeFieldForCompare);
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    for (const k of ['field_key', 'label', 'field_type', 'options', 'required', 'validation_rules']) {
+      if (String(a[i][k]) !== String(b[i][k])) return false;
+    }
+  }
+  return true;
+}
+
+async function buildChannelsAndRolesForGuild(guildId) {
+  try {
+    const botClient = getClientInstance() || clientInstance;
+    if (botClient && !botClient.isDummy && botClient.guilds) {
+      const guild = botClient.guilds.cache?.get(guildId)
+        || await (typeof botClient.guilds.fetch === 'function' ? botClient.guilds.fetch(guildId).catch(() => null) : null);
+      if (guild) {
+        let channelsList = [];
+        if (guild.channels) {
+          const cache = guild.channels.cache;
+          channelsList = (cache && cache.size > 0)
+            ? Array.from(cache.values())
+            : Array.from(((typeof guild.channels.fetch === 'function' ? await guild.channels.fetch().catch(() => null) : null) || new Map()).values());
+        }
+        const channels = channelsList
+          .filter(c => c && (typeof c.isTextBased === 'function' ? c.isTextBased() : c.isTextBased) && !(typeof c.isThread === 'function' ? c.isThread() : c.isThread))
+          .map(c => ({ id: c.id, name: c.name }));
+        // Voice/stage channels for the event editor's dedicated-voice picker (C10).
+        const voiceChannels = channelsList
+          .filter(c => c && (c.type === 2 || c.type === 13 || (typeof c.isVoiceBased === 'function' && c.isVoiceBased())))
+          .map(c => ({ id: c.id, name: c.name, type: 2 }));
+        let rolesList = [];
+        if (guild.roles) {
+          const cache = guild.roles.cache;
+          rolesList = (cache && cache.size > 0)
+            ? Array.from(cache.values())
+            : Array.from(((typeof guild.roles.fetch === 'function' ? await guild.roles.fetch().catch(() => null) : null) || new Map()).values());
+        }
+        const roles = rolesList
+          .filter(r => r && r.name !== '@everyone')
+          .map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
+        return { channels, voiceChannels, roles };
+      }
+    }
+    if (process.env.DISCORD_TOKEN) {
+      const { REST, Routes } = await import('discord.js');
+      const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
+      const channelsData = await rest.get(Routes.guildChannels(guildId)).catch(() => []);
+      const rolesData = await rest.get(Routes.guildRoles(guildId)).catch(() => []);
+      const channels = (channelsData || [])
+        .filter(c => [0, 5].includes(c.type))
+        .map(c => ({ id: c.id, name: c.name }));
+      const voiceChannels = (channelsData || [])
+        .filter(c => [2, 13].includes(c.type))
+        .map(c => ({ id: c.id, name: c.name, type: 2 }));
+      const roles = (rolesData || [])
+        .filter(r => r && r.name !== '@everyone')
+        .map(r => ({ id: r.id, name: r.name, color: r.color ? `#${r.color.toString(16).padStart(6, '0')}` : '#99AAB5' }));
+      return { channels, voiceChannels, roles };
+    }
+    return { channels: [], voiceChannels: [], roles: [] };
+  } catch (e) {
+    return { channels: [], voiceChannels: [], roles: [] };
+  }
 }
 
 
@@ -5351,53 +5507,7 @@ a:hover{background:#2ea043}
 
   app.get('/api/guild/:guildId/channels-and-roles', requireGuildAccess, async (req, res) => {
     try {
-      const { getClientInstance } = await import('../utils/clientInstance.js');
-      const botClient = getClientInstance() || clientInstance;
-
-
-      if (botClient && !botClient.isDummy && botClient.guilds) {
-        const guild = botClient.guilds.cache.get(req.params.guildId) || await botClient.guilds.fetch(req.params.guildId).catch(() => null);
-        if (guild) {
-          const channelsList = (guild.channels?.cache?.size > 0)
-            ? Array.from(guild.channels.cache.values())
-            : Array.from((await guild.channels.fetch().catch(() => null) || new Map()).values());
-
-          const channels = channelsList
-            .filter(c => c && (typeof c.isTextBased === 'function' ? c.isTextBased() : c.isTextBased) && !(typeof c.isThread === 'function' ? c.isThread() : c.isThread))
-            .map(c => ({ id: c.id, name: c.name }));
-
-          const rolesList = (guild.roles?.cache?.size > 0)
-            ? Array.from(guild.roles.cache.values())
-            : Array.from((await guild.roles.fetch().catch(() => null) || new Map()).values());
-
-          const roles = rolesList
-            .filter(r => r && r.name !== '@everyone')
-            .map(r => ({ id: r.id, name: r.name, color: r.hexColor }));
-
-          return res.json({ channels, roles });
-        }
-      }
-
-
-      if (process.env.DISCORD_TOKEN) {
-        const { REST, Routes } = await import('discord.js');
-        const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
-
-        const channelsData = await rest.get(Routes.guildChannels(req.params.guildId)).catch(() => []);
-        const rolesData = await rest.get(Routes.guildRoles(req.params.guildId)).catch(() => []);
-
-        const channels = (channelsData || [])
-          .filter(c => [0, 5].includes(c.type))
-          .map(c => ({ id: c.id, name: c.name }));
-
-        const roles = (rolesData || [])
-          .filter(r => r && r.name !== '@everyone')
-          .map(r => ({ id: r.id, name: r.name, color: r.color ? `#${r.color.toString(16).padStart(6, '0')}` : '#99AAB5' }));
-
-        return res.json({ channels, roles });
-      }
-
-      res.json({ channels: [], roles: [] });
+      res.json(await buildChannelsAndRolesForGuild(req.params.guildId));
     } catch (e) {
       console.error('❌ Error fetching channels and roles:', e);
       res.status(500).json({ error: 'Failed to fetch channels and roles' });
@@ -5411,6 +5521,7 @@ a:hover{background:#2ea043}
       const { getEventRoles } = await loadEventRolesDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
+      if (event.status === 'draft') return res.status(404).json({ error: 'Event not found' });
 
       const participants = await getParticipants(req.params.eventId);
       const eventRoles = await getEventRoles(req.params.eventId);
@@ -5484,6 +5595,109 @@ a:hover{background:#2ea043}
   });
 
 
+  // G7: event reminders list/replace (manager-auth; scheduler-compatible rows).
+  app.get('/api/events/:eventId/reminders', requireAuth, async (req, res) => {
+    try {
+      const { getEventReminders, getTournamentJudges } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+      const judges = typeof getTournamentJudges === 'function' ? ((await getTournamentJudges(req.params.eventId)) || []) : [];
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
+        return res.status(403).json({ error: 'You do not have permission to view event reminders.' });
+      }
+      const rows = typeof getEventReminders === 'function' ? await getEventReminders(req.params.eventId) : [];
+      res.json(rows || []);
+    } catch (e) {
+      console.error('❌ Error fetching event reminders:', e);
+      res.status(500).json({ error: 'Failed to fetch event reminders' });
+    }
+  });
+
+  app.put('/api/events/:eventId/reminders', requireAuth, async (req, res) => {
+    try {
+      const { getEventReminders, replacePendingEventReminders, getTournamentJudges, getTournamentMatches } = await loadEventsDb();
+      const event = await getEventWithPullRecovery(req.params.eventId);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+      const judges = typeof getTournamentJudges === 'function' ? ((await getTournamentJudges(req.params.eventId)) || []) : [];
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
+        return res.status(403).json({ error: 'You do not have permission to edit event reminders.' });
+      }
+      if (['completed', 'cancelled', 'deleted'].includes(event.status)) {
+        return res.status(409).json({ error: 'This event is completed or cancelled and can no longer be edited.' });
+      }
+      const matches = typeof getTournamentMatches === 'function' ? ((await getTournamentMatches(req.params.eventId)) || []) : [];
+      if (isBracketStartedFromMatches(matches)) {
+        return res.status(409).json({ error: 'This setting is locked after the bracket starts: reminders.' });
+      }
+      const incoming = req.body?.reminders;
+      if (!Array.isArray(incoming)) {
+        return res.status(400).json({ error: 'reminders must be an array.' });
+      }
+      const existingRows = typeof getEventReminders === 'function' ? ((await getEventReminders(req.params.eventId)) || []) : [];
+      const sentIds = new Set(existingRows.filter(r => r && r.status === 'sent').map(r => String(r.id)));
+      const pendingIds = new Set(existingRows.filter(r => r && r.status !== 'sent').map(r => String(r.id)));
+      const { randomUUID } = await import('crypto');
+      const rows = [];
+      const usedIds = new Set();
+      for (const r of incoming) {
+        if (!r || typeof r !== 'object' || Array.isArray(r)) {
+          return res.status(400).json({ error: 'Each reminder must be an object.' });
+        }
+        // Sent rows are history and are never written/resurrected.
+        if (r.id !== undefined && r.id !== null && String(r.id).trim() !== '' && sentIds.has(String(r.id))) {
+          continue;
+        }
+        const rawAt = r.remind_at;
+        const remindAt = typeof rawAt === 'number'
+          ? rawAt
+          : (typeof rawAt === 'string' && rawAt.trim() !== '' ? Number(rawAt.trim()) : NaN);
+        if (!Number.isFinite(remindAt) || remindAt <= 0) {
+          return res.status(400).json({ error: 'Each reminder needs a valid remind_at timestamp in epoch milliseconds.' });
+        }
+        let targetRoleId = null;
+        if (r.target_role_id !== undefined && r.target_role_id !== null && String(r.target_role_id).trim() !== '') {
+          const cleanTarget = String(r.target_role_id).trim();
+          if (!/^\d+$/.test(cleanTarget)) {
+            return res.status(400).json({ error: 'target_role_id must be a Discord role ID (digits only) or null.' });
+          }
+          targetRoleId = cleanTarget;
+        }
+        let id = null;
+        if (r.id !== undefined && r.id !== null && String(r.id).trim() !== '') {
+          const requestedId = String(r.id);
+          if (pendingIds.has(requestedId) && !sentIds.has(requestedId) && !usedIds.has(requestedId)) {
+            id = requestedId;
+          }
+        }
+        if (!id) {
+          id = randomUUID();
+          while (usedIds.has(id) || sentIds.has(id)) id = randomUUID();
+        }
+        usedIds.add(id);
+        rows.push({ id, remind_at: remindAt, target_role_id: targetRoleId });
+      }
+      if (typeof replacePendingEventReminders === 'function') {
+        await replacePendingEventReminders(req.params.eventId, rows);
+      }
+      const now = Date.now();
+      const saved = [
+        ...existingRows.filter(r => r && r.status === 'sent'),
+        ...rows.map(r => ({
+          id: r.id,
+          event_id: req.params.eventId,
+          remind_at: r.remind_at,
+          target_role_id: r.target_role_id,
+          status: 'pending',
+          created_at: now
+        }))
+      ].sort((a, b) => (Number(a.remind_at) || 0) - (Number(b.remind_at) || 0));
+      res.json(saved);
+    } catch (e) {
+      console.error('❌ Error saving event reminders:', e);
+      res.status(500).json({ error: 'Failed to save event reminders' });
+    }
+  });
+
   app.get('/api/user-events', requireAuth, async (req, res) => {
     try {
       const { getParticipants, getCustomFields, getFormResponsesForUser } = await loadEventsDb();
@@ -5492,7 +5706,8 @@ a:hover{background:#2ea043}
       const userId = req.user.userId;
 
 
-      const rows = await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted')) ORDER BY start_time ASC, timestamp ASC");
+      const rows = (await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted', 'draft')) ORDER BY start_time ASC, timestamp ASC"))
+        .filter(ev => ev && ev.status !== 'draft');
 
       const botClient = getClientInstance() || clientInstance;
 
@@ -5565,6 +5780,8 @@ a:hover{background:#2ea043}
             status: myParticipant.status,
             role_selected: myParticipant.role_selected,
             approval_status: myParticipant.approval_status || 'approved',
+            team_id: myParticipant.team_id || null,
+            is_healer: myParticipant.is_healer === 1 ? 1 : 0,
             timestamp: myParticipant.timestamp,
             note: myParticipant.note || ''
           } : null,
@@ -5592,7 +5809,7 @@ a:hover{background:#2ea043}
       const { getProfile } = await import('../database/db.js');
       const profile = getProfile(userId);
       const ign = profile?.game_username?.trim();
-      const { status = 'accepted', role_selected = null, form_responses = {}, note = '' } = req.body;
+      const { status = 'accepted', role_selected = null, form_responses = {}, note = '', team_id: bodyTeamId, is_healer: bodyIsHealer } = req.body;
       const signupNote = String(note ?? '').slice(0, 500);
 
 
@@ -5613,6 +5830,9 @@ a:hover{background:#2ea043}
 
       const event = await getEventWithPullRecovery(eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
+      if (event.status === 'draft') {
+        return res.status(400).json({ error: 'This event is a draft and is not open for registration.' });
+      }
       if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
         return res.status(400).json({ error: `This event is ${event.status}. Registration is closed.` });
       }
@@ -5620,12 +5840,25 @@ a:hover{background:#2ea043}
 
 
 
+      const allParticipants = await getParticipants(eventId);
+      const existingParticipant = allParticipants.find(p => String(p.user_id) === String(userId)) || null;
+
       let finalStatus = status;
-      let approvalStatus = event.require_approval ? 'pending' : 'approved';
+      let approvalStatus = existingParticipant?.approval_status === 'approved'
+        ? 'approved'
+        : (event.require_approval ? 'pending' : 'approved');
+
+      const is3v3 = event.event_type === 'tournament' && (event.tournament_format || '') === '3v3';
+      const resolvedTeamId = !is3v3
+        ? (existingParticipant?.team_id || null)
+        : (bodyTeamId !== undefined ? (String(bodyTeamId || '').trim().replace(/\s+/g, ' ').slice(0, 30) || null) : (existingParticipant?.team_id || null));
+      const resolvedIsHealer = (is3v3 && bodyIsHealer !== undefined)
+        ? ((bodyIsHealer === true || bodyIsHealer === 1 || bodyIsHealer === '1') ? 1 : 0)
+        : undefined;
 
       if (status === 'accepted') {
-        const participants = await getParticipants(eventId);
-        const existing = participants.find(p => String(p.user_id) === String(userId));
+        const participants = allParticipants;
+        const existing = existingParticipant;
         const acceptedCount = participants.filter(p => String(p.user_id) !== String(userId) && p.status === 'accepted' && (p.approval_status || 'approved') === 'approved').length;
 
 
@@ -5670,6 +5903,8 @@ a:hover{background:#2ea043}
         status: finalStatus,
         role_selected: role_selected,
         approval_status: approvalStatus,
+        team_id: resolvedTeamId,
+        is_healer: resolvedIsHealer,
         note: signupNote
       });
 
@@ -5752,20 +5987,40 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/guild/:guildId/events/:eventId', requireGuildAccess, async (req, res) => {
+  app.get('/api/guild/:guildId/events/:eventId', requireAuth, async (req, res) => {
     try {
-      const { getParticipants, getCustomFields, getFormResponses, getTeams } = await loadEventsDb();
-      const { getEventRoles } = await loadEventRolesDb();
+      const eventsDb = await loadEventsDb();
+      const { getParticipants, getCustomFields, getFormResponses, getTeams, getTournamentJudges } = eventsDb;
+      const eventRolesDb = await loadEventRolesDb();
+      const getEventRoles = safeModuleExport(eventRolesDb, 'getEventRoles');
+      const getGuildRoles = safeModuleExport(eventRolesDb, 'getGuildRoles');
+      const getEventReminders = safeModuleExport(eventsDb, 'getEventReminders');
+      const getTemplates = safeModuleExport(eventsDb, 'getTemplates');
       const event = await loadEventForGuild(req, res);
       if (!event) return;
+      const judges = typeof getTournamentJudges === 'function' ? ((await getTournamentJudges(req.params.eventId)) || []) : [];
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
+        return res.status(403).json({ error: 'You do not have permission to view this event. Only the event creator, judges, server admins, or the bot owner can.' });
+      }
       const participants = await getParticipants(req.params.eventId);
       const customFields = await getCustomFields(req.params.eventId);
       const formResponses = await getFormResponses(req.params.eventId);
       const teams = await getTeams(req.params.eventId);
-      const eventRoles = await getEventRoles(req.params.eventId);
+      const eventRoles = getEventRoles ? await getEventRoles(req.params.eventId) : [];
+      const reminders = getEventReminders ? await getEventReminders(req.params.eventId) : [];
+      const roleLibrary = getGuildRoles ? await getGuildRoles(req.params.guildId) : [];
+      const templates = getTemplates ? await getTemplates(req.params.guildId) : [];
+      const channelsAndRoles = await buildChannelsAndRolesForGuild(req.params.guildId);
+      const isOwnerRole = req.user.role === 'owner';
+      const canManageGuild = isOwnerRole
+        || (req.user.role === 'server_admin' && (await verifyGuildAdminLive(req.user, req.params.guildId)) === 'ok');
 
-      res.json({ event, participants, customFields, formResponses, teams, eventRoles });
+      res.json({
+        event, participants, customFields, formResponses, teams, eventRoles,
+        judges, reminders, roleLibrary, templates, channelsAndRoles, canManageGuild
+      });
     } catch (e) {
+      console.error('❌ Error fetching event details:', e);
       res.status(500).json({ error: 'Failed to fetch event details' });
     }
   });
@@ -5804,52 +6059,144 @@ a:hover{background:#2ea043}
     } catch (e) { res.status(500).json({ error: 'Failed to save guild role' }); }
   });
 
+  // G8: edit existing guild role library entry without delete/recreate.
+  app.put('/api/guild/:guildId/event-guild-roles/:roleId', requireGuildAccess, async (req, res) => {
+    try {
+      const { saveGuildRole, getGuildRoles } = await loadEventRolesDb();
+      let existingRole = null;
+      if (typeof getGuildRoles === 'function') {
+        const list = (await getGuildRoles(req.params.guildId)) || [];
+        existingRole = list.find(r => String(r.id) === String(req.params.roleId)) || null;
+      }
+      // saveGuildRole upserts on id alone: never touch a role outside this guild.
+      if (!existingRole) return res.status(404).json({ error: 'Role not found' });
+      const nameInput = req.body?.name !== undefined
+        ? String(req.body.name || '').trim()
+        : String(existingRole?.name || '').trim();
+      if (!nameInput) return res.status(400).json({ error: 'Role name is required' });
+      const emoji = req.body?.emoji !== undefined ? (req.body.emoji || null) : (existingRole?.emoji || null);
+      const color = req.body?.color !== undefined ? (req.body.color || null) : (existingRole?.color || null);
+      await saveGuildRole({ id: req.params.roleId, guild_id: req.params.guildId, name: nameInput, emoji, color });
+      res.json({ success: true, id: req.params.roleId });
+    } catch (e) { res.status(500).json({ error: 'Failed to update guild role' }); }
+  });
+
   app.delete('/api/guild/:guildId/event-guild-roles/:roleId', requireGuildAccess, async (req, res) => {
     try {
       const { deleteGuildRole } = await loadEventRolesDb();
+      // G8: do not cascade; event roles keep their guild_role_id link/name/emoji.
       await deleteGuildRole(req.params.roleId);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ error: 'Failed to delete guild role' }); }
   });
 
 
-  app.get('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
+  app.get('/api/guild/:guildId/events/:eventId/roles', requireAuth, async (req, res) => {
     try {
       const event = await loadEventForGuild(req, res);
       if (!event) return;
       const { getEventRoles } = await loadEventRolesDb();
+      const { getTournamentJudges } = await loadEventsDb();
+      const judges = typeof getTournamentJudges === 'function' ? ((await getTournamentJudges(req.params.eventId)) || []) : [];
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
+        return res.status(403).json({ error: 'You do not have permission to view event roles.' });
+      }
       res.json(await getEventRoles(req.params.eventId));
     } catch (e) { res.status(500).json({ error: 'Failed to fetch event roles' }); }
   });
 
-  app.put('/api/guild/:guildId/events/:eventId/roles', requireGuildAccess, async (req, res) => {
+  app.put('/api/guild/:guildId/events/:eventId/roles', requireAuth, async (req, res) => {
     try {
       const existing = await loadEventForGuild(req, res);
       if (!existing) return;
-      const { saveEventRolesBatch } = await loadEventRolesDb();
-      const { getEventsForGuild } = await loadEventsDb();
+      const { saveEventRolesBatch, getEventRoles } = await loadEventRolesDb();
+      const { getEventsForGuild, getParticipants, getTournamentMatches, getTournamentJudges } = await loadEventsDb();
+      const judges = typeof getTournamentJudges === 'function' ? ((await getTournamentJudges(req.params.eventId)) || []) : [];
+      if (!(await checkCanManageEvent(req.user, existing, judges))) {
+        return res.status(403).json({ error: 'You do not have permission to edit this event. Only the event creator, judges, server admins, or the bot owner can.' });
+      }
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
-      const roles = req.body.roles || [];
-      await saveEventRolesBatch(req.params.eventId, roles);
+      const roles = Array.isArray(req.body.roles) ? req.body.roles : [];
 
-
-
+      // G11: server-side phase locks (section 6.2).
+      const participants = typeof getParticipants === 'function' ? ((await getParticipants(req.params.eventId)) || []) : [];
+      const matches = typeof getTournamentMatches === 'function' ? ((await getTournamentMatches(req.params.eventId)) || []) : [];
+      const activeRegs = participants.some(p => p && p.status !== 'declined');
+      const bracketStarted = isBracketStartedFromMatches(matches);
+      const terminal = ['completed', 'cancelled', 'deleted'].includes(existing.status);
+      const existingRoles = typeof getEventRoles === 'function' ? ((await getEventRoles(req.params.eventId)) || []) : [];
+      const normRole = r => ({
+        name: r?.name || '',
+        emoji: r?.emoji || null,
+        max_slots: parseInt(r?.max_slots, 10) || 0,
+        guild_role_id: r?.guild_role_id || null
+      });
+      const rolesEqual = existingRoles.length === roles.length && roles.every((r, i) => {
+        const a = normRole(existingRoles[i]);
+        const b = normRole(r);
+        return a.name === b.name && String(a.emoji || '') === String(b.emoji || '')
+          && a.max_slots === b.max_slots && String(a.guild_role_id || '') === String(b.guild_role_id || '');
+      });
+      if ((terminal || bracketStarted) && !rolesEqual) {
+        if (terminal) {
+          return res.status(409).json({ error: 'This event is completed or cancelled and can no longer be edited.' });
+        }
+        return res.status(409).json({ error: 'This setting is locked after the bracket starts: event roles.' });
+      }
+      if (activeRegs) {
+        const selectedCounts = new Map();
+        for (const p of participants) {
+          if (!p || p.status === 'declined' || !p.role_selected) continue;
+          selectedCounts.set(p.role_selected, (selectedCounts.get(p.role_selected) || 0) + 1);
+        }
+        const incomingNames = new Set(roles.map(r => r && r.name).filter(Boolean));
+        for (const r of existingRoles) {
+          const count = selectedCounts.get(r.name) || 0;
+          if (count > 0 && !incomingNames.has(r.name)) {
+            return res.status(409).json({
+              error: `This setting is locked after signups open: role ${r.name} (${count} registrant${count === 1 ? '' : 's'} selected it).`
+            });
+          }
+        }
+      }
 
       const botClient = getClientInstance() || clientInstance;
       const applyToAll = req.body.apply_to !== 'this';
+      let siblings = [];
       if (applyToAll && existing && existing.recurrence_type && existing.recurrence_type !== 'none') {
         const seriesId = existing.series_id || existing.id;
-        const siblings = (await getEventsForGuild(req.params.guildId))
+        siblings = ((await getEventsForGuild(req.params.guildId)) || [])
           .filter(e => e.id !== req.params.eventId && (e.series_id === seriesId || e.id === seriesId));
+        if (siblings.length > 0 && !rolesEqual) {
+          let siblingLocked = false;
+          for (const sib of siblings) {
+            const sibParts = typeof getParticipants === 'function' ? ((await getParticipants(sib.id)) || []) : [];
+            const sibActive = sibParts.some(p => p && p.status !== 'declined');
+            const sibMatches = typeof getTournamentMatches === 'function' ? ((await getTournamentMatches(sib.id)) || []) : [];
+            const sibStarted = isBracketStartedFromMatches(sibMatches);
+            const sibWinners = (sib.event_type || '') === 'giveaway' && getEventWinnersForLock(sib).length > 0;
+            if (sibActive || sibStarted || sibWinners) { siblingLocked = true; break; }
+          }
+          if (siblingLocked) {
+            return res.status(409).json({ error: 'This setting is locked after signups open: series roles.' });
+          }
+        }
+      }
+
+      await saveEventRolesBatch(req.params.eventId, roles);
+
+      if (applyToAll && siblings.length > 0) {
         for (const sib of siblings) {
           await saveEventRolesBatch(sib.id, roles);
-          if (sib.channel_id && sib.message_id) {
+          if (sib.status !== 'draft' && sib.channel_id && sib.message_id) {
             syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
           }
         }
       }
 
-      await syncEventDiscordEmbed(botClient, req.params.eventId);
+      if (existing.status !== 'draft') {
+        await syncEventDiscordEmbed(botClient, req.params.eventId);
+      }
       res.json({ success: true });
     } catch (e) {
       console.error('❌ Error saving event roles:', e);
@@ -5857,12 +6204,16 @@ a:hover{background:#2ea043}
     }
   });
 
-  app.get('/api/guild/:guildId/events/:eventId/judges', requireGuildAccess, async (req, res) => {
+  app.get('/api/guild/:guildId/events/:eventId/judges', requireAuth, async (req, res) => {
     try {
       const event = await loadEventForGuild(req, res);
       if (!event) return;
       const { getTournamentJudges } = await loadEventsDb();
-      res.json(await getTournamentJudges(req.params.eventId));
+      const judges = await getTournamentJudges(req.params.eventId);
+      if (!(await checkCanManageEvent(req.user, event, judges))) {
+        return res.status(403).json({ error: 'You do not have permission to view event judges.' });
+      }
+      res.json(judges);
     } catch (e) { res.status(500).json({ error: 'Failed to fetch judges' }); }
   });
 
@@ -5898,7 +6249,9 @@ a:hover{background:#2ea043}
   app.post('/api/guild/:guildId/events', requireGuildAccess, async (req, res) => {
     try {
       const { createEvent, saveCustomFieldsBatch } = await loadEventsDb();
-      const { syncEventDiscordEmbed, handleAutoChannelCreation } = await import('../services/eventSyncService.js');
+      const syncService = await import('../services/eventSyncService.js');
+      const { syncEventDiscordEmbed } = syncService;
+      const handleAutoChannelCreation = safeModuleExport(syncService, 'handleAutoChannelCreation');
       const { randomUUID } = await import('crypto');
       const eventId = randomUUID();
 
@@ -5910,10 +6263,37 @@ a:hover{background:#2ea043}
         return isNaN(parsed) ? null : parsed;
       };
 
+      // G5: POST accepts status strictly draft|published (default published).
+      const requestedStatus = req.body.status === undefined ? 'published' : req.body.status;
+      if (requestedStatus !== 'draft' && requestedStatus !== 'published') {
+        return res.status(400).json({ error: 'Invalid status. Must be draft or published.' });
+      }
+
       const startTime = parseEventTime(req.body.start_time) || parseEventTime(req.body.timestamp) || (Date.now() + 86400000);
       const endTime = parseEventTime(req.body.end_time);
+      const hasRawRegOpen = req.body.reg_open_time !== undefined && req.body.reg_open_time !== null && req.body.reg_open_time !== '';
+      const hasRawRegClose = req.body.reg_close_time !== undefined && req.body.reg_close_time !== null && req.body.reg_close_time !== '';
       const regOpen = parseEventTime(req.body.reg_open_time);
       const regClose = parseEventTime(req.body.reg_close_time);
+      if (hasRawRegOpen && regOpen === null) return res.status(400).json({ error: 'Invalid registration open time.' });
+      if (hasRawRegClose && regClose === null) return res.status(400).json({ error: 'Invalid registration close time.' });
+      if (req.body.end_time !== undefined && req.body.end_time !== null && req.body.end_time !== '' && endTime === null) {
+        return res.status(400).json({ error: 'Invalid end time.' });
+      }
+      if (regOpen !== null && regClose !== null && regOpen >= regClose) {
+        return res.status(400).json({ error: 'Registration open time must be before registration closes.' });
+      }
+      if (regOpen !== null && endTime !== null && regOpen >= endTime) {
+        return res.status(400).json({ error: 'Registration open time must be before the event ends.' });
+      }
+      if (regClose !== null && endTime !== null && regClose >= endTime) {
+        return res.status(400).json({ error: 'Registration close time must be before the event ends.' });
+      }
+
+      const customMessages = parseCustomMessagesInput(req.body.custom_messages_json);
+      if (!customMessages.ok) {
+        return res.status(400).json({ error: 'custom_messages_json must be a JSON object or null.' });
+      }
 
       const eventData = {
         id: eventId,
@@ -5942,9 +6322,13 @@ a:hover{background:#2ea043}
         reward: req.body.reward || null,
         winner_count: parseInt(req.body.winner_count || 1, 10),
         tournament_format: req.body.tournament_format || '1v1',
+        team_mode: (req.body.tournament_format === '3v3' && req.body.team_mode === 'fixed') ? 'fixed' : 'random',
         max_lives: parseInt(req.body.max_lives || 1, 10),
+        embed_color: normaliseHex(req.body.embed_color) || '#5865F2',
+        placement_mode: req.body.placement_mode === 'none' ? 'none' : 'podium_only',
+        custom_messages_json: customMessages.value === null ? null : JSON.stringify(customMessages.value),
         leader_id: req.user.userId,
-        status: 'published'
+        status: requestedStatus
       };
 
       await createEvent(eventData);
@@ -5953,15 +6337,13 @@ a:hover{background:#2ea043}
         await saveCustomFieldsBatch(eventId, req.body.custom_fields);
       }
 
-      if (eventData.channel_id) {
+      // Drafts stay hidden from members and are not posted to Discord until published.
+      if (eventData.channel_id && eventData.status !== 'draft') {
         const botClient = getClientInstance() || clientInstance;
         syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
-        handleAutoChannelCreation(botClient, eventData).catch(err => console.error('❌ Async channel creation error:', err));
-
-
-
-
-
+        if (typeof handleAutoChannelCreation === 'function') {
+          handleAutoChannelCreation(botClient, eventData).catch(err => console.error('❌ Async channel creation error:', err));
+        }
       }
 
       res.json({ success: true, id: eventId });
@@ -5973,7 +6355,7 @@ a:hover{background:#2ea043}
 
   app.put('/api/guild/:guildId/events/:eventId', requireAuth, async (req, res) => {
     try {
-      const { updateEvent, saveCustomFieldsBatch, getEventsForGuild, getTournamentJudges } = await loadEventsDb();
+      const { updateEvent, saveCustomFieldsBatch, getEventsForGuild, getTournamentJudges, getParticipants, getCustomFields, getFormResponses, getTournamentMatches } = await loadEventsDb();
       const { syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
 
       const existing = await loadEventForGuild(req, res);
@@ -5985,7 +6367,7 @@ a:hover{background:#2ea043}
         : 'denied';
       const isServerManager = freshAdmin === 'ok';
       if (!isOwnerRole && !isServerManager) {
-        const judges = await getTournamentJudges(req.params.eventId);
+        const judges = typeof getTournamentJudges === 'function' ? ((await getTournamentJudges(req.params.eventId)) || []) : [];
         const scopedUser = { ...req.user, managedGuilds: [] };
         if (!(await checkCanManageEvent(scopedUser, existing, judges))) {
           return res.status(403).json({ error: 'You do not have permission to edit this event. Only the event creator, judges, server admins, or the bot owner can.' });
@@ -6000,7 +6382,33 @@ a:hover{background:#2ea043}
         return isNaN(parsed) ? null : parsed;
       };
 
+      const terminalStatuses = ['completed', 'cancelled', 'deleted'];
+      const terminalMsg = 'This event is completed or cancelled and can no longer be edited.';
+      const currentStatus = existing.status;
       const updates = {};
+
+      // Section 6.4 status transitions (G5/G11).
+      if (req.body.status !== undefined) {
+        const nextStatus = req.body.status;
+        if (terminalStatuses.includes(currentStatus)) {
+          if (nextStatus !== currentStatus) {
+            return res.status(409).json({ error: terminalMsg });
+          }
+        } else if (!['draft', 'published', 'paused'].includes(nextStatus)) {
+          return res.status(400).json({ error: 'Invalid status. Must be one of: draft, published, paused.' });
+        } else {
+          let allowed;
+          if (currentStatus === 'draft') allowed = ['draft', 'published'];
+          else if (currentStatus === 'published') allowed = ['published', 'paused'];
+          else if (currentStatus === 'paused') allowed = ['paused', 'published'];
+          else allowed = ['published', 'paused'];
+          if (!allowed.includes(nextStatus)) {
+            return res.status(400).json({ error: `Invalid status transition from ${currentStatus || 'unknown'} to ${nextStatus}.` });
+          }
+          if (nextStatus !== currentStatus) updates.status = nextStatus;
+        }
+      }
+
       if (req.body.title !== undefined) updates.title = req.body.title;
       if (req.body.description !== undefined) updates.description = req.body.description;
       if (req.body.channel_id !== undefined) updates.channel_id = req.body.channel_id;
@@ -6014,7 +6422,6 @@ a:hover{background:#2ea043}
       if (req.body.auto_role_id !== undefined) updates.auto_role_id = req.body.auto_role_id;
       if (req.body.auto_channel_type !== undefined) updates.auto_channel_type = req.body.auto_channel_type;
       if (req.body.template_id !== undefined) updates.template_id = req.body.template_id || null;
-      if (req.body.status !== undefined) updates.status = req.body.status;
       if (req.body.recurrence_type !== undefined) updates.recurrence_type = req.body.recurrence_type;
       if (req.body.recurrence_days !== undefined) updates.recurrence_days = req.body.recurrence_days;
       if (req.body.recurrence_weeks !== undefined) updates.recurrence_weeks = parseInt(req.body.recurrence_weeks, 10) || 0;
@@ -6022,59 +6429,243 @@ a:hover{background:#2ea043}
       if (req.body.reward !== undefined) updates.reward = req.body.reward;
       if (req.body.winner_count !== undefined) updates.winner_count = parseInt(req.body.winner_count, 10);
       if (req.body.tournament_format !== undefined) updates.tournament_format = req.body.tournament_format;
+      if (req.body.team_mode !== undefined) updates.team_mode = req.body.team_mode === 'fixed' ? 'fixed' : 'random';
       if (req.body.placement_mode !== undefined) updates.placement_mode = req.body.placement_mode;
       if (req.body.max_lives !== undefined) updates.max_lives = parseInt(req.body.max_lives, 10) || 1;
+
+      if (req.body.custom_messages_json !== undefined) {
+        const parsed = parseCustomMessagesInput(req.body.custom_messages_json);
+        if (!parsed.ok) return res.status(400).json({ error: 'custom_messages_json must be a JSON object or null.' });
+        updates.custom_messages_json = parsed.value === null ? null : JSON.stringify(parsed.value);
+      }
 
       if (req.body.start_time !== undefined) {
         const st = parseEventTime(req.body.start_time);
         if (st !== null) { updates.start_time = st; updates.timestamp = st; }
       }
       if (req.body.end_time !== undefined) {
-        const et = parseEventTime(req.body.end_time);
-        if (et !== null) updates.end_time = et;
+        if (req.body.end_time === null || req.body.end_time === '') {
+          updates.end_time = null;
+        } else {
+          const et = parseEventTime(req.body.end_time);
+          if (et === null) return res.status(400).json({ error: 'Invalid end time.' });
+          updates.end_time = et;
+        }
+      }
+      for (const key of ['reg_open_time', 'reg_close_time']) {
+        if (req.body[key] === undefined) continue;
+        if (req.body[key] === null || req.body[key] === '') {
+          updates[key] = null;
+        } else {
+          const parsed = parseEventTime(req.body[key]);
+          if (parsed === null) return res.status(400).json({ error: `Invalid ${key.replace(/_/g, ' ')}.` });
+          updates[key] = parsed;
+        }
+      }
+      if (updates.reg_open_time !== undefined || updates.reg_close_time !== undefined || updates.end_time !== undefined) {
+        const effRegOpen = updates.reg_open_time !== undefined ? updates.reg_open_time : existing.reg_open_time;
+        const effRegClose = updates.reg_close_time !== undefined ? updates.reg_close_time : existing.reg_close_time;
+        const effEnd = updates.end_time !== undefined ? updates.end_time : existing.end_time;
+        if (effRegOpen !== null && effRegOpen !== undefined && effRegClose !== null && effRegClose !== undefined && effRegOpen >= effRegClose) {
+          return res.status(400).json({ error: 'Registration open time must be before registration closes.' });
+        }
+        if (effRegOpen !== null && effRegOpen !== undefined && effEnd !== null && effEnd !== undefined && effRegOpen >= effEnd) {
+          return res.status(400).json({ error: 'Registration open time must be before the event ends.' });
+        }
+        if (effRegClose !== null && effRegClose !== undefined && effEnd !== null && effEnd !== undefined && effRegClose >= effEnd) {
+          return res.status(400).json({ error: 'Registration close time must be before the event ends.' });
+        }
       }
 
-      await updateEvent(req.params.eventId, updates);
-
-      if (Array.isArray(req.body.custom_fields)) {
-        await saveCustomFieldsBatch(req.params.eventId, req.body.custom_fields);
+      if (req.body.podium_json !== undefined) {
+        const targetType = updates.event_type || existing.event_type || 'standard';
+        if (targetType !== 'tournament') return res.status(400).json({ error: 'podium_json is only allowed for tournaments.' });
+        const rawPodium = req.body.podium_json;
+        if (!rawPodium || typeof rawPodium !== 'object' || Array.isArray(rawPodium)) {
+          return res.status(400).json({ error: 'podium_json must be an object with 1st, 2nd and 3rd keys.' });
+        }
+        const allowedPodiumKeys = new Set(['1st', '2nd', '3rd']);
+        for (const key of Object.keys(rawPodium)) {
+          if (!allowedPodiumKeys.has(key)) return res.status(400).json({ error: 'podium_json only supports 1st, 2nd and 3rd keys.' });
+        }
+        const cleanPodium = {};
+        for (const key of ['1st', '2nd', '3rd']) {
+          if (rawPodium[key] === undefined || rawPodium[key] === null) continue;
+          if (typeof rawPodium[key] !== 'string') return res.status(400).json({ error: 'podium_json values must be strings.' });
+          const value = rawPodium[key].trim();
+          if (value) cleanPodium[key] = value;
+        }
+        updates.podium_json = cleanPodium;
       }
 
-      const botClient = getClientInstance() || clientInstance;
+      const participants = typeof getParticipants === 'function' ? ((await getParticipants(req.params.eventId)) || []) : [];
+      const matches = typeof getTournamentMatches === 'function' ? ((await getTournamentMatches(req.params.eventId)) || []) : [];
+      const activeRegs = participants.some(p => p && p.status !== 'declined');
+      const bracketStarted = isBracketStartedFromMatches(matches);
+      const winners = getEventWinnersForLock(existing);
+      const winnersDrawn = (existing.event_type || 'standard') === 'giveaway' && winners.length > 0;
+      const terminal = terminalStatuses.includes(existing.status);
+      const incomingFields = Array.isArray(req.body.custom_fields) ? req.body.custom_fields : null;
+      const existingFields = typeof getCustomFields === 'function' ? ((await getCustomFields(req.params.eventId)) || []) : [];
+      const responses = (incomingFields !== null && typeof getFormResponses === 'function')
+        ? ((await getFormResponses(req.params.eventId)) || [])
+        : [];
+      const customFieldsChanged = incomingFields !== null && !customFieldsCoreEqual(existingFields, incomingFields);
 
+      const jsonComparable = (v) => {
+        if (v === undefined || v === null) return null;
+        if (typeof v === 'string') { try { return JSON.parse(v); } catch { return v; } }
+        return v;
+      };
+      const jsonValuesEqual = (a, b) => {
+        try { return JSON.stringify(jsonComparable(a)) === JSON.stringify(jsonComparable(b)); } catch { return false; }
+      };
+      const normalizePodiumForCompare = (ev) => {
+        let p = ev.podium;
+        if (!p || typeof p !== 'object') {
+          try { p = JSON.parse(ev.podium_json || '{}'); } catch { p = {}; }
+        }
+        const out = {};
+        for (const k of ['1st', '2nd', '3rd']) {
+          const v = p && typeof p[k] === 'string' ? p[k].trim() : '';
+          if (v) out[k] = v;
+        }
+        return out;
+      };
+      const changedKeys = new Set();
+      for (const [k, v] of Object.entries(updates)) {
+        if (k === 'podium_json') {
+          if (!jsonValuesEqual(normalizePodiumForCompare(existing), v)) changedKeys.add(k);
+        } else if (['recurrence_days', 'channel_config', 'custom_messages_json'].includes(k)) {
+          if (!jsonValuesEqual(existing[k], v)) changedKeys.add(k);
+        } else if (existing[k] !== undefined && !valuesEqualForLock(existing[k], v)) {
+          changedKeys.add(k);
+        }
+      }
+      if (customFieldsChanged) changedKeys.add('custom_fields');
 
+      const reasonForSignupsLock = () => (activeRegs ? 'after signups open' : (bracketStarted ? 'after the bracket starts' : 'after winners are drawn'));
+      const lockedResponse = (reason, label) => res.status(409).json({ error: `This setting is locked ${reason}: ${label}.` });
 
-
-
-
-
-      const applyToAll = req.body.apply_to !== 'this';
-      if (applyToAll && existing.recurrence_type && existing.recurrence_type !== 'none') {
-        const seriesId = existing.series_id || existing.id;
-        const siblings = (await getEventsForGuild(req.params.guildId))
-          .filter(e => e.id !== req.params.eventId && (e.series_id === seriesId || e.id === seriesId));
-        if (siblings.length > 0) {
-          const perSessionKeys = new Set(['status', 'start_time', 'end_time', 'timestamp', 'message_id', 'winners_json', 'podium_json', 'dm_15min_sent', 'announcement_9hr_sent', 'event_started_sent']);
-          const seriesUpdates = {};
-          for (const [k, v] of Object.entries(updates)) {
-            if (!perSessionKeys.has(k)) seriesUpdates[k] = v;
+      if (terminal) {
+        const nonPodiumChanged = [...changedKeys].some(k => k !== 'podium_json');
+        if (nonPodiumChanged) return res.status(409).json({ error: terminalMsg });
+        if (changedKeys.has('podium_json') && !(existing.status === 'completed' && (existing.event_type || 'standard') === 'tournament')) {
+          return res.status(409).json({ error: terminalMsg });
+        }
+      } else {
+        if (changedKeys.has('event_type') && (activeRegs || bracketStarted || winnersDrawn || matches.length > 0)) {
+          return lockedResponse(reasonForSignupsLock(), 'event type');
+        }
+        if (changedKeys.has('tournament_format') && (activeRegs || bracketStarted)) {
+          return lockedResponse(activeRegs ? 'after signups open' : 'after the bracket starts', 'tournament format');
+        }
+        if (bracketStarted) {
+          const bracketLocked = [
+            ['team_mode', 'team formation'],
+            ['max_lives', 'bracket type'],
+            ['placement_mode', 'placement matches'],
+            ['max_participants', 'max participants'],
+            ['allow_waitlist', 'waitlist setting'],
+            ['require_approval', 'approval requirement'],
+            ['reg_open_time', 'registration open time'],
+            ['reg_close_time', 'registration close time'],
+            ['recurrence_type', 'recurrence'],
+            ['recurrence_days', 'recurrence'],
+            ['recurrence_weeks', 'recurrence']
+          ];
+          for (const [key, label] of bracketLocked) {
+            if (changedKeys.has(key)) return lockedResponse('after the bracket starts', label);
           }
-          for (const sib of siblings) {
-            if (Object.keys(seriesUpdates).length > 0) {
-              await updateEvent(sib.id, seriesUpdates);
-            }
-            if (Array.isArray(req.body.custom_fields)) {
-
-              await saveCustomFieldsBatch(sib.id, req.body.custom_fields.map(f => ({ ...f, id: undefined })));
-            }
-            if (sib.channel_id && sib.message_id) {
-              syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
-            }
+          if (changedKeys.has('custom_fields')) return lockedResponse('after the bracket starts', 'custom fields');
+        }
+        if (changedKeys.has('template_id') && (activeRegs || bracketStarted || winnersDrawn)) {
+          return lockedResponse(reasonForSignupsLock(), 'template');
+        }
+        if (winnersDrawn) {
+          if (changedKeys.has('winner_count')) return lockedResponse('after winners are drawn', 'winner count');
+          if (changedKeys.has('reward')) return lockedResponse('after winners are drawn', 'reward');
+        }
+        if (incomingFields !== null && !bracketStarted) {
+          const responseCounts = new Map();
+          for (const r of responses) {
+            responseCounts.set(String(r.field_id), (responseCounts.get(String(r.field_id)) || 0) + 1);
+          }
+          const incomingById = new Map(incomingFields.filter(f => f && f.id).map(f => [String(f.id), f]));
+          for (const ef of existingFields) {
+            const count = responseCounts.get(String(ef.id)) || 0;
+            if (count <= 0) continue;
+            const nf = incomingById.get(String(ef.id));
+            if (!nf) return lockedResponse('after signups open', 'custom fields with saved responses');
+            const a = normalizeFieldForCompare(ef);
+            const b = normalizeFieldForCompare(nf);
+            if (a.field_type !== b.field_type) return lockedResponse('after signups open', 'custom field type');
+            if (a.field_key !== b.field_key) return lockedResponse('after signups open', 'custom field key');
+            if (a.options !== b.options) return lockedResponse('after signups open', 'custom field choices');
+            if (a.validation_rules !== b.validation_rules) return lockedResponse('after signups open', 'custom field validation rules');
           }
         }
       }
 
-      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      const applyToAll = req.body.apply_to !== 'this';
+      let siblings = [];
+      const seriesActive = existing.recurrence_type && existing.recurrence_type !== 'none';
+      if (applyToAll && seriesActive && typeof getEventsForGuild === 'function') {
+        const seriesId = existing.series_id || existing.id;
+        siblings = ((await getEventsForGuild(req.params.guildId)) || [])
+          .filter(e => e.id !== req.params.eventId && (e.series_id === seriesId || e.id === seriesId));
+        const structuralKeys = new Set([
+          'event_type', 'tournament_format', 'team_mode', 'max_lives', 'placement_mode',
+          'template_id', 'max_participants', 'allow_waitlist', 'require_approval',
+          'reg_open_time', 'reg_close_time', 'recurrence_type', 'recurrence_days', 'recurrence_weeks',
+          'custom_fields'
+        ]);
+        const structuralChanged = [...changedKeys].some(k => structuralKeys.has(k));
+        if (siblings.length > 0 && structuralChanged) {
+          let siblingLocked = false;
+          for (const sib of siblings) {
+            const sibParts = typeof getParticipants === 'function' ? ((await getParticipants(sib.id)) || []) : [];
+            const sibActive = sibParts.some(p => p && p.status !== 'declined');
+            const sibMatches = typeof getTournamentMatches === 'function' ? ((await getTournamentMatches(sib.id)) || []) : [];
+            const sibStarted = isBracketStartedFromMatches(sibMatches);
+            const sibWinners = (sib.event_type || '') === 'giveaway' && getEventWinnersForLock(sib).length > 0;
+            if (sibActive || sibStarted || sibWinners) { siblingLocked = true; break; }
+          }
+          if (siblingLocked) return lockedResponse('after signups open', 'series changes');
+        }
+      }
+
+      await updateEvent(req.params.eventId, updates);
+
+      if (incomingFields !== null) {
+        await saveCustomFieldsBatch(req.params.eventId, incomingFields);
+      }
+
+      const botClient = getClientInstance() || clientInstance;
+      const resultingStatus = updates.status || existing.status;
+
+      if (applyToAll && seriesActive && siblings.length > 0) {
+        const perSessionKeys = new Set(['status', 'start_time', 'end_time', 'timestamp', 'message_id', 'winners_json', 'podium_json', 'dm_15min_sent', 'announcement_9hr_sent', 'event_started_sent']);
+        const seriesUpdates = {};
+        for (const [k, v] of Object.entries(updates)) {
+          if (!perSessionKeys.has(k)) seriesUpdates[k] = v;
+        }
+        for (const sib of siblings) {
+          if (Object.keys(seriesUpdates).length > 0) {
+            await updateEvent(sib.id, seriesUpdates);
+          }
+          if (incomingFields !== null) {
+            await saveCustomFieldsBatch(sib.id, incomingFields.map(f => ({ ...f, id: undefined })));
+          }
+          if (sib.status !== 'draft' && sib.channel_id && sib.message_id) {
+            syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
+          }
+        }
+      }
+
+      if (resultingStatus !== 'draft') {
+        syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
+      }
 
       res.json({ success: true });
     } catch (e) {
@@ -6082,8 +6673,6 @@ a:hover{background:#2ea043}
       res.status(500).json({ error: 'Failed to update event' });
     }
   });
-
-
   app.get('/api/stickers', requireAuth, async (req, res) => {
     try {
 
@@ -6504,23 +7093,34 @@ a:hover{background:#2ea043}
       if (!req.body?.approval_status && !req.body?.status) {
         return res.status(400).json({ error: 'approval_status or status required' });
       }
-      const { updateParticipantApproval, upsertParticipant } = await loadEventsDb();
+      const { updateParticipantApproval, upsertParticipant, getParticipants } = await loadEventsDb();
       const { syncEventDiscordEmbed, handleAutoRoleAssignment } = await import('../services/eventSyncService.js');
       const { eventId, userId } = req.params;
 
       const event = await loadEventForGuild(req, res);
       if (!event) return;
 
+      const existingP = (await getParticipants(eventId)).find(p => String(p.user_id) === String(userId)) || null;
+      // G14: omitted check_in_time preserves timestamp; explicit null clears it.
+      const hasCheckInTime = Object.prototype.hasOwnProperty.call(req.body, 'check_in_time');
       if (req.body.approval_status) {
-        await updateParticipantApproval(eventId, userId, req.body.approval_status, req.body.check_in_time || null);
-      } else if (req.body.status) {
+        await updateParticipantApproval(
+          eventId, userId, req.body.approval_status,
+          hasCheckInTime ? req.body.check_in_time : undefined
+        );
+      }
+      if (req.body.status) {
         await upsertParticipant({
           event_id: eventId,
           user_id: userId,
-          username: req.body.username || 'User',
+          username: req.body.username || existingP?.username || 'User',
           status: req.body.status,
-          approval_status: req.body.approval_status || 'approved',
-          check_in_time: req.body.check_in_time || null
+          role_selected: existingP?.role_selected || null,
+          approval_status: req.body.approval_status || existingP?.approval_status || 'approved',
+          team_id: existingP?.team_id || null,
+          is_healer: req.body.is_healer !== undefined ? (req.body.is_healer ? 1 : 0) : undefined,
+          check_in_time: hasCheckInTime ? req.body.check_in_time : undefined,
+          clear_check_in_time: hasCheckInTime && req.body.check_in_time === null
         });
       }
 
@@ -6768,17 +7368,17 @@ a:hover{background:#2ea043}
     try {
       const { getEvents, getParticipants, getTournamentMatches } = await loadEventsDb();
       let allEvents = await getEvents();
-      let tournaments = allEvents.filter(e => e.event_type === 'tournament');
+      let tournaments = allEvents.filter(e => e.event_type === 'tournament' && e.status !== 'draft');
 
       // A fresh web replica can start before the GitHub restore finishes.
       // Self-heal by pulling the structured snapshot once when empty.
-      if (tournaments.length === 0) {
+      if (tournaments.length === 0 && !allEvents.some(e => e.event_type === 'tournament')) {
         try {
           const { pullFromGithubIfStale } = await import('../database/githubDbSync.js');
           const pulled = await pullFromGithubIfStale(60000);
           if (pulled && pulled.success) {
             allEvents = await getEvents();
-            tournaments = allEvents.filter(e => e.event_type === 'tournament');
+            tournaments = allEvents.filter(e => e.event_type === 'tournament' && e.status !== 'draft');
           }
         } catch {}
       }
@@ -6798,6 +7398,7 @@ a:hover{background:#2ea043}
           description: t.description,
           event_type: t.event_type || 'tournament',
           tournament_format: t.tournament_format || '1v1',
+          team_mode: t.team_mode === 'fixed' ? 'fixed' : 'random',
           placement_mode: t.placement_mode || 'podium_only',
           max_lives: t.max_lives ? parseInt(t.max_lives, 10) : 1,
           reward: t.reward,
@@ -6829,7 +7430,7 @@ a:hover{background:#2ea043}
       let targetEventId = req.params.eventId;
       if (targetEventId === 'active' || targetEventId === 'latest') {
         const allEvents = await getEvents();
-        const tournaments = allEvents.filter(e => e.event_type === 'tournament');
+        const tournaments = allEvents.filter(e => e.event_type === 'tournament' && e.status !== 'draft');
         const active = tournaments.find(t => t.status === 'in_progress' || t.status === 'open' || t.status === 'published')
           || [...tournaments].sort((a, b) => (b.start_time || b.timestamp || 0) - (a.start_time || a.timestamp || 0))[0];
         if (active) {
@@ -6838,6 +7439,13 @@ a:hover{background:#2ea043}
       }
       const event = await getEventWithPullRecovery(targetEventId);
       if (!event || event.event_type !== 'tournament') return res.status(404).json({ error: 'Tournament not found' });
+      // G5: drafts are visible only to people who can manage the event.
+      if (event.status === 'draft') {
+        const draftJudges = await getTournamentJudges(targetEventId);
+        if (!req.user || !(await checkCanManageEvent(req.user, event, draftJudges))) {
+          return res.status(404).json({ error: 'Tournament not found' });
+        }
+      }
 
       const matches = await getTournamentMatches(targetEventId);
 
@@ -6892,6 +7500,18 @@ a:hover{background:#2ea043}
         if (!key) return { key: '', userId: null, discordName: '', ign: '', isBye: false, label: '' };
         const keyStr = String(key);
         if (keyStr.startsWith('BYE')) return { key: keyStr, userId: null, discordName: 'BYE', ign: 'BYE', isBye: true, label: 'BYE (Auto-Advance)' };
+        if (keyStr.includes('|')) {
+          const members = keyStr.split('|').map(part => parsePlayerKey(part.trim()));
+          return {
+            key: keyStr,
+            userId: null,
+            discordName: '',
+            ign: '',
+            isBye: false,
+            members,
+            label: members.map(m => m.label).join(' + ')
+          };
+        }
 
         const parts = keyStr.split('§');
         if (parts.length === 3) {
@@ -6918,15 +7538,17 @@ a:hover{background:#2ea043}
       for (const p of participants) {
         pStats.set(String(p.user_id), { wins: 0, losses: 0 });
       }
+      const expandKeyUids = (k) => String(k).split('|').map(part => part.trim().split('§')[0]).filter(uid => uid && !uid.startsWith('BYE'));
       for (const m of matches) {
         if (m.status !== 'completed' || !m.winner_id) continue;
-        const winnerUid = String(m.winner_id).split('§')[0];
-        const playerUids = (m.player_ids || []).map(k => String(k).split('§')[0]).filter(k => !k.startsWith('BYE'));
-        if (pStats.has(winnerUid)) {
-          pStats.get(winnerUid).wins += 1;
+        const winnerUids = expandKeyUids(m.winner_id);
+        const playerUids = (m.player_ids || []).flatMap(k => expandKeyUids(k));
+        const winnerSet = new Set(winnerUids);
+        for (const wUid of winnerUids) {
+          if (pStats.has(wUid)) pStats.get(wUid).wins += 1;
         }
         for (const pUid of playerUids) {
-          if (pUid !== winnerUid && pStats.has(pUid)) {
+          if (!winnerSet.has(pUid) && pStats.has(pUid)) {
             pStats.get(pUid).losses += 1;
           }
         }
@@ -6946,6 +7568,11 @@ a:hover{background:#2ea043}
           display,
           uid: /^\d{10}$/.test(uid) ? uid : null,
           status: p.status,
+          approval_status: p.approval_status || 'approved',
+          is_healer: p.is_healer === 1 ? 1 : 0,
+          checked_in: (p.checked_in === undefined || p.checked_in === null) ? 1 : p.checked_in,
+          role_confirmed: p.role_confirmed ? 1 : 0,
+          team_id: p.team_id || '',
           check_in_time: p.check_in_time,
           final_placement: p.final_placement || 0,
           wins: stats.wins,
@@ -7006,15 +7633,23 @@ a:hover{background:#2ea043}
         try { actionLogs = (await getEventAuditLogs(targetEventId)) || []; } catch { actionLogs = []; }
       }
 
+      // The shared editor lives under Manage > Events, which only server admins of
+      // this guild (and the bot owner) can open; judges and creators manage here.
+      const canOpenEditor = Boolean(req.user && (req.user.role === 'owner'
+        || (req.user.role === 'server_admin' && Array.isArray(req.user.managedGuilds)
+          && req.user.managedGuilds.map(String).includes(String(event.guild_id)))));
       res.json({
         canManage,
+        canOpenEditor,
         isOwner,
         event: {
           id: event.id,
+          guild_id: event.guild_id,
           title: event.title,
           description: event.description,
           event_type: event.event_type,
           tournament_format: event.tournament_format || '1v1',
+          team_mode: event.team_mode === 'fixed' ? 'fixed' : 'random',
           placement_mode: event.placement_mode || 'podium_only',
           max_lives: event.max_lives ? parseInt(event.max_lives, 10) : 1,
           reward: event.reward,
@@ -7043,6 +7678,7 @@ a:hover{background:#2ea043}
       const { getTournamentJudges, getParticipants, upsertParticipant, logRoleChange, getRoleAuditLogs } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
+      if ((event.tournament_format || '') !== '3v3') return res.status(400).json({ error: 'Roles panel is only for 3v3 tournaments.' });
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
@@ -7056,6 +7692,7 @@ a:hover{background:#2ea043}
       for (const p of updates) {
         if (!p.user_id) continue;
         const currentP = existing.find(x => x.user_id === p.user_id);
+        if (!currentP) continue; // never create ghost participants from role saves
         const origHealer = currentP ? (currentP.is_healer || 0) : 0;
         const newHealer = p.is_healer ? 1 : 0;
 
@@ -7068,6 +7705,9 @@ a:hover{background:#2ea043}
           user_id: p.user_id,
           username: p.username || (currentP ? currentP.username : 'User'),
           status: p.status || (currentP ? currentP.status : 'accepted'),
+          role_selected: currentP ? (currentP.role_selected || null) : null,
+          approval_status: currentP ? (currentP.approval_status || 'approved') : 'approved',
+          team_id: p.team_id !== undefined ? (p.team_id || null) : (currentP ? (currentP.team_id || null) : null),
           is_healer: newHealer,
           role_confirmed: 1,
           checked_in: p.checked_in !== undefined ? (p.checked_in ? 1 : 0) : 1
@@ -7086,32 +7726,38 @@ a:hover{background:#2ea043}
       const { getTournamentJudges, getParticipants, clearTournamentMatches, createTournamentMatch } = await loadEventsDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Tournament not found' });
+      if ((event.tournament_format || '') !== '3v3') return res.status(400).json({ error: 'Team generation is only for 3v3 tournaments.' });
 
       const judges = await getTournamentJudges(req.params.eventId);
       if (!(await checkCanManageEvent(req.user, event, judges))) {
         return res.status(403).json({ error: 'You do not have permission to generate 3v3 teams.' });
       }
 
-      const { generateBalanced3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
+      const { generateBalanced3v3Teams, groupFixed3v3Teams, syncEventDiscordEmbed } = await import('../services/eventSyncService.js');
       const participants = await getParticipants(req.params.eventId);
-      const teamResult = generateBalanced3v3Teams(participants);
+      const teamMode = event.team_mode === 'fixed' ? 'fixed' : 'random';
 
-      const force = Boolean(req.body?.force);
-
-      if (teamResult.hasImbalance && !force) {
-        return res.json({
-          success: true,
-          preview_only: true,
-          imbalance_warning: teamResult.imbalanceMessage,
-          preview: teamResult
-        });
+      // No warning/preview step: formation guarantees at most 1 healer per
+      // team and complete teams only. Illegal groups are simply not fielded.
+      let teamResult;
+      if (teamMode === 'fixed') {
+        teamResult = groupFixed3v3Teams(participants);
+        if (teamResult.teams.length === 0) {
+          return res.status(400).json({ error: 'No complete fixed teams yet — each team needs exactly 3 checked-in players sharing a team name, with at most 1 healer.' });
+        }
+      } else {
+        teamResult = generateBalanced3v3Teams(participants);
+        if (teamResult.teams.length === 0) {
+          return res.status(400).json({ error: 'Not enough eligible players to form a 3v3 team (need at least 3 checked-in registered players).' });
+        }
       }
-
 
       await clearTournamentMatches(req.params.eventId);
       const BYE = 'BYE§BYE§BYE (Auto-Advance)';
       let matchNum = 1;
-      const teamEntities = teamResult.teams.map(t => t.compound_id);
+      const teamEntities = [...teamResult.teams]
+        .sort((a, b) => b.healer_count - a.healer_count)
+        .map(t => t.compound_id);
 
       for (let i = 0; i < teamEntities.length; i += 2) {
         const t1 = teamEntities[i];
@@ -7146,6 +7792,7 @@ a:hover{background:#2ea043}
       res.json({
         success: true,
         preview_only: false,
+        team_mode: teamMode,
         teams: teamResult.teams,
         unassigned: teamResult.unassigned
       });
@@ -7196,7 +7843,10 @@ a:hover{background:#2ea043}
 
       const matches = await getTournamentMatches(req.params.eventId);
       const matchObj = matches.find(m => m.id === matchId);
-      if (matchObj && matchObj.cooldown_until && matchObj.cooldown_until > Date.now() && !skipCooldown) {
+      if (!matchObj) return res.status(404).json({ error: 'Match not found' });
+      if (!(matchObj.player_ids || []).includes(winnerId)) return res.status(400).json({ error: 'Winner is not a competitor in this match.' });
+      if (matchObj.status === 'completed') return res.status(400).json({ error: 'Match already completed. Use Re-open match to change the result.' });
+      if (matchObj.cooldown_until && matchObj.cooldown_until > Date.now() && !skipCooldown) {
         const remMs = matchObj.cooldown_until - Date.now();
         const remMin = Math.floor(remMs / 60000);
         const remSec = Math.floor((remMs % 60000) / 1000);

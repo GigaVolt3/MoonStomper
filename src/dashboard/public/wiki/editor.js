@@ -1,6 +1,6 @@
 import { registry } from './blocks/registry.js';
 import { getActiveWikiPage, getActiveWikiBlocks, setActiveWikiBlocks, getWikiEditMode, setWikiEditMode, getWikiUserRole } from './state.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, isWikiRouteActive } from './helpers.js';
 import { $, toast, showConfirmDialog } from './context.js';
 import { createRenderContext, wikiRenderBlockWithContext, wikiRenderBlocks, wikiInitLazyBlocks } from './render.js';
 import { pushHistory, undo, redo, clearHistory } from './editor/core.js';
@@ -14,6 +14,7 @@ import { showFormattingToolbar, hideFormattingToolbar } from './editor/formattin
 import { esc, validateJsonContent as sharedValidate, generateDiff, getMediaField } from './json-editor-shared.js';
 import { delegate } from '../js/delegated.js';
 import { loadAce } from '../js/wiki-vendor.js';
+import { moreMenu, confirmAction } from '../js/ui-kit.js';
 
 function showBlockEditTab(tab) {
   var content = document.getElementById('wiki-edit-tab-content');
@@ -82,6 +83,13 @@ delegate('click', {
   'wiki.editor.json-submit': () => {
     window.wikiJsonSubmitEdit();
   },
+  'wiki.editor.browse-media': () => {
+    window.wikiOpenMediaLibrary(function(media) {
+      // Insert the image with its media data already set, then open the
+      // block editor on that exact block (top-level or nested).
+      window.wikiAddBlock('image', null, { src: media.url, alt: media.filename || '' });
+    });
+  },
 });
 delegate('change', {
   'wiki.editor.media-upload': (el, event) => {
@@ -126,6 +134,17 @@ function resolveNestedBlock(blocks, path, index) {
   if (!path || !path.length) return blocks[index];
   var arr = resolveNestedContainer(blocks, path);
   return arr ? arr[index] : null;
+}
+
+function parseBlockPath(el) {
+  var raw = el && el.getAttribute ? el.getAttribute('data-block-path') : null;
+  if (!raw) return null;
+  try {
+    var parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length ? parsed : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 
@@ -209,7 +228,14 @@ window.wikiResetDraftAndEdit = function() {
 };
 
 window.wikiClearDraftBtn = async function() {
-  if (await showConfirmDialog('Are you sure you want to discard your draft? This cannot be undone.')) {
+  var confirmed = await confirmAction({
+    title: 'Clear draft?',
+    body: 'Discard your unsaved draft on this device? This cannot be undone.',
+    confirmLabel: 'Clear Draft',
+    danger: true
+  });
+  if (confirmed) {
+    if (!isWikiRouteActive()) return;
     var page = getActiveWikiPage();
     if (page && page.id) clearDraft(page.id);
     wikiExitEditMode();
@@ -479,6 +505,7 @@ export function wikiExitEditMode() {
   var page = getActiveWikiPage();
   if (page) {
     import('./page-loader.js').then(function(mod) {
+      if (!isWikiRouteActive()) return;
       if (mod.wikiLoadPageContent) mod.wikiLoadPageContent(page);
     });
   }
@@ -591,6 +618,7 @@ export function wikiRenderEditBlocks() {
     done = true;
     _editRenderPending = false;
     clearTimeout(fallbackTimer);
+    if (!isWikiRouteActive()) return;
     _doRenderEditBlocks();
   }
   requestAnimationFrame(finish);
@@ -1454,22 +1482,28 @@ function wikiRenderEditSidebar(blocks) {
         '<div class="wiki-dropdown" id="wiki-add-block-dropdown">' + dropdownItems + '</div>' +
       '</div>' +
       '<div style="display:flex;gap:4px;margin-bottom:6px;">' +
-        '<button class="btn btn-secondary btn-sm" data-click="wiki.editor.undo" title="Undo (Ctrl+Z)" style="flex:1;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a5 5 0 015 5v2M3 10l4-4M3 10l4 4"/></svg></button>' +
-        '<button class="btn btn-secondary btn-sm" data-click="wiki.editor.redo" title="Redo (Ctrl+Y)" style="flex:1;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a5 5 0 00-5 5v2m10-7l-4-4m4 4l-4 4"/></svg></button>' +
+        '<button class="btn btn-secondary btn-sm" data-click="wiki.editor.undo" aria-label="Undo" title="Undo (Ctrl+Z)" style="flex:1;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a5 5 0 015 5v2M3 10l4-4M3 10l4 4"/></svg> Undo</button>' +
+        '<button class="btn btn-secondary btn-sm" data-click="wiki.editor.redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" style="flex:1;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a5 5 0 00-5 5v2m10-7l-4-4m4 4l-4 4"/></svg> Redo</button>' +
       '</div>' +
       '<div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:6px;" id="wiki-edit-block-count">' + (blocks ? blocks.length : 0) + ' block' + (blocks && blocks.length !== 1 ? 's' : '') + '</div>' +
-      '<button class="btn btn-primary btn-sm wiki-edit-sidebar-btn" id="wiki-save-btn" data-click="wiki.editor.save">' +
+      '<button class="btn btn-primary btn-sm wiki-edit-sidebar-btn" id="wiki-save-btn" data-click="wiki.editor.save" title="' + ((function(){ var r = getWikiUserRole(); return (r === 'trusted_editor' || r === 'moderator' || r === 'admin') ? 'Publish changes (Ctrl+S)' : 'Submit for review (Ctrl+S)'; })()) + '">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>' + ((function(){ var r = getWikiUserRole(); return (r === 'trusted_editor' || r === 'moderator' || r === 'admin') ? 'Publish changes' : 'Submit for review'; })()) +
       '</button>' +
       '<button id="btn-edit-json" class="btn btn-secondary btn-sm wiki-edit-sidebar-btn" data-click="wiki.editor.toggle-json">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>Edit JSON' +
       '</button>' +
+      '<button class="btn btn-secondary btn-sm wiki-edit-sidebar-btn" data-click="wiki.editor.browse-media">' +
+        '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M14 8h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>Browse Media Library' +
+      '</button>' +
       '<button class="btn btn-secondary btn-sm wiki-edit-sidebar-btn" data-click="wiki.editor.json-help">' +
         '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>JSON Structure Help' +
       '</button>' +
-      '<button class="btn btn-danger btn-sm wiki-edit-sidebar-btn" data-click="wiki.editor.clear-draft">' +
-        '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>Clear Draft' +
-      '</button>' +
+      '<div class="wiki-edit-sidebar-danger-zone" style="margin-top:16px;padding-top:10px;border-top:1px solid var(--danger-border, var(--red));">' +
+        '<div class="wiki-danger-zone-title" style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:var(--red);margin-bottom:6px;">Danger zone</div>' +
+        '<button class="btn btn-danger btn-sm wiki-edit-sidebar-btn wiki-clear-draft-btn" data-click="wiki.editor.clear-draft" aria-label="Clear Draft" title="Discard this local draft" style="width:auto;">' +
+          '<svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" class="wiki-btn-icon"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>Clear Draft' +
+        '</button>' +
+      '</div>' +
     '</div>' +
   '</div>';
 }
@@ -1517,16 +1551,7 @@ function initMediaHandlers() {
   document.addEventListener('wiki-media-uploaded', function(e) {
     var detail = e.detail;
     if (detail && detail.url) {
-      wikiAddBlock('image');
-      var blocks = getActiveWikiBlocks();
-      var last = blocks[blocks.length - 1];
-      if (last && last.type === 'image') {
-        last.data.src = detail.url;
-        last.data.alt = detail.filename || '';
-        setActiveWikiBlocks(blocks);
-        pushHistory(blocks);
-        wikiRenderEditBlocks();
-      }
+      wikiAddBlock('image', null, { src: detail.url, alt: detail.filename || '' });
     }
   });
 }
@@ -1563,47 +1588,50 @@ function initCopyPasteListeners() {
 }
 
 function initFormattingToolbar() {
-  var contentArea = $('wiki-content');
-  if (!contentArea) return;
-  contentArea.addEventListener('focus', function(e) {
+  // Document-level handlers so the toolbar keeps working after renderWiki
+  // rebuilds #wiki-content, and shows for the whole inline edit session
+  // (not only while text is selected).
+  function maybeShowFor(el) {
+    if (!el || !el.classList || !el.classList.contains('wiki-inline-editor-content')) return false;
+    if (!getWikiEditMode()) return false;
+    var blockEl = el.closest('.wiki-block');
+    if (!blockEl) return false;
+    var block = getActiveWikiBlocks()[parseInt(blockEl.dataset.blockIndex, 10)];
+    if (!block || !isInlineType(block.type)) return false;
+    if (!document.querySelector('.wiki-formatting-toolbar-wrap')) showFormattingToolbar(el);
+    return true;
+  }
+  function inlineEditorStillOpen() {
+    if (!getWikiEditMode()) return false;
+    return !!document.querySelector('.wiki-inline-editor-content');
+  }
+  document.addEventListener('focusin', function(e) { maybeShowFor(e.target); }, true);
+  document.addEventListener('focusout', function(e) {
     if (!e.target.classList || !e.target.classList.contains('wiki-inline-editor-content')) return;
-    if (!getWikiEditMode()) return;
-    var blockEl = e.target.closest('.wiki-block');
-    if (!blockEl) return;
-    var block = getActiveWikiBlocks()[parseInt(blockEl.dataset.blockIndex)];
-    if (!block || block.type !== 'text') return;
-    showFormattingToolbar(e.target);
+    setTimeout(function() {
+      if (inlineEditorStillOpen()) {
+        var active = document.activeElement;
+        if (active && active.classList && active.classList.contains('wiki-inline-editor-content')) {
+          maybeShowFor(active);
+        }
+        return;
+      }
+      hideFormattingToolbar();
+    }, 0);
   }, true);
-  contentArea.addEventListener('blur', function(e) {
-    if (!e.target.classList || !e.target.classList.contains('wiki-inline-editor-content')) return;
-    hideFormattingToolbar();
-  }, true);
-  contentArea.addEventListener('click', function(e) {
-    var toolbar = e.target.closest('.wiki-formatting-toolbar-wrap');
-    if (toolbar) return;
-    if (!e.target.classList || !e.target.classList.contains('wiki-inline-editor-content')) return;
-    if (!getWikiEditMode()) return;
-    var blockEl = e.target.closest('.wiki-block');
-    if (!blockEl) return;
-    var block = getActiveWikiBlocks()[parseInt(blockEl.dataset.blockIndex)];
-    if (!block || block.type !== 'text') return;
-    showFormattingToolbar(e.target);
+  document.addEventListener('click', function(e) {
+    if (e.target.closest && e.target.closest('.wiki-formatting-toolbar-wrap')) return;
+    maybeShowFor(e.target);
   });
   document.addEventListener('selectionchange', function() {
     if (!getWikiEditMode()) return;
     var active = document.activeElement;
     if (!active || !active.classList || !active.classList.contains('wiki-inline-editor-content')) {
+      if (inlineEditorStillOpen()) return;
       hideFormattingToolbar();
       return;
     }
-    var blockEl = active.closest('.wiki-block');
-    if (!blockEl) return;
-    var block = getActiveWikiBlocks()[parseInt(blockEl.dataset.blockIndex)];
-    if (!block || block.type !== 'text') return;
-    var sel = window.getSelection();
-    if (sel && sel.toString().length > 0) {
-      showFormattingToolbar(active);
-    }
+    maybeShowFor(active);
   });
 }
 
@@ -1639,14 +1667,40 @@ window.wikiPasteBlocks = function() {
   toast('Pasted ' + pasted.length + ' block(s)', 'success');
 };
 
-window.wikiDuplicateBlock = function(index) {
+window.wikiDuplicateBlock = function(index, path) {
   var blocks = getActiveWikiBlocks();
-  if (!blocks[index]) return;
-  var dup = JSON.parse(JSON.stringify(blocks[index]));
-  blocks.splice(index + 1, 0, dup);
+  var arr = (path && path.length) ? resolveNestedContainer(blocks, path) : blocks;
+  if (!arr || !arr[index]) return;
+  var dup = JSON.parse(JSON.stringify(arr[index]));
+  arr.splice(index + 1, 0, dup);
   setActiveWikiBlocks(blocks);
   pushHistory(blocks);
   wikiRenderEditBlocks();
+};
+
+window.wikiCopyBlockAt = function(index, path) {
+  var blocks = getActiveWikiBlocks();
+  var block = resolveNestedBlock(blocks, path, index);
+  if (!block) return;
+  clipboard = [JSON.parse(JSON.stringify(block))];
+  toast('Copied 1 block(s)', 'success');
+};
+
+window.wikiOpenBlockMenu = function(el) {
+  if (!el) return;
+  var index = parseInt(el.dataset.blockIndex, 10);
+  if (isNaN(index)) return;
+  var path = parseBlockPath(el);
+  var blocks = getActiveWikiBlocks();
+  var arr = (path && path.length) ? resolveNestedContainer(blocks, path) : blocks;
+  if (!arr) return;
+  moreMenu(el, [
+    { label: 'Copy', onSelect: function() { window.wikiCopyBlockAt(index, path); } },
+    { label: 'Duplicate', onSelect: function() { window.wikiDuplicateBlock(index, path); } },
+    { label: 'Move up', disabled: index <= 0, onSelect: function() { window.wikiMoveBlockUp(index, path); } },
+    { label: 'Move down', disabled: index >= arr.length - 1, onSelect: function() { window.wikiMoveBlockDown(index, path); } },
+    { label: 'Delete', danger: true, onSelect: function() { window.wikiDeleteBlock(index, path); } }
+  ]);
 };
 
 function wikiDuplicateSelected() {
@@ -1830,7 +1884,14 @@ window.wikiSaveBlockEdit = function(index) {
 };
 
 window.wikiDeleteBlock = async function(index, path) {
-  if (!(await showConfirmDialog('Remove this block?'))) return;
+  var confirmed = await confirmAction({
+    title: 'Remove block?',
+    body: 'Remove this block from the page? You can still cancel by editing before publishing.',
+    confirmLabel: 'Remove block',
+    danger: true
+  });
+  if (!confirmed) return;
+  if (!isWikiRouteActive()) return;
   var blocks = getActiveWikiBlocks();
   if (path && path.length) {
     var container = resolveNestedContainer(blocks, path);
@@ -1846,7 +1907,14 @@ window.wikiDeleteBlock = async function(index, path) {
 
 window.wikiDeleteSelected = async function() {
   if (!selectedBlockIndices.size) return;
-  if (!(await showConfirmDialog('Remove ' + selectedBlockIndices.size + ' block(s)?'))) return;
+  var confirmed = await confirmAction({
+    title: 'Remove selected blocks?',
+    body: 'Remove ' + selectedBlockIndices.size + ' selected block(s)?',
+    confirmLabel: 'Remove blocks',
+    danger: true
+  });
+  if (!confirmed) return;
+  if (!isWikiRouteActive()) return;
   var blocks = getActiveWikiBlocks();
   var sorted = Array.from(selectedBlockIndices).sort(function(a, b) { return b - a; });
   sorted.forEach(function(idx) {
@@ -2028,20 +2096,14 @@ function waitForBlockEl(selector, maxWait, onFound) {
 }
 
 window.wikiEditBlockFromButton = function(btn, index) {
-  var path = btn ? btn.getAttribute('data-block-path') : null;
-  var parsed = null;
-  if (path) { try { parsed = JSON.parse(path); } catch (e) { parsed = null; } }
-  wikiEditBlock(index, parsed && parsed.length ? parsed : null);
+  wikiEditBlock(index, parseBlockPath(btn));
 };
 
 window.wikiDeleteBlockFromButton = function(btn, index) {
-  var path = btn ? btn.getAttribute('data-block-path') : null;
-  var parsed = null;
-  if (path) { try { parsed = JSON.parse(path); } catch (e) { parsed = null; } }
-  wikiDeleteBlock(index, parsed && parsed.length ? parsed : null);
+  wikiDeleteBlock(index, parseBlockPath(btn));
 };
 
-window.wikiAddBlock = function(type, insertIndex) {
+window.wikiAddBlock = function(type, insertIndex, presetData) {
   var blocks = getActiveWikiBlocks();
   var insertAt;
   var containerPath = pendingInsertPath;
@@ -2062,6 +2124,9 @@ window.wikiAddBlock = function(type, insertIndex) {
 
   var newBlock = registry.createBlock(type);
   newBlock.data.layout = { mode: 'flow' };
+  if (presetData && typeof presetData === 'object') {
+    Object.assign(newBlock.data, presetData);
+  }
 
   var nested = containerPath && containerPath.length > 0;
   if (nested) {
@@ -2245,27 +2310,29 @@ function findBarrierCollision(targetEl, container) {
   return null;
 }
 
-window.wikiMoveBlockUp = function(index) {
+window.wikiMoveBlockUp = function(index, path) {
   var blocks = getActiveWikiBlocks();
-  if (index <= 0) return;
-  var temp = blocks[index];
-  blocks[index] = blocks[index - 1];
-  blocks[index - 1] = temp;
-  if (blocks[index].data && blocks[index].data.layout) blocks[index].data.layout.z = index;
-  if (blocks[index - 1].data && blocks[index - 1].data.layout) blocks[index - 1].data.layout.z = index - 1;
+  var arr = (path && path.length) ? resolveNestedContainer(blocks, path) : blocks;
+  if (!arr || index <= 0 || index >= arr.length) return;
+  var temp = arr[index];
+  arr[index] = arr[index - 1];
+  arr[index - 1] = temp;
+  if (arr[index].data && arr[index].data.layout) arr[index].data.layout.z = index;
+  if (arr[index - 1].data && arr[index - 1].data.layout) arr[index - 1].data.layout.z = index - 1;
   setActiveWikiBlocks(blocks);
   pushHistory(blocks);
   wikiRenderEditBlocks();
 };
 
-window.wikiMoveBlockDown = function(index) {
+window.wikiMoveBlockDown = function(index, path) {
   var blocks = getActiveWikiBlocks();
-  if (index >= blocks.length - 1) return;
-  var temp = blocks[index];
-  blocks[index] = blocks[index + 1];
-  blocks[index + 1] = temp;
-  if (blocks[index].data && blocks[index].data.layout) blocks[index].data.layout.z = index;
-  if (blocks[index + 1].data && blocks[index + 1].data.layout) blocks[index + 1].data.layout.z = index + 1;
+  var arr = (path && path.length) ? resolveNestedContainer(blocks, path) : blocks;
+  if (!arr || index < 0 || index >= arr.length - 1) return;
+  var temp = arr[index];
+  arr[index] = arr[index + 1];
+  arr[index + 1] = temp;
+  if (arr[index].data && arr[index].data.layout) arr[index].data.layout.z = index;
+  if (arr[index + 1].data && arr[index + 1].data.layout) arr[index + 1].data.layout.z = index + 1;
   setActiveWikiBlocks(blocks);
   pushHistory(blocks);
   wikiRenderEditBlocks();
@@ -2409,12 +2476,13 @@ window.wikiToggleJsonMode = async function() {
               <button id="json-btn-format" class="btn btn-secondary btn-sm">Format</button>
               <button id="json-btn-validate" class="btn btn-secondary btn-sm">Validate</button>
             </div>
-            <div style="display:flex; gap:10px;">
-              <button id="json-btn-reset" class="btn btn-danger btn-sm">Reset</button>
+            <div style="display:flex; gap:10px; align-items:center;">
               <button id="json-btn-download" class="btn btn-secondary btn-sm">Download .json</button>
-              <label class="btn btn-primary btn-sm" style="margin:0;cursor:pointer;">
+              <label class="btn btn-secondary btn-sm" style="margin:0;cursor:pointer;">
                 Upload .json <input type="file" id="json-upload" accept=".json" style="display:none;">
               </label>
+              <span aria-hidden="true" style="width:1px;height:20px;background:var(--border);display:inline-block;"></span>
+              <button id="json-btn-reset" class="btn btn-danger btn-sm">Reset</button>
             </div>
           </div>
           <div id="json-media-section" style="display:none; padding:15px; background:var(--red-bg); border-bottom:1px solid var(--red-bg);">
@@ -2439,7 +2507,13 @@ window.wikiToggleJsonMode = async function() {
         window.validateJsonContent(true);
       });
       document.getElementById('json-btn-reset').addEventListener('click', async function() {
-        if (!(await showConfirmDialog('Discard all changes and reset to original page?'))) return;
+        var confirmed = await confirmAction({
+          title: 'Reset JSON editor?',
+          body: 'Discard all changes and reset to the original page content? This cannot be undone.',
+          confirmLabel: 'Reset',
+          danger: true
+        });
+        if (!confirmed) return;
         jsonAceEditor.setValue(JSON.stringify(jsonOriginalBlocks, null, 2), -1);
         localStorage.removeItem('wiki_json_draft_' + window.getActiveWikiPageSlug());
         toast('Reset to original', 'success');
@@ -2689,10 +2763,16 @@ window.wikiJsonShowDiff = function() {
   sumHtml += '<div style="color:var(--red);">- ' + diff.del + ' Deleted</div>';
   sumHtml += '</div>';
 
+  var jsonRoleForModal = getWikiUserRole();
+  var jsonTrustedForModal = jsonRoleForModal === 'trusted_editor' || jsonRoleForModal === 'moderator' || jsonRoleForModal === 'admin';
+  var jsonReasonHint = jsonTrustedForModal ? 'Describe your changes (optional)' : 'Describe your changes (required)';
+  var jsonActionLabel = jsonTrustedForModal ? 'Publish changes' : 'Submit for review';
+  var jsonReasonHtml = '<label>' + jsonReasonHint + '<textarea id="wiki-json-save-reason" class="wiki-input wiki-textarea" rows="3" placeholder="e.g. Added section on GvG builds"></textarea></label>';
+
   overlay.innerHTML = '<div class="wiki-edit-block-modal" style="max-width:600px; max-height:80vh; display:flex; flex-direction:column;">' +
     '<div class="wiki-edit-modal-header"><h3>Review JSON Changes</h3><button class="btn btn-secondary btn-sm" data-click="wiki.editor.close-json-diff">&#x2715;</button></div>' +
-    '<div class="wiki-edit-modal-body" style="padding:16px; overflow-y:auto; flex:1;">' + sumHtml + h + '</div>' +
-    '<div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.editor.close-json-diff">Cancel</button><button class="btn btn-primary" data-click="wiki.editor.json-submit">Save & Submit</button></div>' +
+    '<div class="wiki-edit-modal-body" style="padding:16px; overflow-y:auto; flex:1;">' + sumHtml + h + jsonReasonHtml + '</div>' +
+    '<div class="wiki-edit-modal-footer"><button class="btn btn-secondary" data-click="wiki.editor.close-json-diff">Cancel</button><button class="btn btn-primary" data-click="wiki.editor.json-submit">' + jsonActionLabel + '</button></div>' +
     '</div>';
 
   document.body.appendChild(overlay);
@@ -2705,24 +2785,30 @@ window.wikiJsonSubmitEdit = function() {
   var pageRef = window.getActiveWikiPageSlug();
   if (!pageRef || pageRef === 'unknown') return;
 
-  document.getElementById('wiki-json-diff-overlay').remove();
-
   var activePageForJson = window._getActiveWikiPage ? window._getActiveWikiPage() : null;
   var jsonRole = getWikiUserRole();
   var jsonTrusted = jsonRole === 'trusted_editor' || jsonRole === 'moderator' || jsonRole === 'admin';
   var jsonBaseVersion = activePageForJson ? activePageForJson.version : undefined;
+  var reasonInput = document.getElementById('wiki-json-save-reason');
+  var jsonReason = reasonInput ? reasonInput.value.trim() : '';
+  if (!jsonTrusted && !jsonReason) {
+    toast('Change reason is required.', 'error');
+    return;
+  }
+
+  document.getElementById('wiki-json-diff-overlay').remove();
 
   var payload = jsonTrusted
     ? {
         content_blocks: newBlocks,
         content: JSON.stringify(newBlocks),
-        reason: 'Bulk JSON Editor update',
+        reason: jsonReason,
         expected_version: jsonBaseVersion
       }
     : {
         blocks: newBlocks,
         new_content_blocks: newBlocks,
-        reason: 'Bulk JSON Editor update',
+        reason: jsonReason,
         base_version: jsonBaseVersion
       };
 

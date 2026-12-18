@@ -48,12 +48,16 @@ describe('L1 web login sheet', () => {
 
 describe('H1 guest entries and Get the app rehome (web)', () => {
   const appJs = read('app.js');
+  const coreJs = read('core.js');
   const downloadsJs = read('modules/downloads.js');
 
   it('exposes Home/Codes/Wiki/Get the app to guests', () => {
     expect(appJs).toContain("new Set(['codes', 'home', 'wiki', 'downloads'])");
-    expect(appJs).toContain("label: 'Get the app'");
-    expect(appJs).toContain("item.destination !== 'wiki'");
+    expect(coreJs).toContain("{ id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads' }");
+    // Home and Wiki are public destinations; guest model keeps them.
+    expect(coreJs).toMatch(/id: 'home', destination: 'home', label: 'Home'[^}]*routes:/);
+    expect(coreJs).toMatch(/id: 'wiki', destination: 'wiki', label: 'Wiki'[^}]*routes:/);
+    expect(appJs).toContain('getNavModel(State.user?.role || null)');
   });
 
   it('renders Get the app with PC primary, APK secondary and install steps', () => {

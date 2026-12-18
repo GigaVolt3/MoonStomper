@@ -394,3 +394,19 @@ export function showOverlayPrompt({
   }
   return handle.promise.then((ok) => (ok ? captured : null));
 }
+
+// Shared shell confirm helper (WS1): names the effect and resolves boolean.
+export function confirmAction({
+  title = 'Confirm',
+  body = '',
+  bodyHtml = '',
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  danger = false,
+  variant = 'dialog',
+} = {}) {
+  const opts = { title, confirmLabel, cancelLabel, danger: Boolean(danger), variant };
+  if (bodyHtml) opts.bodyHtml = String(bodyHtml);
+  else opts.bodyText = String(body ?? '');
+  return showOverlayConfirm(opts);
+}

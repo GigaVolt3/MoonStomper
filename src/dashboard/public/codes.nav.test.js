@@ -22,11 +22,14 @@ describe('/codes native main-website integration', () => {
   });
 
   it('routes Redeem Codes natively in-app across roles without href reload', () => {
-    const codesEntries = coreJs.match(/\{\s*id:\s*'codes'[^}]*\}/g) || [];
-    expect(codesEntries.length).toBe(4);
-    for (const entry of codesEntries) {
+    const navEntries = coreJs.match(/\{\s*id:\s*'[^']+'[^}]*\}/g) || [];
+    expect(navEntries.length).toBeGreaterThan(0);
+    for (const entry of navEntries) {
       expect(entry).not.toContain('href:');
     }
+    // Redeem Codes is one child page of the single Home destination.
+    expect(coreJs).toContain("{ id: 'codes', label: 'Redeem Codes', icon: 'ticket', route: 'codes' }");
+    expect(coreJs).toMatch(/id: 'home'[^}]*children: \[[\s\S]*?route: 'codes'/);
     expect(appJs).toContain("'codes':          () => import('./modules/codes.js').then(m => m.renderCodes())");
     expect(appJs).not.toContain("window.location.assign('/codes')");
   });

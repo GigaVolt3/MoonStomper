@@ -46,7 +46,7 @@ describe('C1-C3 Chat, Me routes and legacy aliases', () => {
   it('me hub links the existing pages without removing them', () => {
     const me = read('modules/me.js');
     expect(me).toContain('renderMe');
-    for (const id of ['user-profile', 'me-guild', 'user-notifications', 'settings', 'me-advanced', 'downloads']) {
+    for (const id of ['user-profile', 'me-guild', 'user-notifications', 'settings', 'downloads']) {
       expect(me).toContain(id);
     }
   });

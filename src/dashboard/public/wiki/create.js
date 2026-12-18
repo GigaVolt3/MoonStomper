@@ -1,9 +1,10 @@
 import { api, toast } from './context.js';
-import { wikiEscape } from './helpers.js';
+import { wikiEscape, isWikiRouteActive } from './helpers.js';
 import { uploadedFileRowHtml } from '../js/render-safe.js';
 import { renderWiki } from './index.js';
 import { migrateBlocks, validateBlock } from './blocks/schema.js';
 import { getCachedCategories, setCachedCategories } from './state.js';
+import { getTemplates } from './templates.js';
 import { delegate } from '../js/delegated.js';
 
 delegate('click', {
@@ -20,11 +21,16 @@ async function wikiShowCreateForm() {
   if (!cachedCategories) setCachedCategories(categories);
   const catOptions = categories.map(function(c) { return '<option value="' + wikiEscape(c.name) + '">' + wikiEscape(c.name) + '</option>'; }).join('');
 
+  const templates = getTemplates();
+  const templateOptions = templates.map(function(t) {
+    return '<option value="' + wikiEscape(t.name) + '"' + (t.name === 'guide' ? ' selected' : '') + '>' + wikiEscape(t.label) + '</option>';
+  }).join('');
+
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   overlay.id = 'wiki-create-overlay';
   overlay.className = 'modal-overlay wiki-overlay';
-  overlay.innerHTML = '<div class="wiki-create-modal"><div class="wiki-create-header"><h2>Create Wiki Page</h2><button class="btn btn-secondary btn-sm" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay">\u2715</button></div><div class="wiki-create-body"><label>Title *<input id="wiki-create-title" class="wiki-input" placeholder="Page title"></label><label>Category *<select id="wiki-create-category" class="wiki-input"><option value="">Select category...</option>' + catOptions + '<option value="__new__">+ New Category</option></select></label><div id="wiki-new-category-wrap" style="display:none"><label>New Category Name<input id="wiki-create-new-cat" class="wiki-input" placeholder="Enter new category name"></label></div><label>Page Type<select id="wiki-create-type" class="wiki-input"><option value="standard">Standard Page</option><option value="build">Build Guide</option></select></label><label>Tags <input id="wiki-create-tags" class="wiki-input" placeholder="Comma separated (PvE, Beginner, etc)"></label><label>Game Version <input id="wiki-create-version" class="wiki-input" placeholder="e.g. 1.3"></label><label>Summary <textarea id="wiki-create-summary" class="wiki-input wiki-textarea" placeholder="Brief description of this page" rows="3"></textarea></label><div class="wiki-json-import-section" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);"><label class="btn btn-sm btn-secondary" style="display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;width:100%;margin-bottom:8px;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>Import from JSON<input type="file" id="wiki-json-import" accept=".json,image/*" multiple style="display:none;"></label><button class="btn btn-sm btn-secondary" data-click="wiki.create.show-json-help" style="margin-top:8px;width:100%;">How JSON structure works</button></div></div><div class="wiki-create-footer"><button class="btn btn-secondary" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay">Cancel</button><button class="btn btn-primary" data-click="wiki.create.submit">Create Page</button></div></div>';
+  overlay.innerHTML = '<div class="wiki-create-modal"><div class="wiki-create-header"><h2>Create Wiki Page</h2><button class="btn btn-secondary btn-sm" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay">\u2715</button></div><div class="wiki-create-body"><div class="wiki-json-import-section" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border);"><label class="btn btn-sm btn-secondary" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0;"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>Import from JSON<input type="file" id="wiki-json-import" accept=".json,image/*" multiple style="display:none;"></label><button type="button" class="btn btn-sm btn-secondary" data-click="wiki.create.show-json-help" style="margin:0;">How JSON structure works</button><span class="wiki-muted" style="font-size:0.72rem;">Or start from a blank template below</span></div><label>Title *<input id="wiki-create-title" class="wiki-input" placeholder="Page title"></label><label>Category *<select id="wiki-create-category" class="wiki-input"><option value="">Select category...</option>' + catOptions + '<option value="__new__">+ New Category</option></select></label><div id="wiki-new-category-wrap" style="display:none"><label>New Category Name<input id="wiki-create-new-cat" class="wiki-input" placeholder="Enter new category name"></label></div><label>Page Type<select id="wiki-create-type" class="wiki-input">' + templateOptions + '</select></label><label>Tags <input id="wiki-create-tags" class="wiki-input" placeholder="Comma separated (PvE, Beginner, etc)"></label><label>Game Version <input id="wiki-create-version" class="wiki-input" placeholder="e.g. 1.3"></label><label>Summary <textarea id="wiki-create-summary" class="wiki-input wiki-textarea" placeholder="Brief description of this page" rows="3"></textarea></label></div><div class="wiki-create-footer"><button class="btn btn-secondary" data-click="wiki.create.close-overlay" data-overlay-id="wiki-create-overlay">Cancel</button><button class="btn btn-primary" data-click="wiki.create.submit">Create Page</button></div></div>';
   document.body.appendChild(overlay);
 
   overlay.querySelector('#wiki-create-category').addEventListener('change', function(e) {
@@ -62,7 +68,21 @@ function setupJsonImport() {
           var opt = Array.from(catSelect.options).find(function(o) { return o.value === data.category; });
           if (opt) { catSelect.value = data.category; }
         }
-        if (data.page_type) document.getElementById('wiki-create-type').value = data.page_type;
+        if (data.page_type) {
+          var typeSelect = document.getElementById('wiki-create-type');
+          if (typeSelect) {
+            var alias = data.page_type === 'standard' ? 'guide' : (data.page_type === 'build' ? 'build-guide' : data.page_type);
+            var hasOption = Array.from(typeSelect.options).some(function(o) { return o.value === alias; });
+            if (!hasOption) {
+              var opt = document.createElement('option');
+              opt.value = data.page_type;
+              opt.textContent = data.page_type;
+              typeSelect.appendChild(opt);
+              alias = data.page_type;
+            }
+            typeSelect.value = alias;
+          }
+        }
         if (data.tags) document.getElementById('wiki-create-tags').value = data.tags;
         if (data.game_version) document.getElementById('wiki-create-version').value = data.game_version;
         if (data.summary) document.getElementById('wiki-create-summary').value = data.summary;
@@ -356,7 +376,7 @@ window.wikiSubmitCreate = async function() {
   const data = {
     title: title,
     category: category,
-    page_type: document.getElementById('wiki-create-type')?.value || 'standard',
+    page_type: document.getElementById('wiki-create-type')?.value || 'guide',
     tags: document.getElementById('wiki-create-tags')?.value || '',
     game_version: document.getElementById('wiki-create-version')?.value || '',
     summary: document.getElementById('wiki-create-summary')?.value || '',
@@ -368,7 +388,7 @@ window.wikiSubmitCreate = async function() {
   if (res?.success) {
     document.getElementById('wiki-create-overlay')?.remove();
     toast('Draft saved successfully', 'success');
-    renderWiki();
+    if (isWikiRouteActive()) renderWiki();
   } else {
     toast(res?.error || 'Failed to create page', 'error');
   }
