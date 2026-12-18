@@ -283,13 +283,7 @@ const formatBrowserLocalTime = ts => {
   } catch {
     timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
-  let tzName = '';
-  try {
-    const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(d);
-    const tzPart = parts.find(p => p.type === 'timeZoneName');
-    if (tzPart) tzName = tzPart.value;
-  } catch {}
-  return `${day} ${month} ${year}, ${timeStr}${tzName ? ' (' + tzName + ')' : ''}`;
+  return `${day} ${month} ${year}, ${timeStr}`;
 };
 let currentModal = null;
 

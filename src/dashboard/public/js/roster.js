@@ -91,14 +91,7 @@ document.addEventListener('click', function (ev) {
     if (!ts) return 'TBD';
     const d = new Date(ts);
     if (isNaN(d)) return 'TBD';
-    const base = d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    let tz = '';
-    try {
-      const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(d);
-      const tzPart = parts.find(p => p.type === 'timeZoneName');
-      if (tzPart) tz = ` (${tzPart.value})`;
-    } catch (_) {}
-    return base + tz;
+    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   }
 
   function esc(s) {

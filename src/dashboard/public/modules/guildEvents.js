@@ -377,19 +377,10 @@ function formatDateTimeLocal(ts) {
   return `${year}-${month}-${day}T${hours}:${mins}`;
 }
 
+// Local time is converted in each viewer's browser; never print the zone
+// name or offset, since that hints at a person's region/country.
 function getBrowserTimezoneInfo() {
-  try {
-    const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-    const offsetMin = -new Date().getTimezoneOffset();
-    const sign = offsetMin >= 0 ? '+' : '-';
-    const absMin = Math.abs(offsetMin);
-    const hrs = String(Math.floor(absMin / 60)).padStart(2, '0');
-    const mins = String(absMin % 60).padStart(2, '0');
-    const offsetStr = `UTC${sign}${hrs}:${mins}`;
-    return tzName ? `${tzName} (${offsetStr})` : offsetStr;
-  } catch (e) {
-    return 'Your Local Time';
-  }
+  return 'your local time';
 }
 
 async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
