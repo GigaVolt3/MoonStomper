@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.57] - 2026-12-18
+
+### ✨ New Features
+- Chat now has separate **incoming** and **outgoing** translation languages right in the text bar (app and website): incoming messages translate into your reading language, and your own messages are sent translated into the language you pick.
+- New **Auto** option next to them: tick it once and incoming messages translate automatically — no need to tap the translate button on every message. Your own messages still show their original text; tapping the translate button still shows or hides a single translation.
+
 ## [1.0.56] - 2026-12-15
 
 ### 🎨 UI & Experience
