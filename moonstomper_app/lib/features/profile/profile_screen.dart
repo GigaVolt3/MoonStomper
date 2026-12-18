@@ -13,6 +13,7 @@ import '../../widgets/skeleton_loader.dart';
 import 'edit_nameplate_dialog.dart';
 import 'wuxia_nameplate_card.dart';
 import '../../core/theme/app_typography.dart';
+import '../me/me_section_tabs.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -201,7 +202,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: Colors.white),
+                    color: AppColors.onAccentLight),
               ),
             ],
           ),
@@ -379,7 +380,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 label: Text('Use Discord Username ($discordName)'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.gold,
-                  foregroundColor: Colors.black,
+                  foregroundColor: AppColors.onAccent,
                   padding: AppSpacing.v12,
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8)),
@@ -495,7 +496,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.crimson),
             onPressed: () => Navigator.pop(ctx, true),
             child:
-                const Text('End leave', style: TextStyle(color: Colors.white)),
+                const Text('End leave', style: TextStyle(color: AppColors.onAccentLight)),
           ),
         ],
       ),
@@ -555,7 +556,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                backgroundColor: AppColors.gold, foregroundColor: AppColors.onAccent),
             onPressed: () async {
               final String dur = durationCtrl.text.trim();
               if (dur.isEmpty) return;
@@ -675,20 +676,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading && _profile == null) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(32.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SkeletonLoader(width: 100, height: 100, borderRadius: 50),
-              SizedBox(height: 16),
-              SkeletonLoader(width: 200, height: 24),
-              SizedBox(height: 12),
-              SkeletonLoader(width: double.infinity, height: 16),
-            ],
+      return Column(
+        children: const <Widget>[
+          MeSectionTabs(
+            current: MeSection.profile,
+            padding: EdgeInsets.zero,
           ),
-        ),
+          Expanded(
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(32.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SkeletonLoader(width: 100, height: 100, borderRadius: 50),
+                    SizedBox(height: 16),
+                    SkeletonLoader(width: 200, height: 24),
+                    SizedBox(height: 12),
+                    SkeletonLoader(width: double.infinity, height: 16),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -718,6 +729,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const MeSectionTabs(
+                  current: MeSection.profile,
+                  padding: EdgeInsets.zero,
+                ),
+                const SizedBox(height: 8),
                 if (_errorMessage != null) ...[
                   Container(
                     padding: AppSpacing.h14v10,
@@ -774,7 +790,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
-                                  color: Colors.white),
+                                  color: AppColors.onAccentLight),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -838,7 +854,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               label: const Text('End leave and return'),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.crimson,
-                                foregroundColor: Colors.white,
+                                foregroundColor: AppColors.onAccentLight,
                                 padding: AppSpacing.h16v12,
                                 shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8)),
@@ -938,7 +954,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 Checkbox(
                                   value: _isVacationPrivate,
                                   activeColor: AppColors.gold,
-                                  checkColor: Colors.black,
+                                  checkColor: AppColors.onAccent,
                                   onChanged: (val) => setState(
                                       () => _isVacationPrivate = val ?? false),
                                 ),

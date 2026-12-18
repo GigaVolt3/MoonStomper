@@ -9,6 +9,7 @@ import '../../state/auth_controller.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/skeleton_loader.dart';
+import 'me_section_tabs.dart';
 
 /// M1: Me is a list hub. Profile, My guild, Notifications, Settings,
 /// Advanced and Get the app are separate routes reached from here.
@@ -165,6 +166,11 @@ class _MeScreenState extends State<MeScreen> {
       return ListView(
         padding: AppSpacing.all16,
         children: const <Widget>[
+          MeSectionTabs(
+            current: MeSection.overview,
+            padding: EdgeInsets.zero,
+          ),
+          SizedBox(height: 8),
           SkeletonLoader(width: 220, height: 24),
           SizedBox(height: 12),
           SkeletonLoader(width: double.infinity, height: 96),
@@ -179,6 +185,12 @@ class _MeScreenState extends State<MeScreen> {
       child: ListView(
         padding: AppSpacing.all16,
         children: <Widget>[
+          MeSectionTabs(
+            current: MeSection.overview,
+            invitationCount: _inviteCount,
+            padding: EdgeInsets.zero,
+          ),
+          const SizedBox(height: 8),
           const Text('Me',
               style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),

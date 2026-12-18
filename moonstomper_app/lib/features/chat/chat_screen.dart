@@ -108,6 +108,7 @@ class _ChatScreenState extends State<ChatScreen> {
   int _pendingBelow = 0;
   bool _loadingOlder = false;
   bool _hasMoreHistory = true;
+  bool _compactChannelOpen = false;
 
   bool get _isAtBottom {
     if (!_scrollController.hasClients) return true;
@@ -237,7 +238,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _selectSegment(ChatSegment next) {
     if (next == _segment) return;
-    setState(() => _segment = next);
+    setState(() {
+      _segment = next;
+      _compactChannelOpen = false;
+    });
     if (next == ChatSegment.messages &&
         (ApiClient.instance.authToken ?? '').isNotEmpty &&
         _dmCtrl.conversations.isEmpty &&
@@ -1357,6 +1361,9 @@ class _ChatScreenState extends State<ChatScreen> {
         onSummonBot: (ChannelModel vc) => _summonBotToVoice(vc.id),
         onDisconnectBot: _disconnectBotFromVoice,
         isConnecting: _isVoiceConnecting,
+        onBack: Responsive.isCompact(context)
+            ? () => setState(() => _compactChannelOpen = false)
+            : null,
       );
     }
     return ChatTextStage(
@@ -1408,9 +1415,15 @@ class _ChatScreenState extends State<ChatScreen> {
         LocalStorage.instance.setBool('chat_translate_auto', value);
         if (value) _enqueueAutoTranslations(_messages);
       },
-      // Compact chrome draws the single Discord-style header (menu +
-      // #channel + refresh); the stage header would duplicate it.
-      showHeader: !Responsive.isCompact(context),
+      // Slim header is always drawn by the stage; compact adds a back arrow.
+      showHeader: true,
+      onBack: Responsive.isCompact(context)
+          ? () => setState(() => _compactChannelOpen = false)
+          : null,
+      showLoadOlder: _messages.isNotEmpty,
+      onLoadOlder: () {
+        unawaited(_loadOlderMessages());
+      },
       showJumpToLatest: _showJumpPill,
       jumpUnreadCount: _pendingBelow,
       onJumpToLatest: _scrollToBottom,
@@ -1428,15 +1441,12 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _buildSegmentBar(BuildContext context) {
-    final bool isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkSurface : AppColors.lightSurface,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: const BoxDecoration(
+        color: AppColors.darkSurface,
         border: Border(
-          bottom: BorderSide(
-            color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-          ),
+          bottom: BorderSide(color: AppColors.darkBorder),
         ),
       ),
       child: Row(
@@ -1560,6 +1570,9 @@ class _ChatScreenState extends State<ChatScreen> {
         onLeaveVoice: _leaveVoiceChannel,
         onRefreshChannel: _loadMessages,
         isDmChatOpen: false,
+        channelOpen: _compactChannelOpen,
+        onOpenConversation: () =>
+            setState(() => _compactChannelOpen = true),
       );
     }
 
@@ -1600,6 +1613,7 @@ class _ChatScreenState extends State<ChatScreen> {
           onToggleDeafen: _toggleDeafen,
           onGoSettings: () => context.go('/settings'),
         ),
+        Container(width: 1, color: AppColors.darkBorder),
         Expanded(child: stage),
       ],
     );

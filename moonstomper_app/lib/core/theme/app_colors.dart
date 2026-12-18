@@ -27,6 +27,10 @@ class AppColors {
   static const Color goldOnLight = Color(0xFFB45309);
   static const Color goldOnLightStrong = Color(0xFF92400E);
 
+  /// Foreground on filled accent surfaces (gold, crimson, jade, ...).
+  static const Color onAccent = Color(0xFF0B0E14);
+  static const Color onAccentLight = Color(0xFFFFFFFF);
+
   static const Color jade = Color(0xFF10B981);
   static const Color jadeGlow = Color(0x3310B981);
   static const Color crimson = Color(0xFFEF4444);

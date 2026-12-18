@@ -11,6 +11,7 @@ import '../../widgets/skeleton_loader.dart';
 import 'event_editor_dialog.dart';
 import 'events_dialogs.dart';
 import 'events_logic.dart';
+import 'events_section_tabs.dart';
 import 'events_widgets.dart';
 
 class EventsScreen extends StatefulWidget {
@@ -30,7 +31,6 @@ class _EventsScreenState extends State<EventsScreen> {
       'all';
   String _selectedServerFilter = 'all';
   String _selectedEventType = 'all';
-  String _segment = 'events';
 
   @override
   void initState() {
@@ -151,18 +151,6 @@ class _EventsScreenState extends State<EventsScreen> {
       );
     }
 
-    if (_errorMessage != null && _allEvents.isEmpty) {
-      return Center(
-        child: EmptyState(
-          icon: Icons.error_outline,
-          title: 'Unable to Load Events',
-          message: _errorMessage!,
-          actionLabel: 'Retry',
-          onAction: _fetchEvents,
-        ),
-      );
-    }
-
     final DateTime now = DateTime.now();
     final int upcomingCount =
         _allEvents.where((e) => isUpcomingEvent(e, now)).length;
@@ -191,10 +179,12 @@ class _EventsScreenState extends State<EventsScreen> {
         padding: AppSpacing.h24v20,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1180),
+            constraints: const BoxConstraints(maxWidth: 1400),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const EventsSectionTabs(activeSegment: 'events'),
+                const SizedBox(height: 12),
 
                 EventsPageHeader(
                   allEvents: _allEvents,
@@ -212,36 +202,22 @@ class _EventsScreenState extends State<EventsScreen> {
                       setState(() => _selectedServerFilter = val),
                   onCreate: () => _openEventEditorModal(),
                   onRefresh: _fetchEvents,
-                ),
-                const SizedBox(height: 16),
-
-                SegmentedButton<String>(
-                  segments: const <ButtonSegment<String>>[
-                    ButtonSegment<String>(
-                        value: 'events', label: Text('Events')),
-                    ButtonSegment<String>(
-                        value: 'tournaments', label: Text('Tournaments')),
-                  ],
-                  selected: <String>{_segment},
-                  onSelectionChanged: (Set<String> selection) {
-                    if (selection.first == 'tournaments') {
-                      GoRouter.maybeOf(context)
-                          ?.push('/events/tournaments');
-                      return;
-                    }
-                    setState(() => _segment = selection.first);
-                  },
-                ),
-                const SizedBox(height: 16),
-
-                EventsTypeBar(
-                  allEvents: _allEvents,
                   selectedEventType: _selectedEventType,
                   onTypeSelected: (type) =>
                       setState(() => _selectedEventType = type),
                 ),
-                const SizedBox(height: 16),
-                if (displayEvents.isEmpty)
+                const SizedBox(height: 12),
+                if (_errorMessage != null && _allEvents.isEmpty)
+                  Center(
+                    child: EmptyState(
+                      icon: Icons.error_outline,
+                      title: 'Unable to Load Events',
+                      message: _errorMessage!,
+                      actionLabel: 'Retry',
+                      onAction: _fetchEvents,
+                    ),
+                  )
+                else if (displayEvents.isEmpty)
                   EventsEmptyState(
                     currentFilter: _currentFilter,
                     onSeeTournaments: () =>

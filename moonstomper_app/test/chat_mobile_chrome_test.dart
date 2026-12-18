@@ -36,7 +36,7 @@ void main() {
     ));
   });
 
-  testWidgets('compact chat: single header, channel drawer sheet, no AppBar',
+  testWidgets('compact chat: channel list first, tap opens conversation, back returns',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -63,24 +63,30 @@ void main() {
     // (and its duplicate "Discord Server" title) is gone in server mode.
     expect(find.byType(AppBar), findsNothing);
     expect(find.byIcon(Icons.menu), findsOneWidget);
-    expect(find.text('general'), findsWidgets);
     expect(find.text('Guild One'), findsWidgets);
 
-    // Tapping the channel header opens the channel drawer sheet instead of
-    // a horizontally-scrolling strip of channel chips.
-    await tester.tap(find.text('general').first);
-    await tester.pumpAndSettle();
-
+    // Compact starts on the channel list pane beside the server rail.
     expect(find.text('TEXT CHANNELS'), findsOneWidget);
     expect(find.text('VOICE CHANNELS'), findsOneWidget);
     expect(find.text('announcements'), findsWidgets);
+    expect(find.byTooltip('Back'), findsNothing);
 
+    // Tapping a channel opens the full-width conversation with a back arrow.
+    await tester.tap(find.text('general').first);
+    await tester.pumpAndSettle();
+    expect(find.text('# general'), findsOneWidget);
+    expect(find.byTooltip('Back'), findsOneWidget);
+    expect(find.text('TEXT CHANNELS'), findsNothing);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('TEXT CHANNELS'), findsOneWidget);
+
+    // Tapping a voice channel selects it and opens the voice stage.
     await tester.tap(find.text('Voice Lounge'));
     await tester.pumpAndSettle();
-
-    // Sheet closes after selection; voice channel becomes current.
-    expect(find.text('TEXT CHANNELS'), findsNothing);
     expect(GuildController.instance.currentChannel?.id, 'voice-1');
+    expect(find.byTooltip('Back'), findsOneWidget);
   });
 
   testWidgets('compact DM deep link opens the Messages segment',

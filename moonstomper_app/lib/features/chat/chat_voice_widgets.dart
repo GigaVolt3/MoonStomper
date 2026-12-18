@@ -38,6 +38,7 @@ class ChatVoiceStage extends StatelessWidget {
     required this.onSummonBot,
     required this.onDisconnectBot,
     this.isConnecting = false,
+    this.onBack,
   });
 
   final ChannelModel voiceChan;
@@ -64,6 +65,7 @@ class ChatVoiceStage extends StatelessWidget {
   final String? selectedOutputDeviceId;
   final void Function(String deviceId) onSelectOutput;
   final bool isConnecting;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +76,7 @@ class ChatVoiceStage extends StatelessWidget {
         botChanId != null && botChanId.isNotEmpty && botChanId != voiceChan.id;
 
     return Container(
-      color: AppColors.darkCanvas,
+      color: AppColors.darkSurface,
       child: Column(
         children: [
           Offstage(
@@ -109,6 +111,16 @@ class ChatVoiceStage extends StatelessWidget {
                 final bool rowWide = constraints.maxWidth >= 760;
                 return Row(
               children: [
+                if (onBack != null)
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back,
+                        size: 20, color: AppColors.discordTextNormal),
+                    tooltip: 'Back',
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 36, minHeight: 36),
+                    onPressed: onBack,
+                  ),
                 const Icon(Icons.volume_up, size: 20, color: AppColors.jade),
                 const SizedBox(width: 8),
                 Flexible(
@@ -229,7 +241,7 @@ class ChatVoiceStage extends StatelessWidget {
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.crimson,
-                                foregroundColor: Colors.white,
+                                foregroundColor: AppColors.onAccentLight,
                                 padding: AppSpacing.h14v8,
                               ),
                               icon: const Icon(Icons.call_end, size: 16),
@@ -245,7 +257,7 @@ class ChatVoiceStage extends StatelessWidget {
                             ElevatedButton.icon(
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.jade,
-                                foregroundColor: Colors.white,
+                                foregroundColor: AppColors.onAccentLight,
                                 padding: AppSpacing.h14v8,
                               ),
                               icon: isConnecting
@@ -256,7 +268,7 @@ class ChatVoiceStage extends StatelessWidget {
                                         strokeWidth: 2,
                                         valueColor:
                                             AlwaysStoppedAnimation<Color>(
-                                                Colors.white),
+                                                AppColors.onAccentLight),
                                       ),
                                     )
                                   : const Icon(Icons.phone, size: 16),
@@ -394,7 +406,7 @@ class ChatVoiceStage extends StatelessWidget {
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: AppColors.gold,
-                                        foregroundColor: Colors.black,
+                                        foregroundColor: AppColors.onAccent,
                                       ),
                                       icon:
                                           const Icon(Icons.sync_alt, size: 16),
@@ -406,7 +418,7 @@ class ChatVoiceStage extends StatelessWidget {
                                     ElevatedButton.icon(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: AppColors.gold,
-                                        foregroundColor: Colors.black,
+                                        foregroundColor: AppColors.onAccent,
                                       ),
                                       icon: const Icon(Icons.link, size: 16),
                                       label: const Text('Summon Bot to Voice'),

@@ -9,6 +9,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_text_field.dart';
 import 'personal_repository.dart';
+import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 
@@ -227,6 +228,7 @@ class _PersonalScreenState extends State<PersonalScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            const MeSectionTabs(current: MeSection.settings),
             Padding(
               padding: AppSpacing.sectionHeader,
               child: Text(

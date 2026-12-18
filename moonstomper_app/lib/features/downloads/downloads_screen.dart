@@ -9,6 +9,7 @@ import '../../core/utils/formatters.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import 'downloads_repository.dart';
+import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 
@@ -85,6 +86,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
+            const MeSectionTabs(
+              current: MeSection.settings,
+              padding: EdgeInsets.zero,
+            ),
+            const SizedBox(height: 8),
             Text(
               'Get the app',
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(

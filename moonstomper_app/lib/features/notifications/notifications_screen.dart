@@ -20,6 +20,7 @@ import '../../widgets/app_snackbar.dart';
 import 'notification_parsers.dart';
 import 'notification_settings_logic.dart';
 import 'notifications_tab_widgets.dart';
+import '../me/me_section_tabs.dart';
 import '../../core/theme/app_typography.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -648,7 +649,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   Widget build(BuildContext context) {
     return Column(
       children: [
-
+        const MeSectionTabs(current: MeSection.inbox),
         Container(
           color: AppColors.darkSurface,
           padding: AppSpacing.pageHeader,

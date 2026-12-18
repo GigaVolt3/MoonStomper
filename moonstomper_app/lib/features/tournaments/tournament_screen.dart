@@ -8,6 +8,9 @@ import '../../state/auth_controller.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../events/event_editor_dialog.dart';
+import '../events/events_logic.dart';
+import '../events/events_section_tabs.dart';
 import 'organizer_tools_sheet.dart';
 import 'tournament_bracket_widgets.dart';
 import 'tournament_directory_widgets.dart';
@@ -114,6 +117,67 @@ class _TournamentScreenState extends State<TournamentScreen>
     }
   }
 
+  Future<void> _openCreateTournamentModal() async {
+    final bool? changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext ctx) =>
+          const EventEditorDialog(initialType: 'tournament'),
+    );
+    if (changed == true) {
+      await _fetchTournamentData(specificEventId: _currentTournament?.eventId);
+    }
+  }
+
+  Widget _buildTopBar() {
+    final bool canCreate = canManageAnyEvent(_auth.user);
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 12,
+      runSpacing: 8,
+      children: <Widget>[
+        const EventsSectionTabs(activeSegment: 'tournaments'),
+        if (canCreate)
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.gold,
+              foregroundColor: AppColors.onAccent,
+              padding: AppSpacing.h14v8,
+              minimumSize: const Size(0, 36),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: _openCreateTournamentModal,
+            child: const Text(
+              '+ Create tournament',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _directoryShell(Widget child) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: _buildTopBar(),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(child: child),
+      ],
+    );
+  }
+
   Future<void> _switchTournament(String eventId) async {
     await _fetchTournamentData(specificEventId: eventId);
     if (mounted && _tabController.index != 0) {
@@ -143,27 +207,31 @@ class _TournamentScreenState extends State<TournamentScreen>
 
     if (_currentTournament == null) {
       if (_availableTournaments.isEmpty) {
-        return Center(
-          child: EmptyState(
-            icon: Icons.emoji_events_outlined,
-            title: _errorMessage != null
-                ? 'Unable to Load Tournaments'
-                : 'No Active Tournaments Found',
-            message: _errorMessage ??
-                'There are currently no events configured as martial tournaments.\nOnly community events created with the "Tournament" type will host brackets and matches.',
-            actionLabel: 'Refresh',
-            onAction: () => _fetchTournamentData(),
+        return _directoryShell(
+          Center(
+            child: EmptyState(
+              icon: Icons.emoji_events_outlined,
+              title: _errorMessage != null
+                  ? 'Unable to Load Tournaments'
+                  : 'No Active Tournaments Found',
+              message: _errorMessage ??
+                  'There are currently no events configured as martial tournaments.\nOnly community events created with the "Tournament" type will host brackets and matches.',
+              actionLabel: 'Refresh',
+              onAction: () => _fetchTournamentData(),
+            ),
           ),
         );
       }
-      return TournamentDirectoryView(
-        availableTournaments: _availableTournaments,
-        directoryFilter: _directoryFilter,
-        searchController: _searchController,
-        onFilterSelected: (key) => setState(() => _directoryFilter = key),
-        onSearchChanged: () => setState(() {}),
-        onSwitch: _switchTournament,
-        onRefresh: () => _fetchTournamentData(),
+      return _directoryShell(
+        TournamentDirectoryView(
+          availableTournaments: _availableTournaments,
+          directoryFilter: _directoryFilter,
+          searchController: _searchController,
+          onFilterSelected: (key) => setState(() => _directoryFilter = key),
+          onSearchChanged: () => setState(() {}),
+          onSwitch: _switchTournament,
+          onRefresh: () => _fetchTournamentData(),
+        ),
       );
     }
 
@@ -181,6 +249,8 @@ class _TournamentScreenState extends State<TournamentScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
 
+                _buildTopBar(),
+                const SizedBox(height: 12),
                 TournamentSwitcherBar(
                   current: tourney,
                   availableTournaments: _availableTournaments,

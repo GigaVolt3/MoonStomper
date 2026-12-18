@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/theme/app_colors.dart';
@@ -9,11 +10,28 @@ import '../../state/guild_controller.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../events/event_editor_dialog.dart';
+import 'guild_admin_nav.dart';
 import 'guild_admin_overview_tabs.dart';
 import 'guild_admin_parsers.dart';
 import 'guild_admin_sections.dart';
 import 'guild_admin_settings_tabs.dart';
 import '../../core/theme/app_typography.dart';
+
+const List<GuildAdminPillTab> _kManageTabs = <GuildAdminPillTab>[
+  GuildAdminPillTab(id: 'overview', text: 'Overview', icon: Icons.dashboard),
+  GuildAdminPillTab(id: 'members', text: 'Members', icon: Icons.group),
+  GuildAdminPillTab(id: 'events', text: 'Events', icon: Icons.event),
+  GuildAdminPillTab(id: 'rewards', text: 'Rewards', icon: Icons.card_giftcard),
+  GuildAdminPillTab(id: 'codes', text: 'Codes', icon: Icons.confirmation_number),
+  GuildAdminPillTab(
+      id: 'notifications',
+      text: 'Notifications',
+      icon: Icons.notifications_active),
+  GuildAdminPillTab(id: 'modules', text: 'Modules', icon: Icons.toggle_on),
+  GuildAdminPillTab(id: 'settings', text: 'Settings', icon: Icons.settings),
+  GuildAdminPillTab(id: 'insights', text: 'Insights', icon: Icons.insights),
+];
 
 class GuildAdminScreen extends StatefulWidget {
   const GuildAdminScreen({super.key});
@@ -66,12 +84,19 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
 
   bool _isLoading = true;
   List<GuildModel> _managedGuilds = <GuildModel>[];
+  int _selectedTab = 0;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 9, vsync: this);
+    _tabController.addListener(_onTabChanged);
     _loadAdminData();
+  }
+
+  void _onTabChanged() {
+    if (!mounted || _tabController.index == _selectedTab) return;
+    setState(() => _selectedTab = _tabController.index);
   }
 
   @override
@@ -246,9 +271,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       }
     } catch (e) {
             debugPrint(e.toString());
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Error. Try again.')));
+      }
     }
   }
 
@@ -276,9 +302,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       }
     } catch (e) {
             debugPrint(e.toString());
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Approve failed. Try again.')));
+      }
     }
   }
 
@@ -333,9 +360,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       }
     } catch (e) {
             debugPrint(e.toString());
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Reject failed. Try again.')));
+      }
     }
   }
 
@@ -356,9 +384,10 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
       }
     } catch (e) {
             debugPrint(e.toString());
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Error saving policy. Try again.')));
+      }
     } finally {
       if (mounted) setState(() => _isSavingPolicy = false);
     }
@@ -584,101 +613,120 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
     }
   }
 
+  Future<void> _openEventCreator({bool tournament = false}) async {
+    final bool? changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext ctx) => tournament
+          ? EventEditorDialog(initialType: 'tournament')
+          : const EventEditorDialog(),
+    );
+    if (changed == true && mounted) {
+      await _loadAdminData();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final GuildModel? guild = _guildCtrl.currentGuild;
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color surface =
+        isDark ? AppColors.darkSurface : AppColors.lightSurface;
+    final Color border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final Color primaryText =
+        isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+    final Color mutedText =
+        isDark ? AppColors.textMutedDark : AppColors.textMutedLight;
 
     return Column(
-      children: [
-
+      children: <Widget>[
         Container(
-          color: AppColors.darkSurface,
-          padding: AppSpacing.pageHeader,
+          decoration: BoxDecoration(
+            color: surface,
+            border: Border(bottom: BorderSide(color: border)),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.md,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+            children: <Widget>[
               Row(
-                children: [
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor: AppColors.goldGlow,
-                    child: Text(
-                      guild?.name.isNotEmpty == true
-                          ? guild!.name[0].toUpperCase()
-                          : 'G',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, color: AppColors.gold),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+                children: <Widget>[
+                  const Text('Manage', style: AppTypography.heading18Bold),
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          guild?.name ?? 'Server Administration',
-                          style: AppTypography.heading18Bold,
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                        ),
-                        const Text(
-                          'Leader Panel: Away Members, Module Configuration & Logs',
-                          style: AppTypography.caption12Secondary,
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 2,
-                        ),
-                      ],
-                    ),
+                    child: _managedGuilds.length > 1
+                        ? Row(
+                            children: <Widget>[
+                              Text(
+                                'Server',
+                                style: AppTypography.label12MutedSemiBold
+                                    .copyWith(color: mutedText),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    isExpanded: true,
+                                    isDense: true,
+                                    value: _managedGuilds.any(
+                                            (GuildModel g) => g.id == guild?.id)
+                                        ? guild?.id
+                                        : null,
+                                    hint: const Text('Server'),
+                                    style: AppTypography.body13Primary
+                                        .copyWith(color: primaryText),
+                                    icon: Icon(
+                                      Icons.expand_more,
+                                      size: 18,
+                                      color: mutedText,
+                                    ),
+                                    items: _managedGuilds
+                                        .map((GuildModel g) =>
+                                            DropdownMenuItem<String>(
+                                              value: g.id,
+                                              child: Text(
+                                                g.name,
+                                                overflow: TextOverflow.ellipsis,
+                                                maxLines: 1,
+                                              ),
+                                            ))
+                                        .toList(),
+                                    onChanged: (String? id) async {
+                                      if (id == null || id == guild?.id) return;
+                                      GuildModel? pick;
+                                      for (final GuildModel g
+                                          in _guildCtrl.guilds) {
+                                        if (g.id == id) pick = g;
+                                      }
+                                      pick ??= _managedGuilds.firstWhere(
+                                          (GuildModel g) => g.id == id);
+                                      await _guildCtrl.selectGuild(pick);
+                                      if (mounted) await _loadAdminData();
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : Text(
+                            guild?.name ?? 'Server Administration',
+                            style: AppTypography.caption12Secondary
+                                .copyWith(color: mutedText),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
                   ),
-                  if (_managedGuilds.length > 1)
-                    DropdownButton<String>(
-                      value: _managedGuilds
-                              .any((GuildModel g) => g.id == guild?.id)
-                          ? guild?.id
-                          : null,
-                      hint: const Text('Server'),
-                      underline: const SizedBox.shrink(),
-                      items: _managedGuilds
-                          .map((GuildModel g) => DropdownMenuItem<String>(
-                                value: g.id,
-                                child: Text(g.name,
-                                    overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: (String? id) async {
-                        if (id == null || id == guild?.id) return;
-                        GuildModel? pick;
-                        for (final GuildModel g in _guildCtrl.guilds) {
-                          if (g.id == id) pick = g;
-                        }
-                        pick ??= _managedGuilds
-                            .firstWhere((GuildModel g) => g.id == id);
-                        await _guildCtrl.selectGuild(pick);
-                        if (mounted) await _loadAdminData();
-                      },
-                    ),
                 ],
               ),
-              const SizedBox(height: 16),
-              TabBar(
-                controller: _tabController,
-                isScrollable: true,
-                indicatorColor: AppColors.gold,
-                labelColor: AppColors.gold,
-                unselectedLabelColor: AppColors.textMutedDark,
-                tabs: const [
-                  Tab(icon: Icon(Icons.dashboard, size: 18), text: 'Overview'),
-                  Tab(icon: Icon(Icons.group, size: 18), text: 'Members'),
-                  Tab(icon: Icon(Icons.event, size: 18), text: 'Events'),
-                  Tab(icon: Icon(Icons.card_giftcard, size: 18), text: 'Rewards'),
-                  Tab(icon: Icon(Icons.confirmation_number, size: 18), text: 'Codes'),
-                  Tab(
-                      icon: Icon(Icons.notifications_active, size: 18),
-                      text: 'Notifications'),
-                  Tab(icon: Icon(Icons.toggle_on, size: 18), text: 'Modules'),
-                  Tab(icon: Icon(Icons.settings, size: 18), text: 'Settings'),
-                  Tab(icon: Icon(Icons.insights, size: 18), text: 'Insights'),
-                ],
+              const SizedBox(height: AppSpacing.sm),
+              GuildAdminSectionNav(
+                tabs: _kManageTabs,
+                selectedIndex: _selectedTab,
+                onSelected: (int index) => _tabController.animateTo(index),
+                onWikiModeration: () => context.push('/wiki/admin'),
               ),
             ],
           ),
@@ -707,6 +755,8 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                       awayMembersCount: _awayMembers.length,
                       channelName:
                           _guildCtrl.currentChannel?.name ?? 'general',
+                      onSelectSection: (int index) =>
+                          _tabController.animateTo(index),
                     ),
                     GuildAdminSegmentedTab(
                       labels: const <String>['Joining & requests', 'Away'],
@@ -730,13 +780,11 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
                         ),
                       ],
                     ),
-                    GuildAdminLinkTab(
-                      title: 'Events',
-                      description:
-                          'Create and edit events, manage templates, and curate the emoji and sticker library. The full editor keeps every existing field.',
-                      route: '/events/admin',
-                      actionLabel: 'Open event management',
-                      icon: Icons.event,
+                    GuildAdminEventsTab(
+                      onCreateEvent: () => _openEventCreator(),
+                      onCreateTournament: () =>
+                          _openEventCreator(tournament: true),
+                      onOpenEventManagement: () => context.push('/events/admin'),
                     ),
                     GuildAdminLinkTab(
                       title: 'Rewards',

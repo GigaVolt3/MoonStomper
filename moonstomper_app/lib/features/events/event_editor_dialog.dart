@@ -10,8 +10,9 @@ import '../../core/theme/app_typography.dart';
 
 class EventEditorDialog extends StatefulWidget {
   final EventModel? editEvent;
+  final String? initialType;
 
-  const EventEditorDialog({super.key, this.editEvent});
+  const EventEditorDialog({super.key, this.editEvent, this.initialType});
 
   @override
   State<EventEditorDialog> createState() => _EventEditorDialogState();
@@ -91,6 +92,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
             .toList();
       }
     } else {
+      _eventType = widget.initialType ?? 'standard';
       if (_guildCtrl.currentGuild != null) {
         _selectedGuildId = _guildCtrl.currentGuild!.id;
       } else if (_guildCtrl.guilds.isNotEmpty) {
@@ -389,6 +391,16 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final bool isEdit = widget.editEvent != null;
+    final String typeLabel = _eventType == 'giveaway'
+        ? 'giveaway'
+        : (_eventType == 'tournament' ? 'tournament' : 'event');
+    final String dialogTitle =
+        '${isEdit ? 'Edit' : 'Create'} $typeLabel';
+    final String titleHint = _eventType == 'giveaway'
+        ? 'Weekend Gold Giveaway'
+        : (_eventType == 'tournament'
+            ? 'Weekly 3v3 Cup'
+            : 'e.g. Weekly Server Raid / Community Night');
 
     return Dialog(
       backgroundColor: AppColors.darkBackground,
@@ -411,9 +423,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      isEdit
-                          ? 'Edit Event Configuration'
-                          : 'Create New Community Event',
+                      dialogTitle,
                       style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
@@ -467,6 +477,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                 color: AppColors.textSecondaryDark)),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _selectedGuildId.isNotEmpty
                               ? _selectedGuildId
                               : _guildCtrl.guilds.first.id,
@@ -480,7 +491,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                           items: _guildCtrl.guilds.map((g) {
                             return DropdownMenuItem<String>(
                               value: g.id,
-                              child: Text('${g.name}'),
+                              child: Text(g.name),
                             );
                           }).toList(),
                           onChanged: (val) {
@@ -501,7 +512,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
                       AppTextField(
                         label: 'Event Title *',
-                        hint: 'e.g. Weekly Server Raid / Community Night',
+                        hint: titleHint,
                         controller: _titleCtrl,
                       ),
                       const SizedBox(height: 14),
@@ -522,6 +533,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               color: AppColors.textSecondaryDark)),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: _eventType,
                         decoration: InputDecoration(
                           filled: true,
@@ -533,7 +545,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                         items: const [
                           DropdownMenuItem(
                               value: 'standard',
-                              child: const Text('Standard guild event / raid')),
+                              child: Text('Standard guild event / raid')),
                           DropdownMenuItem(
                               value: 'giveaway',
                               child: Text(
@@ -600,6 +612,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                       color: AppColors.coral)),
                               const SizedBox(height: 10),
                               DropdownButtonFormField<String>(
+                                isExpanded: true,
                                 initialValue: _tournamentFormat,
                                 decoration: const InputDecoration(
                                     labelText: 'Tournament Format (PvP)'),
@@ -617,12 +630,14 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                       child: Text('3v3 (Squad Match)')),
                                 ],
                                 onChanged: (val) {
-                                  if (val != null)
+                                  if (val != null) {
                                     setState(() => _tournamentFormat = val);
+                                  }
                                 },
                               ),
                               const SizedBox(height: 10),
                               DropdownButtonFormField<int>(
+                                isExpanded: true,
                                 initialValue: _maxLives,
                                 decoration: const InputDecoration(
                                     labelText: 'Lives & Elimination Mode'),
@@ -642,8 +657,9 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                                           Text('3 Lives (Triple Elimination)')),
                                 ],
                                 onChanged: (val) {
-                                  if (val != null)
+                                  if (val != null) {
                                     setState(() => _maxLives = val);
+                                  }
                                 },
                               ),
                               const SizedBox(height: 10),
@@ -700,27 +716,33 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
                               children: [
                                 const Text('Recurrence:',
                                     style: AppTypography.body13Secondary),
-                                DropdownButton<String>(
-                                  value: _recurrenceType,
-                                  dropdownColor: AppColors.darkCard,
-                                  items: const [
-                                    DropdownMenuItem(
-                                        value: 'none',
-                                        child: Text('One-time Event')),
-                                    DropdownMenuItem(
-                                        value: 'daily',
-                                        child: Text('Daily Recurrence')),
-                                    DropdownMenuItem(
-                                        value: 'weekly',
-                                        child: Text('Weekly Recurrence')),
-                                    DropdownMenuItem(
-                                        value: 'biweekly',
-                                        child: Text('Bi-Weekly Recurrence')),
-                                  ],
-                                  onChanged: (val) {
-                                    if (val != null)
-                                      setState(() => _recurrenceType = val);
-                                  },
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: DropdownButton<String>(
+                                    isExpanded: true,
+                                    value: _recurrenceType,
+                                    dropdownColor: AppColors.darkCard,
+                                    items: const [
+                                      DropdownMenuItem(
+                                          value: 'none',
+                                          child: Text('One-time Event')),
+                                      DropdownMenuItem(
+                                          value: 'daily',
+                                          child: Text('Daily Recurrence')),
+                                      DropdownMenuItem(
+                                          value: 'weekly',
+                                          child: Text('Weekly Recurrence')),
+                                      DropdownMenuItem(
+                                          value: 'biweekly',
+                                          child:
+                                              Text('Bi-Weekly Recurrence')),
+                                    ],
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        setState(() => _recurrenceType = val);
+                                      }
+                                    },
+                                  ),
                                 ),
                               ],
                             ),
@@ -753,6 +775,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
                       if (_guildChannels.isNotEmpty) ...[
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _selectedChannelId,
                           decoration: const InputDecoration(
                               labelText: 'Discord Announcement Channel'),
@@ -774,6 +797,7 @@ class _EventEditorDialogState extends State<EventEditorDialog> {
 
                       if (_guildRoles.isNotEmpty) ...[
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue: _selectedAutoRoleId,
                           decoration: const InputDecoration(
                               labelText: 'Discord Auto-Role on Registration'),

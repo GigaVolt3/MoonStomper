@@ -128,6 +128,10 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    // Compact opens on the channel list; tapping the voice channel opens
+    // its stage with a back arrow in the header.
+    await tester.tap(find.text('Voice Lounge').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ElevatedButton, 'Join'));
     await tester.pumpAndSettle();
 

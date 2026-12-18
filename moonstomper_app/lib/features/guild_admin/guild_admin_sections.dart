@@ -57,6 +57,86 @@ class _GuildAdminSegmentedTabState extends State<GuildAdminSegmentedTab> {
   }
 }
 
+/// Manage > Events: the existing full event editor link plus the two compact
+/// creation actions from the web Manage > Events header.
+class GuildAdminEventsTab extends StatelessWidget {
+  const GuildAdminEventsTab({
+    super.key,
+    required this.onCreateEvent,
+    required this.onCreateTournament,
+    this.onOpenEventManagement,
+  });
+
+  final VoidCallback onCreateEvent;
+  final VoidCallback onCreateTournament;
+  final VoidCallback? onOpenEventManagement;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color accent = isDark ? AppColors.gold : AppColors.goldOnLight;
+    return SingleChildScrollView(
+      padding: AppSpacing.all24,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(Icons.event, color: accent),
+                    const SizedBox(width: AppSpacing.sm + AppSpacing.xxs),
+                    const Expanded(
+                      child: Text('Events', style: AppTypography.heading16Bold),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                const Text(
+                  'Create and edit events, manage templates, and curate the emoji and sticker library. The full editor keeps every existing field.',
+                  style: AppTypography.body13Secondary,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: AppButton(
+                        label: 'Create event',
+                        icon: Icons.add,
+                        onPressed: onCreateEvent,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: AppButton(
+                        label: 'Create tournament',
+                        icon: Icons.emoji_events,
+                        variant: AppButtonVariant.secondary,
+                        onPressed: onCreateTournament,
+                      ),
+                    ),
+                  ],
+                ),
+                if (onOpenEventManagement != null) ...<Widget>[
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton(
+                    label: 'Open event management',
+                    icon: Icons.arrow_forward,
+                    variant: AppButtonVariant.outline,
+                    onPressed: onOpenEventManagement,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Manage > Events and Manage > Rewards open the full-screen admin editors
 /// that already exist; the section page says what lives there and keeps a
 /// single primary action.

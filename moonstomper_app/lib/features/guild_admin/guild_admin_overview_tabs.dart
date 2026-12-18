@@ -5,6 +5,74 @@ import '../../widgets/app_badge.dart';
 import '../../widgets/app_card.dart';
 import '../../core/theme/app_typography.dart';
 
+class _HomeCardData {
+  const _HomeCardData({
+    required this.id,
+    required this.index,
+    required this.title,
+    required this.icon,
+    required this.description,
+  });
+
+  final String id;
+  final int index;
+  final String title;
+  final IconData icon;
+  final String description;
+}
+
+/// Cards mirror the Manage [TabBarView] indices in guild_admin_screen.dart.
+const List<_HomeCardData> _kHomeCards = <_HomeCardData>[
+  _HomeCardData(
+      id: 'members',
+      index: 1,
+      title: 'Members',
+      icon: Icons.group,
+      description: 'Joining requests and away members'),
+  _HomeCardData(
+      id: 'events',
+      index: 2,
+      title: 'Events',
+      icon: Icons.event,
+      description: 'Create events and tournaments'),
+  _HomeCardData(
+      id: 'rewards',
+      index: 3,
+      title: 'Rewards',
+      icon: Icons.card_giftcard,
+      description: 'Weekly rewards and handouts'),
+  _HomeCardData(
+      id: 'codes',
+      index: 4,
+      title: 'Codes',
+      icon: Icons.confirmation_number,
+      description: 'Redeem-code sync status'),
+  _HomeCardData(
+      id: 'notifications',
+      index: 5,
+      title: 'Notifications',
+      icon: Icons.notifications_active,
+      description: 'Server notification policy'),
+  _HomeCardData(
+      id: 'modules',
+      index: 6,
+      title: 'Modules',
+      icon: Icons.toggle_on,
+      description: 'Enable modules and requests'),
+  _HomeCardData(
+      id: 'settings',
+      index: 7,
+      title: 'Settings',
+      icon: Icons.settings,
+      description: 'Prefix, language and channels'),
+  _HomeCardData(
+      id: 'insights',
+      index: 8,
+      title: 'Insights',
+      icon: Icons.insights,
+      description: 'Analytics and command log'),
+];
+
 class _StatCard extends StatelessWidget {
   final String label;
   final String value;
@@ -52,84 +120,151 @@ class GuildAdminOverviewTab extends StatelessWidget {
     required this.memberCount,
     required this.awayMembersCount,
     required this.channelName,
+    this.onSelectSection,
   });
 
   final dynamic memberCount;
   final int awayMembersCount;
   final String channelName;
+  final ValueChanged<int>? onSelectSection;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: AppSpacing.all24,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 880),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color accent = isDark ? AppColors.gold : AppColors.goldOnLight;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints viewport) {
+        final int columns = viewport.maxWidth >= 1024
+            ? 3
+            : (viewport.maxWidth >= 600 ? 2 : 1);
+        return SingleChildScrollView(
+          padding: AppSpacing.all24,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: _StatCard(
-                      label: 'Total Members',
-                      value: '$memberCount',
-                      icon: Icons.people,
-                      color: AppColors.azure,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _StatCard(
+                          label: 'Total Members',
+                          value: '$memberCount',
+                          icon: Icons.people,
+                          color: AppColors.azure,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: _StatCard(
+                          label: 'Away on Leave',
+                          value: '$awayMembersCount',
+                          icon: Icons.beach_access,
+                          color: AppColors.crimson,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      const Expanded(
+                        child: _StatCard(
+                          label: 'Bot Gateway',
+                          value: 'Online',
+                          icon: Icons.check_circle,
+                          color: AppColors.jade,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _StatCard(
-                      label: 'Away on Leave',
-                      value: '$awayMembersCount',
-                      icon: Icons.beach_access,
-                      color: AppColors.crimson,
-                    ),
+                  const SizedBox(height: 20),
+                  LayoutBuilder(
+                    builder:
+                        (BuildContext context, BoxConstraints gridConstraints) {
+                      const double gap = AppSpacing.card;
+                      final double cardWidth = (gridConstraints.maxWidth -
+                              gap * (columns - 1)) /
+                          columns;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: <Widget>[
+                          for (final _HomeCardData card in _kHomeCards)
+                            SizedBox(
+                              width: cardWidth,
+                              child: AppCard(
+                                key: ValueKey<String>(
+                                    'manage-home-card-${card.id}'),
+                                onTap: onSelectSection == null
+                                    ? null
+                                    : () => onSelectSection!(card.index),
+                                child: Row(
+                                  children: <Widget>[
+                                    Icon(card.icon, size: 20, color: accent),
+                                    const SizedBox(width: AppSpacing.md),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Text(
+                                            card.title,
+                                            style:
+                                                AppTypography.label14SemiBold,
+                                          ),
+                                          const SizedBox(
+                                              height: AppSpacing.xxs),
+                                          Text(
+                                            card.description,
+                                            style: AppTypography
+                                                .caption12Secondary,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const Icon(Icons.chevron_right, size: 18),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
-                  const SizedBox(width: 14),
-                  const Expanded(
-                    child: _StatCard(
-                      label: 'Bot Gateway',
-                      value: 'Online',
-                      icon: Icons.check_circle,
-                      color: AppColors.jade,
+                  const SizedBox(height: 20),
+                  AppCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Guild Configuration Status',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w600, fontSize: 16)),
+                        const SizedBox(height: 12),
+                        const ListTile(
+                          dense: true,
+                          leading: Icon(Icons.lock_clock, color: AppColors.gold),
+                          title: Text('4-Hour GitHub Database Sync Active'),
+                          subtitle: Text(
+                              'Guild profiles, roles, and event histories safely persisted.'),
+                        ),
+                        const Divider(),
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.campaign,
+                              color: AppColors.azure),
+                          title: const Text('Event Announcement Dispatcher'),
+                          subtitle: Text(
+                              'Notifications dispatched to #$channelName.'),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Guild Configuration Status',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 16)),
-                    const SizedBox(height: 12),
-                    const ListTile(
-                      dense: true,
-                      leading: Icon(Icons.lock_clock, color: AppColors.gold),
-                      title: Text('4-Hour GitHub Database Sync Active'),
-                      subtitle: Text(
-                          'Guild profiles, roles, and event histories safely persisted.'),
-                    ),
-                    const Divider(),
-                    ListTile(
-                      dense: true,
-                      leading:
-                          const Icon(Icons.campaign, color: AppColors.azure),
-                      title: const Text('Event Announcement Dispatcher'),
-                      subtitle: Text(
-                          'Notifications dispatched to #$channelName.'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

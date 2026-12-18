@@ -6,7 +6,6 @@ import '../../core/api/api_endpoints.dart';
 import '../../core/storage/local_storage.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
-import '../../core/utils/responsive.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/markdown_viewer.dart';
 import '../../core/theme/app_typography.dart';
@@ -221,46 +220,48 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-
+    final bool wide = MediaQuery.sizeOf(context).width >= 720;
+    return Container(
+      color: AppColors.darkSurface,
+      child: Column(
+        children: [
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-          decoration: BoxDecoration(
+          height: 48,
+          padding: AppSpacing.h12,
+          decoration: const BoxDecoration(
             color: AppColors.darkSurface,
             border: Border(
-              bottom: BorderSide(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? AppColors.darkBorder
-                    : AppColors.lightBorder,
-              ),
+              bottom: BorderSide(color: AppColors.darkBorder),
             ),
           ),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          child: Row(
             children: [
-              const Icon(Icons.psychology, color: AppColors.gold, size: 20),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                    maxWidth: Responsive.isCompact(context) ? 150 : 320),
-                child: const Text(
-                  'MoonStomper AI Engine',
-                  style: AppTypography.label13SemiBold,
+              const Icon(Icons.psychology, color: AppColors.gold, size: 18),
+              const SizedBox(width: 8),
+              const Flexible(
+                child: Text(
+                  'AI Chat',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.discordTextActive,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (!Responsive.isCompact(context))
+              if (wide) ...[
+                const SizedBox(width: 8),
                 AppBadge(
                   label: _currentModel ?? 'llama-3.1-8b-instant',
                   variant: AppBadgeVariant.gold,
                 ),
-              TextButton.icon(
+              ],
+              const Spacer(),
+              IconButton(
                 icon: const Icon(Icons.delete_outline,
-                    size: 16, color: AppColors.crimson),
-                label: const Text('Clear Chat',
-                    style: AppTypography.caption12Crimson),
+                    size: 18, color: AppColors.crimson),
+                tooltip: 'Clear Chat',
+                splashRadius: 16,
                 onPressed: _clearChat,
               ),
             ],
@@ -275,32 +276,36 @@ class _AiChatScreenState extends State<AiChatScreen> {
                     constraints: const BoxConstraints(maxWidth: 480),
                     child: SingleChildScrollView(
                       child: Padding(
-                        padding: AppSpacing.all24,
+                        padding: AppSpacing.all20,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Container(
-                              padding: AppSpacing.all20,
+                              padding: AppSpacing.all16,
                               decoration: const BoxDecoration(
-                                color: AppColors.goldGlow,
+                                color: AppColors.darkCard,
                                 shape: BoxShape.circle,
                               ),
                               child: const Icon(Icons.smart_toy,
-                                  size: 48, color: AppColors.gold),
+                                  size: 36, color: AppColors.gold),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 12),
                             const Text(
-                              'Where Winds Meet Knowledge Engine',
-                              style: AppTypography.heading18Bold,
+                              'Ask MoonStomper',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.discordTextActive,
+                              ),
                               textAlign: TextAlign.center,
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 6),
                             const Text(
-                              'Ask questions about martial arts inner ways, weapon combos, raid mechanics, and Jianghu lore.',
+                              'Questions about martial arts inner ways, weapon combos, raid mechanics, and Jianghu lore.',
                               textAlign: TextAlign.center,
                               style: AppTypography.body13SecondaryHeight,
                             ),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 16),
                             Wrap(
                               spacing: 8,
                               runSpacing: 8,
@@ -337,7 +342,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                 )
               : ListView.builder(
                   controller: _scrollController,
-                  padding: AppSpacing.all20,
+                  padding: AppSpacing.h12v8,
                   itemCount: _messages.length,
                   itemBuilder: (context, idx) {
                     final AiChatMessage msg = _messages[idx];
@@ -349,12 +354,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       child: Container(
                         margin: AppSpacing.v6,
                         constraints: const BoxConstraints(maxWidth: 680),
-                        padding: AppSpacing.all14,
+                        padding: AppSpacing.all12,
                         decoration: BoxDecoration(
                           color: isUser
                               ? AppColors.darkCardHover
-                              : AppColors.darkSurface,
-                          borderRadius: BorderRadius.circular(12),
+                              : AppColors.darkCard,
+                          borderRadius: BorderRadius.circular(10),
                           border: Border.all(
                             color: isUser
                                 ? AppColors.gold.withValues(alpha: 0.4)
@@ -421,53 +426,58 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
 
         Container(
-          padding: AppSpacing.all14,
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: AppColors.darkSurface,
-            border: Border(
-              top: BorderSide(
-                color: Theme.of(context).brightness == Brightness.dark
-                    ? AppColors.darkBorder
-                    : AppColors.lightBorder,
-              ),
-            ),
+            color: AppColors.discordInput,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.darkBorder),
           ),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
                 child: TextField(
                   controller: _promptController,
-                  maxLines: 3,
+                  maxLines: 6,
                   minLines: 1,
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  style: const TextStyle(
+                      fontSize: 14, color: AppColors.discordTextActive),
                   decoration: const InputDecoration(
                     hintText: 'Ask MoonStomper about Where Winds Meet...',
+                    hintStyle: TextStyle(
+                        fontSize: 14, color: AppColors.discordTextMuted),
                     isDense: true,
-                    contentPadding:
-                        AppSpacing.h16v12,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    contentPadding: EdgeInsets.symmetric(vertical: 10),
                   ),
                   onSubmitted: (_) => _sendPrompt(),
                 ),
               ),
-              const SizedBox(width: 10),
-              IconButton.filled(
+              IconButton(
                 style: IconButton.styleFrom(
                   backgroundColor: AppColors.gold,
-                  foregroundColor: Colors.black,
+                  foregroundColor: AppColors.darkCanvas,
                 ),
                 icon: _isGenerating
                     ? const SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.black),
+                            strokeWidth: 2, color: AppColors.darkCanvas),
                       )
-                    : const Icon(Icons.arrow_upward),
+                    : const Icon(Icons.arrow_upward, size: 20),
                 onPressed: _sendPrompt,
               ),
             ],
           ),
         ),
       ],
+      ),
     );
   }
 }

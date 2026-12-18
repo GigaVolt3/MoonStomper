@@ -5,7 +5,6 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/event_model.dart';
 import '../../widgets/app_badge.dart';
-import '../../widgets/app_button.dart';
 import '../../widgets/empty_state.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -47,6 +46,9 @@ class EventsPageHeader extends StatelessWidget {
     required this.onServerFilterChanged,
     required this.onCreate,
     required this.onRefresh,
+    required this.selectedEventType,
+    required this.onTypeSelected,
+    this.createLabel = '+ Create event',
   });
 
   final List<EventModel> allEvents;
@@ -61,159 +63,197 @@ class EventsPageHeader extends StatelessWidget {
   final ValueChanged<String> onServerFilterChanged;
   final VoidCallback onCreate;
   final VoidCallback onRefresh;
+  final String selectedEventType;
+  final ValueChanged<String> onTypeSelected;
+  final String createLabel;
 
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Text(
-                        'Community events and signups',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.2,
-                          color: AppColors.textPrimaryDark,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Container(
-                        padding: AppSpacing.h8v3,
-                        decoration: BoxDecoration(
-                          color: AppColors.gold.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: AppColors.gold.withValues(alpha: 0.3)),
-                        ),
-                        child: Text(
-                          '${allEvents.length} TOTAL',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.gold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Browse upcoming server events, register with your preferred role, and manage your signups.',
-                    style: TextStyle(
-                        fontSize: 13.5, color: AppColors.textSecondaryDark),
-                  ),
-                ],
-              ),
-            ),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (canManageAnyEvent)
-                  FilledButton.icon(
-                    icon: const Icon(Icons.add, size: 16),
-                    label: const Text('Create Event',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 13)),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final bool narrow = constraints.maxWidth < 600;
+            final double serverWidth =
+                constraints.maxWidth < 300 ? constraints.maxWidth : 300;
+            final Widget serverSelect = SizedBox(
+              width: serverWidth,
+              child: _buildServerDropdown(),
+            );
+            final Widget? createButton = canManageAnyEvent
+                ? FilledButton(
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.gold,
-                      foregroundColor: Colors.black,
-                      padding: AppSpacing.h14v10,
+                      foregroundColor: AppColors.onAccent,
+                      padding: AppSpacing.h14v8,
+                      minimumSize: const Size(0, 36),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8)),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                     onPressed: onCreate,
+                    child: Text(
+                      createLabel,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  )
+                : null;
+            final Widget refreshButton = IconButton(
+              icon: const Icon(Icons.refresh,
+                  size: 18, color: AppColors.textSecondaryDark),
+              tooltip: 'Refresh Events',
+              visualDensity: VisualDensity.compact,
+              onPressed: onRefresh,
+            );
+
+            if (narrow) {
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  serverSelect,
+                  if (createButton != null) createButton,
+                  refreshButton,
+                ],
+              );
+            }
+            return Row(
+              children: <Widget>[
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: serverSelect,
                   ),
-                const SizedBox(width: 8),
-                IconButton(
-                  icon: const Icon(Icons.refresh,
-                      color: AppColors.textSecondaryDark),
-                  tooltip: 'Refresh Events',
-                  onPressed: onRefresh,
+                ),
+                if (createButton != null) createButton,
+                const SizedBox(width: 4),
+                refreshButton,
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: <Widget>[
+            Wrap(
+              spacing: 2,
+              runSpacing: 4,
+              children: <Widget>[
+                _filterTab(
+                  label: 'Upcoming ($upcomingCount)',
+                  isActive: currentFilter == 'all',
+                  onTap: () => onFilterSelected('all'),
+                ),
+                _filterTab(
+                  label: 'My signups ($registeredCount)',
+                  isActive: currentFilter == 'registered',
+                  onTap: () => onFilterSelected('registered'),
+                ),
+                _filterTab(
+                  label: 'History ($historyCount)',
+                  isActive: currentFilter == 'history',
+                  onTap: () => onFilterSelected('history'),
                 ),
               ],
             ),
-          ],
-        ),
-        const SizedBox(height: 16),
-
-
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-
-            if (uniqueServers.length > 1) ...[
-              Container(
-                height: 38,
-                padding: AppSpacing.h12,
-                decoration: BoxDecoration(
-                  color: AppColors.darkCard,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.darkBorder),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: selectedServerFilter,
-                    dropdownColor: AppColors.darkCard,
-                    icon: const Icon(Icons.arrow_drop_down,
-                        color: AppColors.textSecondaryDark, size: 20),
-                    style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textPrimaryDark,
-                        fontWeight: FontWeight.w600),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'all',
-                        child: Text('All servers (${allEvents.length})'),
-                      ),
-                      ...uniqueServers.entries.map((entry) {
-                        final int count =
-                            allEvents.where((e) => e.guildId == entry.key).length;
-                        return DropdownMenuItem(
-                          value: entry.key,
-                          child: Text('${entry.value} ($count)'),
-                        );
-                      }),
-                    ],
-                    onChanged: (val) {
-                      if (val != null)
-                        onServerFilterChanged(val);
-                    },
-                  ),
-                ),
-              ),
-            ],
-
-
-            EventsFilterButton(
-              label: 'Upcoming Events ($upcomingCount)',
-              isActive: currentFilter == 'all',
-              onTap: () => onFilterSelected('all'),
-            ),
-            EventsFilterButton(
-              label: 'My Signups ($registeredCount)',
-              isActive: currentFilter == 'registered',
-              onTap: () => onFilterSelected('registered'),
-            ),
-            EventsFilterButton(
-              label: 'Event history ($historyCount)',
-              isActive: currentFilter == 'history',
-              onTap: () => onFilterSelected('history'),
+            EventsTypeBar(
+              allEvents: allEvents,
+              selectedEventType: selectedEventType,
+              onTypeSelected: onTypeSelected,
             ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _filterTab({
+    required String label,
+    required bool isActive,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: AppSpacing.h10v8,
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: isActive ? AppColors.gold : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+            color: isActive ? AppColors.gold : AppColors.textSecondaryDark,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServerDropdown() {
+    final String dropdownValue =
+        selectedServerFilter != 'all' &&
+                uniqueServers.containsKey(selectedServerFilter)
+            ? selectedServerFilter
+            : 'all';
+    return Container(
+      height: 36,
+      padding: AppSpacing.h12,
+      decoration: BoxDecoration(
+        color: AppColors.darkCard,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.darkBorder),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: dropdownValue,
+          isExpanded: true,
+          dropdownColor: AppColors.darkCard,
+          icon: const Icon(Icons.arrow_drop_down,
+              color: AppColors.textSecondaryDark, size: 20),
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppColors.textPrimaryDark,
+            fontWeight: FontWeight.w600,
+          ),
+          items: <DropdownMenuItem<String>>[
+            DropdownMenuItem<String>(
+              value: 'all',
+              child: Text('All servers (${allEvents.length})'),
+            ),
+            ...uniqueServers.entries.map((entry) {
+              final int count = allEvents
+                  .where((e) => e.guildId == entry.key)
+                  .length;
+              return DropdownMenuItem<String>(
+                value: entry.key,
+                child: Text('${entry.value} ($count)'),
+              );
+            }),
+          ],
+          onChanged: uniqueServers.length > 1
+              ? (val) {
+                  if (val != null) onServerFilterChanged(val);
+                }
+              : null,
+        ),
+      ),
     );
   }
 }
@@ -234,32 +274,24 @@ class EventsFilterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(999),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: AppSpacing.h14v8,
+        constraints: const BoxConstraints(minHeight: 32),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: isActive ? AppColors.gold : AppColors.darkCard,
-          borderRadius: BorderRadius.circular(8),
+          color: isActive ? AppColors.gold : AppColors.panelInk,
+          borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: isActive ? AppColors.gold : AppColors.darkBorder,
           ),
-          boxShadow: isActive
-              ? [
-                  BoxShadow(
-                    color: AppColors.gold.withValues(alpha: 0.25),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: isActive ? Colors.black : AppColors.textPrimaryDark,
+            fontSize: 12,
+            fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+            color: isActive ? AppColors.onAccent : AppColors.textSecondaryDark,
           ),
         ),
       ),
@@ -519,40 +551,23 @@ class EventsGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final double width = constraints.maxWidth;
-        final int crossAxisCount = width > 840 ? 2 : 1;
+        final int crossAxisCount = width >= 1200
+            ? 3
+            : (width >= 700 ? 2 : 1);
+        const double spacing = 12;
+        final double itemWidth = crossAxisCount == 1
+            ? width
+            : (width - spacing * (crossAxisCount - 1)) / crossAxisCount;
 
-        if (crossAxisCount == 1) {
-          return Column(
-            children: events
-                .map((ev) => Padding(
-                      padding: AppSpacing.bottom16,
-                      child: _card(ev),
-                    ))
-                .toList(),
-          );
-        }
-
-
-        final List<Widget> leftCol = <Widget>[];
-        final List<Widget> rightCol = <Widget>[];
-
-        for (int i = 0; i < events.length; i++) {
-          if (i % 2 == 0) {
-            leftCol.add(
-                Padding(padding: AppSpacing.bottom16, child: _card(events[i])));
-          } else {
-            rightCol.add(
-                Padding(padding: AppSpacing.bottom16, child: _card(events[i])));
-          }
-        }
-
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Column(children: leftCol)),
-            const SizedBox(width: 16),
-            Expanded(child: Column(children: rightCol)),
-          ],
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: events
+              .map((ev) => SizedBox(
+                    width: itemWidth,
+                    child: _card(ev),
+                  ))
+              .toList(),
         );
       },
     );
@@ -659,7 +674,7 @@ class EventCard extends StatelessWidget {
         border: Border.all(color: cardBorder, width: 1.2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
+            color: AppColors.onAccent.withValues(alpha: 0.35),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -673,7 +688,7 @@ class EventCard extends StatelessWidget {
           InkWell(
             onTap: () => onOpenDetails(ev),
             child: Container(
-              height: 120,
+              height: 100,
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
@@ -702,10 +717,10 @@ class EventCard extends StatelessWidget {
                     child: Container(
                       padding: AppSpacing.h8v4,
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.65),
+                        color: AppColors.onAccent.withValues(alpha: 0.65),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.15)),
+                            color: AppColors.onAccentLight.withValues(alpha: 0.15)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -741,19 +756,22 @@ class EventCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
 
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       padding: AppSpacing.h8v3,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.08),
+                        color: AppColors.onAccentLight.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.castle, size: 14, color: AppColors.textPrimaryDark),
+                          const Icon(Icons.castle,
+                              size: 14, color: AppColors.textPrimaryDark),
                           const SizedBox(width: 4),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 160),
@@ -770,36 +788,30 @@ class EventCard extends StatelessWidget {
                         ],
                       ),
                     ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (canManage) ...[
-                          IconButton(
-                            icon: const Icon(Icons.edit_note,
-                                size: 18, color: AppColors.gold),
-                            tooltip: 'Edit Event',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                                minWidth: 28, minHeight: 28),
-                            onPressed: () => onEdit(ev),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline,
-                                size: 18, color: AppColors.crimson),
-                            tooltip: 'Cancel / Delete Event',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                                minWidth: 28, minHeight: 28),
-                            onPressed: () => onDelete(ev),
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        statusBadge,
-                      ],
-                    ),
+                    if (canManage) ...[
+                      IconButton(
+                        icon: const Icon(Icons.edit_note,
+                            size: 18, color: AppColors.gold),
+                        tooltip: 'Edit Event',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                            minWidth: 28, minHeight: 28),
+                        onPressed: () => onEdit(ev),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline,
+                            size: 18, color: AppColors.crimson),
+                        tooltip: 'Cancel / Delete Event',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                            minWidth: 28, minHeight: 28),
+                        onPressed: () => onDelete(ev),
+                      ),
+                    ],
+                    statusBadge,
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
 
 
                 InkWell(
@@ -808,14 +820,14 @@ class EventCard extends StatelessWidget {
                   child: Text(
                     ev.title,
                     style: const TextStyle(
-                      fontSize: 17,
+                      fontSize: 16,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
                       color: AppColors.textPrimaryDark,
                     ),
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
 
 
                 if (ev.recurrenceType != null &&
@@ -824,12 +836,15 @@ class EventCard extends StatelessWidget {
                     children: [
                       const Icon(Icons.sync, size: 14, color: AppColors.azure),
                       const SizedBox(width: 4),
-                      Text(
-                        'Repeats ${ev.recurrenceType} ${ev.recurrenceWeeks > 0 ? "for ${ev.recurrenceWeeks} weeks" : "(Indefinitely)"}',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.azure),
+                      Expanded(
+                        child: Text(
+                          'Repeats ${ev.recurrenceType} ${ev.recurrenceWeeks > 0 ? "for ${ev.recurrenceWeeks} weeks" : "(Indefinitely)"}',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.azure),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                   ),
@@ -842,25 +857,35 @@ class EventCard extends StatelessWidget {
                     const Icon(Icons.schedule,
                         size: 14, color: AppColors.textSecondaryDark),
                     const SizedBox(width: 5),
-                    Text(
-                      ev.startTime != null
-                          ? Formatters.formatEventDate(ev.startTime!)
-                          : 'TBD',
-                      style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondaryDark,
-                          fontWeight: FontWeight.w500),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        ev.startTime != null
+                            ? Formatters.formatEventDate(ev.startTime!)
+                            : 'TBD',
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondaryDark,
+                            fontWeight: FontWeight.w500),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     const Icon(Icons.people_outline,
                         size: 14, color: AppColors.textSecondaryDark),
                     const SizedBox(width: 5),
-                    Text(
-                      capacityStr,
-                      style: const TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondaryDark,
-                          fontWeight: FontWeight.w500),
+                    Flexible(
+                      flex: 2,
+                      child: Text(
+                        capacityStr,
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textSecondaryDark,
+                            fontWeight: FontWeight.w500),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     if (ev.isFull) ...[
                       const SizedBox(width: 4),
@@ -875,7 +900,7 @@ class EventCard extends StatelessWidget {
 
 
                 if (ev.description.isNotEmpty) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 6),
                   InkWell(
                     onTap: () => onOpenDetails(ev),
                     child: Text(
@@ -889,121 +914,132 @@ class EventCard extends StatelessWidget {
 
 
                 if (ev.eventRoles.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: ev.eventRoles.map((r) {
-                      final bool isMyRole = ev.myRole == r.name;
-                      return Container(
-                        padding: AppSpacing.h8v4,
-                        decoration: BoxDecoration(
-                          color: isMyRole
-                              ? AppColors.gold.withValues(alpha: 0.18)
-                              : Colors.white.withValues(alpha: 0.05),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: isMyRole
-                                ? AppColors.gold
-                                : Colors.white.withValues(alpha: 0.1),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            buildRoleEmoji(r, size: 14),
-                            const SizedBox(width: 5),
-                            Flexible(
-                              child: Text(
-                                r.name,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: isMyRole
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
+                  const SizedBox(height: 10),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const double gap = 6;
+                      final double itemWidth =
+                          (constraints.maxWidth - gap) / 2;
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: ev.eventRoles.map((r) {
+                          final bool isMyRole = ev.myRole == r.name;
+                          return SizedBox(
+                            width: itemWidth,
+                            height: 32,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: isMyRole
+                                    ? AppColors.gold.withValues(alpha: 0.18)
+                                    : AppColors.onAccentLight.withValues(alpha: 0.05),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
                                   color: isMyRole
                                       ? AppColors.gold
-                                      : AppColors.textPrimaryDark,
+                                      : AppColors.onAccentLight.withValues(alpha: 0.1),
                                 ),
-                                overflow: TextOverflow.ellipsis,
+                              ),
+                              child: Row(
+                                children: [
+                                  buildRoleEmoji(r, size: 14),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      r.name,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: isMyRole
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: isMyRole
+                                            ? AppColors.gold
+                                            : AppColors.textPrimaryDark,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    '(${r.currentSlots}/${r.maxSlots > 0 ? r.maxSlots : "∞"})',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: r.isFull
+                                          ? AppColors.crimson
+                                          : (isMyRole
+                                              ? AppColors.goldLight
+                                              : AppColors.textSecondaryDark),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '(${r.currentSlots}/${r.maxSlots > 0 ? r.maxSlots : "∞"})',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w500,
-                                color: r.isFull
-                                    ? AppColors.crimson
-                                    : (isMyRole
-                                        ? AppColors.goldLight
-                                        : AppColors.textSecondaryDark),
-                              ),
-                            ),
-                          ],
-                        ),
+                          );
+                        }).toList(),
                       );
-                    }).toList(),
+                    },
                   ),
                 ],
 
-                const SizedBox(height: 16),
-                const Divider(height: 1),
                 const SizedBox(height: 12),
+                const Divider(height: 1),
+                const SizedBox(height: 10),
 
 
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-
-                    Expanded(
-                      flex: 2,
-                      child: isPaused
-                          ? const AppButton(
-                              label: 'Signups On Hold',
-                              variant: AppButtonVariant.secondary,
-                            )
-                          : AppButton(
-                              label: ev.isRegistered
-                                  ? 'Edit Signup'
-                                  : 'Register Now',
-                              icon: ev.isRegistered
-                                  ? Icons.edit
-                                  : Icons.how_to_reg,
-                              variant: AppButtonVariant.primary,
-                              onPressed: () => onRegister(ev),
-                            ),
-                    ),
-                    const SizedBox(width: 8),
-
-
-                    if (ev.isTournament) ...[
-                      AppButton(
+                    if (isPaused)
+                      _CompactCardButton(
+                        label: 'Signups On Hold',
+                        icon: null,
+                        background: AppColors.darkCardHover,
+                        foreground: AppColors.textSecondaryDark,
+                        onPressed: null,
+                      )
+                    else
+                      _CompactCardButton(
+                        label: ev.isRegistered
+                            ? 'Edit Signup'
+                            : 'Register Now',
+                        icon: ev.isRegistered
+                            ? Icons.edit
+                            : Icons.how_to_reg,
+                        background: AppColors.gold,
+                        foreground: AppColors.onAccent,
+                        onPressed: () => onRegister(ev),
+                      ),
+                    if (ev.isTournament)
+                      _CompactCardButton(
                         label: 'Bracket',
                         icon: Icons.emoji_events,
-                        variant: AppButtonVariant.danger,
+                        background: AppColors.crimson,
+                        foreground: AppColors.onAccentLight,
                         onPressed: () {
                           context.go('/tournaments?eventId=${ev.id}');
                         },
                       ),
-                      const SizedBox(width: 8),
-                    ],
-
-
-                    AppButton(
+                    _CompactCardButton(
                       label: 'Roster',
                       icon: Icons.format_list_bulleted,
-                      variant: AppButtonVariant.secondary,
+                      background: AppColors.darkCardHover,
+                      foreground: AppColors.textPrimaryDark,
                       onPressed: () => onRoster(ev),
                     ),
-
-
-                    if (ev.isRegistered) ...[
-                      const SizedBox(width: 8),
+                    if (ev.isRegistered)
                       IconButton(
                         icon: const Icon(Icons.exit_to_app,
-                            color: AppColors.crimson, size: 20),
+                            color: AppColors.crimson, size: 18),
                         tooltip: 'Cancel Registration',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                            minWidth: 32, minHeight: 32),
                         style: IconButton.styleFrom(
                           backgroundColor:
                               AppColors.crimson.withValues(alpha: 0.15),
@@ -1012,10 +1048,60 @@ class EventCard extends StatelessWidget {
                         ),
                         onPressed: () => onCancelRegistration(ev),
                       ),
-                    ],
                   ],
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CompactCardButton extends StatelessWidget {
+  const _CompactCardButton({
+    required this.label,
+    required this.icon,
+    required this.background,
+    required this.foreground,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData? icon;
+  final Color background;
+  final Color foreground;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      style: ElevatedButton.styleFrom(
+        backgroundColor: background,
+        foregroundColor: foreground,
+        disabledBackgroundColor: background,
+        disabledForegroundColor: foreground,
+        elevation: 0,
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 15),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],

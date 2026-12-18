@@ -143,9 +143,9 @@ class _VoiceOverlayState extends State<VoiceOverlay> {
                       color: surface.withValues(alpha: 0.96),
                       border: Border.all(color: border),
                       borderRadius: BorderRadius.circular(14),
-                      boxShadow: const <BoxShadow>[
+                      boxShadow: <BoxShadow>[
                         BoxShadow(
-                          color: Color(0x33000000),
+                          color: AppColors.onAccent.withValues(alpha: 0.2),
                           blurRadius: 12,
                           offset: Offset(0, 4),
                         ),

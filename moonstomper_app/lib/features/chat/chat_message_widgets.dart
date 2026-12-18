@@ -413,7 +413,7 @@ class ChatMessageTile extends StatelessWidget {
   }
 }
 
-class ChatTextStage extends StatelessWidget {
+class ChatTextStage extends StatefulWidget {
   const ChatTextStage({
     super.key,
     required this.channel,
@@ -450,6 +450,9 @@ class ChatTextStage extends StatelessWidget {
     this.showJumpToLatest = false,
     this.jumpUnreadCount = 0,
     this.onJumpToLatest,
+    this.showLoadOlder = false,
+    this.onLoadOlder,
+    this.onBack,
   });
 
   final ChannelModel? channel;
@@ -486,357 +489,585 @@ class ChatTextStage extends StatelessWidget {
   final bool showJumpToLatest;
   final int jumpUnreadCount;
   final VoidCallback? onJumpToLatest;
+  final bool showLoadOlder;
+  final VoidCallback? onLoadOlder;
+  final VoidCallback? onBack;
 
-  Widget _langChip({
-    required String prefix,
+  @override
+  State<ChatTextStage> createState() => _ChatTextStageState();
+}
+
+class _ChatTextStageState extends State<ChatTextStage> {
+  final TextEditingController _searchController = TextEditingController();
+  bool _searchOpen = false;
+  String _searchQuery = '';
+
+  Map<String, String> get _langOptions => <String, String>{
+        '': 'Off',
+        if (widget.translateLangs.isEmpty) 'en': 'English',
+        ...widget.translateLangs,
+      };
+
+  String _effectiveLang(String value) =>
+      _langOptions.containsKey(value) ? value : '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openSettings(BuildContext context) async {
+    String selectedIn = widget.translateTo;
+    String selectedOut = widget.translateOut;
+    bool autoTranslate = widget.autoTranslate;
+    await showDialog<void>(
+      context: context,
+      barrierColor: AppColors.darkCanvas.withValues(alpha: 0.65),
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setDialogState) {
+            return Dialog(
+              backgroundColor: AppColors.darkCard,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: AppColors.darkBorder),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: SingleChildScrollView(
+                  padding: AppSpacing.all16,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Channel settings',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.discordTextActive,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _settingDropdown(
+                        label: 'Translate to',
+                        value: _effectiveLang(selectedIn),
+                        items: _langOptions.keys.toList(),
+                        labelFor: (String key) => _langOptions[key] ?? 'Off',
+                        onChanged: (String value) {
+                          selectedIn = value;
+                          widget.onTranslateToChanged(value);
+                          setDialogState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      _settingDropdown(
+                        label: 'Send translated to',
+                        value: _effectiveLang(selectedOut),
+                        items: _langOptions.keys.toList(),
+                        labelFor: (String key) => _langOptions[key] ?? 'Off',
+                        onChanged: (String value) {
+                          selectedOut = value;
+                          widget.onTranslateOutChanged(value);
+                          setDialogState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Auto-translate incoming',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppColors.discordTextNormal,
+                              ),
+                            ),
+                          ),
+                          Checkbox(
+                            value: autoTranslate,
+                            onChanged: (bool? value) {
+                              autoTranslate = value ?? false;
+                              widget.onAutoTranslateChanged(autoTranslate);
+                              setDialogState(() {});
+                            },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 4,
+                        runSpacing: 4,
+                        children: [
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              textStyle: const TextStyle(fontSize: 12.5),
+                            ),
+                            onPressed: () {
+                              widget.onRefresh();
+                            },
+                            child: const Text('Refresh messages'),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              textStyle: const TextStyle(fontSize: 12.5),
+                            ),
+                            onPressed: () =>
+                                Navigator.of(dialogContext).pop(),
+                            child: const Text('Done'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _settingDropdown({
+    required String label,
     required String value,
-    required String tooltip,
+    required List<String> items,
+    String Function(String)? labelFor,
     required ValueChanged<String> onChanged,
   }) {
-    final Map<String, String> langs = <String, String>{
-      '': 'Off',
-      if (translateLangs.isEmpty) 'en': 'English',
-      ...translateLangs,
-    };
-    final String effective = langs.containsKey(value) ? value : '';
-    return PopupMenuButton<String>(
-      tooltip: tooltip,
-      initialValue: effective,
-      onSelected: onChanged,
-      itemBuilder: (BuildContext context) => langs.entries
-          .map((MapEntry<String, String> entry) => PopupMenuItem<String>(
-                value: entry.key,
-                child: Text(entry.value),
-              ))
-          .toList(),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.language,
-                size: 13, color: AppColors.discordTextMuted),
-            const SizedBox(width: 3),
-            Text('$prefix: ${langs[effective]}',
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.discordTextMuted)),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: AppColors.discordTextMuted,
+          ),
         ),
+        const SizedBox(height: 2),
+        DropdownButton<String>(
+          value: value,
+          isExpanded: true,
+          dropdownColor: AppColors.darkCard,
+          underline: const SizedBox.shrink(),
+          style: const TextStyle(
+            fontSize: 13,
+            color: AppColors.discordTextActive,
+          ),
+          items: items
+              .map((String entry) => DropdownMenuItem<String>(
+                    value: entry,
+                    child: Text(
+                      labelFor != null ? labelFor(entry) : entry,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.discordTextActive,
+                      ),
+                    ),
+                  ))
+              .toList(),
+          onChanged: (String? next) {
+            if (next != null) onChanged(next);
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHeader(BuildContext context) {
+    final ChannelModel? channel = widget.channel;
+    final bool wide = MediaQuery.sizeOf(context).width >= 720;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: const BoxDecoration(
+        color: AppColors.darkSurface,
+        border: Border(bottom: BorderSide(color: AppColors.darkBorder)),
+      ),
+      child: Row(
+        children: [
+          if (widget.onBack != null)
+            IconButton(
+              icon: const Icon(Icons.arrow_back,
+                  size: 20, color: AppColors.discordTextNormal),
+              tooltip: 'Back',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              onPressed: widget.onBack,
+            ),
+          if (_searchOpen)
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                autofocus: true,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: AppColors.discordTextActive,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'Search messages',
+                  hintStyle: TextStyle(
+                    fontSize: 13.5,
+                    color: AppColors.discordTextMuted,
+                  ),
+                  prefixIcon: Icon(Icons.search,
+                      size: 17, color: AppColors.discordTextMuted),
+                  prefixIconConstraints:
+                      BoxConstraints(minWidth: 30, minHeight: 30),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(vertical: 8),
+                ),
+                onChanged: (String value) {
+                  setState(() => _searchQuery = value.trim().toLowerCase());
+                },
+              ),
+            )
+          else ...[
+            const SizedBox(width: 6),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final bool showChip =
+                      channel != null && constraints.maxWidth >= 160;
+                  return Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '# ${channel?.name ?? 'select-a-channel'}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: AppColors.discordTextActive,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                      if (showChip) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.darkCard,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: AppColors.darkBorder),
+                          ),
+                          child: const Text(
+                            'Discord mirror',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.discordTextMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+          IconButton(
+            icon: Icon(
+              _searchOpen ? Icons.close : Icons.search,
+              size: 19,
+              color: AppColors.discordTextNormal,
+            ),
+            tooltip: _searchOpen ? 'Close search' : 'Search messages',
+            splashRadius: 16,
+            onPressed: () {
+              setState(() {
+                _searchOpen = !_searchOpen;
+                if (!_searchOpen) {
+                  _searchController.clear();
+                  _searchQuery = '';
+                }
+              });
+            },
+          ),
+          if (wide)
+            IconButton(
+              icon: const Icon(Icons.refresh,
+                  size: 18, color: AppColors.discordTextNormal),
+              tooltip: 'Refresh messages',
+              splashRadius: 16,
+              onPressed: widget.onRefresh,
+            ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined,
+                size: 19, color: AppColors.discordTextNormal),
+            tooltip: 'Channel settings',
+            splashRadius: 16,
+            onPressed: () => _openSettings(context),
+          ),
+        ],
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool showWideHeaderExtras = MediaQuery.sizeOf(context).width >= 900;
+    final List<ChatMessageModel> visibleMessages = _searchQuery.isEmpty
+        ? widget.messages
+        : widget.messages
+            .where((ChatMessageModel m) =>
+                m.content.toLowerCase().contains(_searchQuery) ||
+                m.authorName.toLowerCase().contains(_searchQuery))
+            .toList();
     return Container(
-      color: AppColors.discordChat,
+      color: AppColors.darkSurface,
       child: Stack(
         children: [
           Column(
-        children: [
-          if (showHeader)
-          Container(
-            height: 48,
-            padding: AppSpacing.h16,
-            decoration: const BoxDecoration(
-              color: AppColors.discordChat,
-              border: Border(
-                bottom: BorderSide(color: AppColors.chatSurface, width: 1.5),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  channel?.isAnnouncement ?? false ? Icons.campaign : Icons.tag,
-                  size: 20,
-                  color: AppColors.discordTextMuted,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    channel != null ? channel!.name : 'select-a-channel',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                      color: AppColors.discordTextActive,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ),
-                if (showWideHeaderExtras &&
-                    (channel?.topic.isNotEmpty ?? false)) ...[
-                  const SizedBox(width: 12),
-                  Container(
-                      height: 14,
-                      width: 1,
-                      color: AppColors.discordChannelHover),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      channel!.topic,
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.discordTextMuted),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ] else
-                  const Spacer(),
-
-                if (showWideHeaderExtras) ...[
-                  Container(
-                    padding:
-                        AppSpacing.h10v4,
-                    decoration: BoxDecoration(
-                      color: AppColors.discordRail,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Search',
-                          style: TextStyle(
-                              fontSize: 12, color: AppColors.discordTextMuted),
-                        ),
-                        SizedBox(width: 24),
-                        Icon(Icons.search,
-                            size: 14, color: AppColors.discordTextMuted),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                IconButton(
-                  icon: const Icon(Icons.refresh,
-                      size: 18, color: AppColors.discordTextNormal),
-                  tooltip: 'Refresh messages',
-                  splashRadius: 16,
-                  onPressed: onRefresh,
-                ),
-              ],
-            ),
-          ),
-
-          Expanded(
-            child: isLoading
-                ? const Center(
-                    child: CircularProgressIndicator(
-                        color: AppColors.discordBlurple))
-                : messages.isEmpty
-                    ? Center(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Container(
-                                width: 68,
-                                height: 68,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.chatBadge,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Center(
-                                  child: Icon(Icons.tag,
-                                      size: 40, color: Colors.white),
-                                ),
+            children: [
+              if (widget.showHeader) _buildHeader(context),
+              Expanded(
+                child: widget.isLoading
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                            color: AppColors.discordBlurple))
+                    : widget.messages.isEmpty
+                        ? Center(
+                            child: SingleChildScrollView(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Container(
+                                    width: 60,
+                                    height: 60,
+                                    decoration: const BoxDecoration(
+                                      color: AppColors.discordInput,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Center(
+                                      child: Icon(Icons.tag,
+                                          size: 32,
+                                          color: AppColors.discordTextMuted),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Welcome to #${widget.channel?.name ?? 'general'}.',
+                                    style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.discordTextActive,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'This is the start of the #${widget.channel?.name ?? 'general'} channel.',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.discordTextMuted,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'Welcome to #${channel?.name ?? 'general'}.',
-                                style: const TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.discordTextActive,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'This is the start of the #${channel?.name ?? 'general'} channel.',
-                                style: const TextStyle(
-                                    fontSize: 13.5,
-                                    color: AppColors.discordTextMuted),
-                              ),
-                            ],
+                            ),
+                          )
+                        : ListView.builder(
+                            controller: widget.scrollController,
+                            padding: AppSpacing.h12v8,
+                            itemCount: visibleMessages.length + 1,
+                            itemBuilder: (BuildContext context, int idx) {
+                              if (idx == 0) {
+                                if (!widget.showLoadOlder) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Center(
+                                  child: TextButton(
+                                    onPressed: widget.onLoadOlder,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor:
+                                          AppColors.discordTextMuted,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 4),
+                                      minimumSize: const Size(0, 28),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      textStyle: const TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    child: const Text('Load older messages'),
+                                  ),
+                                );
+                              }
+                              final ChatMessageModel msg =
+                                  visibleMessages[idx - 1];
+                              final String? translation =
+                                  widget.translations[msg.effectiveId];
+                              final bool isTranslating = widget
+                                  .translatingIds.contains(msg.effectiveId);
+                              final bool isHighlighted =
+                                  widget.highlightedMessageId != null &&
+                                      (msg.effectiveId ==
+                                              widget.highlightedMessageId ||
+                                          msg.messageId ==
+                                              widget.highlightedMessageId ||
+                                          msg.id ==
+                                              widget.highlightedMessageId);
+                              return ChatMessageTile(
+                                msg: msg,
+                                currentUserId: widget.currentUserId,
+                                username: widget.username,
+                                isOwner: widget.isOwner,
+                                translation: translation,
+                                isTranslating: isTranslating,
+                                isHighlighted: isHighlighted,
+                                replyAuthor: resolveReplyAuthor(
+                                    msg, widget.messages),
+                                replyContent: resolveReplyContent(
+                                    msg, widget.messages),
+                                onDelete: widget.onDeleteMessage,
+                                onReply: widget.onReplyMessage,
+                                onTranslate: widget.onTranslateMessage,
+                                translationEnabled:
+                                    widget.translateTo.isNotEmpty,
+                                onEdit: widget.onEditMessage,
+                                onJumpTo: widget.onJumpToMessage,
+                              );
+                            },
                           ),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: scrollController,
-                        padding: AppSpacing.h16v12,
-                        itemCount: messages.length,
-                        itemBuilder: (context, idx) {
-                          final ChatMessageModel msg = messages[idx];
-                          final String? translation =
-                              translations[msg.effectiveId];
-                          final bool isTranslating =
-                              translatingIds.contains(msg.effectiveId);
-                          final bool isHighlighted =
-                              highlightedMessageId != null &&
-                                  (msg.effectiveId == highlightedMessageId ||
-                                      msg.messageId == highlightedMessageId ||
-                                      msg.id == highlightedMessageId);
-                          return ChatMessageTile(
-                            msg: msg,
-                            currentUserId: currentUserId,
-                            username: username,
-                            isOwner: isOwner,
-                            translation: translation,
-                            isTranslating: isTranslating,
-                            isHighlighted: isHighlighted,
-                            replyAuthor: resolveReplyAuthor(msg, messages),
-                            replyContent: resolveReplyContent(msg, messages),
-                            onDelete: onDeleteMessage,
-                            onReply: onReplyMessage,
-                            onTranslate: onTranslateMessage,
-                            translationEnabled: translateTo.isNotEmpty,
-                            onEdit: onEditMessage,
-                            onJumpTo: onJumpToMessage,
-                          );
-                        },
-                      ),
-          ),
-
-          if (replyingTo != null) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              color: AppColors.darkCardHover,
-              child: Row(
-                children: [
-                  const Icon(Icons.reply, size: 14, color: AppColors.gold),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Replying to @${replyingTo!.authorName}: ',
-                    style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.gold),
-                  ),
-                  Expanded(
-                    child: Text(
-                      replyingTo!.content,
-                      style: AppTypography.caption12Secondary,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 14),
-                    tooltip: 'Cancel reply',
-                    splashRadius: 14,
-                    onPressed: onCancelReply,
-                  ),
-                ],
               ),
-            ),
-          ],
-
-          Container(
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.discordInput,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 2,
-                  children: [
-                    _langChip(
-                      prefix: 'In',
-                      value: translateTo,
-                      tooltip: 'Translate incoming messages to',
-                      onChanged: onTranslateToChanged,
-                    ),
-                    _langChip(
-                      prefix: 'Out',
-                      value: translateOut,
-                      tooltip: 'Send my messages translated to',
-                      onChanged: onTranslateOutChanged,
-                    ),
-                    Tooltip(
-                      message: 'Auto-translate incoming messages',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Checkbox(
-                            value: autoTranslate,
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            onChanged: (bool? v) =>
-                                onAutoTranslateChanged(v ?? false),
-                          ),
-                          const Text('Auto',
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  color:
-                                      AppColors.discordTextMuted)),
-                        ],
+              if (widget.replyingTo != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: const BoxDecoration(
+                    color: AppColors.darkCard,
+                    border: Border(
+                        top: BorderSide(color: AppColors.darkBorder)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.reply,
+                          size: 14, color: AppColors.gold),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Replying to @${widget.replyingTo!.authorName}: ',
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.gold),
                       ),
-                    ),
-                  ],
+                      Expanded(
+                        child: Text(
+                          widget.replyingTo!.content,
+                          style: AppTypography.caption12Secondary,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close, size: 14),
+                        tooltip: 'Cancel reply',
+                        splashRadius: 14,
+                        onPressed: widget.onCancelReply,
+                      ),
+                    ],
+                  ),
                 ),
-                Row(
+              Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppColors.discordInput,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.darkBorder),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
                       child: TextField(
-                    controller: msgController,
-                    enabled: channel?.canSend != false,
-                    style: const TextStyle(
-                        color: AppColors.discordTextActive, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: channel?.canSend == false
-                          ? (Responsive.isCompact(context)
-                              ? 'No send permission'
-                              : 'You do not have permission to send messages here.')
-                          : (channel != null
-                              ? 'Message #${channel!.name}'
-                              : 'Select a channel'),
-                      hintStyle: const TextStyle(
-                          color: AppColors.discordTextMuted, fontSize: 14),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      isDense: true,
-                      contentPadding: AppSpacing.v12,
+                        controller: widget.msgController,
+                        enabled: widget.channel?.canSend != false,
+                        maxLines: 6,
+                        minLines: 1,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
+                        style: const TextStyle(
+                            color: AppColors.discordTextActive, fontSize: 14),
+                        decoration: InputDecoration(
+                          hintText: widget.channel?.canSend == false
+                              ? (Responsive.isCompact(context)
+                                  ? 'No send permission'
+                                  : 'You do not have permission to send messages here.')
+                              : (widget.channel != null
+                                  ? 'Message #${widget.channel!.name}'
+                                  : 'Select a channel'),
+                          hintStyle: const TextStyle(
+                              color: AppColors.discordTextMuted, fontSize: 14),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          isDense: true,
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 10),
+                        ),
+                        onSubmitted: (_) => widget.onSendMessage(),
+                      ),
                     ),
-                    onSubmitted: (_) => onSendMessage(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                IconButton(
-                  icon: const Icon(Icons.alternate_email,
-                      color: AppColors.discordTextMuted, size: 18),
-                  tooltip: 'Mention a member',
-                  splashRadius: 18,
-                  onPressed: guild == null ? null : onShowMentionPicker,
-                ),
-
-                IconButton(
-                  icon: isSending
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: AppColors.discordBlurple),
-                        )
-                      : const Icon(Icons.send_rounded,
-                          color: AppColors.discordBlurple, size: 20),
-                  onPressed: channel?.canSend != false ? onSendMessage : null,
-                ),
+                    IconButton(
+                      icon: const Icon(Icons.alternate_email,
+                          color: AppColors.discordTextMuted, size: 18),
+                      tooltip: 'Mention a member',
+                      splashRadius: 18,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                      onPressed: widget.guild == null
+                          ? null
+                          : widget.onShowMentionPicker,
+                    ),
+                    IconButton(
+                      icon: widget.isSending
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppColors.discordBlurple),
+                            )
+                          : const Icon(Icons.send_rounded,
+                              color: AppColors.discordBlurple, size: 20),
+                      tooltip: 'Send message',
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints(minWidth: 36, minHeight: 36),
+                      onPressed: widget.channel?.canSend != false
+                          ? widget.onSendMessage
+                          : null,
+                    ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-          ),
-          if (showJumpToLatest)
+          if (widget.showJumpToLatest)
             Positioned(
               right: 16,
               bottom: 76,
@@ -846,17 +1077,23 @@ class ChatTextStage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(999),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(999),
-                  onTap: onJumpToLatest,
+                  onTap: widget.onJumpToLatest,
                   child: Padding(
                     padding: AppSpacing.h12v8,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.arrow_downward, size: 16, color: Colors.white),
+                        const Icon(Icons.arrow_downward,
+                            size: 16, color: AppColors.discordTextActive),
                         const SizedBox(width: 6),
                         Text(
-                          jumpUnreadCount > 0 ? '$jumpUnreadCount new' : 'Latest',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white),
+                          widget.jumpUnreadCount > 0
+                              ? '${widget.jumpUnreadCount} new'
+                              : 'Latest',
+                          style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.discordTextActive),
                         ),
                       ],
                     ),

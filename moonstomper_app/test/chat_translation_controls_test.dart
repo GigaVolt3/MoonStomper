@@ -16,6 +16,9 @@ class _HarnessState extends State<_Harness> {
   String _in = 'en';
   String _out = '';
   bool _auto = false;
+  String? lastTranslateTo;
+  String? lastTranslateOut;
+  bool? lastAutoTranslate;
 
   @override
   void dispose() {
@@ -59,9 +62,18 @@ class _HarnessState extends State<_Harness> {
           onJumpToMessage: (_) {},
           onSendMessage: () {},
           onShowMentionPicker: () {},
-          onTranslateToChanged: (String v) => setState(() => _in = v),
-          onTranslateOutChanged: (String v) => setState(() => _out = v),
-          onAutoTranslateChanged: (bool v) => setState(() => _auto = v),
+          onTranslateToChanged: (String v) {
+            lastTranslateTo = v;
+            setState(() => _in = v);
+          },
+          onTranslateOutChanged: (String v) {
+            lastTranslateOut = v;
+            setState(() => _out = v);
+          },
+          onAutoTranslateChanged: (bool v) {
+            lastAutoTranslate = v;
+            setState(() => _auto = v);
+          },
         ),
       ),
     );
@@ -69,7 +81,7 @@ class _HarnessState extends State<_Harness> {
 }
 
 void main() {
-  testWidgets('text bar shows In/Out language chips and Auto toggle on compact width',
+  testWidgets('chat settings popup holds translation controls',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -77,28 +89,36 @@ void main() {
 
     await tester.pumpWidget(const _Harness());
     await tester.pump();
+    final _HarnessState state = tester.state(find.byType(_Harness));
 
-    expect(find.text('In: English'), findsOneWidget);
-    expect(find.text('Out: Off'), findsOneWidget);
-    expect(find.text('Auto'), findsOneWidget);
-    expect(find.byType(Checkbox), findsOneWidget);
+    expect(find.text('In: English'), findsNothing);
+    expect(find.text('Auto'), findsNothing);
+
+    await tester.tap(find.byTooltip('Channel settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Notify level'), findsNothing);
+    expect(find.text('Translate to'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    expect(find.text('Auto-translate incoming'), findsOneWidget);
 
     await tester.tap(find.byType(Checkbox));
     await tester.pump();
     expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    expect(state.lastAutoTranslate, isTrue);
 
-    await tester.tap(find.text('Out: Off'));
+    await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
-    expect(find.text('Spanish'), findsOneWidget);
-    await tester.tap(find.text('Spanish'));
+    await tester.tap(find.text('Spanish').last);
     await tester.pumpAndSettle();
-    expect(find.text('Out: Spanish'), findsOneWidget);
+    expect(find.text('Spanish'), findsWidgets);
+    expect(state.lastTranslateTo, 'es');
 
-    await tester.tap(find.text('In: English'));
-    await tester.pumpAndSettle();
-    expect(find.text('Off'), findsOneWidget);
+    await tester.ensureVisible(find.text('Off'));
     await tester.tap(find.text('Off'));
     await tester.pumpAndSettle();
-    expect(find.text('In: Off'), findsOneWidget);
+    await tester.tap(find.text('Spanish').last);
+    await tester.pumpAndSettle();
+    expect(state.lastTranslateOut, 'es');
   });
 }

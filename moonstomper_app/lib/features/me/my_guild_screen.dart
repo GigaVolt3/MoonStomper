@@ -12,6 +12,7 @@ import '../../widgets/skeleton_loader.dart';
 import '../guild_rewards/guild_rewards_screen.dart' show criteriaText;
 import '../guild_rewards/guild_rewards_service.dart';
 import '../guilds/server_discovery_dialog.dart';
+import 'me_section_tabs.dart';
 
 /// M2: Me > My guild and rewards. Current guild, weekly points and
 /// rewards links, plus discovery/join through the existing dialog.
@@ -440,6 +441,11 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
       return ListView(
         padding: AppSpacing.all16,
         children: const <Widget>[
+          MeSectionTabs(
+            current: MeSection.guild,
+            padding: EdgeInsets.zero,
+          ),
+          SizedBox(height: 8),
           SkeletonLoader(width: 220, height: 24),
           SizedBox(height: 12),
           SkeletonLoader(width: double.infinity, height: 120),
@@ -450,6 +456,11 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
       return ListView(
         padding: AppSpacing.all16,
         children: <Widget>[
+          const MeSectionTabs(
+            current: MeSection.guild,
+            padding: EdgeInsets.zero,
+          ),
+          const SizedBox(height: 16),
           EmptyState(
             icon: Icons.error_outline,
             title: 'Could not load your guilds',
@@ -471,19 +482,13 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
       child: ListView(
         padding: AppSpacing.all16,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              IconButton(
-                icon: const Icon(Icons.chevron_left),
-                tooltip: 'Back to Me',
-                onPressed: () => context.go('/me'),
-              ),
-              const Expanded(
-                child: Text('My guild and rewards',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-              ),
-            ],
+          const MeSectionTabs(
+            current: MeSection.guild,
+            padding: EdgeInsets.zero,
           ),
+          const SizedBox(height: 8),
+          const Text('My guild and rewards',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           const Text('Your current guild, points and rewards for this week.',
               style: AppTypography.body13Secondary),

@@ -24,6 +24,7 @@ import '../../widgets/app_card.dart';
 import 'settings_logic.dart';
 import 'settings_updates_tab.dart';
 import 'settings_widgets.dart';
+import '../me/me_section_tabs.dart';
 
 /// M5: one Settings list. Appearance, a Notifications link, Chat
 /// translation, Data and offline, Updates, Account and devices. Owner
@@ -532,6 +533,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       padding: EdgeInsets.symmetric(
           horizontal: Responsive.isCompact(context) ? 16 : 24, vertical: 20),
       children: <Widget>[
+        const MeSectionTabs(
+          current: MeSection.settings,
+          padding: EdgeInsets.zero,
+        ),
+        const SizedBox(height: 8),
         const Text('Settings',
             style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
         const SizedBox(height: 4),
