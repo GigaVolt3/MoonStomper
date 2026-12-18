@@ -16,6 +16,7 @@ import '../../widgets/app_snackbar.dart';
 import '../../widgets/app_stepper.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../events/events_section_tabs.dart';
 import 'guild_rewards_service.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
@@ -793,6 +794,28 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Same Events / Tournaments / Guild Rewards pill row as the other two pages.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1400),
+              child: const Align(
+                alignment: Alignment.centerLeft,
+                child: EventsSectionTabs(activeSegment: 'guild-rewards'),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: _buildBody(context)),
+      ],
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     if (_loading) {
       return ListView(
         padding: AppSpacing.all16,

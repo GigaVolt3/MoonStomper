@@ -675,13 +675,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    const Widget tabsRow = Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: MeSectionTabs(
+        current: MeSection.profile,
+        padding: EdgeInsets.zero,
+      ),
+    );
     if (_isLoading && _profile == null) {
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: const <Widget>[
-          MeSectionTabs(
-            current: MeSection.profile,
-            padding: EdgeInsets.zero,
-          ),
+          tabsRow,
           Expanded(
             child: Center(
               child: Padding(
@@ -719,21 +724,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final LeaveStatus leave = profile.leave;
     final Map<String, dynamic>? mainGuild = _resolveMainGuild();
 
-    return RefreshIndicator(
-      onRefresh: _fetchProfile,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 880),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const MeSectionTabs(
-                  current: MeSection.profile,
-                  padding: EdgeInsets.zero,
-                ),
-                const SizedBox(height: 8),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        tabsRow,
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _fetchProfile,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 880),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 8),
                 if (_errorMessage != null) ...[
                   Container(
                     padding: AppSpacing.h14v10,
@@ -993,6 +999,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ),
+    ),
+        ),
+      ],
     );
   }
 }

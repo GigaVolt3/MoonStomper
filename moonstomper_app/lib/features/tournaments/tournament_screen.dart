@@ -131,15 +131,8 @@ class _TournamentScreenState extends State<TournamentScreen>
 
   Widget _buildTopBar() {
     final bool canCreate = canManageAnyEvent(_auth.user);
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 12,
-      runSpacing: 8,
-      children: <Widget>[
-        const EventsSectionTabs(activeSegment: 'tournaments'),
-        if (canCreate)
-          FilledButton(
+    final Widget? createButton = canCreate
+        ? FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.gold,
               foregroundColor: AppColors.onAccent,
@@ -154,8 +147,36 @@ class _TournamentScreenState extends State<TournamentScreen>
               '+ Create tournament',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
-          ),
-      ],
+          )
+        : null;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        const Widget pills = EventsSectionTabs(activeSegment: 'tournaments');
+        if (constraints.maxWidth < 600) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              pills,
+              if (createButton != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: createButton,
+                ),
+              ],
+            ],
+          );
+        }
+        return Row(
+          children: <Widget>[
+            const Expanded(child: pills),
+            if (createButton != null) ...<Widget>[
+              const SizedBox(width: 12),
+              createButton,
+            ],
+          ],
+        );
+      },
     );
   }
 
@@ -164,10 +185,10 @@ class _TournamentScreenState extends State<TournamentScreen>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1180),
+              constraints: const BoxConstraints(maxWidth: 1400),
               child: _buildTopBar(),
             ),
           ),
@@ -244,7 +265,7 @@ class _TournamentScreenState extends State<TournamentScreen>
         padding: AppSpacing.h24v20,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1180),
+            constraints: const BoxConstraints(maxWidth: 1400),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

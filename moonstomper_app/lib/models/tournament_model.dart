@@ -1,4 +1,5 @@
 import '../core/services/user_resolver_service.dart';
+import 'event_model.dart';
 
 class TournamentPlayerModel {
   final String key;
@@ -301,7 +302,7 @@ class TournamentModel {
       description: ev['description']?.toString() ?? '',
       eventType: ev['event_type']?.toString() ?? json['event_type']?.toString() ?? 'tournament',
       format: ev['tournament_format']?.toString() ?? ev['format']?.toString() ?? json['format']?.toString() ?? '1v1',
-      status: ev['status']?.toString() ?? 'active',
+      status: normalizeEventStatus(ev['status']?.toString(), 'active'),
       startTime: parsedStart,
       placementMode: ev['placement_mode']?.toString() ?? 'podium_only',
       maxLives: (ev['max_lives'] as num?)?.toInt() ?? 1,

@@ -102,6 +102,24 @@ String? _shellBackTarget(BuildContext context) {
   if (!const <String>{'me', 'home', 'events'}.contains(parts.first)) return null;
   // Rewards tools are opened from Manage, so back returns there.
   if (location.startsWith('/me/guild-rewards/manage')) return '/me/guild-admin';
+  // Pages that render their own section pill tabs do not get a shell back
+  // arrow, even though they are nested under a destination branch.
+  const Set<String> tabRoots = <String>{
+    '/me/profile',
+    '/me/guild',
+    '/me/notifications',
+    '/me/invitations',
+    '/me/settings',
+    '/me/personal',
+    '/me/downloads',
+    '/me/guild-rewards',
+    '/me/guild-admin',
+  };
+  if (tabRoots.contains(location)) return null;
+  if (location == '/events/tournaments' ||
+      location.startsWith('/events/tournaments/')) {
+    return null;
+  }
   return '/${parts.sublist(0, parts.length - 1).join('/')}';
 }
 

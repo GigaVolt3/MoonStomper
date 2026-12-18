@@ -751,7 +751,9 @@ class _ChatTextStageState extends State<ChatTextStage> {
                     children: [
                       Flexible(
                         child: Text(
-                          '# ${channel?.name ?? 'select-a-channel'}',
+                          channel == null
+                              ? 'Select a channel'
+                              : '# ${channel.name}',
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 15,
@@ -866,22 +868,33 @@ class _ChatTextStageState extends State<ChatTextStage> {
                                     ),
                                   ),
                                   const SizedBox(height: 12),
-                                  Text(
-                                    'Welcome to #${widget.channel?.name ?? 'general'}.',
-                                    style: const TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.discordTextActive,
+                                  if (widget.channel == null)
+                                    const Text(
+                                      'Pick a channel to start chatting',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.discordTextActive,
+                                      ),
+                                    )
+                                  else ...[
+                                    Text(
+                                      'Welcome to #${widget.channel!.name}.',
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.discordTextActive,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'This is the start of the #${widget.channel?.name ?? 'general'} channel.',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.discordTextMuted,
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      'This is the start of the #${widget.channel!.name} channel.',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        color: AppColors.discordTextMuted,
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ],
                               ),
                             ),

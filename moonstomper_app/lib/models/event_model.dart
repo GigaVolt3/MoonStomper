@@ -2,6 +2,13 @@ import 'dart:convert';
 
 import '../core/api/api_client.dart';
 
+/// Event drafts were removed: the server now lists old rows saved as
+/// "draft" like any live event, so the app shows them as published.
+String normalizeEventStatus(String? raw, String fallback) {
+  final String value = (raw == null || raw.isEmpty) ? fallback : raw;
+  return value.toLowerCase() == 'draft' ? 'published' : value;
+}
+
 class EventRoleModel {
   final String name;
   final String? emoji;
@@ -293,7 +300,7 @@ class EventModel {
       hostUsername: json['host_username']?.toString() ??
           json['hostUsername']?.toString() ??
           'Host',
-      status: json['status']?.toString() ?? 'upcoming',
+      status: normalizeEventStatus(json['status']?.toString(), 'upcoming'),
       myStatus: myStatus,
       myRole: myRole,
       approvalStatus: appStatus,

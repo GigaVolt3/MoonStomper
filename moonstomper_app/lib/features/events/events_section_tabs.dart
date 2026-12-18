@@ -5,7 +5,7 @@ import '../../core/theme/app_spacing.dart';
 
 /// Top pill tab strip shared by the Events and Tournaments views:
 /// Events / Tournaments / Guild Rewards.
-class EventsSectionTabs extends StatelessWidget {
+class EventsSectionTabs extends StatefulWidget {
   const EventsSectionTabs({
     super.key,
     required this.activeSegment,
@@ -20,12 +20,78 @@ class EventsSectionTabs extends StatelessWidget {
   final VoidCallback? onTournamentsTap;
   final VoidCallback? onGuildRewardsTap;
 
+  @override
+  State<EventsSectionTabs> createState() => _EventsSectionTabsState();
+}
+
+class _EventsSectionTabsState extends State<EventsSectionTabs> {
+  static const List<String> _segments = <String>[
+    'events',
+    'tournaments',
+    'guild-rewards',
+  ];
+  final Map<String, GlobalKey> _pillKeys = <String, GlobalKey>{
+    for (final String segment in _segments) segment: GlobalKey(),
+  };
+  final GlobalKey _scrollKey = GlobalKey();
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleEnsureActive();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant EventsSectionTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeSegment != widget.activeSegment) {
+      _scheduleEnsureActive();
+    }
+  }
+
+  void _scheduleEnsureActive() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final BuildContext? activeContext =
+          _pillKeys[widget.activeSegment]?.currentContext;
+      if (activeContext == null || !activeContext.mounted) return;
+      final RenderObject? pillObject = activeContext.findRenderObject();
+      if (pillObject is! RenderBox || !pillObject.hasSize) return;
+      final RenderObject? scrollObject =
+          _scrollKey.currentContext?.findRenderObject();
+      if (scrollObject is! RenderBox || !scrollObject.hasSize) return;
+      if (!_scrollController.hasClients) return;
+      final Offset pillCenter = scrollObject.globalToLocal(
+        pillObject.localToGlobal(
+          Offset(pillObject.size.width / 2, pillObject.size.height / 2),
+        ),
+      );
+      final double target = (_scrollController.offset +
+              pillCenter.dx -
+              scrollObject.size.width / 2)
+          .clamp(0.0, _scrollController.position.maxScrollExtent)
+          .toDouble();
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
   void _handleTap(BuildContext context, String segment) {
-    if (activeSegment == segment) return;
+    if (widget.activeSegment == segment) return;
     switch (segment) {
       case 'events':
-        if (onEventsTap != null) {
-          onEventsTap!();
+        if (widget.onEventsTap != null) {
+          widget.onEventsTap!();
           return;
         }
         final GoRouter? router = GoRouter.maybeOf(context);
@@ -37,15 +103,15 @@ class EventsSectionTabs extends StatelessWidget {
         }
         return;
       case 'tournaments':
-        if (onTournamentsTap != null) {
-          onTournamentsTap!();
+        if (widget.onTournamentsTap != null) {
+          widget.onTournamentsTap!();
           return;
         }
         GoRouter.maybeOf(context)?.push('/events/tournaments');
         return;
       case 'guild-rewards':
-        if (onGuildRewardsTap != null) {
-          onGuildRewardsTap!();
+        if (widget.onGuildRewardsTap != null) {
+          widget.onGuildRewardsTap!();
           return;
         }
         GoRouter.maybeOf(context)?.go('/me/guild-rewards');
@@ -55,21 +121,37 @@ class EventsSectionTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: <Widget>[
-        _pill(context, 'events', 'Events'),
-        _pill(context, 'tournaments', 'Tournaments'),
-        _pill(context, 'guild-rewards', 'Guild Rewards'),
-      ],
+    return SingleChildScrollView(
+      key: _scrollKey,
+      controller: _scrollController,
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (int i = 0; i < _segments.length; i++) ...<Widget>[
+            KeyedSubtree(
+              key: _pillKeys[_segments[i]],
+              child: _pill(
+                context,
+                _segments[i],
+                switch (_segments[i]) {
+                  'events' => 'Events',
+                  'tournaments' => 'Tournaments',
+                  _ => 'Guild Rewards',
+                },
+              ),
+            ),
+            if (i < _segments.length - 1) const SizedBox(width: 6),
+          ],
+        ],
+      ),
     );
   }
 
   Widget _pill(BuildContext context, String segment, String label) {
-    final bool selected = activeSegment == segment;
+    final bool selected = widget.activeSegment == segment;
     return InkWell(
+      key: ValueKey<String>('events-section-tab-$segment'),
       onTap: () => _handleTap(context, segment),
       borderRadius: BorderRadius.circular(999),
       child: AnimatedContainer(

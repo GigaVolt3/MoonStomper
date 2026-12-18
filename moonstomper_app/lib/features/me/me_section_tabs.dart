@@ -20,7 +20,7 @@ enum MeSection {
 }
 
 /// Pill tab row linking the Me sub-pages. Active tab follows the current route.
-class MeSectionTabs extends StatelessWidget {
+class MeSectionTabs extends StatefulWidget {
   const MeSectionTabs({
     super.key,
     required this.current,
@@ -39,10 +39,71 @@ class MeSectionTabs extends StatelessWidget {
 
   final EdgeInsetsGeometry padding;
 
+  @override
+  State<MeSectionTabs> createState() => _MeSectionTabsState();
+}
+
+class _MeSectionTabsState extends State<MeSectionTabs> {
+  final Map<MeSection, GlobalKey> _pillKeys = <MeSection, GlobalKey>{
+    for (final MeSection section in MeSection.values) section: GlobalKey(),
+  };
+  final GlobalKey _scrollKey = GlobalKey();
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleEnsureActive();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant MeSectionTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.current != widget.current) {
+      _scheduleEnsureActive();
+    }
+  }
+
+  void _scheduleEnsureActive() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final BuildContext? activeContext =
+          _pillKeys[widget.current]?.currentContext;
+      if (activeContext == null || !activeContext.mounted) return;
+      final RenderObject? pillObject = activeContext.findRenderObject();
+      if (pillObject is! RenderBox || !pillObject.hasSize) return;
+      final RenderObject? scrollObject =
+          _scrollKey.currentContext?.findRenderObject();
+      if (scrollObject is! RenderBox || !scrollObject.hasSize) return;
+      if (!_scrollController.hasClients) return;
+      final Offset pillCenter = scrollObject.globalToLocal(
+        pillObject.localToGlobal(
+          Offset(pillObject.size.width / 2, pillObject.size.height / 2),
+        ),
+      );
+      final double target = (_scrollController.offset +
+              pillCenter.dx -
+              scrollObject.size.width / 2)
+          .clamp(0.0, _scrollController.position.maxScrollExtent)
+          .toDouble();
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
   void _select(BuildContext context, MeSection section) {
-    if (section == current) return;
-    if (onSelect != null) {
-      onSelect!(section);
+    if (section == widget.current) return;
+    if (widget.onSelect != null) {
+      widget.onSelect!(section);
       return;
     }
     context.go(section.route);
@@ -53,21 +114,26 @@ class MeSectionTabs extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.xs),
       child: SingleChildScrollView(
+        key: _scrollKey,
+        controller: _scrollController,
         scrollDirection: Axis.horizontal,
-        padding: padding,
+        padding: widget.padding,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             for (final MeSection section in MeSection.values) ...<Widget>[
-              _MeSectionPill(
-                section: section,
-                selected: section == current,
-                badge: section == MeSection.invitations &&
-                        invitationCount != null &&
-                        invitationCount! > 0
-                    ? '$invitationCount'
-                    : null,
-                onTap: () => _select(context, section),
+              KeyedSubtree(
+                key: _pillKeys[section],
+                child: _MeSectionPill(
+                  section: section,
+                  selected: section == widget.current,
+                  badge: section == MeSection.invitations &&
+                          widget.invitationCount != null &&
+                          widget.invitationCount! > 0
+                      ? '${widget.invitationCount}'
+                      : null,
+                  onTap: () => _select(context, section),
+                ),
               ),
               if (section != MeSection.values.last)
                 const SizedBox(width: AppSpacing.sm),

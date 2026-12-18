@@ -1,3 +1,4 @@
+import '../../models/event_model.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -640,7 +641,9 @@ class _EventAdminScreenState extends State<EventAdminScreen>
                         style: AppTypography.bold,
                       ),
                     ),
-                    Text(EventAdminParsers.text(event, 'status', 'published')),
+                    Text(normalizeEventStatus(
+                        EventAdminParsers.text(event, 'status', 'published'),
+                        'published')),
                     IconButton(
                       icon: Icon(expanded
                           ? Icons.expand_less
