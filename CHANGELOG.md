@@ -2,6 +2,13 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.59] - 2026-12-18
+
+### 🚀 Improvements
+- Every list with dates now sorts the way you expect: History, completed tournaments, notifications, inbox, invitations, logs, wiki updates, rewards and codes show the newest first.
+- Upcoming events and tournaments show the next one first; lists that mix both show upcoming first, then past events newest first.
+- Waitlists and comment replies keep first-come order.
+
 ## [1.0.58] - 2026-12-18
 
 ### ✨ New Features
