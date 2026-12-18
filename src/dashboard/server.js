@@ -5706,7 +5706,9 @@ a:hover{background:#2ea043}
 
 
       const rows = (await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted')) ORDER BY start_time ASC, timestamp ASC"))
-        .filter(Boolean);
+        .filter(Boolean)
+        // Legacy 'draft' rows are returned as 'published' on read only; never write here.
+        .map(ev => (ev.status === 'draft' ? { ...ev, status: 'published' } : ev));
 
       const botClient = getClientInstance() || clientInstance;
 
@@ -6377,7 +6379,8 @@ a:hover{background:#2ea043}
 
       const terminalStatuses = ['completed', 'cancelled', 'deleted'];
       const terminalMsg = 'This event is completed or cancelled and can no longer be edited.';
-      const currentStatus = existing.status;
+      // Legacy 'draft' rows are treated like 'published' for transitions.
+      const currentStatus = existing.status === 'draft' ? 'published' : existing.status;
       const updates = {};
 
       // Section 6.4 status transitions (G5/G11).

@@ -522,6 +522,17 @@ describe('PUT /api/guild/:guildId/events/:eventId (G2/G3/G4/G5/G6/G11)', () => {
     expect(res.status).toBe(400);
     res = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminToken(), body: { status: 'bogus' } });
     expect(res.status).toBe(400);
+
+    // A legacy stored 'draft' row is treated like 'published' so it can be paused or edited.
+    h.events.updateEvent.mockClear();
+    h.events.getEvent.mockResolvedValue(baseEvent({ status: 'draft' }));
+    res = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminToken(), body: { status: 'paused' } });
+    expect(res.status).toBe(200);
+    expect(h.events.updateEvent).toHaveBeenCalledWith('evt-1', expect.objectContaining({ status: 'paused' }));
+    h.events.updateEvent.mockClear();
+    res = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminToken(), body: { title: 'Edited legacy draft' } });
+    expect(res.status).toBe(200);
+    expect(h.events.updateEvent).toHaveBeenCalledWith('evt-1', expect.objectContaining({ title: 'Edited legacy draft' }));
   });
 
   it('rejects completed/cancelled edits except podium override on completed tournament', async () => {

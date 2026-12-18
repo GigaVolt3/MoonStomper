@@ -418,7 +418,8 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
 
     if (ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'deleted') return false;
     if (filterMode === 'history' && currentHistoryType !== 'all' && (ev.event_type || 'standard') !== currentHistoryType) return false;
-    if (!isPast || ev.status === 'paused') return true;
+    if (!isPast) return true;
+    if (ev.status === 'paused') return false;
 
 
 

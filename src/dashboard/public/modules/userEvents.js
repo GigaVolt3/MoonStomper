@@ -133,7 +133,8 @@ async function cancelRegistrationWithUndo(ev) {
 function isUpcomingEvent(e, now, allEvents = null) {
   if (e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted') return false;
   const isPast = (e.start_time || e.timestamp) < now;
-  if (!isPast || e.status === 'paused') return true;
+  if (!isPast) return true;
+  if (e.status === 'paused') return false;
   if (e.recurrence_type && e.recurrence_type !== 'none' && Array.isArray(allEvents)) {
     const seriesId = e.series_id || e.id;
     const hasFutureSession = allEvents.some(o =>
@@ -315,7 +316,7 @@ function renderPageLayout() {
     <div class="ds-tabs" role="tablist" aria-label="Filter">
       <button type="button" role="tab" aria-selected="${currentFilter === 'all'}" id="btn-filter-all">Upcoming (${cachedUserEvents.filter(e => isUpcomingEvent(e, Date.now(), cachedUserEvents)).length})</button>
       <button type="button" role="tab" aria-selected="${currentFilter === 'registered'}" id="btn-filter-mine">My signups (${cachedUserEvents.filter(e => e.my_registration).length})</button>
-      <button type="button" role="tab" aria-selected="${currentFilter === 'history'}" id="btn-filter-history">History (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) < Date.now() && e.status !== 'paused').length})</button>
+      <button type="button" role="tab" aria-selected="${currentFilter === 'history'}" id="btn-filter-history">History (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) < Date.now() || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted').length})</button>
     </div>
   `;
 
@@ -396,7 +397,7 @@ function renderEventsList() {
   if (currentFilter === 'history') {
     filtered = filtered.filter(e => {
       const isPast = (e.start_time || e.timestamp) < now;
-      const isHistorical = (isPast && e.status !== 'paused') || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted';
+      const isHistorical = isPast || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted';
       return isHistorical;
     });
   } else if (currentFilter === 'registered') {

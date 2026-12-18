@@ -189,6 +189,8 @@ export function getEvent(eventId) {
   if (row.podium_json) {
     try { row.podium = JSON.parse(row.podium_json); } catch { row.podium = {}; }
   } else { row.podium = {}; }
+  // Legacy 'draft' rows (e.g. re-imported by GitHub restore) are published on read; never write here.
+  if (row.status === 'draft') row.status = 'published';
   return row;
 }
 
@@ -207,7 +209,8 @@ export function getEvent(eventId) {
 
 
 export function getPublishedEvents() {
-  const stmt = db.prepare(`SELECT * FROM events WHERE status = 'published' ORDER BY timestamp ASC`);
+  // Legacy 'draft' rows are normalized to 'published' by parseEventRows on read.
+  const stmt = db.prepare(`SELECT * FROM events WHERE status IN ('published', 'draft') ORDER BY timestamp ASC`);
   return parseEventRows(stmt.all());
 }
 
@@ -269,6 +272,8 @@ function parseEventRows(rows) {
     if (r.podium_json) {
       try { r.podium = JSON.parse(r.podium_json); } catch { r.podium = {}; }
     } else { r.podium = {}; }
+    // Legacy 'draft' rows (e.g. re-imported by GitHub restore) are published on read; never write here.
+    if (r.status === 'draft') r.status = 'published';
     return r;
   });
 }

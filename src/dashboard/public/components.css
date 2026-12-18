@@ -341,7 +341,7 @@ select.input { cursor: pointer; }
 .events-server-select { max-width: 300px; flex: 1 1 200px; min-width: 0; }
 .events-toolbar-row #btn-create-event-direct { margin-left: auto; }
 .events-filter-row { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 16px; }
-.events-filter-row .ds-tabs { flex: 0 1 auto; min-width: 0; overflow-y: hidden; scrollbar-width: none; }
+.events-filter-row .ds-tabs { flex: 0 0 auto; max-width: 100%; min-width: 0; overflow-y: hidden; }
 .events-type-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .events-type-filter .btn { min-height: 32px; padding: 0.3rem 0.65rem; font-size: var(--fs-80); line-height: 1.2; border-radius: var(--radius-full); white-space: nowrap; }
 @media (max-width: 599px) {

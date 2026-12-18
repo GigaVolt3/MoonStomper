@@ -112,10 +112,17 @@ function renderTournamentCards() {
   const container = document.getElementById('tournaments-list-container');
   if (!container) return;
 
+  const now = Date.now();
   let filtered = cachedTournaments.filter(t => {
     const s = String(t.status || '').toLowerCase();
-    if (currentFilter === 'active') return s === 'in_progress' || s === 'open' || s === 'published';
-    if (currentFilter === 'completed') return s === 'completed' || s === 'ended' || s === 'archived';
+    const startMs = typeof t.start_time === 'number' ? t.start_time : Date.parse(t.start_time);
+    const isStaleActive = s === 'active' && Number.isFinite(startMs) && startMs < now - 86400000;
+    if (currentFilter === 'active') {
+      return s === 'in_progress' || s === 'open' || s === 'published' || s === 'paused' || (s === 'active' && !isStaleActive);
+    }
+    if (currentFilter === 'completed') {
+      return s === 'completed' || s === 'ended' || s === 'archived' || isStaleActive;
+    }
     return true;
   });
 
