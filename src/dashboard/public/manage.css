@@ -1,7 +1,7 @@
-/* M3 Manage shell: pinned server switcher + section sub-nav.
-   Phone/tablet: bar above the page with a scrollable section row.
-   Desktop (>=1024): left sub-nav column beside the page content,
-   applied only while the Manage chrome is mounted in .main-content. */
+/* M3 Manage shell: compact server switcher + section sub-nav bar.
+   All widths: horizontal bar above the page. Row 1 = title + server switch,
+   row 2 = scrollable pill sub-nav matching the shared .section-tab pills.
+   Manage home hides the sub-nav, leaving a single slim row. */
 
 .manage-chrome {
   background: var(--ds-surface);
@@ -9,6 +9,13 @@
   padding: 12px var(--content-pad) 8px;
   display: grid;
   gap: 8px;
+}
+
+.manage-chrome-bar,
+.manage-subnav {
+  max-width: calc(var(--content-max) - 2 * var(--content-pad));
+  width: 100%;
+  margin-inline: auto;
 }
 
 .manage-chrome-bar {
@@ -31,8 +38,9 @@
 }
 
 .manage-server-select {
-  min-height: 44px;
-  max-width: 100%;
+  min-height: 40px;
+  max-width: 280px;
+  flex: 1 1 180px;
   background: var(--ds-surface-raised);
   color: var(--ds-text);
   border: 1px solid var(--ds-border-control);
@@ -57,8 +65,12 @@
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
+  scrollbar-width: none;
 }
+
+.manage-subnav::-webkit-scrollbar { display: none; }
+.manage-subnav[hidden] { display: none; }
 
 .manage-subnav-link {
   min-height: 44px;
@@ -71,11 +83,13 @@
   color: var(--ds-text-muted);
   font: inherit;
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-90);
   white-space: nowrap;
   flex: none;
   cursor: pointer;
 }
+
+.manage-subnav-link:hover:not(.sel) { color: var(--ds-text); border-color: var(--ds-border); }
 
 .manage-subnav-link.sel {
   background: var(--ds-accent-soft);
@@ -90,7 +104,8 @@
 
 .manage-home-list {
   display: grid;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: 12px;
 }
 
 .manage-home-extra {
@@ -127,52 +142,6 @@
 .manage-section-row-desc {
   font-size: 12px;
   color: var(--ds-text-muted);
-}
-
-@media (min-width: 1024px) {
-  .main-content:has(> .manage-chrome) {
-    display: grid;
-    grid-template-columns: 210px minmax(0, 1fr);
-    grid-template-areas: "top top" "chrome page";
-    align-content: start;
-  }
-
-  .main-content:has(> .manage-chrome) > .topbar {
-    grid-area: top;
-  }
-
-  .main-content:has(> .manage-chrome) > .page-content {
-    grid-area: page;
-  }
-
-  .manage-chrome {
-    grid-area: chrome;
-    position: sticky;
-    top: var(--topbar-height);
-    align-self: start;
-    height: calc(100dvh - var(--topbar-height));
-    overflow-y: auto;
-    border-bottom: none;
-    border-right: 1px solid var(--ds-border);
-    padding-bottom: 16px;
-  }
-
-  .manage-chrome-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .manage-subnav {
-    flex-direction: column;
-    overflow: visible;
-    padding-bottom: 0;
-  }
-
-  .manage-subnav-link {
-    width: 100%;
-    justify-content: flex-start;
-    border-radius: 12px;
-  }
 }
 
 /* ── M4-M7 section pages ───────────────────────────────────────────────

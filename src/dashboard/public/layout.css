@@ -437,6 +437,7 @@ body.in-app #dl-wrap { display: none !important; }
   margin: 0 auto;
   box-sizing: border-box;
   scrollbar-width: none;
+  flex-shrink: 0;
 }
 .section-tabs[hidden] { display: none; }
 .section-tabs::-webkit-scrollbar { display: none; }

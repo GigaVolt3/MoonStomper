@@ -118,15 +118,14 @@ describe('M3 Manage shell wiring', () => {
     expect(shell).toContain('export function renderManageHome()');
   });
 
-  it('styles the shell with tokens only: stacked bar on phone, grid sub-nav from 1024', () => {
+  it('styles the shell with tokens only: compact horizontal bar at all widths', () => {
     const css = readPublic('manage.css');
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla)\(\s*\d/);
     expect(css).toContain('.manage-chrome');
-    expect(css).toContain('@media (min-width: 1024px)');
-    expect(css).toContain('.main-content:has(> .manage-chrome)');
-    expect(css).toContain('grid-template-columns: 210px minmax(0, 1fr)');
-    expect(css).toContain('top: var(--topbar-height)');
+    expect(css).not.toContain('@media (min-width: 1024px)');
+    expect(css).not.toContain('.main-content:has(> .manage-chrome)');
+    expect(css).toContain('repeat(auto-fill, minmax(min(320px, 100%), 1fr))');
     expect(readPublic('index.html')).toContain('href="/manage.css"');
   });
 });

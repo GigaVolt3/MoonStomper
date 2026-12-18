@@ -293,11 +293,11 @@ function renderPageLayout() {
     return;
   }
 
-  const header = el('div', 'page-header');
+  const header = el('div', 'events-toolbar');
   header.innerHTML = `
-    <div class="page-header-actions">
+    <div class="events-toolbar-row">
       <label class="filter-label" for="user-event-server-select">Server</label>
-      <select id="user-event-server-select" class="input" ${uniqueServers.length > 1 ? '' : 'disabled'} title="${uniqueServers.length > 1 ? 'Filter by server' : 'Only one server available'}">
+      <select id="user-event-server-select" class="input events-server-select" ${uniqueServers.length > 1 ? '' : 'disabled'} title="${uniqueServers.length > 1 ? 'Filter by server' : 'Only one server available'}">
         <option value="all" ${selectedServerFilter === 'all' ? 'selected' : ''}>All Servers (${cachedUserEvents.length})</option>
         ${serverSelectOptionsHtml}
       </select>
@@ -307,30 +307,30 @@ function renderPageLayout() {
         </button>
       ` : ''}
     </div>
+  `;
+  container.appendChild(header);
+
+  const filterRow = el('div', 'events-filter-row');
+  filterRow.innerHTML = `
     <div class="ds-tabs" role="tablist" aria-label="Filter">
       <button type="button" role="tab" aria-selected="${currentFilter === 'all'}" id="btn-filter-all">Upcoming (${cachedUserEvents.filter(e => isUpcomingEvent(e, Date.now(), cachedUserEvents)).length})</button>
       <button type="button" role="tab" aria-selected="${currentFilter === 'registered'}" id="btn-filter-mine">My signups (${cachedUserEvents.filter(e => e.my_registration).length})</button>
       <button type="button" role="tab" aria-selected="${currentFilter === 'history'}" id="btn-filter-history">History (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) < Date.now() && e.status !== 'paused').length})</button>
     </div>
   `;
-  container.appendChild(header);
 
-
-
-  const historyTypeBar = el('div');
+  const historyTypeBar = el('div', 'events-type-filter');
   historyTypeBar.id = 'event-type-bar';
-  historyTypeBar.className = 'flex gap-2';
-  historyTypeBar.style.cssText = 'display:flex; flex-wrap:wrap; margin:8px 0 0; align-items:center;';
   historyTypeBar.setAttribute('aria-label', 'Event type filter');
   const typeCount = (t) => cachedUserEvents.filter(e => t === 'all' || (e.event_type || 'standard') === t).length;
   historyTypeBar.innerHTML = `
-    <span class="filter-label">Event type</span>
     <button class="btn btn-sm ${selectedEventType === 'all' ? 'btn-primary' : 'btn-secondary'}" data-evtype="all">All (${typeCount('all')})</button>
     <button class="btn btn-sm ${selectedEventType === 'standard' ? 'btn-primary' : 'btn-secondary'}" data-evtype="standard">Standard (${typeCount('standard')})</button>
     <button class="btn btn-sm ${selectedEventType === 'giveaway' ? 'btn-primary' : 'btn-secondary'}" data-evtype="giveaway">Giveaway (${typeCount('giveaway')})</button>
     <button class="btn btn-sm ${selectedEventType === 'tournament' ? 'btn-primary' : 'btn-secondary'}" data-evtype="tournament">Tournament (${typeCount('tournament')})</button>
   `;
-  container.appendChild(historyTypeBar);
+  filterRow.appendChild(historyTypeBar);
+  container.appendChild(filterRow);
   historyTypeBar.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-evtype]');
     if (!btn) return;

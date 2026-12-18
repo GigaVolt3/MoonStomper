@@ -1,4 +1,4 @@
-import { State, $, toast, escHtml } from '../core.js';
+import { State, $, toast, escHtml, initIcons } from '../core.js';
 import { showDestructiveConfirm } from '../js/overlay.js';
 import { skeletonHtml, emptyStateHtml, errorStateHtml, offlineBannerHtml, isOffline } from '../js/list-state.js';
 
@@ -389,8 +389,17 @@ function updateStageVisibility() {
   $('cs-lang-wrap')?.classList.toggle('hidden', voice);
 }
 
+function openMobileConversation() {
+  const layout = document.querySelector('.cs-layout');
+  if (!layout) return;
+  if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(max-width: 767px)').matches) {
+    layout.classList.add('is-conv-open');
+  }
+}
+
 async function openTextChannel(id) {
   if (!id) return;
+  openMobileConversation();
   if (activeKind === 'voice') {
     activeKind = 'text';
     selectedVoiceChannelId = '';
@@ -407,6 +416,7 @@ async function openTextChannel(id) {
 
 function openVoiceChannel(id) {
   if (!id) return;
+  openMobileConversation();
   selectedVoiceChannelId = String(id);
   activeKind = 'voice';
   stopChatServersStream();
@@ -613,8 +623,11 @@ if (typeof window !== 'undefined' && !voiceEventsWired) {
 function renderServerPane() {
   const wrap = $('cs-servers');
   if (!wrap) return;
+  const current = servers.find((s) => String(s.id) === String(guildId));
+  const nameEl = $('cs-server-name');
+  if (nameEl) nameEl.textContent = current?.name || 'Servers';
   wrap.innerHTML = servers.map((s) => `
-    <button type="button" class="cs-server${s.id === guildId ? ' is-active' : ''}" data-cs-guild="${escHtml(s.id)}" aria-current="${s.id === guildId}" aria-label="Switch to ${escHtml(s.name || '')}">${escHtml(initials(s.name))}</button>
+    <button type="button" class="cs-server${s.id === guildId ? ' is-active' : ''}" data-cs-guild="${escHtml(s.id)}" aria-current="${s.id === guildId}" aria-label="Switch to ${escHtml(s.name || '')}" title="${escHtml(s.name || '')}">${escHtml(initials(s.name))}</button>
   `).join('');
   wrap.querySelectorAll('[data-cs-guild]').forEach((btn) => {
     btn.addEventListener('click', () => selectServer(btn.dataset.csGuild));
@@ -664,7 +677,10 @@ async function loadMessages() {
   replyTo = null;
   renderReplyBar();
   const draftInput = $('cs-input');
-  if (draftInput) draftInput.value = readDraft(guildId, channelId);
+  if (draftInput) {
+    draftInput.value = readDraft(guildId, channelId);
+    autoGrowComposer(draftInput);
+  }
   renderMessages(false);
   scheduleMarkRead();
 }
@@ -897,6 +913,7 @@ async function sendMessage() {
       body: JSON.stringify(payload),
     });
     input.value = '';
+    autoGrowComposer(input);
     writeDraft(guildId, channelId, '');
     replyTo = null;
     renderReplyBar();
@@ -984,6 +1001,15 @@ async function toggleTranslate(mid) {
   renderMessages(true);
 }
 
+function autoGrowComposer(el) {
+  const input = el || $('cs-input');
+  if (!input) return;
+  input.style.height = 'auto';
+  const next = Math.min(input.scrollHeight || 40, 140);
+  input.style.height = `${Math.max(40, next)}px`;
+  input.style.overflowY = input.scrollHeight > 140 ? 'auto' : 'hidden';
+}
+
 function wireConversation(root) {
   root.addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-cs]');
@@ -1047,6 +1073,7 @@ function wireConversation(root) {
     }, 120);
   });
   input?.addEventListener('input', () => {
+    autoGrowComposer(input);
     renderMentions(input);
     if (guildId && channelId) writeDraft(guildId, channelId, input.value);
   });
@@ -1055,6 +1082,50 @@ function wireConversation(root) {
     searchQuery = String(e.target.value || '').trim().toLowerCase();
     pendingNew = 0;
     renderMessages(false);
+  });
+  const searchToggle = $('cs-search-toggle');
+  const searchBox = $('cs-search-box');
+  const convHead = root.querySelector('.cs-conv-head');
+  const setSearchOpen = (open) => {
+    if (!searchBox) return;
+    searchBox.classList.toggle('hidden', !open);
+    searchToggle?.setAttribute('aria-expanded', String(open));
+    convHead?.classList.toggle('is-searching', open);
+    if (open) {
+      $('cs-search')?.focus();
+    } else {
+      const searchEl = $('cs-search');
+      if (searchEl && searchEl.value) {
+        searchEl.value = '';
+        searchQuery = '';
+        renderMessages(false);
+      }
+    }
+  };
+  searchToggle?.addEventListener('click', () => setSearchOpen(Boolean(searchBox?.classList.contains('hidden'))));
+  $('cs-search-close')?.addEventListener('click', () => { setSearchOpen(false); searchToggle?.focus(); });
+  const settingsToggle = $('cs-settings-toggle');
+  const settingsPop = $('cs-settings-pop');
+  const setSettingsOpen = (open) => {
+    if (!settingsPop) return;
+    settingsPop.classList.toggle('hidden', !open);
+    settingsToggle?.setAttribute('aria-expanded', String(open));
+  };
+  settingsToggle?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setSettingsOpen(settingsPop?.classList.contains('hidden'));
+  });
+  settingsPop?.addEventListener('click', (e) => e.stopPropagation());
+  root.addEventListener('click', () => setSettingsOpen(false));
+  settingsPop?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { setSettingsOpen(false); settingsToggle?.focus(); }
+  });
+  const layout = root.querySelector('.cs-layout');
+  $('cs-back-btn')?.addEventListener('click', () => layout?.classList.remove('is-conv-open'));
+  const channelsBtn = $('cs-channels-btn');
+  channelsBtn?.addEventListener('click', () => {
+    const open = Boolean(layout?.classList.toggle('is-channels-open'));
+    channelsBtn.setAttribute('aria-expanded', String(open));
   });
   $('cs-notify-level')?.addEventListener('change', onNotifyChange);
   $('cs-lang')?.addEventListener('change', (e) => {
@@ -1089,49 +1160,64 @@ export async function renderChatServers(root) {
   root.innerHTML = `
     ${isOffline() ? offlineBannerHtml() : ''}
     <div class="cs-layout">
-      <section class="card cs-pane cs-sidebar" aria-label="Servers and channels">
-        <div class="kicker">Servers</div>
+      <aside class="cs-rail" aria-label="Servers">
         <div id="cs-servers" class="cs-servers" role="group" aria-label="Switch server">${skeletonHtml({ lines: 2 })}</div>
-        <div class="kicker">Text channels</div>
+      </aside>
+      <section id="cs-sidebar-col" class="cs-pane cs-sidebar" aria-label="Servers and channels">
+        <div class="cs-channel-head">
+          <h2 id="cs-server-name" class="cs-server-name">Servers</h2>
+        </div>
+        <div class="kicker cs-group-label">Text channels</div>
         <div id="cs-channels" class="cs-channels">${skeletonHtml({ lines: 4 })}</div>
-        <div class="kicker">Voice channels</div>
+        <div class="kicker cs-group-label">Voice channels</div>
         <div id="cs-voice-channels" class="cs-channels cs-vc-list">${skeletonHtml({ lines: 2 })}</div>
       </section>
-      <section id="cs-conv-pane" class="card cs-pane" aria-label="Server conversation">
+      <section id="cs-conv-pane" class="cs-pane cs-conv" aria-label="Server conversation">
         <div class="cs-conv-head">
+          <button type="button" id="cs-back-btn" class="cs-icon-btn cs-back-btn" aria-label="Back to channels" title="Back to channels"><i data-lucide="arrow-left" aria-hidden="true"></i></button>
+          <button type="button" id="cs-channels-btn" class="cs-icon-btn cs-channels-btn" aria-label="Show channels" title="Channels" aria-expanded="false" aria-controls="cs-sidebar-col"><i data-lucide="hash" aria-hidden="true"></i></button>
           <h2 id="cs-conv-title">Server chat</h2>
           <span class="chip info">Discord mirror</span>
-          <span id="cs-notify-wrap" class="cs-notify-wrap cs-text-only">
-            <label class="cs-langlabel" for="cs-notify-level">Notify</label>
-            <select id="cs-notify-level" class="cs-langsel" aria-label="Channel notification level">
-              <option value="default">Use default</option>
-              <option value="all">All messages</option>
-              <option value="mentions">Mentions only</option>
-              <option value="none">None</option>
-            </select>
-          </span>
-          <span id="cs-lang-wrap" class="cs-notify-wrap cs-text-only">
-            <label class="cs-langlabel" for="cs-lang">Translate to</label>
-            <select id="cs-lang" class="cs-langsel" aria-label="Translation language"><option value="en" selected>English</option></select>
-          </span>
+          <div id="cs-search-box" class="cs-search-box hidden">
+            <label class="sr-only" for="cs-search">Search this channel</label>
+            <input type="search" id="cs-search" class="cs-input cs-search" placeholder="Search this channel" autocomplete="off" />
+            <button type="button" id="cs-search-close" class="cs-icon-btn" aria-label="Close search" title="Close search"><i data-lucide="x" aria-hidden="true"></i></button>
+          </div>
+          <div class="cs-conv-tools">
+            <button type="button" id="cs-search-toggle" class="cs-icon-btn" aria-label="Search this channel" title="Search this channel" aria-expanded="false" aria-controls="cs-search-box"><i data-lucide="search" aria-hidden="true"></i></button>
+            <div class="cs-settings cs-text-only">
+            <button type="button" id="cs-settings-toggle" class="cs-icon-btn" aria-label="Channel settings" title="Notifications and translation" aria-haspopup="true" aria-expanded="false" aria-controls="cs-settings-pop"><i data-lucide="settings" aria-hidden="true"></i></button>
+            <div id="cs-settings-pop" class="cs-settings-pop hidden" role="group" aria-label="Channel settings">
+            <span id="cs-notify-wrap" class="cs-notify-wrap cs-text-only">
+              <label class="cs-langlabel" for="cs-notify-level">Notify</label>
+              <select id="cs-notify-level" class="cs-langsel" aria-label="Channel notification level">
+                <option value="default">Use default</option>
+                <option value="all">All messages</option>
+                <option value="mentions">Mentions only</option>
+                <option value="none">None</option>
+              </select>
+            </span>
+            <span id="cs-lang-wrap" class="cs-notify-wrap cs-text-only">
+              <label class="cs-langlabel" for="cs-lang">Translate to</label>
+              <select id="cs-lang" class="cs-langsel" aria-label="Translation language"><option value="en" selected>English</option></select>
+            </span>
+            </div>
+            </div>
+          </div>
         </div>
         <div id="cs-voice-stage" class="cs-voice-stage hidden"></div>
         <div id="cs-text-stage">
           <div class="cs-msg-wrap cs-text-only">
-            <div class="cs-loadolder-row"><button type="button" class="btn btn-secondary btn-sm" id="cs-loadolder">Load older messages</button></div>
-            <div class="cs-search-row">
-              <label class="sr-only" for="cs-search">Search this channel</label>
-              <input type="search" id="cs-search" class="cs-input cs-search" placeholder="Search this channel" autocomplete="off" />
-            </div>
+            <div class="cs-loadolder-row"><button type="button" class="btn btn-ghost btn-sm" id="cs-loadolder">Load older messages</button></div>
             <div id="cs-messages" class="cs-messages" role="log" aria-live="polite" aria-label="Messages">${skeletonHtml({ lines: 5 })}</div>
             <button type="button" class="cs-jump hidden" id="cs-jump-latest">Jump to latest &#8595;</button>
           </div>
           <div id="cs-replybar" class="cs-replybar hidden cs-text-only" role="status"></div>
           <div id="cs-mentionbox" class="cs-mentionbox hidden cs-text-only" aria-label="Mention suggestions"></div>
           <form class="cs-composer cs-text-only" id="cs-form">
-            <label class="sr-only" for="cs-input">Message channel</label>
-            <textarea id="cs-input" class="cs-input" rows="2" maxlength="2000" placeholder="Message this channel..." autocomplete="off"></textarea>
             <div class="cs-composer-row">
+              <label class="sr-only" for="cs-input">Message channel</label>
+              <textarea id="cs-input" class="cs-input" rows="1" maxlength="2000" placeholder="Message this channel..." autocomplete="off"></textarea>
               <button type="button" class="btn btn-primary" id="cs-send">Send</button>
             </div>
             <p class="help">Enter sends, Shift+Enter adds a line. Messages mirror Discord both ways.</p>
@@ -1139,6 +1225,7 @@ export async function renderChatServers(root) {
         </div>
       </section>
     </div>`;
+  initIcons(root);
   wireConversation(root);
   $('cs-form')?.addEventListener('submit', (e) => { e.preventDefault(); sendMessage(); });
 

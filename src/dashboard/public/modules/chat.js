@@ -57,21 +57,18 @@ export async function renderChat() {
 
   const pc = $('page-content');
   if (!pc) return;
+  if (typeof document !== 'undefined' && document.body) document.body.classList.add('page-chat');
 
   pc.innerHTML = `
-    <div class="chat-shell">
-      <div class="page-head">
-        <h1>Chat</h1>
-        <p class="muted">Servers, messages and the assistant in one place.</p>
-      </div>
-      <div id="chat-shell-body"></div>
+    <div class="chat-shell chat-app">
+      <h1 class="sr-only">Chat</h1>
+      <div id="chat-shell-body" class="chat-shell-body"></div>
     </div>`;
 
   const body = $('chat-shell-body');
   if (!body) return;
   if (segment === 'messages') {
-    body.innerHTML = `<iframe class="chat-messages-frame" title="Messages" src="${escHtml(messagesFrameSrc(search))}" loading="lazy"></iframe>
-      <p class="help">Direct messages and group chats. Open a conversation to read, reply and react.</p>`;
+    body.innerHTML = `<iframe class="chat-messages-frame" title="Messages" src="${escHtml(messagesFrameSrc(search))}" loading="lazy"></iframe>`;
     return;
   }
   if (segment === 'assistant') {
