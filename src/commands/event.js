@@ -67,7 +67,8 @@ export async function execute(interaction) {
       timestamp: startTime,
       start_time: startTime,
       leader_id: interaction.user.id,
-      status: 'draft'
+      // Stage wizard rows as cancelled until Publish posts them, so abandoned wizards stay hidden.
+      status: 'cancelled'
     });
 
     const embed = new EmbedBuilder()

@@ -16,7 +16,9 @@ describe('event editor contract - shared editor + entry points', () => {
     expect(events).toContain('events:changed');
     expect(events).toContain('CustomEvent');
     expect(events).toContain('Event created and published.');
-    expect(events).toContain('Draft saved.');
+    expect(events).not.toContain('Draft saved.');
+    expect(events).not.toContain('evt-publish-now');
+    expect(events).not.toContain('publish_immediately');
     expect(events).toContain('Event updated and synced to Discord.');
     expect(events).toContain('Event updated for this session only.');
     expect(events).toContain('Event saved, but ${part} failed: ${message || \'Unknown error\'}. Press Save to retry.');

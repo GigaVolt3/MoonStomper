@@ -612,7 +612,7 @@ function displayStatusValue(raw) {
   return s || 'published';
 }
 function statusTextFor(s) {
-  return { draft: 'Draft', published: 'Published', paused: 'Paused', completed: 'Completed', cancelled: 'Cancelled', deleted: 'Deleted' }[String(s || '').toLowerCase()] || String(s || 'Draft');
+  return { published: 'Published', paused: 'Paused', completed: 'Completed', cancelled: 'Cancelled', deleted: 'Deleted' }[String(s || '').toLowerCase()] || String(s || 'Published');
 }
 function parsePodiumValue(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
@@ -786,7 +786,6 @@ function buildInitialEditorValues(bootstrap, mode, createType = 'standard') {
   v.description = ev.description || '';
   v.template_id = ev.template_id || null;
   v.status = displayStatusValue(ev.status);
-  v.publish_immediately = v.status !== 'draft';
   v.start_time = formatDateTimeLocal(ev.start_time || ev.timestamp) || v.start_time;
   let dH = 0;
   let dM = 0;
@@ -1326,19 +1325,15 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
       const disabled = lockB4.locked ? ' disabled' : '';
       const hint = (String(values.status || '') === 'paused' && currentNorm !== 'paused')
         ? 'Pausing asks for confirmation when you press Save.'
-        : ((currentNorm === 'draft' && String(values.status || '') === 'published') ? 'Publishing a draft asks for confirmation on Save.' : '');
+        : '';
       const hintId = hint ? 'evt-status-hint' : '';
       statusControl = `<select class="input" id="evt-status" name="status"${disabled} data-field-id="B4"${ariaFor('B4', 'evt-status', null, Boolean(hintId))}>${optsHtml}</select>
         ${hint ? `<span class="field-hint" id="evt-status-hint">${escapeHtml(hint)}</span>` : ''}
         ${errorHtmlFor('B4', 'evt-status')}
         ${reasonHtml(statusLockReason)}`;
     } else {
-      const disabled = lockB4.locked ? ' disabled' : '';
-      const checked = values.publish_immediately !== false;
-      statusControl = `<label class="checkbox-row"><input type="checkbox" id="evt-publish-now" name="publish_immediately"${checked ? ' checked' : ''}${disabled} data-field-id="B4"${ariaFor('B4', 'evt-publish-now', null, true)}> <span>Publish immediately</span></label>
-        <span class="field-hint" id="evt-publish-now-hint">On saves as Published and posts to Discord; off saves a Draft: no Discord post, hidden from members until published.</span>
-        ${errorHtmlFor('B4', 'evt-publish-now')}
-        ${reasonHtml(statusLockReason)}`;
+      statusControl = `<div class="evt-status-readonly"><span class="badge badge-success">Published</span></div>
+        <span class="field-hint" id="evt-status-hint">Events and tournaments are published immediately and post to Discord when an announcement channel is selected.</span>`;
     }
     const titleDisabled = lockB1.locked ? ' disabled' : '';
     const descDisabled = lockB2.locked ? ' disabled' : '';
@@ -1370,7 +1365,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
           ${reasonHtml(lockB3.reason)}
         </div>
         <div class="form-group span-2" data-evt-b4>
-          <label class="form-label" for="${mode === 'create' ? 'evt-publish-now' : 'evt-status'}">Status / Publish now</label>
+          ${mode === 'create' ? '<span class="form-label">Status</span>' : '<label class="form-label" for="evt-status">Status</label>'}
           ${statusControl}
         </div>
       </div>
@@ -2383,14 +2378,6 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
           if (applied) { errors = []; renderStep(); updateFooter(); }
         });
       }
-      const publishCb = modal.querySelector('#evt-publish-now');
-      if (publishCb) {
-        publishCb.addEventListener('change', (e) => {
-          values.publish_immediately = e.target.checked;
-          values.status = e.target.checked ? 'published' : 'draft';
-          markDirty();
-        });
-      }
       const statusSel = modal.querySelector('#evt-status');
       if (statusSel) {
         statusSel.addEventListener('change', (e) => {
@@ -2922,10 +2909,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     if (mode !== 'edit') return true;
     const origStatus = displayStatusValue(serverEvent ? serverEvent.status : '');
     const desiredStatus = String(values.status || '').toLowerCase();
-    if (origStatus === 'draft' && desiredStatus === 'published') {
-      const ch = (channelsAndRoles.channels || []).find((c) => String(c.id) === String(values.channel_id));
-      if (!(await askConfirmCopy(confirmCopy('publishEvent', { channelName: ch ? ch.name : '' })))) return false;
-    } else if (origStatus === 'published' && desiredStatus === 'paused') {
+    if (origStatus === 'published' && desiredStatus === 'paused') {
       if (!(await askConfirmCopy(confirmCopy('pauseEvent')))) return false;
     }
     if (phase === 'P2') {
@@ -3129,8 +3113,8 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
       }
       saving = false;
       const toastMsg = wasCreate
-        ? (payload.status === 'draft' ? 'Draft saved.' : 'Event created and published.')
-        : ((payload.apply_to === 'this' || (isApplyToShown() && values.apply_to === 'this')) ? 'Event updated for this session only.' : ((payload.status || values.status) === 'draft' ? 'Draft updated.' : (values.channel_id ? 'Event updated and synced to Discord.' : 'Event updated.')));
+        ? 'Event created and published.'
+        : ((payload.apply_to === 'this' || (isApplyToShown() && values.apply_to === 'this')) ? 'Event updated for this session only.' : (values.channel_id ? 'Event updated and synced to Discord.' : 'Event updated.'));
       toast(toastMsg);
       emitEventsChanged(currentGuildId, finalId);
       finishModal({ saved: true, eventId: finalId });

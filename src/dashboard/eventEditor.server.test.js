@@ -342,7 +342,7 @@ const baseEvent = (overrides = {}) => ({
 });
 
 describe('POST /api/guild/:guildId/events (G1/G2/G3/G5)', () => {
-  it('accepts embed_color, placement_mode, custom_messages_json and draft status; draft skips Discord sync', async () => {
+  it('accepts embed_color, placement_mode, custom_messages_json and publishes immediately with Discord sync', async () => {
     const sync = (await import('../services/eventSyncService.js')).syncEventDiscordEmbed;
     const autoChannel = (await import('../services/eventSyncService.js')).handleAutoChannelCreation;
     sync.mockClear();
@@ -350,7 +350,7 @@ describe('POST /api/guild/:guildId/events (G1/G2/G3/G5)', () => {
     const res = await api('/api/guild/guild-a/events', {
       method: 'POST', token: adminToken(),
       body: {
-        title: 'Draft Event', channel_id: 'chan-1', status: 'draft',
+        title: 'Live Event', channel_id: 'chan-1', status: 'published',
         embed_color: '#112233', placement_mode: 'none',
         custom_messages_json: { hello: 'world' },
         start_time: Date.now() + 3600000, end_time: Date.now() + 7200000
@@ -359,12 +359,12 @@ describe('POST /api/guild/:guildId/events (G1/G2/G3/G5)', () => {
     expect(res.status).toBe(200);
     expect(h.events.createEvent).toHaveBeenCalledTimes(1);
     const data = h.events.createEvent.mock.calls[0][0];
-    expect(data.status).toBe('draft');
+    expect(data.status).toBe('published');
     expect(data.embed_color).toBe('#112233');
     expect(data.placement_mode).toBe('none');
     expect(data.custom_messages_json).toBe(JSON.stringify({ hello: 'world' }));
-    expect(sync).not.toHaveBeenCalled();
-    expect(autoChannel).not.toHaveBeenCalled();
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(autoChannel).toHaveBeenCalledTimes(1);
   });
 
   it('defaults to published and syncs when channel is set', async () => {
@@ -386,11 +386,15 @@ describe('POST /api/guild/:guildId/events (G1/G2/G3/G5)', () => {
     expect(autoChannel).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects invalid status and invalid custom_messages_json', async () => {
+  it('rejects invalid and draft status plus invalid custom_messages_json', async () => {
     const badStatus = await api('/api/guild/guild-a/events', {
       method: 'POST', token: adminToken(), body: { title: 'X', status: 'active' }
     });
     expect(badStatus.status).toBe(400);
+    const draftStatus = await api('/api/guild/guild-a/events', {
+      method: 'POST', token: adminToken(), body: { title: 'X', status: 'draft' }
+    });
+    expect(draftStatus.status).toBe(400);
     const badJson = await api('/api/guild/guild-a/events', {
       method: 'POST', token: adminToken(), body: { title: 'X', custom_messages_json: '{not json' }
     });
@@ -400,24 +404,23 @@ describe('POST /api/guild/:guildId/events (G1/G2/G3/G5)', () => {
 });
 
 describe('PUT /api/guild/:guildId/events/:eventId (G2/G3/G4/G5/G6/G11)', () => {
-  it('publishing a draft via PUT triggers Discord sync; editing a draft does not', async () => {
+  it('editing a published event triggers Discord sync and draft status is rejected', async () => {
     const sync = (await import('../services/eventSyncService.js')).syncEventDiscordEmbed;
     sync.mockClear();
-    h.events.getEvent.mockResolvedValue(baseEvent({ status: 'draft' }));
+    h.events.getEvent.mockResolvedValue(baseEvent());
     const res = await api('/api/guild/guild-a/events/evt-1', {
-      method: 'PUT', token: adminToken(), body: { status: 'published' }
+      method: 'PUT', token: adminToken(), body: { title: 'Renamed Event' }
     });
     expect(res.status).toBe(200);
-    expect(h.events.updateEvent).toHaveBeenCalledWith('evt-1', expect.objectContaining({ status: 'published' }));
     expect(sync).toHaveBeenCalledTimes(1);
 
     sync.mockClear();
     h.events.updateEvent.mockClear();
-    h.events.getEvent.mockResolvedValue(baseEvent({ status: 'draft' }));
-    const res2 = await api('/api/guild/guild-a/events/evt-1', {
-      method: 'PUT', token: adminToken(), body: { title: 'Renamed draft' }
+    const bad = await api('/api/guild/guild-a/events/evt-1', {
+      method: 'PUT', token: adminToken(), body: { status: 'draft' }
     });
-    expect(res2.status).toBe(200);
+    expect(bad.status).toBe(400);
+    expect(h.events.updateEvent).not.toHaveBeenCalled();
     expect(sync).not.toHaveBeenCalled();
   });
 
@@ -506,12 +509,9 @@ describe('PUT /api/guild/:guildId/events/:eventId (G2/G3/G4/G5/G6/G11)', () => {
     }));
   });
 
-  it('enforces status transitions (draft->published, published->paused, paused->published) and rejects invalid ones', async () => {
-    h.events.getEvent.mockResolvedValue(baseEvent({ status: 'draft' }));
-    let res = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminToken(), body: { status: 'published' } });
-    expect(res.status).toBe(200);
+  it('enforces status transitions (published<->paused) and rejects draft or invalid statuses', async () => {
     h.events.getEvent.mockResolvedValue(baseEvent({ status: 'published' }));
-    res = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminToken(), body: { status: 'paused' } });
+    let res = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminToken(), body: { status: 'paused' } });
     expect(res.status).toBe(200);
     h.events.getEvent.mockResolvedValue(baseEvent({ status: 'paused' }));
     res = await api('/api/guild/guild-a/events/evt-1', { method: 'PUT', token: adminToken(), body: { status: 'published' } });
@@ -635,56 +635,52 @@ describe('PUT /api/guild/:guildId/events/:eventId (G2/G3/G4/G5/G6/G11)', () => {
   });
 });
 
-describe('draft visibility (G5)', () => {
-  const draftEvent = () => ({
+describe('event visibility without draft status', () => {
+  const legacyDraftEvent = () => ({
     ...baseEvent({ id: 'evt-draft', status: 'draft', event_type: 'tournament' })
   });
   const publishedEvent = () => ({
     ...baseEvent({ id: 'evt-pub', status: 'published', event_type: 'tournament' })
   });
 
-  it('GET /api/user-events excludes drafts', async () => {
+  it('GET /api/user-events does not filter draft status', async () => {
     h.turso.memoryAll.mockImplementation(async (sql) => {
-      if (String(sql).includes('FROM events')) {
-        const rows = [draftEvent(), publishedEvent()];
-        if (String(sql).includes("'draft'")) return rows.filter(r => r.status !== 'draft');
-        return rows;
-      }
+      if (String(sql).includes('FROM events')) return [legacyDraftEvent(), publishedEvent()];
       return [];
     });
     const res = await api('/api/user-events', { token: memberToken() });
     expect(res.status).toBe(200);
-    expect(res.body.map(e => e.id)).toEqual(['evt-pub']);
+    expect(res.body.map(e => e.id)).toEqual(['evt-draft', 'evt-pub']);
   });
 
-  it('public roster 404s and registration is rejected for drafts', async () => {
-    h.events.getEvent.mockResolvedValue(draftEvent());
+  it('public roster and registration do not block draft status', async () => {
+    h.events.getEvent.mockResolvedValue(legacyDraftEvent());
     const roster = await api('/api/events/evt-draft/roster');
-    expect(roster.status).toBe(404);
+    expect(roster.status).toBe(200);
     const reg = await api('/api/user-events/evt-draft/register', {
       method: 'POST', token: memberToken(), body: { status: 'accepted' }
     });
-    expect(reg.status).toBe(400);
-    expect(h.events.upsertParticipant).not.toHaveBeenCalled();
+    expect(reg.status).toBe(200);
+    expect(h.events.upsertParticipant).toHaveBeenCalledTimes(1);
   });
 
-  it('guild list and detail still return drafts to managers', async () => {
-    h.events.getEventsForGuild.mockResolvedValue([draftEvent()]);
+  it('guild list and detail return events regardless of legacy status', async () => {
+    h.events.getEventsForGuild.mockResolvedValue([legacyDraftEvent()]);
     const list = await api('/api/guild/guild-a/events', { token: adminToken() });
     expect(list.status).toBe(200);
     expect(list.body.map(e => e.id)).toContain('evt-draft');
 
-    h.events.getEvent.mockResolvedValue(draftEvent());
+    h.events.getEvent.mockResolvedValue(legacyDraftEvent());
     const detail = await api('/api/guild/guild-a/events/evt-draft', { token: adminToken() });
     expect(detail.status).toBe(200);
     expect(detail.body.event.id).toBe('evt-draft');
   });
 
-  it('GET /api/tournaments hides draft tournaments', async () => {
-    h.events.getEvents.mockResolvedValue([draftEvent(), publishedEvent()]);
+  it('GET /api/tournaments includes all tournament statuses', async () => {
+    h.events.getEvents.mockResolvedValue([legacyDraftEvent(), publishedEvent()]);
     const res = await api('/api/tournaments');
     expect(res.status).toBe(200);
-    expect(res.body.map(t => t.id)).toEqual(['evt-pub']);
+    expect(res.body.map(t => t.id)).toEqual(['evt-draft', 'evt-pub']);
   });
 });
 

@@ -88,7 +88,7 @@ describe('eventEditorModel - field/default/options contract', () => {
     const d = defaults('standard', { now: FIXED_NOW });
     expect(d.event_type).toBe('standard');
     expect(d.status).toBe('published');
-    expect(d.publish_immediately).toBe(true);
+    expect(d).not.toHaveProperty('publish_immediately');
     expect(d.duration_hours).toBe(2);
     expect(d.duration_minutes).toBe(0);
     expect(d.allow_waitlist).toBe(true);
@@ -156,7 +156,7 @@ describe('eventEditorModel - payload normalisation', () => {
 
   it('create payload includes gap keys, null clears, channel_config shapes and custom fields', () => {
     const p = buildPayload(base('standard', {
-      embed_color: '#112233', status: 'draft', duration_hours: 0, duration_minutes: 0,
+      embed_color: '#112233', duration_hours: 0, duration_minutes: 0,
       reg_open_time: null, reg_close_time: null, custom_messages_json: '{"hello":"world"}', template_id: 'tpl-1',
       channel_config: { text: { mode: 'dedicated', channelId: 'chan1' }, voice: { mode: 'temp' } },
       custom_fields: [
@@ -169,7 +169,7 @@ describe('eventEditorModel - payload normalisation', () => {
     expect(p.reg_close_time).toBeNull();
     expect(p.end_time).toBeNull();
     expect(p.custom_messages_json).toEqual({ hello: 'world' });
-    expect(p.status).toBe('draft');
+    expect(p.status).toBe('published');
     expect(p.template_id).toBe('tpl-1');
     expect(p.channel_config).toEqual({ text: { mode: 'dedicated', channelId: 'chan1' }, voice: { mode: 'temp' } });
     expect(p.channel_config.voice).not.toHaveProperty('channelId');
@@ -185,8 +185,8 @@ describe('eventEditorModel - payload normalisation', () => {
     expect(p).not.toHaveProperty('winners_json');
     expect(p).not.toHaveProperty('judges');
     expect(p).not.toHaveProperty('reminders');
-    expect(buildPayload(base('standard', { publish_immediately: false }), 'create').status).toBe('draft');
-    expect(buildPayload(base('standard', { status: 'draft' }), 'create').status).toBe('draft');
+    expect(buildPayload(base('standard', { publish_immediately: false }), 'create').status).toBe('published');
+    expect(buildPayload(base('standard', { status: 'draft' }), 'create').status).toBe('published');
     expect(buildPayload(base('standard'), 'create').status).toBe('published');
     expect(buildPayload(base('standard', { custom_messages_json: null }), 'create').custom_messages_json).toBeNull();
     expect(buildPayload(base('standard', { channel_config: null }), 'create').channel_config).toBeNull();
@@ -321,9 +321,10 @@ describe('eventEditorModel - type switching', () => {
 
 
 describe('eventEditorModel - status transitions', () => {
-  it('allows draft/published on create and exact edit transitions', () => {
-    expect(allowedStatusTransitions('', { mode: 'create' })).toEqual(['draft', 'published']);
-    expect(allowedStatusTransitions('draft')).toEqual(['draft', 'published']);
+  it('publishes on create and allows only published/paused edit transitions', () => {
+    expect(allowedStatusTransitions('', { mode: 'create' })).toEqual(['published']);
+    expect(allowedStatusTransitions('')).toEqual(['published']);
+    expect(allowedStatusTransitions('draft')).toEqual([]);
     expect(allowedStatusTransitions('published')).toEqual(['published', 'paused']);
     expect(allowedStatusTransitions('paused')).toEqual(['paused', 'published']);
     expect(allowedStatusTransitions('completed')).toEqual([]);
@@ -335,7 +336,7 @@ describe('eventEditorModel - status transitions', () => {
 
   it('validates B4 per phase and rejects invalid transitions', () => {
     const edit = (status, originalStatus) => validateStep('basics', base('standard', { status }), { mode: 'edit', originalStatus });
-    expect(edit('published', 'draft').valid).toBe(true);
+    expect(edit('published', 'draft').valid).toBe(false);
     expect(edit('published', 'published').valid).toBe(true);
     expect(edit('paused', 'published').valid).toBe(true);
     expect(edit('published', 'paused').valid).toBe(true);
@@ -344,12 +345,13 @@ describe('eventEditorModel - status transitions', () => {
     expect(edit('published', 'cancelled').valid).toBe(false);
     expect(edit('unknown', 'published').errors.map(e => e.message)).toContain('Choose a valid status for this phase.');
     expect(validateStep('basics', base('standard', { status: 'bogus' }), { mode: 'create' }).valid).toBe(false);
-    expect(validateStep('basics', base('standard', { publish_immediately: false }), { mode: 'create' }).valid).toBe(true);
+    expect(validateStep('basics', base('standard', { status: 'draft' }), { mode: 'create' }).valid).toBe(false);
+    expect(validateStep('basics', base('standard'), { mode: 'create' }).valid).toBe(true);
   });
 
-  it('create payload status follows publish toggle and draft status', () => {
-    expect(buildPayload(base('standard', { publish_immediately: false }), 'create').status).toBe('draft');
-    expect(buildPayload(base('standard', { status: 'draft' }), 'create').status).toBe('draft');
+  it('create payload status is always published', () => {
+    expect(buildPayload(base('standard', { publish_immediately: false }), 'create').status).toBe('published');
+    expect(buildPayload(base('standard', { status: 'draft' }), 'create').status).toBe('published');
     expect(buildPayload(base('standard'), 'create').status).toBe('published');
   });
 });
@@ -361,8 +363,6 @@ describe('eventEditorModel - phase computation', () => {
   it('computes P0, P1, P2, P3 and P4 including BYE-only matches and giveaway winners', () => {
     expect(computePhase(null)).toBe('P0');
     expect(computePhase({ mode: 'create' })).toBe('P0');
-    expect(computePhase(wrap(ev({ status: 'draft' })))).toBe('P0');
-    expect(computePhase(wrap(ev({ status: 'draft' }), [{ status: 'declined' }]))).toBe('P0');
     expect(computePhase(wrap(ev()))).toBe('P1');
     expect(computePhase(wrap(ev({ status: 'paused' })))).toBe('P1');
     expect(computePhase(wrap(ev({ status: 'active' })))).toBe('P1');
@@ -385,15 +385,15 @@ describe('eventEditorModel - phase computation', () => {
 
 describe('eventEditorModel - status transitions and phase', () => {
   it('computes allowed status transitions and rejects invalid B4 edits', () => {
-    expect(allowedStatusTransitions('', { mode: 'create' })).toEqual(['draft', 'published']);
-    expect(allowedStatusTransitions('draft')).toEqual(['draft', 'published']);
+    expect(allowedStatusTransitions('', { mode: 'create' })).toEqual(['published']);
+    expect(allowedStatusTransitions('draft')).toEqual([]);
     expect(allowedStatusTransitions('published')).toEqual(['published', 'paused']);
     expect(allowedStatusTransitions('paused')).toEqual(['paused', 'published']);
     expect(allowedStatusTransitions('completed')).toEqual([]);
     expect(allowedStatusTransitions('cancelled')).toEqual([]);
     expect(allowedStatusTransitions('active')).toEqual(['published', 'paused']);
     const edit = (status, originalStatus) => validateStep('basics', base('standard', { status }), { mode: 'edit', originalStatus });
-    expect(edit('published', 'draft').valid).toBe(true);
+    expect(edit('published', 'draft').valid).toBe(false);
     expect(edit('paused', 'published').valid).toBe(true);
     expect(edit('published', 'paused').valid).toBe(true);
     expect(edit('draft', 'published').valid).toBe(false);
@@ -408,7 +408,6 @@ describe('eventEditorModel - status transitions and phase', () => {
     const ev = (extra = {}) => ({ event_type: 'standard', status: 'published', ...extra });
     expect(computePhase(null)).toBe('P0');
     expect(computePhase({ mode: 'create' })).toBe('P0');
-    expect(computePhase(wrap(ev({ status: 'draft' })))).toBe('P0');
     expect(computePhase(wrap(ev()))).toBe('P1');
     expect(computePhase(wrap(ev({ status: 'paused' })))).toBe('P1');
     expect(computePhase(wrap(ev({ status: 'active' })))).toBe('P1');
@@ -627,7 +626,7 @@ describe('eventEditorModel - validation messages', () => {
 describe('eventEditorModel - template preset build/apply', () => {
   it('builds version 1 preset with only included fields', () => {
     const values = base('tournament', {
-      title: 'Raid', description: 'Desc', banner_url: 'https://x/y.png', status: 'draft',
+      title: 'Raid', description: 'Desc', banner_url: 'https://x/y.png',
       template_id: 'tpl', custom_messages_json: '{"a":1}', judges: ['123'], reminders: [{ remind_at: '2026-05-01T10:00' }],
       podium_json: { '1st': 'A' }, custom_fields: [{ id: 'cf', label: 'IGN', field_type: 'text', required: true, field_key: 'ign', validation_rules: { min: 1 } }],
       duration_hours: 1, duration_minutes: 30, embed_color: '#112233', channel_id: 'chan'
@@ -732,7 +731,7 @@ describe('eventEditorModel - template preset (spec 4.8/11.1.8)', () => {
   it('builds layout preset with excluded keys absent and roundtrips through applyTemplatePreset', () => {
     const values = {
       ...defaults('tournament', { now: FIXED_NOW }),
-      title: 'Do Not Store', description: 'desc', banner_url: 'https://x/y.png', status: 'draft',
+      title: 'Do Not Store', description: 'desc', banner_url: 'https://x/y.png',
       custom_messages_json: { a: 1 }, judges: ['123'], reminders: [{ remind_at: FUTURE_START }],
       reward: 'Gold', tournament_format: '3v3', team_mode: 'fixed', max_lives: 2, placement_mode: 'none',
       duration_hours: 2, duration_minutes: 30, max_participants: 10, max_participants_unlimited: false,
@@ -843,7 +842,7 @@ describe('eventEditorModel - confirmation descriptors (spec 6.5)', () => {
 describe('eventEditorModel - template preset build/apply', () => {
   it('builds version 1 preset with only included fields and roundtrips', () => {
     const src = base('tournament', {
-      title: 'Raid', description: 'Desc', banner_url: 'https://x/y.png', status: 'draft', template_id: 'tpl',
+      title: 'Raid', description: 'Desc', banner_url: 'https://x/y.png', template_id: 'tpl',
       custom_messages_json: { a: 1 }, judges: ['123'], reminders: [{ remind_at: '2026-05-01T10:00' }],
       podium_json: { '1st': 'A' }, reward: 'Trophy', winner_count: 1, tournament_format: '3v3', team_mode: 'fixed',
       max_lives: 2, placement_mode: 'none', duration_hours: 1, duration_minutes: 30,

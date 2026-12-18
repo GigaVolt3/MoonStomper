@@ -39,7 +39,7 @@
  * validateAll also includes firstInvalidStep.
  *
  * VALUES SHAPE (defaults(type, { now })):
- *   event_type, title, description, template_id, status, publish_immediately,
+ *   event_type, title, description, template_id, status,
  *   start_time (datetime-local), duration_hours, duration_minutes,
  *   end_time, reg_open_time, reg_close_time, recurrence_type, recurrence_days,
  *   recurrence_weeks, recurrence_weeks_indefinite, recurrence_indefinite, apply_to,
@@ -194,7 +194,7 @@ export const FIELDS = Object.freeze([
   field({ id: 'B1', label: 'Title', step: 'basics', types: ALL_TYPES, control: 'text', maxlength: 120, default: '', message: MESSAGES.B1, backendKey: 'events.title' }),
   field({ id: 'B2', label: 'Description', step: 'basics', types: ALL_TYPES, control: 'textarea', rows: 5, default: '', message: null, backendKey: 'events.description' }),
   field({ id: 'B3', label: 'Template', step: 'basics', types: ALL_TYPES, control: 'select', default: null, message: null, backendKey: 'events.template_id' }),
-  field({ id: 'B4', label: 'Status / Publish now', step: 'basics', types: ALL_TYPES, control: 'status', default: 'published', message: MESSAGES.B4, backendKey: 'events.status' }),
+  field({ id: 'B4', label: 'Status', step: 'basics', types: ALL_TYPES, control: 'status', default: 'published', message: MESSAGES.B4, backendKey: 'events.status' }),
   field({ id: 'S1', label: 'Start date and time', step: 'schedule', types: ALL_TYPES, control: 'datetime-local', default: '+24h rounded to 5m', message: MESSAGES.S1, backendKey: 'events.start_time' }),
   field({ id: 'S2', label: 'Duration (hours and minutes)', step: 'schedule', types: ALL_TYPES, control: 'duration', default: '2h 0m', message: MESSAGES.S2, backendKey: 'events.end_time' }),
   field({ id: 'S3', label: 'Registration opens', step: 'schedule', types: ALL_TYPES, control: 'datetime-local', default: null, message: MESSAGES.S3, backendKey: 'events.reg_open_time' }),
@@ -458,20 +458,13 @@ function getTemplateRoleRows(values) {
   if (Array.isArray(values.roles)) return values.roles;
   return [];
 }
-function effectiveCreateStatus(values) {
-  if (values.publish_immediately === false) return 'draft';
-  if (values.status === 'draft') return 'draft';
-  if (values.status === 'published' || values.status === undefined || values.status === null || values.status === '') return 'published';
-  return values.status;
-}
-
 export function defaults(type, opts = {}) {
   const eventType = normalizeEventType(type);
   const now = opts.now !== undefined ? opts.now : Date.now();
   return {
     event_type: eventType,
     title: '', description: '', template_id: null,
-    status: 'published', publish_immediately: true,
+    status: 'published',
     start_time: defaultStartTime(now), duration_hours: 2, duration_minutes: 0, end_time: null,
     reg_open_time: null, reg_close_time: null,
     recurrence_type: 'none', recurrence_days: [], recurrence_weeks: 0,
@@ -595,7 +588,6 @@ export function computePhase(serverData, participantsArg, matchesArg) {
     return String(p.status || '').toLowerCase() !== 'declined';
   });
   if (activeRegistrations.length > 0) return 'P2';
-  if (status === 'draft') return 'P0';
   return 'P1';
 }
 export function getEventPhase(serverData, participantsArg, matchesArg) {
@@ -711,10 +703,9 @@ export function getFieldLocks(phase, ctx = {}) {
 }
 
 export function allowedStatusTransitions(currentStatus, ctx = {}) {
-  if (ctx.mode === 'create') return ['draft', 'published'];
+  if (ctx.mode === 'create') return ['published'];
   const raw = String(currentStatus ?? '').toLowerCase();
-  if (!raw) return ['draft', 'published'];
-  if (raw === 'draft') return ['draft', 'published'];
+  if (!raw) return ['published'];
   if (raw === 'published') return ['published', 'paused'];
   if (raw === 'paused') return ['paused', 'published'];
   if (LEGACY_LIVE_STATUSES.includes(raw)) return ['published', 'paused'];
@@ -827,11 +818,8 @@ export function validateStep(step, values = {}, ctx = {}) {
     if (!trimStr(v.title)) errors.push(mkError('B1', MESSAGES.B1, 'basics'));
     const create = ctx.mode === 'create' || (!isEditMode(ctx, v) && ctx.mode !== 'edit');
     if (create) {
-      const status = effectiveCreateStatus(v);
-      if (status !== 'draft' && status !== 'published') errors.push(mkError('B4', MESSAGES.B4, 'basics'));
-      else if (v.status !== undefined && v.status !== null && v.status !== '' && !['draft', 'published'].includes(String(v.status).toLowerCase()) && v.publish_immediately !== false) {
-        errors.push(mkError('B4', MESSAGES.B4, 'basics'));
-      }
+      const status = String(v.status ?? 'published').toLowerCase();
+      if (status !== 'published') errors.push(mkError('B4', MESSAGES.B4, 'basics'));
     } else {
       const currentOrig = ctx.currentStatus ?? ctx.originalStatus ?? ctx.original?.status ?? ctx.originalEvent?.status ?? ctx.event?.status;
       const currentRaw = String(currentOrig ?? '').toLowerCase();
@@ -1137,7 +1125,7 @@ export function buildPayload(values = {}, mode = 'create', ctx = {}) {
     custom_fields: normalizeCustomFieldsForPayload(v)
   };
   if (!editing) {
-    payload.status = effectiveCreateStatus(v) === 'draft' ? 'draft' : 'published';
+    payload.status = 'published';
     return payload;
   }
   const currentOrig = ctx.currentStatus ?? ctx.originalStatus ?? ctx.original?.status ?? ctx.originalEvent?.status ?? ctx.event?.status;

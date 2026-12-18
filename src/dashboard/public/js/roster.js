@@ -101,7 +101,7 @@ document.addEventListener('click', function (ev) {
 
 
   const statusClass = event.status === 'paused' ? 'status-chip paused' : 'status-chip';
-  const statusLabel = { published: 'Live', paused: 'Paused', draft: 'Draft', completed: 'Completed' }[event.status] || esc(event.status);
+  const statusLabel = { published: 'Live', paused: 'Paused', completed: 'Completed' }[event.status] || esc(event.status);
 
 
   const slotsChip = event.max_participants > 0

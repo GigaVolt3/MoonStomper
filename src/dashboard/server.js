@@ -5521,7 +5521,6 @@ a:hover{background:#2ea043}
       const { getEventRoles } = await loadEventRolesDb();
       const event = await getEventWithPullRecovery(req.params.eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
-      if (event.status === 'draft') return res.status(404).json({ error: 'Event not found' });
 
       const participants = await getParticipants(req.params.eventId);
       const eventRoles = await getEventRoles(req.params.eventId);
@@ -5706,8 +5705,8 @@ a:hover{background:#2ea043}
       const userId = req.user.userId;
 
 
-      const rows = (await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted', 'draft')) ORDER BY start_time ASC, timestamp ASC"))
-        .filter(ev => ev && ev.status !== 'draft');
+      const rows = (await memoryAll("SELECT * FROM events WHERE (status IS NULL OR status NOT IN ('cancelled', 'deleted')) ORDER BY start_time ASC, timestamp ASC"))
+        .filter(Boolean);
 
       const botClient = getClientInstance() || clientInstance;
 
@@ -5830,9 +5829,6 @@ a:hover{background:#2ea043}
 
       const event = await getEventWithPullRecovery(eventId);
       if (!event) return res.status(404).json({ error: 'Event not found' });
-      if (event.status === 'draft') {
-        return res.status(400).json({ error: 'This event is a draft and is not open for registration.' });
-      }
       if (event.status === 'completed' || event.status === 'cancelled' || event.status === 'deleted') {
         return res.status(400).json({ error: `This event is ${event.status}. Registration is closed.` });
       }
@@ -6188,15 +6184,13 @@ a:hover{background:#2ea043}
       if (applyToAll && siblings.length > 0) {
         for (const sib of siblings) {
           await saveEventRolesBatch(sib.id, roles);
-          if (sib.status !== 'draft' && sib.channel_id && sib.message_id) {
+          if (sib.channel_id && sib.message_id) {
             syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
           }
         }
       }
 
-      if (existing.status !== 'draft') {
-        await syncEventDiscordEmbed(botClient, req.params.eventId);
-      }
+      await syncEventDiscordEmbed(botClient, req.params.eventId);
       res.json({ success: true });
     } catch (e) {
       console.error('❌ Error saving event roles:', e);
@@ -6263,10 +6257,10 @@ a:hover{background:#2ea043}
         return isNaN(parsed) ? null : parsed;
       };
 
-      // G5: POST accepts status strictly draft|published (default published).
+      // Events and tournaments go live immediately; drafts are not supported.
       const requestedStatus = req.body.status === undefined ? 'published' : req.body.status;
-      if (requestedStatus !== 'draft' && requestedStatus !== 'published') {
-        return res.status(400).json({ error: 'Invalid status. Must be draft or published.' });
+      if (requestedStatus !== 'published') {
+        return res.status(400).json({ error: 'Invalid status. Events and tournaments are published immediately.' });
       }
 
       const startTime = parseEventTime(req.body.start_time) || parseEventTime(req.body.timestamp) || (Date.now() + 86400000);
@@ -6328,7 +6322,7 @@ a:hover{background:#2ea043}
         placement_mode: req.body.placement_mode === 'none' ? 'none' : 'podium_only',
         custom_messages_json: customMessages.value === null ? null : JSON.stringify(customMessages.value),
         leader_id: req.user.userId,
-        status: requestedStatus
+        status: 'published'
       };
 
       await createEvent(eventData);
@@ -6337,8 +6331,7 @@ a:hover{background:#2ea043}
         await saveCustomFieldsBatch(eventId, req.body.custom_fields);
       }
 
-      // Drafts stay hidden from members and are not posted to Discord until published.
-      if (eventData.channel_id && eventData.status !== 'draft') {
+      if (eventData.channel_id) {
         const botClient = getClientInstance() || clientInstance;
         syncEventDiscordEmbed(botClient, eventId).catch(err => console.error('❌ Async Discord sync error:', err));
         if (typeof handleAutoChannelCreation === 'function') {
@@ -6394,12 +6387,11 @@ a:hover{background:#2ea043}
           if (nextStatus !== currentStatus) {
             return res.status(409).json({ error: terminalMsg });
           }
-        } else if (!['draft', 'published', 'paused'].includes(nextStatus)) {
-          return res.status(400).json({ error: 'Invalid status. Must be one of: draft, published, paused.' });
+        } else if (!['published', 'paused'].includes(nextStatus)) {
+          return res.status(400).json({ error: 'Invalid status. Must be one of: published, paused.' });
         } else {
           let allowed;
-          if (currentStatus === 'draft') allowed = ['draft', 'published'];
-          else if (currentStatus === 'published') allowed = ['published', 'paused'];
+          if (currentStatus === 'published') allowed = ['published', 'paused'];
           else if (currentStatus === 'paused') allowed = ['paused', 'published'];
           else allowed = ['published', 'paused'];
           if (!allowed.includes(nextStatus)) {
@@ -6642,7 +6634,6 @@ a:hover{background:#2ea043}
       }
 
       const botClient = getClientInstance() || clientInstance;
-      const resultingStatus = updates.status || existing.status;
 
       if (applyToAll && seriesActive && siblings.length > 0) {
         const perSessionKeys = new Set(['status', 'start_time', 'end_time', 'timestamp', 'message_id', 'winners_json', 'podium_json', 'dm_15min_sent', 'announcement_9hr_sent', 'event_started_sent']);
@@ -6657,15 +6648,13 @@ a:hover{background:#2ea043}
           if (incomingFields !== null) {
             await saveCustomFieldsBatch(sib.id, incomingFields.map(f => ({ ...f, id: undefined })));
           }
-          if (sib.status !== 'draft' && sib.channel_id && sib.message_id) {
+          if (sib.channel_id && sib.message_id) {
             syncEventDiscordEmbed(botClient, sib.id).catch(err => console.error('❌ Async series embed sync error:', err));
           }
         }
       }
 
-      if (resultingStatus !== 'draft') {
-        syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
-      }
+      syncEventDiscordEmbed(botClient, req.params.eventId).catch(err => console.error('❌ Async Discord sync error:', err));
 
       res.json({ success: true });
     } catch (e) {
@@ -7368,7 +7357,7 @@ a:hover{background:#2ea043}
     try {
       const { getEvents, getParticipants, getTournamentMatches } = await loadEventsDb();
       let allEvents = await getEvents();
-      let tournaments = allEvents.filter(e => e.event_type === 'tournament' && e.status !== 'draft');
+      let tournaments = allEvents.filter(e => e.event_type === 'tournament');
 
       // A fresh web replica can start before the GitHub restore finishes.
       // Self-heal by pulling the structured snapshot once when empty.
@@ -7378,7 +7367,7 @@ a:hover{background:#2ea043}
           const pulled = await pullFromGithubIfStale(60000);
           if (pulled && pulled.success) {
             allEvents = await getEvents();
-            tournaments = allEvents.filter(e => e.event_type === 'tournament' && e.status !== 'draft');
+            tournaments = allEvents.filter(e => e.event_type === 'tournament');
           }
         } catch {}
       }
@@ -7430,7 +7419,7 @@ a:hover{background:#2ea043}
       let targetEventId = req.params.eventId;
       if (targetEventId === 'active' || targetEventId === 'latest') {
         const allEvents = await getEvents();
-        const tournaments = allEvents.filter(e => e.event_type === 'tournament' && e.status !== 'draft');
+        const tournaments = allEvents.filter(e => e.event_type === 'tournament');
         const active = tournaments.find(t => t.status === 'in_progress' || t.status === 'open' || t.status === 'published')
           || [...tournaments].sort((a, b) => (b.start_time || b.timestamp || 0) - (a.start_time || a.timestamp || 0))[0];
         if (active) {
@@ -7439,13 +7428,6 @@ a:hover{background:#2ea043}
       }
       const event = await getEventWithPullRecovery(targetEventId);
       if (!event || event.event_type !== 'tournament') return res.status(404).json({ error: 'Tournament not found' });
-      // G5: drafts are visible only to people who can manage the event.
-      if (event.status === 'draft') {
-        const draftJudges = await getTournamentJudges(targetEventId);
-        if (!req.user || !(await checkCanManageEvent(req.user, event, draftJudges))) {
-          return res.status(404).json({ error: 'Tournament not found' });
-        }
-      }
 
       const matches = await getTournamentMatches(targetEventId);
 

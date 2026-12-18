@@ -137,6 +137,15 @@ export const SCHEMA_MIGRATIONS = [
     up(handle) {
       migrateWeeklyRewardTiming(handle);
     }
+  },
+  {
+    // Events and tournaments no longer support draft status. Publish any
+    // legacy draft rows so they are no longer hidden or blocked.
+    version: 11,
+    name: 'publish_event_drafts',
+    up(handle) {
+      handle.prepare("UPDATE events SET status = 'published' WHERE status = 'draft'").run();
+    }
   }
 ];
 
