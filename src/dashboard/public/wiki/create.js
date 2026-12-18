@@ -74,10 +74,10 @@ function setupJsonImport() {
             var alias = data.page_type === 'standard' ? 'guide' : (data.page_type === 'build' ? 'build-guide' : data.page_type);
             var hasOption = Array.from(typeSelect.options).some(function(o) { return o.value === alias; });
             if (!hasOption) {
-              var opt = document.createElement('option');
-              opt.value = data.page_type;
-              opt.textContent = data.page_type;
-              typeSelect.appendChild(opt);
+              var typeOpt = document.createElement('option');
+              typeOpt.value = data.page_type;
+              typeOpt.textContent = data.page_type;
+              typeSelect.appendChild(typeOpt);
               alias = data.page_type;
             }
             typeSelect.value = alias;
