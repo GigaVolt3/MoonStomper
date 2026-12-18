@@ -2,6 +2,26 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.58] - 2026-12-18
+
+### ✨ New Features
+- **+ Create tournament** on the Tournaments page and in Manage → Events opens the editor already set to a tournament, and the editor heading follows the type you pick.
+
+### 🎨 UI & Experience
+- Chat looks and works like a native chat app: server icons on the left, then channels, then the conversation, filling the whole screen. Search sits behind a 🔍 button and translation settings behind ⚙; the message box stays at the bottom with Send beside it, and phones show one pane at a time.
+- Events is more compact: the server picker and Create button share one row, the status tabs and type filters share another, and cards sit two or three per row on bigger screens.
+- Manage has a slim header with section tabs and a home page of section cards; no more empty left column.
+- Me pages share one tab row (Overview, Profile, My guild, Inbox, Invitations, Settings) instead of "Back to Me" buttons.
+- Tab rows stay in the same place on every page and scroll to the selected tab on phones; no stray back arrows on pages you reach through tabs.
+
+### 🚀 Improvements
+- Events and tournaments no longer have drafts: everything you create goes live right away.
+
+### 🐛 Bug Fixes
+- Old events and tournament history were missing on the website after a database reload. They are back, and a reload can no longer empty the events list.
+- The History tab on Events no longer slides off-screen on phones.
+- Past paused events show under History, and tournaments left "active" after they started show under Completed.
+
 ## [1.0.57] - 2026-12-18
 
 ### ✨ New Features
