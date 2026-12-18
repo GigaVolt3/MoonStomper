@@ -54,6 +54,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     'zh': 'Chinese (Simplified)',
   };
   String _translateTo = 'en';
+  String _translateOut = '';
+  bool _autoTranslate = false;
 
   @override
   void initState() {
@@ -64,6 +66,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _loadTranslateLangs();
     _startMinimized = LocalStorage.instance.getBool('start_minimized') ?? false;
     _translateTo = LocalStorage.instance.getString('chat_translate_to') ?? 'en';
+    _translateOut = LocalStorage.instance.getString('chat_translate_out') ?? '';
+    _autoTranslate = LocalStorage.instance.getBool('chat_translate_auto') ?? false;
     if (_updateService.manifest == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -95,8 +99,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (langs.isNotEmpty) {
           setState(() {
             _translateLangs = langs;
-            if (!_translateLangs.containsKey(_translateTo)) {
+            if (_translateTo.isNotEmpty &&
+                !_translateLangs.containsKey(_translateTo)) {
               _translateTo = _translateLangs.keys.first;
+            }
+            if (_translateOut.isNotEmpty &&
+                !_translateLangs.containsKey(_translateOut)) {
+              _translateOut = '';
             }
           });
         }
@@ -601,18 +610,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
         _sectionCard('Chat translation', <Widget>[
           DropdownButtonFormField<String>(
-            initialValue: _translateTo,
+            initialValue: _translateLangs.containsKey(_translateTo) ||
+                    _translateTo.isEmpty
+                ? _translateTo
+                : _translateLangs.keys.first,
             isExpanded: true,
             decoration: const InputDecoration(
-              labelText: 'Translate messages to',
+              labelText: 'Translate incoming messages to',
               border: OutlineInputBorder(),
             ),
-            items: _translateLangs.entries
-                .map((MapEntry<String, String> entry) => DropdownMenuItem<String>(
-                      value: entry.key,
-                      child: Text(entry.value),
-                    ))
-                .toList(),
+            items: <DropdownMenuItem<String>>[
+              const DropdownMenuItem<String>(value: '', child: Text('Off')),
+              ..._translateLangs.entries
+                  .map((MapEntry<String, String> entry) => DropdownMenuItem<String>(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      )),
+            ],
             onChanged: (String? value) {
               if (value == null) return;
               setState(() => _translateTo = value);
@@ -621,8 +635,47 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SnackBar(content: Text('Chat translation language saved.')));
             },
           ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            initialValue: _translateLangs.containsKey(_translateOut) ||
+                    _translateOut.isEmpty
+                ? _translateOut
+                : '',
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Send my messages translated to',
+              border: OutlineInputBorder(),
+            ),
+            items: <DropdownMenuItem<String>>[
+              const DropdownMenuItem<String>(value: '', child: Text('Off')),
+              ..._translateLangs.entries
+                  .map((MapEntry<String, String> entry) => DropdownMenuItem<String>(
+                        value: entry.key,
+                        child: Text(entry.value),
+                      )),
+            ],
+            onChanged: (String? value) {
+              if (value == null) return;
+              setState(() => _translateOut = value);
+              LocalStorage.instance.setString('chat_translate_out', value);
+              ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Outgoing translation language saved.')));
+            },
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Auto-translate incoming messages'),
+            subtitle: const Text(
+                'New messages translate on their own — no translate button taps.'),
+            value: _autoTranslate,
+            onChanged: (bool? value) {
+              if (value == null) return;
+              setState(() => _autoTranslate = value);
+              LocalStorage.instance.setBool('chat_translate_auto', value);
+            },
+          ),
           const SizedBox(height: 6),
-          const Text('Used by the translate button in Chat. Original text stays one tap away.',
+          const Text('Incoming and outgoing languages can also be changed from the chat text bar. Original text stays one tap away.',
               style: AppTypography.caption12Muted),
         ]),
 

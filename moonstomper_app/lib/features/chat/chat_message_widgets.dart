@@ -85,6 +85,7 @@ class ChatMessageTile extends StatelessWidget {
     required this.onTranslate,
     required this.onEdit,
     required this.onJumpTo,
+    this.translationEnabled = true,
   });
 
   final ChatMessageModel msg;
@@ -101,6 +102,7 @@ class ChatMessageTile extends StatelessWidget {
   final ValueChanged<ChatMessageModel> onTranslate;
   final ValueChanged<ChatMessageModel> onEdit;
   final ValueChanged<String> onJumpTo;
+  final bool translationEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -286,6 +288,7 @@ class ChatMessageTile extends StatelessWidget {
                           splashRadius: 16,
                           onPressed: () => onReply(msg),
                         ),
+                        if (translationEnabled)
                         IconButton(
                           icon: isTranslating
                               ? const SizedBox(
@@ -426,6 +429,8 @@ class ChatTextStage extends StatelessWidget {
     required this.highlightedMessageId,
     required this.replyingTo,
     required this.translateTo,
+    required this.translateOut,
+    required this.autoTranslate,
     required this.translateLangs,
     required this.scrollController,
     required this.msgController,
@@ -439,6 +444,8 @@ class ChatTextStage extends StatelessWidget {
     required this.onSendMessage,
     required this.onShowMentionPicker,
     required this.onTranslateToChanged,
+    required this.onTranslateOutChanged,
+    required this.onAutoTranslateChanged,
     this.showHeader = true,
     this.showJumpToLatest = false,
     this.jumpUnreadCount = 0,
@@ -458,6 +465,8 @@ class ChatTextStage extends StatelessWidget {
   final String? highlightedMessageId;
   final ChatMessageModel? replyingTo;
   final String translateTo;
+  final String translateOut;
+  final bool autoTranslate;
   final Map<String, String> translateLangs;
   final ScrollController scrollController;
   final TextEditingController msgController;
@@ -471,15 +480,55 @@ class ChatTextStage extends StatelessWidget {
   final VoidCallback onSendMessage;
   final VoidCallback onShowMentionPicker;
   final ValueChanged<String> onTranslateToChanged;
+  final ValueChanged<String> onTranslateOutChanged;
+  final ValueChanged<bool> onAutoTranslateChanged;
   final bool showHeader;
   final bool showJumpToLatest;
   final int jumpUnreadCount;
   final VoidCallback? onJumpToLatest;
 
+  Widget _langChip({
+    required String prefix,
+    required String value,
+    required String tooltip,
+    required ValueChanged<String> onChanged,
+  }) {
+    final Map<String, String> langs = <String, String>{
+      '': 'Off',
+      if (translateLangs.isEmpty) 'en': 'English',
+      ...translateLangs,
+    };
+    final String effective = langs.containsKey(value) ? value : '';
+    return PopupMenuButton<String>(
+      tooltip: tooltip,
+      initialValue: effective,
+      onSelected: onChanged,
+      itemBuilder: (BuildContext context) => langs.entries
+          .map((MapEntry<String, String> entry) => PopupMenuItem<String>(
+                value: entry.key,
+                child: Text(entry.value),
+              ))
+          .toList(),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.language,
+                size: 13, color: AppColors.discordTextMuted),
+            const SizedBox(width: 3),
+            Text('$prefix: ${langs[effective]}',
+                style: const TextStyle(
+                    fontSize: 12, color: AppColors.discordTextMuted)),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool showWideHeaderExtras = MediaQuery.sizeOf(context).width >= 900;
-    final bool compact = Responsive.isCompact(context);
     return Container(
       color: AppColors.discordChat,
       child: Stack(
@@ -641,6 +690,7 @@ class ChatTextStage extends StatelessWidget {
                             onDelete: onDeleteMessage,
                             onReply: onReplyMessage,
                             onTranslate: onTranslateMessage,
+                            translationEnabled: translateTo.isNotEmpty,
                             onEdit: onEditMessage,
                             onJumpTo: onJumpToMessage,
                           );
@@ -688,10 +738,52 @@ class ChatTextStage extends StatelessWidget {
               color: AppColors.discordInput,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Expanded(
-                  child: TextField(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 2,
+                  children: [
+                    _langChip(
+                      prefix: 'In',
+                      value: translateTo,
+                      tooltip: 'Translate incoming messages to',
+                      onChanged: onTranslateToChanged,
+                    ),
+                    _langChip(
+                      prefix: 'Out',
+                      value: translateOut,
+                      tooltip: 'Send my messages translated to',
+                      onChanged: onTranslateOutChanged,
+                    ),
+                    Tooltip(
+                      message: 'Auto-translate incoming messages',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Checkbox(
+                            value: autoTranslate,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (bool? v) =>
+                                onAutoTranslateChanged(v ?? false),
+                          ),
+                          const Text('Auto',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color:
+                                      AppColors.discordTextMuted)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
                     controller: msgController,
                     enabled: channel?.canSend != false,
                     style: const TextStyle(
@@ -725,27 +817,6 @@ class ChatTextStage extends StatelessWidget {
                   onPressed: guild == null ? null : onShowMentionPicker,
                 ),
 
-                if (!compact)
-                PopupMenuButton<String>(
-                  tooltip: 'Translate into',
-                  icon: const Icon(Icons.language,
-                      color: AppColors.discordTextMuted, size: 18),
-                  initialValue: translateTo,
-                  onSelected: onTranslateToChanged,
-                  itemBuilder: (BuildContext context) => translateLangs.isEmpty
-                      ? <PopupMenuEntry<String>>[
-                          const PopupMenuItem<String>(
-                              value: 'en', child: Text('English')),
-                        ]
-                      : translateLangs.entries
-                          .map((MapEntry<String, String> entry) =>
-                              PopupMenuItem<String>(
-                                value: entry.key,
-                                child: Text(entry.value),
-                              ))
-                          .toList(),
-                ),
-
                 IconButton(
                   icon: isSending
                       ? const SizedBox(
@@ -757,6 +828,8 @@ class ChatTextStage extends StatelessWidget {
                       : const Icon(Icons.send_rounded,
                           color: AppColors.discordBlurple, size: 20),
                   onPressed: channel?.canSend != false ? onSendMessage : null,
+                ),
+                  ],
                 ),
               ],
             ),

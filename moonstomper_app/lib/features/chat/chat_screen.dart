@@ -71,6 +71,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Map<String, String> _translateLangs = <String, String>{};
   String _translateTo = 'en';
+  String _translateOut = '';
+  bool _autoTranslate = false;
+  Future<void> _autoChain = Future<void>.value();
   Timer? _readMarkTimer;
 
   bool _isLoading = false;
@@ -199,6 +202,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _segment = widget.initialSegment ??
         (widget.initialDmMode ? ChatSegment.messages : ChatSegment.servers);
     _translateTo = LocalStorage.instance.getString('chat_translate_to') ?? _translateTo;
+    _translateOut = LocalStorage.instance.getString('chat_translate_out') ?? '';
+    _autoTranslate = LocalStorage.instance.getBool('chat_translate_auto') ?? false;
     _scrollController.addListener(_onChatScroll);
     _guildCtrl.addListener(_onGuildStateChanged);
     _dmCtrl.addListener(_onDmStateChanged);
@@ -369,6 +374,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       if (!wasAtBottom) _pendingBelow++;
                     }
                   });
+                  if (isNew) _enqueueAutoTranslations(<ChatMessageModel>[newMsg]);
                   if (wasAtBottom) {
                     _scrollToBottom();
                   } else if (isNew) {
@@ -415,12 +421,15 @@ class _ChatScreenState extends State<ChatScreen> {
   void _mergeMessages(List<ChatMessageModel> incoming) {
     final bool wasAtBottom = _isAtBottom;
     int added = 0;
+    final List<ChatMessageModel> addedMsgs = <ChatMessageModel>[];
     for (final ChatMessageModel m in incoming) {
       if (!_messages.any((ex) => ex.effectiveId == m.effectiveId)) {
         _messages.add(m);
+        addedMsgs.add(m);
         added++;
       }
     }
+    if (addedMsgs.isNotEmpty) _enqueueAutoTranslations(addedMsgs);
     if (added > 0 && mounted) {
       _messages.sort((a, b) => a.timestamp.compareTo(b.timestamp));
       setState(() {
@@ -552,6 +561,7 @@ class _ChatScreenState extends State<ChatScreen> {
           _hasMoreHistory = msgs.length >= 60;
         });
 
+        _enqueueAutoTranslations(msgs);
         _scrollToBottom();
         _startStream(guild.id, channel.id);
         unawaited(_loadMembers(guild.id));
@@ -616,8 +626,29 @@ class _ChatScreenState extends State<ChatScreen> {
     _pendingSendText = text;
 
     try {
+      String sendContent = text;
+      if (_translateOut.isNotEmpty) {
+        try {
+          final dynamic tr = await ApiClient.instance.post(
+            ApiEndpoints.betaTranslate,
+            body: <String, dynamic>{
+              'q': text,
+              'to': _translateOut,
+              'from': 'auto',
+            },
+          );
+          if (tr is Map<String, dynamic> &&
+              tr['same'] != true &&
+              tr['text'] != null) {
+            final String translated = tr['text'].toString().trim();
+            if (translated.isNotEmpty) sendContent = translated;
+          }
+        } catch (_) {
+          // Translation unavailable: send as typed.
+        }
+      }
       final Map<String, dynamic> body = <String, dynamic>{
-        'content': text,
+        'content': sendContent,
         'client_id': clientId,
       };
       if (repId != null) {
@@ -740,8 +771,13 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted || langs.isEmpty) return;
       setState(() {
         _translateLangs = langs;
-        if (!_translateLangs.containsKey(_translateTo)) {
+        if (_translateTo.isNotEmpty &&
+            !_translateLangs.containsKey(_translateTo)) {
           _translateTo = _translateLangs.keys.first;
+        }
+        if (_translateOut.isNotEmpty &&
+            !_translateLangs.containsKey(_translateOut)) {
+          _translateOut = '';
         }
       });
     } catch (_) {
@@ -977,14 +1013,48 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  Future<void> _translateMessage(ChatMessageModel msg) async {
-    if (_translations.containsKey(msg.effectiveId)) {
-      setState(() => _translations.remove(msg.effectiveId));
+  bool _isMine(ChatMessageModel msg) {
+    final String uid = _auth.user?.userId ?? '';
+    final String uname = _auth.user?.username ?? '';
+    return (uid.isNotEmpty && msg.authorId == uid) ||
+        (uname.isNotEmpty && msg.authorName == uname);
+  }
+
+  bool _autoEligible(ChatMessageModel msg) =>
+      _autoTranslate &&
+      _translateTo.isNotEmpty &&
+      !_isMine(msg) &&
+      !msg.isPending &&
+      msg.content.trim().isNotEmpty &&
+      !_translations.containsKey(msg.effectiveId) &&
+      !_translatingIds.contains(msg.effectiveId);
+
+  // The translate endpoint is rate-limited (10/min), so auto-translate
+  // runs one at a time and only covers the latest eligible messages.
+  void _enqueueAutoTranslations(Iterable<ChatMessageModel> source) {
+    if (!_autoTranslate || _translateTo.isEmpty) return;
+    final List<ChatMessageModel> eligible =
+        source.where(_autoEligible).toList();
+    if (eligible.isEmpty) return;
+    final List<ChatMessageModel> batch = eligible.length > 10
+        ? eligible.sublist(eligible.length - 10)
+        : eligible;
+    for (final ChatMessageModel msg in batch) {
+      _autoChain = _autoChain.then((_) async {
+        if (!mounted || !_autoEligible(msg)) return;
+        await _fetchTranslation(msg);
+        await Future<void>.delayed(const Duration(milliseconds: 1100));
+      });
+    }
+  }
+
+  Future<void> _fetchTranslation(ChatMessageModel msg) async {
+    if (_translateTo.isEmpty ||
+        _translations.containsKey(msg.effectiveId) ||
+        _translatingIds.contains(msg.effectiveId)) {
       return;
     }
-
     setState(() => _translatingIds.add(msg.effectiveId));
-
     try {
       final dynamic res = await ApiClient.instance.post(
         ApiEndpoints.betaTranslate,
@@ -994,16 +1064,26 @@ class _ChatScreenState extends State<ChatScreen> {
           'from': 'auto',
         },
       );
-
       if (res is Map<String, dynamic> && res['text'] != null && mounted) {
-        setState(() {
-          _translations[msg.effectiveId] = res['text'].toString();
-        });
+        final String translated = res['text'].toString().trim();
+        if (res['same'] != true &&
+            translated.isNotEmpty &&
+            translated != msg.content.trim()) {
+          setState(() => _translations[msg.effectiveId] = translated);
+        }
       }
     } catch (_) {
     } finally {
       if (mounted) setState(() => _translatingIds.remove(msg.effectiveId));
     }
+  }
+
+  Future<void> _translateMessage(ChatMessageModel msg) async {
+    if (_translations.containsKey(msg.effectiveId)) {
+      setState(() => _translations.remove(msg.effectiveId));
+      return;
+    }
+    await _fetchTranslation(msg);
   }
 
 
@@ -1293,6 +1373,8 @@ class _ChatScreenState extends State<ChatScreen> {
       highlightedMessageId: _highlightedMessageId,
       replyingTo: _replyingTo,
       translateTo: _translateTo,
+      translateOut: _translateOut,
+      autoTranslate: _autoTranslate,
       translateLangs: _translateLangs,
       scrollController: _scrollController,
       msgController: _msgController,
@@ -1307,7 +1389,24 @@ class _ChatScreenState extends State<ChatScreen> {
       onSendMessage: _sendMessage,
       onShowMentionPicker: _showMentionPicker,
       onTranslateToChanged: (String value) {
-        if (mounted) setState(() => _translateTo = value);
+        if (!mounted) return;
+        setState(() {
+          _translateTo = value;
+          _translations.clear();
+        });
+        LocalStorage.instance.setString('chat_translate_to', value);
+        _enqueueAutoTranslations(_messages);
+      },
+      onTranslateOutChanged: (String value) {
+        if (!mounted) return;
+        setState(() => _translateOut = value);
+        LocalStorage.instance.setString('chat_translate_out', value);
+      },
+      onAutoTranslateChanged: (bool value) {
+        if (!mounted) return;
+        setState(() => _autoTranslate = value);
+        LocalStorage.instance.setBool('chat_translate_auto', value);
+        if (value) _enqueueAutoTranslations(_messages);
       },
       // Compact chrome draws the single Discord-style header (menu +
       // #channel + refresh); the stage header would duplicate it.

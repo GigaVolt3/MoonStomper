@@ -1,9 +1,9 @@
 import { resolveSite, startReprobe } from './resolver.js?v=44';
-import { initChat, setSite, navigateToChannel } from './chat.js?v=51';
+import { initChat, setSite, navigateToChannel } from './chat.js?v=52';
 import { initNotificationService, openNotificationCenter, notify, handleDeepLink } from './notifications.js?v=43';
 import { initVoiceOverlay, updateVoiceOverlayState } from './voiceOverlay.js?v=42';
 import { renderNotificationSettingsTab } from './notificationSettings.js?v=42';
-import { renderTranslationSettingsTab, setSite as setTranslateSite, ensureLangs } from './translate.js?v=44';
+import { renderTranslationSettingsTab, setSite as setTranslateSite, ensureLangs } from './translate.js?v=45';
 
 const $ = id => document.getElementById(id);
 const badge = $('site-badge');

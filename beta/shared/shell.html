@@ -139,6 +139,11 @@
       <button type="button" id="jump-latest" hidden aria-label="Jump to latest messages">↓ <span id="jump-latest-count"></span>Latest</button>
       <div id="reply-bar" hidden><span></span><button id="reply-cancel" title="Cancel reply">✕</button></div>
       <div id="mention-autocomplete" hidden></div>
+      <div id="tr-bar">
+        <label>In <select id="tr-in" aria-label="Translate incoming messages to"><option value="">Off</option></select></label>
+        <label>Out <select id="tr-out2" aria-label="Send my messages translated to"><option value="">Off</option></select></label>
+        <label id="tr-auto-label"><input type="checkbox" id="tr-auto" /> Auto</label>
+      </div>
       <form id="send-form">
         <textarea id="send-input" rows="1" placeholder="Message #general…" autocomplete="off" maxlength="2000" aria-label="Message"></textarea>
         <button type="submit" aria-label="Send message">➤</button>

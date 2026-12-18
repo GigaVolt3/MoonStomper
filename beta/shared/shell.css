@@ -160,6 +160,9 @@ body.auth-pending #app-loader { display: flex !important; }
 #messages { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
 #jump-latest { position:absolute; right:12px; bottom:calc(76px + env(safe-area-inset-bottom)); z-index:6; display:flex; align-items:center; gap:6px; background:var(--acc); color:#111; border:0; border-radius:999px; padding:8px 14px; font-size:13px; font-weight:700; cursor:pointer; min-height:40px; box-shadow:0 6px 18px rgba(0,0,0,.45); touch-action:manipulation; }
 #jump-latest[hidden] { display:none !important; }
+#tr-bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:6px 12px 0; font-size:12px; color:var(--dim); flex:none; }
+#tr-bar select { background:#0b0e13; border:1px solid var(--border); color:var(--text); border-radius:6px; padding:3px 6px; font-size:12px; max-width:140px; }
+#tr-auto-label { display:flex; align-items:center; gap:4px; cursor:pointer; }
 #send-form { display:flex; gap:8px; padding:10px 12px calc(10px + env(safe-area-inset-bottom)); border-top:1px solid var(--border); align-items:flex-end; flex:none; }
 #send-input { flex:1; background:#0b0e13; border:1px solid var(--border); color:var(--text); border-radius:10px; padding:12px; font-size:16px; font-family:inherit; line-height:1.4; resize:none; overflow-y:auto; max-height:132px; min-height:48px; }
 #send-input:focus { outline:none; border-color:#58a6ff; }

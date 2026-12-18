@@ -1,5 +1,5 @@
 import { setActiveContext, fetchChannelLevels, setChannelNotifyLevel, CHANNEL_LEVEL_LABELS, subscribeNotifications } from './notifications.js?v=43';
-import { getPrefs, hasIncoming, requestTranslation, translateOutgoing, langName } from './translate.js?v=44';
+import { getPrefs, hasIncoming, requestTranslation, translateOutgoing, langName, setPref, setAuto, ensureLangs, KEY_IN, KEY_OUT } from './translate.js?v=45';
 
 let SITE = '';
 export function setSite(url) { SITE = url; }
@@ -310,6 +310,7 @@ function appendMessages(rows, replace = false) {
   else if (added > 0) { belowCount += added; paintJumpPill(true); }
   const more = $('btn-more');
   if (more) more.hidden = !hasMore;
+  if (added > 0 || replace) autoTranslateEligible(box.querySelectorAll('.msg'));
   resolveUnfurls(box);
 }
 
@@ -846,6 +847,7 @@ function clearTr(el) {
   el.querySelector('.tr-line')?.remove();
   delete el.dataset.tr;
   delete el.dataset.trTo;
+  delete el.dataset.trAutoFailed;
   el.querySelector('.btn-tr')?.classList.remove('active');
 }
 
@@ -873,22 +875,69 @@ function renderTrPending(el) {
   textEl.after(div);
 }
 
-async function toggleTr(el) {
+async function toggleTr(el, opts = {}) {
   if (!el) return;
   if (el.dataset.tr) { clearTr(el); return; }
   const m = byMid.get(el.dataset.mid);
   const p = getPrefs();
   if (!m || !m.content || !p.inTo) return;
+  delete el.dataset.trAutoFailed;
   el.dataset.tr = 'pending';
   renderTrPending(el);
   const r = await requestTranslation(m.content, { to: p.inTo, from: p.inFrom });
   if (!el.isConnected || el.dataset.tr !== 'pending') return;
   if (!r || r.error) {
     clearTr(el);
+    if (opts.auto) { el.dataset.trAutoFailed = '1'; return; }
     showErr(r?.error || 'Translation failed.');
     return;
   }
+  if (opts.auto && r.same) {
+    clearTr(el);
+    el.dataset.trAutoFailed = '1';
+    return;
+  }
   renderTrLine(el, p, r);
+}
+
+function autoTranslateEligible(els) {
+  const p = getPrefs();
+  if (!p.auto || !p.inTo) return;
+  const eligible = [...els].filter((el) => el && !el.dataset.tr && !el.dataset.trAutoFailed
+    && !el.classList.contains('mine') && !el.hasAttribute('data-pending')
+    && el.dataset.mid && byMid.get(el.dataset.mid)?.content?.trim());
+  // Latest 10 only: the translate endpoint is rate-limited, and older
+  // messages stay one 🌐 tap away.
+  eligible.slice(-10).forEach((el) => toggleTr(el, { auto: true }));
+}
+
+function syncTrBar() {
+  const p = getPrefs();
+  const inSel = document.getElementById('tr-in');
+  const outSel = document.getElementById('tr-out2');
+  const autoEl = document.getElementById('tr-auto');
+  if (inSel) inSel.value = p.inTo;
+  if (outSel) outSel.value = p.outTo;
+  if (autoEl) { autoEl.checked = p.auto; autoEl.disabled = !p.inTo; }
+}
+
+function initTrBar() {
+  const inSel = document.getElementById('tr-in');
+  const outSel = document.getElementById('tr-out2');
+  const autoEl = document.getElementById('tr-auto');
+  if (!inSel || !outSel || !autoEl) return;
+  inSel.addEventListener('change', () => setPref(KEY_IN, inSel.value));
+  outSel.addEventListener('change', () => setPref(KEY_OUT, outSel.value));
+  autoEl.addEventListener('change', () => setAuto(autoEl.checked));
+  syncTrBar();
+  ensureLangs().then((langs) => {
+    const opts = '<option value="">Off</option>' + Object.entries(langs)
+      .sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([code, name]) => `<option value="${code}">${name}</option>`).join('');
+    inSel.innerHTML = opts;
+    outSel.innerHTML = opts;
+    syncTrBar();
+  }).catch(() => syncTrBar());
 }
 
 
@@ -908,6 +957,7 @@ function refreshTrButtons() {
       clearTr(el);
     }
   });
+  if (on) autoTranslateEligible(document.querySelectorAll('#messages .msg'));
 }
 
 function insertMention(name) {
@@ -1228,7 +1278,8 @@ export function initChat() {
     $('chat-search-toggle')?.setAttribute('aria-expanded', String(open));
     if (open) $('chat-search')?.focus();
   });
-  window.addEventListener('ms-tr-prefs', refreshTrButtons);
+  window.addEventListener('ms-tr-prefs', () => { refreshTrButtons(); syncTrBar(); });
+  initTrBar();
   $('chat-search')?.addEventListener('input', ev => {
     const q = ev.target.value.toLowerCase();
     document.querySelectorAll('#messages .msg').forEach(el => {
