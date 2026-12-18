@@ -27,7 +27,7 @@ export async function renderTournamentDirectory(host) {
     <section class="card" aria-labelledby="tournament-directory-title">
       <div class="card-header">
         <h2 class="card-header-title" id="tournament-directory-title">Find a tournament</h2>
-        <div class="search-field" style="min-width:min(100%, 260px); flex:1 1 240px;">
+        <div class="search-field" style="min-width:min(100%, 260px); flex:1 1 240px; max-height:max-content;">
           <label class="sr-only" for="tournament-search-input">Search tournaments</label>
           <input type="search" id="tournament-search-input" class="input" placeholder="Try Weekly or Jianghu" value="${escHtml(searchQuery)}" autocomplete="off" />
           <i data-lucide="search" aria-hidden="true"></i>

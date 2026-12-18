@@ -348,11 +348,9 @@ async function renderUserProfile() {
     if (pc) {
       pc.innerHTML = `
         <div class="me-page">
-          <button type="button" class="btn btn-ghost btn-sm me-back" id="profile-back"><i data-lucide="chevron-left"></i> Back to Me</button>
           <div class="page-head"><h1>Profile</h1><p>How other players see you in guilds, events and chat.</p></div>
           <div class="me-card" role="alert"><h2>Could not load your profile</h2><p class="me-muted">The server did not answer. Your saved profile is not affected.</p><button type="button" class="btn btn-primary" id="profile-retry">Try again</button></div>
         </div>`;
-      $('profile-back')?.addEventListener('click', () => navigate('me'));
       $('profile-retry')?.addEventListener('click', () => renderUserProfile());
       initIcons?.(pc);
     }
@@ -413,7 +411,6 @@ async function renderUserProfile() {
 
   $('page-content').innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="profile-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div id="profile-header"></div>
       ${!hasIgn ? `<div id="profile-ign-banner">${renderIgnGateCard()}</div>` : ''}
       <div id="profile-edit-host" hidden></div>
@@ -521,7 +518,6 @@ async function renderUserProfile() {
 
   const header = pageHeader({
     title: 'Profile',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Profile' }],
     primary: {
       label: 'Edit profile',
       id: 'me-edit-profile',
@@ -537,8 +533,6 @@ async function renderUserProfile() {
   }
 
   initIcons?.();
-
-  $('profile-back')?.addEventListener('click', () => navigate('me'));
 
   if (!hasIgn) {
     const ignInput = $('custom-ign-input');

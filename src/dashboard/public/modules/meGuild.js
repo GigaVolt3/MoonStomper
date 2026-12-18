@@ -366,11 +366,9 @@ export async function renderMeGuild() {
   if (guildsRes.status === 'rejected' || !guildsRes.value) {
     pc.innerHTML = `
       <div class="me-page">
-        <button type="button" class="btn btn-ghost btn-sm me-back" id="mg-back"><i data-lucide="chevron-left"></i> Back to Me</button>
         <div class="page-head"><h1>My guild and rewards</h1><p>Your current guild, points and rewards.</p></div>
         <div class="me-card" role="alert"><h2>Could not load your guilds</h2><p class="me-muted">The server did not answer. Your membership has not changed.</p><div class="me-actions"><button type="button" class="btn btn-primary" id="mg-retry">Try again</button></div></div>
       </div>`;
-    $('mg-back')?.addEventListener('click', () => navigate('me'));
     $('mg-retry')?.addEventListener('click', () => renderMeGuild());
     initIcons?.(pc);
     return;
@@ -430,7 +428,6 @@ export async function renderMeGuild() {
 
   pc.innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="mg-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div id="mg-header"></div>
 
       <div class="me-grid">
@@ -472,7 +469,6 @@ export async function renderMeGuild() {
 
   const header = pageHeader({
     title: 'My guild and rewards',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'My guild and rewards' }],
   });
   if (header) {
     const sub = document.createElement('p');
@@ -484,7 +480,6 @@ export async function renderMeGuild() {
 
   initIcons?.(pc);
 
-  $('mg-back')?.addEventListener('click', () => navigate('me'));
   $('mg-rewards')?.addEventListener('click', () => navigate('guild-rewards'));
   const onJoinServer = async (server, ignValue, note) => {
     const reason = `IGN: ${ignValue}${note ? ` - ${note}` : ''}`;

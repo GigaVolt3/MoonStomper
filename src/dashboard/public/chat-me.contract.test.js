@@ -13,17 +13,20 @@ describe('C1-C3 Chat, Me routes and legacy aliases', () => {
     }
   });
 
-  it('chat shell has Servers, Messages and Assistant segments', () => {
+  it('chat shell has Servers, Messages and Assistant views without a duplicate switcher', () => {
     const chat = read('modules/chat.js');
     expect(chat).toContain('renderChat');
     expect(chat).toContain("'servers'");
     expect(chat).toContain("'messages'");
     expect(chat).toContain("'assistant'");
-    // Messages reuses the standalone page unchanged (C3).
+    // Messages reuses the standalone page unchanged (C3) inside the iframe.
     expect(chat).toContain("'/messages");
     // Assistant keeps its existing page/APIs.
     expect(chat).toContain('user-chat');
     expect(chat).toContain('renderChatServers');
+    // Section tabs live in the shell now; the chat module renders no own tabs.
+    expect(chat).not.toContain('chat-shell-tabs');
+    expect(chat).not.toContain('data-chat-tab');
   });
 
   it('servers mirror uses the unchanged beta APIs', () => {

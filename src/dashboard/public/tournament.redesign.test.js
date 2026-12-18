@@ -11,13 +11,15 @@ const events = read('modules/userEvents.js');
 const page = read('tournament.html');
 const bracket = read('js/tournament.js');
 const app = read('app.js');
+const core = read('core.js');
 
 describe('TOUR-1 tournaments live under Events', () => {
   it('mounts the real directory in the Tournaments segment', () => {
     expect(events).toContain("import { renderTournamentDirectory } from './tournaments.js';");
     expect(events).toContain('void renderTournamentDirectory(panel);');
-    expect(events).toContain("data-evsegment=\"tournaments\"");
-    expect(events).toContain("url.searchParams.set('segment', 'tournaments')");
+    expect(events).not.toContain('data-evsegment');
+    expect(core).toContain("id: 'tournaments', label: 'Tournaments', icon: 'trophy', route: 'tournaments'");
+    expect(events).toContain("const path = isTournaments ? '/tournaments' : '/user-events'");
   });
 
   it('keeps the legacy /tournaments route on the same shell page', () => {

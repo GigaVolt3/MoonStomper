@@ -245,14 +245,12 @@ export async function renderMeAdvanced() {
 
   pc.innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="adv-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div id="adv-header"></div>
       <div id="adv-body"></div>
     </div>`;
 
   const header = pageHeader({
     title: 'Developer',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Settings', route: 'settings' }, { label: 'Developer' }],
   });
   if (header) {
     const sub = document.createElement('p');
@@ -277,5 +275,4 @@ export async function renderMeAdvanced() {
     wireDeveloper(root, data, refresh);
   }
   initIcons?.(pc);
-  $('adv-back')?.addEventListener('click', () => navigate('me'));
 }

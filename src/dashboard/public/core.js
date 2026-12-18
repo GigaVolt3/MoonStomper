@@ -42,6 +42,7 @@ const NAV_MODEL = [
     id: 'home', destination: 'home', label: 'Home', icon: 'home', route: 'home',
     routes: ['home', 'codes', 'player-search', 'downloads', 'get-the-app'],
     children: [
+      { id: 'home', label: 'Home', icon: 'home', route: 'home' },
       { id: 'codes', label: 'Redeem Codes', icon: 'ticket', route: 'codes' },
       { id: 'player-search', label: 'Player Search', icon: 'search', route: 'player-search', auth: true },
       { id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads' },
@@ -51,7 +52,7 @@ const NAV_MODEL = [
     id: 'events', destination: 'events', label: 'Events', icon: 'calendar', route: 'user-events',
     auth: true, routes: ['user-events', 'events', 'tournaments', 'guild-rewards'],
     children: [
-      { id: 'user-events', label: 'Events list', icon: 'list', route: 'user-events', auth: true },
+      { id: 'user-events', label: 'Events', icon: 'list', route: 'user-events', auth: true },
       { id: 'tournaments', label: 'Tournaments', icon: 'trophy', route: 'tournaments', auth: true },
       { id: 'guild-rewards', label: 'Guild Rewards', icon: 'gift', route: 'guild-rewards', auth: true },
     ],
@@ -61,7 +62,6 @@ const NAV_MODEL = [
     routes: ['wiki', 'wiki-mobile'],
     children: [
       { id: 'wiki-hub', label: 'Wiki hub', icon: 'book', route: 'wiki' },
-      { id: 'wiki-bookmarks', label: 'Bookmarks', icon: 'bookmark', route: 'wiki?tab=bookmarks' },
     ],
   },
   {
@@ -69,7 +69,7 @@ const NAV_MODEL = [
     auth: true, routes: ['chat', 'community-chat', 'messages', 'user-chat'],
     children: [
       { id: 'chat-servers', label: 'Servers', icon: 'server', route: 'chat?tab=servers', auth: true },
-      { id: 'messages', label: 'Messages', icon: 'messages-square', route: 'messages', auth: true },
+      { id: 'messages', label: 'Messages', icon: 'messages-square', route: 'chat?tab=messages', auth: true },
       { id: 'user-chat', label: 'AI Chat', icon: 'bot', route: 'chat?tab=assistant', auth: true, keywords: 'assistant ai chat' },
     ],
   },
@@ -78,6 +78,7 @@ const NAV_MODEL = [
     auth: true,
     routes: ['me', 'profile', 'user-profile', 'me-guild', 'my-guild', 'user-notifications', 'notifications', 'notification-settings', 'invitations', 'settings', 'advanced', 'me-advanced', 'user-memory', 'user-activity', 'user-keys', 'guild-public'],
     children: [
+      { id: 'me-overview', label: 'Overview', icon: 'layout-dashboard', route: 'me', auth: true },
       { id: 'user-profile', label: 'Profile', icon: 'id-card', route: 'user-profile', auth: true },
       { id: 'me-guild', label: 'My guild & rewards', icon: 'users', route: 'me-guild', auth: true },
       { id: 'user-notifications', label: 'Inbox', icon: 'bell', route: 'user-notifications', auth: true },
@@ -194,11 +195,28 @@ function _matchNavChild(dest, base, params) {
   }
   if (base === 'user-chat') return children.find((c) => c.id === 'user-chat') || null;
   if (base === 'messages') return children.find((c) => c.id === 'messages') || null;
-  if (base === 'wiki') {
-    if (params.get('tab') === 'bookmarks') return children.find((c) => c.id === 'wiki-bookmarks') || null;
-    if (params.get('page')) return null;
+  if (base === 'user-events' && params.get('segment') === 'tournaments') return children.find((c) => c.id === 'tournaments') || null;
+  if (base === 'wiki' && params.get('page')) return null;
+  // Me sub-pages whose routes have no dedicated tab map onto the tab that
+  // owns them: notification settings live under Inbox, developer/legacy keys
+  // under Settings, and the public guild view under Overview.
+  if (base === 'notification-settings') return children.find((c) => c.id === 'user-notifications') || null;
+  if (base === 'me-advanced' || base === 'user-keys' || base === 'user-memory' || base === 'user-activity') {
+    return children.find((c) => c.id === 'settings') || null;
   }
+  if (base === 'guild-public') return children.find((c) => c.id === 'me-overview') || null;
   return baseChild;
+}
+
+// Sections that render their own sub-nav (Manage chrome, Admin sectabs) never
+// get the shell tab strip. A section with fewer than two visible children has
+// nothing to switch between (Wiki hub only), so it gets no tabs either.
+const NO_SHELL_TABS = new Set(['manage', 'admin']);
+function sectionTabsForDestination(role, destination) {
+  if (!destination || NO_SHELL_TABS.has(destination.id)) return null;
+  const modelDest = getNavModel(role).find((d) => d.id === destination.id);
+  if (!modelDest || !Array.isArray(modelDest.children) || modelDest.children.length < 2) return null;
+  return modelDest;
 }
 
 function getRouteMeta(role, pageId) {
@@ -214,24 +232,23 @@ function getRouteMeta(role, pageId) {
   let isTopLevel = Boolean(destination) && base === destRouteBase;
   if (base === 'wiki' && params.get('page')) {
     isTopLevel = false;
-  } else if (base === 'wiki' && params.get('tab') === 'bookmarks') {
-    isTopLevel = false;
   } else if (base === 'chat' && (params.get('tab') || params.get('dm') === '1') && params.get('tab') !== 'servers') {
     isTopLevel = false;
   } else if (base === 'messages' || base === 'user-chat') {
     isTopLevel = false;
   }
+  const tabbedDest = sectionTabsForDestination(role, destination);
   let pageLabel;
-  if (base === 'wiki' && params.get('page')) pageLabel = 'Article';
-  else if (base === 'wiki' && params.get('tab') === 'bookmarks') pageLabel = 'Bookmarks';
+  if (tabbedDest) pageLabel = tabbedDest.label;
+  else if (base === 'wiki' && params.get('page')) pageLabel = 'Article';
   else if (isTopLevel) pageLabel = destination?.label || ROUTE_EXTRA_LABELS[base] || 'Dashboard';
   else pageLabel = child?.label || ROUTE_EXTRA_LABELS[base] || destination?.label || 'Dashboard';
-  const hubIds = new Set(['me', 'manage', 'admin']);
+  const hubIds = new Set(['admin']);
   let back = null;
   if (destination && hubIds.has(destination.id) && !isTopLevel) {
     back = { label: destination.label, route: destination.route };
   }
-  const crumbs = destination && !isTopLevel
+  const crumbs = destination && !isTopLevel && !tabbedDest
     ? [{ label: destination.label, route: destination.route }, { label: pageLabel }]
     : null;
   return {
@@ -246,6 +263,19 @@ function getRouteMeta(role, pageId) {
     isTopLevel,
     back,
     crumbs,
+  };
+}
+
+function getSectionTabs(role, pageId) {
+  const meta = getRouteMeta(role, pageId);
+  const destination = meta.destination;
+  const tabbedDest = sectionTabsForDestination(role, destination);
+  if (!tabbedDest) return null;
+  return {
+    sectionId: tabbedDest.id,
+    label: tabbedDest.label,
+    activeChildId: meta.childId,
+    items: tabbedDest.children,
   };
 }
 
@@ -1309,4 +1339,4 @@ if (typeof window !== 'undefined') {
   window.getNavModel = getNavModel;
 }
 
-export { State, UserNamesCache, resolveUserNames, NAV_MODEL, getNavModel, getDestinationForRoute, getRouteMeta, breadcrumbHtml, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showShortcutsHelp, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };
+export { State, UserNamesCache, resolveUserNames, NAV_MODEL, getNavModel, getDestinationForRoute, getRouteMeta, getSectionTabs, breadcrumbHtml, $, el, fmt, ago, fmtUptime, fmtBytes, formatBrowserLocalTime, showModal, showConfirmDialog, showPromptDialog, closeModal, enhanceModal, toast, showUndoToast, showOfflineBanner, hideOfflineBanner, openOverlay, closeOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm, showOverlayPrompt, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, initIcons, ErrorState, registerShortcut, showShortcutsHelp, showCommandPalette, animateStats, setTextAnimated, closeBackdrop, feedbackBtn };

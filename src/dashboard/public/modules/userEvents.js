@@ -150,13 +150,18 @@ function isUpcomingEvent(e, now, allEvents = null) {
 export async function renderUserEvents(options = {}) {
   const container = $('page-content');
   if (!container) return;
-  const routeAtStart = State.currentPage;
 
   if (options.segment === 'tournaments' || options.segment === 'events') {
     eventsSegment = options.segment;
   }
   const segParam = new URLSearchParams(window.location.search).get('segment');
-  if (segParam === 'tournaments' || segParam === 'events') eventsSegment = segParam;
+  if (segParam === 'tournaments' || segParam === 'events') {
+    eventsSegment = segParam;
+    syncSegmentUrl();
+  } else if (!options.segment) {
+    eventsSegment = State.currentPage === 'tournaments' ? 'tournaments' : 'events';
+  }
+  const routeAtStart = State.currentPage;
 
   const currentToken = ++renderToken;
   container.innerHTML = '<div class="loading-spinner-wrap"><div class="loading-spinner"></div><p>Loading events...</p></div>';
@@ -190,12 +195,18 @@ export async function renderUserEvents(options = {}) {
 }
 
 function syncSegmentUrl() {
+  const isTournaments = eventsSegment === 'tournaments';
+  const nextPage = isTournaments ? 'tournaments' : 'user-events';
+  State.currentPage = nextPage;
+  if (typeof document !== 'undefined' && document.body && document.body.dataset) {
+    document.body.dataset.page = nextPage;
+  }
   if (!window.history || typeof window.history.replaceState !== 'function') return;
   const url = new URL(window.location.href);
-  url.pathname = '/user-events';
-  if (eventsSegment === 'tournaments') url.searchParams.set('segment', 'tournaments');
-  else url.searchParams.delete('segment');
-  window.history.replaceState({ pageId: 'user-events' }, '', url.pathname + url.search);
+  const path = isTournaments ? '/tournaments' : '/user-events';
+  url.pathname = path;
+  url.searchParams.delete('segment');
+  window.history.replaceState({ pageId: nextPage }, '', path + url.search);
 }
 
 function renderPageLayout() {
@@ -230,6 +241,27 @@ function renderPageLayout() {
     `<option value="${escHtml(s.id)}" ${selectedServerFilter === s.id ? 'selected' : ''}>${escHtml(s.name)}</option>`
   ).join('');
 
+  const canCreateDirect = (State.user?.role === 'owner' || State.user?.role === 'server_admin') && managedGuildServers.length > 0;
+  const createButtonLabel = eventsSegment === 'tournaments' ? '+ Create tournament' : '+ Create event';
+
+  function wireCreateDirectButton() {
+    const createDirectBtn = $('btn-create-event-direct');
+    if (!createDirectBtn) return;
+    createDirectBtn.addEventListener('click', async () => {
+      const resolvedGuildId = resolveManagedGuildForCreate(managedGuildServers, selectedServerFilter);
+      if (!resolvedGuildId) {
+        toast('No managed server available.', 'error');
+        return;
+      }
+      const { openEventEditorModal } = await import('./guildEvents.js');
+      const result = await openEventEditorModal(resolvedGuildId, null, {
+        guilds: managedGuildServers,
+        source: 'user-events',
+        ...(eventsSegment === 'tournaments' ? { type: 'tournament' } : {})
+      });
+      if (result && result.saved && onUserEventsRoute()) renderUserEvents();
+    });
+  }
 
   const titleBlock = el('div', 'page-header');
   titleBlock.innerHTML = `
@@ -239,31 +271,24 @@ function renderPageLayout() {
         ? 'Brackets, standings and rules for every tournament.'
         : 'Sign up, check your role and see what is next.'}</p>
     </div>
+    ${eventsSegment === 'tournaments' && canCreateDirect ? `
+      <div class="page-header-actions">
+        <button class="btn btn-primary" id="btn-create-event-direct" style="display:inline-flex; align-items:center; gap:6px;">
+          <span>${createButtonLabel}</span>
+        </button>
+      </div>
+    ` : ''}
   `;
   container.appendChild(titleBlock);
 
-  const segmentBar = el('div', 'ds-segmented');
-  segmentBar.id = 'events-segment';
-  segmentBar.setAttribute('role', 'tablist');
-  segmentBar.setAttribute('aria-label', 'Section');
-  segmentBar.innerHTML = `
-    <button type="button" role="tab" data-evsegment="events" aria-selected="${eventsSegment === 'events'}">Events</button>
-    <button type="button" role="tab" data-evsegment="tournaments" aria-selected="${eventsSegment === 'tournaments'}">Tournaments</button>
-  `;
-  container.appendChild(segmentBar);
-  segmentBar.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-evsegment]');
-    if (!btn) return;
-    eventsSegment = btn.dataset.evsegment;
-    syncSegmentUrl();
-    renderPageLayout();
-  });
-
+  // The Events/Tournaments switcher is now the shell section tab strip; the
+  // old in-page control was removed.
   if (eventsSegment === 'tournaments') {
     const panel = el('div');
     panel.id = 'tournament-segment';
     panel.style.marginTop = '1rem';
     container.appendChild(panel);
+    wireCreateDirectButton();
     void renderTournamentDirectory(panel);
     return;
   }
@@ -276,9 +301,9 @@ function renderPageLayout() {
         <option value="all" ${selectedServerFilter === 'all' ? 'selected' : ''}>All Servers (${cachedUserEvents.length})</option>
         ${serverSelectOptionsHtml}
       </select>
-      ${(State.user?.role === 'owner' || State.user?.role === 'server_admin') && managedGuildServers.length > 0 ? `
+      ${canCreateDirect ? `
         <button class="btn btn-primary" id="btn-create-event-direct" style="display:inline-flex; align-items:center; gap:6px;">
-          <span>+ Create Event</span>
+          <span>${createButtonLabel}</span>
         </button>
       ` : ''}
     </div>
@@ -347,22 +372,7 @@ function renderPageLayout() {
     renderPageLayout();
   });
 
-  const createDirectBtn = $('btn-create-event-direct');
-  if (createDirectBtn) {
-    createDirectBtn.addEventListener('click', async () => {
-      const resolvedGuildId = resolveManagedGuildForCreate(managedGuildServers, selectedServerFilter);
-      if (!resolvedGuildId) {
-        toast('No managed server available.', 'error');
-        return;
-      }
-      const { openEventEditorModal } = await import('./guildEvents.js');
-      const result = await openEventEditorModal(resolvedGuildId, null, {
-        guilds: managedGuildServers,
-        source: 'user-events'
-      });
-      if (result && result.saved && onUserEventsRoute()) renderUserEvents();
-    });
-  }
+  wireCreateDirectButton();
 
 
   renderEventsList();
@@ -424,8 +434,7 @@ function renderEventsList() {
       </div>
     `;
     grid.querySelector('#btn-empty-tournaments')?.addEventListener('click', () => {
-      eventsSegment = 'tournaments';
-      renderPageLayout();
+      navigate('tournaments');
     });
     return;
   }

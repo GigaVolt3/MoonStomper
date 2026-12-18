@@ -166,9 +166,7 @@ tbody tr:hover { background: var(--bg-raised); }
 .event-card .event-card-actions { display: flex; gap: 0.5rem; border-top: 1px solid var(--border); padding-top: 0.75rem; margin-top: auto; }
 .event-card .event-card-actions > .btn { flex: 1; }
 .event-card .event-card-actions > .btn.btn-icon-only { flex: 0 0 auto; }
-#events-segment { margin: 0.75rem 0 1rem; width: 100%; max-width: 360px; }
 .page-header .ds-tabs { flex-basis: 100%; }
-#events-segment > button { flex: 1; }
 .role-option[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .role-option[aria-disabled="true"] input { cursor: not-allowed; }
 .live-dot { display: inline-block; width: 0.45em; height: 0.45em; border-radius: 50%; background: currentColor; margin-right: 0.15em; vertical-align: 0.05em; }

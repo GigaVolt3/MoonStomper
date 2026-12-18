@@ -2,7 +2,7 @@ import { State, $, escHtml, api, initIcons, toast, setLoading, showDestructiveCo
 import { navigate } from '../app.js';
 import { emptyStateHtml, errorStateHtml, offlineBannerHtml, isOffline } from '../js/list-state.js';
 import { browserNotificationPermission, requestBrowserNotificationPermission } from '../js/liveNotifications.js';
-import { pageHeader, renderBreadcrumb, undoToast, moreMenu, confirmAction } from '../js/ui-kit.js';
+import { pageHeader, undoToast, moreMenu, confirmAction } from '../js/ui-kit.js';
 
 // M4: Notifications inbox + notification settings.
 // Inbox: GET/DELETE /api/notifications/history, POST history/read.
@@ -311,7 +311,6 @@ export async function renderUserNotifications() {
     </div>`;
     $('notif-header')?.appendChild(pageHeader({
       title: 'Inbox',
-      crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox' }],
     }));
     $('page-content').querySelector('[data-click="me.notifications.retry"]')?.addEventListener('click', () => renderUserNotifications());
     return;
@@ -323,14 +322,12 @@ export async function renderUserNotifications() {
   pc.innerHTML = `
     <div class="me-page">
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - showing saved notifications." }) : ''}
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="notif-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div id="notif-header"></div>
       <div id="notif-inbox-body"></div>
     </div>`;
 
   $('notif-header')?.appendChild(pageHeader({
     title: 'Inbox',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox' }],
   }));
   // Keep the unread count visible next to the page title.
   const headTitle = $('notif-header')?.querySelector('.page-header-main');
@@ -342,7 +339,6 @@ export async function renderUserNotifications() {
     chip.style.marginTop = '4px';
     headTitle.appendChild(chip);
   }
-  $('notif-back')?.addEventListener('click', () => navigate('me'));
   renderInboxBody();
 }
 
@@ -815,7 +811,6 @@ export async function renderNotificationSettings() {
     </div>`;
     $('ns-header')?.appendChild(pageHeader({
       title: 'Notification settings',
-      crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox', route: 'user-notifications' }, { label: 'Notification settings' }],
     }));
     $('page-content').querySelector('[data-click="me.notifications.settings-retry"]')?.addEventListener('click', () => renderNotificationSettings());
     return;
@@ -829,7 +824,6 @@ export async function renderNotificationSettings() {
 
   pc.innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="ns-back"><i data-lucide="chevron-left"></i> Back to Inbox</button>
       <div id="ns-header"></div>
       <p class="me-help">Choose what alerts you, where, and how loudly. Changes save when you press Save changes at the bottom of the page.</p>
       <div id="notif-settings-body"><div class="skeleton-page" aria-hidden="true"><div class="skeleton-block" style="height:120px;width:100%"></div></div></div>
@@ -837,12 +831,7 @@ export async function renderNotificationSettings() {
 
   $('ns-header')?.appendChild(pageHeader({
     title: 'Notification settings',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Inbox', route: 'user-notifications' }, { label: 'Notification settings' }],
   }));
-  $('ns-back')?.addEventListener('click', async () => {
-    if (!(await confirmDiscardSettings())) return;
-    navigate('user-notifications');
-  });
   openCategory = '';
   await loadChannels();
   if (State.currentPage !== 'notification-settings') return;

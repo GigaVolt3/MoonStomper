@@ -36,14 +36,9 @@ export function messagesFrameSrc(search) {
   return qs ? `/messages?${qs}` : '/messages';
 }
 
-function tabsHtml(segment, canAssistant) {
-  const tab = (id, label) => `
-    <button type="button" role="tab" aria-selected="${segment === id}" class="btn ${segment === id ? 'btn-primary' : 'btn-secondary'} btn-sm" data-chat-tab="${id}">${escHtml(label)}</button>`;
-  return `<div class="chat-shell-tabs" role="tablist" aria-label="Chat section">
-    ${tab('servers', 'Servers')}
-    ${tab('messages', 'Messages')}
-    ${canAssistant ? tab('assistant', 'Assistant') : ''}
-  </div>`;
+function switchChatTab(next, current) {
+  if (!next || next === current) return;
+  navigate(`chat?tab=${next}`);
 }
 
 export async function renderChat() {
@@ -56,7 +51,7 @@ export async function renderChat() {
 
   if (segment === 'assistant' && !canAssistant) {
     toast('Assistant is not available for your account', 'warning');
-    navigate('chat?tab=servers');
+    switchChatTab('servers', segment);
     return;
   }
 
@@ -69,17 +64,8 @@ export async function renderChat() {
         <h1>Chat</h1>
         <p class="muted">Servers, messages and the assistant in one place.</p>
       </div>
-      ${tabsHtml(segment, canAssistant)}
       <div id="chat-shell-body"></div>
     </div>`;
-
-  pc.querySelectorAll('[data-chat-tab]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const next = btn.dataset.chatTab;
-      if (next === segment) return;
-      navigate(`chat?tab=${next}`);
-    });
-  });
 
   const body = $('chat-shell-body');
   if (!body) return;

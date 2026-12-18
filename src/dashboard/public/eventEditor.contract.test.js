@@ -34,6 +34,19 @@ describe('event editor contract - shared editor + entry points', () => {
     expect(events).toContain('roles: validRoles');
   });
 
+  it('offers Create event and Create tournament entry points', () => {
+    expect(events).toContain('id="btn-create-event"');
+    expect(events).toContain('id="btn-create-tournament"');
+    expect(events).toContain('data-lucide="trophy"');
+    expect(events).toContain("openEventEditorModal(State.currentGuildId, null, { type: 'tournament' })");
+    expect(events).toContain('guild.events.new-tournament');
+    expect(events).toContain('data-click="guild.events.new-tournament"');
+    expect(events).toContain('function buildInitialEditorValues(bootstrap, mode, createType');
+    expect(events).toContain('const createWithPresetType = mode === \'create\' && EVENT_TYPES.includes(opts.type);');
+    expect(events).toContain('let stepIndex = createWithPresetType ? 1 : 0;');
+    expect(events).toContain('defaults(type, { now: Date.now() })');
+  });
+
   it('uses the same editor from E-1..E-4 and has no second event form', () => {
     expect(events).toContain('id="btn-create-event"');
     expect(events).toContain('openEventEditorModal(State.currentGuildId, null)');
@@ -41,6 +54,9 @@ describe('event editor contract - shared editor + entry points', () => {
     expect(userEvents).toContain('id="btn-create-event-direct"');
     expect(userEvents).toContain("await import('./guildEvents.js')");
     expect(userEvents).toContain('openEventEditorModal(resolvedGuildId, null');
+    expect(userEvents).toContain("'+ Create tournament'");
+    expect(userEvents).toContain("'+ Create event'");
+    expect(userEvents).toContain("type: 'tournament'");
     const handler = userEvents.slice(userEvents.indexOf('const createDirectBtn'), userEvents.indexOf('renderEventsList();'));
     expect(handler).not.toContain("navigate('guild-events')");
     expect(bracket).toContain('data-org-tool="edit">Edit event</button>');

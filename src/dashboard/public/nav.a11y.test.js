@@ -69,9 +69,10 @@ describe('route change: title, focus and announcement', () => {
 
   it('sets document.title from the route label before pushState', () => {
     const title = app.indexOf('document.title = `${label} · MoonStomper`;');
-    const push = app.indexOf('history.pushState({ pageId: baseRoute }, document.title,');
+    const push = app.indexOf('history.pushState({ pageId }, document.title,');
     expect(title).toBeGreaterThan(-1);
     expect(push).toBeGreaterThan(title);
+    expect(app).toContain("history.pushState({ pageId }, document.title, '/' + pageId)");
   });
 
   it('moves focus to the main landmark after a completed navigation', () => {
@@ -206,11 +207,15 @@ describe('SH2 shell: five destinations, bottom bar / rail / sidebar', () => {
     expect(html).toContain('id="mobile-top-nav" aria-label="Primary navigation"');
   });
 
-  it('keeps the sidebar sections expanded by default and remembers collapse', () => {
+  it('renders only top-level sidebar links and keeps the whole-sidebar collapse', () => {
     expect(app).toContain("nav-destinations");
-    expect(app).toContain('sectionGroup.appendChild(sidebarDestination(item));');
+    expect(app).toContain('for (const item of destinations) destGroup.appendChild(sidebarDestination(item));');
+    expect(app).toContain('for (const item of entries) sectionGroup.appendChild(sidebarDestination(item));');
     expect(app).toContain("menuBtn.id = 'mobile-menu-btn'");
-    expect(app).toContain("getNavSectionState(item.id) === 'collapsed'");
-    expect(app).toContain('setNavSectionOpen(group, toggle, destId, true, true)');
+    expect(app).not.toContain("el('div', 'nav-children')");
+    expect(app).not.toContain('nav-section-toggle');
+    expect(app).not.toContain('getNavSectionState');
+    expect(app).not.toContain('moonstomper_nav_section_');
+    expect(app).toContain('moonstomper_sidebar_collapsed');
   });
 });

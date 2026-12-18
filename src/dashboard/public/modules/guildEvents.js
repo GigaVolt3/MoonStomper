@@ -42,6 +42,7 @@ if (typeof document !== 'undefined') {
 delegate('click', {
   'guild.events.retry-page': () => renderGuildEvents(),
   'guild.events.new': () => openEventEditorModal(State.currentGuildId, null),
+  'guild.events.new-tournament': () => openEventEditorModal(State.currentGuildId, null, { type: 'tournament' }),
   'guild.events.clear-type': () => {
     currentHistoryType = 'all';
     const mode = lastEventsLoad?.filterMode || 'active';
@@ -162,6 +163,7 @@ export async function renderGuildEvents() {
         ${serverOptionsHtml}
       </select>
       <button class="btn btn-primary" id="btn-create-event"><i data-lucide="plus"></i> Create event</button>
+      <button class="btn btn-secondary" id="btn-create-tournament"><i data-lucide="trophy"></i> Create tournament</button>
     </div>
   `;
   container.appendChild(header);
@@ -326,6 +328,7 @@ export async function renderGuildEvents() {
 
 
   $('btn-create-event')?.addEventListener('click', () => openEventEditorModal(State.currentGuildId, null));
+  $('btn-create-tournament')?.addEventListener('click', () => openEventEditorModal(State.currentGuildId, null, { type: 'tournament' }));
 
   if (deepLink.edit && deepLink.guild === State.currentGuildId) {
     openDeepLinkedEditor(deepLink);
@@ -442,7 +445,7 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
       <div style="color:var(--text-muted);margin-bottom:10px;">${emptyMsg}</div>
       ${filtered
         ? '<button type="button" class="btn btn-secondary btn-sm" data-click="guild.events.clear-type">Show all types</button>'
-        : '<button type="button" class="btn btn-primary btn-sm" data-click="guild.events.new">Create event</button>'}
+        : '<button type="button" class="btn btn-primary btn-sm" data-click="guild.events.new">Create event</button><button type="button" class="btn btn-secondary btn-sm" data-click="guild.events.new-tournament"><i data-lucide="trophy"></i> Create tournament</button>'}
     </td></tr>`;
     return;
   }
@@ -765,12 +768,13 @@ async function loadEditorBootstrap(guildId, eventId) {
   }
   return out;
 }
-function buildInitialEditorValues(bootstrap, mode) {
+function buildInitialEditorValues(bootstrap, mode, createType = 'standard') {
   const libRows = (bootstrap.roleLibrary || []).map((r) => ({ id: r.id, name: r.name || '', emoji: r.emoji || '', color: r.color || '' }));
   if (mode === 'create' || !bootstrap.details || !bootstrap.details.event) {
-    const v = defaults('standard', { now: Date.now() });
+    const type = EVENT_TYPES.includes(createType) ? createType : 'standard';
+    const v = defaults(type, { now: Date.now() });
     v.role_library = libRows;
-    v.template_name = `${TYPE_LABELS.standard} template`;
+    v.template_name = `${TYPE_LABELS[type]} template`;
     v.template_roles = [];
     return v;
   }
@@ -859,7 +863,13 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
     return { saved: false, eventId: currentEventId };
   }
 
-  let values = buildInitialEditorValues(bootstrap, mode);
+  let values = buildInitialEditorValues(bootstrap, mode, opts.type);
+  const TYPE_NOUN = { standard: 'event', giveaway: 'giveaway', tournament: 'tournament' };
+  const editorHeading = () => `${mode === 'edit' ? 'Edit' : 'Create'} ${TYPE_NOUN[values && values.event_type] || 'event'}`;
+  const titlePlaceholder = () => ({
+    tournament: 'Weekly 3v3 Cup',
+    giveaway: 'Weekend Gold Giveaway',
+  })[values && values.event_type] || 'Weekly Server Raid / Community Night';
   let originalValues = deepCloneValues(values);
   let baselineValues = JSON.stringify(values);
   let dirty = false;
@@ -875,7 +885,8 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   let originalJudges = Array.isArray(values.judges) ? values.judges.slice() : [];
   let rolesSnapshot = JSON.stringify(buildRolesPayload(values, { applyTo: 'series' }).roles);
   let remindersSnapshot = JSON.stringify(buildRemindersPayload(values).reminders);
-  let stepIndex = 0;
+  const createWithPresetType = mode === 'create' && EVENT_TYPES.includes(opts.type);
+  let stepIndex = createWithPresetType ? 1 : 0;
   let errors = [];
   let saveError = '';
   let failedSection = null;
@@ -1050,7 +1061,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   modal.innerHTML = `
     <div class="modal-header">
       <div>
-        <h2 class="modal-title" id="evt-editor-title">${mode === 'edit' ? 'Edit event' : 'Create event'}</h2>
+        <h2 class="modal-title" id="evt-editor-title">${editorHeading()}</h2>
         <p class="evt-modal-subtitle" id="evt-editor-subtitle"></p>
       </div>
       <button type="button" class="modal-close" id="editor-close-x" aria-label="Close">✕</button>
@@ -1115,7 +1126,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
   }
   function renderHeader() {
     const title = modal.querySelector('#evt-editor-title');
-    if (title) title.textContent = mode === 'edit' ? 'Edit event' : 'Create event';
+    if (title) title.textContent = editorHeading();
     const sub = modal.querySelector('#evt-editor-subtitle');
     if (sub) sub.textContent = subtitleText();
   }
@@ -1337,7 +1348,7 @@ export async function openEventEditorModal(guildId, eventId = null, options = {}
         ${guildFieldHtml}
         <div class="form-group span-2">
           <label class="form-label" for="evt-title">Title</label>
-          <input type="text" class="input" id="evt-title" name="title" maxlength="120" value="${escapeHtml(values.title || '')}" placeholder="Weekly Server Raid / Community Night"${titleDisabled} data-field-id="B1"${ariaFor('B1', 'evt-title', null, false)}>
+          <input type="text" class="input" id="evt-title" name="title" maxlength="120" value="${escapeHtml(values.title || '')}" placeholder="${escapeHtml(titlePlaceholder())}"${titleDisabled} data-field-id="B1"${ariaFor('B1', 'evt-title', null, false)}>
           ${errorHtmlFor('B1', 'evt-title')}
           ${reasonHtml(lockB1.reason)}
         </div>

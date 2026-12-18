@@ -1,7 +1,7 @@
 'use strict';
 
 import { initContext } from './wiki/context.js';
-import { State, UserNamesCache, resolveUserNames, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, registerShortcut, showCommandPalette, showShortcutsHelp, animateStats, setTextAnimated, ErrorState, escHtml, getNavModel, getDestinationForRoute, getRouteMeta, breadcrumbHtml } from './core.js';
+import { State, UserNamesCache, resolveUserNames, $, el, fmt, ago, fmtUptime, fmtBytes, showModal, showConfirmDialog, showPromptDialog, closeModal, toast, api, setLoading, armStuckSkeletonWatch, disarmStuckSkeletonWatch, badge, registerShortcut, showCommandPalette, showShortcutsHelp, animateStats, setTextAnimated, ErrorState, escHtml, getNavModel, getDestinationForRoute, getRouteMeta, getSectionTabs, breadcrumbHtml } from './core.js';
 import { confirmAction } from './js/ui-kit.js';
 import { delegate } from './js/delegated.js';
 import { isNavigationStale } from './js/nav-state.js';
@@ -43,26 +43,30 @@ function navCountBadgeHtml(item) {
   return '';
 }
 
+function applyInviteBadges() {
+  document.querySelectorAll('.section-tab[data-page="invitations"], #sidebar-nav .nav-item[data-page="me"]').forEach((node) => {
+    const label = node.querySelector('.nav-label') || node;
+    let badge = node.querySelector('.nav-count-badge');
+    if (!_inviteCount) { if (badge) badge.remove(); return; }
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'mn-unread-badge nav-count-badge';
+      if (label !== node) label.appendChild(badge);
+      else node.appendChild(badge);
+    }
+    badge.textContent = _inviteCount > 99 ? '99+' : String(_inviteCount);
+    badge.setAttribute('aria-label', `${_inviteCount} waiting invitations`);
+  });
+}
+
 async function refreshInviteBadge() {
-  if (!State.user) { _inviteCount = 0; return; }
+  if (!State.user) { _inviteCount = 0; applyInviteBadges(); return; }
   try {
     const data = await api('/api/invitations', { silent: true, cache: false });
     if (!data) return;
     const count = Number(data.counts?.total ?? data.count ?? (Array.isArray(data.invitations) ? data.invitations.length : 0)) || 0;
     _inviteCount = count;
-    document.querySelectorAll('.nav-item[data-page="invitations"]').forEach((node) => {
-      const label = node.querySelector('.nav-label') || node;
-      let badge = node.querySelector('.nav-count-badge');
-      if (!count) { if (badge) badge.remove(); return; }
-      if (!badge) {
-        badge = document.createElement('span');
-        badge.className = 'mn-unread-badge nav-count-badge';
-        if (label !== node) label.appendChild(badge);
-        else node.appendChild(badge);
-      }
-      badge.textContent = count > 99 ? '99+' : String(count);
-      badge.setAttribute('aria-label', `${count} waiting invitations`);
-    });
+    applyInviteBadges();
   } catch {}
 }
 
@@ -475,48 +479,6 @@ function closeMobileNav({ restoreFocus = true } = {}) {
 
 
 
-function navUserKey() {
-  return String(State.user?.id || State.user?.discordId || State.user?.username || 'guest');
-}
-
-function navSectionStorageKey(destId) {
-  return `moonstomper_nav_section_${navUserKey()}_${destId}`;
-}
-
-function getNavSectionState(destId) {
-  try {
-    return localStorage.getItem(navSectionStorageKey(destId)) || 'expanded';
-  } catch {
-    return 'expanded';
-  }
-}
-
-function setNavSectionState(destId, state) {
-  try { localStorage.setItem(navSectionStorageKey(destId), state === 'collapsed' ? 'collapsed' : 'expanded'); } catch {}
-}
-
-function setNavSectionOpen(group, toggle, destId, open, persist = true) {
-  group.classList.toggle('nav-section-collapsed', !open);
-  const title = group.dataset.label || destId;
-  if (toggle) {
-    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    toggle.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + title + ' pages');
-    toggle.title = (open ? 'Collapse ' : 'Expand ') + title + ' pages';
-  }
-  if (persist) setNavSectionState(destId, open ? 'expanded' : 'collapsed');
-}
-
-function revealNavSection(destId) {
-  if (!destId || typeof document === 'undefined') return;
-  const group = document.querySelector(`#sidebar-nav .nav-section-group[data-section="${destId}"]`);
-  if (!group) return;
-  const toggle = group.querySelector('.nav-section-label');
-  if (group.classList.contains('nav-section-collapsed')) {
-    setNavSectionOpen(group, toggle, destId, true, true);
-  } else if (toggle) {
-    toggle.setAttribute('aria-expanded', 'true');
-  }
-}
 
 function openMobileNav() {
   if (document.getElementById('mobile-nav-backdrop')) return;
@@ -694,6 +656,23 @@ function openMobileNav() {
   });
 }
 
+function renderSectionTabs(pageId) {
+  const host = $('section-tabs');
+  if (!host) return;
+  const tabs = getSectionTabs(State.user?.role || null, pageId);
+  if (!tabs) {
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+  host.hidden = false;
+  host.innerHTML = tabs.items.map((child) => {
+    const active = child.id === tabs.activeChildId;
+    return `<button type="button" class="section-tab" data-click="app.navigate" data-page="${escHtml(child.route)}"${active ? ' aria-current="page"' : ''}>${escHtml(child.label)}</button>`;
+  }).join('');
+  applyInviteBadges();
+}
+
 function buildNav() {
   const nav = $('sidebar-nav');
   const mobileBar = $('mobile-top-nav');
@@ -729,13 +708,9 @@ function buildNav() {
     return node;
   };
 
-  // Sidebar variant: destination button + collapsible child pages. Sections
-  // start expanded, remember collapse per user, and auto-open for the route.
+  // Sidebar variant: top-level sections only. Child pages live in the
+  // section tab strip, the command palette and the mobile "All pages" sheet.
   const sidebarDestination = (item) => {
-    const group = el('div', 'nav-section-group nav-destination-group');
-    group.dataset.section = item.id;
-    group.dataset.label = item.label;
-    const head = el('div', 'nav-destination-head');
     const node = el('button', item.entry ? 'nav-item nav-destination nav-entry' : 'nav-item nav-destination');
     node.type = 'button';
     node.dataset.page = item.id;
@@ -746,43 +721,7 @@ function buildNav() {
     node.title = item.label;
     node.innerHTML = `<i data-lucide="${item.icon}" class="nav-icon"></i><span class="nav-label">${escHtml(item.label)}</span>`;
     node.addEventListener('click', wireNavClick(item));
-    head.appendChild(node);
-
-    let toggle = null;
-    if (item.children && item.children.length) {
-      toggle = el('button', 'nav-section-label nav-section-toggle');
-      toggle.type = 'button';
-      toggle.innerHTML = '<i data-lucide="chevron-down" class="nav-section-chevron"></i>';
-      toggle.setAttribute('aria-expanded', 'true');
-      toggle.setAttribute('aria-label', 'Collapse ' + item.label + ' pages');
-      toggle.title = 'Collapse ' + item.label + ' pages';
-      toggle.addEventListener('click', () => {
-        const open = group.classList.contains('nav-section-collapsed');
-        setNavSectionOpen(group, toggle, item.id, open, true);
-      });
-      head.appendChild(toggle);
-    }
-    group.appendChild(head);
-
-    const childrenWrap = el('div', 'nav-children');
-    for (const child of item.children || []) {
-      const childNode = el('button', 'nav-item nav-child');
-      childNode.type = 'button';
-      childNode.dataset.page = child.id;
-      childNode.dataset.route = child.route || child.id;
-      childNode.dataset.childId = child.id;
-      childNode.dataset.parent = item.id;
-      childNode.title = child.label;
-      childNode.innerHTML = `<i data-lucide="${child.icon}" class="nav-icon"></i><span class="nav-label">${escHtml(child.label)}</span>${navCountBadgeHtml(child)}`;
-      childNode.addEventListener('click', wireNavClick(child));
-      childrenWrap.appendChild(childNode);
-    }
-    group.appendChild(childrenWrap);
-
-    if (getNavSectionState(item.id) === 'collapsed') {
-      setNavSectionOpen(group, toggle, item.id, false, false);
-    }
-    return group;
+    return node;
   };
 
   if (nav) {
@@ -914,7 +853,7 @@ export async function navigate(pageId, pushState = true) {
     if (on) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
-  revealNavSection(destId);
+  renderSectionTabs(pageId);
 
   const menuBtn = document.getElementById('mobile-menu-btn');
   if (menuBtn) {
@@ -947,7 +886,7 @@ export async function navigate(pageId, pushState = true) {
   document.title = `${label} · MoonStomper`;
 
   if (pushState) {
-    history.pushState({ pageId: baseRoute }, document.title, '/' + pageId);
+    history.pushState({ pageId }, document.title, '/' + pageId);
   }
 
 

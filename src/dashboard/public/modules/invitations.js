@@ -128,7 +128,6 @@ function renderPage(data) {
 
   pc.innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="invitations-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div id="invitations-header"></div>
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - showing the last invitations we loaded." }) : ''}
 
@@ -176,7 +175,6 @@ function renderPage(data) {
   if (waiting > 0) chip.setAttribute('aria-label', `${waiting} invitations waiting`);
   const header = pageHeader({
     title: 'Invitations',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Invitations' }],
     secondary: [chip],
   });
   if (header) {
@@ -186,7 +184,6 @@ function renderPage(data) {
     header.querySelector('.page-header-main')?.appendChild(sub);
     $('invitations-header')?.replaceWith(header);
   }
-  $('invitations-back')?.addEventListener('click', () => navigate('me'));
   initIcons?.(pc);
 }
 
@@ -195,7 +192,6 @@ function showError(retry) {
   if (!pc) return;
   pc.innerHTML = `
     <div class="me-page">
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="invitations-error-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div class="page-head"><h1>Invitations</h1><p>Partner, disciple and guild invites waiting for your answer.</p></div>
       <div class="me-card" role="alert">
         <h2>Could not load invitations</h2>
@@ -203,7 +199,6 @@ function showError(retry) {
         <button type="button" class="btn btn-primary" id="invitations-retry">Retry</button>
       </div>
     </div>`;
-  $('invitations-error-back')?.addEventListener('click', () => navigate('me'));
   $('invitations-retry')?.addEventListener('click', retry);
   initIcons?.(pc);
 }

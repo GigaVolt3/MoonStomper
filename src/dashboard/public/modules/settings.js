@@ -246,7 +246,6 @@ export async function renderSettings() {
   pc.innerHTML = `
     <div class="me-page">
       ${isOffline() ? offlineBannerHtml({ message: "You're offline - settings below still apply on this device." }) : ''}
-      <button type="button" class="btn btn-ghost btn-sm me-back" id="settings-back"><i data-lucide="chevron-left"></i> Back to Me</button>
       <div id="settings-header"></div>
       <div class="me-grid">
         <div class="me-page">
@@ -283,7 +282,6 @@ export async function renderSettings() {
 
   const header = pageHeader({
     title: 'Settings',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Settings' }],
   });
   if (header) {
     const sub = document.createElement('p');
@@ -295,7 +293,6 @@ export async function renderSettings() {
 
   initIcons?.(pc);
 
-  $('settings-back')?.addEventListener('click', () => navigate('me'));
   $('settings-open-notifications')?.addEventListener('click', () => navigate('notification-settings'));
   $('settings-open-inbox')?.addEventListener('click', () => navigate('user-notifications'));
   const developerRoot = $('settings-developer-body');

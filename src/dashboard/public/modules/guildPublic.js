@@ -23,7 +23,6 @@ export async function renderGuildPublic() {
   `;
   const header = pageHeader({
     title: 'Guild Overview',
-    crumbs: [{ label: 'Me', route: 'me' }, { label: 'Guild Overview' }],
   });
   if (header) {
     const sub = document.createElement('p');

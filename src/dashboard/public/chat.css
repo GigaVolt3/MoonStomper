@@ -94,7 +94,6 @@
 @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
 
 /* C1-C3: Chat shell, Servers mirror, Me hub (tokens only) */
-.chat-shell-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 16px; }
 .chat-messages-frame { width: 100%; min-height: 560px; height: calc(100vh - 260px); border: 1px solid var(--ds-border); border-radius: var(--radius-lg); background: var(--ds-surface); }
 .cs-layout { display: grid; gap: 12px; align-items: stretch; }
 .cs-pane { display: grid; gap: 10px; align-content: start; min-width: 0; }
@@ -190,7 +189,6 @@
 /* Short screens (phone landscape): give the conversation the height. */
 @media (max-height: 520px) {
   .chat-shell .page-head { display: none; }
-  .chat-shell-tabs { margin: 4px 0 8px; }
   .cs-messages { height: calc(100vh - 210px); min-height: 180px; }
   .chat-messages-frame { min-height: 280px; height: calc(100vh - 140px); }
   .chat-container-inline { height: calc(100vh - 150px); min-height: 260px; }

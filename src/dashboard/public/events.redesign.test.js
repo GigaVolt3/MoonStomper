@@ -15,16 +15,20 @@ describe('EVT-1 direct create entry (E-2)', () => {
     expect(src).toContain('resolveManagedGuildForCreate');
     expect(src).toContain('/api/my-guilds');
     expect(src).toContain('managedGuildServers.length > 0');
+    expect(src).toContain("eventsSegment === 'tournaments' ? '+ Create tournament' : '+ Create event'");
+    expect(src).toContain("type: 'tournament'");
+    expect(src).toContain("eventsSegment === 'tournaments' ? { type: 'tournament' } : {}");
+    expect(src).toContain("State.currentPage = nextPage;");
     const handler = src.slice(src.indexOf('const createDirectBtn'), src.indexOf('renderEventsList();'));
     expect(handler).not.toContain("navigate('guild-events')");
   });
 });
 
-describe('EVT-1 events segment + list', () => {
-  it('renders an Events|Tournaments segment with tab semantics', () => {
-    expect(src).toContain("segmentBar.setAttribute('role', 'tablist')");
-    expect(src).toContain('data-evsegment="events"');
-    expect(src).toContain('data-evsegment="tournaments"');
+describe('EVT-1 events list + tournaments view', () => {
+  it('mounts tournaments from the route/segment without its own Events|Tournaments switcher', () => {
+    expect(src).not.toContain("id = 'events-segment'");
+    expect(src).not.toContain('segmentBar');
+    expect(src).not.toContain('data-evsegment="events"');
     expect(src).toContain('renderTournamentDirectory(panel)');
     expect(src).toContain("import { renderTournamentDirectory } from './tournaments.js';");
   });

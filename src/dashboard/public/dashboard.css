@@ -317,8 +317,7 @@
   }
 
   .sidebar-header,
-  .sidebar-user,
-  .nav-section-label {
+  .sidebar-user {
     padding-left: 1rem;
     padding-right: 1rem;
   }

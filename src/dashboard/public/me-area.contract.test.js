@@ -74,6 +74,15 @@ describe('Me, My guild, Notifications, Settings and Advanced (M1-M6)', () => {
     expect(advanced).not.toMatch(/apiKey[^\n]{0,40}(innerHTML|textContent)/);
   });
 
+  it('removes in-page Me back buttons and breadcrumbs now that section tabs exist', () => {
+    for (const file of ['modules/userProfile.js', 'modules/settings.js', 'modules/meGuild.js', 'modules/invitations.js', 'modules/userNotifications.js', 'modules/meAdvanced.js']) {
+      const module = read(file);
+      expect(module, file).not.toContain('Back to Me');
+      expect(module, file).not.toContain('Back to Inbox');
+      expect(module, file).not.toContain('crumbs: [{ label: \'Me\'');
+    }
+  });
+
   it('keeps legacy pages and routes registered', () => {
     const app = read('app.js');
     for (const route of ['user-memory', 'user-activity', 'user-keys', 'guild-public', 'user-profile', 'user-notifications']) {
