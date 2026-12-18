@@ -174,7 +174,8 @@ describe('githubDbSync — Structured GitHub Repository Database Engine', () => 
 
     const insertPreps = prepareMock.mock.calls.filter((c) => String(c[0]).includes('INSERT OR REPLACE INTO "t"'));
     expect(insertPreps).toHaveLength(1);
-    expect(prepareMock.mock.calls.length).toBeLessThanOrEqual(3);
+    // +1: one PRAGMA table_info per table to add columns a stale schema lacks.
+    expect(prepareMock.mock.calls.length).toBeLessThanOrEqual(4);
   });
 
   it('reports partial (not full success) when a table is missing (user_presence 2026-09-28)', async () => {

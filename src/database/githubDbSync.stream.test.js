@@ -17,6 +17,19 @@ function makeTableFile(rows) {
 }
 
 describe('streamRestoreTableFile bounded restore', () => {
+  it('adds columns the snapshot has but a stale schema.sql table lacks', () => {
+    const rows = [
+      { id: 'e1', title: 'Cup', team_mode: 'fixed' },
+      { id: 'e2', title: 'GVG', team_mode: 'random' },
+    ];
+    const fp = makeTableFile(rows);
+    const db = new Database(':memory:');
+    db.exec('CREATE TABLE events (id TEXT PRIMARY KEY, title TEXT)');
+    const r = streamRestoreTableFile(db, 'events', fp);
+    expect(r.rows).toBe(2);
+    expect(db.prepare('SELECT team_mode FROM events WHERE id=?').get('e1').team_mode).toBe('fixed');
+  });
+
   it('restores rows in batches without whole-file parse', () => {
     const rows = Array.from({ length: 1200 }, (_, i) => ({ id: `u${i}`, v: i, s: 'x'.repeat(50) }));
     const fp = makeTableFile(rows);

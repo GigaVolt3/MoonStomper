@@ -241,6 +241,29 @@ export function deleteRowsMissingFromSnapshot(activeDb, tableName, pkCols, seenK
   return stale.length;
 }
 
+// A stale schema.sql can recreate a table without columns the snapshot rows
+// carry (e.g. events.team_mode). Add any missing column before inserting,
+// instead of failing the whole table and leaving it empty.
+export function ensureRestoreColumns(activeDb, tableName, keys, cache = new Map()) {
+  let cols = cache.get(tableName);
+  if (!cols) {
+    cols = new Set();
+    try { for (const c of activeDb.prepare(`PRAGMA table_info(${sqlIdent(tableName)})`).all()) cols.add(c.name); } catch {}
+    if (cols.size === 0) return;
+    cache.set(tableName, cols);
+  }
+  for (const k of keys) {
+    if (cols.has(k)) continue;
+    try {
+      activeDb.exec(`ALTER TABLE ${sqlIdent(tableName)} ADD COLUMN ${sqlIdent(k)}`);
+      console.warn(`[GithubDbSync] Restore added missing column ${tableName}.${k}`);
+    } catch (e) {
+      if (!/duplicate column/i.test(e?.message || '')) throw e;
+    }
+    cols.add(k);
+  }
+}
+
 export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {}) {
   const maxRecords = opts.maxRecordsPerBatch ?? RESTORE_LIMITS.maxRecordsPerBatch;
   const maxBytes = opts.maxBatchBytes ?? RESTORE_LIMITS.maxBatchBytes;
@@ -266,6 +289,7 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
 
 
   const betaSeenIds = isBeta ? new Set() : null;
+  const knownCols = new Map();
   const fd = fs.openSync(filePath, 'r');
   let stmt = null;
   let stmtKeys = null;
@@ -288,6 +312,7 @@ export function streamRestoreTableFile(activeDb, tableName, filePath, opts = {})
         const keys = Object.keys(row);
         if (!stmt || keys.length !== stmtKeys.length || keys.some((k, i) => k !== stmtKeys[i])) {
           stmtKeys = keys;
+          ensureRestoreColumns(activeDb, tableName, keys, knownCols);
           const cols = keys.map(k => sqlIdent(k)).join(', ');
           stmt = activeDb.prepare(`INSERT OR ${preferLocal ? 'IGNORE' : 'REPLACE'} INTO ${sqlIdent(tableName)} (${cols}) VALUES (${keys.map(() => '?').join(', ')})`);
         }
@@ -599,11 +624,13 @@ export function healWorktreeFileIfConflicted(activeDb, tableFilePath, tableName)
   try {
     let stmt = null;
     let stmtKeys = null;
+    const colCache = new Map();
     activeDb.transaction(() => {
       for (const row of rec.rows) {
         const keys = Object.keys(row);
         if (!stmt || keys.length !== stmtKeys.length || keys.some((k, i) => k !== stmtKeys[i])) {
           stmtKeys = keys;
+          ensureRestoreColumns(activeDb, tableName, keys, colCache);
           const cols = keys.map(k => sqlIdent(k)).join(', ');
           stmt = activeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${cols}) VALUES (${keys.map(() => '?').join(', ')})`);
         }
@@ -1639,10 +1666,12 @@ export function syncTableDiffSmart(activeDb, tableName, newRows, reconcileDeleti
     pkCols = colInfo.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
   } catch {}
 
+  const colCache = new Map();
   activeDb.transaction(() => {
 
     for (const row of newRows) {
       const keys = Object.keys(row);
+      ensureRestoreColumns(activeDb, tableName, keys, colCache);
       const cols = keys.map(k => sqlIdent(k)).join(', ');
       const placeholders = keys.map(() => '?').join(', ');
       const values = keys.map(k => row[k]);
@@ -2636,11 +2665,13 @@ export async function restoreFromGithubStructured(dbInstance = null, skipTables 
                     for (const row of slice) if (row && row.message_id) betaSeen.add(String(row.message_id));
                   } else {
                     let s = null, sk = null;
+                    const colCache = new Map();
                     writeDb.transaction(() => {
                       for (const row of slice) {
                         const keys = Object.keys(row);
                         if (!s || keys.length !== sk.length || keys.some((k, j) => k !== sk[j])) {
                           sk = keys;
+                          ensureRestoreColumns(writeDb, tableName, keys, colCache);
                           s = writeDb.prepare(`INSERT OR REPLACE INTO ${sqlIdent(tableName)} (${keys.map(k => sqlIdent(k)).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`);
                         }
                         s.run(...sk.map(k => row[k]));
