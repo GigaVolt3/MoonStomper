@@ -1,3 +1,5 @@
+import '../notifications/date_sort.dart';
+
 class OwnerToolsParsers {
   OwnerToolsParsers._();
 
@@ -52,15 +54,18 @@ class OwnerToolsParsers {
     if (response is! Map<dynamic, dynamic>) return <String>[];
     final dynamic raw = response['logs'];
     if (raw is! List<dynamic>) return <String>[];
-    return raw
-        .whereType<Map<dynamic, dynamic>>()
-        .map((Map<dynamic, dynamic> l) {
-          final String message = (l['message'] ?? '').toString();
-          final String time = (l['timestamp'] ?? '').toString();
-          final String shortTime =
-              time.length >= 19 ? time.substring(11, 19) : '';
-          return shortTime.isEmpty ? message : '$shortTime $message';
-        })
-        .toList();
+    final List<Map<dynamic, dynamic>> sorted = sortByDateDesc<
+        Map<dynamic, dynamic>>(
+      raw.whereType<Map<dynamic, dynamic>>(),
+      date: (Map<dynamic, dynamic> l) => l['timestamp'],
+      id: (Map<dynamic, dynamic> l) => l['id'],
+    );
+    return sorted.map((Map<dynamic, dynamic> l) {
+      final String message = (l['message'] ?? '').toString();
+      final String time = (l['timestamp'] ?? '').toString();
+      final String shortTime =
+          time.length >= 19 ? time.substring(11, 19) : '';
+      return shortTime.isEmpty ? message : '$shortTime $message';
+    }).toList();
   }
 }

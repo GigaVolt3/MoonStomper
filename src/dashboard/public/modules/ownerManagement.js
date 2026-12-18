@@ -4,6 +4,7 @@ import { wikiEscape } from '../wiki/helpers.js';
 import { delegate } from '../js/delegated.js';
 import { syncRouteAdsState } from '../js/ads-guard.js';
 import { confirmAction } from '../js/ui-kit.js';
+import { sortNewestFirst, firstDateMs } from './dateSort.js';
 
 
 
@@ -256,7 +257,7 @@ async function renderOwnerAnalytics() {
         <table class="table mt-2" aria-label="7-day command volume figures">
           <thead><tr><th>Day</th><th>Total</th><th>Failed</th></tr></thead>
           <tbody>
-            ${(data.failuresHistory || []).map(d => `<tr><td>${escHtml(d.label)}</td><td>${d.total}</td><td>${d.fails}</td></tr>`).join('')}
+            ${(data.failuresHistory || []).slice().reverse().map(d => `<tr><td>${escHtml(d.label)}</td><td>${d.total}</td><td>${d.fails}</td></tr>`).join('')}
           </tbody>
         </table>
       </div>
@@ -1304,7 +1305,11 @@ async function renderOwnerKeys() {
   const data = await api('/api/owner/keys');
   if (!data) return;
 
-  const keys = data.keys || [];
+  const keys = sortNewestFirst(
+    data.keys || [],
+    (k) => firstDateMs(k, ['created_at', 'createdAt', 'added_at', 'addedAt', 'updated_at', 'updatedAt']),
+    (k) => String(k?.id ?? k?.key_id ?? '')
+  );
   await resolveUserNames(keys.map(k => k.owner_id).filter(Boolean));
 
   $('page-content').innerHTML = `
@@ -1515,8 +1520,11 @@ window.refreshNodeManager = async function(nodeId, minutes) {
   if (!details) { body.innerHTML = '<div class="text-danger">Failed to load node details.</div>'; return; }
   const d = details.details || {};
   const dep = details.lastDeploy || {};
-  const logLines = (logs && logs.logs ? logs.logs : [])
-    .map(l => `${l.timestamp ? l.timestamp.slice(11, 19) + ' ' : ''}${l.message}`)
+  const logLines = sortNewestFirst(
+    Array.isArray(logs?.logs) ? logs.logs : [],
+    (l) => firstDateMs(l, ['timestamp', 'created_at', 'createdAt', 'updated_at']),
+    (l) => String(l?.id ?? `${l?.timestamp ?? ''}:${l?.message ?? ''}`)
+  ).map(l => `${l.timestamp ? String(l.timestamp).slice(11, 19) + ' ' : ''}${l.message}`)
     .join('\n');
   body.innerHTML = `
     <div class="grid-2 mb-2" style="font-size:.85rem">

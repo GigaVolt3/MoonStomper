@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/api/api_client.dart';
 import '../../state/auth_controller.dart';
+import '../notifications/date_sort.dart';
 import 'code_repository.dart';
 
 enum CodeFilterTab { all, newlyAdded, unused, used, reported, expired }
@@ -191,17 +192,24 @@ class RedeemCodesController extends ChangeNotifier {
         break;
       case CodeSort.expiring:
         sorted.sort((RedeemCodeEntry a, RedeemCodeEntry b) {
-          final int aMs = DateTime.tryParse(a.expiresAt ?? '')?.millisecondsSinceEpoch ??
-              (1 << 62);
-          final int bMs = DateTime.tryParse(b.expiresAt ?? '')?.millisecondsSinceEpoch ??
-              (1 << 62);
+          final int aMs = parseListDateMs(a.expiresAt) ?? (1 << 62);
+          final int bMs = parseListDateMs(b.expiresAt) ?? (1 << 62);
           if (aMs != bMs) return aMs.compareTo(bMs);
-          return b.firstSeenAt.compareTo(a.firstSeenAt);
+          final int aSeen =
+              parseListDateMs(a.firstSeenAt) ?? parseListDateMs(a.addedAt) ?? 0;
+          final int bSeen =
+              parseListDateMs(b.firstSeenAt) ?? parseListDateMs(b.addedAt) ?? 0;
+          final int bySeen = bSeen.compareTo(aSeen);
+          return bySeen != 0 ? bySeen : a.code.compareTo(b.code);
         });
         break;
       case CodeSort.newest:
         sorted.sort((RedeemCodeEntry a, RedeemCodeEntry b) {
-          final int bySeen = b.firstSeenAt.compareTo(a.firstSeenAt);
+          final int aMs =
+              parseListDateMs(a.firstSeenAt) ?? parseListDateMs(a.addedAt) ?? 0;
+          final int bMs =
+              parseListDateMs(b.firstSeenAt) ?? parseListDateMs(b.addedAt) ?? 0;
+          final int bySeen = bMs.compareTo(aMs);
           return bySeen != 0 ? bySeen : a.code.compareTo(b.code);
         });
         break;
@@ -221,10 +229,17 @@ class RedeemCodesController extends ChangeNotifier {
 
   List<RedeemCodeEntry> get filteredExpiredCodes {
     final String q = _searchQuery.trim().toLowerCase();
-    return allExpiredCodes.where((RedeemCodeEntry c) {
+    final List<RedeemCodeEntry> filtered =
+        allExpiredCodes.where((RedeemCodeEntry c) {
       if (q.isNotEmpty && !c.code.toLowerCase().contains(q)) return false;
       return true;
     }).toList();
+    return sortByDateDesc<RedeemCodeEntry>(
+      filtered,
+      date: (RedeemCodeEntry c) =>
+          c.firstSeenAt != 0 ? c.firstSeenAt : c.addedAt,
+      id: (RedeemCodeEntry c) => c.code,
+    );
   }
 
   bool isNewCode(RedeemCodeEntry item) {

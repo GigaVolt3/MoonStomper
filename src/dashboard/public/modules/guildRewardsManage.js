@@ -5,6 +5,7 @@
 
 import { State, openOverlay, showOverlayConfirm, showDestructiveConfirm, showTypedConfirm } from '../core.js';
 import { confirmAction, undoToast, moreMenu } from '../js/ui-kit.js';
+import { sortNewestFirst, weekKeyMs, parseDateMs, firstDateMs } from './dateSort.js';
 
 const ACTIVE_STATUSES = ['applied', 'reserved', 'pending_confirmation', 'waitlisted', 'distributed', 'received'];
 const POINT_FIELDS = ['last_week_activity', 'weekly_activity_table'];
@@ -118,7 +119,7 @@ export async function openManage(ctx) {
   const GIVEN = ['distributed', 'received'];
   // A leader may mark any still-open pick as rewarded, even before the week is judged.
   const GIVABLE = ['reserved', 'pending_confirmation', 'applied', 'waitlisted', 'not_eligible'];
-  const CLAIM_ORDER = { reserved: 0, pending_confirmation: 1, applied: 2, waitlisted: 3, not_eligible: 4, distributed: 5, received: 6 };
+
 
   function claimChip(c) {
     switch (c.status) {
@@ -159,9 +160,11 @@ export async function openManage(ctx) {
   }
   // Read-only registered roster (sheet + History): hand-out lives only in All players.
   function registeredHtml(itemId, claims, pts) {
-    const mine = claims
-      .filter((c) => c.reward_item_id === itemId && !GONE.includes(c.status))
-      .sort((a, b) => (CLAIM_ORDER[a.status] ?? 9) - (CLAIM_ORDER[b.status] ?? 9));
+    const mine = sortNewestFirst(
+      claims.filter((c) => c.reward_item_id === itemId && !GONE.includes(c.status)),
+      (c) => firstDateMs(c, ['claimed_at', 'claimedAt', 'created_at', 'createdAt', 'updated_at', 'updatedAt']),
+      (c) => String(c?.id ?? '')
+    );
     const openPlayersBtn = '<button class="btn btn-secondary btn-sm" type="button" data-gr-open-players>Hand out in All players</button>';
     if (!mine.length) return `<p class="gr-muted gr-reg-empty">Nobody has registered for this reward yet. ${openPlayersBtn}</p>`;
     const given = mine.filter((c) => ['distributed', 'received'].includes(c.status)).length;
@@ -602,9 +605,12 @@ export async function openManage(ctx) {
     const res = await api(`${base()}/rewards/campaigns`);
     if (!stillActive()) return;
     const now = Date.now();
-    const past = (res?.campaigns || [])
-      .filter((c) => c.status !== 'draft' && (['closed', 'completed', 'cancelled'].includes(c.status) || (c.closes_at && Number(c.closes_at) < now)))
-      .sort((a, b) => String(b.week_key).localeCompare(String(a.week_key)));
+    const past = sortNewestFirst(
+      (res?.campaigns || [])
+        .filter((c) => c.status !== 'draft' && (['closed', 'completed', 'cancelled'].includes(c.status) || (c.closes_at && Number(c.closes_at) < now))),
+      (c) => parseDateMs(c?.closes_at ?? c?.closesAt) ?? weekKeyMs(c?.week_key ?? c?.weekKey) ?? firstDateMs(c, ['created_at', 'createdAt', 'updated_at', 'updatedAt']),
+      (c) => String(c?.id ?? '')
+    );
     const details = await Promise.all(past.map((c) => api(`${base()}/rewards/campaigns/${encodeURIComponent(c.id)}`)));
     const ptsMaps = await loadPointsFor(past.map((c) => c.week_key));
     if (!stillActive()) return;
@@ -728,7 +734,11 @@ export async function openManage(ctx) {
     if (!pl.weeks.length) {
       const w = await api(`${base()}/activity/weeks`);
       if (!stillActive()) return;
-      pl.weeks = w?.weeks || [];
+      pl.weeks = sortNewestFirst(
+        w?.weeks || [],
+        (x) => weekKeyMs(x?.week_key ?? x?.weekKey) ?? firstDateMs(x, ['starts_at', 'created_at', 'updated_at', 'lockedAt']),
+        (x) => String(x?.week_key ?? x?.weekKey ?? '')
+      );
       if (!pl.week) pl.week = (pl.weeks.find((x) => x.players > 0) || pl.weeks[0] || {}).week_key || null;
     }
     const sel = container.querySelector('#gr-pl-week');

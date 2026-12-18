@@ -3,6 +3,7 @@ import { navigate } from '../app.js';
 import { emptyStateHtml, errorStateHtml, offlineBannerHtml, isOffline } from '../js/list-state.js';
 import { browserNotificationPermission, requestBrowserNotificationPermission } from '../js/liveNotifications.js';
 import { pageHeader, undoToast, moreMenu, confirmAction } from '../js/ui-kit.js';
+import { sortNewestFirst, firstDateMs } from './dateSort.js';
 
 // M4: Notifications inbox + notification settings.
 // Inbox: GET/DELETE /api/notifications/history, POST history/read.
@@ -179,7 +180,11 @@ function dismissNotification(id) {
 
 function renderInboxBody() {
   updateUnreadChip();
-  const rows = inboxFiltered();
+  const rows = sortNewestFirst(
+    inboxFiltered(),
+    (row) => firstDateMs(row, ['created_at', 'createdAt', 'timestamp', 'updated_at', 'updatedAt']),
+    (row) => String(row?.id ?? '')
+  );
   const counts = tabCounts();
   const tabs = [
     ['all', `All (${counts.all})`],

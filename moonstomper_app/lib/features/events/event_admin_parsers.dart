@@ -1,7 +1,47 @@
 import '../../core/utils/formatters.dart';
+import 'date_sort.dart';
 
 class EventAdminParsers {
   EventAdminParsers._();
+
+  static DateTime? _eventDate(Map<String, dynamic> row) => parseSortDate(
+        row['start_time'] ??
+            row['startTime'] ??
+            row['timestamp'] ??
+            row['created_at'] ??
+            row['createdAt'],
+      );
+
+  static bool _isPastEvent(Map<String, dynamic> row, DateTime now) {
+    final String status = text(row, 'status', '').toLowerCase();
+    if (status == 'completed' ||
+        status == 'cancelled' ||
+        status == 'deleted' ||
+        status == 'ended') {
+      return true;
+    }
+    if (status == 'paused') return false;
+    final DateTime? date = _eventDate(row);
+    return date != null && date.isBefore(now);
+  }
+
+  /// Manage > Events list: upcoming first (soonest first), then past events
+  /// (newest first), with id tie-break.
+  static List<Map<String, dynamic>> sortedEvents(
+    List<Map<String, dynamic>> rows, {
+    DateTime? now,
+  }) {
+    final DateTime reference = now ?? DateTime.now();
+    final List<Map<String, dynamic>> result =
+        List<Map<String, dynamic>>.from(rows);
+    sortMixedByDate<Map<String, dynamic>>(
+      result,
+      dateOf: _eventDate,
+      isPast: (Map<String, dynamic> row) => _isPastEvent(row, reference),
+      idOf: (Map<String, dynamic> row) => id(row),
+    );
+    return result;
+  }
 
   static List<Map<String, dynamic>> rows(dynamic response, {String key = ''}) =>
       Formatters.rows(response, key: key);

@@ -1,6 +1,7 @@
 /* MoonStomper Messages: app-account DMs and group chats. */
 import { escapeHtml } from './js/render-safe.js';
 import { confirmAction, moreMenu } from './js/ui-kit.js';
+import { parseDateMs, sortNewestFirst } from './modules/dateSort.js';
 
 const $ = (id) => document.getElementById(id);
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -254,12 +255,18 @@ function removeConversation(id) {
   setTitleUnread();
 }
 
+function conversationTimeMs(conv) {
+  const raw = (conv && conv.lastMessage && (conv.lastMessage.createdAt ?? conv.lastMessage.created_at))
+    ?? (conv && (conv.updatedAt ?? conv.updated_at)) ?? 0;
+  return parseDateMs(raw) ?? 0;
+}
+
 function sortConversations() {
-  state.conversations.sort((a, b) => {
-    const aTime = Number((a.lastMessage && a.lastMessage.createdAt) || a.updatedAt || 0);
-    const bTime = Number((b.lastMessage && b.lastMessage.createdAt) || b.updatedAt || 0);
-    return bTime - aTime;
-  });
+  state.conversations = sortNewestFirst(
+    state.conversations,
+    conversationTimeMs,
+    (conv) => String(conv?.id ?? '')
+  );
 }
 
 function renderConversationList() {

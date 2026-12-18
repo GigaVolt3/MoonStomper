@@ -2,6 +2,7 @@
 
 import { $, escHtml, toast, setLoading, openOverlay } from '../core.js';
 import { getNavigationSignal, openLoginScreen } from '../app.js';
+import { parseDateMs, sortNewestFirst } from './dateSort.js';
 
 const STORAGE_KEY = 'moonstomper_codes_local';
 const SCROLL_STORAGE_KEY = 'moonstomper_codes_scroll';
@@ -205,20 +206,29 @@ function matchesTab(item) {
   }
 }
 
+function codeSeenMs(item) {
+  for (const key of ['firstSeenAt', 'addedAt', 'verifiedAt', 'createdAt', 'created_at', 'timestamp']) {
+    const ms = parseDateMs(item?.[key]);
+    if (ms !== null) return ms;
+  }
+  return 0;
+}
+
 function sortCodes(list) {
   const arr = [...list];
+  const byCode = (a, b) => String(a?.code ?? '').localeCompare(String(b?.code ?? ''));
   if (state.sort === 'az') {
-    return arr.sort((a, b) => a.code.localeCompare(b.code));
+    return arr.sort(byCode);
   }
   if (state.sort === 'expiring') {
     return arr.sort((a, b) => {
-      const aMs = a.expiresAt ? new Date(a.expiresAt).getTime() : Number.POSITIVE_INFINITY;
-      const bMs = b.expiresAt ? new Date(b.expiresAt).getTime() : Number.POSITIVE_INFINITY;
+      const aMs = parseDateMs(a.expiresAt) ?? Number.POSITIVE_INFINITY;
+      const bMs = parseDateMs(b.expiresAt) ?? Number.POSITIVE_INFINITY;
       if (aMs !== bMs) return aMs - bMs;
-      return Number(b.firstSeenAt) - Number(a.firstSeenAt);
+      return (codeSeenMs(b) - codeSeenMs(a)) || byCode(a, b);
     });
   }
-  return arr.sort((a, b) => Number(b.firstSeenAt) - Number(a.firstSeenAt) || a.code.localeCompare(b.code));
+  return sortNewestFirst(arr, codeSeenMs, (item) => String(item?.code ?? ''));
 }
 
 function statusBadge(item) {
@@ -669,9 +679,11 @@ function renderView() {
   const expiredList = $('expired-codes-list');
 
   const filteredActive = sortCodes(allActive.filter((c) => matchesSearch(c) && matchesTab(c)));
-  const filteredExpired = allExpired
-    .filter(matchesSearch)
-    .sort((a, b) => Number(b.firstSeenAt) - Number(a.firstSeenAt));
+  const filteredExpired = sortNewestFirst(
+    allExpired.filter(matchesSearch),
+    codeSeenMs,
+    (item) => String(item?.code ?? '')
+  );
 
   $('codes-state-panel').hidden = true;
   expiredSection.hidden = true;

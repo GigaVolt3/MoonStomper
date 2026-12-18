@@ -1,6 +1,7 @@
 import { State, $, escHtml, api, initIcons, toast, setLoading, showDestructiveConfirm, ago } from '../core.js';
 import { navigate } from '../app.js';
 import { pageHeader } from '../js/ui-kit.js';
+import { sortNewestFirst, firstDateMs } from './dateSort.js';
 
 // M6: one Developer page (legacy me > Advanced, also embedded in
 // Me > Settings > Developer) with the kept sections - AI memories, command
@@ -56,7 +57,11 @@ async function loadDeveloperData() {
 
 function developerInnerHtml(d) {
   const { memories, commands, keys, diag, failures } = d;
-  const history = commands?.history || [];
+  const history = sortNewestFirst(
+    commands?.history || [],
+    (h) => firstDateMs(h, ['timestamp', 'created_at', 'createdAt', 'updated_at', 'updatedAt']),
+    (h) => String(h?.id ?? `${h?.timestamp ?? ''}:${h?.command_name ?? ''}`)
+  );
   const totals = commands?.totals || {};
   const topCommands = commands?.topCommands || [];
   const total = Number(totals.total || 0);
@@ -98,7 +103,7 @@ function developerInnerHtml(d) {
         <section class="me-card">
           <div class="me-sec-head"><h2>API keys</h2><span class="chip chip-success">Encrypted</span></div>
           <p class="me-muted me-xs">Keys are stored encrypted and used by the Assistant. Key values are never shown again after saving.</p>
-          <div class="me-list">${keys.length ? keys.map(keyRow).join('') : '<p class="me-muted me-xs">No API keys yet.</p>'}</div>
+          <div class="me-list">${keys.length ? sortNewestFirst(keys, (k) => firstDateMs(k, ['added_at', 'addedAt', 'created_at', 'createdAt', 'updated_at', 'updatedAt']), (k) => String(k?.key_id ?? k?.id ?? '')).map(keyRow).join('') : '<p class="me-muted me-xs">No API keys yet.</p>'}</div>
           <form id="adv-key-form" class="me-page" style="gap:12px">
             <div class="me-field">
               <label for="adv-key-value">API key</label>

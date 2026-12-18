@@ -8,6 +8,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
 import '../../core/theme/app_typography.dart';
+import '../notifications/date_sort.dart';
 
 class GuildAdminJoiningRequestsTab extends StatelessWidget {
   const GuildAdminJoiningRequestsTab({
@@ -33,6 +34,19 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final String currentPolicy =
         joiningPolicy['policy']?.toString() ?? 'request_to_join';
+    final List<dynamic> sortedRequests = sortByDateDesc<dynamic>(
+      joinRequests,
+      date: (dynamic r) => r is Map
+          ? listDateFromMap(r, const <String>[
+              'created_at',
+              'createdAt',
+              'requested_at',
+              'requestedAt',
+              'timestamp',
+            ])
+          : null,
+      id: (dynamic r) => r is Map ? (r['id'] ?? r['userId']) : null,
+    );
     return SingleChildScrollView(
       padding: AppSpacing.all24,
       child: Center(
@@ -120,7 +134,7 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                     child: Padding(
                         padding: AppSpacing.all24,
                         child: CircularProgressIndicator()))
-              else if (joinRequests.isEmpty)
+              else if (sortedRequests.isEmpty)
                 const EmptyState(
                   icon: Icons.how_to_reg,
                   title: 'No Pending Requests',
@@ -131,10 +145,10 @@ class GuildAdminJoiningRequestsTab extends StatelessWidget {
                 ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  itemCount: joinRequests.length,
+                  itemCount: sortedRequests.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (context, idx) {
-                    final dynamic req = joinRequests[idx];
+                    final dynamic req = sortedRequests[idx];
                     final String reqId = req['id']?.toString() ?? '';
                     final String userId = req['userId']?.toString() ?? '';
                     final String username =
@@ -470,17 +484,29 @@ class GuildAdminCommandLogsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return commandLogs.isEmpty
+    final List<dynamic> sortedLogs = sortByDateDesc<dynamic>(
+      commandLogs,
+      date: (dynamic l) => l is Map
+          ? listDateFromMap(l, const <String>[
+              'timestamp',
+              'created_at',
+              'createdAt',
+              'executed_at',
+            ])
+          : null,
+      id: (dynamic l) => l is Map ? l['id'] : null,
+    );
+    return sortedLogs.isEmpty
         ? const Center(
             child: Text('No recent command executions recorded.',
                 style: AppTypography.secondaryText),
           )
         : ListView.separated(
             padding: AppSpacing.all24,
-            itemCount: commandLogs.length,
+            itemCount: sortedLogs.length,
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, idx) {
-              final dynamic log = commandLogs[idx];
+              final dynamic log = sortedLogs[idx];
               return AppCard(
                 padding:
                     AppSpacing.h16v12,

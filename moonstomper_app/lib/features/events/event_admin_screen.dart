@@ -93,7 +93,9 @@ class _EventAdminScreenState extends State<EventAdminScreen>
       ]);
       if (!mounted) return;
       setState(() {
-        _events = EventAdminParsers.rows(results[0]);
+        _events = EventAdminParsers.sortedEvents(
+          EventAdminParsers.rows(results[0]),
+        );
         _templates = EventAdminParsers.rows(results[1]);
         _loading = false;
       });

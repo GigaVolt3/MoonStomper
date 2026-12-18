@@ -12,6 +12,7 @@ import { renderRelatedPages } from './related.js';
 import { renderReactions } from './reactions.js';
 import { wikiFetchJson, wikiOfflineBannerHtml, isWikiOffline } from './offline-cache.js';
 import { moreMenu, confirmAction } from '../js/ui-kit.js';
+import { sortNewestFirst, sortSoonestFirst, firstDateMs } from '../modules/dateSort.js';
 
 
 
@@ -30,7 +31,10 @@ export async function wikiLoadPageContent(page, offlineInfo) {
   ]);
   setWikiUserRole(roleRes?.role || 'viewer');
   var wikiUserRole = getWikiUserRole();
-  var safeComments = comments || [];
+  var commentTimeMs = function(c) { return firstDateMs(c, ['created_at', 'createdAt', 'timestamp']); };
+  var commentId = function(c) { return String((c && c.id) ?? ''); };
+  var safeComments = sortNewestFirst(comments || [], commentTimeMs, commentId);
+  var chronologicalComments = sortSoonestFirst(comments || [], commentTimeMs, commentId);
   var safeReactions = reactions || { counts: [], userReactions: [] };
 
   const contentArea = $('wiki-content');
@@ -72,7 +76,7 @@ export async function wikiLoadPageContent(page, offlineInfo) {
     var currentUserId = getState().user ? getState().user.userId : null;
     var topLevel = safeComments.filter(function(c) { return !c.parent_id; });
     commentHtml = topLevel.map(function(c) {
-      var replies = safeComments.filter(function(r) { return r.parent_id === c.id; });
+      var replies = chronologicalComments.filter(function(r) { return r.parent_id === c.id; });
       var deleteBtn = (currentUserId && c.user_id === currentUserId) ? '<button class="btn btn-sm btn-secondary wiki-delete-comment-btn" data-click="wiki.loader.delete-comment" data-comment-id="' + wikiEscape(c.id) + '" data-page-id="' + wikiEscape(page.id) + '">Delete</button>' : '';
       return '<div class="wiki-comment" id="comment-' + wikiEscape(c.id) + '"><div class="wiki-comment-head"><strong>' + wikiEscape(c.username) + '</strong><span>' + wikiDate(c.created_at) + '</span></div><p>' + wikiInlineText(c.content) + '</p>' + replies.map(function(r) { var rDeleteBtn = (currentUserId && r.user_id === currentUserId) ? '<button class="btn btn-sm btn-secondary wiki-delete-comment-btn" data-click="wiki.loader.delete-comment" data-comment-id="' + wikiEscape(r.id) + '" data-page-id="' + wikiEscape(page.id) + '">Delete</button>' : ''; return '<div class="wiki-comment wiki-comment-reply"><div class="wiki-comment-head"><strong>' + wikiEscape(r.username) + '</strong><span>' + wikiDate(r.created_at) + '</span></div><p>' + wikiInlineText(r.content) + '</p><div class="wiki-comment-actions"><button class="btn btn-sm btn-secondary wiki-reply-btn" data-click="wiki.loader.reply" data-page-id="' + wikiEscape(page.id) + '" data-comment-id="' + wikiEscape(r.id) + '">Reply</button>' + rDeleteBtn + '</div></div>'; }).join('') + '<div class="wiki-comment-actions"><button class="btn btn-sm btn-secondary wiki-reply-btn" data-click="wiki.loader.reply" data-page-id="' + wikiEscape(page.id) + '" data-comment-id="' + wikiEscape(c.id) + '">Reply</button>' + deleteBtn + '</div></div>';
     }).join('');

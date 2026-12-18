@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/tournament_model.dart';
 import '../../widgets/app_button.dart';
+import '../notifications/date_sort.dart';
 
 /// ORG-1: role-only organizer tools sheet. Only the primary next action
 /// (generate matches) is gold; every other action is secondary.
@@ -20,7 +21,16 @@ class OrganizerToolsSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool hasMatches = tourney.matches.isNotEmpty;
     final bool is3v3 = tourney.format.toLowerCase() == '3v3';
-    final List<Map<String, dynamic>> logs = tourney.actionLogs;
+    final List<Map<String, dynamic>> logs = sortMapRowsByDateDesc(
+      tourney.actionLogs,
+      keys: const <String>[
+        'created_at',
+        'createdAt',
+        'timestamp',
+        'action_at',
+        'actionAt',
+      ],
+    );
 
     return ListView(
       shrinkWrap: true,

@@ -82,9 +82,53 @@ document.addEventListener('click', function (ev) {
 
   document.title = `${event.title} — Event Roster`;
 
-  const accepted  = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
-  const waitlist  = participants.filter(p => p.status === 'waitlist');
-  const tentative = participants.filter(p => p.status === 'tentative');
+  // Past signups: newest signup first. Accepts ms, seconds or ISO/date strings.
+  function signupTimeMs(value) {
+    if (value === null || value === undefined || value === '') return 0;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) return 0;
+      return value < 1e12 ? value * 1000 : value;
+    }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return 0;
+      if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+        const num = Number(trimmed);
+        if (!Number.isFinite(num)) return 0;
+        return num < 1e12 ? num * 1000 : num;
+      }
+      const parsed = Date.parse(trimmed);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (value instanceof Date) {
+      const ms = value.getTime();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    return 0;
+  }
+  function participantTimeMs(p) {
+    for (const key of ['timestamp', 'created_at', 'updated_at']) {
+      const ms = signupTimeMs(p && p[key]);
+      if (ms) return ms;
+    }
+    return 0;
+  }
+  const orderedParticipants = participants.slice().sort((a, b) => {
+    const diff = participantTimeMs(b) - participantTimeMs(a);
+    if (diff) return diff;
+    return String(a && a.id || '').localeCompare(String(b && b.id || ''));
+  });
+  const accepted  = orderedParticipants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+  // Waitlist is a queue: oldest signup first (FIFO).
+  const waitlist = participants
+    .filter(p => p.status === 'waitlist')
+    .slice()
+    .sort((a, b) => {
+      const diff = participantTimeMs(a) - participantTimeMs(b);
+      if (diff) return diff;
+      return String(a && a.id || '').localeCompare(String(b && b.id || ''));
+    });
+  const tentative = orderedParticipants.filter(p => p.status === 'tentative');
 
 
   function fmtTime(ts) {

@@ -1,4 +1,5 @@
 import '../../models/wiki_model.dart';
+import '../notifications/date_sort.dart';
 
 
 List<WikiPageModel> filterWikiPages({
@@ -9,7 +10,7 @@ List<WikiPageModel> filterWikiPages({
 }) {
   final List<WikiPageModel> searchSource =
       remoteSearchResults.isNotEmpty ? remoteSearchResults : pages;
-  return searchSource.where((p) {
+  final List<WikiPageModel> filtered = searchSource.where((p) {
     if (selectedCategory != null && p.category != selectedCategory) {
       return false;
     }
@@ -20,4 +21,9 @@ List<WikiPageModel> filterWikiPages({
     }
     return true;
   }).toList();
+  return sortByDateDesc<WikiPageModel>(
+    filtered,
+    date: (WikiPageModel p) => p.updatedAt,
+    id: (WikiPageModel p) => p.id.isNotEmpty ? p.id : p.slug,
+  );
 }

@@ -1,4 +1,5 @@
 import '../../models/event_model.dart';
+import 'date_sort.dart';
 
 
 bool isUpcomingEvent(EventModel e, DateTime now) {
@@ -77,32 +78,28 @@ List<EventModel> filteredEventsFor({
     }).toList();
 
 
-    filtered.sort((a, b) {
-      final DateTime tA =
-          a.startTime ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final DateTime tB =
-          b.startTime ?? DateTime.fromMillisecondsSinceEpoch(0);
-      return tB.compareTo(tA);
-    });
+    sortByDate<EventModel>(
+      filtered,
+      dateOf: (EventModel e) => e.startTime,
+      idOf: (EventModel e) => e.id,
+      newestFirst: true,
+    );
   } else if (currentFilter == 'registered') {
     filtered = filtered.where((e) => e.isRegistered).toList();
-    filtered.sort((a, b) {
-      final DateTime tA =
-          a.startTime ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final DateTime tB =
-          b.startTime ?? DateTime.fromMillisecondsSinceEpoch(0);
-      return tA.compareTo(tB);
-    });
+    sortMixedByDate<EventModel>(
+      filtered,
+      dateOf: (EventModel e) => e.startTime,
+      isPast: (EventModel e) => !isUpcomingEvent(e, now),
+      idOf: (EventModel e) => e.id,
+    );
   } else {
 
     filtered = filtered.where((e) => isUpcomingEvent(e, now)).toList();
-    filtered.sort((a, b) {
-      final DateTime tA =
-          a.startTime ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final DateTime tB =
-          b.startTime ?? DateTime.fromMillisecondsSinceEpoch(0);
-      return tA.compareTo(tB);
-    });
+    sortByDate<EventModel>(
+      filtered,
+      dateOf: (EventModel e) => e.startTime,
+      idOf: (EventModel e) => e.id,
+    );
   }
 
   return filtered;

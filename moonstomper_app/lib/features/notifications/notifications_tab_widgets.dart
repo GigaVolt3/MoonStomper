@@ -10,6 +10,7 @@ import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/empty_state.dart';
+import 'date_sort.dart';
 import 'notification_settings_logic.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -69,8 +70,11 @@ class _NotificationsInboxTabState extends State<NotificationsInboxTab> {
 
   @override
   Widget build(BuildContext context) {
-    final List<NotificationModel> filtered =
-        widget.notifications.where(_matches).toList();
+    final List<NotificationModel> filtered = sortByDateDesc<NotificationModel>(
+      widget.notifications.where(_matches),
+      date: (NotificationModel n) => n.createdAt,
+      id: (NotificationModel n) => n.id,
+    );
     return RefreshIndicator(
       onRefresh: widget.onRefresh,
       child: SingleChildScrollView(

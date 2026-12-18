@@ -12,6 +12,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../notifications/date_sort.dart';
 import 'me_section_tabs.dart';
 
 /// M3/A11: Me > Invitations. Partner and disciple invites are shared with
@@ -506,18 +507,40 @@ class _InvitationsScreenState extends State<InvitationsScreen> {
       );
     }
 
-    final List<Map<String, dynamic>> incoming = _list('incoming')
-        .where((Map<String, dynamic> i) => i['status'] == 'pending')
-        .toList();
+    const List<String> createdKeys = <String>[
+      'createdAt',
+      'created_at',
+      'updatedAt',
+      'updated_at',
+      'expiresAt',
+      'expires_at',
+    ];
+    const List<String> decidedKeys = <String>[
+      'updatedAt',
+      'updated_at',
+      'createdAt',
+      'created_at',
+      'expiresAt',
+      'expires_at',
+    ];
+    final List<Map<String, dynamic>> incoming = sortMapRowsByDateDesc(
+      _list('incoming')
+          .where((Map<String, dynamic> i) => i['status'] == 'pending'),
+      keys: createdKeys,
+    );
     final List<Map<String, dynamic>> outgoing = _list('outgoing');
-    final List<Map<String, dynamic>> pendingOut = outgoing
-        .where((Map<String, dynamic> i) => i['status'] == 'pending')
-        .toList();
-    final List<Map<String, dynamic>> history = outgoing
-        .where((Map<String, dynamic> i) => i['status'] != 'pending')
-        .toList();
-    final List<Map<String, dynamic>> approvals = _join('approvals');
-    final List<Map<String, dynamic>> mine = _join('mine');
+    final List<Map<String, dynamic>> pendingOut = sortMapRowsByDateDesc(
+      outgoing.where((Map<String, dynamic> i) => i['status'] == 'pending'),
+      keys: createdKeys,
+    );
+    final List<Map<String, dynamic>> history = sortMapRowsByDateDesc(
+      outgoing.where((Map<String, dynamic> i) => i['status'] != 'pending'),
+      keys: decidedKeys,
+    );
+    final List<Map<String, dynamic>> approvals =
+        sortMapRowsByDateDesc(_join('approvals'), keys: createdKeys);
+    final List<Map<String, dynamic>> mine =
+        sortMapRowsByDateDesc(_join('mine'), keys: decidedKeys);
     final bool nothing = incoming.isEmpty &&
         outgoing.isEmpty &&
         mine.isEmpty &&

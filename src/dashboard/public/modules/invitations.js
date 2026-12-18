@@ -2,6 +2,7 @@ import { State, $, escHtml, api, initIcons, toast, setLoading, openOverlay } fro
 import { navigate } from '../app.js';
 import { offlineBannerHtml, isOffline } from '../js/list-state.js';
 import { undoToast, pageHeader } from '../js/ui-kit.js';
+import { sortNewestFirst, firstDateMs } from './dateSort.js';
 
 // M3/A11: Invitations inbox. Partner and disciple invitations are
 // persisted by /api/invitations (shared with the Discord DM buttons).
@@ -117,12 +118,20 @@ function emptyBlock(title, detail, actionLabel, actionPage) {
 function renderPage(data) {
   const pc = $('page-content');
   if (!pc) return;
-  const incoming = Array.isArray(data.incoming) ? data.incoming.filter((i) => i.status === 'pending') : [];
+  const inviteTime = (item) => firstDateMs(item, ['createdAt', 'created_at', 'timestamp', 'updatedAt', 'updated_at']);
+  const inviteId = (item) => String(item?.id ?? '');
+  const incoming = sortNewestFirst(
+    Array.isArray(data.incoming) ? data.incoming.filter((i) => i.status === 'pending') : [],
+    inviteTime, inviteId
+  );
   const outgoing = Array.isArray(data.outgoing) ? data.outgoing : [];
-  const history = outgoing.filter((i) => i.status !== 'pending');
-  const pendingOut = outgoing.filter((i) => i.status === 'pending');
-  const approvals = Array.isArray(data.joinRequests?.approvals) ? data.joinRequests.approvals : [];
-  const mine = Array.isArray(data.joinRequests?.mine) ? data.joinRequests.mine : [];
+  const history = sortNewestFirst(outgoing.filter((i) => i.status !== 'pending'), inviteTime, inviteId);
+  const pendingOut = sortNewestFirst(outgoing.filter((i) => i.status === 'pending'), inviteTime, inviteId);
+  const approvals = sortNewestFirst(
+    Array.isArray(data.joinRequests?.approvals) ? data.joinRequests.approvals : [],
+    inviteTime, inviteId
+  );
+  const mine = sortNewestFirst(Array.isArray(data.joinRequests?.mine) ? data.joinRequests.mine : [], inviteTime, inviteId);
   const waiting = Number(data.counts?.total || incoming.length + approvals.length);
   const isAdmin = State.user?.role === 'server_admin' || State.user?.role === 'owner';
 

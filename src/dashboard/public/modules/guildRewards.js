@@ -1,5 +1,6 @@
 import { $, api, State, toast } from '../core.js';
 import { escapeHtml } from '../js/render-safe.js';
+import { sortNewestFirst, sortSoonestFirst, campaignTimeMs } from './dateSort.js';
 import {
   TIPS_SEEN_KEY, CHECKING_STAGES, rewardProblems, unresolvedOwnRows,
   canConfirmReport, pointsLabelForRow, rewardStepperStates, REWARD_STEPS,
@@ -1238,10 +1239,18 @@ export async function renderGuildRewards() {
     // Once a week's claim deadline passes it is history: read-only, only
     // shown if you took part, never claimable again.
     const isExpired = (c) => Boolean(c.closes_at) && Number(c.closes_at) < Date.now();
-    const open = (cachedCampaignData.open || []).filter((c) => !isExpired(c));
+    const open = sortSoonestFirst(
+      (cachedCampaignData.open || []).filter((c) => !isExpired(c)),
+      campaignTimeMs,
+      (c) => String(c?.id ?? '')
+    );
     const expired = (cachedCampaignData.open || []).filter(isExpired);
-    const pastMine = [...(cachedCampaignData.past || []), ...expired].filter((c) =>
-      myClaims.some((cl) => cl.campaign_id === c.id));
+    const pastMine = sortNewestFirst(
+      [...(cachedCampaignData.past || []), ...expired].filter((c) =>
+        myClaims.some((cl) => cl.campaign_id === c.id)),
+      campaignTimeMs,
+      (c) => String(c?.id ?? '')
+    );
     const campaigns = [
       ...open.map((c) => ({ ...c, _past: false })),
       ...pastMine.map((c) => ({ ...c, _past: true })),

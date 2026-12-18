@@ -2,6 +2,7 @@ import { $, api, toast, showConfirmDialog, showPromptDialog } from './context.js
 import { ensureWikiV2Css, wikiEscape, wikiDate } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { moreMenu } from '../js/ui-kit.js';
+import { sortNewestFirst, firstDateMs } from '../modules/dateSort.js';
 
 export async function renderWikiAdmin() {
   ensureWikiV2Css();
@@ -27,7 +28,11 @@ async function wikiAdminTab(tab, btn) {
 
       if (!stats) { content.innerHTML = '<p class="wiki-muted">Failed to load AI Knowledge Center.</p>'; return; }
 
-      const proposals = proposalsData?.proposals || [];
+      const proposals = sortNewestFirst(
+        proposalsData?.proposals || [],
+        function(p) { return firstDateMs(p, ['created_at', 'createdAt', 'timestamp', 'updated_at', 'updatedAt']); },
+        function(p) { return String(p?.id ?? ''); }
+      );
 
       let html = '<div class="wiki-admin-stats" style="margin-bottom:20px;grid-template-columns:repeat(auto-fill,minmax(150px,220px));">';
       html += '<div class="wiki-stat-card"><span>Pending Proposals</span><strong style="color:var(--warning);">' + (stats.pendingProposals || 0) + '</strong></div>';
@@ -82,7 +87,11 @@ async function wikiAdminTab(tab, btn) {
     }
 
     case 'changes': {
-      const changes = await api('/api/wiki/changes');
+      const changes = sortNewestFirst(
+        (await api('/api/wiki/changes')) || [],
+        function(c) { return firstDateMs(c, ['created_at', 'createdAt', 'timestamp', 'updated_at', 'updatedAt']); },
+        function(c) { return String(c?.id ?? ''); }
+      );
       if (!changes) { content.innerHTML = '<p class="wiki-muted">Failed to load changes.</p>'; return; }
       if (!changes.length) { content.innerHTML = '<div class="wiki-empty-changes"><h3>All Caught Up!</h3><p>No pending edit requests.</p></div>'; return; }
       content.innerHTML = '<p style="margin-bottom:16px;color:var(--text-muted);">' + changes.length + ' pending request' + (changes.length > 1 ? 's' : '') + '.</p>';

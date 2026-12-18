@@ -1,6 +1,7 @@
 import { wikiEscape, wikiRelativeTime, isWikiRouteActive } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { getBookmarks, addBookmark, removeBookmark } from './bookmarks.js';
+import { sortNewestFirst, parseDateMs } from '../modules/dateSort.js';
 
 delegate('click', {
   'wiki.hub.filter-category': function (el) { window.wikiFilterCategory(el.dataset.category); },
@@ -66,9 +67,11 @@ export function wikiRenderHub(pages, categories) {
       '</button>';
   }).join('');
 
-  var sorted = pages.slice().sort(function(a, b) {
-    return new Date(b.updated_at || 0) - new Date(a.updated_at || 0);
-  });
+  var sorted = sortNewestFirst(
+    pages,
+    function(p) { return parseDateMs(p && (p.updated_at ?? p.updatedAt ?? p.created_at ?? p.createdAt)) ?? 0; },
+    function(p) { return String((p && (p.id ?? p.slug)) ?? ''); }
+  );
 
   function makeGuideCard(p) {
     var tags = (p.tags || '').split(',').map(function(t) { return t.trim(); }).filter(Boolean).slice(0, 2);
@@ -89,7 +92,11 @@ export function wikiRenderHub(pages, categories) {
 
   var recentHtml = sorted.slice(0, 6).map(makeGuideCard).join('');
 
-  var bookmarks = getBookmarks();
+  var bookmarks = sortNewestFirst(
+    getBookmarks(),
+    function(b) { return parseDateMs(b && b.savedAt) ?? 0; },
+    function(b) { return String((b && (b.pageId ?? b.slug)) ?? ''); }
+  );
   var bookmarksHtml = bookmarks.length
     ? bookmarks.map(function(b) {
         return '<div data-bookmark-row style="display:flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);">' +

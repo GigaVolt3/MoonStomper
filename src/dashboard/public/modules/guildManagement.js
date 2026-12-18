@@ -4,6 +4,7 @@ import { guildHeaderHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
 import { openOverlay } from '../js/overlay.js';
 import { pageHeader, moreMenu } from '../js/ui-kit.js';
+import { sortNewestFirst, firstDateMs } from './dateSort.js';
 
 const SAVE_BAR_STYLE = 'position:sticky;bottom:0;z-index:5;display:flex;justify-content:flex-end;gap:8px;padding:12px 0;margin-top:12px;background:var(--ds-surface);border-top:1px solid var(--ds-border);';
 
@@ -479,7 +480,11 @@ async function renderMembersJoining(panel) {
   const autoChannel = policyRes.auto_invite_channel_id || '';
   const channels = Array.isArray(channelsRes?.channels) ? channelsRes.channels : null;
   const requests = requestsRes?.requests || [];
-  const pending = requests.filter((r) => r.status === 'pending');
+  const pending = sortNewestFirst(
+    requests.filter((r) => r.status === 'pending'),
+    (r) => firstDateMs(r, ['createdAt', 'created_at', 'timestamp', 'updatedAt']),
+    (r) => String(r?.id ?? '')
+  );
 
   panel.innerHTML = `
     <p class="manage-purpose">Choose how new members join, what they agree to, and where approved members are sent.</p>
@@ -1093,6 +1098,11 @@ async function renderGuildInsights() {
     }
     logState.failed = false;
     logState.rows = res.history || [];
+    logState.rows = sortNewestFirst(
+      logState.rows,
+      (l) => firstDateMs(l, ['timestamp', 'created_at', 'createdAt']),
+      (l) => String(l?.id ?? `${l?.timestamp ?? ''}:${l?.command_name ?? ''}:${l?.user_id ?? ''}`)
+    );
     logState.hasNext = logState.rows.length === LOG_PAGE_SIZE;
     results.innerHTML = logState.rows.length ? `<div class="table-wrap"><table class="data-table">
       <thead><tr><th scope="col">Command</th><th scope="col">User</th><th scope="col">Time</th><th scope="col">Status</th><th scope="col">Duration</th></tr></thead>

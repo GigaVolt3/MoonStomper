@@ -16,6 +16,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../notifications/date_sort.dart';
 import 'guild_rewards_service.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
@@ -45,15 +46,14 @@ const List<String> _givableClaims = <String>[
   'waitlisted',
   'not_eligible',
 ];
-const Map<String, int> _claimOrder = <String, int>{
-  'reserved': 0,
-  'pending_confirmation': 1,
-  'applied': 2,
-  'waitlisted': 3,
-  'not_eligible': 4,
-  'distributed': 5,
-  'received': 6,
-};
+const List<String> _claimDateKeys = <String>[
+  'claimed_at',
+  'claimedAt',
+  'created_at',
+  'createdAt',
+  'updated_at',
+  'updatedAt',
+];
 
 String _claimLabel(String status) {
   switch (status) {
@@ -448,8 +448,28 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
         _denied = false;
         _entries = entries;
         _claims = claims;
-        _requests = requests;
-        _reports = reports.take(8).toList();
+        _requests = sortMapRowsByDateDesc(
+          requests,
+          keys: const <String>[
+            'requested_at',
+            'requestedAt',
+            'created_at',
+            'createdAt',
+            'updated_at',
+            'updatedAt',
+          ],
+        );
+        _reports = sortMapRowsByDateDesc(
+          reports,
+          keys: const <String>[
+            'created_at',
+            'createdAt',
+            'submitted_at',
+            'submittedAt',
+            'updated_at',
+            'updatedAt',
+          ],
+        ).take(8).toList();
         _showForm = false;
         _formEntry = null;
       });
@@ -698,14 +718,25 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     try {
       final res = await _svc.listSchedules(_guildId);
       final raw = res['schedules'];
+      final List<Map<String, dynamic>> schedules = raw is List
+          ? raw
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+      final List<Map<String, dynamic>> sortedSchedules =
+          sortMapRowsByDateAsc(
+        schedules,
+        keys: const <String>[
+          'next_run_at',
+          'nextRunAt',
+          'start_at',
+          'startAt',
+        ],
+      );
       if (!mounted) return;
       setState(() {
-        _schedules = raw is List
-            ? raw
-                .whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList()
-            : <Map<String, dynamic>>[];
+        _schedules = sortedSchedules;
         _schedulesLoading = false;
       });
     } catch (e) {
@@ -773,12 +804,14 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
     try {
       final res = await _svc.listActivityWeeks(_guildId);
       final raw = res['weeks'];
-      final weeks = raw is List
+      final List<Map<String, dynamic>> weeks = raw is List
           ? raw
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
               .toList()
           : <Map<String, dynamic>>[];
+      weeks.sort((a, b) =>
+          '${b['week_key'] ?? ''}'.compareTo('${a['week_key'] ?? ''}'));
       String? week = _weekKey;
       if (week == null || !weeks.any((w) => '${w['week_key']}' == week)) {
         final withPlayers =
@@ -862,13 +895,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   }
 
   List<Map<String, dynamic>> _claimsOfUser(Object? userId) {
-    return _claims
-        .where((c) =>
-            '${c['user_id'] ?? ''}' == '$userId' &&
-            !_goneClaims.contains('${c['status'] ?? ''}'))
-        .toList()
-      ..sort((a, b) => (_claimOrder['${a['status']}'] ?? 9)
-          .compareTo(_claimOrder['${b['status']}'] ?? 9));
+    return sortMapRowsByDateDesc(
+      _claims.where((c) =>
+          '${c['user_id'] ?? ''}' == '$userId' &&
+          !_goneClaims.contains('${c['status'] ?? ''}')),
+      keys: _claimDateKeys,
+    );
   }
 
   String _rewardName(Object? itemId) {
@@ -937,14 +969,15 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
           final summary = history['summary'] is Map
               ? Map<String, dynamic>.from(history['summary'] as Map)
               : <String, dynamic>{};
-          final weeks = history['weeks'] is List
-              ? (history['weeks'] as List)
-                  .whereType<Map>()
-                  .map((e) => Map<String, dynamic>.from(e))
-                  .toList()
-                  .reversed
-                  .toList()
-              : <Map<String, dynamic>>[];
+          final List<Map<String, dynamic>> weeks =
+              history['weeks'] is List
+                  ? (history['weeks'] as List)
+                      .whereType<Map>()
+                      .map((e) => Map<String, dynamic>.from(e))
+                      .toList()
+                  : <Map<String, dynamic>>[];
+          weeks.sort((a, b) =>
+              '${b['week_key'] ?? ''}'.compareTo('${a['week_key'] ?? ''}'));
           final reports = detail['reports'] is List
               ? (detail['reports'] as List)
                   .whereType<Map>()
@@ -1825,13 +1858,12 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
   Future<void> _openRegistered(_Entry entry) async {
     final itemId = '${entry.item['id'] ?? ''}';
     final week = '${entry.campaign['week_key'] ?? ''}';
-    final mine = _claims
-        .where((c) =>
-            '${c['reward_item_id'] ?? ''}' == itemId &&
-            !_goneClaims.contains('${c['status'] ?? ''}'))
-        .toList()
-      ..sort((a, b) => (_claimOrder['${a['status']}'] ?? 9)
-          .compareTo(_claimOrder['${b['status']}'] ?? 9));
+    final mine = sortMapRowsByDateDesc(
+      _claims.where((c) =>
+          '${c['reward_item_id'] ?? ''}' == itemId &&
+          !_goneClaims.contains('${c['status'] ?? ''}')),
+      keys: _claimDateKeys,
+    );
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -2712,12 +2744,14 @@ class _GuildRewardsManageScreenState extends State<GuildRewardsManageScreen> {
             .map((e) => Map<String, dynamic>.from(e))
             .toList()
         : <Map<String, dynamic>>[];
-    final claims = detail['claims'] is List
-        ? (detail['claims'] as List)
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList()
-        : <Map<String, dynamic>>[];
+    final claims = sortMapRowsByDateDesc(
+      detail['claims'] is List
+          ? (detail['claims'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+          : const <Map<String, dynamic>>[],
+      keys: _claimDateKeys,
+    );
     final closes = campaign['closes_at'];
     return AppCard(
       child: Column(

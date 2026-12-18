@@ -4,6 +4,7 @@ import { escapeHtml, eventRowHtml } from '../js/render-safe.js';
 import { delegate } from '../js/delegated.js';
 import { listErrorHtml } from '../js/list-state.js';
 import { confirmAction, moreMenu } from '../js/ui-kit.js';
+import { getItemTimeMs, sortNewestFirst, sortSoonestFirst } from './eventSort.js';
 import {
   FIELDS, STEPS, EVENT_TYPES, TYPE_LABELS, MESSAGES,
   defaults, stepHeading, isFieldVisible, computePhase, lockReason, getFieldLocks,
@@ -405,7 +406,7 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
   const now = Date.now();
 
   const events = allEvents.filter(ev => {
-    const isPast = ev.start_time ? (ev.start_time < now) : (ev.timestamp < now);
+    const isPast = getItemTimeMs(ev) < now;
     if (filterMode === 'history') {
       if (!(isPast || ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'deleted')) return false;
 
@@ -452,14 +453,12 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
   }
 
 
-  events.sort((a, b) => {
-    const tA = a.start_time || a.timestamp;
-    const tB = b.start_time || b.timestamp;
-    return filterMode === 'history' ? (tB - tA) : (tA - tB);
-  });
+  const orderedEvents = filterMode === 'history'
+    ? sortNewestFirst(events)
+    : sortSoonestFirst(events);
 
   tbody.innerHTML = '';
-  for (const ev of events) {
+  for (const ev of orderedEvents) {
     const tr = el('tr');
     const startTimeStr = formatBrowserLocalTime(ev.start_time || ev.timestamp);
     const capStr = ev.max_participants > 0 ? `${ev.participant_count}/${ev.max_participants}` : `${ev.participant_count} (Unlimited)`;
@@ -467,7 +466,7 @@ async function loadEvents(guildId, filterMode = 'active', preFetched = null) {
     const channelName = cachedChannelsAndRoles.channels.find(c => c.id === ev.channel_id)?.name || ev.channel_id;
 
     const isPaused = ev.status === 'paused';
-    const isPast = ev.start_time ? (ev.start_time < now) : (ev.timestamp < now);
+    const isPast = getItemTimeMs(ev) < now;
 
     let rowTint = '';
     let statusBadgeHtml = '';

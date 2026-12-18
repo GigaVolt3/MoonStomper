@@ -11,6 +11,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../events/event_editor_dialog.dart';
+import '../notifications/date_sort.dart';
 import 'guild_admin_nav.dart';
 import 'guild_admin_overview_tabs.dart';
 import 'guild_admin_parsers.dart';
@@ -179,7 +180,19 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
         final dynamic reqRes =
             await ApiClient.instance.get('/api/guild/$guildId/join-requests');
         if (reqRes is Map<String, dynamic> && reqRes['requests'] is List) {
-          _joinRequests = reqRes['requests'] as List<dynamic>;
+          _joinRequests = sortByDateDesc<dynamic>(
+            reqRes['requests'] as List<dynamic>,
+            date: (dynamic r) => r is Map
+                ? listDateFromMap(r, const <String>[
+                    'created_at',
+                    'createdAt',
+                    'requested_at',
+                    'requestedAt',
+                    'timestamp',
+                  ])
+                : null,
+            id: (dynamic r) => r is Map ? (r['id'] ?? r['userId']) : null,
+          );
         }
       } catch (_) {}
 
@@ -201,9 +214,31 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
             _awayMembers = membersRes['members'] as List<dynamic>;
           }
           if (logsRes is List<dynamic>) {
-            _commandLogs = logsRes;
+            _commandLogs = sortByDateDesc<dynamic>(
+              logsRes,
+              date: (dynamic l) => l is Map
+                  ? listDateFromMap(l, const <String>[
+                      'timestamp',
+                      'created_at',
+                      'createdAt',
+                      'executed_at',
+                    ])
+                  : null,
+              id: (dynamic l) => l is Map ? l['id'] : null,
+            );
           } else if (logsRes is Map<String, dynamic> && logsRes['history'] is List<dynamic>) {
-            _commandLogs = logsRes['history'] as List<dynamic>;
+            _commandLogs = sortByDateDesc<dynamic>(
+              logsRes['history'] as List<dynamic>,
+              date: (dynamic l) => l is Map
+                  ? listDateFromMap(l, const <String>[
+                      'timestamp',
+                      'created_at',
+                      'createdAt',
+                      'executed_at',
+                    ])
+                  : null,
+              id: (dynamic l) => l is Map ? l['id'] : null,
+            );
           }
           if (analyticsRes is Map<String, dynamic>) _analytics = analyticsRes;
           if (settingsRes != null &&
@@ -241,7 +276,19 @@ class _GuildAdminScreenState extends State<GuildAdminScreen>
           reqRes['requests'] is List &&
           mounted) {
         setState(() {
-          _joinRequests = reqRes['requests'] as List<dynamic>;
+          _joinRequests = sortByDateDesc<dynamic>(
+            reqRes['requests'] as List<dynamic>,
+            date: (dynamic r) => r is Map
+                ? listDateFromMap(r, const <String>[
+                    'created_at',
+                    'createdAt',
+                    'requested_at',
+                    'requestedAt',
+                    'timestamp',
+                  ])
+                : null,
+            id: (dynamic r) => r is Map ? (r['id'] ?? r['userId']) : null,
+          );
         });
       }
     } catch (_) {

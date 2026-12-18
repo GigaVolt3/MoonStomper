@@ -12,6 +12,7 @@ import '../../widgets/skeleton_loader.dart';
 import '../guild_rewards/guild_rewards_screen.dart' show criteriaText;
 import '../guild_rewards/guild_rewards_service.dart';
 import '../guilds/server_discovery_dialog.dart';
+import '../notifications/date_sort.dart';
 import 'me_section_tabs.dart';
 
 /// M2: Me > My guild and rewards. Current guild, weekly points and
@@ -103,7 +104,17 @@ class _MyGuildScreenState extends State<MyGuildScreen> {
                 .map((Map e) => Map<String, dynamic>.from(e)));
           }
           final int now = DateTime.now().millisecondsSinceEpoch;
-          for (final Map<String, dynamic> c in open) {
+          final List<Map<String, dynamic>> sortedOpen =
+              sortMapRowsByDateAsc(
+            open,
+            keys: const <String>[
+              'closes_at',
+              'closesAt',
+              'opens_at',
+              'opensAt',
+            ],
+          );
+          for (final Map<String, dynamic> c in sortedOpen) {
             final num? closes = c['closes_at'] as num?;
             if (closes != null && closes < now) continue;
             final Map<String, dynamic> detail = await svc.getCampaign(mainId, c['id'].toString());

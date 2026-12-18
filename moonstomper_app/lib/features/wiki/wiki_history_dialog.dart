@@ -9,6 +9,7 @@ import '../../core/theme/app_spacing.dart';
 import '../../core/utils/formatters.dart';
 import '../../widgets/app_badge.dart';
 import '../../widgets/app_button.dart';
+import '../notifications/date_sort.dart';
 import 'wiki_block_diff.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -55,9 +56,15 @@ class _WikiHistoryDialogState extends State<WikiHistoryDialog> {
           .get(ApiEndpoints.wikiVersions(widget.pageId));
       if (res is List) {
         setState(() {
-          _versions = res
-              .map((item) => Map<String, dynamic>.from(item as Map))
-              .toList();
+          _versions = sortMapRowsByDateDesc(
+            res.map((item) => Map<String, dynamic>.from(item as Map)),
+            keys: const <String>[
+              'created_at',
+              'createdAt',
+              'updated_at',
+              'updatedAt',
+            ],
+          );
           _isLoading = false;
         });
       } else if (res is Map && res['error'] != null) {

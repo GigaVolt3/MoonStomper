@@ -1,5 +1,6 @@
 import '../../models/event_model.dart';
 import '../../models/tournament_model.dart';
+import '../events/date_sort.dart';
 
 /// HOME-F: pure selection rules for the Home hub cards, shared by the
 /// screen and its unit tests (no Flutter or network dependencies).
@@ -27,9 +28,12 @@ EventModel? pickNextSignup(
   final DateTime floor = reference.subtract(grace);
   final List<EventModel> candidates = events
       .where((EventModel ev) => ev.isRegistered && _isUsableEvent(ev, floor))
-      .toList()
-    ..sort(
-        (EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
+      .toList();
+  sortByDate<EventModel>(
+    candidates,
+    dateOf: (EventModel ev) => ev.startTime,
+    idOf: (EventModel ev) => ev.id,
+  );
   return candidates.isEmpty ? null : candidates.first;
 }
 
@@ -47,14 +51,20 @@ List<EventModel> pickHomeEvents(
       events.where((EventModel ev) => _isUsableEvent(ev, floor)).toList();
   final List<EventModel> signedUp = upcoming
       .where((EventModel ev) => ev.isRegistered)
-      .toList()
-    ..sort(
-        (EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
+      .toList();
+  sortByDate<EventModel>(
+    signedUp,
+    dateOf: (EventModel ev) => ev.startTime,
+    idOf: (EventModel ev) => ev.id,
+  );
   final List<EventModel> notJoined = upcoming
       .where((EventModel ev) => !ev.isRegistered)
-      .toList()
-    ..sort(
-        (EventModel a, EventModel b) => a.startTime!.compareTo(b.startTime!));
+      .toList();
+  sortByDate<EventModel>(
+    notJoined,
+    dateOf: (EventModel ev) => ev.startTime,
+    idOf: (EventModel ev) => ev.id,
+  );
   return <EventModel>[...signedUp, ...notJoined];
 }
 
@@ -83,12 +93,9 @@ TournamentModel? pickLiveTournament(List<TournamentModel> tournaments) {
       final int byRank =
           _tournamentRank(a.status).compareTo(_tournamentRank(b.status));
       if (byRank != 0) return byRank;
-      final DateTime? aStart = a.startTime;
-      final DateTime? bStart = b.startTime;
-      if (aStart == null && bStart == null) return 0;
-      if (aStart == null) return 1;
-      if (bStart == null) return -1;
-      return aStart.compareTo(bStart);
+      final int byDate = compareSortDates(a.startTime, b.startTime);
+      if (byDate != 0) return byDate;
+      return a.eventId.compareTo(b.eventId);
     });
   return usable.isEmpty ? null : usable.first;
 }

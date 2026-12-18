@@ -11,6 +11,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
+import '../notifications/date_sort.dart';
 import 'wiki_article_detail.dart';
 import 'wiki_article_list.dart';
 import 'wiki_block_editor_dialog.dart';
@@ -450,10 +451,13 @@ class _WikiScreenState extends State<WikiScreen> {
           await ApiClient.instance.get(ApiEndpoints.wikiComments(pageSlug));
       if (res is List<dynamic> && mounted) {
         setState(() {
-          _comments = res
-              .whereType<Map<String, dynamic>>()
-              .map((c) => WikiCommentModel.fromJson(c))
-              .toList();
+          _comments = sortByDateDesc<WikiCommentModel>(
+            res
+                .whereType<Map<String, dynamic>>()
+                .map((c) => WikiCommentModel.fromJson(c)),
+            date: (WikiCommentModel c) => c.createdAt,
+            id: (WikiCommentModel c) => c.id,
+          );
           _isLoadingComments = false;
         });
         return;

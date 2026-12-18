@@ -2,6 +2,7 @@ import { State, $, escHtml, api, initIcons, toast, setLoading, openOverlay } fro
 import { navigate } from '../app.js';
 import { pageHeader } from '../js/ui-kit.js';
 import { evaluateLocalCriteria, criteriaText } from './guildRewards.js';
+import { sortSoonestFirst, campaignTimeMs } from './dateSort.js';
 
 // M2: Me > My guild and rewards. Current guild, weekly points and
 // rewards links, plus discovery and join requests with IGN + note.
@@ -141,8 +142,12 @@ async function loadGuildRewards(guildId) {
   const id = encodeURIComponent(guildId);
   const lists = await Promise.all(['open', 'distributing'].map((status) =>
     api(`/api/guilds/${id}/rewards/campaigns?status=${status}`).catch(() => null)));
-  const campaigns = lists.flatMap((l) => l?.campaigns || [])
-    .filter((c) => !(c.closes_at && Number(c.closes_at) < Date.now()));
+  const campaigns = sortSoonestFirst(
+    lists.flatMap((l) => l?.campaigns || [])
+      .filter((c) => !(c.closes_at && Number(c.closes_at) < Date.now())),
+    campaignTimeMs,
+    (c) => String(c?.id ?? '')
+  );
   const details = await Promise.all(campaigns.map((c) =>
     api(`/api/guilds/${id}/rewards/campaigns/${encodeURIComponent(c.id)}`).catch(() => null)));
   return {

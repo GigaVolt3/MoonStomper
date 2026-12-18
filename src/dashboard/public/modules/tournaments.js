@@ -1,5 +1,6 @@
 import { $, api, toast, initIcons, formatBrowserLocalTime } from '../core.js';
 import { escHtml } from '../app.js';
+import { getItemTimeMs, sortNewestFirst, sortSoonestFirst, sortUpcomingThenPast } from './eventSort.js';
 
 // TOUR-1: the tournament directory lives inside Events > Tournaments.
 // renderTournaments() is the legacy /tournaments entry point; it now opens
@@ -132,6 +133,19 @@ function renderTournamentCards() {
       (t.description && t.description.toLowerCase().includes(searchQuery)) ||
       (t.tournament_format && t.tournament_format.toLowerCase().includes(searchQuery))
     );
+  }
+
+  if (currentFilter === 'completed') {
+    filtered = sortNewestFirst(filtered);
+  } else if (currentFilter === 'active') {
+    filtered = sortSoonestFirst(filtered);
+  } else {
+    filtered = sortUpcomingThenPast(filtered, (t) => {
+      const s = String(t.status || '').toLowerCase();
+      if (s === 'completed' || s === 'ended' || s === 'archived' || s === 'cancelled') return true;
+      const startMs = getItemTimeMs(t);
+      return s === 'active' && startMs > 0 && startMs < now - 86400000;
+    });
   }
 
   if (filtered.length === 0) {

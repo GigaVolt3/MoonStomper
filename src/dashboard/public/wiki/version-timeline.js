@@ -1,4 +1,5 @@
 import { escapeHtml } from '../js/render-safe.js';
+import { sortNewestFirst, parseDateMs } from '../modules/dateSort.js';
 
 function formatTimestamp(ts) {
   if (!ts) return '';
@@ -33,6 +34,11 @@ var timelineVersionData = [];
 
 export function renderVersionTimeline(versions, opts) {
   if (!versions || !versions.length) return '<p class="wiki-muted">No version history available.</p>';
+  versions = sortNewestFirst(
+    versions,
+    function(v) { return parseDateMs(v && (v.created_at ?? v.createdAt)) ?? 0; },
+    function(v) { return String((v && v.id) ?? ''); }
+  );
 
   opts = opts || {};
   var canRestore = opts.canRestore || false;

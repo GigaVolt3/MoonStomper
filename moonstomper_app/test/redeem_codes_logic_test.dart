@@ -669,4 +669,58 @@ void main() {
     expect(cache.snapshot?.savedAt, 4242);
     expect(ctrl.savedAt, 4242);
   });
+
+  test('shows expired codes newest first', () async {
+    final _MemoryCodesCacheStore cache = _MemoryCodesCacheStore();
+    final Map<String, dynamic> payload = <String, dynamic>{
+      'authenticated': true,
+      'stale': false,
+      'updatedAt': '2026-12-12T17:57:01.802Z',
+      'codes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'code': 'OLD-CODE',
+          'status': 'expired',
+          'addedAt': '2026-11-01T00:00:00.000Z',
+          'expiredAt': '2026-11-08T00:00:00.000Z',
+          'firstSeenAt': 100,
+        },
+        <String, dynamic>{
+          'code': 'NEW-CODE',
+          'status': 'expired',
+          'addedAt': '2026-12-01T00:00:00.000Z',
+          'expiredAt': '2026-12-08T00:00:00.000Z',
+          'firstSeenAt': 300,
+        },
+        <String, dynamic>{
+          'code': 'MID-CODE',
+          'status': 'expired',
+          'addedAt': '2026-11-15T00:00:00.000Z',
+          'expiredAt': '2026-11-22T00:00:00.000Z',
+          'firstSeenAt': 200,
+        },
+      ],
+    };
+    final CodeRepository repo = CodeRepository(
+      cache: cache,
+      transport: (String path,
+          {required String method,
+          Map<String, String>? queryParams,
+          dynamic body,
+          bool useCache = true}) async {
+        if (path == '/api/codes' && method == 'GET') return payload;
+        if (path == '/api/codes/stats' && method == 'GET') {
+          return <String, dynamic>{'used': 0, 'left': 0, 'total': 0};
+        }
+        return <String, dynamic>{'ok': true};
+      },
+    );
+    final RedeemCodesController ctrl = RedeemCodesController(
+      repository: repo,
+      nowFn: () => 5000,
+      isAuthenticatedFn: () => true,
+    );
+    await ctrl.load();
+    expect(ctrl.filteredExpiredCodes.map((RedeemCodeEntry c) => c.code),
+        <String>['NEW-CODE', 'MID-CODE', 'OLD-CODE']);
+  });
 }

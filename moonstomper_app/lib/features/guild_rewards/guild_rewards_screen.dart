@@ -17,6 +17,7 @@ import '../../widgets/app_stepper.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../events/events_section_tabs.dart';
+import '../notifications/date_sort.dart';
 import 'guild_rewards_service.dart';
 
 final NumberFormat _num = NumberFormat('#,##0');
@@ -283,6 +284,10 @@ class _GuildRewardsScreenState extends State<GuildRewardsScreen> {
         } catch (_) {}
       }
 
+      campaigns = sortMapRowsByDateAsc(
+        campaigns,
+        keys: const <String>['closes_at', 'closesAt', 'opens_at', 'opensAt'],
+      );
       final entries = <_RewardEntry>[];
       for (final c in campaigns) {
         try {

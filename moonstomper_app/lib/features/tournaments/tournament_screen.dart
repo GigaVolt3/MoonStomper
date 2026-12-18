@@ -9,6 +9,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/skeleton_loader.dart';
 import '../events/event_editor_dialog.dart';
+import '../events/date_sort.dart';
 import '../events/events_logic.dart';
 import '../events/events_section_tabs.dart';
 import 'organizer_tools_sheet.dart';
@@ -70,6 +71,15 @@ class _TournamentScreenState extends State<TournamentScreen>
               .map((m) => TournamentModel.fromJson(m))
               .where((t) => t.isRealTournament)
               .toList();
+          sortMixedByDate<TournamentModel>(
+            _availableTournaments,
+            dateOf: (TournamentModel t) => t.startTime,
+            isPast: (TournamentModel t) {
+              final String st = t.status.toLowerCase();
+              return st == 'completed' || st == 'ended' || st == 'archived';
+            },
+            idOf: (TournamentModel t) => t.eventId,
+          );
         }
       } catch (_) {}
 

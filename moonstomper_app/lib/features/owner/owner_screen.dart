@@ -9,6 +9,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_overlay.dart';
 import '../../widgets/app_snackbar.dart';
+import '../notifications/date_sort.dart';
 import 'owner_parsers.dart';
 import 'owner_storage_tab.dart';
 import 'owner_tab_widgets.dart';
@@ -118,7 +119,18 @@ class _OwnerScreenState extends State<OwnerScreen>
           if (overviewRes is Map<String, dynamic>)
             _storageOverview = overviewRes;
           if (filesRes is Map<String, dynamic> && filesRes['items'] is List) {
-            _mediaFiles = filesRes['items'] as List<dynamic>;
+            _mediaFiles = sortByDateDesc<dynamic>(
+              filesRes['items'] as List<dynamic>,
+              date: (dynamic file) => file is Map
+                  ? listDateFromMap(file, const <String>[
+                      'created_at',
+                      'createdAt',
+                      'uploaded_at',
+                      'uploadedAt',
+                    ])
+                  : null,
+              id: (dynamic file) => file is Map ? file['id'] : null,
+            );
           }
           _isLoadingStorage = false;
         });
@@ -147,7 +159,18 @@ class _OwnerScreenState extends State<OwnerScreen>
       _botAnalytics = OwnerParsers.map(results[1]);
       _systemStats = OwnerParsers.map(results[2]);
       _syncStatus = OwnerParsers.map(results[3]);
-      _ownerKeys = OwnerParsers.rows(results[4], key: 'keys');
+      _ownerKeys = sortMapRowsByDateDesc(
+        OwnerParsers.rows(results[4], key: 'keys'),
+        keys: const <String>[
+          'added_at',
+          'addedAt',
+          'created_at',
+          'createdAt',
+          'updated_at',
+          'updatedAt',
+        ],
+        idKeys: const <String>['key_id', 'id'],
+      );
     });
   }
 

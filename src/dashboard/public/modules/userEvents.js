@@ -3,6 +3,7 @@ import { escHtml, navigate } from '../app.js';
 import { delegate } from '../js/delegated.js';
 import { resolveListResponse, listErrorHtml, EVENTS_LOAD_ERROR } from '../js/list-state.js';
 import { renderTournamentDirectory } from './tournaments.js';
+import { getItemTimeMs, participantTimeMs, sortNewestFirst, sortSoonestFirst, sortUpcomingThenPast } from './eventSort.js';
 
 
 
@@ -130,9 +131,14 @@ async function cancelRegistrationWithUndo(ev) {
   return false;
 }
 
+function isHistoricalEvent(e, now) {
+  const startMs = getItemTimeMs(e);
+  return startMs < now || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted';
+}
+
 function isUpcomingEvent(e, now, allEvents = null) {
   if (e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted') return false;
-  const isPast = (e.start_time || e.timestamp) < now;
+  const isPast = getItemTimeMs(e) < now;
   if (!isPast) return true;
   if (e.status === 'paused') return false;
   if (e.recurrence_type && e.recurrence_type !== 'none' && Array.isArray(allEvents)) {
@@ -140,7 +146,7 @@ function isUpcomingEvent(e, now, allEvents = null) {
     const hasFutureSession = allEvents.some(o =>
       o.id !== e.id &&
       (o.series_id || o.id) === seriesId &&
-      (o.start_time || o.timestamp || 0) > now &&
+      getItemTimeMs(o) > now &&
       o.status !== 'completed' && o.status !== 'cancelled' && o.status !== 'deleted'
     );
     return !hasFutureSession;
@@ -316,7 +322,7 @@ function renderPageLayout() {
     <div class="ds-tabs" role="tablist" aria-label="Filter">
       <button type="button" role="tab" aria-selected="${currentFilter === 'all'}" id="btn-filter-all">Upcoming (${cachedUserEvents.filter(e => isUpcomingEvent(e, Date.now(), cachedUserEvents)).length})</button>
       <button type="button" role="tab" aria-selected="${currentFilter === 'registered'}" id="btn-filter-mine">My signups (${cachedUserEvents.filter(e => e.my_registration).length})</button>
-      <button type="button" role="tab" aria-selected="${currentFilter === 'history'}" id="btn-filter-history">History (${cachedUserEvents.filter(e => (e.start_time || e.timestamp) < Date.now() || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted').length})</button>
+      <button type="button" role="tab" aria-selected="${currentFilter === 'history'}" id="btn-filter-history">History (${cachedUserEvents.filter(e => isHistoricalEvent(e, Date.now())).length})</button>
     </div>
   `;
 
@@ -396,7 +402,7 @@ function renderEventsList() {
 
   if (currentFilter === 'history') {
     filtered = filtered.filter(e => {
-      const isPast = (e.start_time || e.timestamp) < now;
+      const isPast = getItemTimeMs(e) < now;
       const isHistorical = isPast || e.status === 'completed' || e.status === 'cancelled' || e.status === 'deleted';
       return isHistorical;
     });
@@ -408,11 +414,13 @@ function renderEventsList() {
   }
 
 
-  filtered.sort((a, b) => {
-    const tA = a.start_time || a.timestamp;
-    const tB = b.start_time || b.timestamp;
-    return currentFilter === 'history' ? (tB - tA) : (tA - tB);
-  });
+  if (currentFilter === 'history') {
+    filtered = sortNewestFirst(filtered);
+  } else if (currentFilter === 'registered') {
+    filtered = sortUpcomingThenPast(filtered, (e) => isHistoricalEvent(e, now), getItemTimeMs);
+  } else {
+    filtered = sortSoonestFirst(filtered);
+  }
 
   if (filtered.length === 0) {
     grid.style.display = 'block';
@@ -581,9 +589,10 @@ function renderEventsList() {
 function rosterDetailsHtml(details) {
   const { eventRoles = [], participants = [] } = details;
 
-  const accepted = participants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
-  const waitlist = participants.filter(p => p.status === 'waitlist');
-  const tentative = participants.filter(p => p.status === 'tentative');
+  const orderedParticipants = sortNewestFirst(participants, participantTimeMs);
+  const accepted = orderedParticipants.filter(p => p.status === 'accepted' && (p.approval_status || 'approved') === 'approved');
+  const waitlist = sortSoonestFirst(participants, participantTimeMs).filter(p => p.status === 'waitlist');
+  const tentative = orderedParticipants.filter(p => p.status === 'tentative');
 
   let html = `
     <div class="roster-stats">

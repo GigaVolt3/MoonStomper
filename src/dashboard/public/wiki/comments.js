@@ -4,6 +4,7 @@ import { wikiLoadPageContent } from './page-loader.js';
 import { wikiEscape, isWikiRouteActive } from './helpers.js';
 import { delegate } from '../js/delegated.js';
 import { isWikiOffline } from './offline-cache.js';
+import { sortNewestFirst, sortSoonestFirst, firstDateMs } from '../modules/dateSort.js';
 
 window.wikiDeleteComment = async function(commentId, pageId) {
   if (!(await showConfirmDialog('Delete this comment?'))) return;
@@ -59,9 +60,13 @@ window.wikiSubmitReply = async function(pageId, parentId, btn) {
 window.wikiRenderComments = function(comments, container) {
   if (!comments || !comments.length) { container.innerHTML = '<p class="wiki-empty">No comments yet. Be the first to comment!</p>'; return; }
   var currentUserId = window.getState ? (window.getState().user ? window.getState().user.userId : null) : null;
-  const topLevel = comments.filter(c => !c.parent_id);
+  const commentTime = c => firstDateMs(c, ['created_at', 'createdAt', 'timestamp']);
+  const commentId = c => String(c?.id ?? '');
+  const sorted = sortNewestFirst(comments, commentTime, commentId);
+  const chronological = sortSoonestFirst(comments, commentTime, commentId);
+  const topLevel = sorted.filter(c => !c.parent_id);
   const childMap = {};
-  comments.forEach(c => { if (c.parent_id) { (childMap[c.parent_id] = childMap[c.parent_id] || []).push(c); } });
+  chronological.forEach(c => { if (c.parent_id) { (childMap[c.parent_id] = childMap[c.parent_id] || []).push(c); } });
 
   function renderComment(comment, depth) {
     const div = document.createElement('div');

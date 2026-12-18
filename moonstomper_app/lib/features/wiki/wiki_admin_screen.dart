@@ -8,6 +8,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/app_snackbar.dart';
 import '../../models/wiki_model.dart';
+import '../notifications/date_sort.dart';
 import 'wiki_admin_parsers.dart';
 import '../../core/theme/app_typography.dart';
 
@@ -75,9 +76,20 @@ class _WikiAdminScreenState extends State<WikiAdminScreen> {
       setState(() {
         _stats = WikiAdminParsers.stats(results[0]);
         _aiStats = WikiAdminParsers.stats(results[1]);
-        _proposals =
-            WikiAdminParsers.rows(results[2], key: 'proposals');
-        _changes = WikiAdminParsers.rows(results[3]);
+        const List<String> dateKeys = <String>[
+          'created_at',
+          'createdAt',
+          'updated_at',
+          'updatedAt',
+        ];
+        _proposals = sortMapRowsByDateDesc(
+          WikiAdminParsers.rows(results[2], key: 'proposals'),
+          keys: dateKeys,
+        );
+        _changes = sortMapRowsByDateDesc(
+          WikiAdminParsers.rows(results[3]),
+          keys: dateKeys,
+        );
         _pages = rawPages
             .whereType<Map<String, dynamic>>()
             .map((Map<String, dynamic> p) => WikiPageModel.fromJson(p))

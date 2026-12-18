@@ -25,6 +25,31 @@
       return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    // Normalise ms numbers, second numbers and ISO/date strings for list ordering.
+    function listTimeMs(value) {
+      if (value === null || value === undefined || value === '') return 0;
+      if (typeof value === 'number') {
+        if (!Number.isFinite(value)) return 0;
+        return value < 1e12 ? value * 1000 : value;
+      }
+      if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (!trimmed) return 0;
+        if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+          const num = Number(trimmed);
+          if (!Number.isFinite(num)) return 0;
+          return num < 1e12 ? num * 1000 : num;
+        }
+        const parsed = Date.parse(trimmed);
+        return Number.isFinite(parsed) ? parsed : 0;
+      }
+      if (value instanceof Date) {
+        const ms = value.getTime();
+        return Number.isFinite(ms) ? ms : 0;
+      }
+      return 0;
+    }
+
     async function tnOverlay() {
       return import('/js/overlay.js');
     }
@@ -1595,8 +1620,13 @@
       const actionLogs = (data && data.action_logs) || [];
       const roleLogs = (data && data.audit_logs) || [];
       if (!actionLogs.length && !roleLogs.length) return '';
-      const actionRows = actionLogs.map(log => `<div class="row-i"><div class="grow"><div class="t">${esc(new Date(log.created_at).toLocaleString())} · ${esc(log.actor_name || 'Organizer')}</div><div class="xs muted">${esc(log.detail || log.action)}</div></div></div>`).join('');
-      const roleRows = roleLogs.map(log => `<div class="row-i"><div class="grow"><div class="t">${esc(new Date(log.changed_at).toLocaleString())} · ${esc(log.changed_by)}</div><div class="xs muted">${esc(log.original_role)} → ${esc(log.final_role)}</div></div></div>`).join('');
+      const byNewest = (timeKey) => (a, b) => {
+        const diff = listTimeMs(b && b[timeKey]) - listTimeMs(a && a[timeKey]);
+        if (diff) return diff;
+        return String(b && b.id || '').localeCompare(String(a && a.id || ''));
+      };
+      const actionRows = actionLogs.slice().sort(byNewest('created_at')).map(log => `<div class="row-i"><div class="grow"><div class="t">${esc(new Date(log.created_at).toLocaleString())} · ${esc(log.actor_name || 'Organizer')}</div><div class="xs muted">${esc(log.detail || log.action)}</div></div></div>`).join('');
+      const roleRows = roleLogs.slice().sort(byNewest('changed_at')).map(log => `<div class="row-i"><div class="grow"><div class="t">${esc(new Date(log.changed_at).toLocaleString())} · ${esc(log.changed_by)}</div><div class="xs muted">${esc(log.original_role)} → ${esc(log.final_role)}</div></div></div>`).join('');
       return `<details class="tn-details" style="margin-top:12px;"><summary>More: Audit log</summary><div class="list">${actionRows}${roleRows}</div></details>`;
     }
 
@@ -2447,7 +2477,9 @@
                 round: mRound,
                 opponentLabel: obj2.label,
                 isWin: isP1Winner,
-                status: m.status
+                status: m.status,
+                createdAt: m.created_at || m.updated_at || m.timestamp || 0,
+                matchId: m.id || ''
               });
             }
           }
@@ -2469,7 +2501,9 @@
                 round: mRound,
                 opponentLabel: obj1.label,
                 isWin: isP2Winner,
-                status: m.status
+                status: m.status,
+                createdAt: m.created_at || m.updated_at || m.timestamp || 0,
+                matchId: m.id || ''
               });
             }
           }
@@ -2685,7 +2719,14 @@
         tbody.innerHTML = `<tr><td colspan="5">${tourEmptyHtml('swords', 'No battles recorded yet.', true)}</td></tr>`;
       } else {
         let html = '';
-        p.opponents.forEach(m => {
+        p.opponents.slice().sort((a, b) => {
+          const ta = listTimeMs(a.createdAt);
+          const tb = listTimeMs(b.createdAt);
+          if (ta !== tb) return tb - ta;
+          if ((b.round || 0) !== (a.round || 0)) return (b.round || 0) - (a.round || 0);
+          if ((b.matchNum || 0) !== (a.matchNum || 0)) return (b.matchNum || 0) - (a.matchNum || 0);
+          return String(a.matchId || '').localeCompare(String(b.matchId || ''));
+        }).forEach(m => {
           const outcomeBadge = m.isWin
             ? `<span style="color:var(--color-tour-green); font-weight:bold;">WIN</span>`
             : `<span style="color:var(--tour-red-text); font-weight:bold;">LOSS</span>`;

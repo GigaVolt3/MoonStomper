@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../core/api/api_client.dart';
+import '../features/events/date_sort.dart';
 
 /// Event drafts were removed: the server now lists old rows saved as
 /// "draft" like any live event, so the app shows them as published.
@@ -208,18 +209,12 @@ class EventModel {
     final List<dynamic>? rawParticipants = json['participants'] as List<dynamic>?;
     final List<dynamic>? rawRoles = (json['event_roles'] ?? json['eventRoles']) as List<dynamic>?;
 
-    DateTime? parsedStart;
-    final dynamic rawStart = json['start_time'] ?? json['startTime'] ?? json['timestamp'];
-    if (rawStart is num) {
-      parsedStart = DateTime.fromMillisecondsSinceEpoch(rawStart.toInt());
-    } else if (rawStart is String) {
-      final int? epoch = int.tryParse(rawStart);
-      if (epoch != null) {
-        parsedStart = DateTime.fromMillisecondsSinceEpoch(epoch);
-      } else {
-        parsedStart = DateTime.tryParse(rawStart);
-      }
-    }
+    final dynamic rawStart = json['start_time'] ??
+        json['startTime'] ??
+        json['timestamp'] ??
+        json['created_at'] ??
+        json['createdAt'];
+    final DateTime? parsedStart = parseSortDate(rawStart);
 
     final dynamic myReg = json['my_registration'];
     String? myStatus;

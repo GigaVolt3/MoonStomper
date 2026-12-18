@@ -1,4 +1,5 @@
 import '../../models/tournament_model.dart';
+import '../events/date_sort.dart';
 
 
 String formatTournamentDate(DateTime? dt) {
@@ -29,7 +30,7 @@ List<TournamentModel> filteredTournamentsFor({
   required String directoryFilter,
   required String query,
 }) {
-  return availableTournaments.where((t) {
+  final List<TournamentModel> filtered = availableTournaments.where((t) {
     if (directoryFilter == 'active') {
       final String st = t.status.toLowerCase();
       if (st != 'in_progress' && st != 'open' && st != 'published') {
@@ -51,6 +52,36 @@ List<TournamentModel> filteredTournamentsFor({
     }
     return true;
   }).toList();
+
+  bool isHistorical(TournamentModel t) => _isHistoricalTournamentStatus(t.status);
+
+  if (directoryFilter == 'completed') {
+    sortByDate<TournamentModel>(
+      filtered,
+      dateOf: (TournamentModel t) => t.startTime,
+      idOf: (TournamentModel t) => t.eventId,
+      newestFirst: true,
+    );
+  } else if (directoryFilter == 'active') {
+    sortByDate<TournamentModel>(
+      filtered,
+      dateOf: (TournamentModel t) => t.startTime,
+      idOf: (TournamentModel t) => t.eventId,
+    );
+  } else {
+    sortMixedByDate<TournamentModel>(
+      filtered,
+      dateOf: (TournamentModel t) => t.startTime,
+      isPast: isHistorical,
+      idOf: (TournamentModel t) => t.eventId,
+    );
+  }
+  return filtered;
+}
+
+bool _isHistoricalTournamentStatus(String status) {
+  final String st = status.toLowerCase();
+  return st == 'completed' || st == 'ended' || st == 'archived';
 }
 
 List<TournamentParticipantModel> sortParticipantsForStandings(
