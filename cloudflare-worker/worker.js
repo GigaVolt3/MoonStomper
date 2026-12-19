@@ -26,7 +26,9 @@ export default {
           platform: 'mobile',
           filename: gatewayRoute.filename,
           requestedVersion: gatewayRoute.version,
-          immutable: true,
+          immutable: gatewayRoute.kind === 'android_patch'
+            ? true
+            : isVersionedImmutableFilename(gatewayRoute.filename),
           contentType: gatewayRoute.kind === 'android_apk'
             ? 'application/vnd.android.package-archive'
             : 'application/octet-stream',
@@ -779,7 +781,10 @@ async function handleInstaller(request, env, ctx, targetPlatform, requestedVersi
     }
     const targetAsset = resolved.asset;
     const sha = shaForAssetFromBody(resolved.release.body, targetAsset.name);
-    const immutable = isVersionedImmutableFilename(targetAsset.name);
+    // Immutable caching is only safe when the URL itself pins the version.
+    // Bare /pc and /mobile URLs serve whatever the newest release is, so
+    // they must revalidate instead of pinning browsers to a stale binary.
+    const immutable = isVersionedImmutableFilename(targetAsset.name) && Boolean(requestedVersion);
 
     return await streamGitHubAsset(request, targetAsset, ghToken, {
       contentType: targetPlatform === 'mobile'
