@@ -2,6 +2,12 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.62] - 2026-12-19
+
+### 🐛 Bug Fixes
+- Where Winds Meet: fetching on mobile no longer gets stuck on loading. If the calculation cannot finish, the app now stops and shows a message instead of loading forever.
+- Where Winds Meet: phones now load the full desktop version of the DPS calculator, so it works the same as on PC.
+
 ## [1.0.61] - 2026-12-19
 
 ### ✨ New Features

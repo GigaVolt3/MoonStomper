@@ -35,7 +35,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart' show Size;
+import 'package:flutter/widgets.dart' show Size, WidgetsBinding;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/api/api_client.dart';
@@ -445,7 +445,8 @@ class WwmSiteCalculator {
         raw = await recipeLoaderOverride!();
       } else {
         final dynamic res = await ApiClient.instance
-            .get(ApiEndpoints.wwmSiteRecipe, useCache: false);
+            .get(ApiEndpoints.wwmSiteRecipe, useCache: false)
+            .timeout(const Duration(seconds: 15));
         if (res is! Map) throw const FormatException('bad recipe');
         raw = Map<String, dynamic>.from(res);
         if (raw['recipe'] is Map) {
@@ -463,7 +464,15 @@ class WwmSiteCalculator {
     final Completer<WwmSiteResult> completer = Completer<WwmSiteResult>();
     _chain = _chain.then((_) async {
       try {
-        completer.complete(await _run(roleInfo));
+        // Hard cap: a hung webview call must never leave the app "Fetching..."
+        // forever (seen on Android). Drop the webview so the next run starts fresh.
+        completer.complete(await _run(roleInfo).timeout(runTimeout));
+      } on TimeoutException {
+        await dispose();
+        if (!completer.isCompleted) {
+          completer.completeError(const WwmSiteCalculationException(
+              'timeout', 'Calculator site did not finish in time.'));
+        }
       } catch (e, st) {
         if (!completer.isCompleted) completer.completeError(e, st);
       }
@@ -471,12 +480,22 @@ class WwmSiteCalculator {
     return completer.future;
   }
 
+  /// Longest single JavaScript call; a call that never answers counts as "no result".
+  static const Duration evalTimeout = Duration(seconds: 10);
+
+  /// Longest whole calculation before giving up.
+  static const Duration runTimeout = Duration(seconds: 150);
+
   Future<String?> _eval(
       InAppWebViewController c, String body, Map<String, dynamic> args) async {
-    final dynamic res = await c.callAsyncJavaScript(
-      functionBody: body,
-      arguments: args,
-    );
+    final dynamic res;
+    try {
+      res = await c
+          .callAsyncJavaScript(functionBody: body, arguments: args)
+          .timeout(evalTimeout);
+    } on TimeoutException {
+      return null;
+    }
     if (res == null || res.error != null) return null;
     final dynamic v = res.value;
     return v == null ? null : jsonEncode(v);
@@ -770,6 +789,17 @@ class WwmSiteCalculator {
     });
   }
 
+  static Size _desktopViewportSize() {
+    double ratio = 1;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        ratio = WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
+      } catch (_) {}
+      if (ratio < 1) ratio = 1;
+    }
+    return Size(1366 * ratio, 900 * ratio);
+  }
+
   Future<InAppWebViewController> _ensure(WwmSiteRecipe recipe) async {
     if (_controller != null && _web != null) {
       return _controller!;
@@ -777,13 +807,17 @@ class WwmSiteCalculator {
     final Completer<void> loaded = Completer<void>();
     _web = HeadlessInAppWebView(
       // Desktop-sized viewport so the site renders its full layout (nav tabs, panels).
-      initialSize: const Size(1366, 900),
+      // Android measures this in physical pixels, so scale by the device pixel
+      // ratio to keep a ~1366px-wide page (otherwise phones get the mobile layout).
+      initialSize: _desktopViewportSize(),
       initialUrlRequest: URLRequest(url: WebUri(recipe.url)),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,
         cacheEnabled: true,
         isInspectable: kDebugMode,
         mediaPlaybackRequiresUserGesture: true,
+        preferredContentMode: UserPreferredContentMode.DESKTOP,
+        useWideViewPort: true,
       ),
       onWebViewCreated: (InAppWebViewController c) {
         _controller = c;
@@ -801,7 +835,12 @@ class WwmSiteCalculator {
         }
       },
     );
-    await _web!.run();
+    try {
+      await _web!.run().timeout(Duration(milliseconds: recipe.stepMs));
+    } catch (_) {
+      await dispose();
+      throw const WwmSiteCalculationException('load', 'Calculator view did not start.');
+    }
     try {
       await loaded.future
           .timeout(Duration(milliseconds: recipe.stepMs));
