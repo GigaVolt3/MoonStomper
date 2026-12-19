@@ -4,7 +4,7 @@ User-facing release notes. Every entry describes what changed for you, not how i
 
 ## [1.0.63] - 2026-12-19
 
-### ✨ New
+### ✨ New Features
 - Website: a new WWM Builds page (Home → WWM Builds) shows the builds you calculate in the app, with DPS, build details, effective stats, damage breakdown and gear.
 - Where Winds Meet: tap a gear piece to see its stats, with proper stat names, tiers and roll quality. Rates show as percentages.
 

@@ -11,7 +11,7 @@ describe('section tab strip model', () => {
   it('renders tabs for Home, Events, Chat and Me with the expected children', () => {
     const home = getSectionTabs('user', 'home');
     expect(home).not.toBeNull();
-    expect(home.items.map((c) => c.label)).toEqual(['Home', 'Redeem Codes', 'Player Search', 'Get the app']);
+    expect(home.items.map((c) => c.label)).toEqual(['Home', 'Redeem Codes', 'Player Search', 'WWM Builds', 'Get the app']);
     expect(home.activeChildId).toBe('home');
 
     const events = getSectionTabs('user', 'user-events');
