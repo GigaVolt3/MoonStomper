@@ -1,3 +1,4 @@
+import '../../core/utils/wwm_name_key.dart';
 
 String? validateNameplateInput({required String ign, required String uid}) {
   if (ign.isEmpty) {
@@ -50,17 +51,63 @@ Map<String, dynamic> buildNameplateUpdatePayload({
   };
 }
 
+/// Comparison key matching the server's nameKey() (see wwmNameKey).
+String nameplateNameKey(String value) => wwmNameKey(value);
+
+/// Old sect spellings and their official names (mirrors WWM_ALIASES.sect).
+const Map<String, String> nameplateSectAliases = <String, String>{
+  'Sectless Wanderer': 'Sectless',
+  'No Sect': 'Sectless',
+  'Lone Cloud Sect': 'Lone Cloud',
+  'Silver Needle Sect': 'Silver Needle',
+  'Masked Troupe': 'The Masked Troupe',
+  'Nine Mortal Sect': 'Nine Mortal Ways',
+};
+
+/// The option in [options] that means the same as [value] (by name key or
+/// alias), or null when the list does not know it.
+String? nameplateMatchOption(List<String> options, String value,
+    {Map<String, String> aliases = const <String, String>{}}) {
+  if (value.isEmpty) return null;
+  if (options.contains(value)) return value;
+  String key = nameplateNameKey(value);
+  for (final MapEntry<String, String> a in aliases.entries) {
+    if (nameplateNameKey(a.key) == key) {
+      key = nameplateNameKey(a.value);
+      break;
+    }
+  }
+  for (final String o in options) {
+    if (nameplateNameKey(o) == key) return o;
+  }
+  return null;
+}
+
+/// [options] with [current] in it exactly once, so a picker shows the user's
+/// saved choice instead of silently replacing it. A listed variant of the
+/// same name (different case/spacing) is replaced by the saved spelling.
+List<String> nameplateOptionsWith(List<String> options, String current) {
+  if (current.isEmpty || options.contains(current)) return options;
+  final String key = nameplateNameKey(current);
+  final int i = options.indexWhere((String o) => nameplateNameKey(o) == key);
+  if (i < 0) return <String>[...options, current];
+  return <String>[...options]..[i] = current;
+}
+
+/// Server list with 'None' first and duplicates (by name key) removed.
 List<String> parseNameplateMetadataList(List raw) {
-  final List<String> parsed = raw.map((e) => e.toString()).toList();
-  if (!parsed.contains('None')) parsed.insert(0, 'None');
+  final Set<String> seen = <String>{nameplateNameKey('None')};
+  final List<String> parsed = <String>['None'];
+  for (final dynamic e in raw) {
+    final String name = e.toString().trim();
+    if (name.isEmpty || !seen.add(nameplateNameKey(name))) continue;
+    parsed.add(name);
+  }
   return parsed;
 }
 
 List<Map<String, dynamic>> parseRegisteredUsers(List raw) {
-  return raw
-      .whereType<Map>()
-      .map((u) => Map<String, dynamic>.from(u))
-      .toList();
+  return raw.whereType<Map>().map((u) => Map<String, dynamic>.from(u)).toList();
 }
 
 String nameplateUserDisplayName(

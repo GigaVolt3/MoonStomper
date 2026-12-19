@@ -64,6 +64,7 @@ export const ROUTE_DESTINATION = {
   home: 'home',
   codes: 'home',
   'player-search': 'home',
+  wwm: 'home',
   downloads: 'home',
   'get-the-app': 'home',
   'user-events': 'events',

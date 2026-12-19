@@ -496,6 +496,21 @@ export const WWM_SCHEMA_SQL = `
     UNIQUE (user_id, build_fp)
   );
   CREATE INDEX IF NOT EXISTS idx_wwm_build_user ON wwm_build (user_id);
+
+  CREATE TABLE IF NOT EXISTS wwm_catalogue (
+    type TEXT NOT NULL,
+    name_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    official_id TEXT,
+    icon_url TEXT,
+    source TEXT NOT NULL DEFAULT 'scan',
+    aliases_json TEXT,
+    first_seen INTEGER,
+    last_seen INTEGER,
+    seen_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (type, name_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_wwm_catalogue_id ON wwm_catalogue (type, official_id);
 `;
 
 // Store-only DPS (v13): results computed by the public where-builds-meet site

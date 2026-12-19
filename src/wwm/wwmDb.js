@@ -232,6 +232,32 @@ export function createWwmDb(helpers = {}) {
       const res = await run('DELETE FROM wwm_build WHERE user_id = ?', [userId]);
       return toNumber(res?.rowsAffected);
     },
+
+    // ── wwm_catalogue ───────────────────────────────────────────────────────
+    // Names and ids learned from scans (the official dictionary tables are
+    // cached separately by officialDict.js).
+    async listCatalogue() {
+      return (await all('SELECT * FROM wwm_catalogue ORDER BY type, name', [])) || [];
+    },
+
+    async upsertCatalogue(entry = {}) {
+      const now = toNumber(entry.seenAt) || Date.now();
+      await run(
+        `INSERT INTO wwm_catalogue (type, name_key, name, official_id, icon_url, source, aliases_json, first_seen, last_seen, seen_count)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+         ON CONFLICT(type, name_key) DO UPDATE SET
+           name = excluded.name,
+           official_id = COALESCE(excluded.official_id, wwm_catalogue.official_id),
+           icon_url = COALESCE(excluded.icon_url, wwm_catalogue.icon_url),
+           aliases_json = COALESCE(excluded.aliases_json, wwm_catalogue.aliases_json),
+           last_seen = excluded.last_seen,
+           seen_count = wwm_catalogue.seen_count + 1`,
+        [
+          entry.type, entry.nameKey, entry.name, entry.officialId ?? null, entry.iconUrl ?? null,
+          entry.source || 'scan', entry.aliasesJson ?? null, now, now,
+        ],
+      );
+    },
   };
 }
 

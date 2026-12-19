@@ -216,6 +216,22 @@ export function registerWwmRoutes(app, deps = {}) {
     }
   });
 
+  // GET /api/wwm/catalogue[?type=sect|martial_art|inner_way|mystic_skill]
+  // Official names (plus names learned from scans) with ids, icons, aliases.
+  app.get('/api/wwm/catalogue', requireAuth, async (req, res) => {
+    try {
+      const catalogue = deps.catalogue || (await import('../../wwm/catalogue.js')).wwmCatalogue;
+      const { WWM_CATALOGUE_TYPES } = await import('../../utils/wwmNames.js');
+      const wanted = typeof req.query?.type === 'string' && req.query.type ? [req.query.type] : WWM_CATALOGUE_TYPES;
+      if (wanted.some((t) => !WWM_CATALOGUE_TYPES.includes(t))) return fail(res, 400, 'Unknown catalogue type');
+      const out = {};
+      for (const t of wanted) out[t] = await catalogue.list(t);
+      return res.json({ ok: true, catalogue: out });
+    } catch (err) {
+      return fail(res, errorStatus(err), err?.message || 'Failed to load catalogue');
+    }
+  });
+
   // GET /api/wwm/meta
   app.get('/api/wwm/meta', requireAuth, async (req, res) => {
     try {

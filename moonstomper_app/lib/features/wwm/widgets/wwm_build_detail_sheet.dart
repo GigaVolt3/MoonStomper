@@ -66,6 +66,10 @@ class _WwmBuildDetailSheet extends StatefulWidget {
 
 class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
+  /// Gear slots whose stats are expanded (tap a gear tile to toggle).
+
+  final Set<int> _openGear = <int>{};
+
   late Future<WwmBuildDetail> _future;
 
   bool _busy = false;
@@ -532,7 +536,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
                           label:
 
-                              '${formatWwmGraduationRate(d.graduationRate)} graduation',
+                              '${formatWwmGraduationRate(d.graduationRate)} perfect',
 
                           variant: AppBadgeVariant.jade,
 
@@ -828,7 +832,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
               if (d.graduationRate != null)
 
-                _kv('Graduation rate',
+                _kv('Gear perfection',
 
                     formatWwmGraduationRate(d.graduationRate)),
 
@@ -838,23 +842,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
               if (d.innerWaysDetailed.isNotEmpty)
 
-                _kv(
-
-                  'Inner ways',
-
-                  d.innerWaysDetailed
-
-                      .map((WwmInnerWay w) => w.tier == null
-
-                          ? w.name
-
-                          : '${w.name} (${w.tier})')
-
-                      .join(', '),
-
-                  last: true,
-
-                ),
+                _innerWaysBlock(d.innerWaysDetailed),
 
               if (d.buildName == null &&
 
@@ -1225,6 +1213,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
         Text(
 
           'Calculated by where-builds-meet website'
+
           '${d.siteVersion != null && d.siteVersion!.isNotEmpty ? ' | ${d.siteVersion}' : ''} | '
 
           'Last seen ${formatWwmRelative(d.lastSeen)} · ${d.timesSeen}x',
@@ -1271,51 +1260,57 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
     return Padding(
 
-      padding: EdgeInsets.only(top: 6, bottom: last ? 6 : 6),
+      padding: const EdgeInsets.symmetric(vertical: 6),
 
       child: Row(
 
+        crossAxisAlignment: CrossAxisAlignment.start,
+
         children: <Widget>[
-
-          Expanded(
-
-            child: Text(
-
-              label,
-
-              style: TextStyle(
-
-                fontSize: 13,
-
-                color: dark
-
-                    ? AppColors.textSecondaryDark
-
-                    : AppColors.textSecondaryLight,
-
-              ),
-
-            ),
-
-          ),
 
           Text(
 
-            value,
+            label,
 
             style: TextStyle(
 
               fontSize: 13,
 
-              fontWeight: FontWeight.w600,
-
               color: dark
 
-                  ? AppColors.textPrimaryDark
+                  ? AppColors.textSecondaryDark
 
-                  : AppColors.textPrimaryLight,
+                  : AppColors.textSecondaryLight,
 
-              fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+            ),
+
+          ),
+
+          const SizedBox(width: 16),
+
+          Expanded(
+
+            child: Text(
+
+              value,
+
+              textAlign: TextAlign.end,
+
+              style: TextStyle(
+
+                fontSize: 13,
+
+                fontWeight: FontWeight.w600,
+
+                color: dark
+
+                    ? AppColors.textPrimaryDark
+
+                    : AppColors.textPrimaryLight,
+
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+
+              ),
 
             ),
 
@@ -1330,6 +1325,118 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
   }
 
 
+
+  /// Inner ways get their own stacked block: label on top, one row per
+
+  /// inner way with its tier as a small chip, so long names never squeeze
+
+  /// the label.
+
+  Widget _innerWaysBlock(List<WwmInnerWay> ways) {
+
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+
+    final Color secondary =
+
+        dark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
+
+    final Color primary =
+
+        dark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+
+    final Color border = dark ? AppColors.darkBorder : AppColors.lightBorder;
+
+    return Padding(
+
+      padding: const EdgeInsets.symmetric(vertical: 6),
+
+      child: Column(
+
+        crossAxisAlignment: CrossAxisAlignment.start,
+
+        children: <Widget>[
+
+          Text('Inner ways', style: TextStyle(fontSize: 13, color: secondary)),
+
+          const SizedBox(height: 6),
+
+          for (final WwmInnerWay w in ways)
+
+            Padding(
+
+              padding: const EdgeInsets.symmetric(vertical: 3),
+
+              child: Row(
+
+                children: <Widget>[
+
+                  Expanded(
+
+                    child: Text(
+
+                      w.name,
+
+                      style: TextStyle(
+
+                        fontSize: 13,
+
+                        fontWeight: FontWeight.w600,
+
+                        color: primary,
+
+                      ),
+
+                    ),
+
+                  ),
+
+                  if ((w.tier ?? '').isNotEmpty)
+
+                    Container(
+
+                      padding: const EdgeInsets.symmetric(
+
+                          horizontal: 8, vertical: 2),
+
+                      decoration: BoxDecoration(
+
+                        borderRadius: BorderRadius.circular(999),
+
+                        border: Border.all(color: border),
+
+                      ),
+
+                      child: Text(
+
+                        w.tier!,
+
+                        style: TextStyle(
+
+                          fontSize: 11.5,
+
+                          fontWeight: FontWeight.w600,
+
+                          color: secondary,
+
+                        ),
+
+                      ),
+
+                    ),
+
+                ],
+
+              ),
+
+            ),
+
+        ],
+
+      ),
+
+    );
+
+  }
 
   List<Widget> _statRows(
 
@@ -1567,11 +1674,23 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
     final Color rarity = wwmRarityColor(g.star);
 
-    final String slotTitle = g.slotName.isNotEmpty
+    // Builds saved before the server named slots still say "Slot N".
 
-        ? g.slotName
+    const Map<int, String> slotNames = <int, String>{
 
-        : (g.slot > 0 ? 'Slot ${g.slot}' : 'Gear');
+      1: 'Left Weapon', 2: 'Right Weapon', 3: 'Helmet', 4: 'Chestpiece',
+
+      5: 'Greaves', 8: 'Bracer', 9: 'Ring', 10: 'Disc', 11: 'Pendant', 21: 'Bow',
+
+    };
+
+    final String slotTitle =
+
+        g.slotName.isNotEmpty && g.slotName != 'Slot ${g.slot}'
+
+            ? g.slotName
+
+            : (slotNames[g.slot] ?? (g.slot > 0 ? 'Slot ${g.slot}' : 'Gear'));
 
     final String durability = g.durability <= 0
 
@@ -1585,7 +1704,25 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
 
 
-    return Container(
+    final bool hasStats = g.baseAttrs.isNotEmpty || g.affixes.isNotEmpty;
+
+    final bool open = hasStats && _openGear.contains(g.slot);
+
+    return GestureDetector(
+
+      behavior: HitTestBehavior.opaque,
+
+      onTap: hasStats
+
+          ? () => setState(() {
+
+                if (!_openGear.remove(g.slot)) _openGear.add(g.slot);
+
+              })
+
+          : null,
+
+      child: Container(
 
       padding: const EdgeInsets.all(10),
 
@@ -1663,7 +1800,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
                         Text(
 
-                          '${g.star}â˜… ${wwmRarityName(g.star)}',
+                          '${g.star}\u2605 ${wwmRarityName(g.star)}',
 
                           style: TextStyle(
 
@@ -1697,11 +1834,23 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
               ),
 
+              if (hasStats)
+
+                Icon(
+
+                  open ? Icons.expand_less : Icons.expand_more,
+
+                  size: 20,
+
+                  color: muted,
+
+                ),
+
             ],
 
           ),
 
-          if (g.baseAttrs.isNotEmpty) ...<Widget>[
+          if (open && g.baseAttrs.isNotEmpty) ...<Widget>[
 
             const SizedBox(height: 8),
 
@@ -1789,7 +1938,7 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
           ],
 
-          if (g.affixes.isNotEmpty) ...<Widget>[
+          if (open && g.affixes.isNotEmpty) ...<Widget>[
 
             const SizedBox(height: 8),
 
@@ -1905,7 +2054,11 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
                         Text(
 
-                          _fmtValue(a.value),
+                          a.kind == 'percent'
+
+                              ? '${_fmtValue(a.value)}%'
+
+                              : _fmtValue(a.value),
 
                           style: TextStyle(
 
@@ -1956,6 +2109,8 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
           ],
 
         ],
+
+      ),
 
       ),
 
@@ -2176,3 +2331,4 @@ class _WwmBuildDetailSheetState extends State<_WwmBuildDetailSheet> {
 
 
 }
+

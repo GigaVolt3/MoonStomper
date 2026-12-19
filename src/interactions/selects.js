@@ -2,7 +2,8 @@ import _discordPkg from 'discord.js';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ComponentType , MessageFlags } = _discordPkg;
 import { getProfile, saveProfile, hasProfile } from '../database/db.js';
 import { sendPartnerInvite, sendDiscipleInvite } from '../services/inviteService.js';
-import { INNER_WAYS_DB } from '../utils/innerWays.js';
+import { findInnerWay } from '../utils/innerWays.js';
+import { canonicalWwmNameSync } from '../wwm/catalogue.js';
 import { parseVacationDuration, VACATION_DURATIONS } from '../utils/vacationScheduler.js';
 import { getBotOwnerId } from '../utils/constants.js';
 
@@ -391,17 +392,19 @@ export async function handleSelect(interaction) {
     const slotKey = `slot_${slotIndex}`;
     const currentSlot = profile.inner_ways[slotKey] || { name: 'None', tier: 'T0', type: 'Universal' };
 
+    const innerName = selectedValue === 'None' ? 'None' : canonicalWwmNameSync('inner_way', selectedValue);
     let type = 'Universal';
-    if (selectedValue !== 'None') {
-      const dbItem = INNER_WAYS_DB[selectedValue];
-      type = dbItem ? dbItem.type : 'Universal';
+    if (innerName !== 'None') {
+      const dbItem = findInnerWay(innerName)?.data;
+      // Names learned from scans have no static details yet.
+      type = dbItem ? dbItem.type : '';
     }
 
     saveProfile(targetUserId, {
       inner_ways: {
         ...profile.inner_ways,
         [slotKey]: {
-          name: selectedValue,
+          name: innerName,
           tier: currentSlot.tier || 'T0',
           type: type
         }
@@ -412,7 +415,7 @@ export async function handleSelect(interaction) {
 
   } else if (action === 'sect') {
 
-    saveProfile(targetUserId, { sect: selectedValue }, interaction.user.username);
+    saveProfile(targetUserId, { sect: canonicalWwmNameSync('sect', selectedValue) }, interaction.user.username);
     await interaction.deferUpdate();
     await updateOriginalProfileMessage(interaction.client, targetUserId, interaction.guild);
 

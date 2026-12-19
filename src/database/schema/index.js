@@ -173,6 +173,14 @@ export const SCHEMA_MIGRATIONS = [
       )`);
       handle.exec('DELETE FROM wwm_build WHERE result_json IS NULL');
     }
+  },
+  {
+    // Catalogue of WWM names/ids learned from profile scans.
+    version: 14,
+    name: 'wwm_catalogue',
+    up(handle) {
+      execSchemaSql(handle, WWM_SCHEMA_SQL, 'wwm-catalogue');
+    }
   }
 ];
 

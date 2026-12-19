@@ -149,7 +149,6 @@ class WwmBuildCardTile extends StatelessWidget {
         ? (dps / best).clamp(0.0, 1.0).toDouble()
         : 0.0;
 
-    final List<dynamic> rarities = wwmDynList(wwmGet(c, 'gearRarities'));
 
     return AppCard(
       onTap: onTap,
@@ -195,7 +194,7 @@ class WwmBuildCardTile extends StatelessWidget {
                                   TextStyle(fontSize: 12, color: secondary)),
                         if (graduationRate != null)
                           Text(
-                              '${formatWwmGraduationRate(graduationRate)} graduation',
+                              '${formatWwmGraduationRate(graduationRate)} perfect',
                               style: const TextStyle(
                                   fontSize: 12, color: AppColors.jade)),
                         if (path.isEmpty &&
@@ -230,8 +229,8 @@ class WwmBuildCardTile extends StatelessWidget {
                       Text(
                         card.innerWaysDetailed
                             .map((WwmInnerWay w) => w.tier == null
-                                ? '- ${w.name}'
-                                : '- ${w.name} (${w.tier})')
+                                ? w.name
+                                : '${w.name} (${w.tier})')
                             .join(' · '),
                         style: TextStyle(fontSize: 11.5, color: muted),
                         maxLines: 2,
@@ -308,7 +307,7 @@ class WwmBuildCardTile extends StatelessWidget {
               ),
             ],
           ),
-          if (dps != null) ...<Widget>[
+          if (dps != null && ratio < 0.999) ...<Widget>[
             const SizedBox(height: 10),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
@@ -322,33 +321,6 @@ class WwmBuildCardTile extends StatelessWidget {
               ),
             ),
           ],
-          if (_hasAnyIcons(c)) ...<Widget>[
-            const SizedBox(height: 12),
-            _iconRow(c),
-          ],
-          if (rarities.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: rarities.map((dynamic g) {
-                final int star = wwmInt(wwmGet(g, 'star'));
-                final String slot = wwmStr(wwmGet(g, 'slot'));
-                return Tooltip(
-                  message:
-                      '${slot.isEmpty ? 'Gear' : slot}: ${wwmRarityName(star)} ($star star)',
-                  child: Container(
-                    width: 24,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: wwmRarityColor(star),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ],
           const SizedBox(height: 10),
           Text(
             'First seen ${formatWwmRelative(firstSeen)} · '
@@ -359,44 +331,6 @@ class WwmBuildCardTile extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  bool _hasAnyIcons(dynamic c) {
-    if (wwmGet(c, 'martialMain') != null) return true;
-    if (wwmGet(c, 'martialSub') != null) return true;
-    return wwmDynList(wwmGet(c, 'innerWays')).isNotEmpty;
-  }
-
-  Widget _iconRow(dynamic c) {
-    final dynamic main = wwmGet(c, 'martialMain');
-    final dynamic sub = wwmGet(c, 'martialSub');
-    final List<dynamic> inner = wwmDynList(wwmGet(c, 'innerWays'));
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: <Widget>[
-        if (main != null)
-          WwmNamedIconChip(
-            named: main,
-            size: 34,
-            borderColor: AppColors.gold,
-          ),
-        if (sub != null)
-          WwmNamedIconChip(
-            named: sub,
-            size: 30,
-            borderColor: AppColors.goldDark,
-          ),
-        if ((main != null || sub != null) && inner.isNotEmpty)
-          const SizedBox(width: 4),
-        ...inner.take(4).map((dynamic e) => WwmNamedIconChip(
-              named: e,
-              size: 26,
-              borderColor: AppColors.azure,
-            )),
-      ],
     );
   }
 

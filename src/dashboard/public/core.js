@@ -40,11 +40,12 @@ async function resolveUserNames(ids) {
 const NAV_MODEL = [
   {
     id: 'home', destination: 'home', label: 'Home', icon: 'home', route: 'home',
-    routes: ['home', 'codes', 'player-search', 'downloads', 'get-the-app'],
+    routes: ['home', 'codes', 'player-search', 'wwm', 'downloads', 'get-the-app'],
     children: [
       { id: 'home', label: 'Home', icon: 'home', route: 'home' },
       { id: 'codes', label: 'Redeem Codes', icon: 'ticket', route: 'codes' },
       { id: 'player-search', label: 'Player Search', icon: 'search', route: 'player-search', auth: true },
+      { id: 'wwm', label: 'WWM Builds', icon: 'swords', route: 'wwm', auth: true, keywords: 'where winds meet dps gear build' },
       { id: 'downloads', label: 'Get the app', icon: 'download', route: 'downloads' },
     ],
   },

@@ -2,6 +2,17 @@
 
 User-facing release notes. Every entry describes what changed for you, not how it was built.
 
+## [1.0.63] - 2026-12-19
+
+### ✨ New
+- Website: a new WWM Builds page (Home → WWM Builds) shows the builds you calculate in the app, with DPS, build details, effective stats, damage breakdown and gear.
+- Where Winds Meet: tap a gear piece to see its stats, with proper stat names, tiers and roll quality. Rates show as percentages.
+
+### 🐛 Bug Fixes
+- Where Winds Meet: gear shows real slot names (Left Weapon, Helmet, Bracer…) instead of "Slot 1", and the rarity star displays correctly.
+- Where Winds Meet: the Inner ways row no longer squeezes its label into a thin column, and the build card drops the confusing initials circles and rarity strip.
+- Where Winds Meet: "graduation" is now called gear perfection ("53.2% perfect").
+
 ## [1.0.62] - 2026-12-19
 
 ### 🐛 Bug Fixes

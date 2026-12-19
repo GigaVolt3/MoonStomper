@@ -1,14 +1,18 @@
 
+import { nameKey } from './wwmNames.js';
+
+// Official spellings (base_school table of the official WWM website). Older
+// spellings such as "Lone Cloud Sect" still resolve through WWM_ALIASES.
 export const SECTS_LIST = [
   "Sectless",
   "Hollow Vale",
   "Inkbound Order",
-  "Lone Cloud Sect",
+  "Lone Cloud",
   "Midnight Blades",
   "Mohist Hill",
   "Nine Mortal Ways",
   "Raging Tides",
-  "Silver Needle Sect",
+  "Silver Needle",
   "The Masked Troupe",
   "Velvet Shade",
   "Well of Heaven"
@@ -372,17 +376,32 @@ export const INNER_WAYS_DB = {
 
 
 
+let innerWayKeyIndex = null;
+// Case/spacing/punctuation-insensitive INNER_WAYS_DB lookup. Returns
+// { name, data } with the DB's own key, or null for names it does not know
+// (for example ones learned from profile scans).
+export function findInnerWay(name) {
+  if (!name) return null;
+  if (typeof name !== 'string') return null;
+  if (Object.hasOwn(INNER_WAYS_DB, name)) return { name, data: INNER_WAYS_DB[name] };
+  if (!innerWayKeyIndex) {
+    innerWayKeyIndex = new Map(Object.keys(INNER_WAYS_DB).map((k) => [nameKey(k), k]));
+  }
+  const hit = innerWayKeyIndex.get(nameKey(name));
+  return hit ? { name: hit, data: INNER_WAYS_DB[hit] } : null;
+}
+
 export function validateLoadout(primary, secondary, innerWays) {
   const warnings = [];
-  const equippedWeapons = [primary, secondary].filter(Boolean);
+  const equippedKeys = [primary, secondary].filter(Boolean).map(nameKey);
 
   if (!innerWays) return warnings;
 
   Object.entries(innerWays).forEach(([slotKey, item]) => {
     if (!item || !item.name) return;
-    const dbItem = INNER_WAYS_DB[item.name];
+    const dbItem = findInnerWay(item.name)?.data;
     if (dbItem && dbItem.type === "Weapon Specific") {
-      const hasRequiredWeapon = dbItem.weapons.some(w => equippedWeapons.includes(w));
+      const hasRequiredWeapon = dbItem.weapons.some(w => equippedKeys.includes(nameKey(w)));
       if (!hasRequiredWeapon) {
         const slotNum = slotKey.replace("slot_", "");
         warnings.push(`Slot ${slotNum}: ${item.name} requires ${dbItem.weapons.join(' or ')}`);

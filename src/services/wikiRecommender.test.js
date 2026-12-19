@@ -192,3 +192,14 @@ describe('wikiRecommender', () => {
     expect(guide).toContain('ms-chat-rcmd-card');
   });
 });
+
+describe('extractQueryTokens CJK', () => {
+  it('keeps Chinese text and adds bigrams so names inside questions match', async () => {
+    const { extractQueryTokens } = await import('./wikiRecommender.js');
+    const tokens = extractQueryTokens('无名剑法怎么玩');
+    expect(tokens).toContain('无名剑法怎么玩');
+    expect(tokens).toContain('无名');
+    expect(tokens).toContain('剑法');
+    expect(extractQueryTokens('剑')).toEqual(['剑']);
+  });
+});

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import 'edit_nameplate_constants.dart';
+import 'edit_nameplate_validation.dart';
 import '../../core/theme/app_typography.dart';
 
 class EditNameplateInnerWayRow extends StatelessWidget {
@@ -24,6 +25,8 @@ class EditNameplateInnerWayRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Keep the saved inner way selectable even if the list lacks it.
+    final List<String> options = nameplateOptionsWith(innerWays, currentName);
     return LayoutBuilder(
       builder: (context, constraints) {
         final bool isNarrowRow = constraints.maxWidth < 450;
@@ -42,9 +45,7 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                   Expanded(
                     flex: 3,
                     child: DropdownButtonFormField<String>(
-                      initialValue: innerWays.contains(currentName)
-                          ? currentName
-                          : innerWays.first,
+                      initialValue: currentName,
                       dropdownColor: AppColors.darkSurface,
                       decoration: InputDecoration(
                         isDense: true,
@@ -54,11 +55,10 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                         filled: true,
                         fillColor: AppColors.darkCard,
                       ),
-                      items: innerWays
+                      items: options
                           .map((iw) => DropdownMenuItem(
                               value: iw,
-                              child: Text(iw,
-                                  style: AppTypography.caption12)))
+                              child: Text(iw, style: AppTypography.caption12)))
                           .toList(),
                       onChanged: (val) {
                         if (val != null) onNameChanged(val);
@@ -69,8 +69,9 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                   SizedBox(
                     width: 75,
                     child: DropdownButtonFormField<String>(
-                      initialValue:
-                          nameplateTiers.contains(currentTier) ? currentTier : 'T0',
+                      initialValue: nameplateTiers.contains(currentTier)
+                          ? currentTier
+                          : 'T0',
                       dropdownColor: AppColors.darkSurface,
                       decoration: InputDecoration(
                         isDense: true,
@@ -112,20 +113,17 @@ class EditNameplateInnerWayRow extends StatelessWidget {
             Expanded(
               flex: 3,
               child: DropdownButtonFormField<String>(
-                initialValue: innerWays.contains(currentName)
-                    ? currentName
-                    : innerWays.first,
+                initialValue: currentName,
                 dropdownColor: AppColors.darkSurface,
                 decoration: InputDecoration(
                   isDense: true,
-                  contentPadding:
-                      AppSpacing.h10v8,
-                  border:
-                      OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+                  contentPadding: AppSpacing.h10v8,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(6)),
                   filled: true,
                   fillColor: AppColors.darkCard,
                 ),
-                items: innerWays
+                items: options
                     .map((iw) => DropdownMenuItem(
                         value: iw,
                         child: Text(iw, style: AppTypography.caption12)))
@@ -146,8 +144,8 @@ class EditNameplateInnerWayRow extends StatelessWidget {
                   isDense: true,
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                  border:
-                      OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(6)),
                   filled: true,
                   fillColor: AppColors.darkCard,
                 ),
@@ -234,7 +232,6 @@ class EditNameplateTagPicker extends StatelessWidget {
             ),
             const SizedBox(height: 8),
           ],
-
           Autocomplete<Map<String, dynamic>>(
             optionsBuilder: (TextEditingValue textEditingValue) {
               final String q = textEditingValue.text.trim().toLowerCase();
@@ -267,8 +264,7 @@ class EditNameplateTagPicker extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: 'Search player to add...',
                   isDense: true,
-                  contentPadding:
-                      AppSpacing.h10v8,
+                  contentPadding: AppSpacing.h10v8,
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(6)),
                   filled: true,

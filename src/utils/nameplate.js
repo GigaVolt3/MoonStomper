@@ -1,4 +1,4 @@
-import { INNER_WAYS_DB, validateLoadout } from './innerWays.js';
+import { findInnerWay, validateLoadout } from './innerWays.js';
 import { processSVGToPNG } from '../workers/imageWorkerPool.js';
 
 
@@ -101,9 +101,9 @@ export function createNameplateText(profile, username, isRegistered = true, isSe
     const symbol = slotSymbols[index];
 
     if (item && item.name && item.name !== 'None') {
-      const dbItem = INNER_WAYS_DB[item.name];
-      const typeStr = dbItem ? dbItem.type : 'Universal';
-      lines.push(`${symbol} \`[${typeStr}]\` **${item.name}** \`(${item.tier || 'T0'})\``);
+      const dbItem = findInnerWay(item.name)?.data;
+      const typeTag = dbItem?.type ? `\`[${dbItem.type}]\` ` : '';
+      lines.push(`${symbol} ${typeTag}**${item.name}** \`(${item.tier || 'T0'})\``);
     } else {
       lines.push(`${symbol} *(Empty)*`);
     }

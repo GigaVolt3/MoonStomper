@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { wwmDb as defaultWwmDb } from './wwmDb.js';
 import { buildFingerprint } from './fingerprint.js';
 import { getOfficialDict as defaultGetOfficialDict, lookupEntry } from './officialDict.js';
+import { createWwmCatalogue, resolveInIndex, wwmCatalogue } from './catalogue.js';
 
 // Store-only WWM service. DPS is computed by the public where-builds-meet
 // site, driven by the Flutter app in a headless webview; the app POSTs
@@ -21,6 +22,80 @@ const MAX_ARR = { martialArts: 20, innerWays: 20, notices: 50, stats: 100, break
 const VALID_SORTS = new Set(['dps', 'recent', 'used']);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RECIPE_FILE = path.join(__dirname, 'siteRecipe.json');
+const GEAR_STATS_FILE = path.join(__dirname, 'data', 'gearStats.json');
+
+// ── Gear stats ───────────────────────────────────────────────────────────────
+// Slot ids from the game's wearEquips map. Names follow the where-builds-meet
+// site where it names a slot (its import notices); 9, 10, 11 and 21 come from
+// the old import map and the item icons.
+const SLOT_NAMES = {
+  1: 'Left Weapon', 2: 'Right Weapon', 3: 'Helmet', 4: 'Chestpiece', 5: 'Greaves',
+  8: 'Bracer', 9: 'Ring', 10: 'Disc', 11: 'Pendant', 21: 'Bow',
+};
+const STAT_LABEL_OVERRIDES = {
+  W_DEF: 'Physical Defense', HP_MAX: 'Max HP', MIN_W_ATK: 'Min Physical Attack', MAX_W_ATK: 'Max Physical Attack',
+  ARCHER_DAMAGE: 'Bow Damage', ARCHER_WEAKPOINT_DAMAGE: 'Bow Weak Point Damage',
+};
+let gearStatsCache = null;
+function loadGearStats() {
+  if (gearStatsCache) return gearStatsCache;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(GEAR_STATS_FILE, 'utf8'));
+    gearStatsCache = {
+      affixMap: isObj(parsed.affixMap) ? parsed.affixMap : {},
+      baseAttributeKeys: isObj(parsed.baseAttributeKeys) ? parsed.baseAttributeKeys : {},
+      labels: isObj(parsed.labels) ? parsed.labels : {},
+    };
+  } catch {
+    gearStatsCache = { affixMap: {}, baseAttributeKeys: {}, labels: {} };
+  }
+  return gearStatsCache;
+}
+// "maxBellstrike" -> "Max Bellstrike Attack", "swordDmgBoost" -> "Sword DMG Boost".
+function humanizeStatKey(key) {
+  const words = String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').split(/\s+/).filter(Boolean)
+    .map((w) => (w.toLowerCase() === 'dmg' ? 'DMG' : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()));
+  if (words.length === 2 && /^(Min|Max)$/.test(words[0])) words.push('Attack');
+  return words.join(' ');
+}
+function statLabel(stats, statKey, rawKey) {
+  return cleanStr(stats.labels[statKey]) || STAT_LABEL_OVERRIDES[rawKey] || humanizeStatKey(statKey || rawKey);
+}
+// Rates come as fractions (0.0414 = 4.14%); flat stats are whole-ish numbers.
+function statValue(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return { value: 0, percent: false };
+  const percent = n !== 0 && Math.abs(n) < 1;
+  return { value: percent ? Math.round(n * 10000) / 100 : Math.round(n * 100) / 100, percent };
+}
+export function gearStatsFromExVo(exVo, stats = loadGearStats()) {
+  const ex = isObj(exVo) ? exVo : {};
+  const baseAttrs = Object.entries(isObj(ex.baseAttrs) ? ex.baseAttrs : {}).map(([key, raw]) => {
+    const statKey = cleanStr(stats.baseAttributeKeys[key]) || null;
+    const { value } = statValue(raw);
+    return { key, label: statLabel(stats, statKey, key), value, known: true };
+  });
+  const affixes = [];
+  for (const entry of Array.isArray(ex.baseAffixes) ? ex.baseAffixes : []) {
+    const d = Array.isArray(entry?.equipmentDetails) ? entry.equipmentDetails : (Array.isArray(entry) ? entry : null);
+    if (!d || d[0] === undefined || d[0] === null || d[0] === '') continue;
+    const affixId = String(d[0]);
+    const statKey = cleanStr(stats.affixMap[affixId]) || null;
+    const rollQuality = numOrNull(d[2]) ?? 0;
+    const tier = numOrNull(d[3]) ?? 0;
+    // 29xxxx ids flagged false are set/engrave effects, not stats.
+    if (!statKey && d[4] === false && /^29\d{4}$/.test(affixId)) {
+      affixes.push({ affixId, key: affixId, label: `Set effect #${affixId}`, value: 0, rollQuality, tier, known: false, kind: 'setEffect' });
+      continue;
+    }
+    const { value, percent } = statValue(d[1]);
+    affixes.push({
+      affixId, key: statKey || affixId, label: statKey ? statLabel(stats, statKey) : '', value, rollQuality, tier,
+      known: Boolean(statKey), kind: percent ? 'percent' : '',
+    });
+  }
+  return { baseAttrs, affixes };
+}
 
 export class WwmValidationError extends Error {
   constructor(message) { super(message); this.name = 'WwmValidationError'; this.status = 400; }
@@ -167,6 +242,7 @@ export function createWwmService(options = {}) {
   const getDict = typeof options.getOfficialDict === 'function' ? options.getOfficialDict : defaultGetOfficialDict;
   const nowFn = typeof options.now === 'function' ? options.now : Date.now;
   const getRecipe = options.getSiteRecipe || getSiteRecipe;
+  const catalogue = options.catalogue || createWwmCatalogue({ db, getOfficialDict: getDict, now: nowFn });
 
   async function safeDict() {
     try { const d = await getDict(); return isObj(d) ? d : { dicts: {} }; } catch { return { dicts: {} }; }
@@ -183,25 +259,41 @@ export function createWwmService(options = {}) {
       const itemId = itemIdRaw === null || itemIdRaw === undefined ? null : (Number.isFinite(Number(itemIdRaw)) && /^-?\d+$/.test(String(itemIdRaw)) ? Number(itemIdRaw) : itemIdRaw);
       const eq = itemId !== null ? lookupEntry(dict, 'equip', itemId) : null;
       const star = numOrNull(eq?.star);
+      const { baseAttrs, affixes } = gearStatsFromExVo(det.exVo);
       return {
-        slot: Number.isFinite(Number(slot)) ? Number(slot) : slot, slotName: `Slot ${slot}`, itemId, star,
+        slot: Number.isFinite(Number(slot)) ? Number(slot) : slot, slotName: SLOT_NAMES[slot] || `Slot ${slot}`, itemId, star,
         iconUrl: cleanStr(eq?.icon_url || eq?.long_icon_url || eq?.iconUrl) || null,
-        durability: numOrNull(det.exVo?.durability), baseAttrs: [], affixes: [],
+        durability: numOrNull(det.exVo?.durability), baseAttrs, affixes,
       };
     });
   }
 
-  function cardContentFor(result, data, dict) {
+  // Official name/id/icon for a scanned martial art or inner way. The official
+  // id from roleInfo wins over the DPS site's spelling; unknown names pass
+  // through unchanged.
+  function catalogueRef(idx, type, name, id) {
+    const byId = id !== null && id !== undefined && id !== '' ? resolveInIndex(idx, type, id) : null;
+    const hit = byId || resolveInIndex(idx, type, name);
+    const rawId = id === null || id === undefined || id === '' || id === 0 ? null : String(id);
+    return { id: hit?.officialId ?? rawId, name: hit?.name || name, iconUrl: hit?.iconUrl || null };
+  }
+
+  function cardContentFor(result, data, dict, idx = null) {
     const gear = gearFromRole(data, dict);
     const gearScore = Math.round(gear.reduce((s, g) => s + (g.star ?? 0) * 10, 0) * 100) / 100;
-    const martialMain = result.martialArts[0] ? ref(result.martialArts[0]) : ref('Unknown');
-    const martialSub = result.martialArts[1] ? ref(result.martialArts[1]) : ref('Unknown');
+    const martialIds = [data.kongfuMain, data.kongfuSub];
+    const martial = result.martialArts.map((name, i) => catalogueRef(idx, 'martial_art', name, i < 2 ? martialIds[i] : null));
+    const slots = Array.isArray(data.passiveSlots) ? data.passiveSlots : [];
+    const pairInner = slots.length === result.innerWays.length;
+    const innerWays = result.innerWays.map((w, i) => ({ ...catalogueRef(idx, 'inner_way', w.name, pairInner ? slots[i] : null), tier: w.tier }));
+    const martialMain = martial[0] || ref('Unknown');
+    const martialSub = martial[1] || ref('Unknown');
     return {
       label: result.buildName, name: result.buildName, dps: result.dps, gearScore,
       graduationRate: result.graduationRate, buildName: result.buildName, rotationName: result.rotationName, path: result.path,
       matchedBuild: { name: result.buildName, path: result.path, rotation: result.rotationName },
-      martialMain, martialSub, martialArts: result.martialArts,
-      innerWays: result.innerWays.map((w) => ({ id: null, name: w.name, tier: w.tier, iconUrl: null })),
+      martialMain, martialSub, martialArts: martial.map((m) => m.name),
+      innerWays, catalogued: true,
       gearRarities: gear.map((g) => ({ slot: g.slot, star: g.star })),
     };
   }
@@ -223,16 +315,21 @@ export function createWwmService(options = {}) {
       firstSeen: isoOrNull(row.first_seen), lastSeen: isoOrNull(row.last_seen), timesSeen: numOrNull(row.times_seen) ?? 0,
       dps, gearScore: numOrNull(content.gearScore) ?? 0,
       graduationRate, buildName: buildName || label, rotationName, path: pth,
-      martialArts: Array.isArray(result.martialArts) ? result.martialArts : (Array.isArray(content.martialArts) ? content.martialArts : []),
-      innerWays: hasResult && Array.isArray(result.innerWays)
-        ? result.innerWays.map((w) => ({ id: null, name: w.name, tier: w.tier ?? null, iconUrl: null }))
-        : (Array.isArray(content.innerWays) ? content.innerWays : []),
+      // card_json carries official names/ids/icons (catalogued); older rows
+      // fall back to the raw site result.
+      martialArts: content.catalogued && Array.isArray(content.martialArts) ? content.martialArts
+        : Array.isArray(result.martialArts) ? result.martialArts : (Array.isArray(content.martialArts) ? content.martialArts : []),
+      innerWays: content.catalogued && Array.isArray(content.innerWays) ? content.innerWays
+        : hasResult && Array.isArray(result.innerWays)
+          ? result.innerWays.map((w) => ({ id: null, name: w.name, tier: w.tier ?? null, iconUrl: null }))
+          : (Array.isArray(content.innerWays) ? content.innerWays : []),
       notices: Array.isArray(result.notices) ? result.notices : [],
       stats: Array.isArray(result.stats) ? result.stats : [],
       breakdown: Array.isArray(result.breakdown) ? result.breakdown : [],
       siteVersion: result.siteVersion ?? null, recipeVersion: result.recipeVersion ?? null,
       calculatedAt: row.calculated_at || result.calculatedAt || null,
-      matchedBuild: { name: buildName || label, path: pth, rotation: rotationName },
+      matchedBuild: { name: cleanStr(row.matched_build_override) || buildName || label, path: pth, rotation: rotationName },
+      matchedBuildOverride: cleanStr(row.matched_build_override) || null,
       martialMain: isObj(content.martialMain) ? content.martialMain : ref('Unknown'),
       martialSub: isObj(content.martialSub) ? content.martialSub : ref('Unknown'),
       gearRarities: Array.isArray(content.gearRarities) ? content.gearRarities : [],
@@ -322,7 +419,10 @@ export function createWwmService(options = {}) {
     const buildFp = buildFingerprint(data);
     let existing = null;
     try { existing = await db.getBuildByFp(uid, buildFp); } catch { existing = null; }
-    const card = cardContentFor(valid, data, dict);
+    // Learn new names/ids first so this scan's card already uses them.
+    try { await catalogue.recordScan(data, valid); } catch { /* best-effort */ }
+    let idx = null; try { idx = await catalogue.getIndex(); } catch { idx = null; }
+    const card = cardContentFor(valid, data, dict, idx);
     const gear = gearFromRole(data, dict);
     const detail = detailContentFor(valid, gear);
     const cols = {
@@ -385,7 +485,10 @@ export function createWwmService(options = {}) {
     const p = isObj(patch) ? patch : {}; const updates = {};
     if (Object.prototype.hasOwnProperty.call(p, 'label')) updates.label = p.label == null ? null : (cleanStr(p.label).slice(0, MAX_LABEL_LENGTH) || null);
     if (Object.prototype.hasOwnProperty.call(p, 'pinned')) updates.pinned = p.pinned ? 1 : 0;
-    // matchedBuildId accepted for API compat; matching is now done by the site.
+    // Manual build-name override (the site's match is the default).
+    if (Object.prototype.hasOwnProperty.call(p, 'matchedBuildId')) {
+      updates.matched_build_override = p.matchedBuildId == null ? null : (cleanStr(p.matchedBuildId).slice(0, MAX_STR) || null);
+    }
     if (Object.keys(updates).length) await db.updateBuild(uid, nid, updates);
     const detail = await getBuild(uid, nid);
     if (!detail) return null;
@@ -413,7 +516,7 @@ export function createWwmService(options = {}) {
   return { processSnapshot, listBuilds, getBuild, updateBuild, deleteBuild, deleteLink, getMeta, getSiteRecipe: getRecipe };
 }
 
-const defaultService = createWwmService();
+const defaultService = createWwmService({ catalogue: wwmCatalogue });
 export const processSnapshot = (...a) => defaultService.processSnapshot(...a);
 export const listBuilds = (...a) => defaultService.listBuilds(...a);
 export const getBuild = (...a) => defaultService.getBuild(...a);

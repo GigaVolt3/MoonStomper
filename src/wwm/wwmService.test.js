@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applySchemaMigrations, getSchemaVersion, SCHEMA_VERSION, SCHEMA_MIGRATIONS } from '../database/schema/index.js';
 import { createWwmDb } from './wwmDb.js';
-import { createWwmService, createRecipeLoader, validateResult } from './wwmService.js';
+import { createWwmService, createRecipeLoader, validateResult, gearStatsFromExVo } from './wwmService.js';
 import { setOfficialDictForTests, resetOfficialDictForTests } from './officialDict.js';
 import { registerWwmRoutes } from '../dashboard/routes/wwm.js';
 
@@ -91,6 +91,28 @@ describe('WWM store-only service', () => {
       expect(mraw.prepare('SELECT user_id, build_fp FROM wwm_snapshot ORDER BY user_id, build_fp').all()
         .map((r) => `${r.user_id}:${r.build_fp}`)).toEqual(['mig-u:fresh-fp', 'other-u:stale-fp']);
     } finally { mraw.close(); }
+  });
+
+  it('processSnapshot records new names in the catalogue and tags cards with official ids', async () => {
+    const res = await service.processSnapshot('cat-u', ROLE, sampleResult());
+    expect(res.build.martialMain).toMatchObject({ id: '20204', name: 'Trialedge Spear' });
+    expect(res.build.martialSub).toMatchObject({ id: '20205', name: 'Peakwane Spear' });
+    const rows = raw.prepare("SELECT type, name, official_id FROM wwm_catalogue ORDER BY type, name").all();
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'martial_art', name: 'Trialedge Spear', official_id: '20204' }),
+      expect.objectContaining({ type: 'martial_art', name: 'Peakwane Spear', official_id: '20205' }),
+    ]));
+    // Placeholder names from the DPS site are never recorded.
+    expect(rows.some((r) => r.name === 'Inner 83')).toBe(false);
+  });
+
+  it('matchedBuildId sets a build-name override', async () => {
+    const res = await service.processSnapshot('ov-u', ROLE, sampleResult());
+    const upd = await service.updateBuild('ov-u', res.build.id, { matchedBuildId: 'My Own Build' });
+    expect(upd.matchedBuild.name).toBe('My Own Build');
+    expect(upd.matchedBuildOverride).toBe('My Own Build');
+    const cleared = await service.updateBuild('ov-u', res.build.id, { matchedBuildId: null });
+    expect(cleared.matchedBuild.name).toBe('Volt-Z Import');
   });
 
   it('processSnapshot stores, ranks, dedupes; card shape preserved', async () => {
@@ -261,5 +283,24 @@ describe('WWM routes', () => {
     await api('/api/wwm/link', { method: 'DELETE' });
     const after = await api('/api/wwm/builds');
     expect(after.json.builds).toEqual([]); expect(after.json.link).toBeNull();
+  });
+});
+
+describe('gearStatsFromExVo', () => {
+  it('names base attributes and affixes, and marks rates and set effects', () => {
+    const { baseAttrs, affixes } = gearStatsFromExVo({
+      baseAttrs: { MIN_W_ATK: 75, W_DEF: 25 },
+      baseAffixes: [
+        { equipmentDetails: [10113002, 72.7, 0.8024, 2, true] },
+        { equipmentDetails: [10143005, 0.04136, 0.795, 2, true] },
+        { equipmentDetails: [290808, 1, 1, 3, false] },
+        { equipmentDetails: [99999999, 5, 0.5, 1, true] },
+      ],
+    });
+    expect(baseAttrs.map((a) => [a.label, a.value])).toEqual([['Min Physical Attack', 75], ['Physical Defense', 25]]);
+    expect(affixes[0]).toMatchObject({ affixId: '10113002', label: 'Max Physical Attack', value: 72.7, known: true, kind: '' });
+    expect(affixes[1]).toMatchObject({ label: 'Affinity Rate', value: 4.14, kind: 'percent' });
+    expect(affixes[2]).toMatchObject({ affixId: '290808', kind: 'setEffect', known: false });
+    expect(affixes[3]).toMatchObject({ affixId: '99999999', known: false });
   });
 });

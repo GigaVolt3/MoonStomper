@@ -413,7 +413,8 @@ import { isBotActive, getBotState, getBotRole, getLastHeartbeatTime } from '../u
 import { clearDbCaches } from '../database/db.js';
 import { getCachedPrimaryUrl, getCachedStatus, getSelf, getClusterStatus, getClusterConfig, startClusterMonitor, isSelfPrimary } from '../utils/instanceRegistry.js';
 import { isLocalRequestHost, requestHostMatchesPrimary, isClusterInfoRequestAllowed } from '../utils/clusterHosts.js';
-import { INNER_WAYS_DB } from '../utils/innerWays.js';
+import { INNER_WAYS_DB, WEAPONS_LIST, SECTS_LIST, findInnerWay } from '../utils/innerWays.js';
+import { wwmCatalogue } from '../wwm/catalogue.js';
 import { isSafeRedirectTarget } from '../utils/dashboardLinks.js';
 import { generateChatResponse, generateChatStreamResponse } from '../utils/groqChat.js';
 import { createBandwidthMiddleware, getBandwidthStats } from '../utils/bandwidthMeter.js';
@@ -469,6 +470,29 @@ export function bumpAppCacheVersion() {
 }
 const discordAuthCache = new LRUCache({ max: 500, ttl: 1000 * 60 * 5 });
 const metadataCache = new LRUCache({ max: 2, ttl: 1000 * 60 * 30 });
+// Option lists come from the WWM catalogue; a scan that adds a name clears them.
+wwmCatalogue.onChange(() => metadataCache.clear());
+
+// Inner way rows for option/wiki endpoints: catalogue names (official site +
+// scans + static) with the bot's static details where it has them.
+async function wwmInnerWayRows() {
+  let entries;
+  try { entries = await wwmCatalogue.list('inner_way'); } catch { entries = null; }
+  if (!entries || !entries.length) entries = Object.keys(INNER_WAYS_DB).map((name) => ({ name, officialId: null, iconUrl: null, source: 'static', aliases: [] }));
+  return entries.map((e) => {
+    const found = [e.name, ...(e.aliases || [])].map((n) => findInnerWay(n)).find(Boolean);
+    const d = found?.data || null;
+    return {
+      name: e.name, type: d?.type || '', path: d?.path || '', weapons: d?.weapons || [],
+      trigger_effect: d ? (d.trigger_effect || d.desc || '') : '',
+      official_id: e.officialId || null, icon_url: e.iconUrl || null, source: e.source,
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+async function wwmNames(type, fallback) {
+  try { const names = await wwmCatalogue.listNames(type); if (names.length) return names; } catch { /* fall back */ }
+  return [...fallback];
+}
 const guildCache = new LRUCache({ max: 100, ttl: 1000 * 30 });
 
 
@@ -1979,8 +2003,8 @@ a:hover{background:#2ea043}
 
       let data = metadataCache.get('metadata_privileged_' + isPrivileged);
       if (!data) {
-        const { WEAPONS_LIST, INNER_WAYS_DB } = await import('../utils/innerWays.js');
         const { getBasicMetadataList } = await import('../database/db.js');
+        const innerRows = await wwmInnerWayRows();
 
         const registeredUsers = getBasicMetadataList().map(u => ({
           id: u.user_id,
@@ -1991,11 +2015,10 @@ a:hover{background:#2ea043}
 
         data = {
           success: true,
-          weapons: WEAPONS_LIST,
-          inner_ways: Object.keys(INNER_WAYS_DB).sort(),
-          inner_ways_full: Object.entries(INNER_WAYS_DB).map(function([name, wData]) {
-            return { name: name, type: wData.type, path: wData.path, weapons: wData.weapons, trigger_effect: wData.trigger_effect || wData.desc || '' };
-          }).sort(function(a, b) { return a.name.localeCompare(b.name); }),
+          weapons: await wwmNames('martial_art', WEAPONS_LIST),
+          sects: await wwmNames('sect', SECTS_LIST),
+          inner_ways: innerRows.map(function(r) { return r.name; }),
+          inner_ways_full: innerRows,
           users: isPrivileged ? registeredUsers : []
         };
         metadataCache.set('metadata_privileged_' + isPrivileged, data);
@@ -5526,18 +5549,14 @@ a:hover{background:#2ea043}
   });
 
 
-  app.get('/api/wiki/inner-ways', (req, res) => {
+  app.get('/api/wiki/inner-ways', async (req, res) => {
     try {
-      const rows = Object.entries(INNER_WAYS_DB).map(function([name, data]) {
+      const rows = (await wwmInnerWayRows()).map(function(r) {
         return {
-          name: name,
-          type: data.type || '',
-          path: data.path || '',
-          weapons: data.weapons || [],
-          trigger_effect: data.trigger_effect || data.desc || '',
-          category: data.type === 'Universal' ? 'universal' : 'path_specific'
+          ...r,
+          category: !r.type ? 'discovered' : (r.type === 'Universal' ? 'universal' : 'path_specific')
         };
-      }).sort(function(a, b) { return a.name.localeCompare(b.name); });
+      });
       res.json(rows);
     } catch(e) { res.status(500).json({error: 'Operation failed'}); }
   });

@@ -3,6 +3,7 @@ import { botBridge } from './botBridge.js';
 import { eventBus, Events } from './eventBus.js';
 import { sendPartnerInvite, sendDiscipleInvite } from './inviteService.js';
 import { getClient } from '../utils/clientInstance.js';
+import { canonicalWwmNameSync } from '../wwm/catalogue.js';
 
 const SNOWFLAKE_REGEX = /^\d{17,20}$/;
 
@@ -37,16 +38,19 @@ export async function updateNameplate(userId, username, updatesPayload) {
     updates.bio = updatesPayload.bio.trim().substring(0, 1000);
   }
 
+  // Names the user picked are kept; only their spelling is matched to the
+  // official website name when the catalogue knows it (unknown names are
+  // saved as typed).
   if (typeof updatesPayload.sect === 'string') {
-    updates.sect = updatesPayload.sect.trim();
+    updates.sect = canonicalWwmNameSync('sect', updatesPayload.sect.trim());
   }
 
   const primaryWeapon = updatesPayload.loadout?.primary ?? updatesPayload.primary_weapon ?? updatesPayload.primaryWeapon;
   const secondaryWeapon = updatesPayload.loadout?.secondary ?? updatesPayload.secondary_weapon ?? updatesPayload.secondaryWeapon;
   if (primaryWeapon !== undefined || secondaryWeapon !== undefined) {
     updates.loadout = {
-      primary: primaryWeapon || currentProfile.loadout?.primary || 'None',
-      secondary: secondaryWeapon || currentProfile.loadout?.secondary || 'None'
+      primary: canonicalWwmNameSync('martial_art', primaryWeapon || currentProfile.loadout?.primary || 'None') || 'None',
+      secondary: canonicalWwmNameSync('martial_art', secondaryWeapon || currentProfile.loadout?.secondary || 'None') || 'None'
     };
   }
 
@@ -65,6 +69,13 @@ export async function updateNameplate(userId, username, updatesPayload) {
         slot_3: { name: updatesPayload.inner_ways.slot_3?.name || 'None', tier: updatesPayload.inner_ways.slot_3?.tier || 'T0' },
         slot_4: { name: updatesPayload.inner_ways.slot_4?.name || 'None', tier: updatesPayload.inner_ways.slot_4?.tier || 'T0' }
       };
+    }
+  }
+
+  if (updates.inner_ways) {
+    for (const slot of Object.values(updates.inner_ways)) {
+      if (typeof slot.name !== 'string') slot.name = 'None';
+      slot.name = canonicalWwmNameSync('inner_way', slot.name) || 'None';
     }
   }
 

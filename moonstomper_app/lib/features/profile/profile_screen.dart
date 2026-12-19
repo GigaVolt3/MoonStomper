@@ -495,8 +495,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.crimson),
             onPressed: () => Navigator.pop(ctx, true),
-            child:
-                const Text('End leave', style: TextStyle(color: AppColors.onAccentLight)),
+            child: const Text('End leave',
+                style: TextStyle(color: AppColors.onAccentLight)),
           ),
         ],
       ),
@@ -556,7 +556,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.gold, foregroundColor: AppColors.onAccent),
+                backgroundColor: AppColors.gold,
+                foregroundColor: AppColors.onAccent),
             onPressed: () async {
               final String dur = durationCtrl.text.trim();
               if (dur.isEmpty) return;
@@ -651,7 +652,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Divider(height: 1),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.notifications_outlined, color: AppColors.gold),
+            leading:
+                const Icon(Icons.notifications_outlined, color: AppColors.gold),
             title: const Text('Notifications'),
             subtitle: const Text('Inbox, quiet hours and categories',
                 style: AppTypography.caption12Muted),
@@ -740,266 +742,272 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(height: 8),
-                if (_errorMessage != null) ...[
-                  Container(
-                    padding: AppSpacing.h14v10,
-                    margin: AppSpacing.bottom16,
-                    decoration: BoxDecoration(
-                      color: AppColors.goldGlow,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                          color: AppColors.gold.withValues(alpha: 0.5)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.info_outline,
-                            size: 16, color: AppColors.gold),
-                        const SizedBox(width: 10),
-                        const Expanded(
-                          child: Text(
-                            'Using cached local profile. Connect to server to sync cloud changes.',
-                            style: TextStyle(
-                                fontSize: 12.5, color: AppColors.gold),
+                      if (_errorMessage != null) ...[
+                        Container(
+                          padding: AppSpacing.h14v10,
+                          margin: AppSpacing.bottom16,
+                          decoration: BoxDecoration(
+                            color: AppColors.goldGlow,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: AppColors.gold.withValues(alpha: 0.5)),
                           ),
-                        ),
-                        TextButton(
-                          onPressed: _fetchProfile,
-                          child: const Text('Retry Sync',
-                              style: AppTypography.caption12),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.info_outline,
+                                  size: 16, color: AppColors.gold),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'Using cached local profile. Connect to server to sync cloud changes.',
+                                  style: TextStyle(
+                                      fontSize: 12.5, color: AppColors.gold),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _fetchProfile,
+                                child: const Text('Retry Sync',
+                                    style: AppTypography.caption12),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
-                    ),
-                  ),
-                ],
-                WuxiaNameplateCard(
-                  profile: profile,
-                  username: auth.user?.username ?? 'wanderer',
-                  isSelf: true,
-                  onEdit: _showEditProfileDialog,
-                  guildTag: mainGuild?['name']?.toString(),
-                ),
-                const SizedBox(height: 24),
-                _buildMeLinksCard(mainGuild?['name']?.toString() ?? ''),
-                const SizedBox(height: 24),
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Row(
-                        children: [
-                          Icon(Icons.beach_access,
-                              size: 20, color: AppColors.gold),
-                          SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Leave management',
-                              style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.onAccentLight),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                      WuxiaNameplateCard(
+                        profile: profile,
+                        username: auth.user?.username ?? 'wanderer',
+                        isSelf: true,
+                        onEdit: _showEditProfileDialog,
+                        guildTag: mainGuild?['name']?.toString(),
                       ),
-                      const SizedBox(height: 16),
-                      if (vac.isOnVacation) ...[
-                        Container(
-                          padding: AppSpacing.all16,
-                          decoration: BoxDecoration(
-                            color: AppColors.crimsonGlow,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                                color:
-                                    AppColors.crimson.withValues(alpha: 0.6)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Row(
-                                children: [
-                                  Icon(Icons.beach_access,
-                                      size: 18, color: AppColors.crimson),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Currently on leave',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.crimson,
-                                        fontSize: 14),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Ends: ${vac.endDateFormatted}  •  ${vac.durationRaw.isNotEmpty ? vac.durationRaw : ""}',
-                                style: AppTypography.body13Primary,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                vac.isPrivate
-                                    ? 'Reason: Private'
-                                    : (vac.reason.isNotEmpty
-                                        ? 'Reason: ${vac.reason}'
-                                        : 'Reason: None provided'),
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondaryDark,
-                                    fontStyle: FontStyle.italic),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 12,
-                          runSpacing: 8,
-                          children: [
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.login, size: 16),
-                              label: const Text('End leave and return'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppColors.crimson,
-                                foregroundColor: AppColors.onAccentLight,
-                                padding: AppSpacing.h16v12,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: _endVacation,
-                            ),
-                            OutlinedButton.icon(
-                              icon: const Icon(Icons.access_time, size: 16),
-                              label: const Text('Extend leave'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.gold,
-                                side: const BorderSide(color: AppColors.gold),
-                                padding: AppSpacing.h16v12,
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8)),
-                              ),
-                              onPressed: _showExtendVacationDialog,
-                            ),
-                          ],
-                        ),
-                      ] else if (leave.isOnLeave) ...[
-                        Container(
-                          padding: AppSpacing.all16,
-                          decoration: BoxDecoration(
-                            color: AppColors.azureGlow,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                                color: AppColors.azure.withValues(alpha: 0.6)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Row(
-                                children: [
-                                  Icon(Icons.assignment_ind,
-                                      size: 18, color: AppColors.azure),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Currently on Leave of Absence',
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: AppColors.azure,
-                                        fontSize: 14),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Scheduled Return: ${leave.returnDate.isNotEmpty ? leave.returnDate : "—"}',
-                                style: AppTypography.body13Primary,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                leave.reason.isNotEmpty
-                                    ? 'Reason: ${leave.reason}'
-                                    : 'Reason: None provided',
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondaryDark,
-                                    fontStyle: FontStyle.italic),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ] else ...[
-                        Column(
+                      const SizedBox(height: 24),
+                      _buildMeLinksCard(mainGuild?['name']?.toString() ?? ''),
+                      const SizedBox(height: 24),
+                      AppCard(
+                        child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            DropdownButtonFormField<String>(
-                              initialValue: _selectedDuration,
-                              isExpanded: true,
-                              dropdownColor: AppColors.darkSurface,
-                              decoration: const InputDecoration(
-                                labelText: 'Duration',
-                                prefixIcon: Icon(Icons.calendar_month,
-                                    color: AppColors.gold, size: 18),
-                                border: OutlineInputBorder(),
-                              ),
-                              hint: const Text('Select duration...',
-                                  style: AppTypography.mutedText),
-                              items: _durationOptions
-                                  .map((d) => DropdownMenuItem(
-                                      value: d, child: Text(d)))
-                                  .toList(),
-                              onChanged: (val) =>
-                                  setState(() => _selectedDuration = val),
-                            ),
-                            const SizedBox(height: 12),
-                            AppTextField(
-                              label: 'Reason',
-                              hint: 'Why are you going on vacation?',
-                              controller: _vacReasonCtrl,
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
+                            const Row(
                               children: [
-                                Checkbox(
-                                  value: _isVacationPrivate,
-                                  activeColor: AppColors.gold,
-                                  checkColor: AppColors.onAccent,
-                                  onChanged: (val) => setState(
-                                      () => _isVacationPrivate = val ?? false),
-                                ),
-                                const Icon(Icons.lock,
-                                    size: 14,
-                                    color: AppColors.textSecondaryDark),
-                                const SizedBox(width: 4),
-                                const Flexible(
+                                Icon(Icons.beach_access,
+                                    size: 20, color: AppColors.gold),
+                                SizedBox(width: 8),
+                                Flexible(
                                   child: Text(
-                                    'Keep reason private (guild leaders see time only)',
+                                    'Leave management',
                                     style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: AppColors.textSecondaryDark),
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppColors.onAccentLight),
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 14),
-                            AppButton(
-                              label: _isSubmittingVacation
-                                  ? 'Filing...'
-                                  : 'Record leave',
-                              variant: AppButtonVariant.primary,
-                              onPressed: _isSubmittingVacation
-                                  ? null
-                                  : _submitVacation,
-                            ),
+                            const SizedBox(height: 16),
+                            if (vac.isOnVacation) ...[
+                              Container(
+                                padding: AppSpacing.all16,
+                                decoration: BoxDecoration(
+                                  color: AppColors.crimsonGlow,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: AppColors.crimson
+                                          .withValues(alpha: 0.6)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Row(
+                                      children: [
+                                        Icon(Icons.beach_access,
+                                            size: 18, color: AppColors.crimson),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          'Currently on leave',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              color: AppColors.crimson,
+                                              fontSize: 14),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Ends: ${vac.endDateFormatted}  •  ${vac.durationRaw.isNotEmpty ? vac.durationRaw : ""}',
+                                      style: AppTypography.body13Primary,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      vac.isPrivate
+                                          ? 'Reason: Private'
+                                          : (vac.reason.isNotEmpty
+                                              ? 'Reason: ${vac.reason}'
+                                              : 'Reason: None provided'),
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondaryDark,
+                                          fontStyle: FontStyle.italic),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 8,
+                                children: [
+                                  ElevatedButton.icon(
+                                    icon: const Icon(Icons.login, size: 16),
+                                    label: const Text('End leave and return'),
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: AppColors.crimson,
+                                      foregroundColor: AppColors.onAccentLight,
+                                      padding: AppSpacing.h16v12,
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(8)),
+                                    ),
+                                    onPressed: _endVacation,
+                                  ),
+                                  OutlinedButton.icon(
+                                    icon:
+                                        const Icon(Icons.access_time, size: 16),
+                                    label: const Text('Extend leave'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.gold,
+                                      side: const BorderSide(
+                                          color: AppColors.gold),
+                                      padding: AppSpacing.h16v12,
+                                      shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(8)),
+                                    ),
+                                    onPressed: _showExtendVacationDialog,
+                                  ),
+                                ],
+                              ),
+                            ] else if (leave.isOnLeave) ...[
+                              Container(
+                                padding: AppSpacing.all16,
+                                decoration: BoxDecoration(
+                                  color: AppColors.azureGlow,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: AppColors.azure
+                                          .withValues(alpha: 0.6)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Row(
+                                      children: [
+                                        Icon(Icons.assignment_ind,
+                                            size: 18, color: AppColors.azure),
+                                        SizedBox(width: 8),
+                                        Text(
+                                          'Currently on Leave of Absence',
+                                          style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              color: AppColors.azure,
+                                              fontSize: 14),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Scheduled Return: ${leave.returnDate.isNotEmpty ? leave.returnDate : "—"}',
+                                      style: AppTypography.body13Primary,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      leave.reason.isNotEmpty
+                                          ? 'Reason: ${leave.reason}'
+                                          : 'Reason: None provided',
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondaryDark,
+                                          fontStyle: FontStyle.italic),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ] else ...[
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  DropdownButtonFormField<String>(
+                                    initialValue: _selectedDuration,
+                                    isExpanded: true,
+                                    dropdownColor: AppColors.darkSurface,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Duration',
+                                      prefixIcon: Icon(Icons.calendar_month,
+                                          color: AppColors.gold, size: 18),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    hint: const Text('Select duration...',
+                                        style: AppTypography.mutedText),
+                                    items: _durationOptions
+                                        .map((d) => DropdownMenuItem(
+                                            value: d, child: Text(d)))
+                                        .toList(),
+                                    onChanged: (val) =>
+                                        setState(() => _selectedDuration = val),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  AppTextField(
+                                    label: 'Reason',
+                                    hint: 'Why are you going on vacation?',
+                                    controller: _vacReasonCtrl,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Row(
+                                    children: [
+                                      Checkbox(
+                                        value: _isVacationPrivate,
+                                        activeColor: AppColors.gold,
+                                        checkColor: AppColors.onAccent,
+                                        onChanged: (val) => setState(() =>
+                                            _isVacationPrivate = val ?? false),
+                                      ),
+                                      const Icon(Icons.lock,
+                                          size: 14,
+                                          color: AppColors.textSecondaryDark),
+                                      const SizedBox(width: 4),
+                                      const Flexible(
+                                        child: Text(
+                                          'Keep reason private (guild leaders see time only)',
+                                          style: TextStyle(
+                                              fontSize: 12.5,
+                                              color:
+                                                  AppColors.textSecondaryDark),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 14),
+                                  AppButton(
+                                    label: _isSubmittingVacation
+                                        ? 'Filing...'
+                                        : 'Record leave',
+                                    variant: AppButtonVariant.primary,
+                                    onPressed: _isSubmittingVacation
+                                        ? null
+                                        : _submitVacation,
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-    ),
         ),
       ],
     );

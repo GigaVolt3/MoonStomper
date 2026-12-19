@@ -232,7 +232,7 @@ class _WwmHomeCardState extends State<WwmHomeCard> {
         if ((top.path ?? '').isNotEmpty) top.path!,
         if ((top.rotationName ?? '').isNotEmpty) top.rotationName!,
         if (top.graduationRate != null)
-          '${formatWwmGraduationRate(top.graduationRate)} graduation',
+          '${formatWwmGraduationRate(top.graduationRate)} perfect',
       ].join(' · ');
       final List<WwmBuildCard> rest = builds
           .where((WwmBuildCard b) => b.id != top.id)

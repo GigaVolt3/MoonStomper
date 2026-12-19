@@ -99,7 +99,7 @@ void main() {
   });
 
   group('Build card', () {
-    testWidgets('shows only 4 inner ways', (tester) async {
+    testWidgets('does not show the initials icon row', (tester) async {
       final List<WwmNamedIcon> inner = List<WwmNamedIcon>.generate(
         12,
         (int i) => WwmNamedIcon(id: 'in$i', name: 'iw$i'),
@@ -115,17 +115,7 @@ void main() {
       ));
       await tester.pump();
 
-      final List<WwmNamedIconChip> chips =
-          tester.widgetList<WwmNamedIconChip>(find.byType(WwmNamedIconChip))
-              .toList();
-      final List<String> names = chips
-          .map((WwmNamedIconChip c) => (c.named as WwmNamedIcon).name)
-          .toList();
-
-      final List<String> shownInner =
-          names.where((String n) => n.startsWith('iw')).toList();
-
-      expect(shownInner, <String>['iw0', 'iw1', 'iw2', 'iw3']);
+      expect(find.byType(WwmNamedIconChip), findsNothing);
     });
 
     testWidgets('custom build with null dps shows gear score instead of DPS bar',
@@ -160,7 +150,7 @@ void main() {
       await tester.pump();
       expect(find.text('Bolt'), findsOneWidget);
       expect(find.text('Dummy 1 Min'), findsOneWidget);
-      expect(find.textContaining('53.2% graduation'), findsOneWidget);
+      expect(find.textContaining('53.2% perfect'), findsOneWidget);
       expect(find.text('Trialedge Spear / Peakwane Spear'), findsOneWidget);
       expect(find.textContaining('match'), findsNothing);
     });

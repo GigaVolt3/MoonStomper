@@ -1,3 +1,4 @@
+import '../../core/utils/wwm_name_key.dart';
 import 'dart:async';
 
 
@@ -36,23 +37,31 @@ import 'wwm_controller.dart';
 
 List<String> wwmMartialFilterOptions(List<WwmBuildCard> builds) {
 
-  final Set<String> names = <String>{};
+  // One entry per martial art even when spellings differ (case, spacing,
 
-  for (final WwmBuildCard b in builds) {
+  // punctuation); the first spelling seen is shown.
 
-    final String name = b.martialMain.name.trim();
+  final Map<String, String> names = <String, String>{};
 
-    if (name.isNotEmpty) names.add(name);
+  void add(String raw) {
 
-    for (final String ma in b.martialArts) {
+    final String name = raw.trim();
 
-      if (ma.trim().isNotEmpty) names.add(ma.trim());
+    final String key = wwmNameKey(name);
 
-    }
+    if (key.isNotEmpty) names.putIfAbsent(key, () => name);
 
   }
 
-  final List<String> sorted = names.toList()..sort();
+  for (final WwmBuildCard b in builds) {
+
+    add(b.martialMain.name);
+
+    b.martialArts.forEach(add);
+
+  }
+
+  final List<String> sorted = names.values.toList()..sort();
 
   return <String>['all', ...sorted];
 
@@ -88,9 +97,9 @@ List<WwmBuildCard> filterWwmBuildCards(
 
       (WwmBuildCard b) =>
 
-          b.martialMain.name.trim() == martial ||
+          wwmNameKey(b.martialMain.name) == wwmNameKey(martial) ||
 
-          b.martialArts.contains(martial),
+          b.martialArts.any((String m) => wwmNameKey(m) == wwmNameKey(martial)),
 
     );
 

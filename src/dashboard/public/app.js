@@ -942,6 +942,7 @@ export async function navigate(pageId, pushState = true) {
     'user-activity':  () => import('./modules/userActivity.js').then(m => m.renderUserActivity()),
     'user-keys':      () => import('./modules/userKeys.js').then(m => m.renderUserKeys()),
     'player-search':  () => import('./modules/playerSearch.js').then(m => m.renderPlayerSearch()),
+    'wwm':            () => import('./modules/wwm.js').then(m => m.renderWwm()),
 
     'guild-select':   () => import('./modules/guildManagement.js').then(m => m.renderGuildSelect()),
     'guild-overview': () => import('./modules/guildManagement.js').then(m => m.renderGuildOverview()),

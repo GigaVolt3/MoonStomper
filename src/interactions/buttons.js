@@ -3,7 +3,21 @@ const { ActionRowBuilder, StringSelectMenuBuilder, UserSelectMenuBuilder, Button
 import { getProfile, saveProfile, getGuildConfig, hasProfile, markDmSent, clearVacationStatus } from '../database/db.js';
 
 
-import { WEAPONS_LIST, INNER_WAYS_DB, SECTS_LIST } from '../utils/innerWays.js';
+import { findInnerWay } from '../utils/innerWays.js';
+import { canonicalWwmNameSync, listWwmNamesSync } from '../wwm/catalogue.js';
+import { isEmptyName } from '../utils/wwmNames.js';
+
+// Discord select menus hold at most 25 options; keep the user's current pick
+// in the list even when the catalogue is longer.
+function wwmMenuNames(type, current, limit) {
+  const names = listWwmNamesSync(type);
+  const pick = current && !isEmptyName(current) ? canonicalWwmNameSync(type, current) : '';
+  const ordered = pick && pick !== 'None' && !names.includes(pick) ? [pick, ...names] : names;
+  if (ordered.length <= limit) return ordered;
+  const head = ordered.slice(0, limit);
+  if (pick && pick !== 'None' && !head.includes(pick)) head[limit - 1] = pick;
+  return head;
+}
 import { parseVacationDuration, VACATION_DURATIONS } from '../utils/vacationScheduler.js';
 import { updateOriginalProfileMessage } from './selects.js';
 import { acceptInviteForParties, declineInviteForParties } from '../services/inviteService.js';
@@ -1302,10 +1316,13 @@ export async function handleButton(interaction) {
   }
 
   if (action === 'loadout') {
-    const primaryOptions = WEAPONS_LIST.map(w => ({ label: w, value: w, default: profile.loadout.primary === w }));
+    const primaryPick = canonicalWwmNameSync('martial_art', profile.loadout.primary);
+    const secondaryPick = canonicalWwmNameSync('martial_art', profile.loadout.secondary);
+    const primaryOptions = wwmMenuNames('martial_art', profile.loadout.primary, 25)
+      .map(w => ({ label: w, value: w, default: primaryPick === w }));
     const secondaryOptions = [
-      { label: 'None (Empty)', value: 'None', default: profile.loadout.secondary === 'None' },
-      ...WEAPONS_LIST.map(w => ({ label: w, value: w, default: profile.loadout.secondary === w }))
+      { label: 'None (Empty)', value: 'None', default: isEmptyName(profile.loadout.secondary) },
+      ...wwmMenuNames('martial_art', profile.loadout.secondary, 24).map(w => ({ label: w, value: w, default: secondaryPick === w }))
     ];
 
     const primaryRow = new ActionRowBuilder().addComponents(
@@ -1346,10 +1363,11 @@ export async function handleButton(interaction) {
     }
 
   } else if (action === 'manage_profile') {
-    const sectOptions = SECTS_LIST.map(sectName => ({
+    const sectPick = canonicalWwmNameSync('sect', profile.sect);
+    const sectOptions = wwmMenuNames('sect', profile.sect, 25).map(sectName => ({
       label: sectName,
       value: sectName,
-      default: profile.sect === sectName
+      default: sectPick === sectName
     }));
 
     const sectRow = new ActionRowBuilder().addComponents(
@@ -1571,77 +1589,60 @@ export async function handleButton(interaction) {
 
 
 export function getInnerWaysComponents(profile, targetUserId) {
-  const sortedArts = Object.entries(INNER_WAYS_DB).sort(([nameA], [nameB]) => nameA.localeCompare(nameB));
+  // Catalogue names: official website + names learned from scans + static.
+  const sortedArts = listWwmNamesSync('inner_way').map((name) => [name, findInnerWay(name)?.data || null]);
+  const pageSize = 21;
+  const pageCount = Math.max(1, Math.ceil(sortedArts.length / pageSize));
+  const pageRange = (p) => {
+    const slice = sortedArts.slice((p - 1) * pageSize, p * pageSize);
+    if (!slice.length) return '';
+    const a = slice[0][0].charAt(0).toUpperCase();
+    const b = slice[slice.length - 1][0].charAt(0).toUpperCase();
+    return a === b ? a : `${a}-${b}`;
+  };
 
   const rows = [];
   const slots = ['slot_1', 'slot_2', 'slot_3', 'slot_4'];
   const slotNames = ['Slot ①', 'Slot ②', 'Slot ③', 'Slot ④'];
 
   slots.forEach((slotKey, index) => {
-    const page = (profile.temp_inner_pages && profile.temp_inner_pages[slotKey]) || 1;
+    const rawPage = Number((profile.temp_inner_pages && profile.temp_inner_pages[slotKey]) || 1);
+    const page = Math.min(Math.max(Number.isFinite(rawPage) ? rawPage : 1, 1), pageCount);
+    const pageArts = sortedArts.slice((page - 1) * pageSize, page * pageSize);
 
-
-
-
-
-    let pageSize = 21;
-    let startIndex = (page - 1) * pageSize;
-    let endIndex = startIndex + pageSize;
-    if (page === 3) {
-      startIndex = 42;
-      endIndex = sortedArts.length;
-    }
-    let pageArts = sortedArts.slice(startIndex, endIndex);
-
-    const currentVal = profile.inner_ways[slotKey]?.name || 'None';
-
-
-    const currentValExists = pageArts.some(([name]) => name === currentVal);
-    if (currentVal !== 'None' && !currentValExists) {
-      const dbItem = INNER_WAYS_DB[currentVal];
-      if (dbItem) {
-        pageArts.push([currentVal, dbItem]);
-      }
+    const savedVal = profile.inner_ways[slotKey]?.name || 'None';
+    const currentVal = isEmptyName(savedVal) ? 'None' : canonicalWwmNameSync('inner_way', savedVal);
+    // Keep the saved pick visible (and selected) even when it is on another
+    // page or unknown to the catalogue.
+    if (currentVal !== 'None' && !pageArts.some(([name]) => name === currentVal)) {
+      pageArts.push([currentVal, findInnerWay(currentVal)?.data || null]);
     }
 
     const optionsForSlot = [
       { label: 'None (Empty)', value: 'None' },
       ...pageArts.map(([name, data]) => ({
-        label: name,
-        value: name,
-        description: `${data.type} ${data.path ? `• ${data.path}` : ''}`.slice(0, 100)
+        label: name.slice(0, 100),
+        value: name.slice(0, 100),
+        description: (data ? `${data.type} ${data.path ? `• ${data.path}` : ''}` : 'Learned from profile scans').slice(0, 100)
       }))
     ];
 
-
-    if (page === 1) {
+    if (page > 1) {
       optionsForSlot.push({
-        label: '▶️ Next Page (M-T)...',
-        value: `inner_page_2_${slotKey}`,
-        description: 'Show internal arts starting with M-T'
+        label: `◀️ Prev Page (${pageRange(page - 1)})...`,
+        value: `inner_page_${page - 1}_${slotKey}`,
+        description: `Show inner ways ${pageRange(page - 1)}`
       });
-    } else if (page === 2) {
-      optionsForSlot.push(
-        {
-          label: '◀️ Prev Page (A-L)...',
-          value: `inner_page_1_${slotKey}`,
-          description: 'Show internal arts starting with A-L'
-        },
-        {
-          label: '▶️ Next Page (V-Z)...',
-          value: `inner_page_3_${slotKey}`,
-          description: 'Show internal arts starting with V-Z'
-        }
-      );
-    } else {
+    }
+    if (page < pageCount) {
       optionsForSlot.push({
-        label: '◀️ Prev Page (M-T)...',
-        value: `inner_page_2_${slotKey}`,
-        description: 'Show internal arts starting with M-T'
+        label: `▶️ Next Page (${pageRange(page + 1)})...`,
+        value: `inner_page_${page + 1}_${slotKey}`,
+        description: `Show inner ways ${pageRange(page + 1)}`
       });
     }
 
-    const slotOptions = optionsForSlot.map(opt => ({
+    const slotOptions = optionsForSlot.slice(0, 25).map(opt => ({
       ...opt,
       default: opt.value === currentVal
     }));

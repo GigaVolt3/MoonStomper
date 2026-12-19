@@ -48,7 +48,10 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
   late List<String> _partners;
   late List<String> _disciples;
 
+  List<String> _sectsList = List<String>.from(nameplateSects);
   List<String> _weaponsList = List<String>.from(defaultNameplateWeapons);
+  // Bumped when server lists arrive so the pickers rebuild with them.
+  int _metaVersion = 0;
   List<String> _innerWaysList = List<String>.from(defaultNameplateInnerWays);
   List<Map<String, dynamic>> _registeredUsers = <Map<String, dynamic>>[];
 
@@ -65,20 +68,26 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     _uidCtrl = TextEditingController(text: p.gameUid);
     _bioCtrl = TextEditingController(text: p.bio);
 
-    _selectedSect =
-        nameplateSects.contains(p.sect) ? p.sect : nameplateSects.first;
-    _selectedPrimary = p.primaryWeapon.isNotEmpty ? p.primaryWeapon : 'Sword';
-    _selectedSecondary =
-        p.secondaryWeapon.isNotEmpty ? p.secondaryWeapon : 'Spear';
+    // Keep the user's saved picks. Only their spelling is matched to the
+    // official name when the list knows it; unknown values stay selectable.
+    _selectedSect = p.sect.trim().isEmpty
+        ? _sectsList.first
+        : (nameplateMatchOption(_sectsList, p.sect.trim(),
+                aliases: nameplateSectAliases) ??
+            p.sect.trim());
+    _selectedPrimary = _nameOrNone(p.primaryWeapon);
+    _selectedSecondary = _nameOrNone(p.secondaryWeapon);
 
-    _slot1Name = p.innerWaysMap['slot_1']?.name ?? 'None';
+    _slot1Name = _nameOrNone(p.innerWaysMap['slot_1']?.name);
     _slot1Tier = p.innerWaysMap['slot_1']?.tier ?? 'T0';
-    _slot2Name = p.innerWaysMap['slot_2']?.name ?? 'None';
+    _slot2Name = _nameOrNone(p.innerWaysMap['slot_2']?.name);
     _slot2Tier = p.innerWaysMap['slot_2']?.tier ?? 'T0';
-    _slot3Name = p.innerWaysMap['slot_3']?.name ?? 'None';
+    _slot3Name = _nameOrNone(p.innerWaysMap['slot_3']?.name);
     _slot3Tier = p.innerWaysMap['slot_3']?.tier ?? 'T0';
-    _slot4Name = p.innerWaysMap['slot_4']?.name ?? 'None';
+    _slot4Name = _nameOrNone(p.innerWaysMap['slot_4']?.name);
     _slot4Tier = p.innerWaysMap['slot_4']?.tier ?? 'T0';
+
+    _matchSelectionsToLists();
 
     _partners = List<String>.from(p.partners);
     _disciples = List<String>.from(p.disciples);
@@ -109,6 +118,12 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
             _innerWaysList =
                 parseNameplateMetadataList(res['inner_ways'] as List);
           }
+          if (res['sects'] is List && (res['sects'] as List).isNotEmpty) {
+            _sectsList =
+                (res['sects'] as List).map((e) => e.toString()).toList();
+          }
+          _matchSelectionsToLists();
+          _metaVersion++;
           if (res['users'] is List) {
             _registeredUsers = parseRegisteredUsers(res['users'] as List);
           }
@@ -120,6 +135,24 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
     } catch (_) {
       if (mounted) setState(() => _isLoadingMeta = false);
     }
+  }
+
+  static String _nameOrNone(String? name) =>
+      (name == null || name.trim().isEmpty) ? 'None' : name.trim();
+
+  String _match(List<String> options, String value,
+          {Map<String, String> aliases = const <String, String>{}}) =>
+      nameplateMatchOption(options, value, aliases: aliases) ?? value;
+
+  void _matchSelectionsToLists() {
+    _selectedSect =
+        _match(_sectsList, _selectedSect, aliases: nameplateSectAliases);
+    _selectedPrimary = _match(_weaponsList, _selectedPrimary);
+    _selectedSecondary = _match(_weaponsList, _selectedSecondary);
+    _slot1Name = _match(_innerWaysList, _slot1Name);
+    _slot2Name = _match(_innerWaysList, _slot2Name);
+    _slot3Name = _match(_innerWaysList, _slot3Name);
+    _slot4Name = _match(_innerWaysList, _slot4Name);
   }
 
   String _getUserDisplayName(String userId) =>
@@ -192,7 +225,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
 
   @override
   Widget build(BuildContext context) {
-
     final double screenHeight = MediaQuery.sizeOf(context).height -
         MediaQuery.viewInsetsOf(context).bottom;
     return Dialog(
@@ -209,7 +241,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-
               Row(
                 children: [
                   const Icon(Icons.edit_note, color: AppColors.gold, size: 24),
@@ -217,8 +248,7 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                   const Expanded(
                     child: Text(
                       'Edit profile',
-                      style:
-                          AppTypography.heading18Bold,
+                      style: AppTypography.heading18Bold,
                     ),
                   ),
                   IconButton(
@@ -228,7 +258,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                 ],
               ),
               const SizedBox(height: 12),
-
               if (_dialogError != null) ...[
                 Container(
                   padding: AppSpacing.all10,
@@ -251,8 +280,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                   ),
                 ),
               ],
-
-
               Expanded(
                 child: _isLoadingMeta
                     ? const Center(
@@ -264,7 +291,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-
                                 if (isNarrow) ...[
                                   AppTextField(
                                     label: 'In-Game Name (IGN) *',
@@ -291,22 +317,25 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                   AppColors.textSecondaryDark)),
                                       const SizedBox(height: 6),
                                       DropdownButtonFormField<String>(
+                                        key: ValueKey<String>(
+                                            'sect_$_metaVersion'),
                                         initialValue: _selectedSect,
                                         dropdownColor: AppColors.darkSurface,
                                         decoration: InputDecoration(
-                                          contentPadding:
-                                              AppSpacing.h10v8,
+                                          contentPadding: AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
                                           filled: true,
                                           fillColor: AppColors.darkSurface,
                                         ),
-                                        items: nameplateSects
+                                        items: nameplateOptionsWith(
+                                                _sectsList, _selectedSect)
                                             .map((s) => DropdownMenuItem(
                                                 value: s,
                                                 child: Text(s,
-                                                    style: AppTypography.body125)))
+                                                    style:
+                                                        AppTypography.body125)))
                                             .toList(),
                                         onChanged: (val) {
                                           if (val != null)
@@ -351,6 +380,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                         .textSecondaryDark)),
                                             const SizedBox(height: 6),
                                             DropdownButtonFormField<String>(
+                                              key: ValueKey<String>(
+                                                  'sect_$_metaVersion'),
                                               initialValue: _selectedSect,
                                               dropdownColor:
                                                   AppColors.darkSurface,
@@ -365,12 +396,13 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                 fillColor:
                                                     AppColors.darkSurface,
                                               ),
-                                              items: nameplateSects
+                                              items: nameplateOptionsWith(
+                                                      _sectsList, _selectedSect)
                                                   .map((s) => DropdownMenuItem(
                                                       value: s,
                                                       child: Text(s,
-                                                          style:
-                                                              AppTypography.body125)))
+                                                          style: AppTypography
+                                                              .body125)))
                                                   .toList(),
                                               onChanged: (val) {
                                                 if (val != null)
@@ -385,8 +417,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                   ),
                                 ],
                                 const SizedBox(height: 14),
-
-
                                 AppTextField(
                                   label: 'Biography / Cultivator Creed',
                                   controller: _bioCtrl,
@@ -395,8 +425,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       'Write your martial creed, motto, or playstyle...',
                                 ),
                                 const SizedBox(height: 14),
-
-
                                 const Text('Martial Loadout Weapons',
                                     style: TextStyle(
                                         fontSize: 13,
@@ -415,25 +443,25 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                   AppColors.textSecondaryDark)),
                                       const SizedBox(height: 4),
                                       DropdownButtonFormField<String>(
-                                        initialValue: _weaponsList
-                                                .contains(_selectedPrimary)
-                                            ? _selectedPrimary
-                                            : _weaponsList.first,
+                                        key: ValueKey<String>(
+                                            'primary_$_metaVersion'),
+                                        initialValue: _selectedPrimary,
                                         dropdownColor: AppColors.darkSurface,
                                         decoration: InputDecoration(
-                                          contentPadding:
-                                              AppSpacing.h10v8,
+                                          contentPadding: AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
                                           filled: true,
                                           fillColor: AppColors.darkSurface,
                                         ),
-                                        items: _weaponsList
+                                        items: nameplateOptionsWith(
+                                                _weaponsList, _selectedPrimary)
                                             .map((w) => DropdownMenuItem(
                                                 value: w,
                                                 child: Text(w,
-                                                    style: AppTypography.body125)))
+                                                    style:
+                                                        AppTypography.body125)))
                                             .toList(),
                                         onChanged: (val) {
                                           if (val != null)
@@ -449,25 +477,26 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                   AppColors.textSecondaryDark)),
                                       const SizedBox(height: 4),
                                       DropdownButtonFormField<String>(
-                                        initialValue: _weaponsList
-                                                .contains(_selectedSecondary)
-                                            ? _selectedSecondary
-                                            : _weaponsList.first,
+                                        key: ValueKey<String>(
+                                            'secondary_$_metaVersion'),
+                                        initialValue: _selectedSecondary,
                                         dropdownColor: AppColors.darkSurface,
                                         decoration: InputDecoration(
-                                          contentPadding:
-                                              AppSpacing.h10v8,
+                                          contentPadding: AppSpacing.h10v8,
                                           border: OutlineInputBorder(
                                               borderRadius:
                                                   BorderRadius.circular(8)),
                                           filled: true,
                                           fillColor: AppColors.darkSurface,
                                         ),
-                                        items: _weaponsList
+                                        items: nameplateOptionsWith(
+                                                _weaponsList,
+                                                _selectedSecondary)
                                             .map((w) => DropdownMenuItem(
                                                 value: w,
                                                 child: Text(w,
-                                                    style: AppTypography.body125)))
+                                                    style:
+                                                        AppTypography.body125)))
                                             .toList(),
                                         onChanged: (val) {
                                           if (val != null)
@@ -492,11 +521,9 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                         .textSecondaryDark)),
                                             const SizedBox(height: 4),
                                             DropdownButtonFormField<String>(
-                                              initialValue:
-                                                  _weaponsList.contains(
-                                                          _selectedPrimary)
-                                                      ? _selectedPrimary
-                                                      : _weaponsList.first,
+                                              key: ValueKey<String>(
+                                                  'primary_$_metaVersion'),
+                                              initialValue: _selectedPrimary,
                                               dropdownColor:
                                                   AppColors.darkSurface,
                                               decoration: InputDecoration(
@@ -510,12 +537,14 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                 fillColor:
                                                     AppColors.darkSurface,
                                               ),
-                                              items: _weaponsList
+                                              items: nameplateOptionsWith(
+                                                      _weaponsList,
+                                                      _selectedPrimary)
                                                   .map((w) => DropdownMenuItem(
                                                       value: w,
                                                       child: Text(w,
-                                                          style:
-                                                              AppTypography.body125)))
+                                                          style: AppTypography
+                                                              .body125)))
                                                   .toList(),
                                               onChanged: (val) {
                                                 if (val != null)
@@ -539,11 +568,9 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                         .textSecondaryDark)),
                                             const SizedBox(height: 4),
                                             DropdownButtonFormField<String>(
-                                              initialValue:
-                                                  _weaponsList.contains(
-                                                          _selectedSecondary)
-                                                      ? _selectedSecondary
-                                                      : _weaponsList.first,
+                                              key: ValueKey<String>(
+                                                  'secondary_$_metaVersion'),
+                                              initialValue: _selectedSecondary,
                                               dropdownColor:
                                                   AppColors.darkSurface,
                                               decoration: InputDecoration(
@@ -557,12 +584,14 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                                 fillColor:
                                                     AppColors.darkSurface,
                                               ),
-                                              items: _weaponsList
+                                              items: nameplateOptionsWith(
+                                                      _weaponsList,
+                                                      _selectedSecondary)
                                                   .map((w) => DropdownMenuItem(
                                                       value: w,
                                                       child: Text(w,
-                                                          style:
-                                                              AppTypography.body125)))
+                                                          style: AppTypography
+                                                              .body125)))
                                                   .toList(),
                                               onChanged: (val) {
                                                 if (val != null)
@@ -577,8 +606,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                   ),
                                 ],
                                 const SizedBox(height: 16),
-
-
                                 const Text('Active Inner Ways (Internal Arts)',
                                     style: TextStyle(
                                         fontSize: 13,
@@ -596,6 +623,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                   child: Column(
                                     children: [
                                       EditNameplateInnerWayRow(
+                                        key: ValueKey<String>(
+                                            'slot1_$_metaVersion'),
                                         label: 'Slot 1 (Primary Art)',
                                         currentName: _slot1Name,
                                         currentTier: _slot1Tier,
@@ -607,6 +636,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       ),
                                       const SizedBox(height: 8),
                                       EditNameplateInnerWayRow(
+                                        key: ValueKey<String>(
+                                            'slot2_$_metaVersion'),
                                         label: 'Slot 2 (Secondary Art)',
                                         currentName: _slot2Name,
                                         currentTier: _slot2Tier,
@@ -618,6 +649,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       ),
                                       const SizedBox(height: 8),
                                       EditNameplateInnerWayRow(
+                                        key: ValueKey<String>(
+                                            'slot3_$_metaVersion'),
                                         label: 'Slot 3 (Auxiliary Art)',
                                         currentName: _slot3Name,
                                         currentTier: _slot3Tier,
@@ -629,6 +662,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                       ),
                                       const SizedBox(height: 8),
                                       EditNameplateInnerWayRow(
+                                        key: ValueKey<String>(
+                                            'slot4_$_metaVersion'),
                                         label: 'Slot 4 (Cultivation Art)',
                                         currentName: _slot4Name,
                                         currentTier: _slot4Tier,
@@ -642,8 +677,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                   ),
                                 ),
                                 const SizedBox(height: 16),
-
-
                                 if (isNarrow) ...[
                                   EditNameplateTagPicker(
                                     title: 'Daoist Partners',
@@ -677,7 +710,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-
                                       Expanded(
                                         child: EditNameplateTagPicker(
                                           title: 'Daoist Partners',
@@ -685,8 +717,8 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                           color: AppColors.crimson,
                                           tags: _partners,
                                           searchCtrl: _partnerSearchCtrl,
-                                          onAdd: (id) => setState(
-                                              () => _partners.add(id)),
+                                          onAdd: (id) =>
+                                              setState(() => _partners.add(id)),
                                           onRemove: (id) => setState(
                                               () => _partners.remove(id)),
                                           registeredUsers: _registeredUsers,
@@ -694,7 +726,6 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                                         ),
                                       ),
                                       const SizedBox(width: 12),
-
                                       Expanded(
                                         child: EditNameplateTagPicker(
                                           title: 'Disciples',
@@ -719,12 +750,9 @@ class _EditNameplateDialogState extends State<EditNameplateDialog> {
                         },
                       ),
               ),
-
               const SizedBox(height: 14),
               const Divider(height: 1, color: AppColors.darkBorder),
               const SizedBox(height: 12),
-
-
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [

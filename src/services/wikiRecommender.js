@@ -33,14 +33,27 @@ export function cleanExcerpt(text, maxLength = 180) {
 
 export function extractQueryTokens(query) {
   if (!query || typeof query !== 'string') return [];
-  const raw = query.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  // Keep letters/digits of every script so Chinese names survive.
+  const raw = query.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}\s]/gu, ' ');
   const stopWords = new Set([
     'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'he',
     'in', 'is', 'it', 'its', 'of', 'on', 'that', 'the', 'to', 'was', 'were',
     'will', 'with', 'what', 'where', 'how', 'when', 'why', 'who', 'which', 'can',
     'i', 'you', 'me', 'my', 'your', 'tell', 'show', 'need', 'want', 'please', 'help'
   ]);
-  const tokens = raw.split(/\s+/).filter(t => t.length > 1 && !stopWords.has(t));
+  const tokens = [];
+  for (const t of raw.split(/\s+/)) {
+    // CJK text has no spaces: add the run and its character bigrams (single
+    // characters count) so a name inside a longer question still matches.
+    if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(t)) {
+      const chars = Array.from(t);
+      tokens.push(t);
+      if (chars.length === 1) continue;
+      for (let i = 0; i < chars.length - 1; i++) tokens.push(chars[i] + chars[i + 1]);
+      continue;
+    }
+    if (t.length > 1 && !stopWords.has(t)) tokens.push(t);
+  }
   return Array.from(new Set(tokens));
 }
 
@@ -169,7 +182,7 @@ export function extractPageSections(page) {
         });
       } else if (['gear-card', 'skill-card', 'build-card'].includes(block.type) && block.data) {
         const name = block.data.name || block.data.title || currentHeading;
-        const desc = block.data.description || block.data.stats ? JSON.stringify(block.data.stats) : '';
+        const desc = block.data.description || (block.data.stats ? JSON.stringify(block.data.stats) : '');
 
         sections.push({
           pageId: page.id,
